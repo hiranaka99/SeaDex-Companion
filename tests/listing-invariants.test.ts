@@ -97,3 +97,15 @@ test('a batch scoped in one part and left unscoped in another is a listing viola
     `sam (Nyaa) selects "${episode(2)}" in both Cour 1 and Cour 2`,
   ])
 })
+
+test('a release that selects two files for one episode, as from a multi-series release, is a listing violation', () => {
+  const darkness = '[sam] Show Darkness - 01 [BD 1080p].mkv'
+  const both = release('Season', {
+    part: undefined,
+    torrent_files: [{ hash: HASH, files: [...batch, { name: darkness, length: 5 }] }],
+    selected_files: [episode(1), episode(2), darkness],
+  })
+  assert.deepEqual(listingViolations(resultItem({ releases: [both] })), [
+    `sam (Nyaa) selects 2 files for episode 1 in the season: "${episode(1)}", "${darkness}"`,
+  ])
+})

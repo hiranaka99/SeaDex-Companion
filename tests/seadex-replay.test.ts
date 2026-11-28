@@ -162,3 +162,33 @@ test('the listing rules catch a release excluded for its episode order that is t
     "NAN0 (Nyaa) selects files to download, although it does not fit the series' episode order",
   ])
 })
+
+// SeaDex's entries for To LOVE-Ru (AniList 3455) and To LOVE-Ru Darkness (AniList 13663) as its API returned them on
+// 2026-11-28: both list Holomux's 77-file multi-series release on Nyaa, To LOVE-Ru, Motto To LOVE-Ru,
+// To LOVE-Ru Darkness, Darkness 2nd and the OVAs, each numbered from 01. Each part carries the title a scan gives it,
+// AniList's English one. SeaDex does not list the release on Darkness 2nd (AniList 20995); the test lists it there too,
+// as AniList names that series "Darkness 2" where the release says "Darkness 2nd", and holds 14 episodes to AniList's 12.
+test('replaying the real To LOVE-Ru catalog selects only the files of the season’s own series from a multi-series release', async () => {
+  const items = fixture('to-love-ru.json')
+  const darkness2nd = { ...items.find((item: { alID: number }) => item.alID === 3455), alID: 20995 }
+  const holomux = (result: ResultItem) => result.releases.find(release => release.tracker === 'Nyaa')!
+  const seasons = [
+    { season: 1, alid: 3455, episodes: 26, title: 'To Love Ru', series: 'To LOVE-Ru' },
+    { season: 3, alid: 13663, episodes: 12, title: 'To Love Ru Darkness', series: 'To LOVE-Ru Darkness' },
+    { season: 4, alid: 20995, episodes: 14, title: 'To Love Ru Darkness 2', series: 'To LOVE-Ru Darkness 2nd' },
+  ]
+  for (const { season, alid, episodes, title, series } of seasons) {
+    const { result, violations } = await replayCatalog([...items, darkness2nd], {
+      season,
+      parts: [{ alid, episodes, title }],
+    })
+    assert.deepEqual(violations, [])
+    const selected = holomux(result).selected_files || []
+    assert.equal(selected.length, episodes, `Season ${season} selects ${selected.length} files`)
+    assert.deepEqual(
+      selected.filter(name => !new RegExp(`^\\[Holomux\\] ${series} \\d\\d \\[`).test(name)),
+      [],
+    )
+    assert.equal(episodeRangeLabel(selected), `Eps 1–${episodes}`)
+  }
+})

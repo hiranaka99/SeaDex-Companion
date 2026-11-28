@@ -9,8 +9,8 @@ import { listingViolations } from './listing-invariants.js'
 export interface ReplayOptions {
   /** The Sonarr season the entries map to. */
   season: number
-  /** The season's parts in order: each SeaDex entry by AniList ID, with its AniList episode count. */
-  parts: { alid: number; episodes: number }[]
+  /** The season's parts in order: each SeaDex entry by AniList ID, with its AniList episode count and title. */
+  parts: { alid: number; episodes: number; title?: string }[]
   /**
    * Episodes the Sonarr season has under the series' episode order. Defaults to the parts' AniList counts,
    * which is what a series whose episode order agrees with AniList has.
@@ -80,7 +80,11 @@ export async function replayCatalog(
         id: ids[0],
         ids,
         episodeCount: anilistTotal,
-        parts: options.parts.map(part => ({ id: part.alid, episodeCount: part.episodes })),
+        parts: options.parts.map(part => ({
+          id: part.alid,
+          episodeCount: part.episodes,
+          ...(part.title ? { title: part.title } : {}),
+        })),
       },
     ],
     best,

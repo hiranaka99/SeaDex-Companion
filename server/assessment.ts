@@ -465,12 +465,28 @@ export function assessSeason({
     }
     resolvedOutcome.push(outcomes.length)
     outcomes.push('resolved')
+    // What the files of a multi-series release are matched against: the part's AniList title and Sonarr's
+    // titles for this season alone, as a title for every season names the whole series rather than this season's.
+    const seriesTitles = [
+      ...(part.title ? [part.title] : []),
+      ...(item.alternate_titles || [])
+        .filter(alternate => alternate.season === season)
+        .map(alternate => alternate.title),
+    ]
     // A release that does not fit is never downloaded, so it selects no files: scoping would keep the first
     // episodes of a longer release, which is how a 30-segment release would pass for a 13-episode season.
     const scope = (release: ReleaseCandidate) =>
       multiSeasonSplit || releaseForbidden(release)
         ? release
-        : scopeReleaseToPart(release, part.episodeCount, partIndex, parts.length, currentEpisodeOffset, season)
+        : scopeReleaseToPart(
+            release,
+            part.episodeCount,
+            partIndex,
+            parts.length,
+            currentEpisodeOffset,
+            season,
+            seriesTitles,
+          )
     resolved.push({
       label,
       source,

@@ -1,0 +1,888 @@
+{
+  "items": [
+    {
+      "alID": 3455,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/ggNDES2q",
+      "created": "2023-11-09 20:43:24.816Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 20:43:24.713Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 3010647737,
+                "name": "[Holomux] To LOVE-Ru Darkness 03 [BD x264 10bit 1080p FLAC][61C78D1D].mkv"
+              },
+              {
+                "length": 1405982323,
+                "name": "[Holomux] Motto To LOVE-Ru 02 [BD x264 10bit 1080p FLAC 2.0][CB9C30AD].mkv"
+              },
+              {
+                "length": 1366961164,
+                "name": "[Holomux] Motto To LOVE-Ru 03 [BD x264 10bit 1080p FLAC 2.0][98447F2E].mkv"
+              },
+              {
+                "length": 1571213185,
+                "name": "[Holomux] Motto To LOVE-Ru 04 [BD x264 10bit 1080p FLAC 2.0][2D8741A7].mkv"
+              },
+              {
+                "length": 1379933406,
+                "name": "[Holomux] Motto To LOVE-Ru 05 [BD x264 10bit 1080p FLAC 2.0][F8C8C6F6].mkv"
+              },
+              {
+                "length": 1381495271,
+                "name": "[Holomux] Motto To LOVE-Ru 06 [BD x264 10bit 1080p FLAC 2.0][1F5BEA84].mkv"
+              },
+              {
+                "length": 1531906799,
+                "name": "[Holomux] Motto To LOVE-Ru 07 [BD x264 10bit 1080p FLAC 2.0][850CAB4A].mkv"
+              },
+              {
+                "length": 1560591613,
+                "name": "[Holomux] Motto To LOVE-Ru 08 [BD x264 10bit 1080p FLAC 2.0][AFDCE89A].mkv"
+              },
+              {
+                "length": 1494364082,
+                "name": "[Holomux] Motto To LOVE-Ru 09 [BD x264 10bit 1080p FLAC 2.0][79FA3F3E].mkv"
+              },
+              {
+                "length": 1446063216,
+                "name": "[Holomux] Motto To LOVE-Ru 10 [BD x264 10bit 1080p FLAC 2.0][4599DC18].mkv"
+              },
+              {
+                "length": 1521799162,
+                "name": "[Holomux] Motto To LOVE-Ru 11 [BD x264 10bit 1080p FLAC 2.0][C18FA46F].mkv"
+              },
+              {
+                "length": 1566410461,
+                "name": "[Holomux] Motto To LOVE-Ru 12 [BD x264 10bit 1080p FLAC 2.0][B9C7AB14].mkv"
+              },
+              {
+                "length": 138522651,
+                "name": "[Holomux] Motto To LOVE-Ru NCED [BD x264 10bit 1080p FLAC 2.0][2D6A59AA].mkv"
+              },
+              {
+                "length": 202771292,
+                "name": "[Holomux] Motto To LOVE-Ru NCOP [BD x264 10bit 1080p FLAC 2.0][DA28BD5C].mkv"
+              },
+              {
+                "length": 941564411,
+                "name": "[Holomux] To LOVE-Ru 01 [DVD x264 576p FLAC 2.0 Dual][57BC035C].mkv"
+              },
+              {
+                "length": 899154432,
+                "name": "[Holomux] To LOVE-Ru 02 [DVD x264 576p FLAC 2.0 Dual][F5C182DB].mkv"
+              },
+              {
+                "length": 921875174,
+                "name": "[Holomux] To LOVE-Ru 03 [DVD x264 576p FLAC 2.0 Dual][0177B436].mkv"
+              },
+              {
+                "length": 931865224,
+                "name": "[Holomux] To LOVE-Ru 04 [DVD x264 576p FLAC 2.0 Dual][41678A2B].mkv"
+              },
+              {
+                "length": 935763320,
+                "name": "[Holomux] To LOVE-Ru 05 [DVD x264 576p FLAC 2.0 Dual][5F86263B].mkv"
+              },
+              {
+                "length": 921049944,
+                "name": "[Holomux] To LOVE-Ru 06 [DVD x264 576p FLAC 2.0 Dual][405F400E].mkv"
+              },
+              {
+                "length": 914509346,
+                "name": "[Holomux] To LOVE-Ru 07 [DVD x264 576p FLAC 2.0 Dual][B05F4147].mkv"
+              },
+              {
+                "length": 914504096,
+                "name": "[Holomux] To LOVE-Ru 08 [DVD x264 576p FLAC 2.0 Dual][31C80143].mkv"
+              },
+              {
+                "length": 895564060,
+                "name": "[Holomux] To LOVE-Ru 09 [DVD x264 576p FLAC 2.0 Dual][795F9EC6].mkv"
+              },
+              {
+                "length": 921628931,
+                "name": "[Holomux] To LOVE-Ru 10 [DVD x264 576p FLAC 2.0 Dual][4808CD20].mkv"
+              },
+              {
+                "length": 933594177,
+                "name": "[Holomux] To LOVE-Ru 11 [DVD x264 576p FLAC 2.0 Dual][84A922EC].mkv"
+              },
+              {
+                "length": 930775938,
+                "name": "[Holomux] To LOVE-Ru 12 [DVD x264 576p FLAC 2.0 Dual][EBA8EE75].mkv"
+              },
+              {
+                "length": 880881672,
+                "name": "[Holomux] To LOVE-Ru 13 [DVD x264 576p FLAC 2.0 Dual][66F53801].mkv"
+              },
+              {
+                "length": 897333596,
+                "name": "[Holomux] To LOVE-Ru 14 [DVD x264 576p FLAC 2.0 Dual][8A865BCB].mkv"
+              },
+              {
+                "length": 905133976,
+                "name": "[Holomux] To LOVE-Ru 15 [DVD x264 576p FLAC 2.0 Dual][C7D08CCA].mkv"
+              },
+              {
+                "length": 905664921,
+                "name": "[Holomux] To LOVE-Ru 16 [DVD x264 576p FLAC 2.0 Dual][D54F7B88].mkv"
+              },
+              {
+                "length": 890078257,
+                "name": "[Holomux] To LOVE-Ru 17 [DVD x264 576p FLAC 2.0 Dual][A73E37C2].mkv"
+              },
+              {
+                "length": 891984783,
+                "name": "[Holomux] To LOVE-Ru 18 [DVD x264 576p FLAC 2.0 Dual][28ED41B2].mkv"
+              },
+              {
+                "length": 931709603,
+                "name": "[Holomux] To LOVE-Ru 19 [DVD x264 576p FLAC 2.0 Dual][6D1C530B].mkv"
+              },
+              {
+                "length": 889007851,
+                "name": "[Holomux] To LOVE-Ru 20 [DVD x264 576p FLAC 2.0 Dual][8D381D18].mkv"
+              },
+              {
+                "length": 903484795,
+                "name": "[Holomux] To LOVE-Ru 21 [DVD x264 576p FLAC 2.0 Dual][B953E9AA].mkv"
+              },
+              {
+                "length": 903414833,
+                "name": "[Holomux] To LOVE-Ru 22 [DVD x264 576p FLAC 2.0 Dual][E2356075].mkv"
+              },
+              {
+                "length": 899400367,
+                "name": "[Holomux] To LOVE-Ru 23 [DVD x264 576p FLAC 2.0 Dual][ECB887BE].mkv"
+              },
+              {
+                "length": 901683601,
+                "name": "[Holomux] To LOVE-Ru 24 [DVD x264 576p FLAC 2.0 Dual][956F4813].mkv"
+              },
+              {
+                "length": 878606421,
+                "name": "[Holomux] To LOVE-Ru 25 [DVD x264 576p FLAC 2.0 Dual][E42FBF35].mkv"
+              },
+              {
+                "length": 998628501,
+                "name": "[Holomux] To LOVE-Ru 26 [DVD x264 576p FLAC 2.0 Dual][8078D20D].mkv"
+              },
+              {
+                "length": 2082282723,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 01 [BD x264 10bit 1080p FLAC][7D13BF5F].mkv"
+              },
+              {
+                "length": 2270872872,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 02 [BD x264 10bit 1080p FLAC][A1CA6B0C].mkv"
+              },
+              {
+                "length": 2297876910,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 03 [BD x264 10bit 1080p FLAC][B4D6DA99].mkv"
+              },
+              {
+                "length": 2254508801,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 04 [BD x264 10bit 1080p FLAC][B12582A4].mkv"
+              },
+              {
+                "length": 2262959690,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 05 [BD x264 10bit 1080p FLAC][D45260D0].mkv"
+              },
+              {
+                "length": 2131968444,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 06 [BD x264 10bit 1080p FLAC][6615CF53].mkv"
+              },
+              {
+                "length": 2089881792,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 07 [BD x264 10bit 1080p FLAC][91788920].mkv"
+              },
+              {
+                "length": 2214875043,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 08 [BD x264 10bit 1080p FLAC][1C030E0A].mkv"
+              },
+              {
+                "length": 2199929032,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 09 [BD x264 10bit 1080p FLAC][08CE29C0].mkv"
+              },
+              {
+                "length": 2422913768,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 10 [BD x264 10bit 1080p FLAC][4C4842CA].mkv"
+              },
+              {
+                "length": 2236351255,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 11 [BD x264 10bit 1080p FLAC][A260676C].mkv"
+              },
+              {
+                "length": 2405275009,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 12 [BD x264 10bit 1080p FLAC][A345C064].mkv"
+              },
+              {
+                "length": 2283938945,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 13 [BD x264 10bit 1080p FLAC][47A8263D].mkv"
+              },
+              {
+                "length": 2163381913,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 14 [BD x264 10bit 1080p FLAC][502E4FD3].mkv"
+              },
+              {
+                "length": 222017573,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd NCED1 [BD x264 10bit 1080p FLAC][3E6216B2].mkv"
+              },
+              {
+                "length": 172868422,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd NCED2 [BD x264 10bit 1080p FLAC][D07D0BA3].mkv"
+              },
+              {
+                "length": 273519447,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd NCOP [BD x264 10bit 1080p FLAC][88DD3298].mkv"
+              },
+              {
+                "length": 2565438467,
+                "name": "[Holomux] To LOVE-Ru Darkness 01 [BD x264 10bit 1080p FLAC][3498B548].mkv"
+              },
+              {
+                "length": 2472478356,
+                "name": "[Holomux] To LOVE-Ru Darkness 02 [BD x264 10bit 1080p FLAC][DE4E9D98].mkv"
+              },
+              {
+                "length": 1546418990,
+                "name": "[Holomux] Motto To LOVE-Ru 01 [BD x264 10bit 1080p FLAC 2.0][FC0CF0DA].mkv"
+              },
+              {
+                "length": 2800977753,
+                "name": "[Holomux] To LOVE-Ru Darkness 04 [BD x264 10bit 1080p FLAC][68AFB3AE].mkv"
+              },
+              {
+                "length": 2497307134,
+                "name": "[Holomux] To LOVE-Ru Darkness 05 [BD x264 10bit 1080p FLAC][B751BC67].mkv"
+              },
+              {
+                "length": 2511924933,
+                "name": "[Holomux] To LOVE-Ru Darkness 06 [BD x264 10bit 1080p FLAC][80ED49FE].mkv"
+              },
+              {
+                "length": 2819081278,
+                "name": "[Holomux] To LOVE-Ru Darkness 07 [BD x264 10bit 1080p FLAC][DD3A24AA].mkv"
+              },
+              {
+                "length": 2427100241,
+                "name": "[Holomux] To LOVE-Ru Darkness 08 [BD x264 10bit 1080p FLAC][94BE4DAF].mkv"
+              },
+              {
+                "length": 2613297160,
+                "name": "[Holomux] To LOVE-Ru Darkness 09 [BD x264 10bit 1080p FLAC][81EA9B04].mkv"
+              },
+              {
+                "length": 2830003461,
+                "name": "[Holomux] To LOVE-Ru Darkness 10 [BD x264 10bit 1080p FLAC][773FDE63].mkv"
+              },
+              {
+                "length": 2757872495,
+                "name": "[Holomux] To LOVE-Ru Darkness 11 [BD x264 10bit 1080p FLAC][E6FB5CBC].mkv"
+              },
+              {
+                "length": 2668548494,
+                "name": "[Holomux] To LOVE-Ru Darkness 12 [BD x264 10bit 1080p FLAC][F491A7BD].mkv"
+              },
+              {
+                "length": 248889251,
+                "name": "[Holomux] To LOVE-Ru Darkness NCED [BD x264 10bit 1080p FLAC][B95E4979].mkv"
+              },
+              {
+                "length": 283697980,
+                "name": "[Holomux] To LOVE-Ru Darkness NCOP [BD x264 10bit 1080p FLAC][F86940A6].mkv"
+              },
+              {
+                "length": 636857255,
+                "name": "[Holomux] To Love-Ru OVA 01 [DVD x264 480p FLAC 2.0][513EB670].mkv"
+              },
+              {
+                "length": 669502499,
+                "name": "[Holomux] To Love-Ru OVA 02 [DVD x264 480p FLAC 2.0][63D58972].mkv"
+              },
+              {
+                "length": 703239123,
+                "name": "[Holomux] To Love-Ru OVA 03 [DVD x264 480p FLAC 2.0][5A19A1DA].mkv"
+              },
+              {
+                "length": 892884911,
+                "name": "[Holomux] To Love-Ru OVA 04 [DVD x264 480p FLAC 2.0][621FD857].mkv"
+              },
+              {
+                "length": 740861844,
+                "name": "[Holomux] To Love-Ru OVA 05 [DVD x264 480p FLAC 2.0][EEA13E60].mkv"
+              },
+              {
+                "length": 684808411,
+                "name": "[Holomux] To Love-Ru OVA 06 [DVD x264 480p FLAC 2.0][7E3D75B6].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "22kltb5ml2iwbdl",
+            "infoHash": "b7115397a198554c17fd40caa2664fd981ff14fa",
+            "isBest": true,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-02-25 23:03:15.578Z",
+            "url": "https://nyaa.si/view/1416126"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-14 01:44:29.402Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 941564411,
+                "name": "[Holomux] To LOVE-Ru 01 [DVD x264 576p FLAC 2.0 Dual][57BC035C].mkv"
+              },
+              {
+                "length": 899154432,
+                "name": "[Holomux] To LOVE-Ru 02 [DVD x264 576p FLAC 2.0 Dual][F5C182DB].mkv"
+              },
+              {
+                "length": 921875174,
+                "name": "[Holomux] To LOVE-Ru 03 [DVD x264 576p FLAC 2.0 Dual][0177B436].mkv"
+              },
+              {
+                "length": 931865224,
+                "name": "[Holomux] To LOVE-Ru 04 [DVD x264 576p FLAC 2.0 Dual][41678A2B].mkv"
+              },
+              {
+                "length": 935763320,
+                "name": "[Holomux] To LOVE-Ru 05 [DVD x264 576p FLAC 2.0 Dual][5F86263B].mkv"
+              },
+              {
+                "length": 921049944,
+                "name": "[Holomux] To LOVE-Ru 06 [DVD x264 576p FLAC 2.0 Dual][405F400E].mkv"
+              },
+              {
+                "length": 914509346,
+                "name": "[Holomux] To LOVE-Ru 07 [DVD x264 576p FLAC 2.0 Dual][B05F4147].mkv"
+              },
+              {
+                "length": 914504096,
+                "name": "[Holomux] To LOVE-Ru 08 [DVD x264 576p FLAC 2.0 Dual][31C80143].mkv"
+              },
+              {
+                "length": 895564060,
+                "name": "[Holomux] To LOVE-Ru 09 [DVD x264 576p FLAC 2.0 Dual][795F9EC6].mkv"
+              },
+              {
+                "length": 921628931,
+                "name": "[Holomux] To LOVE-Ru 10 [DVD x264 576p FLAC 2.0 Dual][4808CD20].mkv"
+              },
+              {
+                "length": 933594177,
+                "name": "[Holomux] To LOVE-Ru 11 [DVD x264 576p FLAC 2.0 Dual][84A922EC].mkv"
+              },
+              {
+                "length": 930775938,
+                "name": "[Holomux] To LOVE-Ru 12 [DVD x264 576p FLAC 2.0 Dual][EBA8EE75].mkv"
+              },
+              {
+                "length": 880881672,
+                "name": "[Holomux] To LOVE-Ru 13 [DVD x264 576p FLAC 2.0 Dual][66F53801].mkv"
+              },
+              {
+                "length": 897333596,
+                "name": "[Holomux] To LOVE-Ru 14 [DVD x264 576p FLAC 2.0 Dual][8A865BCB].mkv"
+              },
+              {
+                "length": 905133976,
+                "name": "[Holomux] To LOVE-Ru 15 [DVD x264 576p FLAC 2.0 Dual][C7D08CCA].mkv"
+              },
+              {
+                "length": 905664921,
+                "name": "[Holomux] To LOVE-Ru 16 [DVD x264 576p FLAC 2.0 Dual][D54F7B88].mkv"
+              },
+              {
+                "length": 890078257,
+                "name": "[Holomux] To LOVE-Ru 17 [DVD x264 576p FLAC 2.0 Dual][A73E37C2].mkv"
+              },
+              {
+                "length": 891984783,
+                "name": "[Holomux] To LOVE-Ru 18 [DVD x264 576p FLAC 2.0 Dual][28ED41B2].mkv"
+              },
+              {
+                "length": 931709603,
+                "name": "[Holomux] To LOVE-Ru 19 [DVD x264 576p FLAC 2.0 Dual][6D1C530B].mkv"
+              },
+              {
+                "length": 889007851,
+                "name": "[Holomux] To LOVE-Ru 20 [DVD x264 576p FLAC 2.0 Dual][8D381D18].mkv"
+              },
+              {
+                "length": 903484795,
+                "name": "[Holomux] To LOVE-Ru 21 [DVD x264 576p FLAC 2.0 Dual][B953E9AA].mkv"
+              },
+              {
+                "length": 903414833,
+                "name": "[Holomux] To LOVE-Ru 22 [DVD x264 576p FLAC 2.0 Dual][E2356075].mkv"
+              },
+              {
+                "length": 899400367,
+                "name": "[Holomux] To LOVE-Ru 23 [DVD x264 576p FLAC 2.0 Dual][ECB887BE].mkv"
+              },
+              {
+                "length": 901683601,
+                "name": "[Holomux] To LOVE-Ru 24 [DVD x264 576p FLAC 2.0 Dual][956F4813].mkv"
+              },
+              {
+                "length": 878606421,
+                "name": "[Holomux] To LOVE-Ru 25 [DVD x264 576p FLAC 2.0 Dual][E42FBF35].mkv"
+              },
+              {
+                "length": 998628501,
+                "name": "[Holomux] To LOVE-Ru 26 [DVD x264 576p FLAC 2.0 Dual][8078D20D].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "1sxlh1tp18qljlr",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-09-29 03:35:30.179Z",
+            "url": "/torrents.php?id=630&torrentid=920814"
+          }
+        ]
+      },
+      "id": "q60jjyt39vlgt0r",
+      "incomplete": false,
+      "notes": "Holomux is HQR+Final8, Chihiro, Exiled-Destiny, and official vobsub",
+      "theoreticalBest": "",
+      "trs": [
+        "22kltb5ml2iwbdl",
+        "1sxlh1tp18qljlr"
+      ],
+      "updated": "2025-09-29 03:35:30.315Z"
+    },
+    {
+      "alID": 13663,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/xcnRAHQP",
+      "created": "2023-11-09 20:48:16.071Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 20:43:24.713Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 3010647737,
+                "name": "[Holomux] To LOVE-Ru Darkness 03 [BD x264 10bit 1080p FLAC][61C78D1D].mkv"
+              },
+              {
+                "length": 1405982323,
+                "name": "[Holomux] Motto To LOVE-Ru 02 [BD x264 10bit 1080p FLAC 2.0][CB9C30AD].mkv"
+              },
+              {
+                "length": 1366961164,
+                "name": "[Holomux] Motto To LOVE-Ru 03 [BD x264 10bit 1080p FLAC 2.0][98447F2E].mkv"
+              },
+              {
+                "length": 1571213185,
+                "name": "[Holomux] Motto To LOVE-Ru 04 [BD x264 10bit 1080p FLAC 2.0][2D8741A7].mkv"
+              },
+              {
+                "length": 1379933406,
+                "name": "[Holomux] Motto To LOVE-Ru 05 [BD x264 10bit 1080p FLAC 2.0][F8C8C6F6].mkv"
+              },
+              {
+                "length": 1381495271,
+                "name": "[Holomux] Motto To LOVE-Ru 06 [BD x264 10bit 1080p FLAC 2.0][1F5BEA84].mkv"
+              },
+              {
+                "length": 1531906799,
+                "name": "[Holomux] Motto To LOVE-Ru 07 [BD x264 10bit 1080p FLAC 2.0][850CAB4A].mkv"
+              },
+              {
+                "length": 1560591613,
+                "name": "[Holomux] Motto To LOVE-Ru 08 [BD x264 10bit 1080p FLAC 2.0][AFDCE89A].mkv"
+              },
+              {
+                "length": 1494364082,
+                "name": "[Holomux] Motto To LOVE-Ru 09 [BD x264 10bit 1080p FLAC 2.0][79FA3F3E].mkv"
+              },
+              {
+                "length": 1446063216,
+                "name": "[Holomux] Motto To LOVE-Ru 10 [BD x264 10bit 1080p FLAC 2.0][4599DC18].mkv"
+              },
+              {
+                "length": 1521799162,
+                "name": "[Holomux] Motto To LOVE-Ru 11 [BD x264 10bit 1080p FLAC 2.0][C18FA46F].mkv"
+              },
+              {
+                "length": 1566410461,
+                "name": "[Holomux] Motto To LOVE-Ru 12 [BD x264 10bit 1080p FLAC 2.0][B9C7AB14].mkv"
+              },
+              {
+                "length": 138522651,
+                "name": "[Holomux] Motto To LOVE-Ru NCED [BD x264 10bit 1080p FLAC 2.0][2D6A59AA].mkv"
+              },
+              {
+                "length": 202771292,
+                "name": "[Holomux] Motto To LOVE-Ru NCOP [BD x264 10bit 1080p FLAC 2.0][DA28BD5C].mkv"
+              },
+              {
+                "length": 941564411,
+                "name": "[Holomux] To LOVE-Ru 01 [DVD x264 576p FLAC 2.0 Dual][57BC035C].mkv"
+              },
+              {
+                "length": 899154432,
+                "name": "[Holomux] To LOVE-Ru 02 [DVD x264 576p FLAC 2.0 Dual][F5C182DB].mkv"
+              },
+              {
+                "length": 921875174,
+                "name": "[Holomux] To LOVE-Ru 03 [DVD x264 576p FLAC 2.0 Dual][0177B436].mkv"
+              },
+              {
+                "length": 931865224,
+                "name": "[Holomux] To LOVE-Ru 04 [DVD x264 576p FLAC 2.0 Dual][41678A2B].mkv"
+              },
+              {
+                "length": 935763320,
+                "name": "[Holomux] To LOVE-Ru 05 [DVD x264 576p FLAC 2.0 Dual][5F86263B].mkv"
+              },
+              {
+                "length": 921049944,
+                "name": "[Holomux] To LOVE-Ru 06 [DVD x264 576p FLAC 2.0 Dual][405F400E].mkv"
+              },
+              {
+                "length": 914509346,
+                "name": "[Holomux] To LOVE-Ru 07 [DVD x264 576p FLAC 2.0 Dual][B05F4147].mkv"
+              },
+              {
+                "length": 914504096,
+                "name": "[Holomux] To LOVE-Ru 08 [DVD x264 576p FLAC 2.0 Dual][31C80143].mkv"
+              },
+              {
+                "length": 895564060,
+                "name": "[Holomux] To LOVE-Ru 09 [DVD x264 576p FLAC 2.0 Dual][795F9EC6].mkv"
+              },
+              {
+                "length": 921628931,
+                "name": "[Holomux] To LOVE-Ru 10 [DVD x264 576p FLAC 2.0 Dual][4808CD20].mkv"
+              },
+              {
+                "length": 933594177,
+                "name": "[Holomux] To LOVE-Ru 11 [DVD x264 576p FLAC 2.0 Dual][84A922EC].mkv"
+              },
+              {
+                "length": 930775938,
+                "name": "[Holomux] To LOVE-Ru 12 [DVD x264 576p FLAC 2.0 Dual][EBA8EE75].mkv"
+              },
+              {
+                "length": 880881672,
+                "name": "[Holomux] To LOVE-Ru 13 [DVD x264 576p FLAC 2.0 Dual][66F53801].mkv"
+              },
+              {
+                "length": 897333596,
+                "name": "[Holomux] To LOVE-Ru 14 [DVD x264 576p FLAC 2.0 Dual][8A865BCB].mkv"
+              },
+              {
+                "length": 905133976,
+                "name": "[Holomux] To LOVE-Ru 15 [DVD x264 576p FLAC 2.0 Dual][C7D08CCA].mkv"
+              },
+              {
+                "length": 905664921,
+                "name": "[Holomux] To LOVE-Ru 16 [DVD x264 576p FLAC 2.0 Dual][D54F7B88].mkv"
+              },
+              {
+                "length": 890078257,
+                "name": "[Holomux] To LOVE-Ru 17 [DVD x264 576p FLAC 2.0 Dual][A73E37C2].mkv"
+              },
+              {
+                "length": 891984783,
+                "name": "[Holomux] To LOVE-Ru 18 [DVD x264 576p FLAC 2.0 Dual][28ED41B2].mkv"
+              },
+              {
+                "length": 931709603,
+                "name": "[Holomux] To LOVE-Ru 19 [DVD x264 576p FLAC 2.0 Dual][6D1C530B].mkv"
+              },
+              {
+                "length": 889007851,
+                "name": "[Holomux] To LOVE-Ru 20 [DVD x264 576p FLAC 2.0 Dual][8D381D18].mkv"
+              },
+              {
+                "length": 903484795,
+                "name": "[Holomux] To LOVE-Ru 21 [DVD x264 576p FLAC 2.0 Dual][B953E9AA].mkv"
+              },
+              {
+                "length": 903414833,
+                "name": "[Holomux] To LOVE-Ru 22 [DVD x264 576p FLAC 2.0 Dual][E2356075].mkv"
+              },
+              {
+                "length": 899400367,
+                "name": "[Holomux] To LOVE-Ru 23 [DVD x264 576p FLAC 2.0 Dual][ECB887BE].mkv"
+              },
+              {
+                "length": 901683601,
+                "name": "[Holomux] To LOVE-Ru 24 [DVD x264 576p FLAC 2.0 Dual][956F4813].mkv"
+              },
+              {
+                "length": 878606421,
+                "name": "[Holomux] To LOVE-Ru 25 [DVD x264 576p FLAC 2.0 Dual][E42FBF35].mkv"
+              },
+              {
+                "length": 998628501,
+                "name": "[Holomux] To LOVE-Ru 26 [DVD x264 576p FLAC 2.0 Dual][8078D20D].mkv"
+              },
+              {
+                "length": 2082282723,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 01 [BD x264 10bit 1080p FLAC][7D13BF5F].mkv"
+              },
+              {
+                "length": 2270872872,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 02 [BD x264 10bit 1080p FLAC][A1CA6B0C].mkv"
+              },
+              {
+                "length": 2297876910,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 03 [BD x264 10bit 1080p FLAC][B4D6DA99].mkv"
+              },
+              {
+                "length": 2254508801,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 04 [BD x264 10bit 1080p FLAC][B12582A4].mkv"
+              },
+              {
+                "length": 2262959690,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 05 [BD x264 10bit 1080p FLAC][D45260D0].mkv"
+              },
+              {
+                "length": 2131968444,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 06 [BD x264 10bit 1080p FLAC][6615CF53].mkv"
+              },
+              {
+                "length": 2089881792,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 07 [BD x264 10bit 1080p FLAC][91788920].mkv"
+              },
+              {
+                "length": 2214875043,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 08 [BD x264 10bit 1080p FLAC][1C030E0A].mkv"
+              },
+              {
+                "length": 2199929032,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 09 [BD x264 10bit 1080p FLAC][08CE29C0].mkv"
+              },
+              {
+                "length": 2422913768,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 10 [BD x264 10bit 1080p FLAC][4C4842CA].mkv"
+              },
+              {
+                "length": 2236351255,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 11 [BD x264 10bit 1080p FLAC][A260676C].mkv"
+              },
+              {
+                "length": 2405275009,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 12 [BD x264 10bit 1080p FLAC][A345C064].mkv"
+              },
+              {
+                "length": 2283938945,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 13 [BD x264 10bit 1080p FLAC][47A8263D].mkv"
+              },
+              {
+                "length": 2163381913,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd 14 [BD x264 10bit 1080p FLAC][502E4FD3].mkv"
+              },
+              {
+                "length": 222017573,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd NCED1 [BD x264 10bit 1080p FLAC][3E6216B2].mkv"
+              },
+              {
+                "length": 172868422,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd NCED2 [BD x264 10bit 1080p FLAC][D07D0BA3].mkv"
+              },
+              {
+                "length": 273519447,
+                "name": "[Holomux] To LOVE-Ru Darkness 2nd NCOP [BD x264 10bit 1080p FLAC][88DD3298].mkv"
+              },
+              {
+                "length": 2565438467,
+                "name": "[Holomux] To LOVE-Ru Darkness 01 [BD x264 10bit 1080p FLAC][3498B548].mkv"
+              },
+              {
+                "length": 2472478356,
+                "name": "[Holomux] To LOVE-Ru Darkness 02 [BD x264 10bit 1080p FLAC][DE4E9D98].mkv"
+              },
+              {
+                "length": 1546418990,
+                "name": "[Holomux] Motto To LOVE-Ru 01 [BD x264 10bit 1080p FLAC 2.0][FC0CF0DA].mkv"
+              },
+              {
+                "length": 2800977753,
+                "name": "[Holomux] To LOVE-Ru Darkness 04 [BD x264 10bit 1080p FLAC][68AFB3AE].mkv"
+              },
+              {
+                "length": 2497307134,
+                "name": "[Holomux] To LOVE-Ru Darkness 05 [BD x264 10bit 1080p FLAC][B751BC67].mkv"
+              },
+              {
+                "length": 2511924933,
+                "name": "[Holomux] To LOVE-Ru Darkness 06 [BD x264 10bit 1080p FLAC][80ED49FE].mkv"
+              },
+              {
+                "length": 2819081278,
+                "name": "[Holomux] To LOVE-Ru Darkness 07 [BD x264 10bit 1080p FLAC][DD3A24AA].mkv"
+              },
+              {
+                "length": 2427100241,
+                "name": "[Holomux] To LOVE-Ru Darkness 08 [BD x264 10bit 1080p FLAC][94BE4DAF].mkv"
+              },
+              {
+                "length": 2613297160,
+                "name": "[Holomux] To LOVE-Ru Darkness 09 [BD x264 10bit 1080p FLAC][81EA9B04].mkv"
+              },
+              {
+                "length": 2830003461,
+                "name": "[Holomux] To LOVE-Ru Darkness 10 [BD x264 10bit 1080p FLAC][773FDE63].mkv"
+              },
+              {
+                "length": 2757872495,
+                "name": "[Holomux] To LOVE-Ru Darkness 11 [BD x264 10bit 1080p FLAC][E6FB5CBC].mkv"
+              },
+              {
+                "length": 2668548494,
+                "name": "[Holomux] To LOVE-Ru Darkness 12 [BD x264 10bit 1080p FLAC][F491A7BD].mkv"
+              },
+              {
+                "length": 248889251,
+                "name": "[Holomux] To LOVE-Ru Darkness NCED [BD x264 10bit 1080p FLAC][B95E4979].mkv"
+              },
+              {
+                "length": 283697980,
+                "name": "[Holomux] To LOVE-Ru Darkness NCOP [BD x264 10bit 1080p FLAC][F86940A6].mkv"
+              },
+              {
+                "length": 636857255,
+                "name": "[Holomux] To Love-Ru OVA 01 [DVD x264 480p FLAC 2.0][513EB670].mkv"
+              },
+              {
+                "length": 669502499,
+                "name": "[Holomux] To Love-Ru OVA 02 [DVD x264 480p FLAC 2.0][63D58972].mkv"
+              },
+              {
+                "length": 703239123,
+                "name": "[Holomux] To Love-Ru OVA 03 [DVD x264 480p FLAC 2.0][5A19A1DA].mkv"
+              },
+              {
+                "length": 892884911,
+                "name": "[Holomux] To Love-Ru OVA 04 [DVD x264 480p FLAC 2.0][621FD857].mkv"
+              },
+              {
+                "length": 740861844,
+                "name": "[Holomux] To Love-Ru OVA 05 [DVD x264 480p FLAC 2.0][EEA13E60].mkv"
+              },
+              {
+                "length": 684808411,
+                "name": "[Holomux] To Love-Ru OVA 06 [DVD x264 480p FLAC 2.0][7E3D75B6].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "22kltb5ml2iwbdl",
+            "infoHash": "b7115397a198554c17fd40caa2664fd981ff14fa",
+            "isBest": true,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-02-25 23:03:15.578Z",
+            "url": "https://nyaa.si/view/1416126"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-25 23:03:15.750Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2565438467,
+                "name": "[Holomux] To LOVE-Ru Darkness 01 [BD x264 10bit 1080p FLAC][3498B548].mkv"
+              },
+              {
+                "length": 2472478356,
+                "name": "[Holomux] To LOVE-Ru Darkness 02 [BD x264 10bit 1080p FLAC][DE4E9D98].mkv"
+              },
+              {
+                "length": 3010647737,
+                "name": "[Holomux] To LOVE-Ru Darkness 03 [BD x264 10bit 1080p FLAC][61C78D1D].mkv"
+              },
+              {
+                "length": 2800977753,
+                "name": "[Holomux] To LOVE-Ru Darkness 04 [BD x264 10bit 1080p FLAC][68AFB3AE].mkv"
+              },
+              {
+                "length": 2497307134,
+                "name": "[Holomux] To LOVE-Ru Darkness 05 [BD x264 10bit 1080p FLAC][B751BC67].mkv"
+              },
+              {
+                "length": 2511924933,
+                "name": "[Holomux] To LOVE-Ru Darkness 06 [BD x264 10bit 1080p FLAC][80ED49FE].mkv"
+              },
+              {
+                "length": 2819081278,
+                "name": "[Holomux] To LOVE-Ru Darkness 07 [BD x264 10bit 1080p FLAC][DD3A24AA].mkv"
+              },
+              {
+                "length": 2427100241,
+                "name": "[Holomux] To LOVE-Ru Darkness 08 [BD x264 10bit 1080p FLAC][94BE4DAF].mkv"
+              },
+              {
+                "length": 2613297160,
+                "name": "[Holomux] To LOVE-Ru Darkness 09 [BD x264 10bit 1080p FLAC][81EA9B04].mkv"
+              },
+              {
+                "length": 2830003461,
+                "name": "[Holomux] To LOVE-Ru Darkness 10 [BD x264 10bit 1080p FLAC][773FDE63].mkv"
+              },
+              {
+                "length": 2757872495,
+                "name": "[Holomux] To LOVE-Ru Darkness 11 [BD x264 10bit 1080p FLAC][E6FB5CBC].mkv"
+              },
+              {
+                "length": 2668548494,
+                "name": "[Holomux] To LOVE-Ru Darkness 12 [BD x264 10bit 1080p FLAC][F491A7BD].mkv"
+              },
+              {
+                "length": 248889251,
+                "name": "[Holomux] To LOVE-Ru Darkness NCED [BD x264 10bit 1080p FLAC][B95E4979].mkv"
+              },
+              {
+                "length": 283697980,
+                "name": "[Holomux] To LOVE-Ru Darkness NCOP [BD x264 10bit 1080p FLAC][F86940A6].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "4tl4bsqyj2l2h1c",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-25 23:03:15.750Z",
+            "url": "/torrents.php?id=12105&torrentid=921253"
+          }
+        ]
+      },
+      "id": "oyptw8l8jo85vun",
+      "incomplete": false,
+      "notes": "Holomux is Beatrice-Raws+Koten_Gars (Pomf with Garo7 edits), and Doki",
+      "theoreticalBest": "",
+      "trs": [
+        "22kltb5ml2iwbdl",
+        "4tl4bsqyj2l2h1c"
+      ],
+      "updated": "2026-02-25 23:03:15.857Z"
+    }
+  ]
+}
