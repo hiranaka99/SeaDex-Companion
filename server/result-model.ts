@@ -2,6 +2,7 @@ import { isRecord, asRecord } from '../shared/guards.js'
 import type { ExclusionKind, Release, ResultItem } from '../shared/contracts.js'
 import { torrentHashes, planTorrents } from '../shared/download-plan.js'
 import { sameRelease } from '../shared/releases.js'
+import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
 
 const strings = (value: unknown): string[] =>
@@ -37,13 +38,6 @@ const seasonList = (value: unknown): number[] =>
         (left, right) => left - right,
       )
     : []
-function wholeRelease(value: unknown): Release['whole_release'] {
-  if (!isRecord(value)) return undefined
-  const seasons = seasonList(value.seasons)
-  return seasons.length > 1
-    ? { seasons, held: seasonList(value.held).filter(season => seasons.includes(season)) }
-    : undefined
-}
 const EXCLUSION_KINDS: readonly ExclusionKind[] = ['preferences', 'unreachable_tracker', 'episode_order']
 const positiveCount = (value: unknown): number | null =>
   Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : null
@@ -73,9 +67,17 @@ function exclusionDetails(source: Record<string, unknown>): Pick<Release, 'exclu
 const dictionary = <T>(value: unknown, parse: (value: unknown) => T): Record<string, T> =>
   Object.fromEntries(Object.entries(asRecord(value)).map(([key, entry]) => [key, parse(entry)]))
 
-/** Legacy compatibility is confined to loading results, before either API or commands see them. */
+/**
+ * Legacy compatibility is confined to loading results, before either API or commands see them. A split season's whole
+ * releases are linked again from the seasons read, never taken from what was saved, so results saved under older
+ * rules offer only what the current ones allow.
+ */
 export function normalizeResults(value: unknown): ResultItem[] {
   if (!Array.isArray(value)) return []
+  return linkSplitSeasons(readResults(value))
+}
+
+function readResults(value: unknown[]): ResultItem[] {
   return value
     .filter(item => isRecord(item))
     .map(raw => {
@@ -102,7 +104,6 @@ export function normalizeResults(value: unknown): ResultItem[] {
           ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
           ...(source.files_match === true ? { files_match: true } : {}),
           ...(text(source.excluded_by) ? { excluded_by: String(source.excluded_by) } : {}),
-          ...(wholeRelease(source.whole_release) ? { whole_release: wholeRelease(source.whole_release) } : {}),
           ...exclusionDetails(source),
           ...(Array.isArray(source.torrent_files)
             ? {

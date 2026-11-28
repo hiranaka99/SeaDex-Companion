@@ -1,11 +1,6 @@
-import { releaseIdentity, wholeReleaseIdentity } from '../shared/releases.js'
-import {
-  partIgnored,
-  releaseForbidden,
-  unwantedReason,
-  wholeRelease,
-  type UnwantedReason,
-} from '../shared/download-plan.js'
+import { releaseIdentity } from '../shared/releases.js'
+import { partIgnored, releaseForbidden, unwantedReason, type UnwantedReason } from '../shared/download-plan.js'
+import { seasonAlone, splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
@@ -46,6 +41,9 @@ export interface PlannedDownloads {
 }
 
 export type { PlanIntent } from './download-client-types.js'
+
+/** Why a selection that no longer matches the current results is refused. */
+const RELEASE_CHANGED = 'A selected release changed. Reopen the review to see the latest recommendations.'
 
 /** Why a release the user's preferences exclude is blocked; it keeps the `invalid` code. */
 const EXCLUDED_RELEASE_COPY = 'Your release preferences exclude this release.'
@@ -105,6 +103,8 @@ interface ResolvedRow extends UnitRow {
   identity: string
   protocol: DownloadProtocol
   whole_release?: true
+  /** A whole-release send: the same release on the title's other split seasons, which it downloads too. */
+  links?: DownloadSelectionRef[]
 }
 
 /** Units by ID. Rows that need the same source through the same client share one unit. */
@@ -121,8 +121,6 @@ class PlannedUnits {
       ...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values(),
     ]
     for (const label of unit.labels) if (!existing.labels.includes(label)) existing.labels.push(label)
-    if (unit.links?.length)
-      existing.links = [...new Map([...(existing.links || []), ...unit.links].map(row => [rowKey(row), row])).values()]
     existing.requiresAck ||= unit.requiresAck
   }
 
@@ -171,20 +169,6 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
       ...(nzb ? { nzb } : {}),
       ...(whole ? { whole_release: true } : {}),
     }
-  })
-}
-
-/**
- * The rows a whole-release send also downloads: the same release on the title's other split seasons, in the same
- * library instance, whatever season files each is narrowed to.
- */
-function splitSiblingRows(result: ResultItem, release: Release, results: ResultItem[]): DownloadSelectionRef[] {
-  const identity = wholeReleaseIdentity(release)
-  return results.flatMap(other => {
-    if (other === result || other.library_key !== result.library_key) return []
-    if (other.season === null || !result.split_seasons?.includes(other.season)) return []
-    const index = other.releases.findIndex(candidate => wholeReleaseIdentity(candidate) === identity)
-    return index < 0 ? [] : [{ key: other.key, release: index }]
   })
 }
 
@@ -238,16 +222,14 @@ function resolveRows(
       blocks.add(selection, 'invalid')
       continue
     }
-    if (selection.whole_release && !result.split_seasons?.length)
-      throw new HttpError(400, 'Only a split season can download its whole release.')
-    if (selection.identity && selection.identity !== releaseIdentity(release)) {
-      throw new HttpError(409, 'A selected release changed. Reopen the review to see the latest recommendations.')
-    }
+    if (selection.identity && selection.identity !== releaseIdentity(release)) throw new HttpError(409, RELEASE_CHANGED)
     // Not even a single download, by either protocol: Sonarr would import its files onto the wrong episodes.
     if (releaseForbidden(release)) {
       blocks.add(selection, 'invalid', { reason: release.excluded_by || EPISODE_MISFIT_TITLE })
       continue
     }
+    // The row offered a whole release when it was shown; a rescan since then can take it away.
+    if (selection.whole_release && !wholeReleaseOf(result, release)) throw new HttpError(409, RELEASE_CHANGED)
     if (batch) {
       // A batch takes only the wanted options bulk review offers; the reason picks the copy the review shows.
       const unwanted = unwantedReason(result, selection.release)
@@ -271,8 +253,7 @@ function resolveRows(
       blocks.add(selection, 'usenet_unconfigured')
       continue
     }
-    // A split season's own files go by torrent; its Usenet route is the whole release the NZB carries.
-    if (protocol === 'usenet' && !selection.whole_release && result.split_seasons?.length && release.whole_release) {
+    if (!selection.whole_release && !seasonAlone(result, release, protocol)) {
       blocks.add(selection, 'split_season')
       continue
     }
@@ -289,7 +270,7 @@ function resolveRows(
       protocol,
       source: selection.whole_release ? wholeRelease(release) : release,
       ...(selection.whole_release
-        ? { whole_release: true as const, links: splitSiblingRows(result, release, results) }
+        ? { whole_release: true as const, links: splitSiblings(result, release, results) }
         : {}),
       result,
       category: downloadCategory(config, result, protocol),
@@ -299,6 +280,27 @@ function resolveRows(
     })
   }
   return rows
+}
+
+/**
+ * Marks the units that send a whole release and gives them its other split seasons. A unit is whole when one of the
+ * selections it still carries asked for the whole release, since a whole source overrides narrower requests for it.
+ */
+function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
+  const byRow = new Map(rows.map(row => [rowKey(row), row]))
+  for (const unit of units) {
+    const whole = unit.selections.flatMap(selection => {
+      const row = byRow.get(rowKey(selection))
+      return row?.whole_release ? [row] : []
+    })
+    if (!whole.length) continue
+    const own = new Set(unit.selections.map(rowKey))
+    const links = new Map(
+      whole.flatMap(row => row.links || []).flatMap(link => (own.has(rowKey(link)) ? [] : [[rowKey(link), link]])),
+    )
+    unit.whole_release = true
+    if (links.size) unit.links = [...links.values()]
+  }
 }
 
 /** A source asked for through both protocols in one review is sent through neither: the user has to choose. */
@@ -402,6 +404,7 @@ export async function planDownloads(
   blockContestedSources(units, blocks)
   for (const unit of units.all()) unit.selections = unit.selections.filter(selection => !blocks.has(selection))
   units.remove(unit => !unit.selections.length)
+  linkWholeReleases(units.all(), rows)
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
@@ -421,7 +424,14 @@ export async function planDownloads(
       mode: config.download_mode,
       selection_count: selections.length,
       units: all.map(
-        ({ requiresAck: _requiresAck, sourceAlias: _sourceAlias, links: _links, send: _send, ...unit }) => unit,
+        ({
+          requiresAck: _requiresAck,
+          sourceAlias: _sourceAlias,
+          whole_release: _whole,
+          links: _links,
+          send: _send,
+          ...unit
+        }) => unit,
       ),
       new_torrents: newUnits.filter(unit => unit.protocol === 'torrent').length,
       new_nzbs: newUnits.filter(unit => unit.protocol === 'usenet').length,

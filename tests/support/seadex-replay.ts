@@ -1,4 +1,5 @@
-import { assessSeason, DEFAULT_ASSESSMENT, linkSplitSeasons } from '../../server/assessment.js'
+import { assessSeason, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
+import { linkSplitSeasons } from '../../shared/split-season.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seadexSlot, VIDEO_FILE } from '../../server/matching.js'
 import type { ResultItem, TrackerMode } from '../../shared/contracts.js'

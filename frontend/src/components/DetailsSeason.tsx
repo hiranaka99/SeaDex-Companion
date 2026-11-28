@@ -171,7 +171,7 @@ export default function DetailsSeason({
       torrentOnly &&
       kind === 'upgrade' &&
       wanted.length > 0 &&
-      wanted.every(({ rel }) => !routes.release(rel, undefined).torrent.sendable)
+      wanted.every(({ rel }) => !routes.release(r, rel, undefined).torrent.sendable)
     )
   }
   const manualNote = <span className="details-summary-note text-muted">Manual download only · no public magnet</span>
