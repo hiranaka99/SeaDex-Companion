@@ -97,7 +97,7 @@ export interface SendVerdict {
   enabled: boolean
   /** Where an enabled send goes, or why the release cannot be sent. */
   reason: string
-  /** The row's recommended next step: the preferred target, or SeaDex's best release when nothing is targeted. */
+  /** The row's recommended next step: the one release its season or cour leads with (`recommendedReleases`). */
   recommended: boolean
   /** What an enabled send covers and where it goes; empty when no send is possible. */
   facts: string
@@ -123,6 +123,58 @@ export interface SendVerdictInput {
   transfers: DownloadEntry[]
   /** Computed by the caller when it already has it; derived from the release otherwise. */
   fileScope?: ReleaseFileScope
+  /** The releases whose buttons lead, from `recommendedReleases`; derived from the result alone otherwise. */
+  recommended?: ReadonlySet<number>
+}
+
+/**
+ * The one release per season or cour whose download button leads: your preferred target, else SeaDex's best
+ * release. When several qualify, the first one that can be sent wins, then SeaDex's own order. Owned and excluded
+ * releases never lead, so a season or cour with nothing worth sending recommends nothing.
+ */
+export function recommendedReleases(
+  result: ResultItem,
+  sendable: (release: Release, index: number) => boolean = () => true,
+): Set<number> {
+  const leaders = new Map<string, number>()
+  result.releases.forEach((rel, index) => {
+    if (releaseOwned(result, rel) || rel.excluded_by) return
+    const part = rel.part || ''
+    const targeted = result.releases.some(other => other.target && (other.part || '') === part)
+    if (targeted ? rel.target !== true : rel.kind !== 'best') return
+    const current = leaders.get(part)
+    if (current === undefined || (!sendable(result.releases[current], current) && sendable(rel, index)))
+      leaders.set(part, index)
+  })
+  return new Set(leaders.values())
+}
+
+/**
+ * What sets a release apart from the one recommended over it, as "Dual Audio · 2160p vs 1080p · 1.3 GB vs 200 B";
+ * null when SeaDex lists nothing that tells them apart.
+ */
+export function releaseDifference(rel: Release, leader: Release): string | null {
+  const features = (release: Release) =>
+    new Set(
+      [...(release.dual_audio ? ['Dual Audio'] : []), ...(release.tags || [])].filter(
+        tag => tag.trim().toLowerCase() !== 'best',
+      ),
+    )
+  const own = features(rel)
+  const theirs = features(leader)
+  const sizes = [formatBytes(rel.size) || '0 B', formatBytes(leader.size) || '0 B']
+  const parts = [
+    ...[...own].filter(tag => !theirs.has(tag)),
+    ...[...theirs].filter(tag => !own.has(tag)).map(tag => `no ${tag}`),
+    rel.quality && leader.quality && rel.quality !== leader.quality ? `${rel.quality} vs ${leader.quality}` : null,
+    rel.size > 0 && leader.size > 0 && sizes[0] !== sizes[1] ? `${sizes[0]} vs ${sizes[1]}` : null,
+    rel.torrent_available !== leader.torrent_available
+      ? rel.torrent_available
+        ? 'public magnet'
+        : 'private tracker'
+      : null,
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
 }
 
 export function sendVerdict({
@@ -134,6 +186,7 @@ export function sendVerdict({
   availability,
   transfers,
   fileScope = releaseFileScope(rel),
+  recommended: leaders = recommendedReleases(r),
 }: SendVerdictInput): SendVerdict {
   const active = transfers.filter(transfer => transfer.phase !== 'complete')
   const complete = transfers.length > 0 && active.length === 0
@@ -170,7 +223,9 @@ export function sendVerdict({
       ? phaseLabel(active[0].phase)
       : !usable
         ? protocol === 'usenet'
-          ? 'Usenet unavailable'
+          ? seasonOnUsenet
+            ? 'Season alone not on Usenet'
+            : 'Usenet unavailable'
           : 'Unavailable'
         : protocol === 'usenet'
           ? owned
@@ -188,17 +243,14 @@ export function sendVerdict({
         protocol === 'usenet' ? 'Whole Usenet source' : fileScope.selected ? fileCount : 'Whole release',
         protocol === 'torrent' ? episodes : null,
         protocol === 'torrent' && route.torrent.viaProwlarr ? 'found through Prowlarr' : null,
-        `to ${protocolClientName(protocol)}`,
-        'free space checked on send',
+        // A Usenet source always arrives whole, so its category is the one detail left to say.
+        protocol === 'usenet' ? `to SABnzbd ${categoryNote}` : `to ${protocolClientName(protocol)}`,
       ]
         .filter(Boolean)
         .join(' · ')
     : ''
   // Owned and excluded releases stay available but never look like the next step.
-  const recommended =
-    !owned &&
-    !rel.excluded_by &&
-    (rel.target === true || (rel.kind === 'best' && !r.releases.some(other => other.target)))
+  const recommended = leaders.has(r.releases.indexOf(rel))
   return { protocol, label, enabled, reason, recommended, facts }
 }
 
@@ -292,7 +344,7 @@ export function wholeReleaseVerdict({
             route.torrent.viaProwlarr ? 'found through Prowlarr' : null,
           ]
       )
-        .concat([covered, heldNote, `to ${protocolClientName(protocol)}`, 'free space checked on send'])
+        .concat([covered, heldNote, `to ${protocolClientName(protocol)}`])
         .filter(Boolean)
         .join(' · ')
     : ''

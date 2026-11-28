@@ -1746,7 +1746,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `(() => { const row = document.querySelectorAll('.release-row')[0]; return row.textContent.includes('Whole Usenet source') && row.textContent.includes('Usenet sources cannot be split') && row.textContent.includes('category: sonarr-anime') && !row.querySelector('details > summary') })()`,
+        `(() => { const row = document.querySelectorAll('.release-row')[0]; return row.querySelector('.release-send-facts').textContent === 'Whole Usenet source · to SABnzbd (category: sonarr-anime)' && !row.querySelector('details > summary') })()`,
       ),
       'Usenet warns that the whole unsplittable source lands in the configured category and drops file scoping',
     )
@@ -3945,9 +3945,7 @@ try {
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
     await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
-    assert.ok(
-      await evaluate(`document.querySelector('a[aria-label^="Open Season 2 in AniList"]').href.endsWith('/200')`),
-    )
+    assert.ok(await evaluate(`document.querySelector('a[aria-label^="Season 2 on AniList"]').href.endsWith('/200')`))
     await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
     await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`), 2)

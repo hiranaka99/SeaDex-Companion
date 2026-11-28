@@ -700,7 +700,8 @@ details[open] > summary .disclosure-chevron {
 .details-cour-content {
   padding-bottom: 12px;
 }
-/* Options sit under a rule of their own, apart from the download button above them. */
+/* Options sit under a rule of their own, apart from the download button above them. A dashed border is reserved
+   for "not on SeaDex", so this rule is solid. */
 .details-secondary-actions {
   display: flex;
   align-items: center;
@@ -708,7 +709,7 @@ details[open] > summary .disclosure-chevron {
   gap: 4px 12px;
   margin-top: 16px;
   padding-top: 8px;
-  border-top: 1px dashed var(--color-line);
+  border-top: 1px solid var(--color-line);
 }
 .anime-details-links {
   display: flex;
@@ -781,6 +782,19 @@ details[open] > summary .disclosure-chevron {
   container-type: inline-size;
   container-name: release-details;
 }
+/* A jump lands on a release row the way it lands on a season: a fading tint, and a ring only for the keyboard. */
+.release-row:focus {
+  outline: none;
+}
+.release-row:focus-visible {
+  outline: 2px solid var(--color-accent-bright);
+  outline-offset: 2px;
+}
+/* The row's own season and cour, shown only where the headings above it scroll out of sight. */
+.release-scope {
+  display: none;
+  margin-right: 8px;
+}
 .anime-details-body button,
 .anime-details-body a,
 .anime-details-body summary {
@@ -825,6 +839,9 @@ details[open] > summary .disclosure-chevron {
   }
   .anime-details-body .release-download-button {
     width: 100%;
+  }
+  .release-scope {
+    display: inline;
   }
   .details-verdict {
     grid-template-columns: auto minmax(0, 1fr);

@@ -11,6 +11,8 @@ import {
   createReleaseSends,
   currentAvailability,
   exclusionNote,
+  recommendedReleases,
+  releaseDifference,
   sendVerdict,
   wholeReleaseVerdict,
   type SendApi,
@@ -100,7 +102,7 @@ test('a public torrent release sends the whole release to qBittorrent and is the
     enabled: true,
     reason: 'Send this release to qBittorrent (category: anime)',
     recommended: true,
-    facts: 'Whole release · Ep 1 · to qBittorrent · free space checked on send',
+    facts: 'Whole release · Ep 1 · to qBittorrent',
   })
 })
 
@@ -164,7 +166,7 @@ test('a proven Usenet copy sends the whole source to SABnzbd', () => {
     enabled: true,
     reason: 'Send this release to SABnzbd (category: anime-nzb)',
     recommended: true,
-    facts: 'Whole Usenet source · to SABnzbd · free space checked on send',
+    facts: 'Whole Usenet source · to SABnzbd (category: anime-nzb)',
   })
 })
 
@@ -206,10 +208,42 @@ test('selected files and a preferred target shape the verdict', () => {
   const selected = { ...publicRelease, kind: 'alt' as const, target: true, selected_files: ['Show - 01.mkv'] }
   const verdict = verdictFor(config('torrent_only'), season([selected, publicRelease]))
   assert.equal(verdict.label, 'Download 1 file')
-  assert.equal(verdict.facts, '1 selected file · Ep 1 · to qBittorrent · free space checked on send')
+  assert.equal(verdict.facts, '1 selected file · Ep 1 · to qBittorrent')
   assert.equal(verdict.recommended, true, 'The target leads over the best release')
   const best = verdictFor(config('torrent_only'), season([publicRelease, selected]))
   assert.equal(best.recommended, false, 'A best release steps aside for a target')
+})
+
+test('one release leads each season or cour, even when SeaDex lists several best releases', () => {
+  const second: Release = { ...publicRelease, releaseGroup: 'Group B', dual_audio: true, size: 3000 }
+  const tie = season([publicRelease, second])
+  assert.deepEqual([...recommendedReleases(tie)], [0], 'SeaDex order breaks a tie')
+  assert.equal(verdictFor(config('torrent_only'), tie).recommended, true)
+  assert.equal(
+    verdictFor(config('torrent_only'), tie, { release: second }).recommended,
+    false,
+    'The second best release steps aside',
+  )
+  assert.deepEqual(
+    [...recommendedReleases(tie, release => release === second)],
+    [1],
+    'A release that can be sent leads over one that cannot',
+  )
+  const cours = season([
+    { ...publicRelease, part: 'Cour 1' },
+    { ...second, part: 'Cour 1' },
+    { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
+  ])
+  assert.deepEqual([...recommendedReleases(cours)].sort(), [0, 2], 'Each cour has its own leader')
+  const owned = season([{ ...publicRelease, files_match: true }, second])
+  assert.deepEqual([...recommendedReleases(owned)], [1], 'An owned release never leads')
+})
+
+test('a release names what sets it apart from the one recommended over it', () => {
+  const second: Release = { ...publicRelease, releaseGroup: 'Group B', dual_audio: true, quality: '2160p', size: 3000 }
+  assert.equal(releaseDifference(second, publicRelease), 'Dual Audio · 2160p vs 1080p · 2.9 KB vs 1000 B')
+  assert.equal(releaseDifference(publicRelease, second), 'no Dual Audio · 1080p vs 2160p · 1000 B vs 2.9 KB')
+  assert.equal(releaseDifference({ ...publicRelease, releaseGroup: 'Twin' }, publicRelease), null)
 })
 
 const disk = (changes: Partial<DiskSpaceCheck> = {}): DiskSpaceCheck => ({
@@ -404,7 +438,7 @@ test('a split season offers the whole release beside its own files', () => {
     reason: 'Send the whole release, Seasons 1–3, to qBittorrent (category: anime)',
     // The season's own download stays the card's next step; the whole release is the bigger, deliberate choice.
     recommended: false,
-    facts: 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent · free space checked on send',
+    facts: 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
   })
   // The season-only download keeps its own file count.
   assert.equal(verdictFor(config('torrent_only'), result).label, 'Download 2 files')
@@ -421,7 +455,7 @@ test('the whole release reads as a re-download only when every season it covers 
   assert.equal(some?.label, 'Download whole release')
   assert.equal(
     some?.facts,
-    'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · Seasons 1–2 already hold this release and will be downloaded again · to qBittorrent · free space checked on send',
+    'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · Seasons 1–2 already hold this release and will be downloaded again · to qBittorrent',
   )
   const all = wholeFor(config('torrent_only'), splitSeason(splitRelease([1, 2, 3])))
   assert.equal(all?.label, 'Re-download whole release')
@@ -470,11 +504,11 @@ test('the whole release goes to Usenet as one NZB, which a season alone cannot',
     enabled: true,
     reason: 'Send the whole release, Seasons 1–3, to SABnzbd (category: sonarr-anime)',
     recommended: false,
-    facts: '~7.0 GB · Seasons 1–3 · to SABnzbd · free space checked on send',
+    facts: '~7.0 GB · Seasons 1–3 · to SABnzbd',
   })
   const seasonOnly = verdictFor(config('usenet_only'), result, { availability })
   assert.equal(seasonOnly.enabled, false)
-  assert.equal(seasonOnly.label, 'Usenet unavailable')
+  assert.equal(seasonOnly.label, 'Season alone not on Usenet', 'The label names the constraint, not a dead end')
   assert.equal(seasonOnly.reason, 'Usenet cannot fetch one season alone; download the whole release on Usenet instead')
   // An ordinary season keeps its Usenet download.
   assert.equal(

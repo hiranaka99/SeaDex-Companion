@@ -15,7 +15,7 @@ import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '
 import type { DownloadPhase, DownloadProtocol } from '../api'
 import type { UsenetCandidate } from '../../../shared/usenet-contracts'
 import { DiskLine } from './PlanReview'
-import { categoryPhrase, exclusionNote, releaseFileScope } from '../release-actions'
+import { categoryPhrase, exclusionNote, releaseDifference, releaseFileScope } from '../release-actions'
 import { wrongEpisodesNote } from '../../../shared/episode-order'
 import type { ReleaseActions } from '../useReleaseActions'
 import { DEFAULT_TRACKER_MODE } from '../../../shared/settings'
@@ -158,6 +158,8 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
   const confirmWholeRef = useRef<HTMLButtonElement>(null)
   const lowSpaceRef = useRef<HTMLButtonElement>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
+  const torrentRadioRef = useRef<HTMLButtonElement>(null)
+  const usenetRadioRef = useRef<HTMLButtonElement>(null)
   /**
    * Set when this row's own controls start a send or close an inline alert. Disabling or removing the button that had
    * focus would otherwise drop keyboard focus to the page body, in the middle of a modal.
@@ -287,6 +289,15 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
   const competing = r.releases.filter(other => (other.part || '') === (rel.part || '')).length > 1
   const targeted = Boolean(rel.target) && competing && !verified && !complete && !inClient
   const recommended = verdict.recommended
+  // A second SeaDex best release says why the other one leads and how the two differ, so the choice is informed.
+  const lead = actions.leader && isBest && !owned && !rel.excluded_by && !inClient && !complete ? actions.leader : null
+  const leader = lead?.release
+  const difference = leader ? releaseDifference(rel, leader) : null
+  const leadReason = {
+    preferences: ' from your release preferences',
+    sendable: ', since it can be sent now',
+    order: ', listed first on SeaDex',
+  }
   // While an inline alert asks for a decision, the button it holds back steps aside so the alert leads.
   const held = lowSpace !== null || confirmingRedownload || confirmingWhole || confirmingNzb !== null
   const buttonTone = complete
@@ -334,6 +345,135 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
     : []
   const silentClients = [...new Set(lowSpaceChecks.map(check => clientName(check.client)))]
 
+  /** The button or tracker link that ends the row's decision. */
+  const rowAction =
+    forbidden || (manualOnly && !usenetEnabled)
+      ? // Public-tracker mode never points to a private tracker.
+        !(publicOnly && (privateTracker || !forbidden)) &&
+        manualSource && (
+          <a
+            className={cx(
+              buttonBase,
+              'release-manual-link min-h-11 min-w-0 max-w-full justify-center border-line-strong bg-panel px-3 text-xs text-ink hover:bg-panel-raised hover:no-underline max-[600px]:w-full',
+            )}
+            href={manualSource.href}
+            target="_blank"
+            rel="noopener"
+          >
+            {manualSource.label}
+            <Icon name="chevron-right" size={15} />
+            <span className="sr-only"> (new tab)</span>
+          </a>
+        )
+      : !inClient && (
+          <button
+            ref={downloadRef}
+            type="button"
+            className={cx(
+              buttonBase,
+              'release-download-button min-h-11 min-w-0 max-w-full justify-center px-3 text-xs max-[600px]:w-full',
+              buttonTone,
+            )}
+            disabled={disabled || sendLocked || held}
+            aria-busy={sending}
+            title={buttonTitle}
+            // The accessible name starts with the visible label so voice control can target it.
+            aria-label={`${buttonLabel} · ${r.title} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+            aria-description={buttonTitle}
+            data-recommended={recommended || undefined}
+            onClick={
+              owned
+                ? () => setConfirmingRedownload(true)
+                : holdFocus(() => {
+                    setLastSend('season')
+                    actions.send()
+                  })
+            }
+          >
+            {sending ? (
+              <span
+                className="size-4 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
+                aria-hidden="true"
+              />
+            ) : complete ? (
+              <Icon name="check" size={17} />
+            ) : (
+              <Icon name="download" size={17} />
+            )}
+            <span className="min-w-0 wrap-anywhere">{sending ? `Sending to ${destination}…` : buttonLabel}</span>
+          </button>
+        )
+
+  const showMethod = routes.mode === 'choose' && !inClient && !complete && !forbidden
+  // One stop in the tab order: the chosen method, or the first one that works when the chosen one cannot send.
+  const methodTabStop: DownloadProtocol = (chosen === 'torrent' ? torrentUsable : usenetUsable)
+    ? chosen
+    : torrentUsable
+      ? 'torrent'
+      : 'usenet'
+  const pickMethod = (protocol: DownloadProtocol) => {
+    actions.pickProtocol(protocol)
+    ;(protocol === 'torrent' ? torrentRadioRef : usenetRadioRef).current?.focus()
+  }
+  const methodButton =
+    'touch-target inline-flex min-h-9 cursor-pointer items-center rounded-lg border px-3 text-xs font-semibold transition-colors'
+  const methodPicker = (
+    <div
+      className="release-method flex flex-wrap items-center gap-1.5"
+      role="radiogroup"
+      aria-label={`Download method · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+      onKeyDown={event => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+        event.preventDefault()
+        const next: DownloadProtocol = chosen === 'torrent' ? 'usenet' : 'torrent'
+        if (next === 'torrent' ? torrentUsable : usenetUsable) pickMethod(next)
+      }}
+    >
+      <button
+        ref={torrentRadioRef}
+        type="button"
+        role="radio"
+        aria-checked={chosen === 'torrent'}
+        tabIndex={methodTabStop === 'torrent' ? 0 : -1}
+        disabled={!torrentUsable}
+        title={
+          rel.torrent_available
+            ? 'Download with qBittorrent'
+            : viaProwlarr
+              ? 'Find on the private tracker through Prowlarr and download with qBittorrent'
+              : 'No magnet available (private tracker)'
+        }
+        onClick={() => pickMethod('torrent')}
+        className={cx(
+          methodButton,
+          chosen === 'torrent'
+            ? 'border-accent bg-accent/14 text-ink'
+            : 'border-line bg-panel text-muted hover:text-ink',
+          !torrentUsable && 'cursor-not-allowed opacity-50',
+        )}
+      >
+        Torrent
+      </button>
+      <button
+        ref={usenetRadioRef}
+        type="button"
+        role="radio"
+        aria-checked={chosen === 'usenet'}
+        tabIndex={methodTabStop === 'usenet' ? 0 : -1}
+        disabled={!usenetUsable}
+        title={usenet?.detail || 'Usenet availability not checked'}
+        onClick={() => pickMethod('usenet')}
+        className={cx(
+          methodButton,
+          chosen === 'usenet' ? 'border-sky bg-sky/14 text-ink' : 'border-line bg-panel text-muted hover:text-ink',
+          !usenetUsable && 'cursor-not-allowed opacity-50',
+        )}
+      >
+        Usenet
+      </button>
+    </div>
+  )
+
   return (
     <article
       ref={rowRef}
@@ -352,11 +492,16 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
       data-owned={owned || undefined}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {/* SeaDex's ranking reads as a label of its own, apart from the group name it qualifies. */}
+        {/* On a phone the season and cour headings scroll away, so the row names its own scope. */}
+        <span className="release-scope shrink-0 text-xs font-semibold text-muted">
+          {seasonLabel(r)}
+          {rel.part ? ` · ${rel.part}` : ''}
+        </span>
+        {/* SeaDex's ranking is plain lettering, so it never reads as one of the release's tags. */}
         <span
           className={cx(
-            'release-kind shrink-0 rounded-md border px-1.5 py-px text-xs',
-            isBest ? 'border-line-strong font-bold text-ink' : 'border-line font-semibold text-muted',
+            'release-kind shrink-0 text-xs',
+            isBest ? 'font-extrabold text-ink' : 'font-semibold text-muted',
           )}
         >
           {isBest ? 'Best' : 'Alternative'}
@@ -406,6 +551,18 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
           )}
         </div>
       </div>
+      {leader && (
+        <p className="release-difference m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 wrap-anywhere">
+            <span className="font-semibold text-ink">
+              {leader.releaseGroup} is the suggested pick
+              {leadReason[lead.why]}.
+            </span>{' '}
+            {difference ? `This one: ${difference}.` : 'SeaDex lists the same tags, quality and size for both.'}
+          </span>
+        </p>
+      )}
       {verified && (
         <p className="m-0 mb-3 flex items-start gap-1.5 text-xs font-semibold text-good">
           <Icon name="check" size={14} className="mt-0.5 shrink-0" />
@@ -459,154 +616,6 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">{wrongEpisodes}</span>
         </p>
-      )}
-      {usenetEnabled && !forbidden && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
-          <span
-            className={cx(
-              'font-semibold',
-              usenet
-                ? usenet.usable
-                  ? 'text-good'
-                  : currentAvailability?.aggregate === 'not_checked' || currentAvailability?.aggregate === 'unverified'
-                    ? 'text-muted'
-                    : 'text-warn'
-                : 'text-muted',
-            )}
-          >
-            {usenet ? usenet.label : availabilityLoading ? 'Checking Usenet sources…' : 'Usenet: not checked'}
-          </span>
-          {usenet && !usenet.usable && currentAvailability?.aggregate !== 'not_checked' && (
-            <span className={cx('min-w-0 basis-44 flex-1 wrap-anywhere', checkBlocked ? 'text-warn' : 'text-muted')}>
-              {usenet.detail}
-            </span>
-          )}
-          {rel.torrent_available && (
-            <button
-              type="button"
-              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10"
-              onClick={actions.refresh}
-              title="Re-check AnimeTosho and AmeNZB for this season"
-              aria-label={`Re-check Usenet sources · ${seasonLabel(r)}`}
-            >
-              <Icon name="refresh" size={13} />
-              Re-check
-            </button>
-          )}
-          {prowlarrSearchable && (
-            <button
-              type="button"
-              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10"
-              onClick={actions.search}
-              title="Search the Usenet indexers in Prowlarr for this release. Each NZB checked counts toward the indexer's download limit."
-              aria-label={`${prowlarrSearched ? 'Search Prowlarr again' : 'Search Prowlarr'} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
-            >
-              <Icon name="search" size={13} />
-              {prowlarrSearched ? 'Search again' : 'Search Prowlarr'}
-            </button>
-          )}
-          {usenet?.action === 'check' && (
-            <button
-              type="button"
-              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50"
-              onClick={actions.check}
-              disabled={availabilityRefreshing}
-              title="Fetch the best result's NZB and compare its files with this release. It counts toward the indexer's download limit."
-              aria-label={`Check now · ${seasonLabel(r)} · ${rel.releaseGroup}`}
-            >
-              <Icon name="check" size={13} />
-              Check now
-            </button>
-          )}
-          {currentAvailability?.checked_at && (
-            <span className="basis-full text-muted">
-              {currentAvailability.stale ? 'Last-known cached result' : 'Cached result'} · Last checked{' '}
-              <time dateTime={currentAvailability.checked_at}>
-                {displayDateTimeMinutes(currentAvailability.checked_at)}
-              </time>
-              {availabilityRefreshing ? ' · Refreshing…' : ''}
-            </span>
-          )}
-          {availabilityRefreshing && currentAvailability?.checked_at === '' && (
-            <span className="basis-full text-muted" role="status">
-              Checking Usenet sources. No previous provider check.
-            </span>
-          )}
-          {refreshError && (
-            <span className="basis-full text-warn wrap-anywhere" role="status">
-              Refresh failed: {refreshError}.{' '}
-              {usenetUsable
-                ? 'Last-known availability is still shown. The download review revalidates the source.'
-                : 'Re-check the sources to try again.'}
-            </span>
-          )}
-          {nzbCandidates.length > 0 && (
-            <div className="release-nzb-candidates basis-full">
-              <p className="m-0 text-muted">{candidatesIntro(nzbCandidates)}</p>
-              <ul className="mt-1.5 mb-0 list-none divide-y divide-line rounded-lg border border-line p-0">
-                {nzbCandidates.map(candidate => {
-                  const finding = candidateFinding(candidate)
-                  return (
-                    <li
-                      key={candidate.entry_id}
-                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
-                    >
-                      <div className="min-w-0 flex-1 basis-60">
-                        {candidate.info_url ? (
-                          <a
-                            className="font-semibold text-accent-bright wrap-anywhere"
-                            href={candidate.info_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            {candidate.title || 'Untitled post'}
-                            <span className="sr-only"> on {candidate.indexer || 'the indexer'} (new tab)</span>
-                          </a>
-                        ) : (
-                          <span className="font-semibold text-ink wrap-anywhere">
-                            {candidate.title || 'Untitled post'}
-                          </span>
-                        )}
-                        <span className="mt-0.5 block text-muted">{candidateFacts(candidate)}</span>
-                        {finding.tone === 'warn' ? (
-                          <span className="mt-0.5 flex items-start gap-1.5 text-warn">
-                            <Icon name="alert" size={13} className="mt-0.5 shrink-0" />
-                            <span className="min-w-0">{finding.text}</span>
-                          </span>
-                        ) : (
-                          <span className={cx('mt-0.5 block', finding.tone === 'quiet' ? 'text-muted' : 'text-ink')}>
-                            {finding.text}
-                          </span>
-                        )}
-                      </div>
-                      {candidateChoosable(candidate) && (
-                        <button
-                          type="button"
-                          className={cx(
-                            buttonBase,
-                            'min-h-9 shrink-0 border-line-strong bg-panel px-2.5 text-xs text-ink enabled:hover:bg-panel-raised',
-                          )}
-                          disabled={!routes.usenetReady || inClient || complete || sendLocked || lowSpace !== null}
-                          title={
-                            routes.usenetReady ? 'Send this NZB to SABnzbd after confirming it' : 'Set up SABnzbd first'
-                          }
-                          aria-label={`Download this NZB · ${candidate.title}`}
-                          onClick={() => {
-                            setConfirmingRedownload(false)
-                            setConfirmingNzb(candidate)
-                          }}
-                        >
-                          <Icon name="download" size={14} />
-                          Download this NZB
-                        </button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          )}
-        </div>
       )}
       {whole && !manualOnly && (
         <div className="release-whole mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
@@ -694,56 +703,8 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+      <div className="release-decision flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <div className="min-w-0 flex-1 basis-44">
-          {routes.mode === 'choose' && !inClient && !complete && !forbidden && (
-            <div
-              className="mb-2.5 flex flex-wrap items-center gap-1.5"
-              role="radiogroup"
-              aria-label={`Download method · ${seasonLabel(r)} · ${rel.releaseGroup}`}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={chosen === 'torrent'}
-                disabled={!torrentUsable}
-                title={
-                  rel.torrent_available
-                    ? 'Download with qBittorrent'
-                    : viaProwlarr
-                      ? 'Find on the private tracker through Prowlarr and download with qBittorrent'
-                      : 'No magnet available (private tracker)'
-                }
-                onClick={() => actions.pickProtocol('torrent')}
-                className={cx(
-                  'cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors',
-                  chosen === 'torrent'
-                    ? 'border-accent bg-accent/14 text-ink'
-                    : 'border-line bg-panel text-muted hover:text-ink',
-                  !torrentUsable && 'cursor-not-allowed opacity-50',
-                )}
-              >
-                Torrent
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={chosen === 'usenet'}
-                disabled={!usenetUsable}
-                title={usenet?.detail || 'Usenet availability not checked'}
-                onClick={() => actions.pickProtocol('usenet')}
-                className={cx(
-                  'cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors',
-                  chosen === 'usenet'
-                    ? 'border-sky bg-sky/14 text-ink'
-                    : 'border-line bg-panel text-muted hover:text-ink',
-                  !usenetUsable && 'cursor-not-allowed opacity-50',
-                )}
-              >
-                Usenet
-              </button>
-            </div>
-          )}
           {complete || inClient ? (
             <p className="m-0 text-sm font-semibold text-ink wrap-anywhere">
               {complete ? statusCopy : `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`}
@@ -805,15 +766,18 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
                   </div>
                 )}
               </dl>
-              {sendFacts && (
+              {sendFacts ? (
                 <p className="release-send-facts mt-1.5 mb-0 text-xs text-muted wrap-anywhere">{sendFacts}</p>
+              ) : (
+                disabled && (
+                  // A disabled button cannot be hovered on touch or focused, so its reason is spelled out here.
+                  <p className="release-blocked-reason mt-1.5 mb-0 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
+                    <Icon name="info" size={13} className="mt-0.5 shrink-0" />
+                    <span className="min-w-0">{verdict.reason}</span>
+                  </p>
+                )
               )}
             </>
-          )}
-          {chosen === 'usenet' && !forbidden && (
-            <p className="mt-1 mb-0 text-xs text-muted">
-              Usenet sources cannot be split and are sent to SABnzbd {usenetCategoryNote}.
-            </p>
           )}
           {chosen === 'torrent' && !inClient && !complete && !forbidden && torrentUsable && !fileScope.exact && (
             <p className="mt-1 mb-0 text-xs text-muted">
@@ -825,62 +789,12 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
             </p>
           )}
         </div>
-        {forbidden || (manualOnly && !usenetEnabled)
-          ? // Public-tracker mode never points to a private tracker.
-            !(publicOnly && (privateTracker || !forbidden)) &&
-            manualSource && (
-              <a
-                className={cx(
-                  buttonBase,
-                  'release-manual-link min-h-11 min-w-0 max-w-full justify-center border-line-strong bg-panel px-3 text-xs text-ink hover:bg-panel-raised hover:no-underline max-[600px]:w-full',
-                )}
-                href={manualSource.href}
-                target="_blank"
-                rel="noopener"
-              >
-                {manualSource.label}
-                <Icon name="chevron-right" size={15} />
-                <span className="sr-only"> (new tab)</span>
-              </a>
-            )
-          : !inClient && (
-              <button
-                ref={downloadRef}
-                type="button"
-                className={cx(
-                  buttonBase,
-                  'release-download-button min-h-11 min-w-0 max-w-full justify-center px-3 text-xs max-[600px]:w-full',
-                  buttonTone,
-                )}
-                disabled={disabled || sendLocked || held}
-                aria-busy={sending}
-                title={buttonTitle}
-                // The accessible name starts with the visible label so voice control can target it.
-                aria-label={`${buttonLabel} · ${r.title} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
-                aria-description={buttonTitle}
-                data-recommended={recommended || undefined}
-                onClick={
-                  owned
-                    ? () => setConfirmingRedownload(true)
-                    : holdFocus(() => {
-                        setLastSend('season')
-                        actions.send()
-                      })
-                }
-              >
-                {sending ? (
-                  <span
-                    className="size-4 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
-                    aria-hidden="true"
-                  />
-                ) : complete ? (
-                  <Icon name="check" size={17} />
-                ) : (
-                  <Icon name="download" size={17} />
-                )}
-                <span className="min-w-0 wrap-anywhere">{sending ? `Sending to ${destination}…` : buttonLabel}</span>
-              </button>
-            )}
+        {(showMethod || rowAction) && (
+          <div className="release-action flex min-w-0 max-w-full flex-col items-start gap-2 max-[600px]:w-full min-[601px]:items-end">
+            {showMethod && methodPicker}
+            {rowAction}
+          </div>
+        )}
       </div>
       {lowSpace && (
         <div className="release-alert release-alert-warn mt-3" role="alert">
@@ -1042,6 +956,155 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
               Dismiss
             </button>
           </div>
+        </div>
+      )}
+      {/* Provider bookkeeping sits under the decision it informs, not between the release and its button. */}
+      {usenetEnabled && !forbidden && (
+        <div className="release-usenet mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
+          <span
+            className={cx(
+              'font-semibold',
+              usenet
+                ? usenet.usable
+                  ? 'text-good'
+                  : currentAvailability?.aggregate === 'not_checked' || currentAvailability?.aggregate === 'unverified'
+                    ? 'text-muted'
+                    : 'text-warn'
+                : 'text-muted',
+            )}
+          >
+            {usenet ? usenet.label : availabilityLoading ? 'Checking Usenet sources…' : 'Usenet: not checked'}
+          </span>
+          {usenet && !usenet.usable && currentAvailability?.aggregate !== 'not_checked' && (
+            <span className={cx('min-w-0 basis-44 flex-1 wrap-anywhere', checkBlocked ? 'text-warn' : 'text-muted')}>
+              {usenet.detail}
+            </span>
+          )}
+          {rel.torrent_available && (
+            <button
+              type="button"
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10"
+              onClick={actions.refresh}
+              title="Re-check AnimeTosho and AmeNZB for this season"
+              aria-label={`Re-check Usenet sources · ${seasonLabel(r)}`}
+            >
+              <Icon name="refresh" size={13} />
+              Re-check
+            </button>
+          )}
+          {prowlarrSearchable && (
+            <button
+              type="button"
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10"
+              onClick={actions.search}
+              title="Search the Usenet indexers in Prowlarr for this release. Each NZB checked counts toward the indexer's download limit."
+              aria-label={`${prowlarrSearched ? 'Search Prowlarr again' : 'Search Prowlarr'} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+            >
+              <Icon name="search" size={13} />
+              {prowlarrSearched ? 'Search again' : 'Search Prowlarr'}
+            </button>
+          )}
+          {usenet?.action === 'check' && (
+            <button
+              type="button"
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={actions.check}
+              disabled={availabilityRefreshing}
+              title="Fetch the best result's NZB and compare its files with this release. It counts toward the indexer's download limit."
+              aria-label={`Check now · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+            >
+              <Icon name="check" size={13} />
+              Check now
+            </button>
+          )}
+          {currentAvailability?.checked_at && (
+            <span className="basis-full text-muted">
+              {currentAvailability.stale ? 'Last-known cached result' : 'Cached result'} · Last checked{' '}
+              <time dateTime={currentAvailability.checked_at}>
+                {displayDateTimeMinutes(currentAvailability.checked_at)}
+              </time>
+              {availabilityRefreshing ? ' · Refreshing…' : ''}
+            </span>
+          )}
+          {availabilityRefreshing && currentAvailability?.checked_at === '' && (
+            <span className="basis-full text-muted" role="status">
+              Checking Usenet sources. No previous provider check.
+            </span>
+          )}
+          {refreshError && (
+            <span className="basis-full text-warn wrap-anywhere" role="status">
+              Refresh failed: {refreshError}.{' '}
+              {usenetUsable
+                ? 'Last-known availability is still shown. The download review revalidates the source.'
+                : 'Re-check the sources to try again.'}
+            </span>
+          )}
+          {nzbCandidates.length > 0 && (
+            <div className="release-nzb-candidates basis-full">
+              <p className="m-0 text-muted">{candidatesIntro(nzbCandidates)}</p>
+              <ul className="mt-1.5 mb-0 list-none divide-y divide-line rounded-lg border border-line p-0">
+                {nzbCandidates.map(candidate => {
+                  const finding = candidateFinding(candidate)
+                  return (
+                    <li
+                      key={candidate.entry_id}
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1 basis-60">
+                        {candidate.info_url ? (
+                          <a
+                            className="font-semibold text-accent-bright wrap-anywhere"
+                            href={candidate.info_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {candidate.title || 'Untitled post'}
+                            <span className="sr-only"> on {candidate.indexer || 'the indexer'} (new tab)</span>
+                          </a>
+                        ) : (
+                          <span className="font-semibold text-ink wrap-anywhere">
+                            {candidate.title || 'Untitled post'}
+                          </span>
+                        )}
+                        <span className="mt-0.5 block text-muted">{candidateFacts(candidate)}</span>
+                        {finding.tone === 'warn' ? (
+                          <span className="mt-0.5 flex items-start gap-1.5 text-warn">
+                            <Icon name="alert" size={13} className="mt-0.5 shrink-0" />
+                            <span className="min-w-0">{finding.text}</span>
+                          </span>
+                        ) : (
+                          <span className={cx('mt-0.5 block', finding.tone === 'quiet' ? 'text-muted' : 'text-ink')}>
+                            {finding.text}
+                          </span>
+                        )}
+                      </div>
+                      {candidateChoosable(candidate) && (
+                        <button
+                          type="button"
+                          className={cx(
+                            buttonBase,
+                            'min-h-11 shrink-0 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
+                          )}
+                          disabled={!routes.usenetReady || inClient || complete || sendLocked || lowSpace !== null}
+                          title={
+                            routes.usenetReady ? 'Send this NZB to SABnzbd after confirming it' : 'Set up SABnzbd first'
+                          }
+                          aria-label={`Download this NZB · ${candidate.title}`}
+                          onClick={() => {
+                            setConfirmingRedownload(false)
+                            setConfirmingNzb(candidate)
+                          }}
+                        >
+                          <Icon name="download" size={14} />
+                          Download this NZB
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
         </div>
       )}
       {fileScope.files.length > 0 && !inClient && !complete && chosen !== 'usenet' && !manualOnly && (
