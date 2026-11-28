@@ -40,19 +40,27 @@ interface CardProps {
   onReviewChanges: (ids: string[]) => Promise<void>
 }
 
-function jumpToDetails(id: string) {
-  const target = document.getElementById(id)
-  const body = target?.closest<HTMLElement>('.anime-details-body')
-  if (!target || !body) return
-  let ancestor: HTMLElement | null = target
+/** Opens and scrolls to a season; `landing` narrows the landing to the release row it matches inside that season. */
+function jumpToDetails(id: string, landing?: string) {
+  const section = document.getElementById(id)
+  const body = section?.closest<HTMLElement>('.anime-details-body')
+  if (!section || !body) return
+  let target: HTMLElement = section
+  let ancestor: HTMLElement | null = section
   while (ancestor && ancestor !== body) {
     if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
     ancestor = ancestor.parentElement
   }
-  const disclosure = target.querySelector<HTMLDetailsElement>(':scope > .details-season-disclosure')
+  const disclosure = section.querySelector<HTMLDetailsElement>(':scope > .details-season-disclosure')
   if (disclosure) disclosure.open = true
   // The cours that need a decision open too, so the jump lands on releases instead of more summaries.
-  for (const cour of target.querySelectorAll<HTMLDetailsElement>('.details-cour[data-needs-action]')) cour.open = true
+  for (const cour of section.querySelectorAll<HTMLDetailsElement>('.details-cour[data-needs-action]')) cour.open = true
+  const row = landing ? section.querySelector(landing)?.closest<HTMLElement>('.release-row') : null
+  if (row) {
+    for (let parent = row.parentElement; parent && parent !== body; parent = parent.parentElement)
+      if (parent instanceof HTMLDetailsElement) parent.open = true
+    target = row
+  }
   window.requestAnimationFrame(() => {
     const top = body.scrollTop + target.getBoundingClientRect().top - body.getBoundingClientRect().top
     body.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
@@ -293,14 +301,10 @@ function Card({
           })()
         : null
   const sectionId = (index: number) => `${titleId}-season-${index}`
+  // A title's only season with an upgrade still gets a way in: past owned releases to the one worth sending.
+  const singleUpgrade = seasonCount === 1 && upgradeTargets.length === 1 && reviewTargets.length === 0
   // Seasons waiting on a decision open with the modal, and so does a title's only season.
   const decisionTargets = new Set([...reviewTargets, ...upgradeTargets])
-  const nextActionFor = (index: number) => {
-    if (!action) return null
-    const position = action.targets.indexOf(index)
-    const next = position >= 0 ? action.targets[position + 1] : undefined
-    return next === undefined ? null : { id: sectionId(next), label: detailsSeasonName(group.seasons[next]) }
-  }
   const missingEpisodes = group.seasons.reduce((sum, season) => sum + (season.missing_episode_count || 0), 0)
   const verdictFacts = [
     delta > 0 && `+${formatBytes(delta)} if upgraded`,
@@ -638,8 +642,8 @@ function Card({
                           <p className="details-verdict-facts m-0 text-xs wrap-anywhere">{verdictFacts}</p>
                         )}
                       </div>
-                      {/* A title's only season already opens below the summary, so a jump to it would go nowhere. */}
-                      {action && seasonCount > 1 && (
+                      {/* A title's only season already opens below the summary; its jump lands on the release to send. */}
+                      {action && (seasonCount > 1 || singleUpgrade) && (
                         <div className="details-index">
                           <button
                             type="button"
@@ -647,7 +651,11 @@ function Card({
                               buttonBase,
                               'min-h-11 border-accent/40 bg-accent/10 px-3 text-xs text-accent-bright hover:bg-accent/16',
                             )}
-                            onClick={() => jumpToDetails(sectionId(action.targets[0]))}
+                            onClick={() =>
+                              singleUpgrade
+                                ? jumpToDetails(sectionId(0), '[data-recommended]')
+                                : jumpToDetails(sectionId(action.targets[0]))
+                            }
                           >
                             <Icon name={action.icon} size={15} />
                             {action.label}
@@ -695,8 +703,6 @@ function Card({
                         key={season.key}
                         sectionId={sectionId(index)}
                         defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
-                        nextAction={nextActionFor(index)}
-                        onJump={jumpToDetails}
                         r={season}
                         config={config}
                         actions={seasonActions(season)}

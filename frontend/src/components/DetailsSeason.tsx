@@ -56,9 +56,6 @@ interface Props {
   onCorrectTitleMatch: () => void
   /** Starts expanded: the only season of a title, or one that needs a decision. Later changes never collapse it. */
   defaultOpen: boolean
-  /** The next season that needs a decision, reached from the end of this one. */
-  nextAction: { id: string; label: string } | null
-  onJump: (id: string) => void
 }
 
 export default function DetailsSeason({
@@ -71,8 +68,6 @@ export default function DetailsSeason({
   onCorrectMatch,
   onCorrectTitleMatch,
   defaultOpen,
-  nextAction,
-  onJump,
 }: Props) {
   const root = useRef<HTMLElement>(null)
   const { routes } = actions
@@ -202,9 +197,9 @@ export default function DetailsSeason({
             target="_blank"
             rel="noopener"
             className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
-            aria-label={`Open Season ${r.season} in AniList (new tab)`}
+            aria-label={`Season ${r.season} on AniList (new tab)`}
           >
-            AniList
+            Season {r.season} on AniList
             <Icon name="chevron-right" size={14} />
           </a>,
         ]
@@ -335,6 +330,22 @@ export default function DetailsSeason({
             </p>
           )}
           {!split && <RecommendationNotes notes={r.notes} />}
+          {split && !r.precise_part_ownership && r.have.length > 0 && (
+            <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">
+                Your season files could not be matched to single cours, so no cour below is confirmed as owned. Check
+                which episodes you have before downloading a cour.
+              </span>
+            </p>
+          )}
+          {actions.sendable && (
+            // Said once for the season instead of on every release row: every send checks the disk first.
+            <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted">
+              <Icon name="hard-drive" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">Free space is checked before anything here is sent.</span>
+            </p>
+          )}
           {groups.length === 0 && r.status !== 'missing' && r.status !== 'uncovered' && (
             <p className="mb-3 text-sm text-muted">
               No release details are available. Run a new library scan to refresh this title.
@@ -443,19 +454,6 @@ export default function DetailsSeason({
               </button>
             )}
             {exclusion()}
-            {nextAction && (
-              <button
-                type="button"
-                className={cx(
-                  buttonBase,
-                  'details-next-action ml-auto min-h-11 border-accent/40 bg-accent/10 px-3 text-xs text-accent-bright hover:bg-accent/16',
-                )}
-                onClick={() => onJump(nextAction.id)}
-              >
-                Next: {nextAction.label}
-                <Icon name="chevron-right" size={15} />
-              </button>
-            )}
           </div>
         </div>
       </details>

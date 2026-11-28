@@ -8,6 +8,7 @@ import { reloadDownloads } from './download-store'
 import {
   createReleaseSends,
   currentAvailability,
+  recommendedReleases,
   sameRelease,
   sendKey,
   sendVerdict,
@@ -16,7 +17,7 @@ import {
   type Notify,
   type SendVerdict,
 } from './release-actions'
-import type { Config, GroupedCard, ResultItem } from './types'
+import type { Config, GroupedCard, Release, ResultItem } from './types'
 import { useCardDownloads, useSeasonAvailability } from './useCardDownloads'
 
 /** Everything one release row shows about sending its release, and everything it can do with it. */
@@ -47,6 +48,8 @@ export interface ReleaseActions {
   verdict: SendVerdict
   /** A split season's "Download whole release" button; null where the row has no whole release. */
   whole: SendVerdict | null
+  /** The release recommended over this one in its season or cour; null where this one leads or nothing does. */
+  leader: ReleaseLeader | null
   send: () => void
   /** Sends the whole release: every split season it covers. */
   sendWhole: () => void
@@ -69,6 +72,13 @@ export interface ReleaseActions {
   remove: (entry: DownloadEntry) => void
 }
 
+/** The release that leads a season or cour, and what made it lead over another one. */
+export interface ReleaseLeader {
+  release: Release
+  /** Your release preferences target it, only it can be sent right now, or SeaDex lists it first. */
+  why: 'preferences' | 'sendable' | 'order'
+}
+
 /** What a season's details need beyond layout: its availability state, and each release row's actions. */
 export interface SeasonActions {
   routes: DownloadRoutes
@@ -76,6 +86,8 @@ export interface SeasonActions {
   availabilityError: string | null
   /** Releases with a download still running, whose rows open on their own. */
   activeReleases: number[]
+  /** Something in the season can be sent right now, so the free-space promise applies to it. */
+  sendable: boolean
   /** The season's details opened, so its Usenet availability is looked up. */
   opened: () => void
   release: (index: number) => ReleaseActions
@@ -122,17 +134,28 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
     const key = item.key
     const seasonAvailability = availability[key]
     const downloads = dlBySeason[key] || {}
+    const availabilityOf = (release: Release, index: number) =>
+      currentAvailability(seasonAvailability?.byRelease, release, index)
+    const canSend = (release: Release, index: number) => {
+      const row = availabilityOf(release, index)
+      const works = (route: ReleaseRoute | null) => Boolean(route && (route.torrent.sendable || route.usenet.sendable))
+      // A split season's own files may be refused Usenet while its whole release can still go there.
+      return works(routes.release(item, release, row)) || works(routes.whole(item, release, row))
+    }
+    // One leading release per season or cour, preferring one that can actually be sent.
+    const recommended = recommendedReleases(item, canSend)
     return {
       routes,
       availabilityError: seasonAvailability?.error ?? null,
       activeReleases: Object.entries(downloads)
         .filter(([, state]) => state.transfers.some(transfer => transfer.phase !== 'complete'))
         .map(([index]) => Number(index)),
+      sendable: item.releases.some(canSend),
       opened: () => void load(item),
       release(index) {
         const release = item.releases[index]
         const protocolKey = `${revision}\u0000${configScope}\u0000${key}\u0000${releaseIdentity(release)}`
-        const rowAvailability = currentAvailability(seasonAvailability?.byRelease, release, index)
+        const rowAvailability = availabilityOf(release, index)
         const chosen = protocols[protocolKey]
         const wholeRoute = routes.whole(item, release, rowAvailability, chosen)
         // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its route
@@ -148,7 +171,10 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
           route,
           availability: rowAvailability,
           transfers,
+          recommended,
         }
+        const part = release.part || ''
+        const leaderIndex = [...recommended].find(other => (item.releases[other].part || '') === part)
         const sendingRow = sameRelease(sendState.sending, ref)
         return {
           transfers,
@@ -165,6 +191,17 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
           protocol: route.protocol,
           verdict: sendVerdict(verdictInput),
           whole: wholeRoute ? wholeReleaseVerdict({ ...verdictInput, route: wholeRoute }) : null,
+          leader:
+            leaderIndex === undefined || leaderIndex === index
+              ? null
+              : {
+                  release: item.releases[leaderIndex],
+                  why: item.releases[leaderIndex].target
+                    ? 'preferences'
+                    : canSend(item.releases[leaderIndex], leaderIndex) && !canSend(release, index)
+                      ? 'sendable'
+                      : 'order',
+                },
           send: () => void sends.send(item, index, route.protocol),
           sendWhole: () => void sends.sendWhole(item, index, wholeRoute?.protocol ?? route.protocol),
           sendAnyway: () => void sends.sendAnyway(item, index),
