@@ -36,6 +36,10 @@ _Avoid_: sub-season, part (a part is a piece of one season), cour
 A release listed on split seasons, taken without the season narrowing: every file of its torrent, covering each split season that lists it.
 _Avoid_: full release, complete series, batch
 
+**Multi-series release**:
+A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own.
+_Avoid_: batch, franchise batch
+
 **Excluded release**:
 A listed release that the release preferences, a private tracker Prowlarr cannot reach, or episode numbering that does not fit the series' episode order rule out as a download target. It stays listed and can still be downloaded on its own, unless it was excluded for its episode numbering: Sonarr would import those files onto the wrong episodes.
 _Avoid_: ignored release

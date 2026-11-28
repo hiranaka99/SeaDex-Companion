@@ -1,7 +1,7 @@
 import type { Release, ResultItem } from '../../shared/contracts.js'
 import { normalizeTorrentPath, releaseForbidden } from '../../shared/download-plan.js'
 import { normalizeInfoHash } from '../../shared/ids.js'
-import { VIDEO_FILE, sameRelease } from '../../shared/releases.js'
+import { VIDEO_FILE, episodeFromFilename, sameRelease } from '../../shared/releases.js'
 
 const label = (release: Release) => `${release.releaseGroup} (${release.tracker})`
 const partOf = (release: Release) => release.part || 'the season'
@@ -39,13 +39,34 @@ function selectedFilesOf(release: Release): string[] {
 }
 
 /**
+ * Selected files by the episode each names, read as file scoping reads them: explicitly labelled episodes win over
+ * unlabelled numbers. Files that name no episode are left out.
+ */
+function filesByEpisode(files: string[]): Map<string, string[]> {
+  const parsed = files.flatMap(file => {
+    const episode = episodeFromFilename(file)
+    return episode ? [{ file, episode }] : []
+  })
+  const explicit = parsed.some(({ episode }) => episode.explicit)
+  const byEpisode = new Map<string, string[]>()
+  for (const { file, episode } of parsed) {
+    if (explicit && !episode.explicit) continue
+    const key = episode.season === null ? String(episode.episode) : `S${episode.season}E${episode.episode}`
+    byEpisode.set(key, [...(byEpisode.get(key) || []), file])
+  }
+  return byEpisode
+}
+
+/**
  * Rules every season result's release listing keeps, whatever the catalog and library:
  * - each part selects its own files, so no source file is selected for two parts (whether selected explicitly
  *   or by taking the whole source);
  * - a part lists each release once, so two listings proven to be one release (a shared torrent, or the same
  *   video files byte for byte) never appear in the same part;
  * - a release excluded for its episode order is never the target and never offers a download, so it selects no
- *   files of its own.
+ *   files of its own;
+ * - a release's selected files name each episode once, so a multi-series release never selects another series'
+ *   files that share the part's episode numbers.
  * Returns one sentence per broken rule, empty when the listing keeps them all.
  */
 export function listingViolations(result: ResultItem): string[] {
@@ -59,6 +80,11 @@ export function listingViolations(result: ResultItem): string[] {
       // Never downloaded, so it takes no file from another part.
       continue
     }
+    for (const [episode, files] of filesByEpisode(release.selected_files || []))
+      if (files.length > 1)
+        violations.push(
+          `${label(release)} selects ${files.length} files for episode ${episode} in ${partOf(release)}: ${files.map(file => `"${file}"`).join(', ')}`,
+        )
     for (const file of new Set(selectedFilesOf(release))) {
       const path = normalizeTorrentPath(file)
       const earlier = new Set<string>()

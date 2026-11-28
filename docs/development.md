@@ -60,17 +60,23 @@ Rules that conflict with deliberate patterns in this codebase are switched off i
 
 Tests that look up hashes, search Prowlarr or sweep build their own Usenet runtime with `testUsenetRuntime` from `tests/support/usenet-runtime.ts`, and hand it their fake hash indexers and Prowlarr as its `fetch`. The global `fetch` fakes only the download clients and other services. `restart()` simulates a new process on the same data paths, and `fresh()` one on empty data paths.
 
-Tests that assess a season import `assessSeason` from `tests/support/assessment.ts`. It fails any result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice in a part, or a release excluded for its episode order that is the target or selects files.
+Tests that assess a season import `assessSeason` from `tests/support/assessment.ts`. It fails any result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice in a part, a release excluded for its episode order that is the target or selects files, or a release whose selected files name one episode twice.
 
 ### Replaying SeaDex entries
 
-When a title's releases look wrong (listed twice, scoped to the wrong episodes, the wrong target), replay its real SeaDex entries before reading code:
+When a title's releases look wrong (listed twice, scoped to the wrong episodes, the wrong target), replay its real SeaDex entries before reading code. Start from the title:
+
+```sh
+npm run replay:seadex -- --series "To LOVE-Ru" --files
+```
+
+`--series` looks the title up on AniList as a scan does and replays every season of its match with AniList's IDs, episode counts and titles (`--season <n>` replays one). It fetches the seasons' entries from seadex.moe and assesses each for a one-title library that holds every episode of the season. It then prints each part's releases with the episodes they select, and lists any broken listing rule with exit code 1. `--files` also prints every file of each release, `+` picked and `-` left out. Run it with `--help` for every option. `--save <file>` keeps the fetched entries, and `--from <file>` replays them offline.
+
+To replay entries by hand, as for a season whose Sonarr numbering differs from AniList's, give the AniList IDs (one per part, in order) and their episode counts:
 
 ```sh
 npm run replay:seadex -- --alid 131518,162670 --episodes 11,11 --season 3 --own sam
 ```
-
-It fetches the entries from seadex.moe (one AniList ID per part, in order) and assesses them for a one-title library that holds every episode of the season. It then prints each part's releases with the episodes they select, and lists any broken listing rule with exit code 1. Run it with `--help` for every option. `--save <file>` keeps the fetched entries, and `--from <file>` replays them offline.
 
 `--episodes` gives AniList's count per part. When the series follows another episode order than AniList, also pass the Sonarr season's own count with `--season-episodes` and the order with `--order` (`official`, `dvd`…, as Sonarr v5 names it; leave it out to replay a Sonarr v3 series). `--own-files <group>` puts that group's listed files in the library byte for byte, so ownership is proven by file size rather than by group name. For example, Panty & Stocking's Season 2 in DVD order, where NAN0's 30 segment files do not fit:
 
@@ -78,9 +84,15 @@ It fetches the entries from seadex.moe (one AniList ID per part, in order) and a
 npm run replay:seadex -- --alid 151799 --episodes 13 --season 2 --season-episodes 13 --order dvd --own GetItTwisted
 ```
 
+A multi-series release (see `GLOSSARY.md`) needs each part's AniList title, which a scan takes from AniList. `--series` passes it; with `--alid`, give `--title` once per part, in the same order. Without it, the replay selects every series' files. For example, To LOVE-Ru's Season 1 from Holomux's multi-series release:
+
+```sh
+npm run replay:seadex -- --alid 3455 --episodes 26 --title "To LOVE-Ru"
+```
+
 For an entry that TVDB splits into several Sonarr seasons (split seasons), pass `--split` with each season's episode count instead of `--episodes` and `--season`, for example `npm run replay:seadex -- --alid 269 --split 20,21,22,28,21,24,16,18,22,35,6,21,40,28,22,22` for Bleach. It prints every split season's releases and, for each release that covers more than its season, the seasons and files of its whole release. `replaySplitCatalog` does the same from a test.
 
-To turn a case into a regression test, save the entries under `tests/fixtures/seadex/` and call `replayCatalog` from `tests/support/seadex-replay.ts`, as `tests/seadex-replay.test.ts` does.
+To turn a case into a regression test, save the entries under `tests/fixtures/seadex/` and call `replayCatalog` from `tests/support/seadex-replay.ts`, as `tests/seadex-replay.test.ts` does. Each part there takes an optional `title`, as `--title` does.
 
 See [maintainability notes](maintainability.md) for runtime ownership, persistence, and compatibility details.
 

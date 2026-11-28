@@ -1,7 +1,7 @@
 import { normalizeInfoHash } from '../shared/ids.js'
 import { normalizeTorrentPath, releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import { VIDEO_FILE, sameRelease, episodeFromFilename, type ParsedEpisode } from '../shared/releases.js'
+import { VIDEO_FILE, sameRelease, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
 import type {
   ReleaseCandidate,
   Release,
@@ -229,9 +229,59 @@ export function scopeReleaseToSeasonRange(
 }
 
 /**
+ * The words of a title, so "To LOVE-Ru: Darkness" and "To LOVE-Ru Darkness" compare as the same title. An ordinal
+ * reads as its number, as AniList's "Darkness 2" names the series a release calls "Darkness 2nd".
+ */
+function titleWords(title: string): Set<string> {
+  return new Set(
+    title
+      .normalize('NFKD')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .map(word => word.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1')),
+  )
+}
+
+/** How alike two titles are: the share of all their words that both have. */
+function titleLikeness(left: Set<string>, right: Set<string>): number {
+  const shared = [...left].filter(word => right.has(word)).length
+  return shared / (left.size + right.size - shared || 1)
+}
+
+/**
+ * A multi-series release numbers each series from 1, so one episode number names files of several series:
+ * "To LOVE-Ru 03" and "To LOVE-Ru Darkness 03". When an episode number repeats under different series titles, keeps
+ * the files of the series whose title is most like one of the entry's titles. Keeps every file when no number
+ * repeats, or when no series title stands out.
+ */
+function entrySeriesFiles<T extends { file: { name: string }; parsed: ParsedEpisode | null }>(
+  files: T[],
+  titles: string[],
+): T[] {
+  const seriesOf = new Map(files.map(item => [item, [...titleWords(episodeTitle(item.file.name) || '')].join(' ')]))
+  const seriesByEpisode = new Map<number, Set<string>>()
+  for (const [item, series] of seriesOf) {
+    const episode = item.parsed!.episode
+    seriesByEpisode.set(episode, (seriesByEpisode.get(episode) || new Set()).add(series))
+  }
+  if (![...seriesByEpisode.values()].some(series => series.size > 1)) return files
+  const wanted = titles.map(titleWords).filter(words => words.size)
+  const ranked = [...new Set(seriesOf.values())]
+    .map(series => ({
+      series,
+      likeness: Math.max(0, ...wanted.map(words => titleLikeness(titleWords(series), words))),
+    }))
+    .sort((left, right) => right.likeness - left.likeness)
+  if (!ranked[0].likeness || ranked[0].likeness === ranked[1]?.likeness) return files
+  return files.filter(item => seriesOf.get(item) === ranked[0].series)
+}
+
+/**
  * Restrict downloads to regular episodes. For split cours this also scopes a
  * whole-season torrent to the current cour; for normal seasons it removes
- * specials, extras, and other files when the full episode set is identifiable.
+ * specials, extras, and other files when the full episode set is identifiable. In a multi-series release, only
+ * the series named like one of `titles` (the entry's and the season's) is selected.
  */
 export function scopeReleaseToPart(
   release: ReleaseCandidate,
@@ -240,6 +290,7 @@ export function scopeReleaseToPart(
   partCount: number,
   episodeOffset?: number,
   targetSeason?: number,
+  titles: string[] = [],
 ): ReleaseCandidate {
   const files = release.source_files || []
   if (!episodeCount || episodeCount <= 0 || !files.length) return release
@@ -263,13 +314,13 @@ export function scopeReleaseToPart(
       : ([...seasonFrequency].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null)
   const inScope = (season: number | null): boolean =>
     primarySeason !== null ? season === primarySeason : season === null
-  const episodeNumbers = [
-    ...new Set(
-      parsed
-        .filter(item => item.parsed && Number.isInteger(item.parsed.episode) && inScope(item.parsed.season))
-        .map(item => item.parsed!.episode),
-    ),
-  ].sort((left, right) => left - right)
+  const episodeFiles = entrySeriesFiles(
+    parsed.filter(item => item.parsed && Number.isInteger(item.parsed.episode) && inScope(item.parsed.season)),
+    titles,
+  )
+  const episodeNumbers = [...new Set(episodeFiles.map(item => item.parsed!.episode))].sort(
+    (left, right) => left - right,
+  )
   const splitSeason = partCount > 1
   if (episodeNumbers.length < episodeCount) return release
 
@@ -283,9 +334,7 @@ export function scopeReleaseToPart(
   if (selectedNumbers.length < episodeCount) return release
   const selected = new Set(selectedNumbers)
   const partNumber = partIndex + 1
-  const selectedEpisodeFiles = parsed.filter(
-    ({ parsed: episode }) => episode && selected.has(episode.episode) && inScope(episode.season),
-  )
+  const selectedEpisodeFiles = episodeFiles.filter(({ parsed: episode }) => selected.has(episode!.episode))
   const selectedEpisodeFileSet = new Set(selectedEpisodeFiles.map(({ file }) => file))
   // The catalog may already have narrowed source_files to one season/cour while
   // the underlying torrent still contains other seasons or extras.
