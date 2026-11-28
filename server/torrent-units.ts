@@ -171,7 +171,6 @@ export async function planTorrentUnits(
               scope_unknown: widen.bytes === null,
               labels: [row.label],
               selections: [{ key: row.key, release: row.release }],
-              ...(row.links?.length ? { links: row.links } : {}),
               requiresAck: false,
               send: { requestedPaths: widen.scope || [], widen: { addPaths: widen.addPaths } },
             })
@@ -192,7 +191,6 @@ export async function planTorrentUnits(
             scope_unknown: estimate?.bytes === null && !estimate?.existing,
             labels: [row.label],
             selections: [{ key: row.key, release: row.release }],
-            ...(row.links?.length ? { links: row.links } : {}),
             requiresAck: false,
             ...(torrent ? { sourceAlias: torrent.sourceId } : {}),
             send: {

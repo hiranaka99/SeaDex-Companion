@@ -3,12 +3,8 @@
 // the rows out.
 
 import { downloadCategory } from '../../shared/arr-instances.js'
-import {
-  normalizeTorrentPath as normalizeFile,
-  releaseForbidden,
-  releaseOwned,
-  wholeRelease,
-} from '../../shared/download-plan.js'
+import { normalizeTorrentPath as normalizeFile, releaseForbidden, releaseOwned } from '../../shared/download-plan.js'
+import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import { episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail } from '../../shared/episode-order.js'
@@ -117,6 +113,7 @@ export interface SendVerdictInput {
   release: Release
   config: Config | null
   routes: DownloadRoutes
+  /** The route of the send the verdict is for: the season's files, or for `wholeReleaseVerdict` the whole release. */
   route: ReleaseRoute
   /** The release's Usenet availability, already checked against its identity. */
   availability?: UsenetAvailabilityResult
@@ -192,9 +189,7 @@ export function sendVerdict({
   const complete = transfers.length > 0 && active.length === 0
   const inClient = active.length > 0
   const protocol = route.protocol
-  // An NZB carries its whole source, so a split season's own files go by torrent; Usenet gets the whole release.
-  const seasonOnUsenet = protocol === 'usenet' && hasWholeRelease(r, rel)
-  const usable = protocol === 'torrent' ? route.torrent.sendable : route.usenet.sendable && !seasonOnUsenet
+  const usable = protocol === 'torrent' ? route.torrent.sendable : route.usenet.sendable
   const enabled = !inClient && !complete && usable
   const owned = releaseOwned(r, rel)
   const categoryNote = categoryPhrase(config, r, protocol)
@@ -206,8 +201,8 @@ export function sendVerdict({
       ? `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`
       : !usable && route.blocked
         ? route.blocked
-        : seasonOnUsenet
-          ? 'Usenet cannot fetch one season alone; download the whole release on Usenet instead'
+        : protocol === 'usenet' && route.usenet.refused
+          ? route.usenet.refused
           : protocol === 'usenet'
             ? usable
               ? `Send this release to SABnzbd ${categoryNote}`
@@ -223,7 +218,7 @@ export function sendVerdict({
       ? phaseLabel(active[0].phase)
       : !usable
         ? protocol === 'usenet'
-          ? seasonOnUsenet
+          ? route.usenet.refused
             ? 'Season alone not on Usenet'
             : 'Usenet unavailable'
           : 'Unavailable'
@@ -254,15 +249,6 @@ export function sendVerdict({
   return { protocol, label, enabled, reason, recommended, facts }
 }
 
-/**
- * The row is a split season's listing of a release that covers more than this season. A release whose numbering does
- * not fit the episode order is never downloaded, whole or not.
- */
-export const hasWholeRelease = (result: ResultItem, release: Release): boolean =>
-  Boolean(
-    result.split_seasons?.length && (release.whole_release?.seasons.length || 0) > 1 && !releaseForbidden(release),
-  )
-
 /** "Season 2", "Seasons 1–16", or "Seasons 1, 3 and 5" for seasons that do not follow on. */
 export function seasonsLabel(seasons: number[]): string {
   const sorted = [...new Set(seasons)].sort((left, right) => left - right)
@@ -275,8 +261,9 @@ export function seasonsLabel(seasons: number[]): string {
 
 /**
  * What a split season row's "Download whole release" button offers: the same release without the season narrowing,
- * every split season it covers in one torrent or one NZB. Null where the row has no whole release to offer. Only a
- * download of the whole release counts as sent; one of this season's files alone leaves the rest to switch on.
+ * every split season it covers in one torrent or one NZB. `route` is the whole release's (`DownloadRoutes.whole`).
+ * Null where the row has no whole release to offer. Only a download of the whole release counts as sent; one of this
+ * season's files alone leaves the rest to switch on.
  */
 export function wholeReleaseVerdict({
   result: r,
@@ -286,16 +273,16 @@ export function wholeReleaseVerdict({
   availability,
   transfers,
 }: SendVerdictInput): SendVerdict | null {
-  if (!hasWholeRelease(r, rel)) return null
-  const { seasons, held } = rel.whole_release!
-  const whole = transfers.filter(transfer => !transfer.scope?.length)
+  const offered = wholeReleaseOf(r, rel)
+  if (!offered) return null
+  const { seasons, held, everyHeld } = offered
+  const whole = transfers.filter(wholeTransfer)
   const active = whole.filter(transfer => transfer.phase !== 'complete')
   const complete = whole.length > 0 && active.length === 0
   const inClient = active.length > 0
   const protocol = route.protocol
   const usable = protocol === 'torrent' ? route.torrent.sendable : route.usenet.sendable
   const enabled = !inClient && !complete && usable
-  const everyHeld = seasons.every(season => held.includes(season))
   const covered = seasonsLabel(seasons)
   const reason = complete
     ? `Download completed in ${clientName(whole[0].client)}`

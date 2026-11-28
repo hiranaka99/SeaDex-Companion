@@ -39,7 +39,10 @@ export interface ReleaseActions {
   /** Usenet availability of this very release. */
   availability: UsenetAvailabilityResult | undefined
   availabilityLoading: boolean
+  /** The route of this season's own files. */
   route: ReleaseRoute
+  /** The route of the whole release; null where the row has none. */
+  wholeRoute: ReleaseRoute | null
   /** The protocol a send uses, with the download mode and the person's choice applied. */
   protocol: DownloadProtocol
   verdict: SendVerdict
@@ -134,8 +137,10 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
     const availabilityOf = (release: Release, index: number) =>
       currentAvailability(seasonAvailability?.byRelease, release, index)
     const canSend = (release: Release, index: number) => {
-      const route = routes.release(release, availabilityOf(release, index))
-      return route.torrent.sendable || route.usenet.sendable
+      const row = availabilityOf(release, index)
+      const works = (route: ReleaseRoute | null) => Boolean(route && (route.torrent.sendable || route.usenet.sendable))
+      // A split season's own files may be refused Usenet while its whole release can still go there.
+      return works(routes.release(item, release, row)) || works(routes.whole(item, release, row))
     }
     // One leading release per season or cour, preferring one that can actually be sent.
     const recommended = recommendedReleases(item, canSend)
@@ -151,7 +156,11 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
         const release = item.releases[index]
         const protocolKey = `${revision}\u0000${configScope}\u0000${key}\u0000${releaseIdentity(release)}`
         const rowAvailability = availabilityOf(release, index)
-        const route = routes.release(release, rowAvailability, protocols[protocolKey])
+        const chosen = protocols[protocolKey]
+        const wholeRoute = routes.whole(item, release, rowAvailability, chosen)
+        // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its route
+        // decides it, and the season's own send then explains why it cannot.
+        const route = routes.release(item, release, rowAvailability, chosen ?? wholeRoute?.protocol)
         const transfers = downloads[index]?.transfers || []
         const ref = { key, release: index }
         const verdictInput = {
@@ -178,9 +187,10 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
           availability: rowAvailability,
           availabilityLoading: Boolean(seasonAvailability?.loading),
           route,
+          wholeRoute,
           protocol: route.protocol,
           verdict: sendVerdict(verdictInput),
-          whole: wholeReleaseVerdict(verdictInput),
+          whole: wholeRoute ? wholeReleaseVerdict({ ...verdictInput, route: wholeRoute }) : null,
           leader:
             leaderIndex === undefined || leaderIndex === index
               ? null
@@ -193,7 +203,7 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
                       : 'order',
                 },
           send: () => void sends.send(item, index, route.protocol),
-          sendWhole: () => void sends.sendWhole(item, index, route.protocol),
+          sendWhole: () => void sends.sendWhole(item, index, wholeRoute?.protocol ?? route.protocol),
           sendAnyway: () => void sends.sendAnyway(item, index),
           sendNzb: nzb => void sends.send(item, index, 'usenet', nzb),
           pickProtocol: protocol => setProtocols(current => ({ ...current, [protocolKey]: protocol })),

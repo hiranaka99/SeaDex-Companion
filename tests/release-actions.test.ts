@@ -88,7 +88,7 @@ const verdictFor = (settings: Config, result: ResultItem, changes: Partial<Param
     release: result.releases[0],
     config: settings,
     routes,
-    route: routes.release(result.releases[0], changes.availability),
+    route: routes.release(result, result.releases[0], changes.availability),
     transfers: [],
     ...changes,
   })
@@ -130,7 +130,7 @@ test('a release names the category of the instance it came from, or that it has 
     release: publicRelease,
     config: settings,
     routes,
-    route: routes.release(publicRelease, row('available'), 'usenet'),
+    route: routes.release(additional, publicRelease, row('available'), 'usenet'),
     availability: row('available'),
     transfers: [],
   })
@@ -418,15 +418,19 @@ const splitSeason = (release: Release) => season([release], { season: 2, split_s
 /** The whole-release verdict for the first release of `result`. */
 const wholeFor = (settings: Config, result: ResultItem, changes: Partial<Parameters<typeof sendVerdict>[0]> = {}) => {
   const routes = downloadRoutes(settings)
-  return wholeReleaseVerdict({
-    result,
-    release: result.releases[0],
-    config: settings,
-    routes,
-    route: routes.release(result.releases[0], changes.availability),
-    transfers: [],
-    ...changes,
-  })
+  const route = routes.whole(result, result.releases[0], changes.availability)
+  return (
+    route &&
+    wholeReleaseVerdict({
+      result,
+      release: result.releases[0],
+      config: settings,
+      routes,
+      route,
+      transfers: [],
+      ...changes,
+    })
+  )
 }
 
 test('a split season offers the whole release beside its own files', () => {
@@ -445,9 +449,6 @@ test('a split season offers the whole release beside its own files', () => {
   // An ordinary season, or a release of this season alone, has no whole-release action.
   assert.equal(wholeFor(config('torrent_only'), season([splitRelease()])), null)
   assert.equal(wholeFor(config('torrent_only'), splitSeason({ ...splitRelease(), whole_release: undefined })), null)
-  // Nor does a release whose numbering does not fit the episode order: it is never downloaded.
-  const misfit: Release = { ...splitRelease(), excluded_by: 'Does not fit', excluded_kind: 'episode_order' }
-  assert.equal(wholeFor(config('torrent_only'), splitSeason(misfit)), null)
 })
 
 test('the whole release reads as a re-download only when every season it covers holds it', () => {
@@ -555,7 +556,7 @@ test('a release excluded for its episode order offers no torrent or Usenet downl
   const result = season([misfitRelease], { season: 2 })
   assert.equal(routes.usenetSearchable(misfitRelease), false)
   for (const chosen of ['torrent', 'usenet'] as const) {
-    const route = routes.release(misfitRelease, row('available'), chosen)
+    const route = routes.release(result, misfitRelease, row('available'), chosen)
     assert.equal(route.torrent.sendable, false)
     assert.equal(route.usenet.sendable, false)
     assert.equal(route.usenet.pending, false)

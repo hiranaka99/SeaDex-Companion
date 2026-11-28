@@ -27,8 +27,8 @@ import {
   releaseDict,
 } from './matching.js'
 import { verifyPart, type PartVerification } from './verification.js'
-import { sameRelease, wholeReleaseIdentity } from '../shared/releases.js'
-import { releaseForbidden, releaseOwned } from '../shared/download-plan.js'
+import { sameRelease } from '../shared/releases.js'
+import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import {
@@ -655,35 +655,4 @@ export function assessSeason({
     best_size: bestSize,
     releases,
   }
-}
-
-/**
- * Gives each release of a split season its whole release: the title's split seasons that list the same release, each
- * narrowed to its own files, and those whose library already holds it. Only a release that covers more than its own
- * season gets one. `results` are the seasons of one library title; nothing else of them changes.
- */
-export function linkSplitSeasons(results: ResultItem[]): ResultItem[] {
-  return results.map(result => {
-    const splits = result.split_seasons
-    if (!splits?.length) return result
-    const siblings = results.filter(
-      other => other.library_key === result.library_key && other.season !== null && splits.includes(other.season),
-    )
-    return {
-      ...result,
-      releases: result.releases.map(release => {
-        const identity = wholeReleaseIdentity(release)
-        const listings = siblings.flatMap(sibling => {
-          const copy = sibling.releases.find(other => wholeReleaseIdentity(other) === identity)
-          return copy ? [{ season: sibling.season!, held: releaseOwned(sibling, copy) }] : []
-        })
-        const seasons = [...new Set(listings.map(listing => listing.season))].sort((a, b) => a - b)
-        if (seasons.length < 2) return release
-        const held = [...new Set(listings.filter(listing => listing.held).map(listing => listing.season))].sort(
-          (a, b) => a - b,
-        )
-        return { ...release, whole_release: { seasons, held } }
-      }),
-    }
-  })
 }

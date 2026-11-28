@@ -321,7 +321,7 @@ test('a pending Usenet check sends a release over Usenet in bulk review as on it
   const rows = availabilityFor(item, 'not_checked', { search: 'prowlarr' })
   const row = rows[optionAvailabilityKey(item, option)]
   assert.equal(reviewProtocol(USENET, rows, item, option), 'usenet')
-  assert.equal(USENET.release(privateRelease, row).protocol, 'usenet')
+  assert.equal(USENET.release(item, privateRelease, row).protocol, 'usenet')
   assert.equal(reviewProtocol(USENET, rows, item, option, 'torrent'), 'torrent', 'a choice stands')
 })
 

@@ -29,7 +29,7 @@ import {
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
 import { rowKey } from '../shared/ids.js'
-import { wholeRelease } from '../shared/download-plan.js'
+import { wholeRelease } from '../shared/split-season.js'
 
 /** A plan failed acceptance validation; the status is the HTTP status the route reports. */
 export class PlanRejected extends HttpError {
@@ -67,7 +67,7 @@ function cardFor(unit: SubmissionUnit, resultsByKey: Map<string, ResultItem>) {
   const listed = result?.releases[first.release]
   if (!result || !listed) return undefined
   // A whole-release send downloads the release on every split season, not the card's season files.
-  const release = unit.links?.length ? wholeRelease(listed) : listed
+  const release = unit.whole_release ? wholeRelease(listed) : listed
   return {
     title: result.title || result.key,
     season: result.season ?? null,

@@ -1,0 +1,108 @@
+// The split-season module: which split seasons list the same release, when a row offers its whole release, and
+// what a season's own files may be sent by.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Release, ResultItem } from '../shared/contracts.js'
+import { linkSplitSeasons, seasonAlone, splitSiblings, wholeReleaseOf, wholeTransfer } from '../shared/split-season.js'
+import { normalizeResults } from '../server/result-model.js'
+
+const HASH = 'a'.repeat(40)
+const FILES = [1, 2, 3, 4, 5, 6].map(number => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1 }))
+
+/** The release on one split season, narrowed to that season's two files. */
+const listing = (season: number, changes: Partial<Release> = {}): Release => ({
+  kind: 'best',
+  releaseGroup: 'Group',
+  tracker: 'Nyaa',
+  quality: '1080p',
+  tags: [],
+  size: 2,
+  info_hashes: [HASH],
+  torrent_available: true,
+  selected_files: FILES.slice((season - 1) * 2, season * 2).map(file => file.name),
+  torrent_files: [{ hash: HASH, files: FILES }],
+  ...changes,
+})
+
+const splitSeason = (season: number, changes: Partial<ResultItem> = {}, release: Partial<Release> = {}) =>
+  ({
+    key: `bleach-${season}`,
+    arr: 'Sonarr',
+    title: 'Bleach',
+    season,
+    split_seasons: [1, 2, 3],
+    library_key: 'Sonarr:item30',
+    status: 'upgrade',
+    have: [],
+    releases: [listing(season, release)],
+    ...changes,
+  }) as unknown as ResultItem
+
+const wholeOf = (results: ResultItem[], season: number) =>
+  results.find(result => result.season === season)!.releases[0].whole_release
+
+test('a release listed on several split seasons names them all, and those that hold it', () => {
+  const linked = linkSplitSeasons([splitSeason(1, { have: ['Group'] }), splitSeason(2), splitSeason(3)])
+  for (const season of [1, 2, 3]) assert.deepEqual(wholeOf(linked, season), { seasons: [1, 2, 3], held: [1] })
+})
+
+test('only the same release on the same title in the same instance is linked', () => {
+  const otherInstance = splitSeason(3, { key: 'other-3', library_key: 'Sonarr@uhd:item30' })
+  const otherRelease = splitSeason(2, {}, { releaseGroup: 'Other' })
+  const linked = linkSplitSeasons([splitSeason(1), otherRelease, otherInstance])
+  // Season 1 is the only season of its title that lists Group's release, so it has no whole release.
+  assert.equal(wholeOf(linked, 1), undefined)
+  assert.deepEqual(splitSiblings(splitSeason(1), listing(1), [splitSeason(1), splitSeason(2), otherInstance]), [
+    { key: 'bleach-2', release: 0 },
+  ])
+  // A season outside the title's split seasons is not a sibling either.
+  const unsplit = splitSeason(4, { split_seasons: undefined })
+  assert.deepEqual(splitSiblings(splitSeason(1), listing(1), [splitSeason(1), unsplit]), [])
+})
+
+test('a release that misfits the episode order on any split season offers no whole release on any', () => {
+  const misfit = { excluded_by: 'Does not fit', excluded_kind: 'episode_order' as const }
+  const linked = linkSplitSeasons([splitSeason(1), splitSeason(2, {}, misfit), splitSeason(3)])
+  for (const season of [1, 2, 3]) assert.equal(wholeOf(linked, season), undefined)
+  // A preference exclusion still allows a single download, so the whole release stays.
+  const preferred = { excluded_by: 'Not your quality', excluded_kind: 'preferences' as const }
+  const kept = linkSplitSeasons([splitSeason(1), splitSeason(2, {}, preferred), splitSeason(3)])
+  assert.deepEqual(wholeOf(kept, 1)?.seasons, [1, 2, 3])
+})
+
+test('linking again replaces what was saved, so saved results offer only what the current rules allow', () => {
+  // Saved under 3.1.0: every season names the whole release, though season 2's listing misfits its episode order.
+  const stale = { whole_release: { seasons: [1, 2, 3], held: [3] } }
+  const saved = [
+    splitSeason(1, {}, stale),
+    splitSeason(2, {}, { ...stale, excluded_by: 'Does not fit', excluded_kind: 'episode_order' }),
+    splitSeason(3, {}, stale),
+  ]
+  const loaded = normalizeResults(JSON.parse(JSON.stringify(saved)))
+  for (const season of [1, 2, 3]) assert.equal(wholeOf(loaded, season), undefined)
+  // Without the misfit, ownership is read again from the library rather than from the saved list.
+  const fitting = normalizeResults(
+    JSON.parse(JSON.stringify([saved[0], splitSeason(2, { have: ['Group'] }), saved[2]])),
+  )
+  assert.deepEqual(wholeOf(fitting, 1), { seasons: [1, 2, 3], held: [2] })
+  assert.deepEqual(linkSplitSeasons(fitting), fitting, 'linking is idempotent')
+})
+
+test('a row offers its whole release only on a split season, and a season alone does not go over Usenet', () => {
+  const [season] = linkSplitSeasons([splitSeason(1, { have: ['Group'] }), splitSeason(2)])
+  const release = season.releases[0]
+  assert.deepEqual(wholeReleaseOf(season, release), { seasons: [1, 2], held: [1], everyHeld: false })
+  assert.equal(wholeReleaseOf({ ...season, split_seasons: undefined }, release), null)
+  assert.equal(wholeReleaseOf(season, { ...release, whole_release: undefined }), null)
+  assert.equal(wholeReleaseOf(season, { whole_release: { seasons: [1, 2], held: [1, 2] } })?.everyHeld, true)
+
+  assert.equal(seasonAlone(season, release, 'torrent'), true)
+  assert.equal(seasonAlone(season, release, 'usenet'), false)
+  assert.equal(seasonAlone(season, { ...release, whole_release: undefined }, 'usenet'), true)
+})
+
+test('a transfer without a file scope is the whole release', () => {
+  assert.equal(wholeTransfer({}), true)
+  assert.equal(wholeTransfer({ scope: [] }), true)
+  assert.equal(wholeTransfer({ scope: [FILES[0].name] }), false)
+})

@@ -39,6 +39,9 @@ const privateRelease: Release = {
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 }
 
+/** A season TVDB does not split, whose releases are routed by their own files alone. */
+const ORDINARY = {}
+
 const row = (
   aggregate: UsenetUnitState,
   changes: Partial<UsenetAvailabilityResult> = {},
@@ -56,16 +59,28 @@ const row = (
 
 test('the download mode decides the protocol whatever was chosen', () => {
   const available = row('available')
-  assert.equal(downloadRoutes(config('torrent_only')).release(privateRelease, available, 'usenet').protocol, 'torrent')
-  assert.equal(downloadRoutes(config('usenet_only')).release(publicRelease, undefined, 'torrent').protocol, 'usenet')
-  assert.equal(downloadRoutes(config('choose')).release(publicRelease, available, 'usenet').protocol, 'usenet')
-  assert.equal(downloadRoutes(config('choose')).release(privateRelease, available, 'torrent').protocol, 'torrent')
+  assert.equal(
+    downloadRoutes(config('torrent_only')).release(ORDINARY, privateRelease, available, 'usenet').protocol,
+    'torrent',
+  )
+  assert.equal(
+    downloadRoutes(config('usenet_only')).release(ORDINARY, publicRelease, undefined, 'torrent').protocol,
+    'usenet',
+  )
+  assert.equal(
+    downloadRoutes(config('choose')).release(ORDINARY, publicRelease, available, 'usenet').protocol,
+    'usenet',
+  )
+  assert.equal(
+    downloadRoutes(config('choose')).release(ORDINARY, privateRelease, available, 'torrent').protocol,
+    'torrent',
+  )
 })
 
 const PROWLARR = { prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'prowlarr-key' }
 
 test('a private-tracker torrent is sendable only through a Prowlarr indexer for its tracker', () => {
-  const torrent = (settings: Config) => downloadRoutes(settings).release(privateRelease, undefined).torrent
+  const torrent = (settings: Config) => downloadRoutes(settings).release(ORDINARY, privateRelease, undefined).torrent
   assert.deepEqual(torrent(config('choose')), { sendable: false, viaProwlarr: false }, 'no Prowlarr')
   assert.deepEqual(torrent(config('choose', PROWLARR)), { sendable: false, viaProwlarr: false }, 'coverage unknown')
   assert.deepEqual(torrent(config('choose', PROWLARR, { trackers: ['Nyaa'], usenet: true })), {
@@ -86,7 +101,7 @@ test('a private-tracker torrent is sendable only through a Prowlarr indexer for 
     { sendable: false, viaProwlarr: true },
     'Usenet-only mode sends no torrent',
   )
-  assert.deepEqual(downloadRoutes(config('torrent_only')).release(publicRelease, undefined).torrent, {
+  assert.deepEqual(downloadRoutes(config('torrent_only')).release(ORDINARY, publicRelease, undefined).torrent, {
     sendable: true,
     viaProwlarr: false,
   })
@@ -128,6 +143,7 @@ test('the default protocol follows download mode, Prowlarr coverage and Usenet a
   ]
   for (const [mode, coverage, availability, protocol, torrent, usenet, pending] of cases) {
     const route = downloadRoutes(config(mode, PROWLARR, COVERAGE[coverage])).release(
+      ORDINARY,
       privateRelease,
       AVAILABILITY[availability],
     )
@@ -140,7 +156,7 @@ test('the default protocol follows download mode, Prowlarr coverage and Usenet a
 
 test('Usenet is offered only with SABnzbd set up', () => {
   const routes = downloadRoutes(config('choose', { sabnzbd_url: '' }))
-  const route = routes.release(privateRelease, AVAILABILITY.available)
+  const route = routes.release(ORDINARY, privateRelease, AVAILABILITY.available)
   assert.deepEqual(route.usenet, { sendable: false, pending: false })
   assert.equal(route.protocol, 'torrent')
   assert.equal(routes.usenetAllowed, true, 'the mode still shows what Usenet holds')
@@ -152,7 +168,7 @@ test('Usenet is offered only with SABnzbd set up', () => {
 
 test('a release no route can send says why', () => {
   const blocked = (settings: Config, availability: UsenetAvailabilityResult | undefined, release = privateRelease) =>
-    downloadRoutes(settings).release(release, availability).blocked
+    downloadRoutes(settings).release(ORDINARY, release, availability).blocked
   assert.equal(blocked(config('choose'), AVAILABILITY.available), null)
   assert.equal(blocked(config('choose'), AVAILABILITY.pending), null, 'a pending check is a way forward')
   assert.equal(blocked(config('torrent_only'), undefined, publicRelease), null)
@@ -225,4 +241,31 @@ test('Prowlarr counts as configured once it is switched on with a URL and key', 
   assert.equal(downloadRoutes(config('choose', PROWLARR)).prowlarrConfigured, true)
   assert.equal(downloadRoutes(config('choose', { ...PROWLARR, prowlarr_enabled: false })).prowlarrConfigured, false)
   assert.equal(downloadRoutes(config('choose', { ...PROWLARR, prowlarr_key: '' })).prowlarrConfigured, false)
+})
+
+test('a split season sends its own files by torrent, and its whole release by either protocol', () => {
+  const split = { split_seasons: [1, 2] }
+  const release: Release = { ...publicRelease, whole_release: { seasons: [1, 2], held: [] } }
+  const available = row('available')
+  const refused = 'Usenet cannot fetch one season alone; download the whole release on Usenet instead'
+  const choose = downloadRoutes(config('choose'))
+  const season = choose.release(split, release, available)
+  assert.equal(season.protocol, 'torrent')
+  assert.equal(season.torrent.sendable, true)
+  assert.deepEqual(season.usenet, { sendable: false, pending: false, refused })
+  assert.equal(season.blocked, null, 'the torrent still sends the season')
+  assert.equal(choose.release(split, release, available, 'usenet').protocol, 'usenet', 'a choice stands')
+  assert.deepEqual(choose.whole(split, release, available)?.usenet, { sendable: true, pending: false })
+
+  // With no torrent to send the season by, the refusal is the reason nothing can.
+  const usenetOnly = downloadRoutes(config('usenet_only'))
+  assert.equal(usenetOnly.release(split, release, available).blocked, refused)
+  assert.equal(usenetOnly.whole(split, release, available)?.usenet.sendable, true)
+  // Without a Usenet copy anywhere, the copies' own reason stays.
+  assert.equal(usenetOnly.release(split, release, row('no_match')).blocked, 'No Usenet copy found')
+
+  // A row without a whole release has no whole route, and routes its files as any other season.
+  assert.equal(choose.whole(ORDINARY, release, available), null)
+  assert.equal(choose.whole(split, publicRelease, available), null)
+  assert.deepEqual(choose.release(split, publicRelease, available).usenet, { sendable: true, pending: false })
 })

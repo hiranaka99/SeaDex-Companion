@@ -5,7 +5,6 @@ import type { Release, ResultItem } from './types.js'
 import { availabilityKey } from './usenet-observation.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
 import type { DownloadRoutes } from './download-routes.js'
-import { hasWholeRelease } from './release-actions.js'
 
 export interface IndexedRelease {
   index: number
@@ -38,9 +37,9 @@ export function usenetEligibility(
   routes: DownloadRoutes,
 ): (result: ResultItem, option: IndexedRelease) => boolean {
   return (result, option) => {
-    // Bulk download sends season files; on a split season an NZB would carry the whole release instead.
-    if (!rows || hasWholeRelease(result, option.release)) return false
-    const { usenet } = routes.release(option.release, rows[optionAvailabilityKey(result, option)])
+    // Bulk download sends season files, which a split season's route keeps off Usenet.
+    if (!rows) return false
+    const { usenet } = routes.release(result, option.release, rows[optionAvailabilityKey(result, option)])
     return usenet.sendable || usenet.pending
   }
 }
@@ -53,7 +52,7 @@ export function reviewProtocol(
   option: IndexedRelease,
   chosen?: DownloadProtocol,
 ): DownloadProtocol {
-  return routes.release(option.release, rows?.[optionAvailabilityKey(result, option)], chosen).protocol
+  return routes.release(result, option.release, rows?.[optionAvailabilityKey(result, option)], chosen).protocol
 }
 
 /** Sorts every upgradable season or cour into what can be sent now and what cannot. */
@@ -68,7 +67,7 @@ export function buildReview(
   for (const result of results)
     for (const part of wantedParts(result)) {
       const group = { id: `${result.key}::${part.part || 'all'}`, result, part: part.part, options: part.options }
-      const torrent = group.options.some(option => routes.release(option.release, undefined).torrent.sendable)
+      const torrent = group.options.some(option => routes.release(result, option.release, undefined).torrent.sendable)
       if (torrent || group.options.some(option => usenetEligible(result, option))) ready.push(group)
       else blocked.push(group)
     }

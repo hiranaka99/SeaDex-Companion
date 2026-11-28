@@ -17,6 +17,7 @@ import type { UsenetCandidate } from '../../../shared/usenet-contracts'
 import { DiskLine } from './PlanReview'
 import { categoryPhrase, exclusionNote, releaseDifference, releaseFileScope } from '../release-actions'
 import { wrongEpisodesNote } from '../../../shared/episode-order'
+import { wholeReleaseOf, wholeTransfer } from '../../../shared/split-season'
 import type { ReleaseActions } from '../useReleaseActions'
 import { DEFAULT_TRACKER_MODE } from '../../../shared/settings'
 import { displayDateTimeMinutes } from '../datetime'
@@ -73,6 +74,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
     availability: currentAvailability,
     availabilityLoading,
     route,
+    wholeRoute,
     verdict,
     whole,
   } = actions
@@ -106,7 +108,8 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
   /** A private-tracker torrent the server finds through Prowlarr and checks file by file before sending. */
   const viaProwlarr = route.torrent.viaProwlarr
   const torrentUsable = route.torrent.sendable
-  const usenetUsable = route.usenet.sendable
+  /** Usenet can take one of the row's sends: on a split season, only its whole release. */
+  const usenetUsable = route.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
   const disabled = !verdict.enabled
   /** Owning this release already; sending it again is a deliberate re-download, not an upgrade. */
   const owned = releaseOwned(r, rel)
@@ -126,11 +129,9 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
   /** Which send the row's "Try again" repeats: the season's files or the whole release. */
   const [lastSend, setLastSend] = useState<'season' | 'whole'>('season')
   /** Every split season the whole release covers already holds it, so sending it is a re-download. */
-  const wholeHeldEverywhere = Boolean(
-    rel.whole_release?.seasons.every(season => rel.whole_release!.held.includes(season)),
-  )
+  const wholeHeldEverywhere = Boolean(wholeReleaseOf(r, rel)?.everyHeld)
   /** The whole release finished downloading: a transfer of the whole torrent or NZB, and none still running. */
-  const wholeTransfers = transfers.filter(transfer => !transfer.scope?.length)
+  const wholeTransfers = transfers.filter(wholeTransfer)
   const wholeComplete = wholeTransfers.length > 0 && wholeTransfers.every(transfer => transfer.phase === 'complete')
   /** An unproven NZB is only sent after the person confirms it is the release. */
   const [confirmingNzb, setConfirmingNzb] = useState<UsenetCandidate | null>(null)
