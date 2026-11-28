@@ -148,6 +148,28 @@ test('a whole-release send shows on every split season, a season-only send only 
   }
 })
 
+test('a whole release and a season of it in one review are one whole torrent that shows on every season', async () => {
+  const cleanup = installRouter({ calls: [], qbFiles: qbFiles() })
+  try {
+    const config = baseConfig()
+    const results = splitResults()
+    const { review, result } = await send(config, results, [
+      { key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true },
+      { key: 'bleach-2', release: 0, protocol: 'torrent' },
+    ])
+    assert.deepEqual(review.blocked, [])
+    assert.equal(review.units.length, 1)
+    assert.equal(review.units[0].whole_source, true)
+    assert.equal(review.units[0].size_bytes, 6_000)
+    // Both selections were sent, by the one torrent.
+    assert.equal(result.count, 2)
+    assert.equal(findTorrentRecord(HASH)?.scope, undefined)
+    assert.deepEqual(await seasonsShowing(config, results), [1, 2, 3])
+  } finally {
+    cleanup()
+  }
+})
+
 /** The file indexes a file-priority request switched to `priority`. */
 const switched = (bodies: string[] | undefined, priority: string) =>
   (bodies || [])

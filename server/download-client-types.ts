@@ -48,6 +48,11 @@ export interface SubmissionUnit<Send = unknown> extends PlannedUnit {
    * its Usenet copy are the same source, so one review must not send both.
    */
   sourceAlias?: string
+  /**
+   * The unit sends a whole release: every file of its source, for the split seasons in `links` as well as for its
+   * selections. Review sets both once the client planned the unit; no client reads them.
+   */
+  whole_release?: true
   /** Rows of other split seasons a whole-release send also downloads; its record links them for progress. */
   links?: DownloadSelectionRef[]
   send: Send
@@ -89,8 +94,6 @@ export interface UnitRow extends DownloadSelectionRef {
   search: PrivateSearchContext
   /** An unproven NZB the user chose for this private-tracker release. */
   nzb?: string
-  /** A whole-release send: the same release on the title's other split seasons, which it downloads too. */
-  links?: DownloadSelectionRef[]
 }
 
 /** Rows a review rules out. A row keeps the first reason found for it. */

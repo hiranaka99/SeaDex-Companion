@@ -103,6 +103,8 @@ interface ResolvedRow extends UnitRow {
   identity: string
   protocol: DownloadProtocol
   whole_release?: true
+  /** A whole-release send: the same release on the title's other split seasons, which it downloads too. */
+  links?: DownloadSelectionRef[]
 }
 
 /** Units by ID. Rows that need the same source through the same client share one unit. */
@@ -119,8 +121,6 @@ class PlannedUnits {
       ...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values(),
     ]
     for (const label of unit.labels) if (!existing.labels.includes(label)) existing.labels.push(label)
-    if (unit.links?.length)
-      existing.links = [...new Map([...(existing.links || []), ...unit.links].map(row => [rowKey(row), row])).values()]
     existing.requiresAck ||= unit.requiresAck
   }
 
@@ -282,6 +282,27 @@ function resolveRows(
   return rows
 }
 
+/**
+ * Marks the units that send a whole release and gives them its other split seasons. A unit is whole when one of the
+ * selections it still carries asked for the whole release, since a whole source overrides narrower requests for it.
+ */
+function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
+  const byRow = new Map(rows.map(row => [rowKey(row), row]))
+  for (const unit of units) {
+    const whole = unit.selections.flatMap(selection => {
+      const row = byRow.get(rowKey(selection))
+      return row?.whole_release ? [row] : []
+    })
+    if (!whole.length) continue
+    const own = new Set(unit.selections.map(rowKey))
+    const links = new Map(
+      whole.flatMap(row => row.links || []).flatMap(link => (own.has(rowKey(link)) ? [] : [[rowKey(link), link]])),
+    )
+    unit.whole_release = true
+    if (links.size) unit.links = [...links.values()]
+  }
+}
+
 /** A source asked for through both protocols in one review is sent through neither: the user has to choose. */
 function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
   const protocolsByHash = new Map<string, Set<DownloadProtocol>>()
@@ -383,6 +404,7 @@ export async function planDownloads(
   blockContestedSources(units, blocks)
   for (const unit of units.all()) unit.selections = unit.selections.filter(selection => !blocks.has(selection))
   units.remove(unit => !unit.selections.length)
+  linkWholeReleases(units.all(), rows)
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
@@ -402,7 +424,14 @@ export async function planDownloads(
       mode: config.download_mode,
       selection_count: selections.length,
       units: all.map(
-        ({ requiresAck: _requiresAck, sourceAlias: _sourceAlias, links: _links, send: _send, ...unit }) => unit,
+        ({
+          requiresAck: _requiresAck,
+          sourceAlias: _sourceAlias,
+          whole_release: _whole,
+          links: _links,
+          send: _send,
+          ...unit
+        }) => unit,
       ),
       new_torrents: newUnits.filter(unit => unit.protocol === 'torrent').length,
       new_nzbs: newUnits.filter(unit => unit.protocol === 'usenet').length,
