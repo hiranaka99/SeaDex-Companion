@@ -1094,7 +1094,10 @@ test('a whole-release Usenet send of a private-tracker release still needs the u
   try {
     const config = prowlarrConfig({ download_mode: 'usenet_only' })
     // The release is listed on a split season, narrowed to that season's file.
-    const results = privateResults({ selected_files: [FILES[0].name] }).map(item => ({
+    const results = privateResults({
+      selected_files: [FILES[0].name],
+      whole_release: { seasons: [1, 2], held: [] },
+    }).map(item => ({
       ...item,
       split_seasons: [1, 2],
     }))

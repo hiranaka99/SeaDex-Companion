@@ -1,6 +1,6 @@
 // Which client can receive a release, which protocol a send defaults to, and why neither works, decided once
-// from the configuration and what Prowlarr's indexers cover. Card, release details and bulk review read
-// these answers instead of the configuration flags, so they cannot disagree.
+// from the configuration, what Prowlarr's indexers cover and whether the release is a split season's. Card, release
+// details and bulk review read these answers instead of the configuration flags, so they cannot disagree.
 
 import type { DownloadMode, DownloadProtocol } from '../../shared/download-contracts.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../../shared/contracts.js'
@@ -12,7 +12,8 @@ import {
 } from '../../shared/usenet-contracts.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { EPISODE_MISFIT_TITLE } from '../../shared/episode-order.js'
-import type { Config, Release } from './types.js'
+import { seasonAlone, wholeReleaseOf } from '../../shared/split-season.js'
+import type { Config, Release, ResultItem } from './types.js'
 
 type TorrentFacts = Pick<Release, 'torrent_available' | 'private_sources' | 'tracker'>
 
@@ -91,6 +92,11 @@ export interface UsenetRoute {
    * Usenet route everywhere: the release is offered for Usenet and defaults to it when no torrent works.
    */
   pending: boolean
+  /**
+   * Why Usenet cannot take this send whatever its copies: a split season's own files, which an NZB cannot be narrowed
+   * to. Absent when nothing but availability decides.
+   */
+  refused?: string
 }
 
 export interface ReleaseRoute {
@@ -117,9 +123,30 @@ export interface DownloadRoutes {
    * Usenet indexers to search for a private-tracker release.
    */
   usenetSearchable(release: Release): boolean
-  /** What one release can be sent through, given its Usenet availability and any protocol the user chose. */
-  release(release: Release, row: UsenetAvailabilityResult | undefined, chosen?: DownloadProtocol): ReleaseRoute
+  /**
+   * What one release's own files can be sent through, given its Usenet availability and any protocol the user chose.
+   * A split season's files of a release with a whole release go by torrent only.
+   */
+  release(
+    result: SplitFacts,
+    release: Release,
+    row: UsenetAvailabilityResult | undefined,
+    chosen?: DownloadProtocol,
+  ): ReleaseRoute
+  /** What a split season's whole release can be sent through; null where the row offers none. */
+  whole(
+    result: SplitFacts,
+    release: Release,
+    row: UsenetAvailabilityResult | undefined,
+    chosen?: DownloadProtocol,
+  ): ReleaseRoute | null
 }
+
+/** What routing needs to know of the result a release belongs to. */
+type SplitFacts = Pick<ResultItem, 'split_seasons'>
+
+/** Why a split season's own files cannot go over Usenet. */
+const SEASON_ALONE_REFUSED = 'Usenet cannot fetch one season alone; download the whole release on Usenet instead'
 
 export function downloadRoutes(config: Config | null | undefined): DownloadRoutes {
   const mode: DownloadMode = config?.download_mode || 'torrent_only'
@@ -147,6 +174,40 @@ export function downloadRoutes(config: Config | null | undefined): DownloadRoute
     ]
     return reasons.filter(Boolean).join('; ')
   }
+  /** `refused` keeps Usenet from this send whatever its availability says. */
+  const route = (
+    release: Release,
+    row: UsenetAvailabilityResult | undefined,
+    chosen: DownloadProtocol | undefined,
+    refused: string | null,
+  ): ReleaseRoute => {
+    // A release excluded for its episode numbering has no route at all: Sonarr would misplace its files.
+    if (releaseForbidden(release)) {
+      const route = {
+        torrent: { sendable: false, viaProwlarr: false },
+        usenet: { sendable: false, pending: false },
+        blocked: release.excluded_by || EPISODE_MISFIT_TITLE,
+      }
+      const protocol: DownloadProtocol =
+        mode === 'usenet_only' || (mode === 'choose' && chosen === 'usenet') ? 'usenet' : 'torrent'
+      return { ...route, protocol }
+    }
+    const copies = usenet(row)
+    const copyWorks = copies.sendable || copies.pending
+    const routes = {
+      torrent: torrent(release),
+      usenet: refused && usenetAllowed ? { sendable: false, pending: false, refused } : copies,
+    }
+    const usenetWorks = routes.usenet.sendable || routes.usenet.pending
+    // When only the refusal stands in the way, it is the reason; otherwise the copies' own.
+    const blocked =
+      routes.torrent.sendable || usenetWorks ? null : refused && copyWorks ? refused : blockedReason(release, row)
+    const answer = { ...routes, blocked }
+    if (mode === 'torrent_only') return { ...answer, protocol: 'torrent' }
+    if (mode === 'usenet_only') return { ...answer, protocol: 'usenet' }
+    if (chosen) return { ...answer, protocol: chosen }
+    return { ...answer, protocol: !routes.torrent.sendable && usenetWorks ? 'usenet' : 'torrent' }
+  }
   return {
     mode,
     usenetAllowed,
@@ -157,25 +218,11 @@ export function downloadRoutes(config: Config | null | undefined): DownloadRoute
       usenetReady &&
       !releaseForbidden(release) &&
       ((release.info_hashes?.length || 0) > 0 || (privateUsenet && Boolean(release.private_sources?.length))),
-    release(release, row, chosen) {
-      // A release excluded for its episode numbering has no route at all: Sonarr would misplace its files.
-      if (releaseForbidden(release)) {
-        const route = {
-          torrent: { sendable: false, viaProwlarr: false },
-          usenet: { sendable: false, pending: false },
-          blocked: release.excluded_by || EPISODE_MISFIT_TITLE,
-        }
-        const protocol: DownloadProtocol =
-          mode === 'usenet_only' || (mode === 'choose' && chosen === 'usenet') ? 'usenet' : 'torrent'
-        return { ...route, protocol }
-      }
-      const routes = { torrent: torrent(release), usenet: usenet(row) }
-      const usenetWorks = routes.usenet.sendable || routes.usenet.pending
-      const route = { ...routes, blocked: routes.torrent.sendable || usenetWorks ? null : blockedReason(release, row) }
-      if (mode === 'torrent_only') return { ...route, protocol: 'torrent' }
-      if (mode === 'usenet_only') return { ...route, protocol: 'usenet' }
-      if (chosen) return { ...route, protocol: chosen }
-      return { ...route, protocol: !routes.torrent.sendable && usenetWorks ? 'usenet' : 'torrent' }
+    release(result, release, row, chosen) {
+      return route(release, row, chosen, seasonAlone(result, release, 'usenet') ? null : SEASON_ALONE_REFUSED)
+    },
+    whole(result, release, row, chosen) {
+      return wholeReleaseOf(result, release) ? route(release, row, chosen, null) : null
     },
   }
 }

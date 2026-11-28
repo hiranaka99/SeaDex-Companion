@@ -55,7 +55,8 @@ export default function BulkDownloadDialog({
 }: Props) {
   const downloadMode = routes.mode
   /** A public magnet, or a private-tracker torrent Prowlarr can find, in a mode that sends torrents. */
-  const sendsTorrent = (release: Release) => routes.release(release, undefined).torrent.sendable
+  const sendsTorrent = (result: ResultItem, release: Release) =>
+    routes.release(result, release, undefined).torrent.sendable
   // The review keeps its selected snapshot; the server validates identities against current results.
   const usenetEnabled = routes.usenetReady
   const reviewCandidates = useMemo(
@@ -425,11 +426,11 @@ export default function BulkDownloadDialog({
                             type="button"
                             role="radio"
                             aria-checked={protocolFor(group, option) === 'torrent'}
-                            disabled={locked || !sendsTorrent(option.release)}
+                            disabled={locked || !sendsTorrent(group.result, option.release)}
                             title={
                               option.release.torrent_available
                                 ? 'Send to qBittorrent'
-                                : sendsTorrent(option.release)
+                                : sendsTorrent(group.result, option.release)
                                   ? 'Find on the private tracker through Prowlarr and send to qBittorrent'
                                   : 'No magnet available (private tracker)'
                             }
@@ -439,7 +440,8 @@ export default function BulkDownloadDialog({
                               protocolFor(group, option) === 'torrent'
                                 ? 'border-accent bg-accent/15 text-accent-bright'
                                 : 'border-line text-muted hover:text-ink',
-                              (!sendsTorrent(option.release) || locked) && 'cursor-not-allowed opacity-50',
+                              (!sendsTorrent(group.result, option.release) || locked) &&
+                                'cursor-not-allowed opacity-50',
                             )}
                           >
                             Torrent

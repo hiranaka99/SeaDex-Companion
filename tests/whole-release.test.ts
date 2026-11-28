@@ -72,18 +72,21 @@ test('a whole-release selection is one whole-source torrent with the whole size'
   }
 })
 
-test('the whole-release flag on a season that is not split is refused as a bad request', async () => {
+test('a whole-release request for a row that offers none asks for the review to be reopened', async () => {
   const cleanup = installRouter({ calls: [] })
   try {
     const config = baseConfig()
+    const changed = (error: unknown) =>
+      error instanceof HttpError && error.status === 409 && /Reopen the review/.test(error.message)
+    const whole: DownloadSelection = { key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true }
+    // A season that is not split, and a split season whose release a rescan narrowed to that season alone.
     const ordinary = [splitSeason(1, { split_seasons: undefined })] as unknown as ResultItem[]
-    await assert.rejects(
-      buildDownloadPlan(config, [{ key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true }], {
-        results: ordinary,
-        clients: downloadClients(config),
-      }),
-      (error: unknown) => error instanceof HttpError && error.status === 400,
-    )
+    const narrowed = [
+      splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
+    ] as unknown as ResultItem[]
+    for (const results of [ordinary, narrowed])
+      await assert.rejects(buildDownloadPlan(config, [whole], { results, clients: downloadClients(config) }), changed)
+    // A malformed flag is still a bad request.
     assert.throws(
       () => parseSelections([{ key: 'bleach-1', release: 0, whole_release: 'yes' }]),
       (error: unknown) => error instanceof HttpError && error.status === 400,

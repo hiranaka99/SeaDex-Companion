@@ -29,7 +29,7 @@ import {
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
 import { rowKey } from '../shared/ids.js'
-import { wholeRelease } from '../shared/download-plan.js'
+import { wholeRelease } from '../shared/split-season.js'
 
 /** A plan failed acceptance validation; the status is the HTTP status the route reports. */
 export class PlanRejected extends HttpError {
