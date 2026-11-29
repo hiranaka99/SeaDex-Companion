@@ -64,6 +64,12 @@ _Avoid_: upgrade part, upgradable part
 A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under. It records no release changes or regressions; scan history still shows how statuses moved.
 _Avoid_: reset scan, fresh scan
 
+## Downloads
+
+**Send route**:
+Which download client can take a send of a release, and by which protocol, or why neither can. It follows from the download mode, the clients and indexers set up, the release, and the season it is sent for; a Usenet route also needs a Usenet copy.
+_Avoid_: route (alone, since it also names a server address), download path
+
 ## Usenet acquisition
 
 **Source**:
@@ -79,7 +85,7 @@ An NZB that carries the files of a source, from a hash indexer or found through 
 _Avoid_: Usenet release, NZB match
 
 **Prowlarr fallback**:
-Searching Prowlarr by file list for a public source that every enabled hash indexer answered "no NZB" for.
+Searching Prowlarr by file list for a public source that every enabled hash indexer answered "no NZB" for. With no hash indexer enabled there is no fallback: a public source then has no Usenet copy to find.
 _Avoid_: private search (for a public source)
 
 **Grab**:
