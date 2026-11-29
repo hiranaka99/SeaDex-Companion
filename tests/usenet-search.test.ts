@@ -21,6 +21,7 @@ import {
   cancelSourceCheck,
   chosenSearchCandidate,
   prowlarrIndexerUsage,
+  regradeSource,
   rejectSearchCandidate,
   resolveSource,
   searchNzbBytes,
@@ -1528,6 +1529,38 @@ test('a proven match survives a restart and is reported and sent without a reque
   // A private-tracker release is not searched in public-tracker mode; a public torrent still is.
   assert.equal(searchSnapshot(config({ tracker_mode: 'public' }), SOURCE.id).availability.state, 'not_configured')
   assert.equal(searchSnapshot(config({ tracker_mode: 'public' }), 'c'.repeat(40)).availability.state, 'not_checked')
+})
+
+test('a check an older grader made is graded again from its kept NZB, without a request', async t => {
+  // Treasure Maps writes subjects without the yEnc marker; the first grader read no name from them.
+  const bare = nzb(EPISODES.map(file => ({ subject: `${file.name} (1/0)`, segments: segments(file.length) })))
+  const fake = setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(bare) })
+  const found = await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  assert.equal(found.availability.proof, 'near_exact')
+  const fresh = record()!.candidates[0].check!
+  assert.equal(fresh.grader, 2)
+
+  // What grader 1 stored for this post: sizes only, and no version. The second candidate's NZB was evicted.
+  const stored = record()!
+  const old: StoredCheck = { ...fresh, proof: 'probable', names_matched: 0 }
+  delete old.grader
+  stored.candidates[0].check = old
+  stored.candidates[1].check = { ...old, nzb_sha256: 'f'.repeat(64) }
+  usenet.runtime.searchStore.put(stored, { durable: true })
+  usenet.restart()
+  fake.calls.length = 0
+  assert.equal(searchSnapshot(config(), SOURCE.id).availability.state, 'no_match')
+
+  regradeSource(config(), SOURCE)
+  const snapshot = searchSnapshot(config(), SOURCE.id)
+  assert.deepEqual([snapshot.availability.state, snapshot.availability.proof], ['available', 'near_exact'])
+  assert.deepEqual(record()!.candidates[0].check, fresh, 'the same check as a fetch today makes, at its first time')
+  assert.deepEqual(record()!.candidates[1].check, { ...old, nzb_sha256: 'f'.repeat(64) }, 'nothing to grade again')
+  assert.equal(fake.calls.length, 0)
+
+  // It is written: a restart reads the new grade.
+  usenet.restart()
+  assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'near_exact')
 })
 
 test('an evicted NZB is fetched again for a submission and sent only when it is still the checked post', async t => {

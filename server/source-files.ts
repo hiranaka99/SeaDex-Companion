@@ -169,6 +169,13 @@ export const PROBABLE_TRIAL_LIMIT = 64
 /** Whole post over whole release, both ends included: PAR2 recovery data and archive packing come on top of yEnc. */
 export const SIZE_ONLY_RATIO = [1.005, 1.35] as const
 
+/**
+ * Version of `gradeNzb` and the subject parsing it reads. Raise it whenever a change can grade an NZB that is
+ * already stored differently: stored checks of an older version are graded again from their kept bytes.
+ * 1: the first grader. 2: subjects without the `yEnc` marker give their file name.
+ */
+export const NZB_GRADER_VERSION = 2
+
 export interface NzbGrade extends NzbFileMatches {
   proof: UsenetProof
   /**
