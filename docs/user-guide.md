@@ -181,6 +181,8 @@ To download over Usenet:
 - Connect SABnzbd with its server URL and full API key, enter the SABnzbd categories Sonarr and Radarr use, and run **Test connection**. The test fails if SABnzbd has no category with one of those names, because SABnzbd would otherwise file the download under its default category, where Sonarr and Radarr never import it.
 - AnimeTosho is enabled by default and needs no account. Optionally enable AmeNZB and add the API key from your amenzb.moe profile.
 
+Public-tracker releases come from AnimeTosho or AmeNZB. Prowlarr is searched for them only as a fallback, after the ones you enabled found no NZB, so with both switched off public-tracker releases have no Usenet copy. Private-tracker releases need only Prowlarr with a Usenet indexer, as described under [Usenet copies](#usenet-copies).
+
 Release details report the last-known Usenet source, its size, and when the provider checked it. Cached results survive restarts and remain visible while older or missing information is checked in the background. If a provider rate-limits requests, background checks pause and resume on their own; the sidebar shows when they continue.
 
 In **Let me choose per release** mode, pick **Torrent** or **Usenet** per release. Releases without a public magnet can become Usenet-only, and releases no source carries stay torrent-only.

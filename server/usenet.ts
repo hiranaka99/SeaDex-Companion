@@ -124,10 +124,6 @@ export function usenetProvidersEnabled(config: Config): Record<UsenetProvider, b
   ) as Record<UsenetProvider, boolean>
 }
 
-export function usenetConfigured(config: Config): boolean {
-  return USENET_PROVIDER_IDS.some(provider => USENET_PROVIDERS[provider].usable(config))
-}
-
 export function sabnzbdConfigured(config: Config): boolean {
   return Boolean(sabnzbdApiUrl(config) && config.sabnzbd_key)
 }
