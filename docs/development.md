@@ -121,8 +121,8 @@ The browser smoke test waits for app state, not for time. When a check needs the
 [Dependabot](https://docs.github.com/code-security/dependabot) is configured in [`.github/dependabot.yml`](../.github/dependabot.yml). Every Monday it checks for new versions and opens pull requests, which run CI like any other pull request:
 
 - **npm** (`/` and `/frontend`): minor and patch updates are grouped into one pull request per directory for production packages and one for development packages. Each major update gets its own pull request. Releases younger than 3 days (7 for majors) are skipped, which gives the registry time to catch broken or compromised publishes. `@types/node` majors are ignored because they follow the Node.js runtime.
-- **GitHub Actions**: all action updates arrive in one pull request, with the pinned SHA and its version comment updated together. The same cooldown as npm applies.
-- **Docker**: proposes a new `node:<major>-alpine` base image, with the same cooldown as npm. Patch and minor Node.js releases already arrive on every image build. A Node.js major update also needs `node-version` in every workflow, `engines` in `package.json`, and `@types/node` changed in the same pull request. Close pull requests for odd-numbered, non-LTS majors; Dependabot then ignores that version.
+- **GitHub Actions**: all action updates arrive in one pull request, with the pinned SHA and its version comment updated together. Releases younger than 3 days are skipped. Dependabot cannot tell majors apart for actions, so there is no separate major cooldown.
+- **Docker**: proposes a new `node:<major>-alpine` base image once it is 7 days old, the npm cooldown for majors. Patch and minor Node.js releases already arrive on every image build. A Node.js major update also needs `node-version` in every workflow, `engines` in `package.json`, and `@types/node` changed in the same pull request. Close pull requests for odd-numbered, non-LTS majors; Dependabot then ignores that version.
 
 Dependabot security updates are separate from this schedule. They open a pull request as soon as an advisory affects a locked version, with no cooldown.
 

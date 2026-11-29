@@ -52,9 +52,10 @@ updates:
       day: monday
       time: '06:00'
       timezone: Europe/Berlin
+    # Only default-days is supported here: Dependabot does not apply semver
+    # cooldowns to actions.
     cooldown:
       default-days: 3
-      semver-major-days: 7
     labels:
       - dependencies
       - github_actions
@@ -73,9 +74,9 @@ updates:
       day: monday
       time: '06:00'
       timezone: Europe/Berlin
+    # Every proposal here is a major, so use the major-release cooldown.
     cooldown:
-      default-days: 3
-      semver-major-days: 7
+      default-days: 7
     labels:
       - dependencies
       - docker
