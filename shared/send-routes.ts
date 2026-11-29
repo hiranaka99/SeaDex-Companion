@@ -132,6 +132,10 @@ export function sendRouteWording(reason: SendRouteReason, tracker?: string | nul
   return SEND_ROUTE_WORDING[reason].replace('{tracker}', String(tracker || '').trim() || 'its tracker')
 }
 
+/** A reason as a sentence of the server's block copy: its wording, with a full stop. */
+export const sendRouteSentence = (reason: SendRouteReason, tracker?: string | null): string =>
+  `${sendRouteWording(reason, tracker)}.`
+
 /**
  * What the browser knows of a release's Usenet copies: one proven, one a Prowlarr search or NZB check may still
  * prove, every source ruled out, or nothing checked yet. The server never passes it.

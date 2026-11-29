@@ -1,5 +1,4 @@
 import type { Config } from './types.js'
-import { sabnzbdApiUrl } from './config.js'
 import { HttpError } from './http-error.js'
 import { log } from './logging.js'
 import { torrentHashes } from '../shared/download-plan.js'
@@ -116,16 +115,6 @@ const parts = (): HashLookupParts => usenetParts().hash
 /** Active pauses of the hash indexers and of the Usenet indexers in Prowlarr, for status reporting. */
 export function usenetProviderPauses(): ChannelPause[] {
   return [...parts().scheduler.pauses(), ...usenetSearchPauses()]
-}
-
-export function usenetProvidersEnabled(config: Config): Record<UsenetProvider, boolean> {
-  return Object.fromEntries(
-    USENET_PROVIDER_IDS.map(provider => [provider, USENET_PROVIDERS[provider].usable(config)]),
-  ) as Record<UsenetProvider, boolean>
-}
-
-export function sabnzbdConfigured(config: Config): boolean {
-  return Boolean(sabnzbdApiUrl(config) && config.sabnzbd_key)
 }
 
 function logProviderFailure(provider: UsenetProvider, message: string): void {

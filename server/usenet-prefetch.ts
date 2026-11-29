@@ -9,7 +9,8 @@ import {
 } from './prowlarr.js'
 import { exclusionRuleKey, loadUserRules } from './user-rules.js'
 import { releaseForbidden } from '../shared/download-plan.js'
-import { cachedHashState, sabnzbdConfigured, usenetProviderPauses, usenetProvidersEnabled } from './usenet.js'
+import { cachedHashState, usenetProviderPauses } from './usenet.js'
+import { sendRoutes } from '../shared/send-routes.js'
 import { fileListSources, resolveUsenetCopies, searchInBackground } from './usenet-copies.js'
 import { usenetParts } from './usenet-runtime.js'
 import { backgroundSearchesSpent, searchSnapshot, type UsenetSourceOutcome } from './usenet-search.js'
@@ -80,25 +81,21 @@ export function usenetPrefetchProgress(): UsenetPrefetchProgress {
   }
 }
 
-/** The hash lookups run with SABnzbd, a download mode that may use Usenet, and a hash indexer. */
+/** The hash lookups run past the background Usenet gate (a mode that may use Usenet, and SABnzbd) with a hash indexer. */
 export function usenetPrefetchEligible(config: Config): boolean {
-  if (config.download_mode === 'torrent_only' || !sabnzbdConfigured(config)) return false
-  const providers = usenetProvidersEnabled(config)
-  return providers.animetosho || providers.amenzb
+  const { usenetReady, readiness } = sendRoutes(config)
+  return usenetReady && Object.values(readiness.hashIndexers).some(Boolean)
 }
 
 /**
- * The search stage runs when switched on, with SABnzbd, a download mode that may use Usenet, and Prowlarr. It
+ * The search stage runs when switched on, past the background Usenet gate (a mode that may use Usenet, and SABnzbd),
+ * with Prowlarr. It
  * needs no hash indexer, because private-tracker releases have no hash. Whether Prowlarr has a Usenet indexer
  * is read when the sweep starts.
  */
 export function usenetSearchSweepEligible(config: Config): boolean {
-  return (
-    config.prowlarr_background_search &&
-    config.download_mode !== 'torrent_only' &&
-    sabnzbdConfigured(config) &&
-    prowlarrSettings(config) !== null
-  )
+  const { usenetReady, readiness } = sendRoutes(config)
+  return config.prowlarr_background_search && usenetReady && readiness.prowlarr
 }
 
 /** Results the user is most likely to download from are checked first; owned best releases last. */

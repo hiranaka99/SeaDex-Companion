@@ -1,18 +1,17 @@
 import { releaseIdentity } from '../shared/releases.js'
 import { partIgnored, releaseForbidden, unwantedReason, type UnwantedReason } from '../shared/download-plan.js'
-import { seasonAlone, splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
+import { splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
-import {
-  modeAllowsProtocol,
-  type DiskSpaceCheck,
-  type DownloadMode,
-  type DownloadPreflight,
-  type DownloadProtocol,
-  type DownloadSelection,
-  type DownloadSelectionRef,
-  type PreflightBlocked,
+import { sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
+import type {
+  DiskSpaceCheck,
+  DownloadPreflight,
+  DownloadProtocol,
+  DownloadSelection,
+  DownloadSelectionRef,
+  PreflightBlocked,
 } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from './types.js'
 import { downloadCategory } from '../shared/arr-instances.js'
@@ -30,7 +29,6 @@ import type {
   UnitRow,
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
-import { sabnzbdConfigured } from './usenet.js'
 import { searchContext } from './private-sources.js'
 
 /** What a review resolves to before it is shown or sent: the public summary, the units behind it, and the rows that survive. */
@@ -60,7 +58,8 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   private_lookup_failed: 'Could not search Prowlarr for this private-tracker release.',
   not_searched: 'This release has not been searched on Usenet yet. Open the review again, or search it in its details.',
   not_verified: 'Usenet results for this release have not been checked yet.',
-  usenet_unconfigured: 'Usenet acquisition needs SABnzbd and a provider before it can be used.',
+  // A row check gives it only without SABnzbd; a Usenet copy lookup gives it with its own copy.
+  usenet_unconfigured: sendRouteSentence('sabnzbd_missing'),
   no_match: 'Not found on Usenet indexers.',
   processing: 'Not found on Usenet indexers yet; the indexer has not finished converting this source.',
   incomplete: 'Usenet is unavailable: some source torrents have no matching NZB.',
@@ -70,8 +69,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'An earlier send of this release was never confirmed by the download client. Check the client; if the download is not there, stop tracking that entry to send it again.',
   client_unreachable:
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
-  split_season:
-    'Usenet cannot fetch one season alone: an NZB carries the whole release. Download the whole release on Usenet instead, or this season by torrent.',
+  split_season: sendRouteSentence('split_season'),
   category_missing:
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
@@ -172,16 +170,6 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
   })
 }
 
-/** The protocol a row is sent with under the saved mode, or the reason it cannot be sent. */
-function resolveProtocol(
-  mode: DownloadMode,
-  requested: DownloadProtocol | undefined,
-): DownloadProtocol | 'mode_conflict' | 'protocol_required' {
-  if (mode === 'choose') return requested ?? 'protocol_required'
-  const only = modeAllowsProtocol(mode, 'torrent') ? 'torrent' : 'usenet'
-  return requested && requested !== only ? 'mode_conflict' : only
-}
-
 /** Blocks a batch row that is not a wanted option, with the code and copy of its reason. */
 function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: Release, reason: UnwantedReason): void {
   switch (reason) {
@@ -203,7 +191,10 @@ function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: 
   }
 }
 
-/** Checks every selection against the current results, the user's exclusions and the saved mode. */
+/**
+ * Checks every selection against the current results, the user's exclusions, and its send route under the saved
+ * settings. Whether a Usenet copy exists is left to the Usenet copy lookup, which blocks a row the same way.
+ */
 function resolveRows(
   config: Config,
   selections: DownloadSelection[],
@@ -215,6 +206,7 @@ function resolveRows(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const seenParts = new Set<string>()
   const rows: ResolvedRow[] = []
+  const routes = sendRoutes(config)
   for (const selection of selections) {
     const result = resultsByKey.get(selection.key)
     const release = result?.releases[selection.release]
@@ -244,17 +236,17 @@ function resolveRows(
       blocks.add(selection, 'excluded')
       continue
     }
-    const protocol = resolveProtocol(config.download_mode, selection.protocol)
+    const protocol = routes.protocolFor(selection.protocol)
     if (protocol === 'mode_conflict' || protocol === 'protocol_required') {
       blocks.add(selection, protocol)
       continue
     }
-    // Whether a Usenet copy can be found at all is the per-copy lookup's answer, which blocks the row the same way.
-    if (protocol === 'usenet' && !sabnzbdConfigured(config)) {
+    const { usenet } = routes.send(result, release)
+    if (protocol === 'usenet' && usenet.reason === 'sabnzbd_missing') {
       blocks.add(selection, 'usenet_unconfigured')
       continue
     }
-    if (!selection.whole_release && !seasonAlone(result, release, protocol)) {
+    if (protocol === 'usenet' && !selection.whole_release && usenet.refused === 'split_season') {
       blocks.add(selection, 'split_season')
       continue
     }

@@ -7,6 +7,7 @@ import type { Config } from './types.js'
 import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import type { ProwlarrCoverage } from '../shared/contracts.js'
 import { isRecord } from '../shared/guards.js'
+import { sendReadiness } from '../shared/send-routes.js'
 import { elementText, listOf, newznabAttributeValues, safeByteSize, text } from './newznab-xml.js'
 import {
   decodeText,
@@ -123,9 +124,9 @@ const INDEXER_TTL_MS = 5 * 60_000
 /** Indexer names come from Prowlarr's settings; a message keeps them short. */
 const INDEXER_NAME_LIMIT = 60
 
+/** Prowlarr's connection settings, or null when it is switched off or incomplete. */
 export function prowlarrSettings(config: Config): ProwlarrSettings | null {
-  if (!config.prowlarr_enabled || !config.prowlarr_url || !config.prowlarr_key) return null
-  return { baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key }
+  return sendReadiness(config).prowlarr ? { baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key } : null
 }
 
 /**
@@ -134,7 +135,7 @@ export function prowlarrSettings(config: Config): ProwlarrSettings | null {
  * includes them.
  */
 export function privateSearchSettings(config: Config): ProwlarrSettings | null {
-  return config.tracker_mode === 'public' ? null : prowlarrSettings(config)
+  return sendReadiness(config).privateSearch ? prowlarrSettings(config) : null
 }
 
 /** Credential-free identity of a Prowlarr connection, for cache keys. */

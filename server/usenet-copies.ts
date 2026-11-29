@@ -4,7 +4,8 @@ import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
 import type { PrivateSource, Release } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
-import { knownProwlarrIndexers, privateSearchSettings, prowlarrSettings } from './prowlarr.js'
+import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
+import { sendReadiness } from '../shared/send-routes.js'
 import { searchContext } from './private-sources.js'
 import {
   aggregateHashStates,
@@ -117,7 +118,7 @@ function privateUsenetSources(
   config: Config,
   release: Pick<Release, 'info_hashes' | 'private_sources'>,
 ): PrivateSource[] {
-  if (torrentHashes(release).length || !privateSearchSettings(config)) return []
+  if (torrentHashes(release).length || !sendReadiness(config).privateSearch) return []
   return release.private_sources || []
 }
 
@@ -138,7 +139,7 @@ function prowlarrFallbackSource(
   release: Pick<Release, 'torrent_files'>,
   hash: string,
 ): PrivateSource | null {
-  if (!prowlarrSettings(config) || prowlarrHasUsenet(config) === false) return null
+  if (!sendReadiness(config).prowlarr || prowlarrHasUsenet(config) === false) return null
   const files = (release.torrent_files || []).find(catalog => catalog.hash.toLowerCase() === hash)?.files
   if (!files?.length || !files.every(file => file.name && Number.isSafeInteger(file.length) && file.length >= 0))
     return null
