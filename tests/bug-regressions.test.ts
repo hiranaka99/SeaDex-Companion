@@ -1181,3 +1181,77 @@ test('a whole-season batch with re-released episodes is one release with the sam
     batch.slice(11, 22).map(file => file.name),
   )
 })
+
+test('a season batch that files episode 0 as a special is cut so each part takes its own episodes', async () => {
+  // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and episode 0 as
+  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. The Sonarr
+  // season holds AniList's 25 episodes, as a replay of the entries assumes.
+  const name = (label: string) => `[Diddy] Mushoku Tensei - ${label} [1080p].mkv`
+  const batch = [
+    { name: name('S00E02 - Guardian Fitz'), length: 3_000_000_000 },
+    ...Array.from({ length: 24 }, (_, index) => ({
+      name: name(`S02E${String(index + 1).padStart(2, '0')}`),
+      length: 4_000_000_000 + index,
+    })),
+  ]
+  const entry = (alID: number) => ({
+    alID,
+    notes: '',
+    expand: {
+      trs: [
+        {
+          tracker: 'Nyaa',
+          releaseGroup: 'Diddy',
+          infoHash: 'd'.repeat(40),
+          isBest: true,
+          dualAudio: true,
+          tags: [],
+          files: batch,
+        },
+      ],
+    },
+  })
+  const best = await seadexBest({ loadPage: async () => ({ totalPages: 1, items: [entry(146065), entry(166873)] }) })
+  const local = {
+    groups: ['Diddy'],
+    size: 1,
+    episode_count: 25,
+    episode_numbers: Array.from({ length: 25 }, (_, index) => index + 1),
+  }
+  const seasonOne = {
+    groups: [],
+    size: 0,
+    episode_count: 23,
+    episode_numbers: Array.from({ length: 23 }, (_, index) => index + 1),
+  }
+  const result = assessSeason({
+    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 1: seasonOne, 2: local } },
+    season: 2,
+    local,
+    chain: [
+      { season: 1, id: 108465, ids: [108465], episodeCount: 23, parts: [{ id: 108465, episodeCount: 23 }] },
+      {
+        season: 2,
+        id: 146065,
+        ids: [146065, 166873],
+        episodeCount: 25,
+        parts: [
+          { id: 146065, episodeCount: 13 },
+          { id: 166873, episodeCount: 12 },
+        ],
+      },
+    ],
+    best,
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+  })
+  const selected = (part: string) => result.releases.find(release => release.part === part)?.selected_files
+  assert.deepEqual(
+    selected('Cour 1'),
+    batch.slice(1, 13).map(file => file.name),
+  )
+  assert.deepEqual(
+    selected('Cour 2'),
+    batch.slice(13).map(file => file.name),
+  )
+})

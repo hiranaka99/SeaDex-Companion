@@ -2,7 +2,7 @@
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
 import { normalizeTorrentPath, planTorrents } from '../shared/download-plan.js'
-import { episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
+import { VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { ReleaseCandidate } from './types.js'
 
@@ -20,6 +20,16 @@ const inExtrasFolder = (name: string): boolean =>
     .split(/[\\/]/)
     .slice(0, -1)
     .some(folder => EXTRAS_FOLDER.test(folder.trim()))
+
+/** Whether a release holds a video file whose episode cannot be read, which may be any episode of the season. */
+const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
+  files.some(
+    file =>
+      VIDEO_FILE.test(file.name) &&
+      !/NCOP|NCED/i.test(file.name) &&
+      !inExtrasFolder(file.name) &&
+      !episodeFromFilename(file.name),
+  )
 
 /** The season a file's own `SxxEyy` label names; null for a file with none. */
 function fileSeason(name: string): number | null {
@@ -56,6 +66,12 @@ export function seasonFiles(
 /** Every file a release lists for its season, or every file of its torrents when SeaDex's listing has none. */
 const listedFiles = (release: ReleaseCandidate): ListedFile[] =>
   release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
+
+/** The files a release lists beside every file of its torrents, as the catalog may list only one season's files. */
+const everyFile = (release: ReleaseCandidate): ListedFile[] => [
+  ...listedFiles(release),
+  ...(release.torrent_files || []).flatMap(torrent => torrent.files),
+]
 
 /**
  * The regular episode files of a release: files in extras folders, creditless openings and endings, and files with
@@ -211,6 +227,13 @@ export function episodeBytes(
   )
 }
 
+/** What a part takes of a season SeaDex lists in `parts` parts of `total` episodes together: `episodes` of them. */
+export interface PartTake {
+  parts: number
+  episodes: number | null
+  total: number
+}
+
 /** One season, part or split season, as its season scope is taken of a listed release. */
 export interface SeasonShape {
   /** The Sonarr season. */
@@ -220,10 +243,10 @@ export interface SeasonShape {
   /** Titles of the season's own series, which pick its files from a multi-series release. */
   titles: string[]
   /**
-   * What the season takes: `episodes` episodes of a season SeaDex lists in `parts` parts (a season it does not split
-   * is its only part), or a split season's own Sonarr episode numbers.
+   * What the season takes: a part's episodes (a season SeaDex does not split is its only part), or a split season's
+   * own Sonarr episode numbers.
    */
-  take: { parts: number; episodes: number | null } | { split: number[] }
+  take: PartTake | { split: number[] }
 }
 
 const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: number): ReleaseCandidate => ({
@@ -271,14 +294,30 @@ function splitScope(release: ReleaseCandidate, shape: SeasonShape, episodes: num
 }
 
 /**
- * The part's own episodes of a release: all of a part-sized upload, or the part's stretch of a larger season batch.
- * A release whose episodes cannot be told apart is taken whole.
+ * Episodes a season batch lacks at the start of the season: when it numbers fewer regular episodes than its parts
+ * add up to, numbers none of them 0, and its torrents file at least as many `S00` specials, those specials are
+ * episodes AniList counts in the season, an episode 0 that leads it. None otherwise, as a batch short of its last
+ * episodes lacks them at the end.
  */
-function partScope(
-  release: ReleaseCandidate,
-  shape: SeasonShape,
-  take: { parts: number; episodes: number | null },
-): ReleaseCandidate {
+function leadingSpecials(release: ReleaseCandidate, numbers: number[], total: number): number {
+  const missing = total - numbers.length
+  if (missing <= 0 || numbers[0] <= 0) return 0
+  const specials = new Set(
+    // The catalog may list only the season's own files, without the specials its torrents hold.
+    numberedEpisodes(everyFile(release))
+      .filter(({ episode }) => episode.explicit && episode.season === 0)
+      .map(({ episode }) => episode.episode),
+  )
+  return specials.size >= missing ? missing : 0
+}
+
+/**
+ * The part's own episodes of a release: all of a part-sized upload, or the part's stretch of a larger season batch.
+ * A batch's stretch starts earlier by the episodes it files as leading specials, and holds only the episodes the
+ * batch has, so two parts never take the same files. A release whose episodes cannot be told apart is taken whole, as
+ * is a batch with none in the part's stretch, or one short of it that holds files of unread episodes.
+ */
+function partScope(release: ReleaseCandidate, shape: SeasonShape, take: PartTake): ReleaseCandidate {
   const count = take.episodes
   const listed = listedFiles(release)
   if (!count || count <= 0 || !listed.length) return release
@@ -287,15 +326,17 @@ function partScope(
   if (numbers.length < count) return release
   // A part-sized upload is already scoped to its cour, even when its episode numbering starts at one. Only a larger
   // season batch is cut at the part's offset.
-  const start = (take.parts > 1 || shape.offset > 0) && numbers.length > count ? shape.offset : 0
-  const chosen = numbers.slice(start, start + count)
-  if (chosen.length < count) return release
+  const cut = (take.parts > 1 || shape.offset > 0) && numbers.length > count
+  const start = cut ? shape.offset - leadingSpecials(release, numbers, take.total) : 0
+  const chosen = numbers.slice(Math.max(0, start), start + count)
+  // The first part's stretch is shorter by the leading specials, which the batch does not number.
+  const wanted = Math.min(count, start + count)
+  if (!chosen.length || (chosen.length < wanted && holdsUnreadEpisodes(listed))) return release
   const selected = new Set(chosen)
   const files = uniqueFiles(episodes.filter(({ episode }) => selected.has(episode.episode)))
   // The catalog may already list only one season's files while the torrent holds other seasons or extras.
   const paths = new Set(files.map(file => normalizeTorrentPath(file.name)))
-  const everything = [...listed, ...(release.torrent_files || []).flatMap(torrent => torrent.files)]
-  if (everything.every(file => paths.has(normalizeTorrentPath(file.name)))) return release
+  if (everyFile(release).every(file => paths.has(normalizeTorrentPath(file.name)))) return release
   return withFiles(release, files, chosen.length)
 }
 

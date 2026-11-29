@@ -131,6 +131,21 @@
     ]
   },
   {
+    "fixture": "mushoku-tensei-s2.json",
+    "fetched": "2026-11-29",
+    "about": "Mushoku Tensei: Jobless Reincarnation Season 2 (AniList 146065 and 166873): MTBB's batch on Nyaa numbered 0–24, and Diddy's numbered S02E01–S02E24 with episode 0 filed as \"S00E02 - Guardian Fitz\", both listed on both parts, beside per-cour copies of both on AB.",
+    "cases": [
+      {
+        "name": "season 2",
+        "season": 2,
+        "parts": [
+          { "alid": 146065, "episodes": 13 },
+          { "alid": 166873, "episodes": 12 }
+        ]
+      }
+    ]
+  },
+  {
     "fixture": "attack-on-titan-s3.json",
     "fetched": "2026-11-29",
     "about": "Attack on Titan Season 3 (AniList 99147 and 104578): Lulu's 22-episode batch on Nyaa, named \"Attack on Titan Season 3 - 01\" to \"- 22\", alongside ZeroBuild and MTBB.",

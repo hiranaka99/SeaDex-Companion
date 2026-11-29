@@ -1,0 +1,820 @@
+{
+  "items": [
+    {
+      "alID": 146065,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/fOaHD9pT,https://slow.pics/c/VbzcUTcN,https://www.diffchecker.com/OE6jUjaq/,https://gist.github.com/motbob/ab3a2bc88558599c1386c0b507f003a0",
+      "created": "2024-01-04 22:06:51.294Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:17:46.322Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2752581494,
+                "name": "[MTBB] Mushoku Tensei S2 - 00 (BD 1080p) [504CAE57].mkv"
+              },
+              {
+                "length": 2874613537,
+                "name": "[MTBB] Mushoku Tensei S2 - 01 (BD 1080p) [3F5DD909].mkv"
+              },
+              {
+                "length": 3105296155,
+                "name": "[MTBB] Mushoku Tensei S2 - 02 (BD 1080p) [9680A9C2].mkv"
+              },
+              {
+                "length": 3026963139,
+                "name": "[MTBB] Mushoku Tensei S2 - 03 (BD 1080p) [73EC5E2A].mkv"
+              },
+              {
+                "length": 2966296849,
+                "name": "[MTBB] Mushoku Tensei S2 - 04 (BD 1080p) [0B8F90E0].mkv"
+              },
+              {
+                "length": 2903194868,
+                "name": "[MTBB] Mushoku Tensei S2 - 05 (BD 1080p) [129D170C].mkv"
+              },
+              {
+                "length": 3038619655,
+                "name": "[MTBB] Mushoku Tensei S2 - 06 (BD 1080p) [96B7EB1C].mkv"
+              },
+              {
+                "length": 3094898496,
+                "name": "[MTBB] Mushoku Tensei S2 - 07 (BD 1080p) [1E878D02].mkv"
+              },
+              {
+                "length": 2879931256,
+                "name": "[MTBB] Mushoku Tensei S2 - 08 (BD 1080p) [E15BE6B5].mkv"
+              },
+              {
+                "length": 3022097377,
+                "name": "[MTBB] Mushoku Tensei S2 - 09 (BD 1080p) [DBBD767B].mkv"
+              },
+              {
+                "length": 3144407988,
+                "name": "[MTBB] Mushoku Tensei S2 - 10 (BD 1080p) [5A3E269F].mkv"
+              },
+              {
+                "length": 3076384866,
+                "name": "[MTBB] Mushoku Tensei S2 - 11 (BD 1080p) [0A50208F].mkv"
+              },
+              {
+                "length": 3135183778,
+                "name": "[MTBB] Mushoku Tensei S2 - 12 (BD 1080p) [5E444BE0].mkv"
+              },
+              {
+                "length": 2820048317,
+                "name": "[MTBB] Mushoku Tensei S2 - 13 (BD 1080p) [A1B16CFA].mkv"
+              },
+              {
+                "length": 2986218543,
+                "name": "[MTBB] Mushoku Tensei S2 - 14 (BD 1080p) [F395E1E6].mkv"
+              },
+              {
+                "length": 2793326649,
+                "name": "[MTBB] Mushoku Tensei S2 - 15 (BD 1080p) [D5FD0DFC].mkv"
+              },
+              {
+                "length": 2941034623,
+                "name": "[MTBB] Mushoku Tensei S2 - 16 (BD 1080p) [65A56AF6].mkv"
+              },
+              {
+                "length": 2887378845,
+                "name": "[MTBB] Mushoku Tensei S2 - 17 (BD 1080p) [424E64BB].mkv"
+              },
+              {
+                "length": 2744576342,
+                "name": "[MTBB] Mushoku Tensei S2 - 18 (BD 1080p) [2545D6C3].mkv"
+              },
+              {
+                "length": 2992198785,
+                "name": "[MTBB] Mushoku Tensei S2 - 19 (BD 1080p) [02D45820].mkv"
+              },
+              {
+                "length": 2998963220,
+                "name": "[MTBB] Mushoku Tensei S2 - 20 (BD 1080p) [AC2822F5].mkv"
+              },
+              {
+                "length": 2918859774,
+                "name": "[MTBB] Mushoku Tensei S2 - 21 (BD 1080p) [B12BA26E].mkv"
+              },
+              {
+                "length": 3213224713,
+                "name": "[MTBB] Mushoku Tensei S2 - 22 (BD 1080p) [21FA84EC].mkv"
+              },
+              {
+                "length": 2991470754,
+                "name": "[MTBB] Mushoku Tensei S2 - 23 (BD 1080p) [8DD1C334].mkv"
+              },
+              {
+                "length": 2882089124,
+                "name": "[MTBB] Mushoku Tensei S2 - 24 (BD 1080p) [C0CDF69E].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "he5y1j3r9rnh54n",
+            "infoHash": "5df00acfcf1b71f30c9f158de89199260b780401",
+            "isBest": true,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-02-15 09:24:00.142Z",
+            "url": "https://nyaa.si/view/2060535"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:23:08.856Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2752581494,
+                "name": "[MTBB] Mushoku Tensei S2 - 00 (BD 1080p) [504CAE57].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "rsg0q5oqspquvw8",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-15 09:24:00.236Z",
+            "url": "/torrents.php?id=85217&torrentid=1204177"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:17:46.410Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2785243105,
+                "name": "[Diddy] Mushoku Tensei - S00E02 - Guardian Fitz (BD 1080p HEVC Opus) [Dual Audio] [CA608F95].mkv"
+              },
+              {
+                "length": 2908603154,
+                "name": "[Diddy] Mushoku Tensei - S02E01 (BD 1080p HEVC Opus) [Dual Audio] [13514EA4].mkv"
+              },
+              {
+                "length": 3138829018,
+                "name": "[Diddy] Mushoku Tensei - S02E02 (BD 1080p HEVC Opus) [Dual Audio] [D4380C59].mkv"
+              },
+              {
+                "length": 3061602773,
+                "name": "[Diddy] Mushoku Tensei - S02E03 (BD 1080p HEVC Opus) [Dual Audio] [FFDCF68E].mkv"
+              },
+              {
+                "length": 3002336123,
+                "name": "[Diddy] Mushoku Tensei - S02E04 (BD 1080p HEVC Opus) [Dual Audio] [DB3DB63D].mkv"
+              },
+              {
+                "length": 2937804626,
+                "name": "[Diddy] Mushoku Tensei - S02E05 (BD 1080p HEVC Opus) [Dual Audio] [92121640].mkv"
+              },
+              {
+                "length": 3072926876,
+                "name": "[Diddy] Mushoku Tensei - S02E06 (BD 1080p HEVC Opus) [Dual Audio] [F4609E0F].mkv"
+              },
+              {
+                "length": 3129884197,
+                "name": "[Diddy] Mushoku Tensei - S02E07 (BD 1080p HEVC Opus) [Dual Audio] [CCBFFB73].mkv"
+              },
+              {
+                "length": 2913798957,
+                "name": "[Diddy] Mushoku Tensei - S02E08 (BD 1080p HEVC Opus) [Dual Audio] [EC83681F].mkv"
+              },
+              {
+                "length": 3054864806,
+                "name": "[Diddy] Mushoku Tensei - S02E09 (BD 1080p HEVC Opus) [Dual Audio] [CBE6F7C5].mkv"
+              },
+              {
+                "length": 3179020313,
+                "name": "[Diddy] Mushoku Tensei - S02E10 (BD 1080p HEVC Opus) [Dual Audio] [D10B1899].mkv"
+              },
+              {
+                "length": 3111143829,
+                "name": "[Diddy] Mushoku Tensei - S02E11 (BD 1080p HEVC Opus) [Dual Audio] [5F662F92].mkv"
+              },
+              {
+                "length": 3169433302,
+                "name": "[Diddy] Mushoku Tensei - S02E12 (BD 1080p HEVC Opus) [Dual Audio] [572FB192].mkv"
+              },
+              {
+                "length": 2853857038,
+                "name": "[Diddy] Mushoku Tensei - S02E13 (BD 1080p HEVC Opus) [Dual Audio] [41FA25C5].mkv"
+              },
+              {
+                "length": 3021032507,
+                "name": "[Diddy] Mushoku Tensei - S02E14 (BD 1080p HEVC Opus) [Dual Audio] [1F416349].mkv"
+              },
+              {
+                "length": 2827561199,
+                "name": "[Diddy] Mushoku Tensei - S02E15 (BD 1080p HEVC Opus) [Dual Audio] [E68617EA].mkv"
+              },
+              {
+                "length": 2975600083,
+                "name": "[Diddy] Mushoku Tensei - S02E16 (BD 1080p HEVC Opus) [Dual Audio] [80BC8573].mkv"
+              },
+              {
+                "length": 2921689312,
+                "name": "[Diddy] Mushoku Tensei - S02E17 (BD 1080p HEVC Opus) [Dual Audio] [55706965].mkv"
+              },
+              {
+                "length": 2778919975,
+                "name": "[Diddy] Mushoku Tensei - S02E18 (BD 1080p HEVC Opus) [Dual Audio] [B2F8947D].mkv"
+              },
+              {
+                "length": 3026116955,
+                "name": "[Diddy] Mushoku Tensei - S02E19 (BD 1080p HEVC Opus) [Dual Audio] [C8BA72E0].mkv"
+              },
+              {
+                "length": 3032382740,
+                "name": "[Diddy] Mushoku Tensei - S02E20 (BD 1080p HEVC Opus) [Dual Audio] [6AD94BED].mkv"
+              },
+              {
+                "length": 2953367732,
+                "name": "[Diddy] Mushoku Tensei - S02E21 (BD 1080p HEVC Opus) [Dual Audio] [0927A49E].mkv"
+              },
+              {
+                "length": 3246370791,
+                "name": "[Diddy] Mushoku Tensei - S02E22 (BD 1080p HEVC Opus) [Dual Audio] [99D0A763].mkv"
+              },
+              {
+                "length": 3024458222,
+                "name": "[Diddy] Mushoku Tensei - S02E23 (BD 1080p HEVC Opus) [Dual Audio] [621EDEF5].mkv"
+              },
+              {
+                "length": 2916495604,
+                "name": "[Diddy] Mushoku Tensei - S02E24 (BD 1080p HEVC Opus) [Dual Audio] [97CF7A2A].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "w1z1f8i9de943ss",
+            "infoHash": "52f1ba15a93a0a307b71ca28d086c78d367d8e6f",
+            "isBest": true,
+            "releaseGroup": "Diddy",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-02-15 09:24:00.317Z",
+            "url": "https://nyaa.si/view/2060633"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:23:08.771Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2785243105,
+                "name": "[Diddy] Mushoku Tensei - S00E02 - Guardian Fitz (BD 1080p HEVC Opus) [Dual Audio] [CA608F95].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "g16dt27tcg58x89",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Diddy",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-15 09:24:00.384Z",
+            "url": "/torrents.php?id=85217&torrentid=1204314"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:24:00.459Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2874613537,
+                "name": "[MTBB] Mushoku Tensei S2 - 01 (BD 1080p) [3F5DD909].mkv"
+              },
+              {
+                "length": 3105296155,
+                "name": "[MTBB] Mushoku Tensei S2 - 02 (BD 1080p) [9680A9C2].mkv"
+              },
+              {
+                "length": 3026963139,
+                "name": "[MTBB] Mushoku Tensei S2 - 03 (BD 1080p) [73EC5E2A].mkv"
+              },
+              {
+                "length": 2966296849,
+                "name": "[MTBB] Mushoku Tensei S2 - 04 (BD 1080p) [0B8F90E0].mkv"
+              },
+              {
+                "length": 2903194868,
+                "name": "[MTBB] Mushoku Tensei S2 - 05 (BD 1080p) [129D170C].mkv"
+              },
+              {
+                "length": 3038619655,
+                "name": "[MTBB] Mushoku Tensei S2 - 06 (BD 1080p) [96B7EB1C].mkv"
+              },
+              {
+                "length": 3094898496,
+                "name": "[MTBB] Mushoku Tensei S2 - 07 (BD 1080p) [1E878D02].mkv"
+              },
+              {
+                "length": 2879931256,
+                "name": "[MTBB] Mushoku Tensei S2 - 08 (BD 1080p) [E15BE6B5].mkv"
+              },
+              {
+                "length": 3022097377,
+                "name": "[MTBB] Mushoku Tensei S2 - 09 (BD 1080p) [DBBD767B].mkv"
+              },
+              {
+                "length": 3144407988,
+                "name": "[MTBB] Mushoku Tensei S2 - 10 (BD 1080p) [5A3E269F].mkv"
+              },
+              {
+                "length": 3076384866,
+                "name": "[MTBB] Mushoku Tensei S2 - 11 (BD 1080p) [0A50208F].mkv"
+              },
+              {
+                "length": 3135183778,
+                "name": "[MTBB] Mushoku Tensei S2 - 12 (BD 1080p) [5E444BE0].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "l1ufcwrwpwksjk2",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-15 09:24:00.459Z",
+            "url": "/torrents.php?id=84873&torrentid=1204185"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:24:00.542Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2908603154,
+                "name": "[Diddy] Mushoku Tensei - S02E01 (BD 1080p HEVC Opus) [Dual Audio] [13514EA4].mkv"
+              },
+              {
+                "length": 3138829018,
+                "name": "[Diddy] Mushoku Tensei - S02E02 (BD 1080p HEVC Opus) [Dual Audio] [D4380C59].mkv"
+              },
+              {
+                "length": 3061602773,
+                "name": "[Diddy] Mushoku Tensei - S02E03 (BD 1080p HEVC Opus) [Dual Audio] [FFDCF68E].mkv"
+              },
+              {
+                "length": 3002336123,
+                "name": "[Diddy] Mushoku Tensei - S02E04 (BD 1080p HEVC Opus) [Dual Audio] [DB3DB63D].mkv"
+              },
+              {
+                "length": 2937804626,
+                "name": "[Diddy] Mushoku Tensei - S02E05 (BD 1080p HEVC Opus) [Dual Audio] [92121640].mkv"
+              },
+              {
+                "length": 3072926876,
+                "name": "[Diddy] Mushoku Tensei - S02E06 (BD 1080p HEVC Opus) [Dual Audio] [F4609E0F].mkv"
+              },
+              {
+                "length": 3129884197,
+                "name": "[Diddy] Mushoku Tensei - S02E07 (BD 1080p HEVC Opus) [Dual Audio] [CCBFFB73].mkv"
+              },
+              {
+                "length": 2913798957,
+                "name": "[Diddy] Mushoku Tensei - S02E08 (BD 1080p HEVC Opus) [Dual Audio] [EC83681F].mkv"
+              },
+              {
+                "length": 3054864806,
+                "name": "[Diddy] Mushoku Tensei - S02E09 (BD 1080p HEVC Opus) [Dual Audio] [CBE6F7C5].mkv"
+              },
+              {
+                "length": 3179020313,
+                "name": "[Diddy] Mushoku Tensei - S02E10 (BD 1080p HEVC Opus) [Dual Audio] [D10B1899].mkv"
+              },
+              {
+                "length": 3111143829,
+                "name": "[Diddy] Mushoku Tensei - S02E11 (BD 1080p HEVC Opus) [Dual Audio] [5F662F92].mkv"
+              },
+              {
+                "length": 3169433302,
+                "name": "[Diddy] Mushoku Tensei - S02E12 (BD 1080p HEVC Opus) [Dual Audio] [572FB192].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "aqc3yij37kw9pjm",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Diddy",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-15 09:24:00.542Z",
+            "url": "/torrents.php?id=84873&torrentid=1204315"
+          }
+        ]
+      },
+      "id": "cz6r9d9en0spojs",
+      "incomplete": false,
+      "notes": "MTBB is JPN BD Encode+Fansub based on CR\nDiddy is MTBB with dub\nBD has significant changes over WEB",
+      "theoreticalBest": "",
+      "trs": [
+        "he5y1j3r9rnh54n",
+        "rsg0q5oqspquvw8",
+        "w1z1f8i9de943ss",
+        "g16dt27tcg58x89",
+        "l1ufcwrwpwksjk2",
+        "aqc3yij37kw9pjm"
+      ],
+      "updated": "2026-02-15 09:24:00.585Z"
+    },
+    {
+      "alID": 166873,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/6WLHwYKv",
+      "created": "2024-10-26 04:18:41.730Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:17:46.322Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2752581494,
+                "name": "[MTBB] Mushoku Tensei S2 - 00 (BD 1080p) [504CAE57].mkv"
+              },
+              {
+                "length": 2874613537,
+                "name": "[MTBB] Mushoku Tensei S2 - 01 (BD 1080p) [3F5DD909].mkv"
+              },
+              {
+                "length": 3105296155,
+                "name": "[MTBB] Mushoku Tensei S2 - 02 (BD 1080p) [9680A9C2].mkv"
+              },
+              {
+                "length": 3026963139,
+                "name": "[MTBB] Mushoku Tensei S2 - 03 (BD 1080p) [73EC5E2A].mkv"
+              },
+              {
+                "length": 2966296849,
+                "name": "[MTBB] Mushoku Tensei S2 - 04 (BD 1080p) [0B8F90E0].mkv"
+              },
+              {
+                "length": 2903194868,
+                "name": "[MTBB] Mushoku Tensei S2 - 05 (BD 1080p) [129D170C].mkv"
+              },
+              {
+                "length": 3038619655,
+                "name": "[MTBB] Mushoku Tensei S2 - 06 (BD 1080p) [96B7EB1C].mkv"
+              },
+              {
+                "length": 3094898496,
+                "name": "[MTBB] Mushoku Tensei S2 - 07 (BD 1080p) [1E878D02].mkv"
+              },
+              {
+                "length": 2879931256,
+                "name": "[MTBB] Mushoku Tensei S2 - 08 (BD 1080p) [E15BE6B5].mkv"
+              },
+              {
+                "length": 3022097377,
+                "name": "[MTBB] Mushoku Tensei S2 - 09 (BD 1080p) [DBBD767B].mkv"
+              },
+              {
+                "length": 3144407988,
+                "name": "[MTBB] Mushoku Tensei S2 - 10 (BD 1080p) [5A3E269F].mkv"
+              },
+              {
+                "length": 3076384866,
+                "name": "[MTBB] Mushoku Tensei S2 - 11 (BD 1080p) [0A50208F].mkv"
+              },
+              {
+                "length": 3135183778,
+                "name": "[MTBB] Mushoku Tensei S2 - 12 (BD 1080p) [5E444BE0].mkv"
+              },
+              {
+                "length": 2820048317,
+                "name": "[MTBB] Mushoku Tensei S2 - 13 (BD 1080p) [A1B16CFA].mkv"
+              },
+              {
+                "length": 2986218543,
+                "name": "[MTBB] Mushoku Tensei S2 - 14 (BD 1080p) [F395E1E6].mkv"
+              },
+              {
+                "length": 2793326649,
+                "name": "[MTBB] Mushoku Tensei S2 - 15 (BD 1080p) [D5FD0DFC].mkv"
+              },
+              {
+                "length": 2941034623,
+                "name": "[MTBB] Mushoku Tensei S2 - 16 (BD 1080p) [65A56AF6].mkv"
+              },
+              {
+                "length": 2887378845,
+                "name": "[MTBB] Mushoku Tensei S2 - 17 (BD 1080p) [424E64BB].mkv"
+              },
+              {
+                "length": 2744576342,
+                "name": "[MTBB] Mushoku Tensei S2 - 18 (BD 1080p) [2545D6C3].mkv"
+              },
+              {
+                "length": 2992198785,
+                "name": "[MTBB] Mushoku Tensei S2 - 19 (BD 1080p) [02D45820].mkv"
+              },
+              {
+                "length": 2998963220,
+                "name": "[MTBB] Mushoku Tensei S2 - 20 (BD 1080p) [AC2822F5].mkv"
+              },
+              {
+                "length": 2918859774,
+                "name": "[MTBB] Mushoku Tensei S2 - 21 (BD 1080p) [B12BA26E].mkv"
+              },
+              {
+                "length": 3213224713,
+                "name": "[MTBB] Mushoku Tensei S2 - 22 (BD 1080p) [21FA84EC].mkv"
+              },
+              {
+                "length": 2991470754,
+                "name": "[MTBB] Mushoku Tensei S2 - 23 (BD 1080p) [8DD1C334].mkv"
+              },
+              {
+                "length": 2882089124,
+                "name": "[MTBB] Mushoku Tensei S2 - 24 (BD 1080p) [C0CDF69E].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "he5y1j3r9rnh54n",
+            "infoHash": "5df00acfcf1b71f30c9f158de89199260b780401",
+            "isBest": true,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-02-15 09:24:00.142Z",
+            "url": "https://nyaa.si/view/2060535"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:17:46.410Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2785243105,
+                "name": "[Diddy] Mushoku Tensei - S00E02 - Guardian Fitz (BD 1080p HEVC Opus) [Dual Audio] [CA608F95].mkv"
+              },
+              {
+                "length": 2908603154,
+                "name": "[Diddy] Mushoku Tensei - S02E01 (BD 1080p HEVC Opus) [Dual Audio] [13514EA4].mkv"
+              },
+              {
+                "length": 3138829018,
+                "name": "[Diddy] Mushoku Tensei - S02E02 (BD 1080p HEVC Opus) [Dual Audio] [D4380C59].mkv"
+              },
+              {
+                "length": 3061602773,
+                "name": "[Diddy] Mushoku Tensei - S02E03 (BD 1080p HEVC Opus) [Dual Audio] [FFDCF68E].mkv"
+              },
+              {
+                "length": 3002336123,
+                "name": "[Diddy] Mushoku Tensei - S02E04 (BD 1080p HEVC Opus) [Dual Audio] [DB3DB63D].mkv"
+              },
+              {
+                "length": 2937804626,
+                "name": "[Diddy] Mushoku Tensei - S02E05 (BD 1080p HEVC Opus) [Dual Audio] [92121640].mkv"
+              },
+              {
+                "length": 3072926876,
+                "name": "[Diddy] Mushoku Tensei - S02E06 (BD 1080p HEVC Opus) [Dual Audio] [F4609E0F].mkv"
+              },
+              {
+                "length": 3129884197,
+                "name": "[Diddy] Mushoku Tensei - S02E07 (BD 1080p HEVC Opus) [Dual Audio] [CCBFFB73].mkv"
+              },
+              {
+                "length": 2913798957,
+                "name": "[Diddy] Mushoku Tensei - S02E08 (BD 1080p HEVC Opus) [Dual Audio] [EC83681F].mkv"
+              },
+              {
+                "length": 3054864806,
+                "name": "[Diddy] Mushoku Tensei - S02E09 (BD 1080p HEVC Opus) [Dual Audio] [CBE6F7C5].mkv"
+              },
+              {
+                "length": 3179020313,
+                "name": "[Diddy] Mushoku Tensei - S02E10 (BD 1080p HEVC Opus) [Dual Audio] [D10B1899].mkv"
+              },
+              {
+                "length": 3111143829,
+                "name": "[Diddy] Mushoku Tensei - S02E11 (BD 1080p HEVC Opus) [Dual Audio] [5F662F92].mkv"
+              },
+              {
+                "length": 3169433302,
+                "name": "[Diddy] Mushoku Tensei - S02E12 (BD 1080p HEVC Opus) [Dual Audio] [572FB192].mkv"
+              },
+              {
+                "length": 2853857038,
+                "name": "[Diddy] Mushoku Tensei - S02E13 (BD 1080p HEVC Opus) [Dual Audio] [41FA25C5].mkv"
+              },
+              {
+                "length": 3021032507,
+                "name": "[Diddy] Mushoku Tensei - S02E14 (BD 1080p HEVC Opus) [Dual Audio] [1F416349].mkv"
+              },
+              {
+                "length": 2827561199,
+                "name": "[Diddy] Mushoku Tensei - S02E15 (BD 1080p HEVC Opus) [Dual Audio] [E68617EA].mkv"
+              },
+              {
+                "length": 2975600083,
+                "name": "[Diddy] Mushoku Tensei - S02E16 (BD 1080p HEVC Opus) [Dual Audio] [80BC8573].mkv"
+              },
+              {
+                "length": 2921689312,
+                "name": "[Diddy] Mushoku Tensei - S02E17 (BD 1080p HEVC Opus) [Dual Audio] [55706965].mkv"
+              },
+              {
+                "length": 2778919975,
+                "name": "[Diddy] Mushoku Tensei - S02E18 (BD 1080p HEVC Opus) [Dual Audio] [B2F8947D].mkv"
+              },
+              {
+                "length": 3026116955,
+                "name": "[Diddy] Mushoku Tensei - S02E19 (BD 1080p HEVC Opus) [Dual Audio] [C8BA72E0].mkv"
+              },
+              {
+                "length": 3032382740,
+                "name": "[Diddy] Mushoku Tensei - S02E20 (BD 1080p HEVC Opus) [Dual Audio] [6AD94BED].mkv"
+              },
+              {
+                "length": 2953367732,
+                "name": "[Diddy] Mushoku Tensei - S02E21 (BD 1080p HEVC Opus) [Dual Audio] [0927A49E].mkv"
+              },
+              {
+                "length": 3246370791,
+                "name": "[Diddy] Mushoku Tensei - S02E22 (BD 1080p HEVC Opus) [Dual Audio] [99D0A763].mkv"
+              },
+              {
+                "length": 3024458222,
+                "name": "[Diddy] Mushoku Tensei - S02E23 (BD 1080p HEVC Opus) [Dual Audio] [621EDEF5].mkv"
+              },
+              {
+                "length": 2916495604,
+                "name": "[Diddy] Mushoku Tensei - S02E24 (BD 1080p HEVC Opus) [Dual Audio] [97CF7A2A].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "w1z1f8i9de943ss",
+            "infoHash": "52f1ba15a93a0a307b71ca28d086c78d367d8e6f",
+            "isBest": true,
+            "releaseGroup": "Diddy",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-02-15 09:24:00.317Z",
+            "url": "https://nyaa.si/view/2060633"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:19:29.612Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2820048317,
+                "name": "[MTBB] Mushoku Tensei S2 - 13 (BD 1080p) [A1B16CFA].mkv"
+              },
+              {
+                "length": 2986218543,
+                "name": "[MTBB] Mushoku Tensei S2 - 14 (BD 1080p) [F395E1E6].mkv"
+              },
+              {
+                "length": 2793326649,
+                "name": "[MTBB] Mushoku Tensei S2 - 15 (BD 1080p) [D5FD0DFC].mkv"
+              },
+              {
+                "length": 2941034623,
+                "name": "[MTBB] Mushoku Tensei S2 - 16 (BD 1080p) [65A56AF6].mkv"
+              },
+              {
+                "length": 2887378845,
+                "name": "[MTBB] Mushoku Tensei S2 - 17 (BD 1080p) [424E64BB].mkv"
+              },
+              {
+                "length": 2744576342,
+                "name": "[MTBB] Mushoku Tensei S2 - 18 (BD 1080p) [2545D6C3].mkv"
+              },
+              {
+                "length": 2992198785,
+                "name": "[MTBB] Mushoku Tensei S2 - 19 (BD 1080p) [02D45820].mkv"
+              },
+              {
+                "length": 2998963220,
+                "name": "[MTBB] Mushoku Tensei S2 - 20 (BD 1080p) [AC2822F5].mkv"
+              },
+              {
+                "length": 2918859774,
+                "name": "[MTBB] Mushoku Tensei S2 - 21 (BD 1080p) [B12BA26E].mkv"
+              },
+              {
+                "length": 3213224713,
+                "name": "[MTBB] Mushoku Tensei S2 - 22 (BD 1080p) [21FA84EC].mkv"
+              },
+              {
+                "length": 2991470754,
+                "name": "[MTBB] Mushoku Tensei S2 - 23 (BD 1080p) [8DD1C334].mkv"
+              },
+              {
+                "length": 2882089124,
+                "name": "[MTBB] Mushoku Tensei S2 - 24 (BD 1080p) [C0CDF69E].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "fn8pvto9q67mvzi",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-15 09:19:29.612Z",
+            "url": "/torrents.php?id=90251&torrentid=1204186"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-02-15 09:19:29.715Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2853857038,
+                "name": "[Diddy] Mushoku Tensei - S02E13 (BD 1080p HEVC Opus) [Dual Audio] [41FA25C5].mkv"
+              },
+              {
+                "length": 3021032507,
+                "name": "[Diddy] Mushoku Tensei - S02E14 (BD 1080p HEVC Opus) [Dual Audio] [1F416349].mkv"
+              },
+              {
+                "length": 2827561199,
+                "name": "[Diddy] Mushoku Tensei - S02E15 (BD 1080p HEVC Opus) [Dual Audio] [E68617EA].mkv"
+              },
+              {
+                "length": 2975600083,
+                "name": "[Diddy] Mushoku Tensei - S02E16 (BD 1080p HEVC Opus) [Dual Audio] [80BC8573].mkv"
+              },
+              {
+                "length": 2921689312,
+                "name": "[Diddy] Mushoku Tensei - S02E17 (BD 1080p HEVC Opus) [Dual Audio] [55706965].mkv"
+              },
+              {
+                "length": 2778919975,
+                "name": "[Diddy] Mushoku Tensei - S02E18 (BD 1080p HEVC Opus) [Dual Audio] [B2F8947D].mkv"
+              },
+              {
+                "length": 3026116955,
+                "name": "[Diddy] Mushoku Tensei - S02E19 (BD 1080p HEVC Opus) [Dual Audio] [C8BA72E0].mkv"
+              },
+              {
+                "length": 3032382740,
+                "name": "[Diddy] Mushoku Tensei - S02E20 (BD 1080p HEVC Opus) [Dual Audio] [6AD94BED].mkv"
+              },
+              {
+                "length": 2953367732,
+                "name": "[Diddy] Mushoku Tensei - S02E21 (BD 1080p HEVC Opus) [Dual Audio] [0927A49E].mkv"
+              },
+              {
+                "length": 3246370791,
+                "name": "[Diddy] Mushoku Tensei - S02E22 (BD 1080p HEVC Opus) [Dual Audio] [99D0A763].mkv"
+              },
+              {
+                "length": 3024458222,
+                "name": "[Diddy] Mushoku Tensei - S02E23 (BD 1080p HEVC Opus) [Dual Audio] [621EDEF5].mkv"
+              },
+              {
+                "length": 2916495604,
+                "name": "[Diddy] Mushoku Tensei - S02E24 (BD 1080p HEVC Opus) [Dual Audio] [97CF7A2A].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "gbx85r05emj7qlz",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Diddy",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-02-15 09:19:29.715Z",
+            "url": "/torrents.php?id=90251&torrentid=1204316"
+          }
+        ]
+      },
+      "id": "54328wpqmpakj3m",
+      "incomplete": false,
+      "notes": "MTBB is JPN BD Encode+Fansub based on CR\nDiddy is MTBB with dub",
+      "theoreticalBest": "",
+      "trs": [
+        "he5y1j3r9rnh54n",
+        "w1z1f8i9de943ss",
+        "fn8pvto9q67mvzi",
+        "gbx85r05emj7qlz"
+      ],
+      "updated": "2026-02-15 09:19:29.764Z"
+    }
+  ]
+}

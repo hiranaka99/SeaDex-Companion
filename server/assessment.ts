@@ -355,6 +355,7 @@ export function assessSeason({
     ),
     ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
   })
+  const seasonTotal = parts.reduce((sum, part) => sum + Number(part.episodeCount || 0), 0)
   let episodeOffset = seasonEpisodeOffset
   for (const [partIndex, part] of parts.entries()) {
     const currentEpisodeOffset = episodeOffset
@@ -389,7 +390,7 @@ export function assessSeason({
             split:
               part.episodeNumbers || Array.from({ length: Number(part.episodeCount || 0) }, (_, index) => index + 1),
           }
-        : { parts: parts.length, episodes: part.episodeCount },
+        : { parts: parts.length, episodes: part.episodeCount, total: seasonTotal },
     }
     // The catalog is shared between library titles, so each release is listed for the season as a copy, with the
     // episode order it does not fit judged on the release as listed. A split season lists only the releases holding
