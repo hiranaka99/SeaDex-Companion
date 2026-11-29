@@ -21,12 +21,32 @@
     // Untrusted JSON and form input is deliberately coerced with String(value ?? '').
     "typescript/no-base-to-string": "off",
     // Default sort order is intended for strings; numbers and mixed arrays still need a comparator.
-    "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }]
+    "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
+    // A release's episodes are read once, by the season scope (server/season-scope.ts); see docs/maintainability.md.
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["**/shared/releases.js", "./releases.js"],
+            "importNames": ["episodeFromFilename", "episodeTitle"],
+            "message": "Read a release's episodes through server/season-scope.ts, the one reading of them."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
       "files": ["server/**", "shared/**", "tests/**", "scripts/**"],
       "env": { "node": true }
+    },
+    {
+      // The season scope is the one reading of a release's episodes; tests check the parser and the scope's output.
+      "files": ["server/season-scope.ts", "tests/**"],
+      "rules": {
+        "eslint/no-restricted-imports": "off"
+      }
     },
     {
       "files": ["tests/**"],

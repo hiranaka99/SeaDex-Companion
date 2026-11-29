@@ -4,7 +4,11 @@ Rules a reviewer applies to a diff. Formatting, lint and types are enforced by `
 
 ## Documentation stays true
 
-`docs/maintainability.md` records how the code is put together and why. A change that makes any of its statements false updates that statement in the same change, and a new mechanism the doc's sections would cover gets its paragraph there. Do the same for `docs/development.md` when a command, test helper or listing rule changes, and for `README.md` when user-visible behaviour changes (within the audience rules in `AGENTS.md`).
+`docs/maintainability.md` records how the code is put together and why. A change that makes any of its statements false updates that statement in the same change, and a new mechanism the doc's sections would cover gets its paragraph there. Do the same for `docs/development.md` when a command, test helper or listing rule changes, for `README.md` when user-visible behaviour changes (within the audience rules in `AGENTS.md`), and for the docstring of every function whose behaviour the change alters.
+
+## Listing changes are meant
+
+A change to a `tests/fixtures/seadex/*.listing.txt` file records that a replayed release listing moved. Every changed line follows from what the change sets out to do, as its description or commit message states; a moved target, size, file count or exclusion the change does not account for is a regression.
 
 ## One eligibility policy
 
