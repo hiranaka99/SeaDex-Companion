@@ -3,8 +3,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import { linkSplitSeasons, seasonAlone, splitSiblings, wholeReleaseOf, wholeTransfer } from '../shared/split-season.js'
+import {
+  linkSplitSeasons,
+  seasonAlone,
+  splitSiblings,
+  wholeRelease,
+  wholeReleaseOf,
+  wholeTransfer,
+} from '../shared/split-season.js'
 import { normalizeResults } from '../server/result-model.js'
+import { replaySplitCatalog } from './support/seadex-replay.js'
 
 const HASH = 'a'.repeat(40)
 const FILES = [1, 2, 3, 4, 5, 6].map(number => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1 }))
@@ -105,4 +113,32 @@ test('a transfer without a file scope is the whole release', () => {
   assert.equal(wholeTransfer({}), true)
   assert.equal(wholeTransfer({ scope: [] }), true)
   assert.equal(wholeTransfer({ scope: [FILES[0].name] }), false)
+})
+
+test('a release of one torrent per stretch of episodes is one whole release of all its torrents', async () => {
+  // Two complementary uploads, episodes 1–3 and 4–6, which the catalog lists as one release of two torrents. Each
+  // split season's own episodes are in one torrent, so each season's scope takes only that one.
+  const upload = (hash: string, from: number) => ({
+    infoHash: hash,
+    releaseGroup: 'Group',
+    tracker: 'Nyaa',
+    isBest: true,
+    files: [from, from + 1, from + 2].map(episode => ({
+      name: `[Group] Show - ${String(episode).padStart(3, '0')} [1080p].mkv`,
+      length: 100 + episode,
+    })),
+  })
+  const items = [{ alID: 500, notes: '', expand: { trs: [upload(HASH, 1), upload('b'.repeat(40), 4)] } }]
+  const { results, violations } = await replaySplitCatalog(items, { alid: 500, seasons: [3, 3] })
+  assert.deepEqual(violations, [])
+  const [first, second] = results.map(result => result.releases[0])
+  assert.deepEqual(first.info_hashes, [HASH])
+  assert.deepEqual(second.info_hashes, ['b'.repeat(40)])
+  for (const release of [first, second]) {
+    assert.deepEqual(release.whole_release, { seasons: [1, 2], held: [] })
+    const whole = wholeRelease(release)
+    assert.deepEqual([...whole.info_hashes].sort(), [HASH, 'b'.repeat(40)])
+    assert.equal(whole.size, 6 * 100 + 21)
+    assert.equal(whole.selected_files, undefined)
+  }
 })

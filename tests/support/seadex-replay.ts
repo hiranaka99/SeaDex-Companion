@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs'
 import { assessSeason, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
-import { linkSplitSeasons } from '../../shared/split-season.js'
 import { seadexBest } from '../../server/catalog.js'
+import { normalizeResults } from '../../server/result-model.js'
 import { seadexSlot, VIDEO_FILE } from '../../server/matching.js'
 import type { ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type { JsonObject, LocalFile, LocalItem, LocalSeason } from '../../server/types.js'
+import { episodeRangeLabel } from '../../shared/releases.js'
+import { releaseForbidden } from '../../shared/download-plan.js'
 import { listingViolations } from './listing-invariants.js'
 
 export interface ReplayOptions {
@@ -32,7 +35,7 @@ export interface ReplayOptions {
 /**
  * Runs SeaDex catalog entries, as its API returns them (`items` with `expand.trs`), through the scan's catalog
  * reading and season assessment, for a one-title Sonarr library whose season holds every episode.
- * Returns the season's result and the listing rules it breaks.
+ * Returns the season's result as saved results serve it, and the listing rules it breaks.
  */
 export async function replayCatalog(
   items: JsonObject[],
@@ -70,28 +73,30 @@ export async function replayCatalog(
     seasons: { [options.season]: local },
   }
   const ids = options.parts.map(part => part.alid)
-  const result = assessSeason({
-    item,
-    season: options.season,
-    local,
-    chain: [
-      {
-        season: options.season,
-        id: ids[0],
-        ids,
-        episodeCount: anilistTotal,
-        parts: options.parts.map(part => ({
-          id: part.alid,
-          episodeCount: part.episodes,
-          ...(part.title ? { title: part.title } : {}),
-        })),
-      },
-    ],
-    best,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
-  })
+  const [result] = normalizeResults([
+    assessSeason({
+      item,
+      season: options.season,
+      local,
+      chain: [
+        {
+          season: options.season,
+          id: ids[0],
+          ids,
+          episodeCount: anilistTotal,
+          parts: options.parts.map(part => ({
+            id: part.alid,
+            episodeCount: part.episodes,
+            ...(part.title ? { title: part.title } : {}),
+          })),
+        },
+      ],
+      best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+    }),
+  ])
   return { result, violations: listingViolations(result) }
 }
 
@@ -107,8 +112,8 @@ export interface SplitReplayOptions {
 }
 
 /**
- * Runs one SeaDex entry through the scan's assessment as a title whose Sonarr seasons split it, and links the split
- * seasons the way a scan does. Returns every split season's result and the listing rules each breaks.
+ * Runs one SeaDex entry through the scan's assessment as a title whose Sonarr seasons split it, and normalizes and
+ * links the split seasons the way saved results are served. Returns every split season's result and the listing rules each breaks.
  */
 export async function replaySplitCatalog(
   items: JsonObject[],
@@ -138,7 +143,7 @@ export async function replaySplitCatalog(
       parts: [{ id: options.alid, episodeCount: total }],
     },
   ]
-  const results = linkSplitSeasons(
+  const results = normalizeResults(
     options.seasons.map((_, index) =>
       assessSeason({
         item,
@@ -158,4 +163,118 @@ export async function replaySplitCatalog(
       listingViolations(result).map(violation => `Season ${result.season}: ${violation}`),
     ),
   }
+}
+
+/** One way to replay a fixture: a season and its parts, or the seasons TVDB splits one entry into. */
+export type ReplayCase = { name: string } & (
+  | ReplayOptions
+  | { split: Pick<SplitReplayOptions, 'alid' | 'seasons'>; own?: string[]; trackers?: TrackerMode; title?: string }
+)
+
+/** A saved SeaDex fixture under `tests/fixtures/seadex/`, what it holds, and the cases it is replayed in. */
+export interface FixtureCases {
+  /** The fixture's file name. */
+  fixture: string
+  /** The day SeaDex's API returned the entries. */
+  fetched: string
+  about: string
+  /** Entries replayed under another AniList ID, as copies of a fixture entry. */
+  copies?: { alid: number; from: number }[]
+  cases: ReplayCase[]
+}
+
+/** `tests/fixtures/seadex/`, from this module in `dist/tests/support/`. */
+export const SEADEX_FIXTURES = new URL('../../../tests/fixtures/seadex/', import.meta.url)
+
+/** Every saved SeaDex fixture and its replay cases, from `tests/fixtures/seadex/cases.json`. */
+export function seadexCases(): FixtureCases[] {
+  return JSON.parse(readFileSync(new URL('cases.json', SEADEX_FIXTURES), 'utf8')) as FixtureCases[]
+}
+
+/** A fixture's SeaDex entries, with its copies under their own AniList IDs. */
+export function fixtureItems(fixture: FixtureCases): JsonObject[] {
+  const items = JSON.parse(readFileSync(new URL(fixture.fixture, SEADEX_FIXTURES), 'utf8')).items as JsonObject[]
+  const copies = (fixture.copies || []).map(copy => ({
+    ...items.find(item => Number(item.alID) === copy.from),
+    alID: copy.alid,
+  }))
+  return [...items, ...copies]
+}
+
+/** Replays one case of a fixture. Returns every season's result and the listing rules they break. */
+export async function replayFixtureCase(
+  fixture: FixtureCases,
+  replay: ReplayCase,
+): Promise<{ results: ResultItem[]; violations: string[] }> {
+  const items = fixtureItems(fixture)
+  if ('split' in replay)
+    return replaySplitCatalog(items, {
+      ...replay.split,
+      ...(replay.own ? { own: replay.own } : {}),
+      ...(replay.trackers ? { trackers: replay.trackers } : {}),
+      ...(replay.title ? { title: replay.title } : {}),
+    })
+  const { result, violations } = await replayCatalog(items, replay)
+  return { results: [result], violations }
+}
+
+/** Replays the case `name` of the fixture `file` in `cases.json`. */
+export async function replayCase(file: string, name: string): Promise<{ results: ResultItem[]; violations: string[] }> {
+  const fixture = seadexCases().find(candidate => candidate.fixture === file)
+  const replay = fixture?.cases.find(candidate => candidate.name === name)
+  if (!fixture || !replay) throw new Error(`cases.json has no case "${name}" of ${file}`)
+  return replayFixtureCase(fixture, replay)
+}
+
+/**
+ * The listing of replayed results, one line per season and per release, as `<fixture>.listing.txt` records it:
+ * status and best group, unavailable parts, and each release's kind, files, size, torrents, target, exclusion,
+ * proven files and whole release.
+ */
+export function listingText(results: ResultItem[]): string {
+  const lines: string[] = []
+  for (const result of results) {
+    lines.push(
+      `Season ${result.season}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
+    )
+    for (const part of result.unavailable_parts || []) lines.push(`  ${part.label}: ${part.reason}`)
+    for (const release of result.releases) {
+      const selected = release.selected_files || []
+      const files = releaseForbidden(release)
+        ? 'never downloaded'
+        : selected.length
+          ? `${selected.length} files, ${episodeRangeLabel(selected) || 'unlabelled episodes'}`
+          : 'whole torrent'
+      const torrents = release.info_hashes.length
+        ? `${release.info_hashes.length} torrent${release.info_hashes.length > 1 ? 's' : ''}`
+        : `${(release.private_sources || []).length} private source(s)`
+      const flags = [
+        release.target && 'target',
+        release.files_match && 'files match',
+        release.excluded_by && `excluded (${release.excluded_kind || 'preferences'}): ${release.excluded_by}`,
+        release.whole_release && `whole release: seasons ${release.whole_release.seasons.join(', ')}`,
+      ].filter(Boolean)
+      lines.push(
+        `  ${release.part || 'Season'} · ${release.kind} ${release.releaseGroup} (${release.tracker}) · ${files} · ${release.size} bytes · ${torrents}`,
+        ...flags.map(flag => `      ${flag}`),
+      )
+    }
+  }
+  return lines.join('\n')
+}
+
+/** Every case of a fixture replayed, with the listing rules any case breaks. */
+export async function fixtureListing(fixture: FixtureCases): Promise<string> {
+  const sections: string[] = []
+  for (const replay of fixture.cases) {
+    const { results, violations } = await replayFixtureCase(fixture, replay)
+    sections.push(
+      [
+        `## ${replay.name}`,
+        listingText(results),
+        ...(violations.length ? ['Listing rules broken:', ...violations.map(violation => `  ${violation}`)] : []),
+      ].join('\n'),
+    )
+  }
+  return `${sections.join('\n\n')}\n`
 }

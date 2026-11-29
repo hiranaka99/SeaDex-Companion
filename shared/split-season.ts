@@ -9,32 +9,44 @@ import { releaseForbidden, releaseOwned, torrentHashes } from './download-plan.j
 import { releaseIdentity } from './releases.js'
 
 /**
- * The release apart from the season narrowing: the same release listed on several split seasons, each narrowed to
- * that season's files, has one whole-release identity. A private-tracker release has no hash, so its sources count.
+ * Every torrent a release lists: those its season scope takes files of, and the release's other torrents, which a
+ * split season's scope can leave out when each torrent holds other seasons' episodes.
+ */
+function listedHashes(release: { info_hashes?: string[]; torrent_files?: { hash: string }[] }): string[] {
+  return torrentHashes({
+    info_hashes: [...(release.info_hashes || []), ...(release.torrent_files || []).map(torrent => torrent.hash)],
+  })
+}
+
+/**
+ * The release apart from its season scope: the same release listed on several split seasons, each with its own
+ * season scope, has one whole-release identity, made of every torrent it lists. A private-tracker release has no
+ * hash, so its sources count.
  */
 export function wholeReleaseIdentity(release: {
   part?: string
   releaseGroup?: string
   tracker?: string
   info_hashes?: string[]
+  torrent_files?: { hash: string }[]
   private_sources?: { id: string }[]
 }): string {
   return JSON.stringify([
-    releaseIdentity({ ...release, selected_files: [] }),
+    releaseIdentity({ ...release, info_hashes: listedHashes(release), selected_files: [] }),
     (release.private_sources || []).map(source => source.id).sort(),
   ])
 }
 
 /**
- * The whole release of a split season's listing: the same release without the season narrowing, so every file of its
- * torrents. Its size is the sum of their file lists when every torrent lists its files, or of a private-tracker
+ * The whole release of a split season's listing: the same release without its season scope, so every file of every
+ * torrent it lists. Its size is the sum of their file lists when every torrent lists its files, or of a private-tracker
  * release's listed files; otherwise it is unknown (0), never the season's size.
  */
 export function wholeRelease<R extends EstimatableRelease & { private_sources?: { files: { length: number }[] }[] }>(
   release: R,
 ): R {
   const { selected_files: _selected, ...rest } = release
-  const hashes = torrentHashes(release)
+  const hashes = listedHashes(release)
   const catalogs = hashes.map(hash =>
     (release.torrent_files || []).find(catalog => catalog.hash.toLowerCase() === hash && catalog.files.length > 0),
   )
@@ -43,7 +55,7 @@ export function wholeRelease<R extends EstimatableRelease & { private_sources?: 
   const size = files.every(file => Number.isSafeInteger(file.length) && file.length >= 0)
     ? files.reduce((sum, file) => sum + file.length, 0)
     : 0
-  return { ...rest, size } as R
+  return { ...rest, info_hashes: hashes.length ? hashes : rest.info_hashes, size } as R
 }
 
 type SplitResult = Pick<ResultItem, 'key' | 'season' | 'split_seasons' | 'library_key' | 'releases'>
@@ -99,7 +111,7 @@ export function linkSplitSeasons<T extends ResultItem>(results: T[]): T[] {
 
 /**
  * The rows a whole-release send also downloads: the same release on the title's other split seasons, whatever season
- * files each is narrowed to.
+ * scope each takes.
  */
 export function splitSiblings(result: SplitResult, release: Release, results: SplitResult[]): DownloadSelectionRef[] {
   return listings(result, release, results)

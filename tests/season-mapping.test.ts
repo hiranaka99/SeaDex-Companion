@@ -13,10 +13,10 @@ import {
   orderedPartReleases,
   pickBest,
   releaseDict,
-  scopeReleaseToPart,
 } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
 import { resetRuntimeForTests } from './support/runtime.js'
+import { partScope } from './support/season-scope.js'
 import { createScanService } from '../server/scan.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
 import { wantedParts } from '../shared/download-plan.js'
@@ -282,7 +282,7 @@ describe('release selection and combined cours', () => {
       { name: 'Scans/Booklet.png', length: 2 },
     ]
     const candidate = { ...release('Group', 5, true), size: 45, source_files: sourceFiles }
-    const season = scopeReleaseToPart(candidate, 2, 0, 1)
+    const season = partScope(candidate, { episodes: 2 })
 
     assert.equal(season.size, 20)
     assert.equal(season.file_count, 2)
@@ -297,7 +297,7 @@ describe('release selection and combined cours', () => {
         { name: 'Unrecognized episode.mkv', length: 10 },
       ],
     }
-    assert.equal(scopeReleaseToPart(candidate, 2, 0, 1), candidate)
+    assert.equal(partScope(candidate, { episodes: 2 }), candidate)
   })
 
   test('shows selected SEV episode size without counting numbered extras', () => {
@@ -315,7 +315,7 @@ describe('release selection and combined cours', () => {
         { name: 'Extras/01. soundtrack.flac', length: 27_915_587_330 },
       ],
     }
-    const season = scopeReleaseToPart(candidate, 11, 0, 1)
+    const season = partScope(candidate, { episodes: 11 })
 
     assert.equal(releaseDict('alt', season).size, 33_000_000_000)
     assert.equal(season.file_count, 11)
@@ -325,7 +325,7 @@ describe('release selection and combined cours', () => {
     )
   })
 
-  test('scopes whole-season torrents to the current cour size', () => {
+  test('scopes whole-season torrents to the current cour, leaving its creditless openings out of its size', () => {
     const sourceFiles = [
       ...Array.from({ length: 24 }, (_, index) => ({
         name: `Show.S02E${String(index + 1).padStart(2, '0')}.mkv`,
@@ -336,8 +336,8 @@ describe('release selection and combined cours', () => {
       { name: 'Show.S02P02.NCOP.mkv', length: 5 },
     ]
     const candidate = { ...release('Group', 24, true), size: 348, source_files: sourceFiles }
-    const courTwo = scopeReleaseToPart(candidate, 12, 1, 2)
-    assert.equal(courTwo.size, 125)
+    const courTwo = partScope(candidate, { episodes: 12, part: 1, parts: 2 })
+    assert.equal(courTwo.size, 120)
     assert.equal(courTwo.file_count, 12)
     assert.deepEqual(courTwo.info_hashes, candidate.info_hashes)
     assert.deepEqual(
@@ -357,7 +357,7 @@ describe('release selection and combined cours', () => {
       { name: '[Group] Show 2nd Season NCOP 02.mkv', length: 5 },
     ]
     const candidate = { ...release('Group', 24, true), size: 248, source_files: sourceFiles }
-    assert.equal(scopeReleaseToPart(candidate, 12, 1, 2).size, 125)
+    assert.equal(partScope(candidate, { episodes: 12, part: 1, parts: 2 }).size, 120)
   })
 
   test('scopes a multi-season torrent to the requested season', () => {
@@ -368,7 +368,7 @@ describe('release selection and combined cours', () => {
       { name: 'Show.S02E01.mkv', length: 200 },
       { name: 'Show.S02E02.mkv', length: 200 },
     ]
-    const seasonTwo = scopeReleaseToPart(candidate, 2, 0, 1, 0, 2)
+    const seasonTwo = partScope(candidate, { episodes: 2, season: 2 })
     assert.deepEqual(seasonTwo.selected_files, ['Show.S02E01.mkv', 'Show.S02E02.mkv'])
     assert.equal(seasonTwo.size, 400)
   })

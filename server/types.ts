@@ -58,6 +58,8 @@ export interface ReleaseCandidate {
   excluded_by?: string
   excluded_kind?: import('../shared/contracts.js').ExclusionKind
   episode_misfit?: import('../shared/contracts.js').EpisodeMisfit
+  /** Average size of one of its episode files in the season it is listed for (`listForSeason`); never saved. */
+  episode_bytes?: number
 }
 
 export interface ChainPart {

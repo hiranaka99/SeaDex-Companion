@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
 import { mergeComplementaryCandidates } from '../server/catalog.js'
-import { releaseDict, scopeReleaseToPart } from '../server/matching.js'
+import { releaseDict } from '../server/matching.js'
+import { partScope } from './support/season-scope.js'
 
 const a = 'a'.repeat(40)
 const b = 'b'.repeat(40)
@@ -92,7 +93,7 @@ test('release serialization and cour scoping preserve the complete per-torrent f
     is_best: true,
     source_files: files,
   }
-  const scoped = scopeReleaseToPart(candidate, 1, 0, 2)
+  const scoped = partScope(candidate, { episodes: 1, parts: 2 })
   assert.deepEqual(scoped.selected_files, [files[0].name])
   assert.deepEqual(releaseDict('best', scoped).torrent_files, release.torrent_files)
   const second = {

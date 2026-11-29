@@ -1,0 +1,12 @@
+## DVD order, holding GetItTwisted
+Season 2: upgrade · best NAN0 · 79542496800 bytes
+  Season · best NAN0 (Nyaa) · never downloaded · 79542496800 bytes · 1 torrent
+      excluded (episode_order): Doesn't fit your episode order: NAN0 numbers Season 2 as 30 episodes, but your series uses DVD order, which has 13. Sonarr would import its files onto the wrong episodes.
+  Season · alt GetItTwisted (Nyaa) · 13 files, Eps 1–13 · 19782553764 bytes · 1 torrent
+
+## aired order
+Season 2: upgrade · best NAN0 · 79542496800 bytes
+  Season · best NAN0 (Nyaa) · whole torrent · 79542496800 bytes · 1 torrent
+      target
+  Season · alt GetItTwisted (Nyaa) · never downloaded · 19782553764 bytes · 1 torrent
+      excluded (episode_order): Doesn't fit your episode order: GetItTwisted numbers Season 2 as 13 episodes, but your series uses aired order, which has 30. Sonarr would import its files onto the wrong episodes.
