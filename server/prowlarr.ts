@@ -126,8 +126,13 @@ const INDEXER_NAME_LIMIT = 60
 
 /** Prowlarr's connection settings, or null when it is switched off or incomplete. */
 export function prowlarrSettings(config: Config): ProwlarrSettings | null {
-  return sendReadiness(config).prowlarr ? { baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key } : null
+  return sendReadiness(config).prowlarr ? prowlarrConnection(config) : null
 }
+
+const prowlarrConnection = (config: Config): ProwlarrSettings => ({
+  baseUrl: config.prowlarr_url,
+  apiKey: config.prowlarr_key,
+})
 
 /**
  * Prowlarr settings for finding private-tracker releases. Public-tracker mode never downloads them, so
@@ -135,7 +140,8 @@ export function prowlarrSettings(config: Config): ProwlarrSettings | null {
  * includes them.
  */
 export function privateSearchSettings(config: Config): ProwlarrSettings | null {
-  return sendReadiness(config).privateSearch ? prowlarrSettings(config) : null
+  // Private search implies Prowlarr is set up, so the readiness is read once.
+  return sendReadiness(config).privateSearch ? prowlarrConnection(config) : null
 }
 
 /** Credential-free identity of a Prowlarr connection, for cache keys. */

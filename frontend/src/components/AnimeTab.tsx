@@ -13,7 +13,7 @@ import {
   Fragment,
 } from 'react'
 import { ResultItem, Config, Status, GroupedCard, LibraryFilterRequest } from '../types'
-import { downloadRoutes } from '../send-routes'
+import { browserSendRoutes } from '../send-routes'
 import {
   groupResults,
   seasonLabel,
@@ -255,7 +255,7 @@ export default function AnimeTab({
   filterRequest,
 }: Props) {
   /** What each release can be sent through; stable so bulk review is not rebuilt each render. */
-  const routes = useMemo(() => downloadRoutes(config), [config])
+  const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
   const { search, source: arr, status: statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
   const [reviewingChanges, setReviewingChanges] = useState(false)
@@ -1081,7 +1081,7 @@ export default function AnimeTab({
           scopeControl={scopeControl}
           busy={bulk.busy === 'start'}
           job={bulk.job}
-          routes={routes}
+          sendRoutes={sendRoutes}
           preferTarget={Boolean(config?.release_preferences && !preferencesAreDefault(config.release_preferences))}
           onConfirm={(planId, acknowledge) => void bulk.start(planId, acknowledge)}
           onClose={bulk.close}

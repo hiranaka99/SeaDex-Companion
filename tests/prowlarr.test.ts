@@ -31,7 +31,7 @@ import { applyConfigUpdate, publicConfig } from '../server/config.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import type { Config, ResultItem } from '../server/types.js'
 import { currentDownloadAssociations } from '../frontend/src/download-store.js'
-import { downloadRoutes } from '../frontend/src/send-routes.js'
+import { browserSendRoutes } from '../frontend/src/send-routes.js'
 import type { DownloadProgress } from '../shared/download-contracts.js'
 import { baseConfig, purgeTestDataDir, resultFixture, releaseFixture, QB, SAB } from './support/download-fixtures.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
@@ -1048,7 +1048,7 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
     const release = privateResults()[0].releases[0]
     /** The browser offers the release's torrent through Prowlarr. */
     const viaProwlarr = (coverage?: { trackers: string[]; usenet: boolean }) =>
-      downloadRoutes({ ...config, ...(coverage ? { prowlarr_coverage: coverage } : {}) }).release(
+      browserSendRoutes({ ...config, ...(coverage ? { prowlarr_coverage: coverage } : {}) }).release(
         {},
         release,
         undefined,

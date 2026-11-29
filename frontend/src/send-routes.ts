@@ -9,6 +9,9 @@ import {
   sendRoutes,
   sendRouteWording,
   type SendRoute,
+  type SendRouteReason,
+  type SendSeason,
+  type TorrentSendRoute,
   type UsenetAvailability,
 } from '../../shared/send-routes.js'
 import {
@@ -16,7 +19,7 @@ import {
   PROWLARR_CONNECTION_KEYS,
   type UsenetAvailabilityResult,
 } from '../../shared/usenet-contracts.js'
-import type { Config, Release, ResultItem } from './types.js'
+import type { Config, Release } from './types.js'
 
 /** Prowlarr is switched on and has a URL and key; whether its indexers can find anything is asked separately. */
 export const prowlarrConfigured = (config: Config | null | undefined): boolean => sendReadiness(config).prowlarr
@@ -63,14 +66,11 @@ function availabilityOf(row: UsenetAvailabilityResult | undefined): UsenetAvaila
   return awaitsCheck(row) ? 'pending' : 'ruled_out'
 }
 
-export interface TorrentRoute {
-  /** qBittorrent can be sent this release: the mode allows torrents and there is a magnet or a Prowlarr find. */
-  sendable: boolean
-  /** The torrent is a private-tracker one the server finds through Prowlarr and checks before sending. */
-  viaProwlarr: boolean
-}
-
-export interface UsenetRoute {
+/**
+ * The Usenet half of a release's send route as the browser reads it. Unlike the shared `UsenetSendRoute`, whose
+ * `open` includes a pending check, it says whether a proven copy can be sent now, and carries the refusal as wording.
+ */
+export interface BrowserUsenetSendRoute {
   /** SABnzbd can be sent a proven copy of this release now. */
   sendable: boolean
   /**
@@ -85,16 +85,17 @@ export interface UsenetRoute {
   refused?: string
 }
 
-export interface ReleaseRoute {
-  torrent: TorrentRoute
-  usenet: UsenetRoute
+export interface ReleaseSendRoute {
+  /** qBittorrent's half, as the shared module decides it. */
+  torrent: TorrentSendRoute
+  usenet: BrowserUsenetSendRoute
   /** The protocol a send uses: the download mode's, else the one chosen, else the one that works. */
   protocol: DownloadProtocol
   /** Why neither protocol can send the release; null when one can or a pending check still may. */
   blocked: string | null
 }
 
-export interface DownloadRoutes {
+export interface BrowserSendRoutes {
   readonly mode: DownloadMode
   /** The mode sends to SABnzbd, so Usenet availability is looked up and shown, set up or not. */
   readonly usenetAllowed: boolean
@@ -106,7 +107,8 @@ export interface DownloadRoutes {
   readonly availabilityFingerprint: string
   /**
    * Usenet may be asked about this release, as the server decides it: SABnzbd is ready, and a public hash has an
-   * enabled hash indexer, or a private-tracker release has Prowlarr with a Usenet indexer to search for it.
+   * enabled hash indexer, or a private-tracker release has Prowlarr allowed to search for it, not known to lack a
+   * Usenet indexer.
    */
   usenetSearchable(release: Release): boolean
   /**
@@ -114,35 +116,32 @@ export interface DownloadRoutes {
    * A split season's files of a release with a whole release go by torrent only.
    */
   release(
-    result: SplitFacts,
+    season: SendSeason,
     release: Release,
     row: UsenetAvailabilityResult | undefined,
     chosen?: DownloadProtocol,
-  ): ReleaseRoute
+  ): ReleaseSendRoute
   /** What a split season's whole release can be sent through; null where the row offers none. */
   whole(
-    result: SplitFacts,
+    season: SendSeason,
     release: Release,
     row: UsenetAvailabilityResult | undefined,
     chosen?: DownloadProtocol,
-  ): ReleaseRoute | null
+  ): ReleaseSendRoute | null
 }
 
-/** What a send route needs to know of the result a release belongs to. */
-type SplitFacts = Pick<ResultItem, 'split_seasons'>
-
 /** A release's send route in the shape the card, release details and bulk review read. */
-function releaseRoute(release: Release, { torrent, usenet, protocol }: SendRoute): ReleaseRoute {
-  const reason = (code: NonNullable<SendRoute['torrent']['reason'] | SendRoute['usenet']['reason']>) =>
+function releaseSendRoute(release: Release, { torrent, usenet, protocol }: SendRoute): ReleaseSendRoute {
+  const wording = (code: SendRouteReason) =>
     code === 'episode_order' ? release.excluded_by || sendRouteWording(code) : sendRouteWording(code, release.tracker)
   // The half a download mode forbids is not a reason: the mode was chosen.
   const reasons = [
     torrent.reason !== 'usenet_only_mode' && torrent.reason,
     usenet.reason !== 'torrent_only_mode' && usenet.reason,
   ].filter(code => typeof code === 'string')
-  const blocked = torrent.open || usenet.open ? null : [...new Set(reasons.map(reason))].join('; ') || null
+  const blocked = torrent.open || usenet.open ? null : [...new Set(reasons.map(wording))].join('; ') || null
   return {
-    torrent: { sendable: torrent.open, viaProwlarr: torrent.viaProwlarr },
+    torrent,
     usenet: {
       sendable: usenet.open && !usenet.pending,
       pending: usenet.pending,
@@ -153,25 +152,25 @@ function releaseRoute(release: Release, { torrent, usenet, protocol }: SendRoute
   }
 }
 
-export function downloadRoutes(config: Config | null | undefined): DownloadRoutes {
-  const routes = sendRoutes(config, config?.prowlarr_coverage)
+export function browserSendRoutes(config: Config | null | undefined): BrowserSendRoutes {
+  const sendRouteRules = sendRoutes(config, config?.prowlarr_coverage)
   const options = (row: UsenetAvailabilityResult | undefined, chosen: DownloadProtocol | undefined) => ({
     availability: availabilityOf(row),
     requested: chosen,
   })
   return {
-    mode: routes.mode,
-    usenetAllowed: routes.usenetAllowed,
-    usenetReady: routes.usenetReady,
-    prowlarrConfigured: routes.readiness.prowlarr,
+    mode: sendRouteRules.mode,
+    usenetAllowed: sendRouteRules.usenetAllowed,
+    usenetReady: sendRouteRules.usenetReady,
+    prowlarrConfigured: sendRouteRules.readiness.prowlarr,
     availabilityFingerprint: availabilityFingerprint(config),
-    usenetSearchable: release => routes.usenetLookupBlocked(release) === null,
-    release(result, release, row, chosen) {
-      return releaseRoute(release, routes.send(result, release, options(row, chosen)))
+    usenetSearchable: release => sendRouteRules.usenetLookupBlocked(release) === null,
+    release(season, release, row, chosen) {
+      return releaseSendRoute(release, sendRouteRules.send(season, release, options(row, chosen)))
     },
-    whole(result, release, row, chosen) {
-      const route = routes.sendWhole(result, release, options(row, chosen))
-      return route && releaseRoute(release, route)
+    whole(season, release, row, chosen) {
+      const sendRoute = sendRouteRules.sendWhole(season, release, options(row, chosen))
+      return sendRoute && releaseSendRoute(release, sendRoute)
     },
   }
 }

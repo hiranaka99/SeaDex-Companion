@@ -12,7 +12,7 @@ import type { UsenetAvailabilityResult } from '../../shared/usenet-contracts.js'
 import { errorMessage } from '../../shared/errors.js'
 import type { DiskSpaceCheck, DownloadProtocol, preflightDownload, sendDownload } from './api.js'
 import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from './download-entry.js'
-import type { DownloadRoutes, ReleaseRoute } from './send-routes.js'
+import type { BrowserSendRoutes, ReleaseSendRoute } from './send-routes.js'
 import type { Config, Release, ResultItem } from './types.js'
 import { describeUsenet } from './usenet-review.js'
 import { formatBytes, seasonLabel } from './utils.js'
@@ -112,9 +112,9 @@ export interface SendVerdictInput {
   result: ResultItem
   release: Release
   config: Config | null
-  routes: DownloadRoutes
-  /** The route of the send the verdict is for: the season's files, or for `wholeReleaseVerdict` the whole release. */
-  route: ReleaseRoute
+  sendRoutes: BrowserSendRoutes
+  /** The send route of the send the verdict is for: the season's files, or for `wholeReleaseVerdict` the whole release. */
+  sendRoute: ReleaseSendRoute
   /** The release's Usenet availability, already checked against its identity. */
   availability?: UsenetAvailabilityResult
   transfers: DownloadEntry[]
@@ -178,8 +178,8 @@ export function sendVerdict({
   result: r,
   release: rel,
   config,
-  routes,
-  route,
+  sendRoutes,
+  sendRoute,
   availability,
   transfers,
   fileScope = releaseFileScope(rel),
@@ -188,8 +188,8 @@ export function sendVerdict({
   const active = transfers.filter(transfer => transfer.phase !== 'complete')
   const complete = transfers.length > 0 && active.length === 0
   const inClient = active.length > 0
-  const protocol = route.protocol
-  const usable = protocol === 'torrent' ? route.torrent.sendable : route.usenet.sendable
+  const protocol = sendRoute.protocol
+  const usable = protocol === 'torrent' ? sendRoute.torrent.open : sendRoute.usenet.sendable
   const enabled = !inClient && !complete && usable
   const owned = releaseOwned(r, rel)
   const categoryNote = categoryPhrase(config, r, protocol)
@@ -199,17 +199,17 @@ export function sendVerdict({
     ? `Download completed in ${clientName(transfers[0].client)}`
     : inClient
       ? `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`
-      : !usable && route.blocked
-        ? route.blocked
-        : protocol === 'usenet' && route.usenet.refused
-          ? route.usenet.refused
+      : !usable && sendRoute.blocked
+        ? sendRoute.blocked
+        : protocol === 'usenet' && sendRoute.usenet.refused
+          ? sendRoute.usenet.refused
           : protocol === 'usenet'
             ? usable
               ? `Send this release to SABnzbd ${categoryNote}`
-              : usenetDetail(rel, routes, availability) || 'Usenet is not available for this release'
+              : usenetDetail(rel, sendRoutes, availability) || 'Usenet is not available for this release'
             : rel.torrent_available
               ? `Send this release to qBittorrent ${categoryNote}`
-              : route.torrent.viaProwlarr
+              : sendRoute.torrent.viaProwlarr
                 ? `Find this release on ${rel.tracker.trim() || 'its tracker'} through Prowlarr, check its files, and send it to qBittorrent ${categoryNote}`
                 : 'No magnet available (private tracker)'
   const label = complete
@@ -218,7 +218,7 @@ export function sendVerdict({
       ? phaseLabel(active[0].phase)
       : !usable
         ? protocol === 'usenet'
-          ? route.usenet.refused
+          ? sendRoute.usenet.refused
             ? 'Season alone not on Usenet'
             : 'Usenet unavailable'
           : 'Unavailable'
@@ -237,7 +237,7 @@ export function sendVerdict({
     ? [
         protocol === 'usenet' ? 'Whole Usenet source' : fileScope.selected ? fileCount : 'Whole release',
         protocol === 'torrent' ? episodes : null,
-        protocol === 'torrent' && route.torrent.viaProwlarr ? 'found through Prowlarr' : null,
+        protocol === 'torrent' && sendRoute.torrent.viaProwlarr ? 'found through Prowlarr' : null,
         // A Usenet source always arrives whole, so its category is the one detail left to say.
         protocol === 'usenet' ? `to SABnzbd ${categoryNote}` : `to ${protocolClientName(protocol)}`,
       ]
@@ -261,7 +261,7 @@ export function seasonsLabel(seasons: number[]): string {
 
 /**
  * What a split season row's "Download whole release" button offers: the same release without the season narrowing,
- * every split season it covers in one torrent or one NZB. `route` is the whole release's (`DownloadRoutes.whole`).
+ * every split season it covers in one torrent or one NZB. `sendRoute` is the whole release's (`BrowserSendRoutes.whole`).
  * Null where the row has no whole release to offer. Only a download of the whole release counts as sent; one of this
  * season's files alone leaves the rest to switch on.
  */
@@ -269,7 +269,7 @@ export function wholeReleaseVerdict({
   result: r,
   release: rel,
   config,
-  route,
+  sendRoute,
   availability,
   transfers,
 }: SendVerdictInput): SendVerdict | null {
@@ -280,8 +280,8 @@ export function wholeReleaseVerdict({
   const active = whole.filter(transfer => transfer.phase !== 'complete')
   const complete = whole.length > 0 && active.length === 0
   const inClient = active.length > 0
-  const protocol = route.protocol
-  const usable = protocol === 'torrent' ? route.torrent.sendable : route.usenet.sendable
+  const protocol = sendRoute.protocol
+  const usable = protocol === 'torrent' ? sendRoute.torrent.open : sendRoute.usenet.sendable
   const enabled = !inClient && !complete && usable
   const covered = seasonsLabel(seasons)
   const reason = complete
@@ -289,7 +289,7 @@ export function wholeReleaseVerdict({
     : inClient
       ? `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`
       : !usable
-        ? route.blocked ||
+        ? sendRoute.blocked ||
           (protocol === 'usenet' ? 'Usenet is not available for this release' : 'No magnet available (private tracker)')
         : `Send the whole release, ${covered}, to ${protocolClientName(protocol)} ${categoryPhrase(config, r, protocol)}`
   const redownload = everyHeld ? 'Re-download' : 'Download'
@@ -328,7 +328,7 @@ export function wholeReleaseVerdict({
               : scope.approximateBytes !== null
                 ? `~${formatBytes(scope.approximateBytes) || '0 B'}`
                 : 'size unknown',
-            route.torrent.viaProwlarr ? 'found through Prowlarr' : null,
+            sendRoute.torrent.viaProwlarr ? 'found through Prowlarr' : null,
           ]
       )
         .concat([covered, heldNote, `to ${protocolClientName(protocol)}`])
@@ -372,10 +372,18 @@ export function exclusionNote(result: ResultItem, rel: Release): ExclusionNote |
   }
 }
 
-const usenetDetail = (rel: Release, routes: DownloadRoutes, availability: UsenetAvailabilityResult | undefined) =>
-  routes.usenetAllowed
-    ? describeUsenet(availability, routes.usenetReady, Boolean(rel.private_sources?.length), routes.prowlarrConfigured)
-        ?.detail
+const usenetDetail = (
+  rel: Release,
+  sendRoutes: BrowserSendRoutes,
+  availability: UsenetAvailabilityResult | undefined,
+) =>
+  sendRoutes.usenetAllowed
+    ? describeUsenet(
+        availability,
+        sendRoutes.usenetReady,
+        Boolean(rel.private_sources?.length),
+        sendRoutes.prowlarrConfigured,
+      )?.detail
     : undefined
 
 /** One release of one season: the season's result key and the release's index in it. */

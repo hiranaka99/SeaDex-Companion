@@ -8,7 +8,8 @@ import type { ProwlarrCoverage, Release } from '../shared/contracts.js'
 import type { DownloadMode } from '../shared/download-contracts.js'
 import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
-import { downloadRoutes } from '../frontend/src/send-routes.js'
+import { browserSendRoutes } from '../frontend/src/send-routes.js'
+import { sendRouteWording } from '../shared/send-routes.js'
 import { USENET_PROVIDERS } from '../server/usenet-providers.js'
 import { PROWLARR_CONNECTION_KEYS } from '../shared/usenet-contracts.js'
 import type { Config } from '../frontend/src/types.js'
@@ -76,18 +77,21 @@ const AVAILABILITY = {
 
 test('a proven Usenet copy is sendable, one a search or NZB check may still prove is pending', () => {
   const private_ = config('choose', PROWLARR, { trackers: [], usenet: true })
+  // Neither protocol sends: the tracker has no Prowlarr indexer, and Usenet says why it cannot.
+  const both = (usenet: 'usenet_unchecked' | 'no_usenet_copy') =>
+    `${sendRouteWording('tracker_uncovered', 'AB')}; ${sendRouteWording(usenet)}`
   // [availability, Usenet sendable, Usenet pending, default protocol, why nothing can send]
   const cases: [keyof typeof AVAILABILITY, boolean, boolean, string, string | null][] = [
-    ['none', false, false, 'torrent', 'No public magnet, and Prowlarr has no indexer for AB; Usenet not checked yet'],
+    ['none', false, false, 'torrent', both('usenet_unchecked')],
     ['proven', true, false, 'usenet', null],
     ['unsearched', false, true, 'usenet', null],
     ['unverified', false, true, 'usenet', null],
     ['fallback', false, true, 'usenet', null],
-    ['ruledOut', false, false, 'torrent', 'No public magnet, and Prowlarr has no indexer for AB; No Usenet copy found'],
-    ['failed', false, false, 'torrent', 'No public magnet, and Prowlarr has no indexer for AB; No Usenet copy found'],
+    ['ruledOut', false, false, 'torrent', both('no_usenet_copy')],
+    ['failed', false, false, 'torrent', both('no_usenet_copy')],
   ]
   for (const [availability, sendable, pending, protocol, blocked] of cases) {
-    const route = downloadRoutes(private_).release(ORDINARY, privateRelease, AVAILABILITY[availability])
+    const route = browserSendRoutes(private_).release(ORDINARY, privateRelease, AVAILABILITY[availability])
     assert.deepEqual(route.usenet, { sendable, pending }, availability)
     assert.equal(route.protocol, protocol, availability)
     assert.equal(route.blocked, blocked, availability)
@@ -95,7 +99,7 @@ test('a proven Usenet copy is sendable, one a search or NZB check may still prov
 })
 
 test('a copy found stays sendable while what Prowlarr covers is still loading', () => {
-  const loading = downloadRoutes(config('usenet_only', PROWLARR))
+  const loading = browserSendRoutes(config('usenet_only', PROWLARR))
   assert.deepEqual(loading.release(ORDINARY, privateRelease, AVAILABILITY.proven).usenet, {
     sendable: true,
     pending: false,
@@ -104,31 +108,39 @@ test('a copy found stays sendable while what Prowlarr covers is still loading', 
     sendable: false,
     pending: true,
   })
+  // Not yet known to lack a Usenet indexer: the release is looked up, and reads as unchecked, never as missing one.
+  assert.equal(loading.usenetSearchable(privateRelease), true)
   assert.equal(
     loading.release(ORDINARY, privateRelease, AVAILABILITY.none).blocked,
-    'Usenet needs Prowlarr with a Usenet indexer for private-tracker releases',
+    sendRouteWording('usenet_unchecked'),
+  )
+  const known = browserSendRoutes(config('usenet_only', PROWLARR, { trackers: [], usenet: false }))
+  assert.equal(known.usenetSearchable(privateRelease), false)
+  assert.equal(
+    known.release(ORDINARY, privateRelease, AVAILABILITY.none).blocked,
+    sendRouteWording('prowlarr_usenet_missing'),
   )
 })
 
 test('no copy counts without SABnzbd, and the reason says Usenet needs it', () => {
-  const route = downloadRoutes(config('usenet_only', { sabnzbd_url: '' })).release(
+  const route = browserSendRoutes(config('usenet_only', { sabnzbd_url: '' })).release(
     ORDINARY,
     publicRelease,
     AVAILABILITY.proven,
   )
   assert.deepEqual(route.usenet, { sendable: false, pending: false })
-  assert.equal(route.blocked, 'Usenet needs SABnzbd')
+  assert.equal(route.blocked, sendRouteWording('sabnzbd_missing'))
 })
 
 test('a public release with no hash indexer enabled says Usenet needs one, and keeps its torrent', () => {
   const noIndexer = { animetosho_enabled: false, amenzb_enabled: false }
   const ruledOut = row('not_configured')
   assert.equal(
-    downloadRoutes(config('usenet_only', noIndexer)).release(ORDINARY, publicRelease, ruledOut).blocked,
-    'Usenet needs a hash indexer for public releases',
+    browserSendRoutes(config('usenet_only', noIndexer)).release(ORDINARY, publicRelease, ruledOut).blocked,
+    sendRouteWording('hash_indexer_missing'),
   )
-  const choose = downloadRoutes(config('choose', noIndexer)).release(ORDINARY, publicRelease, ruledOut)
-  assert.equal(choose.torrent.sendable, true)
+  const choose = browserSendRoutes(config('choose', noIndexer)).release(ORDINARY, publicRelease, ruledOut)
+  assert.equal(choose.torrent.open, true)
   assert.equal(choose.protocol, 'torrent')
   assert.equal(choose.blocked, null)
 })
@@ -137,8 +149,8 @@ test('a split season refuses Usenet its own files whatever its copies, and its w
   const split = { split_seasons: [1, 2] }
   const release: Release = { ...publicRelease, whole_release: { seasons: [1, 2], held: [] } }
   const proven = row('available')
-  const refused = 'Usenet cannot fetch one season alone; download the whole release on Usenet instead'
-  const choose = downloadRoutes(config('choose'))
+  const refused = sendRouteWording('split_season')
+  const choose = browserSendRoutes(config('choose'))
   const season = choose.release(split, release, proven)
   assert.equal(season.protocol, 'torrent')
   assert.deepEqual(season.usenet, { sendable: false, pending: false, refused })
@@ -146,18 +158,18 @@ test('a split season refuses Usenet its own files whatever its copies, and its w
   assert.deepEqual(choose.whole(split, release, proven)?.usenet, { sendable: true, pending: false })
 
   // With no torrent to send the season by, the refusal is the reason nothing can.
-  const usenetOnly = downloadRoutes(config('usenet_only'))
+  const usenetOnly = browserSendRoutes(config('usenet_only'))
   assert.equal(usenetOnly.release(split, release, proven).blocked, refused)
   // Without a Usenet copy anywhere, the copies' own reason stays.
-  assert.equal(usenetOnly.release(split, release, row('no_match')).blocked, 'No Usenet copy found')
+  assert.equal(usenetOnly.release(split, release, row('no_match')).blocked, sendRouteWording('no_usenet_copy'))
   assert.equal(choose.whole(ORDINARY, release, proven), null)
 })
 
 test('the availability fingerprint changes with the Usenet sources, not with the download mode', () => {
-  const base = downloadRoutes(config('choose', PROWLARR)).availabilityFingerprint
-  assert.equal(downloadRoutes(config('usenet_only', PROWLARR)).availabilityFingerprint, base)
+  const base = browserSendRoutes(config('choose', PROWLARR)).availabilityFingerprint
+  assert.equal(browserSendRoutes(config('usenet_only', PROWLARR)).availabilityFingerprint, base)
   assert.equal(
-    downloadRoutes(config('choose', { ...PROWLARR, sonarr_url: 'http://sonarr.test' })).availabilityFingerprint,
+    browserSendRoutes(config('choose', { ...PROWLARR, sonarr_url: 'http://sonarr.test' })).availabilityFingerprint,
     base,
   )
   for (const changes of [
@@ -169,7 +181,7 @@ test('the availability fingerprint changes with the Usenet sources, not with the
     { sabnzbd_key: '' },
   ])
     assert.notEqual(
-      downloadRoutes(config('choose', { ...PROWLARR, ...changes })).availabilityFingerprint,
+      browserSendRoutes(config('choose', { ...PROWLARR, ...changes })).availabilityFingerprint,
       base,
       JSON.stringify(changes),
     )
@@ -177,7 +189,7 @@ test('the availability fingerprint changes with the Usenet sources, not with the
 
 test('the availability fingerprint changes with every setting that changes which indexer or Prowlarr answers', () => {
   const sources = { ...PROWLARR, amenzb_enabled: true, amenzb_url: 'https://amenzb.test', amenzb_key: 'amenzb-key' }
-  const base = downloadRoutes(config('choose', sources)).availabilityFingerprint
+  const base = browserSendRoutes(config('choose', sources)).availabilityFingerprint
   const watched = [
     ...Object.values(USENET_PROVIDERS).flatMap(provider => provider.configKeys),
     ...PROWLARR_CONNECTION_KEYS,
@@ -186,6 +198,10 @@ test('the availability fingerprint changes with every setting that changes which
   for (const key of watched) {
     const current = { ...DEFAULT_CONFIG, ...sources }[key]
     const changed = typeof current === 'boolean' ? !current : key.endsWith('_key') ? '' : 'https://changed.test'
-    assert.notEqual(downloadRoutes(config('choose', { ...sources, [key]: changed })).availabilityFingerprint, base, key)
+    assert.notEqual(
+      browserSendRoutes(config('choose', { ...sources, [key]: changed })).availabilityFingerprint,
+      base,
+      key,
+    )
   }
 })

@@ -4,7 +4,7 @@ import { splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-sea
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
-import { sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
+import { chosenNzbBlocked, sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
 import type {
   DiskSpaceCheck,
   DownloadPreflight,
@@ -206,7 +206,7 @@ function resolveRows(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const seenParts = new Set<string>()
   const rows: ResolvedRow[] = []
-  const routes = sendRoutes(config)
+  const sendRouteRules = sendRoutes(config)
   for (const selection of selections) {
     const result = resultsByKey.get(selection.key)
     const release = result?.releases[selection.release]
@@ -236,12 +236,12 @@ function resolveRows(
       blocks.add(selection, 'excluded')
       continue
     }
-    const protocol = routes.protocolFor(selection.protocol)
+    const protocol = sendRouteRules.protocolFor(selection.protocol)
     if (protocol === 'mode_conflict' || protocol === 'protocol_required') {
       blocks.add(selection, protocol)
       continue
     }
-    const { usenet } = routes.send(result, release)
+    const { usenet } = sendRouteRules.send(result, release)
     if (protocol === 'usenet' && usenet.reason === 'sabnzbd_missing') {
       blocks.add(selection, 'usenet_unconfigured')
       continue
@@ -250,10 +250,9 @@ function resolveRows(
       blocks.add(selection, 'split_season')
       continue
     }
-    if (selection.nzb && protocol !== 'usenet') {
-      blocks.add(selection, 'invalid', {
-        reason: 'A chosen NZB can only be sent over Usenet.',
-      })
+    const nzbBlocked = selection.nzb ? chosenNzbBlocked(protocol) : null
+    if (nzbBlocked) {
+      blocks.add(selection, 'invalid', { reason: sendRouteSentence(nzbBlocked) })
       continue
     }
     rows.push({

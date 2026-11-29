@@ -4,7 +4,7 @@
 // the server learns availability later, per download unit, and reads only what the settings and season allow.
 
 import type { Config, ProwlarrCoverage, Release, ResultItem } from './contracts.js'
-import type { DownloadMode, DownloadProtocol } from './download-contracts.js'
+import { modeAllowsProtocol, type DownloadMode, type DownloadProtocol } from './download-contracts.js'
 import { releaseForbidden } from './download-plan.js'
 import { EPISODE_MISFIT_TITLE } from './episode-order.js'
 import { DEFAULT_TRACKER_MODE } from './settings.js'
@@ -88,6 +88,7 @@ export const SEND_ROUTE_REASONS = [
   'usenet_only_mode',
   'private_tracker',
   'tracker_uncovered',
+  'chosen_nzb',
   // Usenet.
   'torrent_only_mode',
   'sabnzbd_missing',
@@ -103,9 +104,12 @@ export type SendRouteReason = (typeof SEND_ROUTE_REASONS)[number]
 
 export type TorrentReason = Extract<
   SendRouteReason,
-  'episode_order' | 'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered'
+  'episode_order' | 'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
 >
-export type UsenetReason = Exclude<SendRouteReason, 'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered'>
+export type UsenetReason = Exclude<
+  SendRouteReason,
+  'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
+>
 
 /**
  * The one wording of each reason, for the browser's sentences and the server's block copy. `{tracker}` stands for
@@ -116,6 +120,7 @@ export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
   usenet_only_mode: 'The download mode sends over Usenet only',
   private_tracker: 'No public magnet: {tracker} is a private tracker',
   tracker_uncovered: 'No public magnet, and Prowlarr has no indexer for {tracker}',
+  chosen_nzb: 'A chosen NZB can only be sent over Usenet',
   torrent_only_mode: 'The download mode sends torrents only',
   sabnzbd_missing: 'Usenet needs SABnzbd',
   hash_indexer_missing: 'Usenet needs a hash indexer for public releases',
@@ -124,7 +129,8 @@ export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
   no_usenet_source: 'SeaDex lists no source to look up on Usenet',
   usenet_unchecked: 'Usenet not checked yet',
   no_usenet_copy: 'No Usenet copy found',
-  split_season: 'Usenet cannot fetch one season alone; download the whole release on Usenet instead',
+  split_season:
+    "Usenet cannot fetch one season alone: an NZB carries the whole release, and only a torrent sends this season's own files. Download the whole release on Usenet instead",
 }
 
 /** A reason as a sentence, with the release's tracker named. */
@@ -193,22 +199,32 @@ export type SendRelease = Pick<
 /** What a send route needs to know of the season a release is sent for. */
 export type SendSeason = Pick<ResultItem, 'split_seasons'>
 
+/** The two ways Usenet is asked about a release's sources: by torrent hash, or by file list through Prowlarr. */
+export type UsenetLookup = 'hash' | 'file_list'
+
 export interface SendRoutes {
   readonly mode: DownloadMode
   readonly readiness: SendReadiness
   /** The mode sends to SABnzbd, so Usenet availability is looked up and shown, set up or not. */
   readonly usenetAllowed: boolean
-  /** The mode sends to SABnzbd and SABnzbd is set up: the gate every background Usenet lookup shares. */
+  /** The mode sends to SABnzbd and SABnzbd is set up: the gate every Usenet send and background lookup shares. */
   readonly usenetReady: boolean
+  /**
+   * Why each way of asking Usenet about a release's sources may not be used, past the mode and SABnzbd; null when it
+   * may. By hash needs an enabled hash indexer (the Prowlarr fallback runs only after one answered "no NZB"). By file
+   * list needs Prowlarr allowed to search private trackers, with a Usenet indexer unless what its indexers cover is
+   * not known yet.
+   */
+  readonly lookupBlocked: Readonly<Record<UsenetLookup, UsenetReason | null>>
   /**
    * The protocol a send that names `requested` goes by, as the server's download review decides it: a single-protocol
    * mode forces its own and refuses another, and choose mode needs one named.
    */
   protocolFor(requested: DownloadProtocol | undefined): DownloadProtocol | 'mode_conflict' | 'protocol_required'
   /**
-   * Why Usenet may not be asked about this release; null when it may. A public hash needs an enabled hash indexer
-   * (the Prowlarr fallback runs only after one answered "no NZB"); a private-tracker source needs Prowlarr allowed
-   * to search private trackers, with a Usenet indexer.
+   * Why Usenet may not be asked about this release; null when it may. Never for a release excluded for its episode
+   * numbering, then the gate of `usenetReady`, then `lookupBlocked` for the way its sources are looked up: a public
+   * hash by hash, a private-tracker source by file list.
    */
   usenetLookupBlocked(release: SendRelease): UsenetReason | null
   /** The send route of the season's own files of a release. A split season's own files go by torrent only. */
@@ -216,6 +232,10 @@ export interface SendRoutes {
   /** The send route of a split season's whole release; null where the season offers none. */
   sendWhole(season: SendSeason, release: SendRelease, options?: SendOptions): SendRoute | null
 }
+
+/** Why a send that names a chosen NZB cannot go by `protocol`: an NZB goes only over Usenet. Null when it can. */
+export const chosenNzbBlocked = (protocol: DownloadProtocol): 'chosen_nzb' | null =>
+  protocol === 'usenet' ? null : 'chosen_nzb'
 
 /**
  * The send routes the settings allow. `coverage` is what Prowlarr's indexers cover, once known: the trackers it has
@@ -227,9 +247,26 @@ export function sendRoutes(
 ): SendRoutes {
   const mode: DownloadMode = settings?.download_mode || 'torrent_only'
   const readiness = sendReadiness(settings)
-  const torrentAllowed = mode !== 'usenet_only'
-  const usenetAllowed = Boolean(settings) && mode !== 'torrent_only'
-  const usenetReady = usenetAllowed && readiness.sabnzbd
+  const torrentAllowed = modeAllowsProtocol(mode, 'torrent')
+  const usenetAllowed = modeAllowsProtocol(mode, 'usenet')
+  // The one protocol a single-protocol mode sends by; null in choose mode.
+  const modeProtocol: DownloadProtocol | null = mode === 'choose' ? null : torrentAllowed ? 'torrent' : 'usenet'
+  // Why Usenet can take no send and answer no lookup: the mode, or SABnzbd.
+  const usenetGate: UsenetReason | null = !usenetAllowed
+    ? 'torrent_only_mode'
+    : !readiness.sabnzbd
+      ? 'sabnzbd_missing'
+      : null
+  const lookupBlocked: Record<UsenetLookup, UsenetReason | null> = {
+    hash: Object.values(readiness.hashIndexers).some(Boolean) ? null : 'hash_indexer_missing',
+    file_list: !readiness.privateSearch
+      ? readiness.prowlarr
+        ? 'private_trackers_off'
+        : 'prowlarr_usenet_missing'
+      : coverage?.usenet === false
+        ? 'prowlarr_usenet_missing'
+        : null,
+  }
   const covered = trackerCoverage(coverage?.trackers || [])
 
   const torrent = (release: SendRelease): TorrentSendRoute => {
@@ -249,25 +286,22 @@ export function sendRoutes(
     return { open: reason === null, viaProwlarr, reason }
   }
 
-  const usenetLookupBlocked = (release: SendRelease): UsenetReason | null => {
-    if (releaseForbidden(release)) return 'episode_order'
-    if (!usenetAllowed) return 'torrent_only_mode'
-    if (!readiness.sabnzbd) return 'sabnzbd_missing'
-    if (release.info_hashes?.length)
-      return Object.values(readiness.hashIndexers).some(Boolean) ? null : 'hash_indexer_missing'
-    if (!release.private_sources?.length) return 'no_usenet_source'
-    if (!readiness.privateSearch) return readiness.prowlarr ? 'private_trackers_off' : 'prowlarr_usenet_missing'
-    return coverage?.usenet === true ? null : 'prowlarr_usenet_missing'
-  }
+  // Why Usenet may not be asked about the release's sources, past the gate.
+  const sourcesBlocked = (release: SendRelease): UsenetReason | null =>
+    release.info_hashes?.length
+      ? lookupBlocked.hash
+      : release.private_sources?.length
+        ? lookupBlocked.file_list
+        : 'no_usenet_source'
 
   const usenet = (release: SendRelease, refused: 'split_season' | null, availability?: UsenetAvailability) => {
     const closed = (reason: UsenetReason): UsenetSendRoute => ({ open: false, pending: false, reason, refused })
-    if (!usenetAllowed) return { ...closed('torrent_only_mode'), refused: null }
-    if (!readiness.sabnzbd) return closed('sabnzbd_missing')
+    if (usenetGate === 'torrent_only_mode') return { ...closed(usenetGate), refused: null }
+    if (usenetGate) return closed(usenetGate)
     // A proven or pending copy was looked up under these settings, whatever is known of Prowlarr's indexers now.
     const copies = availability === 'proven' || availability === 'pending'
     if (!copies) {
-      const blocked = usenetLookupBlocked(release)
+      const blocked = sourcesBlocked(release)
       if (blocked) return closed(blocked)
       if (availability === 'ruled_out') return closed('no_usenet_copy')
       if (availability === 'unchecked') return closed('usenet_unchecked')
@@ -276,24 +310,19 @@ export function sendRoutes(
     return { open: true, pending: availability === 'pending', reason: null, refused }
   }
 
-  const route = (
+  const sendRoute = (
     release: SendRelease,
     refused: 'split_season' | null,
     { availability, requested }: SendOptions = {},
   ): SendRoute => {
-    // A release excluded for its episode numbering has no route at all: Sonarr would misplace its files.
+    // A release excluded for its episode numbering has no send route at all: Sonarr would misplace its files.
     const answer = releaseForbidden(release)
       ? {
           torrent: { open: false, viaProwlarr: false, reason: 'episode_order' as const },
           usenet: { open: false, pending: false, reason: 'episode_order' as const, refused: null },
         }
       : { torrent: torrent(release), usenet: usenet(release, refused, availability) }
-    const protocol: DownloadProtocol =
-      mode === 'torrent_only'
-        ? 'torrent'
-        : mode === 'usenet_only'
-          ? 'usenet'
-          : requested || (!answer.torrent.open && answer.usenet.open ? 'usenet' : 'torrent')
+    const protocol = modeProtocol ?? requested ?? (!answer.torrent.open && answer.usenet.open ? 'usenet' : 'torrent')
     return { ...answer, protocol }
   }
 
@@ -301,18 +330,19 @@ export function sendRoutes(
     mode,
     readiness,
     usenetAllowed,
-    usenetReady,
+    usenetReady: usenetGate === null,
+    lookupBlocked,
     protocolFor(requested) {
-      if (mode === 'choose') return requested ?? 'protocol_required'
-      const only = mode === 'torrent_only' ? 'torrent' : 'usenet'
-      return requested && requested !== only ? 'mode_conflict' : only
+      if (!modeProtocol) return requested ?? 'protocol_required'
+      return requested && !modeAllowsProtocol(mode, requested) ? 'mode_conflict' : modeProtocol
     },
-    usenetLookupBlocked,
+    usenetLookupBlocked: release =>
+      releaseForbidden(release) ? 'episode_order' : (usenetGate ?? sourcesBlocked(release)),
     send(season, release, options) {
-      return route(release, seasonAlone(season, release, 'usenet') ? null : 'split_season', options)
+      return sendRoute(release, seasonAlone(season, release, 'usenet') ? null : 'split_season', options)
     },
     sendWhole(season, release, options) {
-      return wholeReleaseOf(season, release) ? route(release, null, options) : null
+      return wholeReleaseOf(season, release) ? sendRoute(release, null, options) : null
     },
   }
 }

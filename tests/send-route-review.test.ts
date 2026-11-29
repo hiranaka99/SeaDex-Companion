@@ -7,6 +7,7 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { usenetPrefetchEligible, usenetSearchSweepEligible } from '../server/usenet-prefetch.js'
 import type { DownloadMode, DownloadSelection } from '../shared/download-contracts.js'
 import type { Config, ResultItem } from '../server/types.js'
+import { sendRouteSentence } from '../shared/send-routes.js'
 import {
   animetoshoMatch,
   baseConfig,
@@ -62,23 +63,23 @@ test('choose mode needs a protocol named', async () => {
 
 test('a Usenet send without SABnzbd is unconfigured, and says SABnzbd is what is missing', async () => {
   assert.deepEqual(await blocked(baseConfig({ sabnzbd_key: '' }), { protocol: 'usenet' }), [
-    ['usenet_unconfigured', 'Usenet needs SABnzbd.'],
+    ['usenet_unconfigured', sendRouteSentence('sabnzbd_missing')],
   ])
   assert.deepEqual(await blocked(baseConfig({ download_mode: 'usenet_only', sabnzbd_url: '' }), {}), [
-    ['usenet_unconfigured', 'Usenet needs SABnzbd.'],
+    ['usenet_unconfigured', sendRouteSentence('sabnzbd_missing')],
   ])
 })
 
 test('a public release with no hash indexer is unconfigured for Usenet, and says a hash indexer is missing', async () => {
   assert.deepEqual(await blocked(baseConfig({ animetosho_enabled: false }), { protocol: 'usenet' }), [
-    ['usenet_unconfigured', 'Usenet needs a hash indexer for public releases.'],
+    ['usenet_unconfigured', sendRouteSentence('hash_indexer_missing')],
   ])
 })
 
 test("a split season's own files are refused over Usenet but go by torrent or as the whole release", async () => {
   const config = baseConfig()
   assert.deepEqual(await blocked(config, { protocol: 'usenet' }, [splitSeason()]), [
-    ['split_season', 'Usenet cannot fetch one season alone; download the whole release on Usenet instead.'],
+    ['split_season', sendRouteSentence('split_season')],
   ])
   assert.deepEqual(await blocked(config, { protocol: 'torrent' }, [splitSeason()]), [])
   assert.deepEqual(await blocked(config, { protocol: 'usenet', whole_release: true }, [splitSeason()]), [])
@@ -87,10 +88,10 @@ test("a split season's own files are refused over Usenet but go by torrent or as
 test('a chosen NZB is never sent by torrent', async () => {
   const sent = { protocol: 'torrent' as const, nzb: NZB }
   assert.deepEqual(await blocked(baseConfig({ download_mode: 'choose' }), sent), [
-    ['invalid', 'A chosen NZB can only be sent over Usenet.'],
+    ['invalid', sendRouteSentence('chosen_nzb')],
   ])
   assert.deepEqual(await blocked(baseConfig({ download_mode: 'torrent_only' }), { nzb: NZB }), [
-    ['invalid', 'A chosen NZB can only be sent over Usenet.'],
+    ['invalid', sendRouteSentence('chosen_nzb')],
   ])
 })
 

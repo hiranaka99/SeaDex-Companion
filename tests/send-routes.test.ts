@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import {
   SEND_ROUTE_REASONS,
   SEND_ROUTE_WORDING,
+  chosenNzbBlocked,
   sendRoutes,
   trackerCoverage,
   type SendOptions,
@@ -189,14 +190,8 @@ test('the send route follows the settings, the release and its season', () => {
       null,
       'prowlarr_usenet_missing',
     ],
-    [
-      { mode: 'choose', prowlarr: 'unanswered', release: 'private' },
-      false,
-      false,
-      'torrent',
-      'private_tracker',
-      'prowlarr_usenet_missing',
-    ],
+    // Until Prowlarr answers, a missing Usenet indexer is not known: Usenet stays open, and its lookup decides.
+    [{ mode: 'choose', prowlarr: 'unanswered', release: 'private' }, false, true, 'usenet', 'private_tracker', null],
     [
       { mode: 'choose', prowlarr: 'keyless', release: 'private' },
       false,
@@ -397,7 +392,7 @@ test('Usenet is looked up for a public hash with a hash indexer, and for a priva
   )
   assert.equal(blocked({ mode: 'choose', prowlarr: 'usenet' }, privateRelease), null)
   assert.equal(blocked({ mode: 'choose', prowlarr: 'tracker' }, privateRelease), 'prowlarr_usenet_missing')
-  assert.equal(blocked({ mode: 'choose', prowlarr: 'unanswered' }, privateRelease), 'prowlarr_usenet_missing')
+  assert.equal(blocked({ mode: 'choose', prowlarr: 'unanswered' }, privateRelease), null, 'not known to lack one')
   assert.equal(
     blocked({ mode: 'choose', prowlarr: 'usenet', trackerMode: 'public' }, privateRelease),
     'private_trackers_off',
@@ -433,6 +428,11 @@ test('a tracker is matched by name, ignoring case and surrounding spaces, and a 
   assert.equal(covered(''), false)
   assert.equal(covered(undefined), false)
   assert.equal(trackerCoverage(['', '  '])(''), false)
+})
+
+test('a chosen NZB goes only over Usenet', () => {
+  assert.equal(chosenNzbBlocked('usenet'), null)
+  assert.equal(chosenNzbBlocked('torrent'), 'chosen_nzb')
 })
 
 test('every send-route reason has wording', () => {

@@ -45,7 +45,7 @@ interface UsenetRowPlan {
 }
 
 /** What an unconfigured lookup is missing: a hash indexer for a hash, Prowlarr with a Usenet indexer for a file list. */
-const UNCONFIGURED_COPY: Record<UsenetCopies['by'], { reason: string }> = {
+const UNCONFIGURED_WORDING: Record<UsenetCopies['by'], { reason: string }> = {
   hash: { reason: sendRouteSentence('hash_indexer_missing') },
   file_list: { reason: sendRouteSentence('prowlarr_usenet_missing') },
 }
@@ -68,12 +68,12 @@ function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
     // Every source of a private-tracker release needs a proven or chosen NZB.
     const miss = hashes.find(copy => copy.state !== 'available')
     if (!miss) return { available: hashes, listed }
-    if (miss.state === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_COPY.file_list)
+    if (miss.state === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_WORDING.file_list)
     // The detail is what the search or the check last said: no candidate, a daily limit, an indexer that failed.
     return blocked(FILE_LIST_BLOCK[miss.state] ?? 'no_match', miss.error)
   }
   const { aggregate } = copies
-  if (aggregate === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_COPY.hash)
+  if (aggregate === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_WORDING.hash)
   if (aggregate === 'available') return { available: hashes.filter(hash => hash.state === 'available'), listed }
   if (aggregate === 'no_match') {
     const absent = hashes.find(hash => hash.state === 'no_match' && hash.error)

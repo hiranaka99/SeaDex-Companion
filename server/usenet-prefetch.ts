@@ -81,17 +81,19 @@ export function usenetPrefetchProgress(): UsenetPrefetchProgress {
   }
 }
 
-/** The hash lookups run past the background Usenet gate (a mode that may use Usenet, and SABnzbd) with a hash indexer. */
+/**
+ * The hash lookups run past the background Usenet gate (a mode that may use Usenet, and SABnzbd) where a lookup by
+ * hash may run: with a hash indexer.
+ */
 export function usenetPrefetchEligible(config: Config): boolean {
-  const { usenetReady, readiness } = sendRoutes(config)
-  return usenetReady && Object.values(readiness.hashIndexers).some(Boolean)
+  const { usenetReady, lookupBlocked } = sendRoutes(config)
+  return usenetReady && lookupBlocked.hash === null
 }
 
 /**
  * The search stage runs when switched on, past the background Usenet gate (a mode that may use Usenet, and SABnzbd),
- * with Prowlarr. It
- * needs no hash indexer, because private-tracker releases have no hash. Whether Prowlarr has a Usenet indexer
- * is read when the sweep starts.
+ * with Prowlarr. It needs no hash indexer, because private-tracker releases have no hash. Whether Prowlarr has a
+ * Usenet indexer is read when the sweep starts, and it searches only the sources `fileListSources` gives.
  */
 export function usenetSearchSweepEligible(config: Config): boolean {
   const { usenetReady, readiness } = sendRoutes(config)

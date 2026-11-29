@@ -5,7 +5,7 @@ import { releaseIdentity } from '../shared/releases.js'
 import type { PrivateSource, Release } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
-import { sendReadiness } from '../shared/send-routes.js'
+import { sendReadiness, sendRoutes } from '../shared/send-routes.js'
 import { searchContext } from './private-sources.js'
 import {
   aggregateHashStates,
@@ -113,12 +113,16 @@ export interface UsenetCopies {
   fileListSources: PrivateSource[]
 }
 
-/** Private-tracker sources Prowlarr can search for, when the release has no public torrent hash. */
+/**
+ * Private-tracker sources Prowlarr can search for, when the release has no public torrent hash and the send routes
+ * allow a lookup by file list. They are given no coverage, so Prowlarr and the tracker mode decide; a source is
+ * reported not configured later, where Prowlarr's indexer list is known to lack a Usenet indexer.
+ */
 function privateUsenetSources(
   config: Config,
   release: Pick<Release, 'info_hashes' | 'private_sources'>,
 ): PrivateSource[] {
-  if (torrentHashes(release).length || !sendReadiness(config).privateSearch) return []
+  if (torrentHashes(release).length || sendRoutes(config).lookupBlocked.file_list) return []
   return release.private_sources || []
 }
 

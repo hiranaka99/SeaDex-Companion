@@ -23,7 +23,7 @@ import {
 } from '../bulk-review'
 import { usePreflight, useReviewAvailability, useReviewChecks } from '../useBulkReviewChecks'
 import { checkBlockedReason, plannedProof, usageText, verifyProgressText } from '../usenet-review'
-import { awaitsCheck, type DownloadRoutes } from '../send-routes'
+import { awaitsCheck, type BrowserSendRoutes } from '../send-routes'
 
 type ViewId = 'ready' | 'unavailable'
 
@@ -35,7 +35,7 @@ interface Props {
   /** Live/last bulk submission state while the dialog stays open. */
   job: DownloadJobStatus | null
   /** What each release can be sent through under the current configuration and Prowlarr coverage. */
-  routes: DownloadRoutes
+  sendRoutes: BrowserSendRoutes
   /** Release preferences are set, so their target is chosen where several releases are offered. */
   preferTarget?: boolean
   onConfirm: (plan_id: string, acknowledge: { whole_source?: boolean; disk_space?: boolean }) => void
@@ -48,20 +48,20 @@ export default function BulkDownloadDialog({
   scopeControl,
   busy,
   job,
-  routes,
+  sendRoutes,
   preferTarget = false,
   onConfirm,
   onClose,
 }: Props) {
-  const downloadMode = routes.mode
+  const downloadMode = sendRoutes.mode
   /** A public magnet, or a private-tracker torrent Prowlarr can find, in a mode that sends torrents. */
   const sendsTorrent = (result: ResultItem, release: Release) =>
-    routes.release(result, release, undefined).torrent.sendable
+    sendRoutes.release(result, release, undefined).torrent.open
   // The review keeps its selected snapshot; the server validates identities against current results.
-  const usenetEnabled = routes.usenetReady
+  const usenetEnabled = sendRoutes.usenetReady
   const reviewCandidates = useMemo(
-    () => buildReview(results, (_result, { release }) => routes.usenetSearchable(release), routes),
-    [results, routes],
+    () => buildReview(results, (_result, { release }) => sendRoutes.usenetSearchable(release), sendRoutes),
+    [results, sendRoutes],
   )
   const usenetSelections = useMemo(
     () =>
@@ -71,7 +71,7 @@ export default function BulkDownloadDialog({
               reviewCandidates.ready
                 .flatMap(group =>
                   group.options
-                    .filter(({ release }) => routes.usenetSearchable(release))
+                    .filter(({ release }) => sendRoutes.usenetSearchable(release))
                     .map(option => ({
                       key: group.result.key,
                       release: option.index,
@@ -82,7 +82,7 @@ export default function BulkDownloadDialog({
             ).values(),
           ]
         : [],
-    [reviewCandidates, usenetEnabled, routes],
+    [reviewCandidates, usenetEnabled, sendRoutes],
   )
   const availabilityRevision = useSyncExternalStore(api.subscribeUsenetAvailability, api.getUsenetAvailabilityRevision)
   const [retry, setRetry] = useState(0)
@@ -98,10 +98,10 @@ export default function BulkDownloadDialog({
     currentAvailability?.rows[optionAvailabilityKey(result, option)]
   // A release counts for Usenet with a proven copy, or while a search through Prowlarr can still look for one.
   const usenetEligible = useMemo(
-    () => usenetEligibility(currentAvailability?.rows ?? null, routes),
-    [routes, currentAvailability],
+    () => usenetEligibility(currentAvailability?.rows ?? null, sendRoutes),
+    [sendRoutes, currentAvailability],
   )
-  const review = useMemo(() => buildReview(results, usenetEligible, routes), [results, usenetEligible, routes])
+  const review = useMemo(() => buildReview(results, usenetEligible, sendRoutes), [results, usenetEligible, sendRoutes])
   const [selected, setSelected] = useState<Record<string, number>>({})
   const [enabled, setEnabled] = useState<Record<string, boolean>>({})
   const [protocols, setProtocols] = useState<Record<string, DownloadProtocol>>({})
@@ -121,7 +121,7 @@ export default function BulkDownloadDialog({
     [selectedGroups, selected],
   )
   const protocolFor = (group: ReviewGroup, option: IndexedRelease): DownloadProtocol =>
-    reviewProtocol(routes, currentAvailability?.rows, group.result, option, protocols[group.id])
+    reviewProtocol(sendRoutes, currentAvailability?.rows, group.result, option, protocols[group.id])
   const unavailableChoices = reviewCandidates.ready.filter(group => {
     if (enabled[group.id] === false || selected[group.id] === undefined || protocols[group.id] !== 'usenet')
       return false
@@ -139,7 +139,7 @@ export default function BulkDownloadDialog({
           protocol: protocolFor(group, option),
         }
       }),
-    [selectedGroups, selectedOptions, protocols, routes, currentAvailability],
+    [selectedGroups, selectedOptions, protocols, sendRoutes, currentAvailability],
   )
   // Rows chosen for Usenet without a proven copy are searched and checked now, one NZB per source.
   const usenetRows = useMemo(() => selections.filter(selection => selection.protocol === 'usenet'), [selections])
