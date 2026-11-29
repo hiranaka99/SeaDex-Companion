@@ -30,7 +30,7 @@ import type {
   UnitRow,
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
-import { sabnzbdConfigured, usenetConfigured } from './usenet.js'
+import { sabnzbdConfigured } from './usenet.js'
 import { searchContext } from './private-sources.js'
 
 /** What a review resolves to before it is shown or sent: the public summary, the units behind it, and the rows that survive. */
@@ -249,7 +249,8 @@ function resolveRows(
       blocks.add(selection, protocol)
       continue
     }
-    if (protocol === 'usenet' && (!usenetConfigured(config) || !sabnzbdConfigured(config))) {
+    // Whether a Usenet copy can be found at all is the per-copy lookup's answer, which blocks the row the same way.
+    if (protocol === 'usenet' && !sabnzbdConfigured(config)) {
       blocks.add(selection, 'usenet_unconfigured')
       continue
     }

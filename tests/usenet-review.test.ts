@@ -857,6 +857,65 @@ test('public-tracker mode makes no Prowlarr request for a private-tracker releas
   assert.equal(fs.existsSync(usenet.paths.search), false)
 })
 
+/** Usenet through Prowlarr alone: SABnzbd is set up and both hash indexers are switched off. */
+const prowlarrOnly = (overrides: Partial<Config> = {}) =>
+  config({ animetosho_enabled: false, amenzb_enabled: false, download_mode: 'choose', ...overrides })
+
+test('with Prowlarr as the only Usenet source, proven private-tracker copies are sent over Usenet alone and in bulk', async t => {
+  setup(t)
+  const settings = prowlarrOnly()
+  const results = [privateRow('Alpha'), privateRow('Beta')]
+  const rows = [row('Alpha'), row('Beta')]
+  const found = await observe(settings, rows, results, { search: rows })
+  assert.deepEqual(
+    found.map(entry => [entry.aggregate, entry.hashes[0].proof]),
+    [
+      ['available', 'exact'],
+      ['available', 'exact'],
+    ],
+  )
+
+  for (const tags of [['Alpha'], ['Alpha', 'Beta']]) {
+    const selections = tags.map(tag => ({ ...row(tag), protocol: 'usenet' as const }))
+    const built = await buildDownloadPlan(settings, selections, { results, clients: downloadClients(settings) })
+    assert.deepEqual(built.review.blocked, [])
+    assert.deepEqual(
+      built.review.units.map(unit => [unit.protocol, unit.source_hash, unit.status, unit.provider, unit.proof]),
+      tags.map(tag => ['usenet', show(tag).id, 'new', 'prowlarr', 'exact']),
+    )
+  }
+})
+
+test('with Prowlarr as the only Usenet source, a public-tracker release has no Usenet copy to find', async t => {
+  const fake = setup(t)
+  const settings = prowlarrOnly()
+  const hash = 'e5'.repeat(20)
+  const results = [publicRow('Echo', hash)]
+  const echo = { key: 'echo', release: 0, protocol: 'usenet' as const }
+  const built = await buildDownloadPlan(settings, [echo], { results, clients: downloadClients(settings) })
+  assert.deepEqual(built.review.units, [])
+  assert.deepEqual(
+    built.review.blocked.map(blocked => [blocked.key, blocked.code]),
+    [['echo', 'usenet_unconfigured']],
+  )
+  assert.equal(spent(fake), 0, 'the Prowlarr fallback never runs for it')
+})
+
+test('with no hash indexer and no Usenet indexer in Prowlarr, a private-tracker release has no Usenet copy to find', async t => {
+  const fake = setup(t)
+  fake.indexers = [{ ...GEEK, protocol: 'torrent' }]
+  const settings = prowlarrOnly()
+  const results = [privateRow('Alpha')]
+  const alpha = { ...row('Alpha'), protocol: 'usenet' as const }
+  const built = await buildDownloadPlan(settings, [alpha], { results, clients: downloadClients(settings) })
+  assert.deepEqual(built.review.units, [])
+  assert.deepEqual(
+    built.review.blocked.map(blocked => [blocked.key, blocked.code]),
+    [['alpha', 'usenet_unconfigured']],
+  )
+  assert.equal(spent(fake), 0)
+})
+
 test('a source requested through both protocols in one review is sent through neither', async t => {
   const fake = setup(t)
   const hash = 'd4'.repeat(20)
