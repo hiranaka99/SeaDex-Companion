@@ -51,10 +51,11 @@ const nzbParser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: 
 
 /**
  * Posting tools such as Nyuu and ngPost write subjects like
- * `[3/24] - "Show - 01.mkv" yEnc (1/812) 1234567890`; the trailing number is the decoded file size.
+ * `[3/24] - "Show - 01.mkv" yEnc (1/812) 1234567890`; the trailing number is the decoded file size. Some
+ * indexers rebuild NZBs with the marker left out, as `Show - 01.mkv (1/0)`, so `yEnc` is optional.
  */
-const QUOTED_SUBJECT = /"([^"]+)"\s*yEnc\s*\(\d+\/\d+\)\s*(\d+)?\s*$/i
-const BARE_SUBJECT = /^(?:\[\d+\/\d+\]\s*-?\s*)?(.+?)\s+yEnc\s*\(\d+\/\d+\)\s*(\d+)?\s*$/i
+const QUOTED_SUBJECT = /"([^"]+)"\s*(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
+const BARE_SUBJECT = /^(?:\[\d+\/\d+\]\s*-?\s*)?(.+?)\s+(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
 
 /** Numeric character references the XML parser leaves in attribute values, such as `&#039;` in subjects. */
 function decodeCharacterReferences(value: string): string {
@@ -167,6 +168,13 @@ export const PROBABLE_MIN_FILES = 3
 export const PROBABLE_TRIAL_LIMIT = 64
 /** Whole post over whole release, both ends included: PAR2 recovery data and archive packing come on top of yEnc. */
 export const SIZE_ONLY_RATIO = [1.005, 1.35] as const
+
+/**
+ * Version of `gradeNzb` and the subject parsing it reads. Raise it whenever a change can grade an NZB that is
+ * already stored differently: stored checks of an older version are graded again from their kept bytes.
+ * 1: the first grader. 2: subjects without the `yEnc` marker give their file name.
+ */
+export const NZB_GRADER_VERSION = 2
 
 export interface NzbGrade extends NzbFileMatches {
   proof: UsenetProof

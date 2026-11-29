@@ -50,6 +50,8 @@ export interface StoredCheck {
   ratio?: [number, number]
   /** Names the NZB in the NZB store. It stays when the bytes were evicted; `hasNzb` tells. */
   nzb_sha256?: string
+  /** `NZB_GRADER_VERSION` of the grade; absent for a check made before versions were recorded (1). */
+  grader?: number
   /** The fetch failed, so the other fields say nothing about the post. */
   unavailable?: { code: UsenetFailureCode; retry_at: number }
 }
@@ -212,6 +214,8 @@ function storedCheck(value: unknown): StoredCheck | undefined {
   }
   const sha256 = value.nzb_sha256
   if (sha256 !== undefined && (typeof sha256 !== 'string' || !SHA256_PATTERN.test(sha256))) return undefined
+  // An unreadable version only makes the check be graded again.
+  const grader = whole(value.grader) && value.grader >= 1 ? value.grader : undefined
   let unavailable: StoredCheck['unavailable']
   if (value.unavailable !== undefined) {
     const failure = value.unavailable
@@ -233,6 +237,7 @@ function storedCheck(value: unknown): StoredCheck | undefined {
     sizes_known: value.sizes_known,
     ...(ratio ? { ratio } : {}),
     ...(sha256 ? { nzb_sha256: sha256 } : {}),
+    ...(grader ? { grader } : {}),
     ...(unavailable ? { unavailable } : {}),
   }
 }

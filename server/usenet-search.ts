@@ -30,7 +30,7 @@ import {
   type ProwlarrSearchResult,
   type ProwlarrSettings,
 } from './prowlarr.js'
-import { gradeNzb, nzbFiles, type NzbFile, type NzbGrade, type SourceFile } from './source-files.js'
+import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbFile, type NzbGrade, type SourceFile } from './source-files.js'
 import type { Config, PrivateSource } from './types.js'
 import { safeText } from './indexer-http.js'
 import { FlightTable, LookupEpoch, LookupGuardTimeout, WarningThrottle, type Running } from './lookup-flights.js'
@@ -786,7 +786,7 @@ export async function searchSource(
   const settings = connectionFor(config, source.id)
   if (!settings) return outcomeOf(config, '', source.id, { unconfigured: NOT_SET_UP })
   const fingerprint = prowlarrFingerprint(settings)
-  parts().sourceFiles.set(source.id, source.files)
+  noteSource(fingerprint, source)
   const request: SearchRequest = { config, settings, fingerprint, source, terms: context, refresh }
   return outcomeOf(config, fingerprint, source.id, await sharedSearch(request, background, cancellable))
 }
@@ -801,6 +801,7 @@ function checkOf(grade: NzbGrade, at: number, sha256: string): StoredCheck {
     sizes_known: grade.sizes_known,
     ...(grade.ratio ? { ratio: grade.ratio } : {}),
     nzb_sha256: sha256,
+    grader: NZB_GRADER_VERSION,
   }
 }
 
@@ -818,6 +819,45 @@ function saveCheck(fingerprint: string, sourceId: string, entryId: string, check
 function logGrade(indexer: string, grade: NzbGrade): void {
   const ratio = grade.ratio ? `ratio ${grade.ratio[0].toFixed(4)} to ${grade.ratio[1].toFixed(4)}` : 'no ratio measured'
   log('INFO', `Usenet NZB from ${indexer} graded ${grade.proof}; ${ratio}`)
+}
+
+/**
+ * Grades again, from the kept bytes, each check of the source that an older `NZB_GRADER_VERSION` made, so a
+ * stored result follows a better grader without a grab. The check keeps its time. A check whose NZB was
+ * evicted, failed or was rejected keeps what it says until a fetch replaces it.
+ */
+function regradeKept(fingerprint: string, source: PrivateSource): void {
+  const record = parts().store.get(fingerprint, source.id)
+  if (!record || !source.files.length) return
+  let changed = false
+  for (const candidate of record.candidates) {
+    const check = candidate.check
+    if (!check?.nzb_sha256 || check.unavailable || candidate.rejected) continue
+    if ((check.grader ?? 1) >= NZB_GRADER_VERSION) continue
+    const bytes = parts().store.readNzb(check.nzb_sha256)
+    if (!bytes) continue
+    const grade = gradeNzb(nzbFiles(bytes), source.files)
+    candidate.check = checkOf(grade, check.at, check.nzb_sha256)
+    changed = true
+    if (grade.proof !== check.proof)
+      log('INFO', `Usenet NZB from ${candidate.indexer} graded again: ${check.proof} is now ${grade.proof}`)
+  }
+  if (changed) parts().store.put(record, { durable: true })
+}
+
+/** Keeps the source's file list for a later submission, and brings its stored checks up to the current grader. */
+function noteSource(fingerprint: string, source: PrivateSource): void {
+  parts().sourceFiles.set(source.id, source.files)
+  regradeKept(fingerprint, source)
+}
+
+/**
+ * Brings what is stored about a source up to the current grader, for a caller that knows its files and
+ * reads the store without searching. Makes no request.
+ */
+export function regradeSource(config: Config, source: PrivateSource): void {
+  const settings = connectionFor(config, source.id)
+  if (settings) noteSource(prowlarrFingerprint(settings), source)
 }
 
 /** What a fetch that had its slot came to, short of a failed request. */
@@ -1029,7 +1069,7 @@ export async function verifySource(
   const settings = connectionFor(config, source.id)
   if (!settings) return outcomeOf(config, '', source.id, { unconfigured: NOT_SET_UP })
   const fingerprint = prowlarrFingerprint(settings)
-  parts().sourceFiles.set(source.id, source.files)
+  noteSource(fingerprint, source)
   if (!(limit > 0)) return outcomeOf(config, fingerprint, source.id, {})
   const verified = await sharedVerify(config, settings, fingerprint, source, limit, cancellable)
   return outcomeOf(config, fingerprint, source.id, verified)

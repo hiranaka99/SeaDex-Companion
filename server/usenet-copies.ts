@@ -18,6 +18,7 @@ import {
 import {
   cancelSourceCheck,
   chosenSearchCandidate,
+  regradeSource,
   resolveSource,
   searchSnapshot,
   type UsenetSourceOutcome,
@@ -208,6 +209,8 @@ async function prowlarrCopy(
   request: CopyRequest,
   call: CallState,
 ): Promise<UsenetHashAvailability> {
+  // Before anything reads the store: a check an older grader made may prove more, or less, today.
+  regradeSource(config, source)
   if (request.nzb) {
     const chosen = chosenSearchCandidate(config, source.id, request.nzb)
     if (chosen) return chosen
