@@ -54,6 +54,39 @@ test('replaying the real Fate/Zero catalog scopes both Okay-Subs and LYS1TH3A pe
   ])
 })
 
+test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, whatever its S00E01 special says', async () => {
+  const { result, violations } = await replaySeason('mushoku-tensei-s1.json', 'season 1')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(listedReleases(result), [
+    ['Cour 1', 'Thighs (Nyaa)', 'Eps 1–11'],
+    ['Cour 2', 'Thighs (Nyaa)', 'Eps 12–23'],
+  ])
+})
+
+test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 3 - 14" as episode 14', async () => {
+  const { result, violations } = await replaySeason('attack-on-titan-s3.json', 'season 3')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    listedReleases(result).filter(([, group]) => group === 'Lulu (Nyaa)'),
+    [
+      ['Cour 1', 'Lulu (Nyaa)', 'Eps 1–12'],
+      ['Cour 2', 'Lulu (Nyaa)', 'Eps 13–22'],
+    ],
+  )
+})
+
+test('replaying the real Stone Ocean catalog cuts RUDY\'s "S05.E01" remux per cour', async () => {
+  const { result, violations } = await replaySeason('jojo-stone-ocean.json', 'season 6')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    listedReleases(result).filter(([, group]) => group === 'RUDY (Nyaa)'),
+    [
+      ['Cour 1', 'RUDY (Nyaa)', 'Eps 1–12'],
+      ['Cour 2', 'RUDY (Nyaa)', 'Eps 13–38'],
+    ],
+  )
+})
+
 test('replaying Panty & Stocking Season 2 in DVD order lists NAN0 as not fitting and never targets it', async () => {
   const { result, violations } = await replaySeason('panty-stocking-s2.json', 'DVD order, holding GetItTwisted')
   assert.deepEqual(violations, [])

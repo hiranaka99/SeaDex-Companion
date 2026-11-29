@@ -67,7 +67,10 @@ function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
     const episode = episodeFromFilename(file.name)
     return episode && Number.isInteger(episode.episode) ? [{ file, episode }] : []
   })
-  return parsed.some(item => item.episode.explicit) ? parsed.filter(item => item.episode.explicit) : parsed
+  // An `S00` special says nothing about how the regular episodes are numbered.
+  return parsed.some(item => item.episode.explicit && item.episode.season !== 0)
+    ? parsed.filter(item => item.episode.explicit)
+    : parsed
 }
 
 /** Episode numbers of a release's regular episodes, which tell complementary uploads from overlapping ones. */

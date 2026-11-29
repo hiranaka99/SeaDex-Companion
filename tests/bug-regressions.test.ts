@@ -1018,6 +1018,30 @@ test('audio channel layouts in filenames are never read as episode numbers', asy
   assert.equal(episodeFromFilename('Show S01 1080p BluRay FLAC 2.0 x264 - 03.mkv')?.episode, 3)
 })
 
+test('a season named in words is never read as the episode number', () => {
+  const lulu = '[Lulu] Attack on Titan Season 3 - 14 [BD 1080p HEVC FLAC][Dual-Audio].mkv'
+  assert.deepEqual(episodeFromFilename(lulu), { season: null, episode: 14, explicit: false })
+  assert.equal(episodeFromFilename('[Group] Show Season 2 - 05v2 [1080p].mkv')?.episode, 5)
+  // A season named by its ordinal is followed by the episode number itself.
+  assert.equal(episodeFromFilename('[sam] Haikyuu!! Second Season - 01 [BD 1080p FLAC] [0A1B2C3D].mkv')?.episode, 1)
+  assert.equal(episodeFromFilename('[Group] Show 2nd Season 25 [1080p].mkv')?.episode, 25)
+  assert.equal(episodeFromFilename('[Group] Show Final Season 07 [1080p].mkv')?.episode, 7)
+})
+
+test('scene tags with a dot between season and episode, such as "S05.E01", name the episode', () => {
+  assert.deepEqual(episodeFromFilename('JoJos.Bizarre.Adventure.S05.E25.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv'), {
+    season: 5,
+    episode: 25,
+    explicit: true,
+  })
+})
+
+test('one special labelled S00Exx does not hide the regular episodes of a batch numbered without labels', () => {
+  const batch = Array.from({ length: 23 }, (_, index) => `[G] Show - ${String(index + 1).padStart(2, '0')} [BD].mkv`)
+  assert.equal(episodeRangeLabel([...batch, '[G] Show - 17.5 (S00E01) [BD].mkv']), 'Eps 1–23')
+  assert.equal(episodeRangeLabel(['[G] Show - (S00E01) [BD].mkv']), 'Ep 1')
+})
+
 test('a version suffix such as "01v2" still names the episode', async () => {
   const { episodeFromFilename } = await import('../shared/releases.js')
   assert.equal(episodeFromFilename('[sam] Dr. STONE - New World - 01v2 [BD 1080p FLAC] [C878A21C].mkv')?.episode, 1)

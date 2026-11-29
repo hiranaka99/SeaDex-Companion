@@ -1,0 +1,1158 @@
+{
+  "items": [
+    {
+      "alID": 131942,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/fbqSjBpY,https://slow.pics/c/BwZoQulJ",
+      "created": "2024-07-12 18:37:35.060Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-02-19 05:19:56.400Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6212194409,
+                "name": "JoJos.Bizarre.Adventure.S05.E01.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6240518508,
+                "name": "JoJos.Bizarre.Adventure.S05.E02.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6225189270,
+                "name": "JoJos.Bizarre.Adventure.S05.E03.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6239527721,
+                "name": "JoJos.Bizarre.Adventure.S05.E04.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6230078026,
+                "name": "JoJos.Bizarre.Adventure.S05.E05.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6247613330,
+                "name": "JoJos.Bizarre.Adventure.S05.E06.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6257503362,
+                "name": "JoJos.Bizarre.Adventure.S05.E07.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6270022218,
+                "name": "JoJos.Bizarre.Adventure.S05.E08.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6263330668,
+                "name": "JoJos.Bizarre.Adventure.S05.E09.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6240248934,
+                "name": "JoJos.Bizarre.Adventure.S05.E10.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6260743448,
+                "name": "JoJos.Bizarre.Adventure.S05.E11.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6249774793,
+                "name": "JoJos.Bizarre.Adventure.S05.E12.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6243853033,
+                "name": "JoJos.Bizarre.Adventure.S05.E13.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6265436638,
+                "name": "JoJos.Bizarre.Adventure.S05.E14.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6234836353,
+                "name": "JoJos.Bizarre.Adventure.S05.E15.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6301552891,
+                "name": "JoJos.Bizarre.Adventure.S05.E16.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6258698511,
+                "name": "JoJos.Bizarre.Adventure.S05.E17.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6280283029,
+                "name": "JoJos.Bizarre.Adventure.S05.E18.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6237705495,
+                "name": "JoJos.Bizarre.Adventure.S05.E19.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6269046874,
+                "name": "JoJos.Bizarre.Adventure.S05.E20.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6263756838,
+                "name": "JoJos.Bizarre.Adventure.S05.E21.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6254080489,
+                "name": "JoJos.Bizarre.Adventure.S05.E22.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6280988175,
+                "name": "JoJos.Bizarre.Adventure.S05.E23.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6253204900,
+                "name": "JoJos.Bizarre.Adventure.S05.E24.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6260760401,
+                "name": "JoJos.Bizarre.Adventure.S05.E25.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6241747246,
+                "name": "JoJos.Bizarre.Adventure.S05.E26.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6259201430,
+                "name": "JoJos.Bizarre.Adventure.S05.E27.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6237926377,
+                "name": "JoJos.Bizarre.Adventure.S05.E28.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6256970922,
+                "name": "JoJos.Bizarre.Adventure.S05.E29.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6318422761,
+                "name": "JoJos.Bizarre.Adventure.S05.E30.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6247438381,
+                "name": "JoJos.Bizarre.Adventure.S05.E31.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6241999792,
+                "name": "JoJos.Bizarre.Adventure.S05.E32.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6259440444,
+                "name": "JoJos.Bizarre.Adventure.S05.E33.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6269156022,
+                "name": "JoJos.Bizarre.Adventure.S05.E34.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6274385104,
+                "name": "JoJos.Bizarre.Adventure.S05.E35.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6250969831,
+                "name": "JoJos.Bizarre.Adventure.S05.E36.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6289584067,
+                "name": "JoJos.Bizarre.Adventure.S05.E37.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6283835334,
+                "name": "JoJos.Bizarre.Adventure.S05.E38.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 386647696,
+                "name": "NCED.1.mkv"
+              },
+              {
+                "length": 386585949,
+                "name": "NCED.2.mkv"
+              },
+              {
+                "length": 541561467,
+                "name": "NCED.3.mkv"
+              },
+              {
+                "length": 397577363,
+                "name": "NCOP.1.mkv"
+              },
+              {
+                "length": 399353384,
+                "name": "NCOP.1.Sound.Effects-ver.mkv"
+              },
+              {
+                "length": 390549532,
+                "name": "NCOP.1b.mkv"
+              },
+              {
+                "length": 382554389,
+                "name": "NCOP.2a.mkv"
+              },
+              {
+                "length": 407029109,
+                "name": "NCOP.2b.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "rhwe56w9maqpu62",
+            "infoHash": "f6b7a83708c891bb2e3f48013687d17babb4cf5f",
+            "isBest": true,
+            "releaseGroup": "RUDY",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-10-14 19:27:41.861Z",
+            "url": "https://nyaa.si/view/1937728"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-09 03:28:42.720Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6212194409,
+                "name": "JoJos.Bizarre.Adventure.S05.E01.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6240518508,
+                "name": "JoJos.Bizarre.Adventure.S05.E02.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6225189270,
+                "name": "JoJos.Bizarre.Adventure.S05.E03.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6239527721,
+                "name": "JoJos.Bizarre.Adventure.S05.E04.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6230078026,
+                "name": "JoJos.Bizarre.Adventure.S05.E05.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6247613330,
+                "name": "JoJos.Bizarre.Adventure.S05.E06.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6257503362,
+                "name": "JoJos.Bizarre.Adventure.S05.E07.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6270022218,
+                "name": "JoJos.Bizarre.Adventure.S05.E08.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6263330668,
+                "name": "JoJos.Bizarre.Adventure.S05.E09.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6240248934,
+                "name": "JoJos.Bizarre.Adventure.S05.E10.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6260743448,
+                "name": "JoJos.Bizarre.Adventure.S05.E11.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6249774793,
+                "name": "JoJos.Bizarre.Adventure.S05.E12.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 386647696,
+                "name": "NCs/NCED.1.mkv"
+              },
+              {
+                "length": 397577363,
+                "name": "NCs/NCOP.1.mkv"
+              },
+              {
+                "length": 399353384,
+                "name": "NCs/NCOP.1.Sound.Effects-ver.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "jqnobjyfzbofwy5",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "RUDY",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-10-14 19:27:42.009Z",
+            "url": "/torrents.php?id=74058&torrentid=1175224"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-12 18:37:34.748Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1194194112,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 04 (1920x1080 Blu-Ray OPUS) [3EED7ABB].mkv"
+              },
+              {
+                "length": 1014879648,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 02 (1920x1080 Blu-Ray OPUS) [1BCDB3D1].mkv"
+              },
+              {
+                "length": 972963971,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 03 (1920x1080 Blu-Ray OPUS) [6BF6FAB7].mkv"
+              },
+              {
+                "length": 739144882,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 01 (1920x1080 Blu-Ray OPUS) [55B838F3].mkv"
+              },
+              {
+                "length": 1043261030,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 05 (1920x1080 Blu-Ray OPUS) [9D2152D8].mkv"
+              },
+              {
+                "length": 1044578469,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 06 (1920x1080 Blu-Ray OPUS) [E70F8D65].mkv"
+              },
+              {
+                "length": 1124362160,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 07 (1920x1080 Blu-Ray OPUS) [D139F8E0].mkv"
+              },
+              {
+                "length": 1141929649,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 08 (1920x1080 Blu-Ray OPUS) [3D3C4C76].mkv"
+              },
+              {
+                "length": 1059185226,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 09 (1920x1080 Blu-Ray OPUS) [5F88539D].mkv"
+              },
+              {
+                "length": 973229574,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 10 (1920x1080 Blu-Ray OPUS) [B37E18E6].mkv"
+              },
+              {
+                "length": 1008076819,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 11 (1920x1080 Blu-Ray OPUS) [75E03D13].mkv"
+              },
+              {
+                "length": 1031533540,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 12 (1920x1080 Blu-Ray OPUS) [2105603F].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "2z0ssln4np282bz",
+            "infoHash": "210187822a05188d56ac8e7f517680e3b08f800e",
+            "isBest": false,
+            "releaseGroup": "Some-Stuffs",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-10-14 19:27:42.141Z",
+            "url": "https://nyaa.si/view/1728294"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-12 18:37:34.962Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1194194112,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 04 (1920x1080 Blu-Ray OPUS) [3EED7ABB].mkv"
+              },
+              {
+                "length": 1014879648,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 02 (1920x1080 Blu-Ray OPUS) [1BCDB3D1].mkv"
+              },
+              {
+                "length": 972963971,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 03 (1920x1080 Blu-Ray OPUS) [6BF6FAB7].mkv"
+              },
+              {
+                "length": 739144882,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 01 (1920x1080 Blu-Ray OPUS) [55B838F3].mkv"
+              },
+              {
+                "length": 1043261030,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 05 (1920x1080 Blu-Ray OPUS) [9D2152D8].mkv"
+              },
+              {
+                "length": 1044578469,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 06 (1920x1080 Blu-Ray OPUS) [E70F8D65].mkv"
+              },
+              {
+                "length": 1124362160,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 07 (1920x1080 Blu-Ray OPUS) [D139F8E0].mkv"
+              },
+              {
+                "length": 1141929649,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 08 (1920x1080 Blu-Ray OPUS) [3D3C4C76].mkv"
+              },
+              {
+                "length": 1059185226,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 09 (1920x1080 Blu-Ray OPUS) [5F88539D].mkv"
+              },
+              {
+                "length": 973229574,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 10 (1920x1080 Blu-Ray OPUS) [B37E18E6].mkv"
+              },
+              {
+                "length": 1008076819,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 11 (1920x1080 Blu-Ray OPUS) [75E03D13].mkv"
+              },
+              {
+                "length": 1031533540,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 12 (1920x1080 Blu-Ray OPUS) [2105603F].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "28fn3oxnh9otjae",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Some-Stuffs",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-10-14 19:27:42.191Z",
+            "url": "/torrents.php?id=74058&torrentid=1070459"
+          }
+        ]
+      },
+      "id": "wnaepxf1s69xfx6",
+      "incomplete": false,
+      "notes": "RUDY is JPN BD Remux+Some-Stuffs\nSome-Stuffs is a very poor JPN BD encode\nHighly recommend the remux\nAdding inid4c SFX would be better but requires manual retiming",
+      "theoreticalBest": "",
+      "trs": [
+        "rhwe56w9maqpu62",
+        "jqnobjyfzbofwy5",
+        "2z0ssln4np282bz",
+        "28fn3oxnh9otjae"
+      ],
+      "updated": "2025-10-14 19:27:42.321Z"
+    },
+    {
+      "alID": 146722,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2024-07-12 18:39:00.702Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-02-19 05:19:56.400Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6212194409,
+                "name": "JoJos.Bizarre.Adventure.S05.E01.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6240518508,
+                "name": "JoJos.Bizarre.Adventure.S05.E02.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6225189270,
+                "name": "JoJos.Bizarre.Adventure.S05.E03.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6239527721,
+                "name": "JoJos.Bizarre.Adventure.S05.E04.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6230078026,
+                "name": "JoJos.Bizarre.Adventure.S05.E05.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6247613330,
+                "name": "JoJos.Bizarre.Adventure.S05.E06.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6257503362,
+                "name": "JoJos.Bizarre.Adventure.S05.E07.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6270022218,
+                "name": "JoJos.Bizarre.Adventure.S05.E08.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6263330668,
+                "name": "JoJos.Bizarre.Adventure.S05.E09.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6240248934,
+                "name": "JoJos.Bizarre.Adventure.S05.E10.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6260743448,
+                "name": "JoJos.Bizarre.Adventure.S05.E11.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6249774793,
+                "name": "JoJos.Bizarre.Adventure.S05.E12.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6243853033,
+                "name": "JoJos.Bizarre.Adventure.S05.E13.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6265436638,
+                "name": "JoJos.Bizarre.Adventure.S05.E14.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6234836353,
+                "name": "JoJos.Bizarre.Adventure.S05.E15.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6301552891,
+                "name": "JoJos.Bizarre.Adventure.S05.E16.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6258698511,
+                "name": "JoJos.Bizarre.Adventure.S05.E17.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6280283029,
+                "name": "JoJos.Bizarre.Adventure.S05.E18.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6237705495,
+                "name": "JoJos.Bizarre.Adventure.S05.E19.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6269046874,
+                "name": "JoJos.Bizarre.Adventure.S05.E20.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6263756838,
+                "name": "JoJos.Bizarre.Adventure.S05.E21.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6254080489,
+                "name": "JoJos.Bizarre.Adventure.S05.E22.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6280988175,
+                "name": "JoJos.Bizarre.Adventure.S05.E23.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6253204900,
+                "name": "JoJos.Bizarre.Adventure.S05.E24.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6260760401,
+                "name": "JoJos.Bizarre.Adventure.S05.E25.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6241747246,
+                "name": "JoJos.Bizarre.Adventure.S05.E26.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6259201430,
+                "name": "JoJos.Bizarre.Adventure.S05.E27.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6237926377,
+                "name": "JoJos.Bizarre.Adventure.S05.E28.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6256970922,
+                "name": "JoJos.Bizarre.Adventure.S05.E29.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6318422761,
+                "name": "JoJos.Bizarre.Adventure.S05.E30.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6247438381,
+                "name": "JoJos.Bizarre.Adventure.S05.E31.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6241999792,
+                "name": "JoJos.Bizarre.Adventure.S05.E32.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6259440444,
+                "name": "JoJos.Bizarre.Adventure.S05.E33.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6269156022,
+                "name": "JoJos.Bizarre.Adventure.S05.E34.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6274385104,
+                "name": "JoJos.Bizarre.Adventure.S05.E35.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6250969831,
+                "name": "JoJos.Bizarre.Adventure.S05.E36.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6289584067,
+                "name": "JoJos.Bizarre.Adventure.S05.E37.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6283835334,
+                "name": "JoJos.Bizarre.Adventure.S05.E38.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 386647696,
+                "name": "NCED.1.mkv"
+              },
+              {
+                "length": 386585949,
+                "name": "NCED.2.mkv"
+              },
+              {
+                "length": 541561467,
+                "name": "NCED.3.mkv"
+              },
+              {
+                "length": 397577363,
+                "name": "NCOP.1.mkv"
+              },
+              {
+                "length": 399353384,
+                "name": "NCOP.1.Sound.Effects-ver.mkv"
+              },
+              {
+                "length": 390549532,
+                "name": "NCOP.1b.mkv"
+              },
+              {
+                "length": 382554389,
+                "name": "NCOP.2a.mkv"
+              },
+              {
+                "length": 407029109,
+                "name": "NCOP.2b.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "rhwe56w9maqpu62",
+            "infoHash": "f6b7a83708c891bb2e3f48013687d17babb4cf5f",
+            "isBest": true,
+            "releaseGroup": "RUDY",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-10-14 19:27:41.861Z",
+            "url": "https://nyaa.si/view/1937728"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-09 03:29:41.662Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6243853033,
+                "name": "JoJos.Bizarre.Adventure.S05.E13.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6265436638,
+                "name": "JoJos.Bizarre.Adventure.S05.E14.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6234836353,
+                "name": "JoJos.Bizarre.Adventure.S05.E15.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6301552891,
+                "name": "JoJos.Bizarre.Adventure.S05.E16.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6258698511,
+                "name": "JoJos.Bizarre.Adventure.S05.E17.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6280283029,
+                "name": "JoJos.Bizarre.Adventure.S05.E18.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6237705495,
+                "name": "JoJos.Bizarre.Adventure.S05.E19.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6269046874,
+                "name": "JoJos.Bizarre.Adventure.S05.E20.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6263756838,
+                "name": "JoJos.Bizarre.Adventure.S05.E21.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6254080489,
+                "name": "JoJos.Bizarre.Adventure.S05.E22.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6280988175,
+                "name": "JoJos.Bizarre.Adventure.S05.E23.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6253204900,
+                "name": "JoJos.Bizarre.Adventure.S05.E24.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 390549532,
+                "name": "NCs/NCOP.1b.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ij5y1dqued8rzn8",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "RUDY",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-07-13 02:02:09.138Z",
+            "url": "/torrents.php?id=79657&torrentid=1175225"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-09 03:29:41.828Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6260760401,
+                "name": "JoJos.Bizarre.Adventure.S05.E25.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6241747246,
+                "name": "JoJos.Bizarre.Adventure.S05.E26.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6259201430,
+                "name": "JoJos.Bizarre.Adventure.S05.E27.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6237926377,
+                "name": "JoJos.Bizarre.Adventure.S05.E28.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6256970922,
+                "name": "JoJos.Bizarre.Adventure.S05.E29.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6318422761,
+                "name": "JoJos.Bizarre.Adventure.S05.E30.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6247438381,
+                "name": "JoJos.Bizarre.Adventure.S05.E31.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6241999792,
+                "name": "JoJos.Bizarre.Adventure.S05.E32.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6259440444,
+                "name": "JoJos.Bizarre.Adventure.S05.E33.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6269156022,
+                "name": "JoJos.Bizarre.Adventure.S05.E34.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6274385104,
+                "name": "JoJos.Bizarre.Adventure.S05.E35.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6250969831,
+                "name": "JoJos.Bizarre.Adventure.S05.E36.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6289584067,
+                "name": "JoJos.Bizarre.Adventure.S05.E37.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 6283835334,
+                "name": "JoJos.Bizarre.Adventure.S05.E38.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv"
+              },
+              {
+                "length": 386585949,
+                "name": "NCs/NCED.2.mkv"
+              },
+              {
+                "length": 541561467,
+                "name": "NCs/NCED.3.mkv"
+              },
+              {
+                "length": 382554389,
+                "name": "NCs/NCOP.2a.mkv"
+              },
+              {
+                "length": 407029109,
+                "name": "NCs/NCOP.2b.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "6qfp06bk5fs2ej1",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "RUDY",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-07-13 02:02:09.200Z",
+            "url": "/torrents.php?id=79642&torrentid=1175226"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-12 18:39:00.393Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1433078284,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 16 (1920x1080 Blu-Ray Opus) v2 [D527CD65].mkv"
+              },
+              {
+                "length": 1115922743,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 14 (1920x1080 Blu-Ray Opus) v2 [CA98CEEA].mkv"
+              },
+              {
+                "length": 981276753,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 15 (1920x1080 Blu-Ray Opus) v2 [C3BC9196].mkv"
+              },
+              {
+                "length": 1166093942,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 13 (1920x1080 Blu-Ray Opus) v2 [E204F547].mkv"
+              },
+              {
+                "length": 1251419848,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 17 (1920x1080 Blu-Ray Opus) v2 [6A1D32B5].mkv"
+              },
+              {
+                "length": 1257863283,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 18 (1920x1080 Blu-Ray Opus) v2 [29600281].mkv"
+              },
+              {
+                "length": 960956624,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 19 (1920x1080 Blu-Ray Opus) v2 [B2C5ADE5].mkv"
+              },
+              {
+                "length": 1128633548,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 20 (1920x1080 Blu-Ray Opus) [53C05949].mkv"
+              },
+              {
+                "length": 1018230861,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 21 (1920x1080 Blu-Ray Opus) v2 [E8BA8CC1].mkv"
+              },
+              {
+                "length": 781414771,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 22 (1920x1080 Blu-Ray Opus) [2750810F].mkv"
+              },
+              {
+                "length": 997938252,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 23 (1920x1080 Blu-Ray Opus) v2 [2653C6E7].mkv"
+              },
+              {
+                "length": 1138131534,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 24 (1920x1080 Blu-Ray Opus) v2 [63B05FDB].mkv"
+              },
+              {
+                "length": 82695058,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCED1 (1920x1080 Blu-Ray Opus) [5FD6306F].mkv"
+              },
+              {
+                "length": 214949688,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP1a (1920x1080 Blu-Ray Opus) [14A1E7CB].mkv"
+              },
+              {
+                "length": 215268134,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP1b (1920x1080 Blu-Ray Opus) [42A2667B].mkv"
+              },
+              {
+                "length": 216409551,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP2 (1920x1080 Blu-Ray Opus) [CFD1E85D].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "f0j7h0x26rq1opy",
+            "infoHash": "77c1054d9e3b9b5363c5827a64aa521a92660b10",
+            "isBest": false,
+            "releaseGroup": "Some-Stuffs",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-07-13 02:02:09.272Z",
+            "url": "https://nyaa.si/view/1825768"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 00:10:06.559Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1438515672,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 34 (1920x1080 Blu-Ray Opus) v2 [D2B91316].mkv"
+              },
+              {
+                "length": 1176913878,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 26 (1920x1080 Blu-Ray Opus) v2 [E259C1CE].mkv"
+              },
+              {
+                "length": 1241624654,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 27 (1920x1080 Blu-Ray Opus) v2 [31076DE3].mkv"
+              },
+              {
+                "length": 843542037,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 28 (1920x1080 Blu-Ray Opus) v2 [4DE01444].mkv"
+              },
+              {
+                "length": 1190636059,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 29 (1920x1080 Blu-Ray Opus) v2 [710240CB].mkv"
+              },
+              {
+                "length": 1163061750,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 30 (1920x1080 Blu-Ray Opus) v2 [00B741E9].mkv"
+              },
+              {
+                "length": 621495676,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 31 (1920x1080 Blu-Ray Opus) v2 [DA165F07].mkv"
+              },
+              {
+                "length": 1110003257,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 32 (1920x1080 Blu-Ray Opus) v2 [13AC47D6].mkv"
+              },
+              {
+                "length": 1389406328,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 33 (1920x1080 Blu-Ray Opus) v2 [E81A3C26].mkv"
+              },
+              {
+                "length": 1106456876,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 25 (1920x1080 Blu-Ray Opus) v3 [D8C5EF1F].mkv"
+              },
+              {
+                "length": 1159724296,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 35 (1920x1080 Blu-Ray Opus) v2 [1C473D8F].mkv"
+              },
+              {
+                "length": 886678767,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 36 (1920x1080 Blu-Ray Opus) v2 [F76CEBD6].mkv"
+              },
+              {
+                "length": 1305252360,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 37 (1920x1080 Blu-Ray Opus) v2 [A4CB4133].mkv"
+              },
+              {
+                "length": 1229391956,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 38 (1920x1080 Blu-Ray Opus) v2 [9F478925].mkv"
+              },
+              {
+                "length": 56534966,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCED2 (1920x1080 Blu-Ray Opus) [A7796DC4].mkv"
+              },
+              {
+                "length": 57229432,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCED3 (1920x1080 Blu-Ray Opus) [5DD12909].mkv"
+              },
+              {
+                "length": 159648460,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP3a (1920x1080 Blu-Ray Opus) [9F91833A].mkv"
+              },
+              {
+                "length": 228245745,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP3b (1920x1080 Blu-Ray Opus) [A4FD2802].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "zx7jx0k4g0g2jg6",
+            "infoHash": "64141a472c5a2db7c7abe58a4114cd76be467176",
+            "isBest": false,
+            "releaseGroup": "Some-Stuffs",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-07-13 02:02:09.347Z",
+            "url": "https://nyaa.si/view/1890132"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-12 18:39:00.599Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1166093942,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 13 (1920x1080 Blu-Ray Opus) v2 [E204F547].mkv"
+              },
+              {
+                "length": 1115922743,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 14 (1920x1080 Blu-Ray Opus) v2 [CA98CEEA].mkv"
+              },
+              {
+                "length": 981276753,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 15 (1920x1080 Blu-Ray Opus) v2 [C3BC9196].mkv"
+              },
+              {
+                "length": 1433078284,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 16 (1920x1080 Blu-Ray Opus) v2 [D527CD65].mkv"
+              },
+              {
+                "length": 1251419848,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 17 (1920x1080 Blu-Ray Opus) v2 [6A1D32B5].mkv"
+              },
+              {
+                "length": 1257863283,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 18 (1920x1080 Blu-Ray Opus) v2 [29600281].mkv"
+              },
+              {
+                "length": 960956624,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 19 (1920x1080 Blu-Ray Opus) v2 [B2C5ADE5].mkv"
+              },
+              {
+                "length": 1128633548,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 20 (1920x1080 Blu-Ray Opus) [53C05949].mkv"
+              },
+              {
+                "length": 1018230861,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 21 (1920x1080 Blu-Ray Opus) v2 [E8BA8CC1].mkv"
+              },
+              {
+                "length": 781414771,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 22 (1920x1080 Blu-Ray Opus) [2750810F].mkv"
+              },
+              {
+                "length": 997938252,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 23 (1920x1080 Blu-Ray Opus) v2 [2653C6E7].mkv"
+              },
+              {
+                "length": 1138131534,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 24 (1920x1080 Blu-Ray Opus) v2 [63B05FDB].mkv"
+              },
+              {
+                "length": 82695058,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCED1 (1920x1080 Blu-Ray Opus) [5FD6306F].mkv"
+              },
+              {
+                "length": 214949688,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP1a (1920x1080 Blu-Ray Opus) [14A1E7CB].mkv"
+              },
+              {
+                "length": 215268134,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP1b (1920x1080 Blu-Ray Opus) [42A2667B].mkv"
+              },
+              {
+                "length": 216409551,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP2 (1920x1080 Blu-Ray Opus) [CFD1E85D].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "9p1b6omiebhnchv",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Some-Stuffs",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-07-13 02:02:09.417Z",
+            "url": "/torrents.php?id=79657&torrentid=1118101"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 00:10:06.827Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1106456876,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 25 (1920x1080 Blu-Ray Opus) v3 [D8C5EF1F].mkv"
+              },
+              {
+                "length": 1176913878,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 26 (1920x1080 Blu-Ray Opus) v2 [E259C1CE].mkv"
+              },
+              {
+                "length": 1241624654,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 27 (1920x1080 Blu-Ray Opus) v2 [31076DE3].mkv"
+              },
+              {
+                "length": 843542037,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 28 (1920x1080 Blu-Ray Opus) v2 [4DE01444].mkv"
+              },
+              {
+                "length": 1190636059,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 29 (1920x1080 Blu-Ray Opus) v2 [710240CB].mkv"
+              },
+              {
+                "length": 1163061750,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 30 (1920x1080 Blu-Ray Opus) v2 [00B741E9].mkv"
+              },
+              {
+                "length": 621495676,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 31 (1920x1080 Blu-Ray Opus) v2 [DA165F07].mkv"
+              },
+              {
+                "length": 1110003257,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 32 (1920x1080 Blu-Ray Opus) v2 [13AC47D6].mkv"
+              },
+              {
+                "length": 1389406328,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 33 (1920x1080 Blu-Ray Opus) v2 [E81A3C26].mkv"
+              },
+              {
+                "length": 1438515672,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 34 (1920x1080 Blu-Ray Opus) v2 [D2B91316].mkv"
+              },
+              {
+                "length": 1159724296,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 35 (1920x1080 Blu-Ray Opus) v2 [1C473D8F].mkv"
+              },
+              {
+                "length": 886678767,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 36 (1920x1080 Blu-Ray Opus) v2 [F76CEBD6].mkv"
+              },
+              {
+                "length": 1305252360,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 37 (1920x1080 Blu-Ray Opus) v2 [A4CB4133].mkv"
+              },
+              {
+                "length": 1229391956,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean 38 (1920x1080 Blu-Ray Opus) v2 [9F478925].mkv"
+              },
+              {
+                "length": 56534966,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCED2 (1920x1080 Blu-Ray Opus) [A7796DC4].mkv"
+              },
+              {
+                "length": 57229432,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCED3 (1920x1080 Blu-Ray Opus) [5DD12909].mkv"
+              },
+              {
+                "length": 159648460,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP3a (1920x1080 Blu-Ray Opus) [9F91833A].mkv"
+              },
+              {
+                "length": 228245745,
+                "name": "[Some-Stuffs] Jojo's Bizarre Adventure Stone Ocean NCOP3b (1920x1080 Blu-Ray Opus) [A4FD2802].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "t9nr2g87x92ge87",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Some-Stuffs",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-07-13 02:02:09.491Z",
+            "url": "/torrents.php?id=79642&torrentid=1138882"
+          }
+        ]
+      },
+      "id": "7sb27i1sce07sai",
+      "incomplete": false,
+      "notes": "RUDY is JPN BD Remux+Some-Stuffs\nSome-Stuffs is a very poor JPN BD encode\nHighly recommend the remux\nAdding inid4c SFX would be better but requires manual retiming\n",
+      "theoreticalBest": "",
+      "trs": [
+        "rhwe56w9maqpu62",
+        "ij5y1dqued8rzn8",
+        "6qfp06bk5fs2ej1",
+        "f0j7h0x26rq1opy",
+        "zx7jx0k4g0g2jg6",
+        "9p1b6omiebhnchv",
+        "t9nr2g87x92ge87"
+      ],
+      "updated": "2025-07-13 02:02:09.595Z"
+    }
+  ]
+}

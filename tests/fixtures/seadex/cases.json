@@ -114,5 +114,50 @@
         "trackers": "private"
       }
     ]
+  },
+  {
+    "fixture": "mushoku-tensei-s1.json",
+    "fetched": "2026-11-29",
+    "about": "Mushoku Tensei: Jobless Reincarnation (AniList 108465 and 127720): Thighs's 23-episode batch on Nyaa, numbered 01–23 without season labels, with one special labelled \"17.5 (S00E01)\" and two NCEDs.",
+    "cases": [
+      {
+        "name": "season 1",
+        "season": 1,
+        "parts": [
+          { "alid": 108465, "episodes": 11 },
+          { "alid": 127720, "episodes": 12 }
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "attack-on-titan-s3.json",
+    "fetched": "2026-11-29",
+    "about": "Attack on Titan Season 3 (AniList 99147 and 104578): Lulu's 22-episode batch on Nyaa, named \"Attack on Titan Season 3 - 01\" to \"- 22\", alongside ZeroBuild and MTBB.",
+    "cases": [
+      {
+        "name": "season 3",
+        "season": 3,
+        "parts": [
+          { "alid": 99147, "episodes": 12 },
+          { "alid": 104578, "episodes": 10 }
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "jojo-stone-ocean.json",
+    "fetched": "2026-11-29",
+    "about": "JoJo's Bizarre Adventure: Stone Ocean (AniList 131942 and 146722), Sonarr season 6: RUDY's 38-episode remux on Nyaa, labelled \"S05.E01\" to \"S05.E38\" with a dot between season and episode.",
+    "cases": [
+      {
+        "name": "season 6",
+        "season": 6,
+        "parts": [
+          { "alid": 131942, "episodes": 12 },
+          { "alid": 146722, "episodes": 26 }
+        ]
+      }
+    ]
   }
 ]
