@@ -765,7 +765,7 @@ Live acceptance, with the user's consent and an isolated data directory:
 
 ### What was verified
 
-The four commands above, with `npm test` covering the phase tests. They are in the new files `tests/prowlarr-client.test.ts`, `tests/usenet-search.test.ts`, `tests/usenet-search-store.test.ts`, `tests/usenet-search-sweep.test.ts`, `tests/nzb-grading.test.ts`, `tests/usenet-review.test.ts` and `tests/frontend-usenet.test.ts`, and in the updated `tests/prowlarr.test.ts`, `tests/usenet-discovery.test.ts`, `tests/usenet-prefetch.test.ts`, `tests/usenet-cache.test.ts`, `tests/import-follow.test.ts`, `tests/release-preferences.test.ts`, `tests/library-instances.test.ts`, `tests/frontend-api.test.ts`, `tests/frontend-store.test.ts` and `tests/browser-smoke.mjs`. Prowlarr answers and NZBs are fixtures built in the test files, not sanitized live responses. Results: see below.
+The four commands above, with `npm test` covering the phase tests. They are in the new files `tests/prowlarr-client.test.ts`, `tests/usenet-search.test.ts`, `tests/usenet-search-store.test.ts`, `tests/usenet-search-sweep.test.ts`, `tests/nzb-grading.test.ts`, `tests/usenet-review.test.ts` and `tests/frontend-usenet.test.ts`, and in the updated `tests/prowlarr.test.ts`, `tests/usenet-discovery.test.ts`, `tests/usenet-prefetch.test.ts`, `tests/usenet-cache.test.ts`, `tests/import-follow.test.ts`, `tests/release-preferences.test.ts`, `tests/library-instances.test.ts`, `tests/frontend-api.test.ts`, `tests/frontend-store.test.ts` and `tests/browser-smoke.ts`. Prowlarr answers and NZBs are fixtures built in the test files, not sanitized live responses. Results: see below.
 
 ### Verified
 
