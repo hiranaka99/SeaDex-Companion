@@ -42,7 +42,7 @@ import {
 import { join } from 'node:path'
 import { assessSeason } from './support/assessment.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
-import { episodeFromFilename, episodeRangeLabel } from '../shared/releases.js'
+import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
 
 async function preserveFiles(files: string[], action: () => void | Promise<void>) {
   const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
@@ -1339,4 +1339,68 @@ test('a season with a leading episode that Sonarr holds only part of still cuts 
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13, 24))
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13, 24))
+})
+
+test('a number in the series title is never read as the episode number', () => {
+  const episodes: Array<[string, number]> = [
+    ['[MTBB] Mob Psycho 100 - 01 (BD 1080p) [56325022].mkv', 1],
+    ['[UDF] 91 Days - 04v2 (BDRip 1080p x264 FLACx2) [dual-audio] [B7FF8FD2].mkv', 4],
+    ['[Tsundere] 11 Eyes - 09 [BDRip h264 1920x1080 10bit FLAC][107AE259].mkv', 9],
+    ['[CyC] Kimi to Boku 2 01 (BD 1080p Hi10 x264 FLAC) [2D56CB9F].mkv', 1],
+    ['[Zoombie] Zom 100 - Bucket List of the Dead - 08 [BD 1080p FLAC] [4951B2AC].mkv', 8],
+    ['[MTBB] Steins;Gate 0 - 01 (BD 1080p) [57B04CFD].mkv', 1],
+    ['[Doki] No. 6 - 01v2 (1920x1080 Hi10P BD FLAC) [D9B39FCC].mkv', 1],
+    ['[scoot] Lupin the Third Part 5 - 01 [A4E3E2D4].mkv', 1],
+    ['[Pizza] Tetsujin 28 (2004) - 01 [591EB46D].mkv', 1],
+    ["[KH] KonoSuba 2 - 10 - God's Blessing on This Wonderful Party!.mkv", 10],
+    ['[Group] Show - 05 - The 7 Sins [1080p].mkv', 5],
+    ['[Group] Show 05 The 7 Sins [1080p].mkv', 5],
+  ]
+  for (const [name, episode] of episodes)
+    assert.deepEqual(episodeFromFilename(name), { season: null, episode, explicit: false }, name)
+  assert.equal(episodeTitle('[MTBB] Mob Psycho 100 - 01 (BD 1080p) [56325022].mkv'), 'Mob Psycho 100')
+  assert.equal(episodeTitle('[CyC] Kimi to Boku 2 01 (BD 1080p Hi10 x264 FLAC) [2D56CB9F].mkv'), 'Kimi to Boku 2')
+})
+
+test('episode numbers are read from dot-separated, underscored, bracketed and four-digit names', () => {
+  const unlabelled: Array<[string, number]> = [
+    ['Naruto.001.v4.480p.DVD.Dual-Audio.FLAC2.0.Hi10P.x264-JySzE.mkv', 1],
+    ['Dragon.Ball.GT.26.480p.DBox.CC.DVD.Dual-Audio.FLAC2.0.x264-SoM.mkv', 26],
+    ['Fullmetal.Alchemist.Brotherhood.26.1080p.BluRay.Dual-Audio.FLAC2.0.Hi10P.x264-JySzE.mkv', 26],
+    ['[Coalgirls]_Ao_no_Exorcist_01_(1920x1080_Blu-Ray_FLAC)_[36506820].mkv', 1],
+    ['[ParanDark]_D.Gray-man_001v2_(R2DVD_576p_x264_AC3).mkv', 1],
+    ['[CBM]_Monster_-_01_-_Herr_Dr._Tenma_[5CBB3C92].mkv', 1],
+    ['[Xanth]_Pretear_02_DVDrip_x264_10b_AAC_[AE0CBE87].mkv', 2],
+    ['[neko-raws]The Rolling Girls - 01[BD][1080p][Hi10p][FLAC].mkv', 1],
+    ['[A&C] One Piece - 0053 [DVDrip] [Multi-Audio-Subs] [v2] [64CCB3CE].mkv', 53],
+    ['One Piece - 0517 (BD 1080p) [F-R][1e47ce59].mkv', 517],
+    ['[GSK_kun] Sagrada Reset [01] [1080p] [x265] [FLAC] [3A90A390].mkv', 1],
+    ['[Urahara][01][BDRIP][1080P][H264_FLAC].mkv', 1],
+    ['[HQR] Guin Saga TV -04- (BDRip 1920x1080 HEVC Flac).mkv', 4],
+  ]
+  for (const [name, episode] of unlabelled)
+    assert.deepEqual(episodeFromFilename(name), { season: null, episode, explicit: false }, name)
+  const labelled: Array<[string, number | null, number]> = [
+    ['[Exiled-Destiny]_Ouran_High_School_Host_Club_Ep10_(FF2D2F40).mkv', null, 10],
+    ['Tate no Yuusha no Nariagari - E01 [BD 1080p REMUX].mkv', null, 1],
+    ['E14 - A Step Forward.mkv', null, 14],
+    ["[OZC]Gundam Reconguista in G E01 'The Mysterious Mobile Suit' [1080p][v2].mkv", null, 1],
+    ['Yuri!!! on Ice - 1x12 - Gotta Supercharge It!!! [BD-1080p x264 FLAC] [Smoke].mkv', 1, 12],
+    ['[Lulu] Code Geass Lelouch of the Rebellion - 01x01 - The Day a New Demon Was Born.mkv', 1, 1],
+    ['Space.Brothers.S01EP01.Little.Brother.Hibito.and.Big.Brother.Mutta.1080p.Remux.AVC.FLAC2.0.mkv', 1, 1],
+  ]
+  for (const [name, season, episode] of labelled)
+    assert.deepEqual(episodeFromFilename(name), { season, episode, explicit: true }, name)
+})
+
+test('years, resolutions, codecs and bit depths outside brackets are not episode numbers', () => {
+  for (const name of [
+    'Fate.stay.night.Heavens.Feel.I.Presage.Flower.2017.1080p.BluRay.Opus5.1.H.265-LYS1TH3A.mkv',
+    'Mobile.Suit.Gundam.SEED.Special.Edition.I.The.Empty.Battlefield.2004.1080p.BluRay.FLAC.2.0.x264-Kitsune.mkv',
+    '[Arid] Puella Magi Madoka Magica the Movie Part III Rebellion (BDRip 1920x1080 HEVC FLAC) [1041AED1].mkv',
+    'Sailor Moon R The Movie [1080p_Hi10P_Blu-Ray_FLAC] [Hark0n] [361490E1].mkv',
+    '[Group] Some Movie [BD 1080p HEVC Main 10].mkv',
+    'Some.Movie.1080p.BluRay.10-bit.x265.DTS-HD.MA.5.1-GROUP.mkv',
+  ])
+    assert.equal(episodeFromFilename(name), null, name)
 })

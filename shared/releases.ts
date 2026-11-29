@@ -36,36 +36,109 @@ const AUDIO_CHANNELS =
 const SEASON_NUMBER =
   /(?<!(?:\d(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final)[ ._])\bSeason[ ._]?\d{1,2}\b/gi
 
+/**
+ * Numbers that describe the encode and stand outside brackets in dot-separated names: a channel layout on its own
+ * ("5.1"), a video codec ("H.264", "x 265"), a bit depth ("10-bit") and a frame rate ("23.976").
+ */
+const ENCODE_NUMBERS = /(?<![\d.v])[1-9]\.[01](?![\d])|\b[hx][ .]?26[45]\b|\b\d{1,2}[ -]?bits?\b|\b\d{2}\.\d{2,3}\b/gi
+
+/** Tags in square brackets or parentheses: the group, the encode, the checksum, the year. */
+const BRACKETED = /\[[^\]]*\]|\([^)]*\)/g
+
+/**
+ * A number standing on its own in a name written with spaces, with the version suffix of a re-release ("01v2",
+ * "01 v2", "02v2.1"). A fractional episode has one decimal digit ("13.5"); a number never matches as just the whole
+ * part or the decimals of any other decimal, so "5.1" and "Evangelion 1.11" give no episode.
+ */
+const SPACED_NUMBER = /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:[ _]?v\d{1,2}(?:\.\d)?)?(?![^\s._-])/g
+
+/**
+ * A number standing on its own in a name written without spaces, where dots and underscores separate the words:
+ * "Naruto.001.v4.480p", "Show.05.1080p", "[Group]_Show_01_(1080p)".
+ */
+const DOTTED_NUMBER = /(?<![^\s._-])(\d{1,4})(?!\d)(?:[._]?v\d{1,2})?(?![^\s._-])/g
+
+/** A year a name carries, which is no episode number: "Show.2017.1080p". Long-running series pass 1000 episodes. */
+const isYear = (digits: string): boolean => digits.length === 4 && Number(digits) >= 1900 && Number(digits) <= 2099
+
+const blank = (text: string, pattern: RegExp): string => text.replace(pattern, match => ' '.repeat(match.length))
+
+/**
+ * The unlabelled episode number of a name without its extension, and where it sits. A series title can carry
+ * numbers of its own ("Mob Psycho 100 - 05", "91 Days - 04v2", "Kimi to Boku 2 01"), and so can an episode title
+ * ("05 - The 7 Sins"). Among the lone numbers outside brackets the episode is, in this order: the number after a
+ * separating dash that ends the name; the number the name starts with, when a dash follows it; the first number
+ * after a separating dash; the last number of two digits or more; the last number. A name with no number outside
+ * brackets may give it a bracket of its own: "[Show][01][BD]", "Show [109-110] [BD]".
+ */
+function locateUnlabelled(stem: string): { index: number; digits: string } | null {
+  // Each step blanks text to its own length, so a number keeps its place in the name.
+  const tagged = blank(blank(blank(stem, AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
+  const untagged = blank(tagged, BRACKETED)
+  const numbers = [...untagged.matchAll(/\s/.test(stem) ? SPACED_NUMBER : DOTTED_NUMBER)]
+    .filter(match => !isYear(match[1]))
+    .map(match => ({
+      index: match.index,
+      digits: match[1],
+      dashed: /[\s_]-[\s_]*$/.test(untagged.slice(0, match.index)),
+      leads:
+        !untagged.slice(0, match.index).trim() && /^[\s_]*-[\s_]/.test(untagged.slice(match.index + match[0].length)),
+      ends: !untagged.slice(match.index + match[0].length).trim(),
+    }))
+  const lastFirst = [...numbers].reverse()
+  const chosen =
+    numbers.find(number => number.dashed && number.ends) ||
+    numbers.find(number => number.leads) ||
+    numbers.find(number => number.dashed) ||
+    lastFirst.find(number => /^\d{2,}/.test(number.digits)) ||
+    lastFirst[0]
+  if (chosen) return chosen
+  const bracket = tagged.match(/\[(\d{1,4})(?:v\d{1,2})?(?:-\d{1,4})?[\](]/)
+  return bracket && !isYear(bracket[1]) ? { index: bracket.index!, digits: bracket[1] } : null
+}
+
 /** A file's episode number, and where in the file's own name the number sits. */
 function locateEpisode(name: string): { episode: ParsedEpisode; filename: string; index: number } | null {
   const filename = name.split(/[\\/]/).pop() || ''
   if (!VIDEO_FILE.test(filename) || /NCOP|NCED/i.test(filename)) return null
   // Fractional episodes are a single decimal digit (e.g. "S01E11.5") followed by a delimiter or version tag,
   // so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay whole episode numbers. Some scene
-  // releases put a dot between the two, as "S05.E01".
-  const standard = filename.match(/S(\d{1,3})\.?E(\d{1,3}(?:\.\d(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$)))?)/i)
+  // releases put a dot between the two, as "S05.E01", or write "S01EP01".
+  const standard = filename.match(/S(\d{1,3})[._]?EP?(\d{1,3}(?:\.\d(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$)))?)/i)
   if (standard)
     return {
       episode: { season: Number(standard[1]), episode: Number(standard[2]), explicit: true },
       filename,
       index: standard.index!,
     }
-  const named = filename.match(/\b(?:Episode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i)
+  const stem = filename.replace(VIDEO_FILE, '')
+  // Blanked to its own length, so what is left keeps its place in the name.
+  const untagged = blank(stem, BRACKETED)
+  // "1x12" and "01x01" name the season and the episode. A resolution such as "1920x1080" has more digits, and a
+  // group named "[0x539]" sits in brackets.
+  const crossed = untagged.match(/(?<![^\s._-])(\d{1,2})x(\d{2,3})(?![^\s._-])/)
+  if (crossed)
+    return {
+      episode: { season: Number(crossed[1]), episode: Number(crossed[2]), explicit: true },
+      filename,
+      index: crossed.index!,
+    }
+  // "Episode 5", "Ep05" and, outside brackets, a bare "E05". An underscore is part of a word to `\b`, so "_Ep10_"
+  // is told from a word ending in "ep" by the letter before it.
+  const named =
+    filename.match(/(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i) ||
+    untagged.match(/(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/)
   if (named)
     return { episode: { season: null, episode: Number(named[1]), explicit: true }, filename, index: named.index! }
   // Unlabelled absolute episode numbers are common in whole-season encodes.
   // Only use these when no explicitly numbered episodes exist in the torrent.
-  // Audio channel layouts such as "E-AC3 5.1" or "AAC 2.0" are not episode numbers; they are blanked to their own
-  // length, so the number keeps its place in the name. A number never matches as just the whole part of a
-  // decimal, so "5.1)" cannot read as episode 5.
-  // A version suffix marks a re-release of the episode, so "01v2" is episode 1. A season number is no episode number
-  // either, so "Attack on Titan Season 3 - 14" is episode 14.
-  const absolute = filename
-    .replace(AUDIO_CHANNELS, match => ' '.repeat(match.length))
-    .replace(SEASON_NUMBER, match => ' '.repeat(match.length))
-    .match(/(?:^|[\s_-])(\d{1,3}(?:\.\d+)?)(?!\.?\d)(?:v\d{1,2})?(?=[\s(.\]]|$)/)
-  return absolute
-    ? { episode: { season: null, episode: Number(absolute[1]), explicit: false }, filename, index: absolute.index! }
+  const unlabelled = locateUnlabelled(stem)
+  return unlabelled
+    ? {
+        episode: { season: null, episode: Number(unlabelled.digits), explicit: false },
+        filename,
+        index: unlabelled.index,
+      }
     : null
 }
 

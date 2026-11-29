@@ -183,5 +183,20 @@
         ]
       }
     ]
+  },
+  {
+    "fixture": "d-gray-man.json",
+    "fetched": "2026-11-29",
+    "about": "D.Gray-man (AniList 1482): ParanDark's DVD encode of all 103 episodes on Nyaa and AB, named with underscores and no spaces, \"[ParanDark]_D.Gray-man_001v2_(R2DVD_576p_x264_AC3).mkv\". TVDB splits the entry into two Sonarr seasons of 51 and 52 episodes.",
+    "cases": [{ "name": "TVDB's split seasons", "split": { "alid": 1482, "seasons": [51, 52] } }]
+  },
+  {
+    "fixture": "mob-psycho-100.json",
+    "fetched": "2026-11-29",
+    "about": "Mob Psycho 100 (AniList 21507) and Mob Psycho 100 II (AniList 101338): MTBB's batches, named \"[MTBB] Mob Psycho 100 - 01\" and \"[MTBB] Mob Psycho 100 S2 - 01\", with the title's own number and no season labels. The second season's Nyaa torrent adds one special labelled \"S00E08\", which the AB copy leaves out.",
+    "cases": [
+      { "name": "season 1", "season": 1, "parts": [{ "alid": 21507, "episodes": 12 }] },
+      { "name": "season 2", "season": 2, "parts": [{ "alid": 101338, "episodes": 13 }] }
+    ]
   }
 ]

@@ -45,7 +45,7 @@ export function numberedSeasons(files: ListedFile[]): Set<number> {
 /**
  * The files one torrent holds for a season it is listed under: those labelled with that season when the torrent
  * labels several, else all of them. Size and count are those of the season's labelled files, or of the unlabelled
- * ones when none carries the season's label.
+ * ones when none carries the season's label: a special labelled `S00Exx` is no file of a regular season.
  */
 export function seasonFiles(
   files: ListedFile[],
@@ -55,7 +55,7 @@ export function seasonFiles(
   // A file without a label counts with season 0, as SeaDex's unlabelled torrents are listed there.
   const labelled = (target: number) => files.filter(file => (fileSeason(file.name) ?? 0) === target)
   const own = labelled(season)
-  const counted = own.length || season === 0 ? own : labelled(0)
+  const counted = own.length || season === 0 ? own : files.filter(file => fileSeason(file.name) === null)
   return {
     files: numbered.size > 1 ? own : files,
     size: counted.reduce((sum, file) => sum + (file.length || 0), 0),
@@ -87,6 +87,14 @@ function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
   return parsed.some(item => item.episode.explicit && item.episode.season !== 0)
     ? parsed.filter(item => item.episode.explicit)
     : parsed
+}
+
+/**
+ * Whether a torrent numbers regular episodes without a season label. A batch can do so and still label a special
+ * `S00Exx`, which then says nothing about the season its regular episodes belong to.
+ */
+export function hasUnlabelledEpisodes(files: ListedFile[]): boolean {
+  return numberedEpisodes(files).some(item => !item.episode.explicit)
 }
 
 /** Episode numbers of a release's regular episodes, which tell complementary uploads from overlapping ones. */

@@ -233,3 +233,40 @@ test('replaying the real Bleach catalog gives each split season its own episodes
   assert.equal(results.length, 16)
   for (const result of results.slice(7)) assert.equal(result.status, 'uncovered')
 })
+
+test('replaying the real D.Gray-man catalog reads episode numbers written between underscores', async () => {
+  const { results, violations } = await replayCase('d-gray-man.json', "TVDB's split seasons")
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    results.map(result => [result.season, result.status, listedReleases(result)]),
+    [
+      [1, 'upgrade', [[undefined, 'ParanDark (Nyaa)', 'Eps 1–51']]],
+      [2, 'upgrade', [[undefined, 'ParanDark (Nyaa)', 'Eps 52–103']]],
+    ],
+  )
+})
+
+test('replaying the real Mob Psycho 100 catalog reads the episode after the number in the title', async () => {
+  const { result, violations } = await replaySeason('mob-psycho-100.json', 'season 1')
+  assert.deepEqual(violations, [])
+  const mtbb = releaseRow(result, 'MTBB')
+  const names = (mtbb.torrent_files || []).flatMap(torrent => torrent.files.map(file => file.name))
+  assert.equal(episodeRangeLabel(names), 'Eps 1–12')
+})
+
+test('replaying the real Mob Psycho 100 II catalog lists the public batch whose only season label is an S00 special', async () => {
+  const { result, violations } = await replaySeason('mob-psycho-100.json', 'season 2')
+  assert.deepEqual(violations, [])
+  // The Nyaa torrent holds episodes 01–13 without season labels and one special labelled S00E08. It is the season's
+  // release, which can be fetched, and the AB copy of the same encode is listed once with it.
+  const mtbb = releaseRow(result, 'MTBB')
+  assert.equal(mtbb.tracker, 'Nyaa')
+  assert.equal(mtbb.torrent_available, true)
+  assert.equal(result.releases.filter(release => release.releaseGroup === 'MTBB').length, 1)
+  const selected = mtbb.selected_files || []
+  assert.equal(episodeRangeLabel(selected), 'Eps 1–13')
+  assert.deepEqual(
+    selected.filter(name => /S00E/.test(name)),
+    [],
+  )
+})

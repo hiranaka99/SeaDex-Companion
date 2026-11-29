@@ -1,5 +1,5 @@
 import { loadCatalogPage } from './catalog-client.js'
-import { listedEpisodes, numberedSeasons, seasonFiles } from './season-scope.js'
+import { hasUnlabelledEpisodes, listedEpisodes, numberedSeasons, seasonFiles } from './season-scope.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { filesSourceId } from './source-files.js'
@@ -109,8 +109,22 @@ export async function seadexBest(
         for (const season of seasons) entrySeasons.add(season)
         torrentInfos.push([torrent, files, seasons])
       }
+      const regularSeasons = [...entrySeasons].filter(season => season > 0)
       for (const [torrent, allFiles, detectedSeasons] of torrentInfos) {
-        const seasons = detectedSeasons.size ? detectedSeasons : entrySeasons.size ? entrySeasons : new Set([0])
+        // A batch whose only label is `S00Exx` on its specials numbers its regular episodes without one. Those
+        // belong to the seasons the entry's other torrents label, as the episodes of a torrent without any label do.
+        const specialsLabelled =
+          detectedSeasons.size === 1 &&
+          detectedSeasons.has(0) &&
+          regularSeasons.length > 0 &&
+          hasUnlabelledEpisodes(allFiles)
+        const seasons = specialsLabelled
+          ? new Set([0, ...regularSeasons])
+          : detectedSeasons.size
+            ? detectedSeasons
+            : entrySeasons.size
+              ? entrySeasons
+              : new Set([0])
         const quality = guessQuality(allFiles.map(file => file.name).join(' '))
         for (const season of seasons) {
           entry.seasons[season] ||= { candidates: [] }
