@@ -129,7 +129,7 @@ export async function acceptDownloadPlan(
     clients,
     kind: plan.kind,
     stage: 'acceptance',
-  }).catch(error => {
+  }).catch((error: unknown) => {
     throw error instanceof HttpError ? new PlanRejected(error.status, error.message) : error
   })
   if (plan.config_generation !== currentGeneration()) {
@@ -214,6 +214,7 @@ export async function acceptDownloadPlan(
         throw new AggregateError(
           [error, storageError],
           `Submission stopped and the job could not be finalized: ${errorMessage(error)}; ${errorMessage(storageError)}`,
+          { cause: storageError },
         )
       }
       throw error

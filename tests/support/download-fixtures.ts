@@ -6,7 +6,7 @@ import { DEFAULT_CONFIG } from '../../server/config.js'
 import { downloadJobs } from '../../server/download-jobs.js'
 import { resetOwnedRuntime } from '../../server/download-store.js'
 import { resetQbRuntime } from '../../server/qbittorrent.js'
-import { Config } from '../../server/types.js'
+import { type Config } from '../../server/types.js'
 import type { UsenetRuntimeOptions } from '../../server/usenet-runtime.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './usenet-runtime.js'
 

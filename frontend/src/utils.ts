@@ -145,7 +145,7 @@ export function formatEta(remaining: number, speed: number): string {
 }
 
 export function seasonLabel(r: ResultItem): string {
-  if (r.season) return `${seasonTag(r.season)}`
+  if (r.season) return seasonTag(r.season)
   // Season 0 is a Radarr movie.
   return 'Movie'
 }

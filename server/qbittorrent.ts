@@ -122,7 +122,7 @@ async function qbRequest(
   if (!base) throw new Error('qBittorrent is not configured (Config tab)')
   const connection = connectionFor(config)
   const login = () => {
-    const pending = qbLogin(base, config.qbittorrent_user, config.qbittorrent_pass).catch(error => {
+    const pending = qbLogin(base, config.qbittorrent_user, config.qbittorrent_pass).catch((error: unknown) => {
       if (connection.session === pending) connection.session = null
       throw error
     })
@@ -375,7 +375,9 @@ export async function qbAddTorrent(
     } catch (error) {
       if (response.status === 200)
         throw new QbittorrentAmbiguousError(`qBittorrent submission response could not be read: ${errorMessage(error)}`)
-      throw new Error(`qBittorrent rejected the torrent (HTTP ${response.status}: ${errorMessage(error)})`)
+      throw new Error(`qBittorrent rejected the torrent (HTTP ${response.status}: ${errorMessage(error)})`, {
+        cause: error,
+      })
     }
     if (response.status === 200) {
       let accepted = text.trim() === 'Ok.'
@@ -408,7 +410,7 @@ export async function qbAddTorrent(
               new URLSearchParams({ hashes: hash, deleteFiles: 'false' }),
             )
             if ((await qbGetTorrents(config, [hash], true)).length)
-              throw new Error('qBittorrent did not confirm removal; the torrent is still present')
+              throw new Error('qBittorrent did not confirm removal; the torrent is still present', { cause: error })
             ownership?.forget(hash)
           } catch (cleanupError) {
             throw new QbittorrentAmbiguousError(

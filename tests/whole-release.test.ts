@@ -77,7 +77,7 @@ test('a whole-release request for a row that offers none asks for the review to 
   try {
     const config = baseConfig()
     const changed = (error: unknown) =>
-      error instanceof HttpError && error.status === 409 && /Reopen the review/.test(error.message)
+      error instanceof HttpError && error.status === 409 && error.message.includes('Reopen the review')
     const whole: DownloadSelection = { key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true }
     // A season that is not split, and a split season whose release a rescan narrowed to that season alone.
     const ordinary = [splitSeason(1, { split_seasons: undefined })] as unknown as ResultItem[]

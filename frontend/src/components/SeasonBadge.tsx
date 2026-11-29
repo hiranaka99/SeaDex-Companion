@@ -2,7 +2,7 @@ import { releaseOwned, releaseSatisfies } from '../../../shared/download-plan'
 import type { ResultItem } from '../types'
 import { seasonLabel, seasonStatus } from '../utils'
 import { cx } from '../styles'
-import Icon, { IconName } from './Icons'
+import Icon, { type IconName } from './Icons'
 
 const TONES: Record<string, { classes: string; color: string; label: string; icon: IconName }> = {
   upgrade: {

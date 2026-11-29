@@ -1,4 +1,4 @@
-import { Status } from '../types'
+import { type Status } from '../types'
 import { buttonBase, cx } from '../styles'
 import { displayDateTime } from '../datetime'
 import { usenetPauseText } from '../utils'

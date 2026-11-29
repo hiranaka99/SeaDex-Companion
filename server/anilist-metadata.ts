@@ -1,4 +1,4 @@
-import { alMedia, alBatch } from './anilist-client.js'
+import { type alMedia, alBatch } from './anilist-client.js'
 import { scanRequests } from './http.js'
 import { saveCache } from './results.js'
 import type { JsonObject } from './types.js'

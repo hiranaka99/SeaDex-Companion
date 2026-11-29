@@ -564,7 +564,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     for await (const chunk of req) chunks.push(chunk as Buffer)
     // Each route reads the body as the request its API contract describes.
     const body: unknown = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
-    let response: unknown = {}
+    let response: unknown
     if (path === '/api/auth/status')
       response = {
         setup_required: authMode === 'setup',

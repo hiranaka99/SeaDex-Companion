@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import Icon from './Icons'
 import { buttonBase, cx } from '../styles'
 import Modal from './Modal'

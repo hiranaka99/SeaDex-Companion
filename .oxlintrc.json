@@ -18,6 +18,24 @@
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unnecessary-template-expression": "error",
+    "typescript/prefer-includes": "error",
+    "typescript/prefer-optional-chain": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/use-unknown-in-catch-callback-variable": "error",
+    "typescript/no-deprecated": "error",
+    // Tests run as .ts under Node's type stripping, which fails on a type-only import not marked as one.
+    "typescript/consistent-type-imports": ["error", { "fixStyle": "inline-type-imports" }],
+    // Only the returns whose missing await skips a surrounding catch or finally.
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
+    // An AbortSignal's reason is forwarded as it was given.
+    "typescript/prefer-promise-reject-errors": ["error", { "allowThrowingAny": true, "allowThrowingUnknown": true }],
+    "eslint/preserve-caught-error": "error",
+    "eslint/no-useless-assignment": "error",
+    // `== null` deliberately matches both null and undefined.
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "oxc/no-accumulating-spread": "error",
+    "unicorn/require-array-join-separator": "error",
     // Untrusted JSON and form input is deliberately coerced with String(value ?? '').
     "typescript/no-base-to-string": "off",
     // Default sort order is intended for strings; numbers and mixed arrays still need a comparator.
@@ -70,6 +88,7 @@
         "react/refs": "off",
         "react/set-state-in-effect": "off",
         "react/use-memo": "off",
+        "react/button-has-type": "error",
         // Effects and memos key on derived values (scope strings, signatures) rather than every closure they read.
         "react-hooks/exhaustive-deps": "off",
         // ARIA roles on existing elements are kept where native elements would change layout or behavior.

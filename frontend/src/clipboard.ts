@@ -11,6 +11,8 @@ export async function copyText(text: string) {
   document.body.appendChild(field)
   field.select()
   try {
+    // The fallback for pages without the Clipboard API, where execCommand is the only way to copy.
+    // oxlint-disable-next-line typescript/no-deprecated
     if (!document.execCommand('copy')) throw new Error('Copy was blocked')
   } finally {
     document.body.removeChild(field)

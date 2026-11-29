@@ -231,7 +231,7 @@ export async function resolvePrivateTorrent(
   const valid = current.stamp()
   const promise = current
     .limited(() => findTorrent(settings, source, context, current.fetch))
-    .catch((error): PrivateTorrentLookup => failed(error))
+    .catch((error: unknown): PrivateTorrentLookup => failed(error))
     .then(value => {
       if (valid()) {
         if (value.kind === 'failed') log('WARNING', `Prowlarr torrent lookup failed: ${value.message}`)

@@ -639,11 +639,7 @@ export function assessSeason({
   let bestSize = active.reduce((sum, part) => sum + (part.best.size || 0), 0)
   let ownsAllBest = resolved.every((_, index) => dormant[index] || settled[index])
   const activeOwned = resolved.flatMap((_, index) => (dormant[index] ? [] : [ownedByPart[index]]))
-  const commonOwnedGroups = [
-    ...activeOwned
-      .slice(1)
-      .reduce((commonGroups, groups) => new Set([...commonGroups].filter(group => groups.has(group))), activeOwned[0]),
-  ]
+  const commonOwnedGroups = [...activeOwned[0]].filter(group => activeOwned.every(groups => groups.has(group)))
   let commonBest = commonBestRelease(active, new Set(commonOwnedGroups))
   // In strict mode only the targeted release settles a part, so a shared batch must be that target.
   if (

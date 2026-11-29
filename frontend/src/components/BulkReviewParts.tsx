@@ -1,6 +1,6 @@
 import type { Release } from '../types'
 import type { DownloadProtocol } from '../api'
-import * as api from '../api'
+import type * as api from '../api'
 import { cx } from '../styles'
 import { displayDateTime } from '../datetime'
 import type { UsenetProof } from '../../../shared/usenet-contracts'

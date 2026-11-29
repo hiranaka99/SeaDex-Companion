@@ -14,7 +14,8 @@ export type {
   ReleasePreferences,
   PrivateSource,
 } from '../shared/contracts.js'
-import type { ResultItem, ScanTrigger } from '../shared/contracts.js'
+import type { EpisodeMisfit, ExclusionKind, PrivateSource, ResultItem, ScanTrigger } from '../shared/contracts.js'
+import type { TorrentFiles } from '../shared/download-estimate.js'
 
 /** Limits a scan to specific library items. Absent means the whole library. */
 export interface ScanScope {
@@ -50,14 +51,14 @@ export interface ReleaseCandidate {
   info_hashes: string[]
   is_best: boolean
   source_files?: { name: string; length: number }[]
-  torrent_files?: import('../shared/download-estimate.js').TorrentFiles[]
+  torrent_files?: TorrentFiles[]
   /** Torrents SeaDex lists without a public info hash, identified by their files. */
-  private_sources?: import('../shared/contracts.js').PrivateSource[]
+  private_sources?: PrivateSource[]
   selected_files?: string[]
   /** Why this candidate is never targeted. */
   excluded_by?: string
-  excluded_kind?: import('../shared/contracts.js').ExclusionKind
-  episode_misfit?: import('../shared/contracts.js').EpisodeMisfit
+  excluded_kind?: ExclusionKind
+  episode_misfit?: EpisodeMisfit
   /** Average size of one of its episode files in the season it is listed for (`listForSeason`); never saved. */
   episode_bytes?: number
 }

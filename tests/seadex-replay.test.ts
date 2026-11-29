@@ -266,7 +266,7 @@ test('replaying the real Mob Psycho 100 II catalog lists the public batch whose 
   const selected = mtbb.selected_files || []
   assert.equal(episodeRangeLabel(selected), 'Eps 1–13')
   assert.deepEqual(
-    selected.filter(name => /S00E/.test(name)),
+    selected.filter(name => name.includes('S00E')),
     [],
   )
 })

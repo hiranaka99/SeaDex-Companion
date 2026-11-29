@@ -18,9 +18,9 @@ import {
   EMPTY_LIBRARY_SCOPE,
   type ArrTagKey,
 } from '../../../shared/settings'
-import { useEffect, useRef, useState, useId, FormEvent } from 'react'
+import { useEffect, useRef, useState, useId, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Config, ScanSchedule, ScannedDataInfo, Status } from '../types'
+import { type Config, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
 import * as api from '../api'
 import Icon from './Icons'
 import ConfirmDialog from './ConfirmDialog'
@@ -316,7 +316,7 @@ export default function ConfigTab({
     if (pane.scrollTop > top) pane.scrollTop = top
   }
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const schedule = form.scan_schedule
     if (!schedule) return

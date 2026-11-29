@@ -187,7 +187,7 @@ export const downloadRoutes: Route[] = [
               'INFO',
               `Bulk download job ${job.id} settled: ${result.count}/${result.rows.length} release(s) ready, ${result.failures.length} failure(s)`,
             ),
-          error => log('ERROR', `Bulk download job ${job.id} crashed: ${errorMessage(error)}`),
+          (error: unknown) => log('ERROR', `Bulk download job ${job.id} crashed: ${errorMessage(error)}`),
         )
         .finally(release)
       sendJson(response, 202, { ok: true, job_id: job.id })

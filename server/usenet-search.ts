@@ -753,7 +753,7 @@ function sharedSearch(request: SearchRequest, background: boolean, loose: boolea
   const failure = parts().failures.get(key)
   if (!request.refresh && failure && parts().now() < failure.retryAt) return Promise.resolve(NOTHING)
   return parts().searches.start(key, { background, loose }, flight =>
-    runSearch(flight, request).catch((error): SearchResult => {
+    runSearch(flight, request).catch((error: unknown): SearchResult => {
       rememberFailure(key, requestFailure(error, 'search', 'prowlarr'))
       return { ...NOTHING, complete: true }
     }),
@@ -1039,7 +1039,7 @@ function sharedVerify(
   }
   // Fetches are made for someone waiting, so a check is never background work.
   return parts().verifies.start(key, { background: false, limit, loose }, flight =>
-    runVerify(flight, config, settings, fingerprint, source).catch((error): VerifyResult => {
+    runVerify(flight, config, settings, fingerprint, source).catch((error: unknown): VerifyResult => {
       rememberFailure(key, requestFailure(error, 'NZB check', 'prowlarr'))
       return { fetched: 0 }
     }),

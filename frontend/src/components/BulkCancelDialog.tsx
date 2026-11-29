@@ -39,8 +39,8 @@ export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Pro
         setDownloads(data.items)
         setEnabled(Object.fromEntries(data.items.map(item => [item.record_id, true])))
       })
-      .catch((caught: Error) => {
-        if (active) setError(caught.message || 'Could not load active downloads')
+      .catch((caught: unknown) => {
+        if (active) setError((caught instanceof Error && caught.message) || 'Could not load active downloads')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -116,7 +116,7 @@ export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Pro
                       ? item.part || 'Release'
                       : item.part
                         ? `${seasonTag(item.season)} · ${item.part}`
-                        : `${seasonTag(item.season)}`
+                        : seasonTag(item.season)
                   return (
                     <label
                       key={item.record_id}

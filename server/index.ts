@@ -72,7 +72,7 @@ export function makeServer() {
       sendJson(response, 400, { error: 'Invalid request URL' })
       return
     }
-    void handle(request, response, url).catch(error => sendFailure(request, response, url, error))
+    void handle(request, response, url).catch((error: unknown) => sendFailure(request, response, url, error))
   })
 }
 

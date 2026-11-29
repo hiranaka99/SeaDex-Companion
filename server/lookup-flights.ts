@@ -207,7 +207,7 @@ export class WarningThrottle {
   warn(subject: string, message: string): void {
     const at = this.now()
     const previous = this.last.get(subject)
-    if (previous && previous.message === message && at - previous.at < this.intervalMs) return
+    if (previous?.message === message && at - previous.at < this.intervalMs) return
     this.last.set(subject, { at, message })
     this.write(message)
   }

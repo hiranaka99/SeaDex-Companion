@@ -71,6 +71,7 @@ export function newznabAttributes(item: Record<string, unknown>): Map<string, st
  * checked with the same dependency's validator before it is trusted.
  */
 function assertWellFormedXml(value: string): void {
+  // oxlint-disable-next-line typescript/no-deprecated -- Moving to the fast-xml-validator package is a dependency change of its own.
   if (XMLValidator.validate(value) !== true) throw new NewznabXmlError('provider response was not valid XML')
 }
 

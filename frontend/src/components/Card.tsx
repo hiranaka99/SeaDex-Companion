@@ -1,7 +1,7 @@
 import { errorMessage } from '../../../shared/errors.js'
 import { useReleaseActions } from '../useReleaseActions'
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { GroupedCard, ResultItem, Config } from '../types'
+import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { upgradeAvailable } from '../../../shared/download-plan'
 import { seasonLabel, STATUS_LABEL, cardSizeDelta, formatBytes } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import * as api from '../api'
 import { copyText } from '../clipboard'
 import { buttonBase, buttonPrimary, cx } from '../styles'

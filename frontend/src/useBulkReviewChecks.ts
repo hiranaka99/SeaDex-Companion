@@ -191,7 +191,7 @@ export function usePreflight(
         .then(preflight => {
           if (!controller.signal.aborted) setResult({ signature, preflight })
         })
-        .catch(error => {
+        .catch((error: unknown) => {
           if (!controller.signal.aborted)
             setFailure({ signature, message: error instanceof Error ? error.message : 'Could not check downloads' })
         })

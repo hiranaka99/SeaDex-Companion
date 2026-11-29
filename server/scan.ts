@@ -360,7 +360,7 @@ async function performScan(
         [...overrides.values()].find(entry => entry)?.id ??
         null
       for (const [season, local] of seasonEntries) {
-        setState({ message: `Resolving: ${item.title} (${season ? `${seasonTag(season)}` : 'Movie'})` })
+        setState({ message: `Resolving: ${item.title} (${season ? seasonTag(season) : 'Movie'})` })
         const override = overrides.has(season)
           ? {
               entry: overrides.get(season)!,
@@ -383,7 +383,8 @@ async function performScan(
         result.group_id = groupId
         results.push(result)
       }
-      published = [...published, ...normalizeResults(results.slice(firstResult))]
+      // A new array each time, so a snapshot already handed to scan state never changes under its readers.
+      published = published.concat(normalizeResults(results.slice(firstResult)))
       setNormalizedResults(published, { progress: itemIndex + 1 })
     }
     if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')

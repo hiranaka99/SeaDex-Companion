@@ -10,7 +10,7 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { HttpError } from '../server/http-error.js'
 import { matchRoute } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
-import { acceptDownloadPlan, PlanRejected, receiptFromJob } from '../server/download-submit.js'
+import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { addDownloadRecord, allDownloadRecords, downloadRecords, findDownloadRecord } from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
@@ -18,7 +18,7 @@ import { collectDownloadProgress, cancelRecords, controlRecord, OwnershipError }
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { historyPhase, queuePhase } from '../server/sabnzbd-adapter.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
-import { ResultItem } from '../server/types.js'
+import { type ResultItem } from '../server/types.js'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { Readable } from 'node:stream'
@@ -211,7 +211,7 @@ test('plans are single-use and stale generations or missing acknowledgements are
 
     await assert.rejects(
       acceptDownloadPlan(config, consumePlan(planId)!, undefined, results, downloadClients(config)),
-      (error: PlanRejected) => error.status === 409 && /whole Usenet sources/.test(error.message),
+      (error: PlanRejected) => error.status === 409 && error.message.includes('whole Usenet sources'),
     )
     assert.equal(consumePlan(planId), null, 'a consumed plan can never be replayed')
 
@@ -230,7 +230,7 @@ test('plans are single-use and stale generations or missing acknowledgements are
         results,
         downloadClients(config),
       ),
-      (error: PlanRejected) => error.status === 409 && /Settings changed/.test(error.message),
+      (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
     )
   } finally {
     cleanup()
@@ -605,7 +605,7 @@ test('a rejected download-job route releases operation ownership for the next re
       const { route } = matchRoute(downloadRoutes, 'POST', url.pathname)!
       await assert.rejects(
         async () => route.handle({ request, response, url, params: [] }),
-        (error: PlanRejected) => error.status === 409 && /Settings changed/.test(error.message),
+        (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
       )
     }
   } finally {
@@ -649,7 +649,7 @@ test('an intent write failure finalizes every pending unit without submitting to
     assert.equal(finished.finished, true)
     assert.deepEqual(finished.pending, [])
     assert.equal(finished.failures.length, 2)
-    assert.ok(finished.failures.every(failure => /ledger disk full/.test(failure.error)))
+    assert.ok(finished.failures.every(failure => failure.error.includes('ledger disk full')))
     assert.deepEqual(
       finished.failures.map(failure => failure.selections),
       [[{ key: 'show-1', release: 0 }], [{ key: 'show-2', release: 0 }]],

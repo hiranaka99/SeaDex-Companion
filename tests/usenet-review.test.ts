@@ -17,7 +17,7 @@ import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
 import { downloadRoutes } from '../server/download-routes.js'
 import { downloadRecords, resetOwnedRuntime } from '../server/download-store.js'
-import { acceptDownloadPlan, PlanRejected } from '../server/download-submit.js'
+import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
 import { matchRoute } from '../server/router.js'
@@ -1081,7 +1081,7 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
     assert.equal(single.review.requires_whole_ack, true, tag)
     await assert.rejects(
       accept(settings, single.plan, results),
-      (error: PlanRejected) => error.status === 409 && /whole Usenet sources/.test(error.message),
+      (error: PlanRejected) => error.status === 409 && error.message.includes('whole Usenet sources'),
     )
   }
   assert.equal(fake.sent.length, 0)

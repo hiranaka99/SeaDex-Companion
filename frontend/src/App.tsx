@@ -171,7 +171,11 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   <span className="text-bad">
                     Connection lost: {library.statusError}. Displayed data may be outdated.
                   </span>
-                  <button className="cursor-pointer font-bold text-accent-bright" onClick={library.restartPolling}>
+                  <button
+                    type="button"
+                    className="cursor-pointer font-bold text-accent-bright"
+                    onClick={library.restartPolling}
+                  >
                     Retry connection
                   </button>
                 </>
@@ -320,7 +324,7 @@ export default function App() {
       <main className="grid min-h-screen place-items-center px-4 text-center">
         <div>
           <p className="text-bad">{loadError}</p>
-          <button className="cursor-pointer text-accent-bright" onClick={() => void refreshAuth()}>
+          <button type="button" className="cursor-pointer text-accent-bright" onClick={() => void refreshAuth()}>
             Try again
           </button>
         </div>

@@ -31,7 +31,7 @@ import {
   webhookScanState,
 } from '../server/scheduler.js'
 import { wantedParts, type RecommendationSeason } from '../shared/download-plan.js'
-import { JsonObject, ReleaseCandidate, ScanTrigger } from '../server/types.js'
+import { type JsonObject, type ReleaseCandidate, type ScanTrigger } from '../server/types.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
 const bestRelease: Release = {

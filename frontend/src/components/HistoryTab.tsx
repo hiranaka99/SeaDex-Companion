@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
-import { LibraryFilterRequest, ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../types'
+import {
+  type CardStatus,
+  type LibraryFilterRequest,
+  type ResultItem,
+  type ScanHistoryChange,
+  type ScanHistoryEntry,
+} from '../types'
 import Icon from './Icons'
 import { buttonBase, control, cx } from '../styles'
 import { displayDateTime } from '../datetime'
@@ -22,7 +28,6 @@ import {
   type HistoryRow,
 } from '../history'
 import ReleaseChangeLine from './ReleaseChangeLine'
-import type { CardStatus } from '../types'
 
 interface Props {
   active: boolean
