@@ -227,18 +227,27 @@ export function episodeBytes(
   )
 }
 
-/** What a part takes of a season SeaDex lists in `parts` parts of `total` episodes together: `episodes` of them. */
+/**
+ * What a part takes of a season SeaDex lists in `parts` parts of `total` episodes together: `episodes` of them. Both
+ * counts, like the shape's offset, include the season's `leading` episodes (see the glossary's "Leading episode"),
+ * which are the first part's. The total of a season with leading episodes is AniList's count, which a release that
+ * numbers them all reaches.
+ */
 export interface PartTake {
   parts: number
   episodes: number | null
   total: number
+  leading: number
 }
 
 /** One season, part or split season, as its season scope is taken of a listed release. */
 export interface SeasonShape {
   /** The Sonarr season. */
   season: number
-  /** Episodes ahead of this part or split season in the absolute numbering a whole-series release uses. */
+  /**
+   * Episodes ahead of this part or split season in the absolute numbering a whole-series release uses, the season's
+   * leading episodes among them.
+   */
   offset: number
   /** Titles of the season's own series, which pick its files from a multi-series release. */
   titles: string[]
@@ -293,15 +302,25 @@ function splitScope(release: ReleaseCandidate, shape: SeasonShape, episodes: num
   return null
 }
 
+/** How many episodes a release numbers ahead of episode 1 in a season: an episode 0. */
+export function episodesNumberedAhead(release: ReleaseCandidate, season: number, titles: string[]): number {
+  return new Set(
+    seasonEpisodes(release, season, titles)
+      .map(({ episode }) => episode.episode)
+      .filter(number => number <= 0),
+  ).size
+}
+
 /**
- * Episodes a season batch lacks at the start of the season: when it numbers fewer regular episodes than its parts
- * add up to, numbers none of them 0, and its torrents file at least as many `S00` specials, those specials are
- * episodes AniList counts in the season, an episode 0 that leads it. None otherwise, as a batch short of its last
- * episodes lacks them at the end.
+ * Episodes of the season's start that a release does not number among its regular episodes. A release that numbers
+ * fewer episodes than the season's parts add up to, and none of them 0, lacks the season's leading episodes where the
+ * season has any. In a season without them, a batch whose torrents file at least as many `S00` specials as it lacks
+ * files AniList's episode 0 as a special. None otherwise, as a batch short of its last episodes lacks them at the end.
  */
-function leadingSpecials(release: ReleaseCandidate, numbers: number[], total: number): number {
-  const missing = total - numbers.length
+function episodesLackedAtStart(release: ReleaseCandidate, numbers: number[], take: PartTake): number {
+  const missing = take.total - numbers.length
   if (missing <= 0 || numbers[0] <= 0) return 0
+  if (take.leading > 0) return Math.min(missing, take.leading)
   const specials = new Set(
     // The catalog may list only the season's own files, without the specials its torrents hold.
     numberedEpisodes(everyFile(release))
@@ -313,25 +332,28 @@ function leadingSpecials(release: ReleaseCandidate, numbers: number[], total: nu
 
 /**
  * The part's own episodes of a release: all of a part-sized upload, or the part's stretch of a larger season batch.
- * A batch's stretch starts earlier by the episodes it files as leading specials, and holds only the episodes the
+ * A batch's stretch starts earlier by the episodes it lacks at the season's start, and holds only the episodes the
  * batch has, so two parts never take the same files. A release whose episodes cannot be told apart is taken whole, as
  * is a batch with none in the part's stretch, or one short of it that holds files of unread episodes.
  */
 function partScope(release: ReleaseCandidate, shape: SeasonShape, take: PartTake): ReleaseCandidate {
-  const count = take.episodes
   const listed = listedFiles(release)
-  if (!count || count <= 0 || !listed.length) return release
+  if (!take.episodes || take.episodes <= 0 || !listed.length) return release
   const episodes = seasonEpisodes(release, shape.season, shape.titles)
   const numbers = [...new Set(episodes.map(({ episode }) => episode.episode))].sort((left, right) => left - right)
-  if (numbers.length < count) return release
+  const lacked = episodesLackedAtStart(release, numbers, take)
+  // The season's leading episodes are the first part's, so an upload that numbers none of them has the part without
+  // them.
+  const fewest = take.episodes - (shape.offset === 0 ? Math.min(lacked, take.leading) : 0)
+  if (numbers.length < fewest) return release
   // A part-sized upload is already scoped to its cour, even when its episode numbering starts at one. Only a larger
   // season batch is cut at the part's offset.
-  const cut = (take.parts > 1 || shape.offset > 0) && numbers.length > count
-  const start = cut ? shape.offset - leadingSpecials(release, numbers, take.total) : 0
-  const chosen = numbers.slice(Math.max(0, start), start + count)
-  // The first part's stretch is shorter by the leading specials, which the batch does not number.
-  const wanted = Math.min(count, start + count)
-  if (!chosen.length || (chosen.length < wanted && holdsUnreadEpisodes(listed))) return release
+  const cut = (take.parts > 1 || shape.offset > 0) && numbers.length > take.episodes
+  const start = cut ? shape.offset - lacked : 0
+  const chosen = numbers.slice(Math.max(0, start), start + take.episodes)
+  // A batch's first stretch is shorter by the episodes it lacks at the season's start.
+  const stretch = start + take.episodes - Math.max(0, start)
+  if (!chosen.length || (cut && chosen.length < stretch && holdsUnreadEpisodes(listed))) return release
   const selected = new Set(chosen)
   const files = uniqueFiles(episodes.filter(({ episode }) => selected.has(episode.episode)))
   // The catalog may already list only one season's files while the torrent holds other seasons or extras.

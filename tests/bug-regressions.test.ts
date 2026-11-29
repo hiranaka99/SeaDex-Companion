@@ -1255,3 +1255,88 @@ test('a season batch that files episode 0 as a special is cut so each part takes
     batch.slice(13).map(file => file.name),
   )
 })
+
+/**
+ * Mushoku Tensei Season 2 in a library whose Sonarr season has `sonarrEpisodes` episodes numbered from 1: AniList
+ * counts episode 0 among the first part's 13 and gives the second 12, and Sonarr files episode 0 as a special. MTBB's
+ * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists both on both parts. The library holds one group
+ * on episodes 1–12 and another on the rest.
+ */
+async function assessLeadingEpisodeSeason(sonarrEpisodes: number) {
+  const mtbb = Array.from({ length: 25 }, (_, index) => ({
+    name: `[MTBB] Mushoku Tensei S2 - ${String(index).padStart(2, '0')} (BD 1080p).mkv`,
+    length: 3_000_000_000 + index,
+  }))
+  const diddy = [
+    { name: '[Diddy] Mushoku Tensei - S00E02 - Guardian Fitz [1080p].mkv', length: 3_100_000_000 },
+    ...Array.from({ length: 24 }, (_, index) => ({
+      name: `[Diddy] Mushoku Tensei - S02E${String(index + 1).padStart(2, '0')} [1080p].mkv`,
+      length: 3_200_000_000 + index,
+    })),
+  ]
+  const torrent = (releaseGroup: string, hash: string, files: { name: string; length: number }[]) => ({
+    tracker: 'Nyaa',
+    releaseGroup,
+    infoHash: hash.repeat(40),
+    isBest: true,
+    tags: [],
+    files,
+  })
+  const entry = (alID: number) => ({
+    alID,
+    notes: '',
+    expand: { trs: [torrent('MTBB', 'e', mtbb), torrent('Diddy', 'd', diddy)] },
+  })
+  const best = await seadexBest({ loadPage: async () => ({ totalPages: 1, items: [entry(146065), entry(166873)] }) })
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
+  const local = {
+    groups: ['First', 'Second'],
+    size: 1,
+    episode_count: sonarrEpisodes,
+    episode_numbers: range(1, sonarrEpisodes),
+    groups_by_episode: { First: range(1, 12), Second: range(13, sonarrEpisodes) },
+  }
+  const result = assessSeason({
+    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 2: local } },
+    season: 2,
+    local,
+    chain: [
+      {
+        season: 2,
+        id: 146065,
+        ids: [146065, 166873],
+        episodeCount: 25,
+        parts: [
+          { id: 146065, episodeCount: 13 },
+          { id: 166873, episodeCount: 12 },
+        ],
+      },
+    ],
+    best,
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+  })
+  const selected = (part: string, group: string) =>
+    result.releases.find(release => release.part === part && release.releaseGroup === group)?.selected_files
+  return { result, selected, mtbb: mtbb.map(file => file.name), diddy: diddy.map(file => file.name) }
+}
+
+test('the parts of a season with a leading episode own and take the Sonarr episodes after it', async () => {
+  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24)
+  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
+  // MTBB numbers the leading episode with the first part; Diddy's `S00E02` is not among its regular episodes.
+  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
+  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
+  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
+})
+
+test('a season with a leading episode that Sonarr holds only part of still cuts each batch at episode 13', async () => {
+  // Sonarr lists 23 of the season's 24 regular episodes, so the season is two short of AniList's 25.
+  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(23)
+  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
+  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
+  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13, 24))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
+  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13, 24))
+})

@@ -77,6 +77,24 @@ test('replaying the real Mushoku Tensei Season 2 catalog starts Diddy one episod
   )
 })
 
+test("replaying the real Mushoku Tensei Season 2 catalog with Sonarr's 24 episodes starts the second part at episode 13, after a leading episode", async () => {
+  const { result, violations } = await replaySeason('mushoku-tensei-s2.json', "season 2, Sonarr's 24 episodes")
+  assert.deepEqual(violations, [])
+  const scopes = (part: string) =>
+    listedReleases(result)
+      .filter(([label, group]) => label === part && group?.endsWith('(Nyaa)'))
+      .map(([, group, episodes]) => `${group} ${episodes}`)
+      .sort()
+  // AniList's first part is episode 0 and 1–12; MTBB numbers episode 0, Diddy files it as `S00E02`.
+  assert.deepEqual(scopes('Cour 1'), ['Diddy (Nyaa) Eps 1–12', 'MTBB (Nyaa) Eps 0–12'])
+  assert.deepEqual(scopes('Cour 2'), ['Diddy (Nyaa) Eps 13–24', 'MTBB (Nyaa) Eps 13–24'])
+  // The targets are those of a Sonarr season that numbers all of AniList's 25 episodes.
+  const { result: numbered } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
+  const targets = (season: ResultItem) =>
+    season.releases.filter(release => release.target).map(release => [release.part, release.releaseGroup])
+  assert.deepEqual(targets(result), targets(numbered))
+})
+
 test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 3 - 14" as episode 14', async () => {
   const { result, violations } = await replaySeason('attack-on-titan-s3.json', 'season 3')
   assert.deepEqual(violations, [])
