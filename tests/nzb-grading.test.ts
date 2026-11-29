@@ -159,6 +159,25 @@ test('correct names without sizes and with a constant overhead grade as near_exa
   assert.equal(grade([named(EPISODES[0])], [EPISODES[0]]).proof, 'near_exact')
 })
 
+test('subjects that name the file without the yEnc marker still grade by name', () => {
+  // As some indexers rebuild their NZBs, e.g. `Kiss.X.Sis.S01E01.1080p.BluRay.Remux.AVC.FLAC2.0-Headpatter.mkv (1/0)`.
+  const bare = (file: SourceFile): Posted => ({ subject: `${file.name} (1/0)`, segments: segments(file.length) })
+  const par2: Posted = { subject: '[Group] Show.vol00+01.par2 (1/0)', segments: segments(17_000_000) }
+  const files = nzbFiles(nzb([...EPISODES.map(bare), par2]))
+  assert.deepEqual(
+    files.map(file => [file.name, file.size]),
+    [...EPISODES.map(file => [file.name, null]), ['[Group] Show.vol00+01.par2', null]],
+  )
+  const result = grade([...EPISODES.map(bare), par2], RELEASE)
+  assert.equal(result.proof, 'near_exact')
+  assert.deepEqual([result.files_matched, result.names_matched, result.files_expected], [0, 3, 3])
+  // A quoted name without the marker, and a trailing size after the part counter.
+  assert.deepEqual(
+    nzbFiles(nzb([{ subject: `[1/3] - "${EPISODES[0].name}" (1/5) ${EPISODES[0].length}`, segments: [1] }])),
+    [{ name: EPISODES[0].name, size: EPISODES[0].length, bytes: 1 }],
+  )
+})
+
 test('correct names with one file two percent off grade below near_exact', () => {
   const result = grade([named(EPISODES[0]), named(EPISODES[1], OVERHEAD * 1.02), named(EPISODES[2])], RELEASE)
   // Every ratio is in range, but they do not agree; only the total is left to compare.

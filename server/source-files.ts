@@ -51,10 +51,11 @@ const nzbParser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: 
 
 /**
  * Posting tools such as Nyuu and ngPost write subjects like
- * `[3/24] - "Show - 01.mkv" yEnc (1/812) 1234567890`; the trailing number is the decoded file size.
+ * `[3/24] - "Show - 01.mkv" yEnc (1/812) 1234567890`; the trailing number is the decoded file size. Some
+ * indexers rebuild NZBs with the marker left out, as `Show - 01.mkv (1/0)`, so `yEnc` is optional.
  */
-const QUOTED_SUBJECT = /"([^"]+)"\s*yEnc\s*\(\d+\/\d+\)\s*(\d+)?\s*$/i
-const BARE_SUBJECT = /^(?:\[\d+\/\d+\]\s*-?\s*)?(.+?)\s+yEnc\s*\(\d+\/\d+\)\s*(\d+)?\s*$/i
+const QUOTED_SUBJECT = /"([^"]+)"\s*(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
+const BARE_SUBJECT = /^(?:\[\d+\/\d+\]\s*-?\s*)?(.+?)\s+(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
 
 /** Numeric character references the XML parser leaves in attribute values, such as `&#039;` in subjects. */
 function decodeCharacterReferences(value: string): string {
