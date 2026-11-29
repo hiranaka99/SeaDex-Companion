@@ -1052,6 +1052,15 @@ const click = async (text: string) => {
   await pause(100)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
+// An idle app polls the status every 10 seconds; a tab that becomes visible polls at once (`useLibraryData`'s
+// catch-up). Waits until the fixture server answered that poll and the page had a moment to act on it.
+const pollStatusNow = async () => {
+  const before = statusRequests
+  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+  for (let attempt = 0; attempt < 250 && statusRequests === before; attempt++) await pause(20)
+  assert.ok(statusRequests > before, 'Showing the tab polls the status')
+  await pause(250)
+}
 // Fixture download state changed server-side: re-read progress now instead of waiting for the next poll.
 const refreshDownloadProgress = () =>
   evaluate(`window.dispatchEvent(new Event('seadex:download-progress-invalidated'))`)
@@ -1472,9 +1481,7 @@ try {
     await evaluate(`document.querySelector('.operation-center [aria-label="Dismiss scan cancellation"]').focus()`)
     await key('Enter')
     await wait(`!document.querySelector('[aria-label="Application operations"]')`)
-    const pollsAtDismissal = statusRequests
-    await pause(10500)
-    assert.ok(statusRequests > pollsAtDismissal, 'Server status was polled after dismissal')
+    await pollStatusNow()
     assert.ok(
       await evaluate(`!document.querySelector('[aria-label="Application operations"]')`),
       'Cancellation stays dismissed across status polls',
@@ -1980,7 +1987,7 @@ try {
     availabilityMode = 'no_match'
     fixtureResults = [{ ...example, releases: [{ ...release('Replacement release', 'c'), torrent_available: false }] }]
     revision++
-    await pause(10_500)
+    await pollStatusNow()
     await wait(
       `document.querySelector('.release-row')?.textContent.includes('Replacement release') && document.querySelector('.release-row')?.textContent.includes('Not found on Usenet indexers')`,
     )
@@ -2435,12 +2442,13 @@ try {
       'PASS bulk scoped estimate, disk and whole-source acknowledgements, existing units, and unavailable checks',
     )
     const initialRequests = resultRequests
-    await pause(10_500)
+    await pollStatusNow()
     assert.equal(resultRequests, initialRequests, 'Idle status polling should not reload unchanged results')
     revision++
     example.releases[0] = release('Example', 'd')
-    await pause(10_500)
-    assert.equal(resultRequests, initialRequests + 1)
+    await pollStatusNow()
+    for (let attempt = 0; attempt < 100 && resultRequests === initialRequests; attempt++) await pause(20)
+    assert.equal(resultRequests, initialRequests + 1, 'A new results revision reloads the results once')
     assert.ok(
       await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].checked`),
       'Review choice survives new results',
@@ -3151,7 +3159,7 @@ try {
     )
     await capture('mobile-library')
     statusFailure = true
-    await pause(10_500)
+    await pollStatusNow()
     await wait(`document.body.textContent.includes('Connection lost')`)
     statusFailure = false
     await click('Retry connection')

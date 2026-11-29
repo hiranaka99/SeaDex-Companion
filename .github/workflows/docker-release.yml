@@ -14,9 +14,7 @@ on:
         default: false
         type: boolean
 
-permissions:
-  # Write access attaches the in-app update package to the release.
-  contents: write
+permissions: {}
 
 # Serialize publishing so concurrent builds cannot race to update latest.
 concurrency:
@@ -30,6 +28,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write # attaches the in-app update package to the release
     steps:
       - name: Check registry credentials
         env:
@@ -69,21 +69,25 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nstable=${stable}\n`)
           NODE
 
+      # No npm cache: a cache other workflows can write must not feed the published image and update package.
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
+          package-manager-cache: false
 
+      # The same checks as CI, since a release can be built from any tag.
       - name: Test the released source
+        env:
+          BROWSER_PATH: /usr/bin/google-chrome
         run: |
           npm ci
           npm --prefix frontend ci
+          npm run format:check
           npm run lint
+          npm run typecheck
           npm test
+          npm run test:browser
 
       - name: Build the in-app update package
         run: |

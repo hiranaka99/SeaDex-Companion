@@ -1,0 +1,6 @@
+# zizmor audits the workflows and Dependabot configuration in CI. See docs/development.md#continuous-integration.
+rules:
+  dependabot-cooldown:
+    config:
+      # The repository's cooldown policy (see dependabot.yml): three days, seven for major versions.
+      days: 3

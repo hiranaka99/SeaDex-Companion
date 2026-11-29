@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { api } from '../server/http.js'
-import { alMedia } from '../server/anilist-client.js'
+import { alMedia, createAniListClient } from '../server/anilist-client.js'
 import { anilistChain, anilistLookup, pickAniListSearchResult } from '../server/anilist.js'
 import { autoNotifyNew } from '../server/notifications.js'
 import { autocheckState, getState, cancelScan, setState } from '../server/scan-state.js'
@@ -780,21 +780,19 @@ test('AniList chain ignores non-anime sequel relations and does not retry HTTP 4
     [[180675]],
   )
 
-  const originalFetch = globalThis.fetch
+  // A client of its own, so the shared client's pacing after earlier tests' requests does not delay this one.
   let attempts = 0
-  globalThis.fetch = async () => {
-    attempts += 1
-    return new Response(JSON.stringify({ errors: [{ message: 'Not Found.', status: 404 }], data: { Media: null } }), {
-      status: 404,
-    })
-  }
-  try {
-    const data = await alMedia('query($id:Int){Media(id:$id,type:ANIME){id}}', { id: 207065 })
-    assert.deepEqual(data, {})
-    assert.equal(attempts, 1)
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  const client = createAniListClient({
+    fetch: async () => {
+      attempts += 1
+      return new Response(JSON.stringify({ errors: [{ message: 'Not Found.', status: 404 }], data: { Media: null } }), {
+        status: 404,
+      })
+    },
+  })
+  const data = await client.media('query($id:Int){Media(id:$id,type:ANIME){id}}', { id: 207065 })
+  assert.deepEqual(data, {})
+  assert.equal(attempts, 1)
 })
 
 test('AniList title lookup strips trailing TVDB year disambiguation and prefers the matching release year', async () => {
