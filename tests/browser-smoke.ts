@@ -4,16 +4,107 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, relative } from 'node:path'
+import type {
+  ConfigUpdate,
+  PublicArrInstance,
+  PublicConfig,
+  Release,
+  ReleaseChange,
+  ReleaseChangeDetail,
+  ResultItem,
+  ScanHistoryChange,
+  ScanHistoryEntry,
+  SecretConfigKey,
+  Status,
+} from '../shared/contracts.js'
+import type {
+  AllDownloadProgress,
+  CancelableDownload,
+  CancelableDownloads,
+  DiskSpaceCheck,
+  DownloadCancelResult,
+  DownloadJobStatus,
+  DownloadPreflight,
+  DownloadProgress,
+  DownloadReceipt,
+  DownloadSelection,
+  DownloadSelectionRef,
+  DownloadSubmission,
+  DownloadUnitEntry,
+  DownloadUnitFailure,
+  PlannedUnit,
+} from '../shared/download-contracts.js'
+import type {
+  UsenetAvailabilityRequest,
+  UsenetAvailabilityResponse,
+  UsenetAvailabilityResult,
+  UsenetHashAvailability,
+  UsenetUnitState,
+} from '../shared/usenet-contracts.js'
+import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+
+// The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
+// `npm run typecheck` instead of leaving these checks exercising a shape the server no longer sends.
+
+/** A listed release, plus the Usenet state the fixture availability route reports for it. */
+type FixtureRelease = Release & {
+  /** What the availability route reports in `mixed` mode. */
+  usenet_state?: UsenetUnitState
+  /** A private-tracker release that a Prowlarr check finds: the state the check settles in. */
+  usenet_verified?: UsenetUnitState
+}
+type FixtureItem = ResultItem & { releases: FixtureRelease[] }
+/** The fixture serves only the settings these checks need. The fixture routes and the checks read the picked ones. */
+type FixtureConfig = Partial<PublicConfig> &
+  Pick<
+    PublicConfig,
+    | 'download_mode'
+    | 'qbittorrent_url'
+    | 'sabnzbd_url'
+    | 'sabnzbd_key_configured'
+    | 'sabnzbd_sonarr_category'
+    | 'animetosho_enabled'
+    | 'amenzb_enabled'
+  >
+type ProgressMode = 'downloading' | 'paused' | 'complete' | 'error' | 'absent'
+type PreflightMode = 'low' | 'enough' | 'existing' | 'unavailable' | 'failure'
+type AvailabilityMode = UsenetUnitState | 'mixed' | 'cached_missing'
+interface PreflightPlan {
+  selections: DownloadSelection[]
+  preflight: DownloadPreflight
+}
+/** A title match or a season match; the browser sends one or the other. */
+interface MappingOverrideRequest {
+  library_key: string
+  anilist_id?: number | null
+  season?: number
+  anilist_ids?: number[] | null
+}
+interface ControlRequest {
+  record_id: string
+  action: DownloadAction
+  delete_files?: boolean
+}
+/** What `Runtime.evaluate` answers over the DevTools protocol. */
+interface EvaluateResult {
+  result: { value?: unknown }
+  exceptionDetails?: { text: string; exception?: { description?: string } }
+}
+interface PendingCommand {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+}
 
 const browserPath = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 if (!existsSync(browserPath)) throw new Error('Set BROWSER_PATH to a Chromium browser executable to run these checks')
 const profile = mkdtempSync(join(tmpdir(), 'seadex-browser-'))
 const root = resolve('static')
 const appVersion = `v${JSON.parse(readFileSync('frontend/package.json', 'utf8')).version.replace(/\.0$/, '')}`
-const release = (group, hash) => ({
+const release = (group: string, hash: string): FixtureRelease => ({
   kind: 'best',
   releaseGroup: group,
   tracker: 'Nyaa',
@@ -33,7 +124,7 @@ const release = (group, hash) => ({
     },
   ],
 })
-const canonicalIdentity = release =>
+const canonicalIdentity = (release: Partial<Release>) =>
   JSON.stringify([
     release.part || '',
     release.releaseGroup || '',
@@ -41,7 +132,7 @@ const canonicalIdentity = release =>
     [...(release.info_hashes || [])].map(hash => hash.toLowerCase()).sort(),
     [...(release.selected_files || [])].sort(),
   ])
-const example = {
+const example: FixtureItem = {
   key: 'Sonarr:1:1:Example',
   group_id: 1,
   library_key: 'Sonarr:item1',
@@ -62,10 +153,12 @@ const example = {
   arr_url: null,
   releases: [release('Example', 'a'), release('Alternative', 'b')],
 }
-let anilistSearchResults = [{ id: 1, title: 'Example anime', year: 2026, format: 'TV', episodes: 12, cover: null }]
-const mappingRequests = []
+let anilistSearchResults: AniListSearchResult[] = [
+  { id: 1, title: 'Example anime', romaji: null, year: 2026, format: 'TV', episodes: 12, cover: null },
+]
+const mappingRequests: MappingOverrideRequest[] = []
 let mappingFailure = false
-let config = {
+let config: FixtureConfig = {
   sonarr_url: 'http://sonarr.local',
   sonarr_key: '',
   sonarr_key_configured: true,
@@ -110,18 +203,18 @@ let statusFailure = false
 let configFailure = false
 let logFailure = false
 let saveDelay = 0
-let progressMode = 'downloading'
-let authMode = 'authenticated'
-let fixtureResults = null
+let progressMode: ProgressMode = 'downloading'
+let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
+let fixtureResults: FixtureItem[] | null = null
 let failChangeReview = false
-const changeReviewRequests = []
-let fixtureHistory = null
-const replacementChange = {
+const changeReviewRequests: string[][] = []
+let fixtureHistory: ScanHistoryEntry[] | null = null
+const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
   description: 'Best release changed: Old group → New group',
   release_replacement: { previous: 'Old group (AB)', next: 'New group (Nyaa)', torrent_changed: true },
 }
-const noteChange = {
+const noteChange: ReleaseChangeDetail = {
   kind: 'updated',
   description: 'SeaDex recommendation notes updated',
   part: 'Cour 2',
@@ -130,7 +223,7 @@ const noteChange = {
     next: 'Use the season batch.\nThe specials are separate.',
   },
 }
-const readableHistory = () => [
+const readableHistory = (): ScanHistoryEntry[] => [
   {
     id: 'scan-readable',
     run_at: '2026-11-18 10:35:34',
@@ -146,6 +239,7 @@ const readableHistory = () => [
         type: 'resolved',
         from: 'upgrade',
         to: 'best',
+        best_group: null,
         details: [],
       },
       {
@@ -156,6 +250,7 @@ const readableHistory = () => [
         type: 'changed',
         from: 'upgrade',
         to: 'upgrade',
+        best_group: null,
         release_changes: [replacementChange, noteChange],
       },
       {
@@ -166,6 +261,7 @@ const readableHistory = () => [
         type: 'changed',
         from: 'upgrade',
         to: 'upgrade',
+        best_group: null,
         details: ['NAN0 (AB) · Torrent changed', '-ZR- (AB) · Torrent changed'],
       },
       {
@@ -176,6 +272,7 @@ const readableHistory = () => [
         type: 'changed',
         from: 'best',
         to: 'best',
+        best_group: null,
         details: ['MTBB (Nyaa) · Quality: 1080p → 2160p; Torrent changed'],
       },
       {
@@ -186,6 +283,7 @@ const readableHistory = () => [
         type: 'new',
         from: null,
         to: 'missing',
+        best_group: null,
         details: [],
       },
       {
@@ -196,29 +294,56 @@ const readableHistory = () => [
         type: 'removed',
         from: 'upgrade',
         to: null,
+        best_group: null,
         details: [],
       },
     ],
   },
 ]
 let fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
-let statusOverrides = {}
-let cancelableDownloads = []
+let statusOverrides: Partial<Status> = {}
+let cancelableDownloads: CancelableDownload[] = []
 let holdBulk = false
 let failBulk = false
-let bulkOutcome = 'added'
-let finishBulk = null
-let bulkState = { id: null, ok: true, existing: [], targets: [], finished: true, pending: [], added: [], failures: [] }
-const bulkRequests = []
-const optionRequests = []
-const scanRequests = []
-const controlRequests = []
+let bulkOutcome: 'added' | 'existing' = 'added'
+let finishBulk: (() => void) | null = null
+let bulkState: DownloadJobStatus = {
+  id: null,
+  ok: true,
+  existing: [],
+  targets: [],
+  finished: true,
+  pending: [],
+  added: [],
+  failures: [],
+}
+const bulkRequests: (DownloadSubmission & { action: 'start'; selections: DownloadSelection[] })[] = []
+const optionRequests: { service: string; config: ConfigUpdate }[] = []
+const scanRequests: unknown[] = []
+const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
-const itemFor = selection => (fixtureResults || [example]).find(item => item.key === selection.key)
+const findItem = (selection: DownloadSelectionRef) =>
+  (fixtureResults || [example]).find(item => item.key === selection.key)
+const itemFor = (selection: DownloadSelectionRef) => {
+  const item = findItem(selection)
+  assert.ok(item, `Fixture title ${selection.key}`)
+  return item
+}
+/** The last entry of a request log; fails when the browser sent nothing. */
+const last = <T>(list: T[]): T => {
+  const entry = list.at(-1)
+  assert.ok(entry !== undefined, 'The browser sent the request')
+  return entry
+}
+/** The selection names a release the fixture no longer lists, or one whose identity changed since the review. */
+const isStale = (selection: DownloadSelection) => {
+  const listed = findItem(selection)?.releases[selection.release]
+  return !listed || selection.identity !== canonicalIdentity(listed)
+}
 // Client progress retains every original association; the browser resolves current recommendations.
 const progressRelease = () => example.releases[1]
 const progressRecord = () => `record-${progressRelease().info_hashes[0]}`
-const progressFor = () => {
+const progressFor = (): DownloadProgress => {
   const phase =
     progressMode === 'error'
       ? 'error'
@@ -255,7 +380,16 @@ const progressFor = () => {
     updated_at: '2026-11-20T10:00:00.000Z',
   }
 }
-const cancelableFor = (item, index) => ({
+/** A title, or only the parts of one a cancellation row shows. */
+interface CancelableSource {
+  title: string
+  season?: number | null
+  part?: string
+  release_group?: string
+  releases?: Release[]
+  associations?: string[]
+}
+const cancelableFor = (item: CancelableSource, index: number): CancelableDownload => ({
   record_id: `record-cancel-${index}`,
   protocol: 'torrent',
   client: 'qbittorrent',
@@ -271,7 +405,7 @@ const cancelableFor = (item, index) => ({
   capabilities,
 })
 // A cancelable row as the progress feed reports it; no associations, so it never attaches to a card.
-const progressForCancelable = item => ({
+const progressForCancelable = (item: CancelableDownload): DownloadProgress => ({
   ...item,
   source_hash: item.native_id,
   state: item.phase === 'queued' ? 'Queued' : 'Downloading',
@@ -284,28 +418,39 @@ const progressForCancelable = item => ({
   speed: 0,
   updated_at: '2026-11-20T10:00:00.000Z',
 })
-let preflightMode = 'low'
-let singleSendMode = 'ok'
-let availabilityMode = 'available'
+let preflightMode: PreflightMode = 'low'
+let singleSendMode: 'ok' | 'expired' | 'transient' | 'unknown' = 'ok'
+let availabilityMode: AvailabilityMode = 'available'
 let availabilityDelay = 0
 let availabilityGeneration = 1
 let availabilityRefreshing = false
 let availabilityStale = false
 let availabilityCheckedAt = '2026-11-20T10:00:00.000Z'
-let availabilityRefreshError = null
-const availabilityRequests = []
-const singleRequests = []
-const cancelRequests = []
-const preflightRequests = []
-let progressOverrides = null
+let availabilityRefreshError: string | null = null
+const availabilityRequests: UsenetAvailabilityRequest[] = []
+const singleRequests: DownloadSubmission[] = []
+const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
+const preflightRequests: { selections: DownloadSelection[] }[] = []
+let progressOverrides: Record<string, DownloadProgress> | null = null
 let holdNextAvailability = false
-let releaseAvailability = null
+let releaseAvailability: (() => void) | null = null
+/** Lets the held availability response go out. */
+const releaseHeldAvailability = () => {
+  assert.ok(releaseAvailability, 'An availability response is held')
+  releaseAvailability()
+  releaseAvailability = null
+}
+/** Lets the held bulk job finish. */
+const finishHeldBulk = ({ required = true } = {}) => {
+  if (required) assert.ok(finishBulk, 'A bulk job is held')
+  finishBulk?.()
+}
 const expiredPlanMessage = 'This review has expired or was already used. Re-run the review before submitting.'
-const preflightPlans = new Map()
+const preflightPlans = new Map<string, PreflightPlan>()
 let planCount = 0
-const plannedUnit = (selection, index) => {
+const plannedUnit = (selection: DownloadSelection, index: number): PlannedUnit => {
   const item = itemFor(selection)
-  const release = item?.releases?.[selection.release]
+  const release = item.releases[selection.release]
   const protocol =
     config.download_mode === 'usenet_only'
       ? 'usenet'
@@ -337,9 +482,9 @@ const plannedUnit = (selection, index) => {
     selections: [{ key: selection.key, release: selection.release }],
   }
 }
-const preflightFor = body => {
+const preflightFor = (body: { selections: DownloadSelection[] }): DownloadPreflight => {
   const planId = `plan-${++planCount}`
-  const bySource = new Map()
+  const bySource = new Map<string, PlannedUnit>()
   for (const [index, selection] of body.selections.entries()) {
     const unit = plannedUnit(selection, index)
     const existing = bySource.get(unit.unit_id)
@@ -353,7 +498,7 @@ const preflightFor = body => {
   const newUnits = units.filter(unit => unit.status === 'new')
   const totalNewBytes = newUnits.reduce((total, unit) => total + (unit.size_bytes || 0), 0)
   const freeBytes = preflightMode === 'unavailable' ? null : preflightMode === 'low' ? 100 : 1000
-  const diskSpace = newUnits.length
+  const diskSpace: DiskSpaceCheck[] = newUnits.length
     ? [...new Set(newUnits.map(unit => unit.client))].map(client => ({
         client,
         path: client === 'sabnzbd' ? '/sab/downloads' : '/downloads',
@@ -377,7 +522,7 @@ const preflightFor = body => {
         reason: freeBytes === null ? 'Client cannot report space for this path.' : undefined,
       }))
     : []
-  const preflight = {
+  const preflight: DownloadPreflight = {
     ok: true,
     plan_id: planId,
     expires_in: 300,
@@ -398,7 +543,7 @@ const preflightFor = body => {
   preflightPlans.set(planId, { selections: body.selections.map(selection => ({ ...selection })), preflight })
   return preflight
 }
-const jobUnit = unit => ({
+const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
   unit_id: unit.unit_id,
   protocol: unit.protocol,
   record_id: `record-${unit.source_hash}`,
@@ -407,17 +552,18 @@ const jobUnit = unit => ({
   label: unit.selections.map(ref => itemFor(ref).title).join(' / '),
   selections: unit.selections,
 })
-const saved = []
-const errors = []
-async function handleRequest(req, res) {
-  const path = new URL(req.url, 'http://localhost').pathname
+const saved: ConfigUpdate[] = []
+const errors: string[] = []
+async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+  const path = new URL(req.url ?? '/', 'http://localhost').pathname
   if (path.startsWith('/api/')) {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Cache-Control', 'no-store')
-    const chunks = []
-    for await (const chunk of req) chunks.push(chunk)
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
-    let response = {}
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk as Buffer)
+    // Each route reads the body as the request its API contract describes.
+    const body: unknown = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
+    let response: unknown = {}
     if (path === '/api/auth/status')
       response = {
         setup_required: authMode === 'setup',
@@ -430,18 +576,29 @@ async function handleRequest(req, res) {
         response = { error: 'Fixture configuration unavailable' }
       } else {
         if (req.method === 'POST') {
+          const update = body as ConfigUpdate
           await new Promise(resolve => setTimeout(resolve, saveDelay))
-          saved.push(body)
-          config = { ...config, ...body }
-          if (body.arr_instances)
-            config.arr_instances = body.arr_instances.map(instance => ({
+          saved.push(update)
+          const { arr_instances: instances, clear_secrets: _cleared, ...settings } = update
+          config = { ...config, ...settings }
+          if (instances)
+            config.arr_instances = instances.map(instance => ({
               ...instance,
               key: '',
-              key_configured: Boolean(instance.key || instance.key_configured),
+              // A saved instance the browser sends back keeps its key on the server without repeating it.
+              key_configured: Boolean(instance.key || (instance as Partial<PublicArrInstance>).key_configured),
             }))
-          for (const name of ['sonarr_key', 'radarr_key', 'qbittorrent_pass', 'sabnzbd_key', 'amenzb_key', 'webhook']) {
-            if (body[name]) config[name + '_configured'] = true
-            if (body.clear_secrets?.includes(name)) config[name + '_configured'] = false
+          const secrets: SecretConfigKey[] = [
+            'sonarr_key',
+            'radarr_key',
+            'qbittorrent_pass',
+            'sabnzbd_key',
+            'amenzb_key',
+            'webhook',
+          ]
+          for (const name of secrets) {
+            if (update[name]) config[`${name}_configured`] = true
+            if (update.clear_secrets?.includes(name)) config[`${name}_configured`] = false
             config[name] = ''
           }
         }
@@ -467,34 +624,38 @@ async function handleRequest(req, res) {
           next_check: null,
           webhook_scan: { queued: false, due_at: null, sources: [] },
           ...statusOverrides,
-        }
+        } satisfies Status
     } else if (path === '/api/results') {
       resultRequests++
       response = {
-        results: fixtureResults || [
-          example,
-          {
-            ...example,
-            key: 'Sonarr:item2:1:missing',
-            library_key: 'Sonarr:item2',
-            group_id: null,
-            title: 'Unmatched anime',
-            status: 'missing',
-            match_status: 'unmatched',
-            anilist_id: null,
-            best_group: null,
-            releases: [],
-          },
-        ],
+        results:
+          fixtureResults ||
+          ([
+            example,
+            {
+              ...example,
+              key: 'Sonarr:item2:1:missing',
+              library_key: 'Sonarr:item2',
+              group_id: null,
+              title: 'Unmatched anime',
+              status: 'missing',
+              match_status: 'unmatched',
+              anilist_id: null,
+              best_group: null,
+              releases: [],
+            },
+          ] satisfies FixtureItem[]),
         last_run: '2026-10-02 12:00:00',
       }
     } else if (path === '/api/release-changes/review') {
-      changeReviewRequests.push(body.ids)
+      const { ids } = body as { ids: string[] }
+      changeReviewRequests.push(ids)
       if (failChangeReview) {
         res.statusCode = 503
         response = { error: 'Fixture review unavailable' }
       } else {
-        const reviewed = new Set(body.ids)
+        const reviewed = new Set(ids)
+        assert.ok(fixtureResults, 'Changes are reviewed on fixture results')
         fixtureResults = fixtureResults.map(result => ({
           ...result,
           unseen_changes: (result.unseen_changes || []).filter(change => !reviewed.has(change.id)),
@@ -510,39 +671,31 @@ async function handleRequest(req, res) {
           // The server derives its cancellation list from this same progress read.
           ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
         },
-      }
+      } satisfies AllDownloadProgress
     else if (path === '/api/logs') {
       if (logFailure) {
         res.statusCode = 503
         response = { error: 'Fixture log unavailable' }
       } else response = { lines: fixtureLogs }
     } else if (path === '/api/download_bulk/preflight') {
-      preflightRequests.push(body)
-      const stale = body.selections.some(
-        selection =>
-          !itemFor(selection)?.releases?.[selection.release] ||
-          selection.identity !== canonicalIdentity(itemFor(selection).releases[selection.release]),
-      )
-      if (stale) {
+      const request = body as { selections: DownloadSelection[] }
+      preflightRequests.push(request)
+      if (request.selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else if (preflightMode === 'failure') {
         res.statusCode = 503
         response = { error: 'Fixture storage unavailable' }
-      } else response = preflightFor(body)
+      } else response = preflightFor(request)
     } else if (path === '/api/usenet/availability') {
-      availabilityRequests.push(body)
-      const stale = body.selections.some(
-        selection =>
-          !itemFor(selection)?.releases?.[selection.release] ||
-          selection.identity !== canonicalIdentity(itemFor(selection).releases[selection.release]),
-      )
-      if (stale) {
+      const request = body as UsenetAvailabilityRequest
+      availabilityRequests.push(request)
+      if (request.selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else {
         // A check the review asks for settles at once: the fixture release names the state it ends in.
-        for (const row of body.verify || []) {
+        for (const row of request.verify || []) {
           const release = itemFor(row).releases[row.release]
           if (release.usenet_verified) release.usenet_state = release.usenet_verified
         }
@@ -550,12 +703,13 @@ async function handleRequest(req, res) {
           ok: true,
           config_generation: availabilityGeneration,
           providers_enabled: { animetosho: config.animetosho_enabled, amenzb: config.amenzb_enabled },
+          prowlarr_configured: false,
           sabnzbd_configured: Boolean(config.sabnzbd_url && config.sabnzbd_key_configured),
-          results: body.selections.map((selection, index) => {
+          results: request.selections.map((selection, index): UsenetAvailabilityResult => {
             const item = itemFor(selection)
             const release = item.releases[selection.release]
             const hash = release.info_hashes[0]
-            const state =
+            const state: UsenetUnitState =
               availabilityMode === 'cached_missing'
                 ? selection.release === 0
                   ? 'available'
@@ -563,7 +717,7 @@ async function handleRequest(req, res) {
                 : availabilityMode === 'mixed'
                   ? release.usenet_state || 'no_match'
                   : availabilityMode
-            const match =
+            const match: Omit<UsenetHashAvailability, 'hash'> =
               state === 'available' && release.usenet_verified
                 ? {
                     state,
@@ -610,34 +764,30 @@ async function handleRequest(req, res) {
               ...metadata,
             }
           }),
-        }
+        } satisfies UsenetAvailabilityResponse
       }
       if (holdNextAvailability) {
         holdNextAvailability = false
-        const deferred = Promise.withResolvers()
+        const deferred = Promise.withResolvers<void>()
         releaseAvailability = deferred.resolve
         await deferred.promise
       }
       if (availabilityDelay) await pause(availabilityDelay)
     } else if (path === '/api/download') {
-      singleRequests.push(body)
-      const plan = preflightPlans.get(body.plan_id)
-      preflightPlans.delete(body.plan_id)
+      const submission = body as DownloadSubmission
+      singleRequests.push(submission)
+      const plan = preflightPlans.get(submission.plan_id)
+      preflightPlans.delete(submission.plan_id)
       if (!plan || singleSendMode === 'expired') {
         res.statusCode = 410
         response = { ok: false, error: expiredPlanMessage }
       } else if (
-        (plan.preflight.requires_whole_ack && !body.acknowledge?.whole_source) ||
-        (plan.preflight.requires_space_ack && !body.acknowledge?.disk_space)
+        (plan.preflight.requires_whole_ack && !submission.acknowledge?.whole_source) ||
+        (plan.preflight.requires_space_ack && !submission.acknowledge?.disk_space)
       ) {
         res.statusCode = 409
         response = { ok: false, error: 'Confirm the whole-source and disk-space acknowledgements before sending.' }
-      } else if (
-        plan.selections.some(
-          selection =>
-            selection.identity !== canonicalIdentity(itemFor(selection)?.releases?.[selection.release] || {}),
-        )
-      ) {
+      } else if (plan.selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else if (singleSendMode === 'transient') {
@@ -647,7 +797,7 @@ async function handleRequest(req, res) {
         const selection = plan.selections[0]
         const sourceHash = itemFor(selection).releases[selection.release].info_hashes[0]
         const usenet = selection.protocol === 'usenet'
-        response = {
+        const receipt: DownloadReceipt = {
           ok: singleSendMode !== 'unknown',
           record_id: `record-${sourceHash}`,
           native_id: usenet ? `SABnzbd_nzo_${sourceHash.slice(0, 8)}` : sourceHash,
@@ -662,31 +812,28 @@ async function handleRequest(req, res) {
               }
             : {}),
         }
-        if (response.acceptance_unknown) res.statusCode = 502
+        if (receipt.acceptance_unknown) res.statusCode = 502
+        response = receipt
       }
     } else if (path === '/api/download-jobs' && req.method === 'POST') {
-      const plan = preflightPlans.get(body.plan_id)
-      preflightPlans.delete(body.plan_id)
+      const submission = body as DownloadSubmission
+      const plan = preflightPlans.get(submission.plan_id)
+      preflightPlans.delete(submission.plan_id)
       if (!plan) {
         res.statusCode = 410
         response = { ok: false, error: expiredPlanMessage }
       } else if (
-        (plan.preflight.requires_whole_ack && !body.acknowledge?.whole_source) ||
-        (plan.preflight.requires_space_ack && !body.acknowledge?.disk_space)
+        (plan.preflight.requires_whole_ack && !submission.acknowledge?.whole_source) ||
+        (plan.preflight.requires_space_ack && !submission.acknowledge?.disk_space)
       ) {
         res.statusCode = 409
         response = { ok: false, error: 'Confirm the whole-source and disk-space acknowledgements before sending.' }
-      } else if (
-        plan.selections.some(
-          selection =>
-            selection.identity !== canonicalIdentity(itemFor(selection)?.releases?.[selection.release] || {}),
-        )
-      ) {
+      } else if (plan.selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else {
         const targets = plan.selections.map(selection => ({ ...selection }))
-        bulkRequests.push({ ...body, action: 'start', selections: targets })
+        bulkRequests.push({ ...submission, action: 'start', selections: targets })
         const id = `fixture-job-${bulkRequests.length}`
         bulkState = {
           id,
@@ -700,11 +847,11 @@ async function handleRequest(req, res) {
         }
         const finish = async () => {
           if (holdBulk)
-            await new Promise(resolve => {
+            await new Promise<void>(resolve => {
               finishBulk = resolve
             })
           const units = plan.preflight.units.map(jobUnit)
-          const failures = failBulk
+          const failures: DownloadUnitFailure[] = failBulk
             ? units.slice(0, 1).map(unit => ({ ...unit, code: 'client_error', error: 'Fixture metadata timeout' }))
             : []
           const sent = failures.length ? units.slice(1) : units
@@ -728,23 +875,26 @@ async function handleRequest(req, res) {
       path.startsWith('/api/download-jobs/')
     )
       response = bulkState
-    else if (path === '/api/downloads/cancelable') response = { ok: true, items: cancelableDownloads }
+    else if (path === '/api/downloads/cancelable')
+      response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
     else if (path === '/api/downloads/cancel') {
-      cancelRequests.push(body)
-      assert.ok(Array.isArray(body.record_ids), 'UI cancellation must name the reviewed record IDs')
-      const chosen = cancelableDownloads.filter(item => body.record_ids.includes(item.record_id))
-      cancelableDownloads = cancelableDownloads.filter(item => !body.record_ids.includes(item.record_id))
+      const request = body as { record_ids: string[]; delete_files?: boolean }
+      cancelRequests.push(request)
+      assert.ok(Array.isArray(request.record_ids), 'UI cancellation must name the reviewed record IDs')
+      const chosen = cancelableDownloads.filter(item => request.record_ids.includes(item.record_id))
+      cancelableDownloads = cancelableDownloads.filter(item => !request.record_ids.includes(item.record_id))
       response = {
         ok: true,
         removed: chosen.map(item => ({ record_id: item.record_id, client: item.client })),
         failures: [],
-      }
+      } satisfies DownloadCancelResult
     } else if (path === '/api/download_control') {
-      controlRequests.push(body)
-      if (body.action === 'pause') progressMode = 'paused'
-      if (body.action === 'resume') progressMode = 'downloading'
-      if (body.action === 'remove') {
-        if (progressOverrides) delete progressOverrides[body.record_id]
+      const control = body as ControlRequest
+      controlRequests.push(control)
+      if (control.action === 'pause') progressMode = 'paused'
+      if (control.action === 'resume') progressMode = 'downloading'
+      if (control.action === 'remove') {
+        if (progressOverrides) delete progressOverrides[control.record_id]
         else progressMode = 'absent'
       }
       response = { ok: true }
@@ -752,7 +902,7 @@ async function handleRequest(req, res) {
     else if (path === '/api/prowlarr/search-status')
       response = { ok: true, status: { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 } }
     else if (path === '/api/arr/options') {
-      optionRequests.push(body)
+      optionRequests.push(body as (typeof optionRequests)[number])
       response = { ok: true, tags: ['fixture-anime', 'fixture-skip'], root_folders: ['/fixture/anime'] }
     } else if (path === '/api/arr-tags/remove') response = { ok: true, removed: 3 }
     else if (path === '/api/scan') {
@@ -763,34 +913,37 @@ async function handleRequest(req, res) {
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
     else if (path === '/api/history')
       response = {
-        scans: fixtureHistory || [
-          {
-            id: 'scan-1',
-            run_at: '2026-10-02 12:00:00',
-            trigger: 'manual',
-            counts: { upgrade: 1 },
-            changes: [
-              {
-                key: example.key,
-                title: example.title,
-                arr: 'Sonarr',
-                season: 1,
-                type: 'upgrade',
-                from: 'best',
-                to: 'upgrade',
-                best_group: 'Example',
-              },
-            ],
-          },
-        ],
+        scans:
+          fixtureHistory ||
+          ([
+            {
+              id: 'scan-1',
+              run_at: '2026-10-02 12:00:00',
+              trigger: 'manual',
+              counts: { upgrade: 1 },
+              changes: [
+                {
+                  key: example.key,
+                  title: example.title,
+                  arr: 'Sonarr',
+                  season: 1,
+                  type: 'upgrade',
+                  from: 'best',
+                  to: 'upgrade',
+                  best_group: 'Example',
+                },
+              ],
+            },
+          ] satisfies ScanHistoryEntry[]),
       }
     else if (path === '/api/anilist/search') response = { results: anilistSearchResults }
     else if (path === '/api/mapping-overrides') {
-      mappingRequests.push(body)
+      const mapping = body as MappingOverrideRequest
+      mappingRequests.push(mapping)
       if (mappingFailure) {
         res.statusCode = 500
         response = { error: 'Fixture match save failed. Try again.' }
-      } else response = { ok: true, ...body }
+      } else response = { ok: true, ...mapping }
     } else {
       res.statusCode = 404
       response = { error: 'Unknown fixture route: ' + path }
@@ -819,7 +972,7 @@ async function handleRequest(req, res) {
 const server = createServer((req, res) => void handleRequest(req, res))
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
-const base = `http://127.0.0.1:${server.address().port}`
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 const browser = spawn(
   browserPath,
   [
@@ -841,16 +994,17 @@ let browserStderr = ''
 browser.stderr.setEncoding('utf8').on('data', chunk => {
   browserStderr = (browserStderr + chunk).slice(-16_384)
 })
-let browserProcessError
+let browserProcessError: Error | undefined
 browser.on('error', error => {
   browserProcessError = error
 })
-let ws
+let ws: WebSocket | undefined
 let sequence = 0
-const pending = new Map()
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-const send = (method, params = {}) =>
-  new Promise((resolve, reject) => {
+const pending = new Map<number, PendingCommand>()
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+/** Sends a DevTools protocol command; T is the shape of the result the command answers with. */
+const send = <T = unknown>(method: string, params: object = {}) =>
+  new Promise<T>((resolve, reject) => {
     const id = ++sequence
     const timeout = setTimeout(() => {
       pending.delete(id)
@@ -859,19 +1013,25 @@ const send = (method, params = {}) =>
     pending.set(id, {
       resolve: value => {
         clearTimeout(timeout)
-        resolve(value)
+        resolve(value as T)
       },
       reject,
     })
+    assert.ok(ws, 'Connected to the browser')
     ws.send(JSON.stringify({ id, method, params }))
   })
-const evaluate = async expression => {
-  const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+/** Runs the expression in the page. T is the shape of the value it returns; nothing checks the page against it. */
+const evaluate = async <T = unknown>(expression: string) => {
+  const response = await send<EvaluateResult>('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  })
   if (response.exceptionDetails)
     throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text)
-  return response.result.value
+  return response.result.value as T
 }
-const wait = async expression => {
+const wait = async (expression: string) => {
   // Reloads can briefly expose a document without a body before parsing finishes.
   for (let attempt = 0; attempt < 100; attempt++) {
     if (await evaluate(`document.readyState !== 'loading' && Boolean(${expression})`)) return
@@ -884,7 +1044,7 @@ const reload = async () => {
   await evaluate(`window.__seadexBeforeReload = true; location.reload()`)
   await wait(`!window.__seadexBeforeReload`)
 }
-const click = async text => {
+const click = async (text: string) => {
   const found = await evaluate(
     `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(text)}); if (!button) return false; button.focus(); button.click(); return true })()`,
   )
@@ -895,23 +1055,24 @@ const cancelButtonShown = `[...document.querySelectorAll('button')].some(button 
 // Fixture download state changed server-side: re-read progress now instead of waiting for the next poll.
 const refreshDownloadProgress = () =>
   evaluate(`window.dispatchEvent(new Event('seadex:download-progress-invalidated'))`)
-const openSettingsTab = async label => {
+const openSettingsTab = async (label: string) => {
   const found = await evaluate(
     `(() => { const tab = [...document.querySelectorAll('[role=tab]')].find(tab => tab.getClientRects().length && tab.textContent.trim() === ${JSON.stringify(label)}); if (!tab) return false; tab.focus(); tab.click(); return true })()`,
   )
   assert.ok(found, 'Visible settings tab: ' + label)
   await pause(100)
 }
-const fill = (selector, value) =>
+const fill = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
-const select = (selector, value) =>
+const select = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
-const key = async key => {
-  const keyCode = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }[key] ?? 27
+const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
+const key = async (key: string) => {
+  const keyCode = keyCodes[key] ?? 27
   await send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     key,
@@ -922,12 +1083,12 @@ const key = async key => {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: keyCode })
   await pause(60)
 }
-const capture = async name => {
+const capture = async (name: string) => {
   if (!process.env.SCREENSHOT_DIR || (process.env.SCREENSHOT_FILTER && !name.startsWith(process.env.SCREENSHOT_FILTER)))
     return
   await pause(250)
   mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true })
-  const screenshot = await send('Page.captureScreenshot', { format: 'png' })
+  const screenshot = await send<{ data: string }>('Page.captureScreenshot', { format: 'png' })
   writeFileSync(join(process.env.SCREENSHOT_DIR, name + '.png'), Buffer.from(screenshot.data, 'base64'))
 }
 
@@ -949,27 +1110,33 @@ try {
     await pause(100)
   }
   const port = readFileSync(portFile, 'utf8').split('\n')[0].trim()
-  const target = await (
+  const target = (await (
     await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(base)}`, { method: 'PUT' })
-  ).json()
+  ).json()) as { url: string; webSocketDebuggerUrl: string }
   ws = new WebSocket(target.webSocketDebuggerUrl)
   await once(ws, 'open')
   ws.addEventListener('message', event => {
-    const message = JSON.parse(event.data)
+    const message = JSON.parse(String(event.data)) as {
+      id?: number
+      result?: unknown
+      error?: { message: string }
+      method?: string
+      params?: { exceptionDetails: { text: string; exception?: { description?: string } } }
+    }
     if (message.id) {
       const request = pending.get(message.id)
       if (!request) return
       pending.delete(message.id)
       if (message.error) request.reject(new Error(message.error.message))
       else request.resolve(message.result)
-    } else if (message.method === 'Runtime.exceptionThrown')
+    } else if (message.method === 'Runtime.exceptionThrown' && message.params)
       errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
   console.log('Connected to browser target: ' + target.url)
-  console.log('Browser: ' + (await send('Browser.getVersion')).product)
+  console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
   await send('Page.enable')
-  const navigation = await send('Page.navigate', { url: base })
+  const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
   if (!process.env.UI_REVIEW_ONLY) {
@@ -1071,7 +1238,7 @@ try {
       'PASS library reorder continuity, rapid interruption, mobile motion, and live reduced-motion preference',
     )
 
-    const changeFixture = (id, kind, detected_at) => ({
+    const changeFixture = (id: string, kind: ReleaseChange['kind'], detected_at: string): ReleaseChange => ({
       id,
       kind,
       detected_at,
@@ -1374,7 +1541,7 @@ try {
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Downloading')`,
     )
-    assert.equal(controlRequests.at(-1).action, 'resume')
+    assert.equal(last(controlRequests).action, 'resume')
     assert.ok(
       await evaluate(
         `document.querySelector('.release-row [role=progressbar]').getAttribute('aria-valuetext') === 'Downloading · 50.0%'`,
@@ -1509,7 +1676,7 @@ try {
 
     const beforeOverviewProgress = progressMode
     progressMode = 'absent'
-    const overviewSeason = (number, cours = 0) => ({
+    const overviewSeason = (number: number, cours = 0): FixtureItem => ({
       ...example,
       key: `Sonarr:overview:${number}`,
       group_id: 1,
@@ -1661,7 +1828,7 @@ try {
     await evaluate(`document.querySelector('button[aria-label^="Re-check Usenet sources"]').click()`)
     await wait(`Boolean(document.querySelector('button[aria-label^="Re-check Usenet sources"]:not([disabled])'))`)
     assert.equal(availabilityRequests.length, 2, 'Re-check starts a second lookup')
-    assert.equal(availabilityRequests.at(-1).refresh, true, 'Re-check bypasses the provider cache')
+    assert.equal(last(availabilityRequests).refresh, true, 'Re-check bypasses the provider cache')
     await wait(`document.querySelector('[role="radiogroup"][aria-label^="Download method ·"]')`)
     assert.equal(
       await evaluate(`document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]').length`),
@@ -1691,7 +1858,7 @@ try {
     holdNextAvailability = true
     for (let attempt = 0; attempt < 100 && !releaseAvailability; attempt++) await pause(20)
     assert.ok(releaseAvailability, 'The cached snapshot appears before the background observation finishes')
-    assert.equal(availabilityRequests.at(-1).refresh, undefined, 'Polling never forces another provider refresh')
+    assert.equal(last(availabilityRequests).refresh, undefined, 'Polling never forces another provider refresh')
     assert.ok(
       await evaluate(
         `!document.querySelector('.release-download-button').disabled && document.querySelector('.release-download-button').textContent.includes('Download on Usenet') && !document.querySelector('button[aria-label^="Re-check Usenet sources"]').disabled`,
@@ -1707,8 +1874,7 @@ try {
     availabilityRefreshError = 'Fixture refresh failed'
     await evaluate(`document.querySelector('button[aria-label^="Re-check Usenet sources"]').click()`)
     await wait(`document.querySelector('.release-row')?.textContent.includes('Fixture refresh failed')`)
-    releaseAvailability()
-    releaseAvailability = null
+    releaseHeldAvailability()
     await pause(1200)
     assert.ok(
       await evaluate(
@@ -1755,7 +1921,7 @@ try {
     await wait(`document.body.textContent.includes('Sent S01 · Example to SABnzbd')`)
     assert.equal(singleRequests.length, sendsBefore + 1, 'A Usenet release is sent with one click')
     assert.deepEqual(
-      singleRequests.at(-1).acknowledge,
+      last(singleRequests).acknowledge,
       { whole_source: true, disk_space: true },
       'A one-click send carries the acknowledgements the dialog used to collect',
     )
@@ -1791,8 +1957,7 @@ try {
     await key('Escape')
     await wait(`!document.querySelector('dialog[open]')`)
     const closedAvailabilityRequests = availabilityRequests.length
-    releaseAvailability()
-    releaseAvailability = null
+    releaseHeldAvailability()
     await pause(1200)
     assert.equal(
       availabilityRequests.length,
@@ -1819,8 +1984,7 @@ try {
     await wait(
       `document.querySelector('.release-row')?.textContent.includes('Replacement release') && document.querySelector('.release-row')?.textContent.includes('Not found on Usenet indexers')`,
     )
-    releaseAvailability()
-    releaseAvailability = null
+    releaseHeldAvailability()
     await pause(300)
     assert.ok(
       await evaluate(
@@ -1829,7 +1993,7 @@ try {
       'An old response cannot attach availability to a replacement at the same release index',
     )
     assert.equal(
-      availabilityRequests.at(-1).selections[0].identity,
+      last(availabilityRequests).selections[0].identity,
       canonicalIdentity(fixtureResults[0].releases[0]),
       'Expanded details request the replacement identity',
     )
@@ -1847,15 +2011,15 @@ try {
 
     // Bulk Usenet availability: only confirmed sources may be offered or selected.
     const beforeBulkUsenet = { config, fixtureResults, progressMode, preflightMode }
-    const bulkAnime = (title, hash, state, torrentAvailable = true) => ({
+    const bulkAnime = (title: string, hash: string, state: UsenetUnitState, torrentAvailable = true): FixtureItem => ({
       ...example,
       key: `Sonarr:bulk:${title}`,
-      group_id: title,
+      group_id: 1000 + Number.parseInt(hash, 16),
       library_key: `Sonarr:bulk:${title}`,
       title,
       releases: [{ ...release(title, hash), torrent_available: torrentAvailable, usenet_state: state }],
     })
-    const bulkChoice = {
+    const bulkChoice: FixtureItem = {
       ...bulkAnime('Choice anime', '6', 'available'),
       releases: [
         { ...release('Available first release', '6'), usenet_state: 'available' },
@@ -1909,8 +2073,7 @@ try {
       `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
     )
     assert.deepEqual(
-      [...preflightPlans.values()]
-        .at(-1)
+      last([...preflightPlans.values()])
         .selections.map(selection => [itemFor(selection).title, selection.protocol])
         .sort(),
       [
@@ -1967,13 +2130,12 @@ try {
     holdNextAvailability = true
     for (let attempt = 0; attempt < 100 && !releaseAvailability; attempt++) await pause(20)
     assert.ok(releaseAvailability, 'The bulk cached snapshot does not wait for background provider work')
-    assert.equal(availabilityRequests.at(-1).refresh, undefined, 'Bulk observations do not force another refresh')
+    assert.equal(last(availabilityRequests).refresh, undefined, 'Bulk observations do not force another refresh')
     availabilityRefreshing = false
     availabilityRefreshError = 'Fixture bulk refresh failed'
     await click('Refresh review')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Fixture bulk refresh failed')`)
-    releaseAvailability()
-    releaseAvailability = null
+    releaseHeldAvailability()
     const failedBulkAvailabilityRequests = availabilityRequests.length
     await pause(1200)
     assert.equal(availabilityRequests.length, failedBulkAvailabilityRequests, 'A failed bulk refresh stops observation')
@@ -2007,7 +2169,7 @@ try {
       `!document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('dialog[open]')?.textContent.includes('Resolve 2 unavailable Usenet choices')`,
     )
     assert.equal(
-      availabilityRequests.at(-1).refresh,
+      last(availabilityRequests).refresh,
       undefined,
       'A background snapshot delivers the changed availability without another forced refresh',
     )
@@ -2063,7 +2225,7 @@ try {
       await pause(20)
     assert.ok(availabilityRequests.length > reopenedAvailabilityRequests, 'Reopening resumes snapshot observation')
     assert.equal(
-      availabilityRequests.at(-1).refresh,
+      last(availabilityRequests).refresh,
       undefined,
       'A manual refresh is consumed and does not force normal reopens',
     )
@@ -2129,8 +2291,7 @@ try {
     await wait(
       `document.querySelector('dialog[open]')?.textContent.includes('0 eligible') && !document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability')`,
     )
-    releaseAvailability()
-    releaseAvailability = null
+    releaseHeldAvailability()
     const reboundAvailabilityRequests = availabilityRequests.length
     await pause(1200)
     assert.equal(
@@ -2164,7 +2325,7 @@ try {
       [[{ key: fixtureResults[0].key, release: 0 }]],
       'The review asks for the check of an unsearched Usenet row exactly once',
     )
-    assert.equal(preflightRequests.at(-1).selections[0].protocol, 'usenet', 'The review plans the checked row')
+    assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'The review plans the checked row')
     await key('Escape')
     ;({ config, fixtureResults, progressMode, preflightMode } = beforeBulkUsenet)
     availabilityMode = 'available'
@@ -2304,7 +2465,7 @@ try {
     assert.equal(await evaluate(`document.querySelector('input[name=sonarr_url]').value`), 'http://draft.local')
     await click('Save configuration')
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
-    assert.equal(saved.at(-1).sonarr_url, 'http://draft.local')
+    assert.equal(last(saved).sonarr_url, 'http://draft.local')
     console.log('PASS settings draft survives navigation and saves')
 
     await fill('input[name=sonarr_url]', 'http://next.local')
@@ -2422,12 +2583,12 @@ try {
       `[...${sonarrScope}.querySelectorAll('button[aria-pressed]')].some(button => button.textContent === 'fixture-anime')`,
     )
     assert.equal(
-      optionRequests.at(-1).service,
+      last(optionRequests).service,
       'sonarr',
       'Opening a scope reads the tags and root folders of that instance',
     )
     assert.equal(
-      optionRequests.at(-1).config.sonarr_url,
+      last(optionRequests).config.sonarr_url,
       'http://next.local',
       'The unsaved draft decides which instance is read',
     )
@@ -2514,7 +2675,7 @@ try {
       await evaluate(`document.body.textContent.includes('Scan the library to apply the new scope and preferences')`),
       'Saving scan settings says that a scan applies them',
     )
-    const scanSettings = saved.at(-1)
+    const scanSettings = last(saved)
     assert.deepEqual(scanSettings.sonarr_scope, {
       anime_only: true,
       include_tags: ['fixture-anime'],
@@ -2522,7 +2683,7 @@ try {
       root_folders: [],
     })
     assert.deepEqual(
-      scanSettings.arr_instances.map(({ id, ...instance }) => [/^[a-f0-9]{8}$/.test(id), instance]),
+      scanSettings.arr_instances?.map(({ id, ...instance }) => [/^[a-f0-9]{8}$/.test(id), instance]),
       [
         [
           true,
@@ -2648,7 +2809,7 @@ try {
             to: 'upgrade',
             best_group: 'Group',
           },
-          ...Array.from({ length: 6 }, (_, index) => ({
+          ...Array.from({ length: 6 }, (_, index): ScanHistoryChange => ({
             key: 'r' + index,
             title: 'Removed title ' + index,
             arr: 'Radarr',
@@ -2656,6 +2817,7 @@ try {
             type: 'removed',
             from: 'best',
             to: null,
+            best_group: null,
           })),
         ],
       },
@@ -2667,7 +2829,7 @@ try {
         counts: {},
         changes: [],
       },
-      ...Array.from({ length: 11 }, (_, index) => ({
+      ...Array.from({ length: 11 }, (_, index): ScanHistoryEntry => ({
         id: 'long-old-' + index,
         run_at: `2026-11-16 08:${String(10 + index)}:00`,
         trigger: 'manual',
@@ -2681,6 +2843,7 @@ try {
             type: 'changed',
             from: 'best',
             to: 'best',
+            best_group: null,
             details: ['Group (Nyaa) · Torrent changed'],
           },
         ],
@@ -2858,11 +3021,11 @@ try {
     await click('Remove from qBittorrent')
     await wait(`!document.querySelector('dialog[open]')`)
     assert.equal(
-      controlRequests.at(-1).record_id,
+      last(controlRequests).record_id,
       obsoleteRecord.record_id,
       'Obsolete downloads retain control of the original record',
     )
-    assert.equal(controlRequests.at(-1).delete_files, false, 'Original-record cleanup keeps its files by default')
+    assert.equal(last(controlRequests).delete_files, false, 'Original-record cleanup keeps its files by default')
     progressOverrides = null
     ;({ fixtureResults, progressMode } = beforeSharedProgress)
     await evaluate(`location.reload()`)
@@ -2914,7 +3077,7 @@ try {
     )
     await wait(`document.body.textContent.includes('Fixture client temporarily unavailable')`)
     assert.deepEqual(
-      singleRequests.at(-1).acknowledge,
+      last(singleRequests).acknowledge,
       { whole_source: true, disk_space: true },
       'Send anyway carries the low-space acknowledgement',
     )
@@ -3116,7 +3279,7 @@ try {
       'Escape backgrounds an in-flight batch',
     )
     await click('Review batch')
-    finishBulk()
+    finishHeldBulk()
     holdBulk = false
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Sent to qBittorrent')`)
     assert.ok(
@@ -3204,7 +3367,7 @@ try {
     await wait(`document.body.textContent.includes('Cancelled 2 downloads; files were kept')`)
     await wait(`document.querySelectorAll('dialog[open]').length === 0 && !document.querySelector('dialog')`)
     assert.deepEqual(
-      cancelRequests.at(-1).record_ids,
+      last(cancelRequests).record_ids,
       reviewedCancelIds,
       'All checked submits the exact reviewed list, never an undefined-as-all command',
     )
@@ -3266,7 +3429,7 @@ try {
       `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'Selected releases')?.nextElementSibling?.textContent === '202' && [...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '201'`,
     )
     assert.equal(
-      preflightRequests.at(-1).selections.length,
+      last(preflightRequests).selections.length,
       202,
       'Whole-library review keeps 201+ rows in one preflight',
     )
@@ -3274,7 +3437,7 @@ try {
       await evaluate(`document.querySelector('[data-testid="bulk-download-size"]').textContent.startsWith('≈')`),
       'Deduplicated whole-library estimates remain visibly approximate',
     )
-    const acknowledgeLarge = copy =>
+    const acknowledgeLarge = (copy: string) =>
       evaluate(
         `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes(${JSON.stringify(copy)})).querySelector('input').click()`,
       )
@@ -3385,10 +3548,11 @@ try {
           key: 'older-key',
           title: historyTarget.title,
           arr: historyTarget.arr,
-          season: historyTarget.season,
+          season: historyTarget.season ?? 0,
           type: 'upgrade',
           from: 'best',
           to: 'upgrade',
+          best_group: null,
         },
       ],
     },
@@ -3467,7 +3631,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop=0`)
   await pause(200)
-  const mobileFirstCard = await evaluate(
+  const mobileFirstCard = await evaluate<number>(
     `document.querySelector('[aria-label="Library results"] article').getBoundingClientRect().top`,
   )
   assert.ok(mobileFirstCard < 460, 'Mobile chrome leaves useful room for the first card: ' + mobileFirstCard)
@@ -3540,7 +3704,7 @@ try {
     '12:00:00',
     'Rows show the time; the date stays in the divider',
   )
-  const levelButton = label =>
+  const levelButton = (label: string) =>
     `[...document.querySelectorAll('section.log-view [role="group"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`
   assert.ok(
     await evaluate(
@@ -3738,7 +3902,9 @@ try {
   progressMode = 'absent'
   await evaluate(`location.hash = 'anime'; location.reload()`)
   await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)
-  const uiEvidence = [{ width: 390, route: 'paginated-library', firstCardTop: mobileFirstCard }]
+  const uiEvidence: Record<string, unknown>[] = [
+    { width: 390, route: 'paginated-library', firstCardTop: mobileFirstCard },
+  ]
   fixtureHistory = readableHistory()
   for (const [width, height] of [
     [1440, 1000],
@@ -3767,7 +3933,12 @@ try {
         await capture(`review-${width}-history-changes`)
       }
       if (route === 'config') {
-        const geometry = await evaluate(
+        const geometry = await evaluate<{
+          paneBottom: number
+          saveTop: number
+          saveBottom: number
+          navTop: number | null
+        }>(
           `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
         )
         assert.ok(geometry.saveTop >= geometry.paneBottom, 'Save controls never overlay the scrolling configuration')
@@ -3810,7 +3981,9 @@ try {
     await evaluate(
       `document.querySelectorAll('.details-season-disclosure, .details-cour').forEach(details => { details.open = true })`,
     )
-    const releaseGeometry = await evaluate(
+    const releaseGeometry = await evaluate<
+      { width: number; scrollWidth: number; groupWidth: number; groupScrollWidth: number; tagWidths: number[] }[]
+    >(
       `(() => { const identities = [...document.querySelectorAll('.release-identity')]; return identities.map(identity => ({ width: identity.clientWidth, scrollWidth: identity.scrollWidth, groupWidth: identity.querySelector('span').clientWidth, groupScrollWidth: identity.querySelector('span').scrollWidth, tagWidths: [...identity.querySelectorAll('div > span')].map(tag => tag.getBoundingClientRect().width) })) })()`,
     )
     for (const row of releaseGeometry) {
@@ -3857,6 +4030,7 @@ try {
   anilistSearchResults = [200, 201].map(id => ({
     id,
     title: `Example anime Season 2${id === 201 ? ' Part 2' : ''}`,
+    romaji: null,
     year: 2026,
     format: 'ONA',
     episodes: 6,
@@ -4020,7 +4194,7 @@ try {
   console.log('PASS dismissed bulk download banners stay dismissed across reloads while newer jobs still restore')
   if (process.env.SCREENSHOT_DIR)
     writeFileSync(join(process.env.SCREENSHOT_DIR, 'ui-evidence.json'), JSON.stringify(uiEvidence, null, 2))
-  for (const mode of ['login', 'setup']) {
+  for (const mode of ['login', 'setup'] as const) {
     authMode = mode
     await evaluate(`location.reload()`)
     await wait(`document.querySelector('input[name=password]')`)
@@ -4038,7 +4212,7 @@ try {
   console.error('Browser exceptions:', errors)
   throw error
 } finally {
-  finishBulk?.()
+  finishHeldBulk({ required: false })
   if (ws?.readyState === WebSocket.OPEN) await send('Browser.close').catch(() => {})
   ws?.close()
   if (browser.pid !== undefined && browser.exitCode === null && browser.signalCode === null) {

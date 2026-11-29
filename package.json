@@ -13,7 +13,7 @@
     "prestart": "npm run build",
     "start": "node dist/server/index.js",
     "test": "npm run build:server && node tests/run-tests.mjs",
-    "test:browser": "npm --prefix frontend run build && node tests/browser-smoke.mjs",
+    "test:browser": "npm --prefix frontend run build && node tests/browser-smoke.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && npm --prefix frontend run build -- --emptyOutDir=false",
     "test:docker": "docker build -t seadex-companion:test . && node tests/docker-smoke.mjs seadex-companion:test",
     "replay:seadex": "npm run build:server && node scripts/replay-seadex.mjs",
