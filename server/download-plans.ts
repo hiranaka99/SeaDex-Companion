@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { DownloadProtocol } from '../shared/download-contracts.js'
+import type { DownloadProtocol, ReviewKind } from '../shared/download-contracts.js'
 
 /**
  * Server-side submission plans. The browser keeps only selections and a plan ID;
@@ -23,6 +23,8 @@ export interface StoredPlan {
   created_at: number
   expires_at: number
   config_generation: number
+  /** The review this plan came from: its confirmation applies the same rules and takes the same route. */
+  kind: ReviewKind
   selections: StoredPlanSelection[]
   requires_whole_ack: boolean
   requires_space_ack: boolean

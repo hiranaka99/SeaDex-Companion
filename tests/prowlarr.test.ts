@@ -499,6 +499,7 @@ test('a private-tracker torrent is found by its tracker ID, checked file by file
     const config = prowlarrConfig({ download_mode: 'torrent_only' })
     const results = privateResults()
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -542,6 +543,7 @@ test('a private-tracker torrent whose files differ is never sent', async () => {
   try {
     const config = prowlarrConfig({ download_mode: 'torrent_only' })
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
+      kind: 'single',
       results: privateResults(),
       clients: downloadClients(config),
     })
@@ -562,6 +564,7 @@ test('public-tracker mode and a missing Prowlarr keep private-tracker releases m
       prowlarrConfig({ download_mode: 'torrent_only', prowlarr_enabled: false }),
     ]) {
       const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
+        kind: 'single',
         results: privateResults(),
         clients: downloadClients(config),
       })
@@ -617,6 +620,7 @@ test('Usenet copies of private-tracker releases are searched only when asked for
 
     // A bulk review never searches on its own.
     const bulk = await buildDownloadPlan(config, [...selections, { key: 'missing', release: 0 }], {
+      kind: 'bulk',
       results,
       clients: downloadClients(config),
     })
@@ -637,7 +641,11 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     assert.equal(state.calls.filter(call => call.includes('link=other')).length, 0)
     assert.equal(state.calls.filter(call => call.includes('link=wrong')).length, 0)
 
-    const built = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config) })
+    const built = await buildDownloadPlan(config, selections, {
+      kind: 'single',
+      results,
+      clients: downloadClients(config),
+    })
     assert.deepEqual(built.review.blocked, [])
     assert.equal(built.review.units[0].provider, 'prowlarr')
     assert.equal(built.review.units[0].source_hash, source.id)
@@ -659,7 +667,11 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     assert.equal(state.calls.filter(call => call.includes('link=right')).length, 1)
 
     // A second review sees the job it owns instead of sending the release again.
-    const again = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config) })
+    const again = await buildDownloadPlan(config, selections, {
+      kind: 'single',
+      results,
+      clients: downloadClients(config),
+    })
     assert.equal(again.review.units[0].status, 'existing')
   } finally {
     restore()
@@ -782,17 +794,23 @@ test('an unproven NZB is listed with its indexer page and can be downloaded when
 
     // Without a choice the release stays unavailable; choosing the candidate sends exactly the checked NZB.
     const plain = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
     assert.equal(plain.review.blocked[0].code, 'no_match')
     const chosen = { key: 'show-1', release: 0, protocol: 'usenet' as const, nzb: candidate.entry_id }
     const unknown = await buildDownloadPlan(config, [{ ...chosen, nzb: `2-${'0'.repeat(20)}` }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
     assert.equal(unknown.review.blocked[0].code, 'not_searched')
-    const built = await buildDownloadPlan(config, [chosen], { results, clients: downloadClients(config) })
+    const built = await buildDownloadPlan(config, [chosen], {
+      kind: 'single',
+      results,
+      clients: downloadClients(config),
+    })
     assert.deepEqual(built.review.blocked, [])
     assert.equal(built.plan.selections[0].nzb, candidate.entry_id)
     const { completion } = await acceptDownloadPlan(
@@ -860,6 +878,7 @@ test('Prowlarr download redirects are followed to the indexer, and candidates th
     assert.equal(candidates[1].info_url, 'https://geek.test/details/magnet')
     const chosen = { key: 'show-1', release: 0, protocol: 'usenet' as const, nzb: candidates[0].entry_id }
     const built = await buildDownloadPlan(config, [chosen], {
+      kind: 'single',
       results: privateResults(),
       clients: downloadClients(config),
     })
@@ -925,6 +944,7 @@ test('a public release the hash indexers lack can be searched on Prowlarr and se
     assert.equal(prowlarrCalls(state), 0, 'nothing is searched until asked')
 
     const bulk = await buildDownloadPlan(config, [...selections, { key: 'gone', release: 0 }], {
+      kind: 'bulk',
       results,
       clients: downloadClients(config),
     })
@@ -937,7 +957,11 @@ test('a public release the hash indexers lack can be searched on Prowlarr and se
     assert.equal(found.search, 'prowlarr')
     assert.equal(found.aggregate, 'available')
 
-    const built = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config) })
+    const built = await buildDownloadPlan(config, selections, {
+      kind: 'single',
+      results,
+      clients: downloadClients(config),
+    })
     assert.deepEqual(built.review.blocked, [])
     assert.equal(built.review.units[0].source_hash, HASH)
     assert.equal(built.review.units[0].provider, 'prowlarr')
@@ -1109,9 +1133,14 @@ test('a whole-release Usenet send of a private-tracker release still needs the u
     const [row] = await usenetAvailability(config, [{ key: 'show-1', release: 0 }], results)
     const [candidate] = row.hashes[0].candidates!
     const whole = { key: 'show-1', release: 0, protocol: 'usenet' as const, whole_release: true }
-    const unchosen = await buildDownloadPlan(config, [whole], { results, clients: downloadClients(config) })
+    const unchosen = await buildDownloadPlan(config, [whole], {
+      kind: 'single',
+      results,
+      clients: downloadClients(config),
+    })
     assert.equal(unchosen.review.blocked[0].code, 'no_match')
     const built = await buildDownloadPlan(config, [{ ...whole, nzb: candidate.entry_id }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -1149,7 +1178,11 @@ test('a private-tracker torrent the app added for one split season is widened by
       }).map(item => ({ ...item, key: `show-${season}`, season, split_seasons: [1, 2], library_key: 'Sonarr:item1' }))
     const results = [...splitSeason(1), ...splitSeason(2)]
     const send = async (selection: Parameters<typeof buildDownloadPlan>[1][number]) => {
-      const built = await buildDownloadPlan(config, [selection], { results, clients: downloadClients(config) })
+      const built = await buildDownloadPlan(config, [selection], {
+        kind: 'single',
+        results,
+        clients: downloadClients(config),
+      })
       const { completion } = await acceptDownloadPlan(
         config,
         consumePlan(built.plan.id)!,

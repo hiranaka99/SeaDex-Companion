@@ -10,6 +10,7 @@ import type {
   DownloadSelection,
   DownloadSubmission,
   DownloadUnitFailure,
+  ReviewKind,
 } from '../../shared/download-contracts.js'
 
 export { jobResult } from '../../shared/download-contracts.js'
@@ -300,13 +301,22 @@ export const controlDownload = (record_id: string, action: DownloadAction, delet
     body: JSON.stringify({ record_id, action, delete_files: deleteFiles }),
   })
 
-export const preflightDownload = (selections: SelectionInput[], refresh = false, signal?: AbortSignal) =>
+/**
+ * The server's review of these selections, for release details (`single`, one release) or Bulk download (`bulk`). The
+ * kind decides which releases the review accepts and what a Usenet check may cost, whatever the number of rows.
+ */
+export const preflightDownload = (
+  selections: SelectionInput[],
+  review: ReviewKind,
+  refresh = false,
+  signal?: AbortSignal,
+) =>
   api<DownloadPreflight>(
     '/api/download_bulk/preflight',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selections, refresh: refresh || undefined }),
+      body: JSON.stringify({ selections, review, refresh: refresh || undefined }),
       signal,
     },
     null,

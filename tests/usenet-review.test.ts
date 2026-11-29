@@ -379,7 +379,7 @@ test('a proven match survives a restart, and a bulk review then plans and sends 
   usenet.restart()
   fake.calls.length = 0
   const settings = config()
-  const built = await buildDownloadPlan(settings, rows, { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(
     built.review.units.map(unit => [unit.source_hash, unit.status, unit.provider, unit.proof]),
     [[show('Alpha').id, 'new', 'prowlarr', 'exact']],
@@ -413,7 +413,7 @@ test('a proven match survives a restart, and a bulk review then plans and sends 
     [record.protocol, record.source_hash, record.provider, record.proof, record.entry_id],
     ['usenet', show('Alpha').id, 'prowlarr', 'exact', entryOf('Alpha')],
   )
-  const again = await buildDownloadPlan(settings, rows, { results, clients: downloadClients(settings) })
+  const again = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(
     again.review.units.map(unit => [unit.status, unit.existing_record_id]),
     [['existing', record.id]],
@@ -470,6 +470,7 @@ test('a near-exact NZB is planned without a confirmation and labelled on the uni
   assert.deepEqual([checked.aggregate, checked.hashes[0].proof], ['available', 'near_exact'])
 
   const built = await buildDownloadPlan(settings, [row('Alpha'), { key: 'gone', release: 0 }], {
+    kind: 'bulk',
     results,
     clients: downloadClients(settings),
   })
@@ -520,8 +521,15 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
 
   // On its own no review sends any of them, alone or in bulk, and none fetches another NZB.
-  for (const selections of [[row('Alpha')], [row('Alpha'), { key: 'gone', release: 0 }]]) {
-    const plain = await buildDownloadPlan(settings, selections, { results, clients: downloadClients(settings) })
+  for (const [kind, selections] of [
+    ['single', [row('Alpha')]],
+    ['bulk', [row('Alpha'), { key: 'gone', release: 0 }]],
+  ] as const) {
+    const plain = await buildDownloadPlan(settings, [...selections], {
+      results,
+      clients: downloadClients(settings),
+      kind,
+    })
     assert.deepEqual(plain.review.units, [])
     const blocked = plain.review.blocked.find(entry => entry.key === 'alpha')
     assert.equal(blocked?.code, 'no_match')
@@ -531,7 +539,11 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   // Naming a checked candidate is the confirmation, whatever its NZB showed.
   for (const proof of ['probable', 'size_only', 'unverified'] as const) {
     const chosen = { ...row('Alpha'), protocol: 'usenet' as const, nzb: entryOf(proof) }
-    const built = await buildDownloadPlan(settings, [chosen], { results, clients: downloadClients(settings) })
+    const built = await buildDownloadPlan(settings, [chosen], {
+      kind: 'single',
+      results,
+      clients: downloadClients(settings),
+    })
     assert.deepEqual(built.review.blocked, [], proof)
     assert.deepEqual(
       built.review.units.map(unit => [unit.status, unit.provider, unit.proof]),
@@ -542,7 +554,11 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   // A candidate nobody fetched cannot be chosen, and neither can one that is not known.
   for (const link of ['unopened', 'elsewhere']) {
     const chosen = { ...row('Alpha'), protocol: 'usenet' as const, nzb: entryOf(link) }
-    const refused = await buildDownloadPlan(settings, [chosen], { results, clients: downloadClients(settings) })
+    const refused = await buildDownloadPlan(settings, [chosen], {
+      kind: 'single',
+      results,
+      clients: downloadClients(settings),
+    })
     assert.deepEqual(refused.review.units, [])
     assert.deepEqual(refused.review.blocked, [
       {
@@ -562,7 +578,7 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   const asTorrent = await buildDownloadPlan(
     chooseConfig,
     [torrent as { key: string; release: number; protocol: 'torrent'; nzb: string }],
-    { results, clients: downloadClients(chooseConfig) },
+    { kind: 'single', results, clients: downloadClients(chooseConfig) },
   )
   assert.deepEqual(asTorrent.review.units, [])
   assert.deepEqual(
@@ -572,7 +588,11 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
 
   // The chosen NZB is sent as it was checked, with its proof on the ledger record.
   const chosen = { ...row('Alpha'), protocol: 'usenet' as const, nzb: entryOf('size_only') }
-  const built = await buildDownloadPlan(settings, [chosen], { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, [chosen], {
+    kind: 'single',
+    results,
+    clients: downloadClients(settings),
+  })
   await accept(config(), built.plan, results)
   assert.equal(fake.sent[0].nzb, text(SIZE_ONLY_NZB))
   assert.deepEqual(
@@ -626,7 +646,7 @@ test('a bulk review checks one NZB for each row it names, plans the proven ones 
 
   // The review that follows reads what is stored. The row nobody named is neither searched nor fetched.
   const settings = config()
-  const built = await buildDownloadPlan(settings, rows, { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(
     built.review.units.map(unit => [unit.source_hash, unit.proof]),
     [[show('Alpha').id, 'exact']],
@@ -664,7 +684,7 @@ test('rows beyond the daily fetch limit stay unchecked and say when the next che
   const [usage] = prowlarrIndexerUsage(limited)
   assert.deepEqual([usage.indexer, usage.fetches_left], ['Geek', 0])
 
-  const built = await buildDownloadPlan(limited, rows, { results, clients: downloadClients(limited) })
+  const built = await buildDownloadPlan(limited, rows, { kind: 'bulk', results, clients: downloadClients(limited) })
   assert.equal(built.review.units.length, 1)
   assert.deepEqual(
     built.review.blocked.map(blocked => [blocked.key, blocked.code]),
@@ -682,14 +702,22 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
   const settings = config()
   const results = [privateRow('Alpha')]
   // A review of one release searches and checks by itself.
-  const built = await buildDownloadPlan(settings, [row('Alpha')], { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, [row('Alpha')], {
+    kind: 'single',
+    results,
+    clients: downloadClients(settings),
+  })
   assert.deepEqual(
     built.review.units.map(unit => unit.proof),
     ['exact'],
   )
   assert.deepEqual([searches(fake), downloads(fake)], [['Vault Alpha'], ['Alpha']])
   // Opening it again costs nothing more.
-  const reopened = await buildDownloadPlan(settings, [row('Alpha')], { results, clients: downloadClients(settings) })
+  const reopened = await buildDownloadPlan(settings, [row('Alpha')], {
+    kind: 'single',
+    results,
+    clients: downloadClients(settings),
+  })
   assert.equal(reopened.review.units.length, 1)
   assert.equal(spent(fake), 2)
 
@@ -712,7 +740,7 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
   assert.deepEqual(downloadRecords(), [])
 
   // With the result in place, the other plan is sent from the store alone.
-  await buildDownloadPlan(settings, [row('Alpha')], { results, clients: downloadClients(settings) })
+  await buildDownloadPlan(settings, [row('Alpha')], { kind: 'single', results, clients: downloadClients(settings) })
   // Not even the indexer list is read: the process restarted, so none is known.
   assert.equal(usenet.runtime.flush(), true)
   usenet.restart()
@@ -721,6 +749,55 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
   assert.equal(sent.ok, true)
   assert.equal(fake.sent[0].nzb, text(exactNzb('Alpha')))
   assert.deepEqual(fake.calls, [])
+})
+
+test('a bulk review of one row reads stored results and asks Prowlarr nothing', async t => {
+  const fake = setup(t)
+  const settings = config()
+  const results = [privateRow('Solo')]
+  const built = await buildDownloadPlan(settings, [row('Solo')], {
+    results,
+    clients: downloadClients(settings),
+    kind: 'bulk',
+  })
+  assert.deepEqual(built.review.units, [])
+  assert.deepEqual(
+    built.review.blocked.map(blocked => blocked.code),
+    ['not_searched'],
+  )
+  assert.equal(spent(fake), 0)
+})
+
+test('a review names its kind, and each confirmation route takes plans of its own kind only', async t => {
+  setup(t)
+  const settings = config()
+  const results = [privateRow('Alpha'), privateRow('Beta')]
+  await assert.rejects(post('/api/download_bulk/preflight', { selections: [row('Alpha')] }), /Reload the page/)
+  await assert.rejects(
+    post('/api/download_bulk/preflight', { selections: [row('Alpha')], review: 'several' }),
+    /Reload the page/,
+  )
+  await assert.rejects(
+    post('/api/download_bulk/preflight', { selections: [row('Alpha'), row('Beta')], review: 'single' }),
+    /A single review takes exactly one release/,
+  )
+  await assert.rejects(
+    buildDownloadPlan(settings, [], { results, clients: downloadClients(settings), kind: 'single' }),
+    /A single review takes exactly one release/,
+  )
+
+  const bulk = await buildDownloadPlan(settings, [row('Alpha')], {
+    results,
+    clients: downloadClients(settings),
+    kind: 'bulk',
+  })
+  await assert.rejects(post('/api/download', { plan_id: bulk.plan.id }), /Use the download job endpoint/)
+  const single = await buildDownloadPlan(settings, [row('Alpha')], {
+    results,
+    clients: downloadClients(settings),
+    kind: 'single',
+  })
+  await assert.rejects(post('/api/download-jobs', { plan_id: single.plan.id }), /Use the single download endpoint/)
 })
 
 test('cancelling a review drops the checks that wait, and the one under way finishes', async t => {
@@ -760,7 +837,7 @@ test('cancelling a review drops the checks that wait, and the one under way fini
   assert.equal(searches(fake).length, 3)
 
   const settings = config()
-  const built = await buildDownloadPlan(settings, rows, { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(
     built.review.blocked.map(blocked => [blocked.key, blocked.code, blocked.reason]),
     ['beta', 'gamma'].map(key => [key, 'not_verified', 'Usenet results for this release have not been checked yet.']),
@@ -800,13 +877,15 @@ test('a hash-linked NZB is used as before, and a failed or processing hash looku
   // A review of one release may search Prowlarr, and still does not for these.
   const settings = config()
   const reviews = await Promise.all(
-    rows.map(entry => buildDownloadPlan(settings, [entry], { results, clients: downloadClients(settings) })),
+    rows.map(entry =>
+      buildDownloadPlan(settings, [entry], { kind: 'single', results, clients: downloadClients(settings) }),
+    ),
   )
   assert.deepEqual(
     reviews.map(built => built.review.blocked.map(blocked => blocked.code)),
     [[], ['lookup_failed'], ['processing']],
   )
-  const bulk = await buildDownloadPlan(settings, rows, { results, clients: downloadClients(settings) })
+  const bulk = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(
     bulk.review.blocked.map(blocked => [blocked.key, blocked.code]),
     [
@@ -840,15 +919,19 @@ test('public-tracker mode makes no Prowlarr request for a private-tracker releas
     const settings = config({ tracker_mode: 'public', download_mode: mode })
     const [shown] = await observe(settings, rows, results, { search: rows, verify: rows, cancelVerify: rows })
     assert.deepEqual([shown.aggregate, shown.search, shown.fallback], ['unsupported_hash', undefined, undefined])
-    for (const selections of [rows, [...rows, { key: 'gone', release: 0 }]]) {
+    for (const [kind, selections] of [
+      ['single', rows],
+      ['bulk', [...rows, { key: 'gone', release: 0 }]],
+    ] as const) {
       const usenet = selections.map(entry => ({ ...entry, protocol: 'usenet' as const }))
-      const built = await buildDownloadPlan(settings, usenet, { results, clients: downloadClients(settings) })
+      const built = await buildDownloadPlan(settings, usenet, { results, clients: downloadClients(settings), kind })
       assert.deepEqual(built.review.units, [])
       assert.equal(built.review.blocked.find(blocked => blocked.key === 'alpha')?.code, 'no_match')
     }
   }
   const torrentConfig = config({ tracker_mode: 'public', download_mode: 'torrent_only' })
   const torrent = await buildDownloadPlan(torrentConfig, rows, {
+    kind: 'single',
     results,
     clients: downloadClients(torrentConfig),
   })
@@ -875,9 +958,12 @@ test('with Prowlarr as the only Usenet source, proven private-tracker copies are
     ],
   )
 
-  for (const tags of [['Alpha'], ['Alpha', 'Beta']]) {
+  for (const [kind, tags] of [
+    ['single', ['Alpha']],
+    ['bulk', ['Alpha', 'Beta']],
+  ] as const) {
     const selections = tags.map(tag => ({ ...row(tag), protocol: 'usenet' as const }))
-    const built = await buildDownloadPlan(settings, selections, { results, clients: downloadClients(settings) })
+    const built = await buildDownloadPlan(settings, selections, { results, clients: downloadClients(settings), kind })
     assert.deepEqual(built.review.blocked, [])
     assert.deepEqual(
       built.review.units.map(unit => [unit.protocol, unit.source_hash, unit.status, unit.provider, unit.proof]),
@@ -892,7 +978,11 @@ test('with Prowlarr as the only Usenet source, a public-tracker release has no U
   const hash = 'e5'.repeat(20)
   const results = [publicRow('Echo', hash)]
   const echo = { key: 'echo', release: 0, protocol: 'usenet' as const }
-  const built = await buildDownloadPlan(settings, [echo], { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, [echo], {
+    kind: 'single',
+    results,
+    clients: downloadClients(settings),
+  })
   assert.deepEqual(built.review.units, [])
   assert.deepEqual(
     built.review.blocked.map(blocked => [blocked.key, blocked.code]),
@@ -907,7 +997,11 @@ test('with no hash indexer and no Usenet indexer in Prowlarr, a private-tracker 
   const settings = prowlarrOnly()
   const results = [privateRow('Alpha')]
   const alpha = { ...row('Alpha'), protocol: 'usenet' as const }
-  const built = await buildDownloadPlan(settings, [alpha], { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, [alpha], {
+    kind: 'single',
+    results,
+    clients: downloadClients(settings),
+  })
   assert.deepEqual(built.review.units, [])
   assert.deepEqual(
     built.review.blocked.map(blocked => [blocked.key, blocked.code]),
@@ -935,7 +1029,7 @@ test('a source requested through both protocols in one review is sent through ne
       { ...one, protocol: 'usenet' },
       { key: 'two', release: 0, protocol: 'torrent' },
     ],
-    { results, clients: downloadClients(settings) },
+    { kind: 'bulk', results, clients: downloadClients(settings) },
   )
   assert.deepEqual(both.review.units, [])
   assert.deepEqual(both.review.blocked.map(blocked => [blocked.key, blocked.code]).sort(), [
@@ -949,10 +1043,7 @@ test('a source requested through both protocols in one review is sent through ne
       { ...one, protocol: 'usenet' },
       { key: 'gone', release: 0 },
     ],
-    {
-      results,
-      clients: downloadClients(settings),
-    },
+    { kind: 'bulk', results, clients: downloadClients(settings) },
   )
   assert.deepEqual(
     usenet.review.units.map(unit => [unit.protocol, unit.source_hash, unit.provider, unit.proof]),
@@ -971,7 +1062,7 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
   const settings = config()
   await observe(settings, rows, results, { verify: rows })
 
-  const built = await buildDownloadPlan(settings, rows, { results, clients: downloadClients(settings) })
+  const built = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(built.review.blocked, [])
   assert.deepEqual(
     built.review.units.map(unit => [unit.proof, unit.whole_source, unit.scope_expanded, unit.scope_unknown]),
@@ -982,7 +1073,11 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
   )
   assert.equal(built.review.requires_whole_ack, true)
   for (const tag of ['Alpha', 'Beta']) {
-    const single = await buildDownloadPlan(settings, [row(tag)], { results, clients: downloadClients(settings) })
+    const single = await buildDownloadPlan(settings, [row(tag)], {
+      kind: 'single',
+      results,
+      clients: downloadClients(settings),
+    })
     assert.equal(single.review.requires_whole_ack, true, tag)
     await assert.rejects(
       accept(settings, single.plan, results),
@@ -1053,6 +1148,7 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
     const stored = fs.readFileSync(usenet.paths.search, 'utf8')
     assert.ok(!stored.includes(source.id) && !stored.includes('"link"'), 'the record is gone from the file as well')
     const built = await buildDownloadPlan(changed, [...rows, { key: 'gone', release: 0 }], {
+      kind: 'bulk',
       results,
       clients: downloadClients(changed),
     })
@@ -1144,7 +1240,7 @@ test('the availability response and the review carry no download reference, no k
   )
   assert.deepEqual(downloads(fake).sort(), ['Alpha', 'beta-first'])
 
-  const review = await post('/api/download_bulk/preflight', { selections: rows })
+  const review = await post('/api/download_bulk/preflight', { selections: rows, review: 'bulk' })
   assert.equal(review.status, 200)
   assertNoReference(review.text, 'the review')
   const { units, blocked } = JSON.parse(review.text) as Awaited<ReturnType<typeof buildDownloadPlan>>['review']

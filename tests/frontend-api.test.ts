@@ -164,9 +164,12 @@ test('provider-backed reviews have no aggregate timeout and honor explicit cance
     return promise
   }
   try {
-    for (const request of [preflightDownload, usenetAvailability]) {
+    for (const request of [
+      (signal: AbortSignal) => preflightDownload([], 'bulk', false, signal),
+      (signal: AbortSignal) => usenetAvailability([], false, signal),
+    ]) {
       const controller = new AbortController()
-      const pending = request([], false, controller.signal)
+      const pending = request(controller.signal)
       assert.deepEqual(timeouts, [], 'Provider pacing must not inherit an aggregate deadline')
       controller.abort()
       await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
@@ -294,8 +297,8 @@ test('whole-library preflight sends every selected row in one plan', async () =>
     return Response.json({ ok: true })
   }
   try {
-    await preflightDownload(selections)
-    assert.deepEqual(bodies, [{ selections }])
+    await preflightDownload(selections, 'bulk')
+    assert.deepEqual(bodies, [{ selections, review: 'bulk' }])
   } finally {
     globalThis.fetch = originalFetch
   }

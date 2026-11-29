@@ -1082,7 +1082,8 @@ export async function verifySource(
  *
  * Candidates are checked while none was graded yet (`unverified`). A source that already has graded
  * candidates and no proof is checked further only with `refresh`, so a review cannot spend a fetch on it
- * each time it opens. Use a limit of 3 for an explicit search and a single download, 1 for a bulk review.
+ * each time it opens. Use a limit of 3 for an explicit search and a single review, 1 for a check (`check`). A bulk
+ * review and an acceptance do not come here: they read what is stored.
  *
  * `cancellable` is for the rows a bulk review selected: `cancelSourceCheck` withdraws what such a call
  * still waits for.

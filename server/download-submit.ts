@@ -121,12 +121,14 @@ export async function acceptDownloadPlan(
       'Nothing in this review can be sent. Re-run the review after resolving the blocked releases.',
     )
 
-  // A plan the live state no longer supports is rejected the same way as any other stale review. Accepting
-  // reads stored Prowlarr results only, also for a single release: it never costs a search or an NZB fetch.
+  // A plan the live state no longer supports is rejected the same way as any other stale review. Its review's kind
+  // applies, however many of its rows remain. Accepting reads stored Prowlarr results only, also for a single
+  // release: it never costs a search or an NZB fetch.
   const { review, units } = await planDownloads(config, plan.selections, {
     results,
     clients,
-    intent: 'acceptance',
+    kind: plan.kind,
+    stage: 'acceptance',
   }).catch(error => {
     throw error instanceof HttpError ? new PlanRejected(error.status, error.message) : error
   })

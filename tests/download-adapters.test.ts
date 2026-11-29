@@ -71,6 +71,7 @@ test('download review plans existing units, category blocks, and space checks th
       },
     })
     const existing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: existingClients.clients,
     })
@@ -82,6 +83,7 @@ test('download review plans existing units, category blocks, and space checks th
       torrent: { missingCategories: ['sonarr-anime'] },
     })
     const blocked = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: missingCategoryClients.clients,
     })
@@ -95,6 +97,7 @@ test('download review plans existing units, category blocks, and space checks th
       torrent: { freeBytes: 100 },
     })
     const tight = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: tightClients.clients,
     })
@@ -121,6 +124,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
       },
     })
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: okAdapter.clients,
     })
@@ -150,6 +154,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
       },
     })
     const cleanReview = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: rejecting.clients,
     })
@@ -179,6 +184,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
       },
     })
     const ambiguousReview = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: ambiguous.clients,
     })

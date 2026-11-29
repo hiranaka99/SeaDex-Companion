@@ -17,7 +17,7 @@ import { prowlarrIndexerUsage } from './usenet-search.js'
 import { usenetSearchStatus } from './usenet-prefetch.js'
 import { privateSearchSettings, prowlarrCoverage, prowlarrSettings } from './prowlarr.js'
 import { applyUserRulesToResults } from './user-rules.js'
-import type { DownloadSelection } from '../shared/download-contracts.js'
+import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import { sendReadiness } from '../shared/send-routes.js'
 import { asRecord } from '../shared/guards.js'
@@ -28,8 +28,14 @@ function currentResults(): ResultItem[] {
   return applyUserRulesToResults(resultsForRequest())
 }
 
-/** Retrieves and burns the reviewed plan a submission names. */
-function readPlan(body: JsonObject): StoredPlan {
+/** Where each kind of review is confirmed, named when a plan is sent to the other route. */
+const WRONG_ROUTE: Record<ReviewKind, string> = {
+  single: 'Use the single download endpoint for a single review',
+  bulk: 'Use the download job endpoint for bulk reviews',
+}
+
+/** Retrieves and burns the reviewed plan a submission names, which must come from a review of this route's kind. */
+function readPlan(body: JsonObject, kind: ReviewKind): StoredPlan {
   const planId = typeof body.plan_id === 'string' ? body.plan_id.trim() : ''
   if (!planId) throw new HttpError(400, 'A review plan_id is required', { ok: false })
   const plan = consumePlan(planId)
@@ -37,7 +43,17 @@ function readPlan(body: JsonObject): StoredPlan {
     throw new HttpError(410, 'This review has expired or was already used. Re-run the review before submitting.', {
       ok: false,
     })
+  if (plan.kind !== kind) throw new HttpError(400, WRONG_ROUTE[plan.kind], { ok: false })
   return plan
+}
+
+/**
+ * The kind of review a request names. A tab still running an older version of the page sends none, and
+ * guessing it from the number of selections is what this field replaced.
+ */
+function reviewKind(value: unknown): ReviewKind {
+  if (value === 'single' || value === 'bulk') return value
+  throw new HttpError(400, 'Reload the page: this review came from an older version of SeaDex Companion.')
 }
 
 /** Rows an availability request names for a Prowlarr search, a check or its cancellation; none when left out. */
@@ -89,11 +105,13 @@ function sendJob(id: string | undefined): Route['handle'] {
 export const downloadRoutes: Route[] = [
   route('POST', '/api/download_bulk/preflight', async ({ request, response }) => {
     const body = await readJson(request)
+    const kind = reviewKind(body.review)
     const config = loadConfig()
     const { review } = await buildDownloadPlan(config, parseSelections(body.selections), {
       results: currentResults(),
       clients: downloadClients(config),
       refresh: body.refresh === true,
+      kind,
     })
     sendJson(response, 200, review)
   }),
@@ -122,9 +140,7 @@ export const downloadRoutes: Route[] = [
     const busy = 'Another download operation is already running'
     requireIdle(busy)
     const body = await readJson(request)
-    const plan = readPlan(body)
-    if (plan.selections.length !== 1)
-      throw new HttpError(400, 'Use the download job endpoint for multi-release reviews', { ok: false })
+    const plan = readPlan(body, 'single')
     const release = claimOperation(busy)
     try {
       const config = loadConfig()
@@ -152,7 +168,7 @@ export const downloadRoutes: Route[] = [
     const busy = 'Another bulk operation is already running'
     requireIdle(busy)
     const body = await readJson(request)
-    const plan = readPlan(body)
+    const plan = readPlan(body, 'bulk')
     const release = claimOperation(busy)
     try {
       const config = loadConfig()

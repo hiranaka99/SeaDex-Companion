@@ -505,6 +505,7 @@ export function createReleaseSends({ api, reload, notify, detailsShown }: Releas
             ...(whole ? { whole_release: true } : {}),
           },
         ],
+        'single',
         true,
         controller.signal,
       )

@@ -26,6 +26,12 @@ export type DownloadPhase =
   | 'missing'
   | 'unavailable'
 
+/**
+ * Which review the selections are for (see `GLOSSARY.md`): a single review of one release chosen in release details,
+ * an explicit choice, or a bulk review, which takes only wanted options. The browser names it; a plan keeps it.
+ */
+export type ReviewKind = 'single' | 'bulk'
+
 export interface DownloadSelectionRef {
   key: string
   release: number

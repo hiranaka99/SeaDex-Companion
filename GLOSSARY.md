@@ -70,6 +70,13 @@ _Avoid_: reset scan, fresh scan
 Which download client can take a send of a release, and by which protocol, or why neither can. It follows from the download mode, the clients and indexers set up, the release, and the season it is sent for; a Usenet route also needs a Usenet copy.
 _Avoid_: route (alone, since it also names a server address), download path
 
+**Review**:
+The server's check of releases chosen for download before they are sent, which the user then confirms. It is one of two kinds, named by whoever asks for it and kept until the confirmation:
+- **Single review**: one release chosen in its release details. An explicit choice: an excluded release, or one the library already holds, can still be sent, and its Usenet copy may be searched for and checked.
+- **Bulk review**: the wanted options Bulk download offers, one release per part, however many rows are checked. A release that is no longer a wanted option when it is checked or confirmed is blocked, and Usenet copies are only read as stored.
+
+_Avoid_: preflight (for the concept), batch
+
 ## Usenet acquisition
 
 **Source**:

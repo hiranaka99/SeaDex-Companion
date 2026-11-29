@@ -40,6 +40,7 @@ async function blocked(
   const cleanup = installRouter({ calls: [], animetosho: () => animetoshoMatch() })
   try {
     const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, ...selection }], {
+      kind: 'single',
       results: results as ResultItem[],
       clients: downloadClients(config),
     })

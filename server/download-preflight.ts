@@ -12,6 +12,7 @@ import type {
   DownloadSelection,
   DownloadSelectionRef,
   PreflightBlocked,
+  ReviewKind,
 } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from './types.js'
 import { downloadCategory } from '../shared/arr-instances.js'
@@ -39,6 +40,22 @@ export interface PlannedDownloads {
 }
 
 export type { PlanIntent } from './download-client-types.js'
+
+/**
+ * What a plan is run for: the review, which shows it and stores the plan, or the acceptance that confirms it. A
+ * review spends on Usenet what its kind allows; an acceptance reads stored results only, whatever its kind.
+ */
+export interface PlanPass {
+  kind: ReviewKind
+  stage: 'review' | 'acceptance'
+}
+
+/** What a Usenet copy may cost in this pass (see `CopyIntent`). */
+const intentOf = ({ kind, stage }: PlanPass): PlanIntent =>
+  stage === 'acceptance' ? 'acceptance' : kind === 'single' ? 'single_review' : 'bulk_review'
+
+/** Why a single review is refused when it does not name exactly one release. */
+const SINGLE_REVIEW_SIZE = 'A single review takes exactly one release'
 
 /** Why a selection that no longer matches the current results is refused. */
 const RELEASE_CHANGED = 'A selected release changed. Reopen the review to see the latest recommendations.'
@@ -170,7 +187,7 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
   })
 }
 
-/** Blocks a batch row that is not a wanted option, with the code and copy of its reason. */
+/** Blocks a bulk review's row that is not a wanted option, with the code and copy of its reason. */
 function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: Release, reason: UnwantedReason): void {
   switch (reason) {
     case 'no_upgrade':
@@ -200,9 +217,11 @@ function resolveRows(
   selections: DownloadSelection[],
   results: ResultItem[],
   blocks: BlockedRows,
+  kind: ReviewKind,
 ): ResolvedRow[] {
-  // A single release is an explicit choice; a batch only takes best releases the library still needs.
-  const batch = selections.length !== 1
+  // A single review is an explicit choice; a bulk review only takes best releases the library still needs, however
+  // many rows it names.
+  const bulk = kind === 'bulk'
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const seenParts = new Set<string>()
   const rows: ResolvedRow[] = []
@@ -222,8 +241,8 @@ function resolveRows(
     }
     // The row offered a whole release when it was shown; a rescan since then can take it away.
     if (selection.whole_release && !wholeReleaseOf(result, release)) throw new HttpError(409, RELEASE_CHANGED)
-    if (batch) {
-      // A batch takes only the wanted options bulk review offers; the reason picks the copy the review shows.
+    if (bulk) {
+      // A bulk review takes only the wanted options it offers; the reason picks the copy the review shows.
       const unwanted = unwantedReason(result, selection.release)
       if (unwanted) {
         blockUnwanted(blocks, selection, release, unwanted)
@@ -325,19 +344,21 @@ async function collectDiskChecks(clients: DownloadClients, newUnits: SubmissionU
  * settles ownership, contested sources and disk space across them. Nothing is stored or sent: a review and an
  * acceptance both start here.
  *
- * `intent` says what a Usenet copy may cost (see `CopyIntent`). An `acceptance`, the default, and a
- * `bulk_review` only read stored Prowlarr results: no search and no NZB fetch. A `single_review` searches a
- * source without a fresh result and checks its candidates.
+ * `kind` decides which rules a selection must meet: a single review is an explicit choice of one release, a bulk
+ * review takes only the wanted options, one per season or cour. With `stage`, it decides what a Usenet copy may
+ * cost: a bulk review and any acceptance only read stored Prowlarr results, with no search and no NZB fetch; a
+ * single review searches a source without a fresh result and checks its candidates.
  */
 export async function planDownloads(
   config: Config,
   selections: DownloadSelection[],
-  options: { results: ResultItem[]; clients: DownloadClients; refresh?: boolean; intent?: PlanIntent },
+  options: PlanPass & { results: ResultItem[]; clients: DownloadClients; refresh?: boolean },
 ): Promise<PlannedDownloads> {
+  if (options.kind === 'single' && selections.length !== 1) throw new HttpError(400, SINGLE_REVIEW_SIZE)
   const blocks = new BlockedRows()
-  const rows = resolveRows(config, selections, options.results, blocks)
+  const rows = resolveRows(config, selections, options.results, blocks, options.kind)
   const { clients } = options
-  const review = { blocks, intent: options.intent ?? 'acceptance', ...(options.refresh ? { refresh: true } : {}) }
+  const review = { blocks, intent: intentOf(options), ...(options.refresh ? { refresh: true } : {}) }
   // Each client plans its own rows; torrents come first, so their units are listed before Usenet units.
   const adapters = Object.values(clients)
   const plans = new Map<DownloadProtocol, UnitPlan>()
@@ -441,17 +462,18 @@ export async function planDownloads(
 
 /**
  * Plans a review and pins its resolved selections into an expiring server-side plan the browser confirms by ID.
- * A review of one release may search Prowlarr and check NZBs for it; a bulk review reads what is stored.
+ * A single review may search Prowlarr and check NZBs for its release; a bulk review reads what is stored. The plan
+ * keeps the kind, so its acceptance applies the same rules.
  */
 export async function buildDownloadPlan(
   config: Config,
   selections: DownloadSelection[],
-  options: { results: ResultItem[]; clients: DownloadClients; refresh?: boolean },
+  options: { results: ResultItem[]; clients: DownloadClients; refresh?: boolean; kind: ReviewKind },
 ): Promise<{ review: DownloadPreflight; plan: StoredPlan }> {
-  const intent: PlanIntent = selections.length === 1 ? 'single_review' : 'bulk_review'
-  const planned = await planDownloads(config, selections, { ...options, intent })
+  const planned = await planDownloads(config, selections, { ...options, stage: 'review' })
   const plan = putPlan({
     config_generation: currentGeneration(),
+    kind: options.kind,
     selections: planned.selections,
     requires_whole_ack: planned.review.requires_whole_ack,
     requires_space_ack: planned.review.requires_space_ack,

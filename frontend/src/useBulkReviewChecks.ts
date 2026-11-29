@@ -187,7 +187,7 @@ export function usePreflight(
       const refresh = forced.current
       forced.current = false
       void api
-        .preflightDownload(latestSelections.current, refresh, controller.signal)
+        .preflightDownload(latestSelections.current, 'bulk', refresh, controller.signal)
         .then(preflight => {
           if (!controller.signal.aborted) setResult({ signature, preflight })
         })

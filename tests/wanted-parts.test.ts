@@ -13,9 +13,17 @@ import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { groupResults, upgradeSummary } from '../frontend/src/utils.js'
 import { resultItem } from './support/results.js'
-import { baseConfig, installRouter, releaseFixture, resultFixture } from './support/download-fixtures.js'
+import {
+  baseConfig,
+  installRouter,
+  releaseFixture,
+  resultFixture,
+  type RouterState,
+} from './support/download-fixtures.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { downloadClients } from '../server/download-clients.js'
+import { consumePlan } from '../server/download-plans.js'
+import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { ResultItem } from '../shared/contracts.js'
 
 const release = (fields: Partial<RecommendationRelease> = {}): RecommendationRelease => ({
@@ -267,7 +275,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
       const plan = await buildDownloadPlan(
         config,
         [0, 2, 3].map(release => ({ key: 'show-1', release })),
-        { results, clients: downloadClients(config) },
+        { kind: 'bulk', results, clients: downloadClients(config) },
       )
       assert.ok('review' in plan)
       assert.deepEqual(
@@ -277,6 +285,86 @@ describe('batch preflight refuses what bulk review does not offer', () => {
           [2, 'excluded', 'This cour is excluded from downloads.'],
         ],
       )
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('a bulk review of one row blocks it as a bulk review of several would', async () => {
+    const cleanup = installRouter({ calls: [] })
+    try {
+      // The library settled the part after bulk review listed it.
+      const results = [
+        resultFixture([releaseFixture({ releaseGroup: 'One' })], {
+          precise_part_ownership: true,
+          owned_by_part: { 'Cour 1': ['One'] },
+        }),
+      ] as unknown as ResultItem[]
+      const config = baseConfig({ download_mode: 'torrent_only' })
+      const { review, plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
+        results,
+        clients: downloadClients(config),
+        kind: 'bulk',
+      })
+      assert.deepEqual(
+        review.blocked.map(row => [row.release, row.code]),
+        [[0, 'owned']],
+      )
+      assert.deepEqual(plan.selections, [])
+      // A single review of the same release is an explicit choice and plans it.
+      const single = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
+        results,
+        clients: downloadClients(config),
+        kind: 'single',
+      })
+      assert.deepEqual(single.review.blocked, [])
+      assert.equal(single.plan.selections.length, 1)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('confirming a bulk plan left with one row applies the bulk rules to it', async () => {
+    const state: RouterState = { calls: [] }
+    const cleanup = installRouter(state)
+    try {
+      const hash = (digit: string) => digit.repeat(40)
+      const listed = (owned_by_part: Record<string, string[]>) =>
+        [
+          resultFixture(
+            [
+              releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
+              releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('2')] }),
+            ],
+            { precise_part_ownership: true, owned_by_part },
+          ),
+        ] as unknown as ResultItem[]
+      const config = baseConfig({ download_mode: 'torrent_only' })
+      // Cour 1 is already held, so the review keeps Cour 2 alone.
+      const { plan } = await buildDownloadPlan(
+        config,
+        [0, 1].map(release => ({ key: 'show-1', release })),
+        { results: listed({ 'Cour 1': ['One'] }), clients: downloadClients(config), kind: 'bulk' },
+      )
+      assert.deepEqual(
+        plan.selections.map(selection => selection.release),
+        [1],
+      )
+      // By the time the plan is confirmed, the library holds Cour 2 as well.
+      state.calls.length = 0
+      const { job, completion } = await acceptDownloadPlan(
+        config,
+        consumePlan(plan.id)!,
+        { disk_space: true },
+        listed({ 'Cour 1': ['One'], 'Cour 2': ['Two'] }),
+        downloadClients(config),
+      )
+      await completion
+      assert.deepEqual(
+        job.failures.map(failure => [failure.label, failure.code]),
+        [['show-1#1', 'owned']],
+      )
+      assert.ok(!state.calls.some(call => call.includes('/torrents/add')), 'nothing was sent to qBittorrent')
     } finally {
       cleanup()
     }
