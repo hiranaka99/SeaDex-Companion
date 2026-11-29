@@ -53,7 +53,7 @@ Rules that conflict with deliberate patterns in this codebase are switched off i
 - `npm run format:check` checks the source formatting with Prettier.
 - `npm run lint` checks the source with Oxlint.
 - `npm run typecheck` type-checks the server, the tests, and the frontend.
-- `npm test` builds the server and runs backend, HTTP, scheduling, and frontend utility regressions. `npm test -- episode-order release-actions` runs only the test files whose names contain one of the words. `TEST_REPORTER=dot npm test` prints a dot per test, the failures in full, and none of the application's log lines; the pre-commit hook runs it this way. Run tests through `npm test` rather than `node --test`: it gives them a temporary `DATA_DIR`, so they never read or clear your live data.
+- `npm test` builds the server and runs backend, HTTP, scheduling, and frontend utility regressions. `npm test -- episode-order release-actions` runs only the test files whose names contain one of the words. `TEST_REPORTER=dot npm test` prints a dot per test, the failures in full, and none of the application's log lines; the pre-push hook runs it this way. Run tests through `npm test` rather than `node --test`: it gives them a temporary `DATA_DIR`, so they never read or clear your live data.
 - `npm run build` builds the server and frontend for production.
 - `npm run test:browser` builds the frontend and checks browser workflows with isolated local fixtures. It defaults to Microsoft Edge on Windows; set `BROWSER_PATH` to a Chromium executable on other systems.
 - `npm run test:docker` builds a fresh image and checks startup, health, assets, authentication, persistence, download recovery, and shutdown in an isolated container.
@@ -100,13 +100,29 @@ To turn a case into a regression test, save its entries with `--save`, add the f
 
 See [maintainability notes](maintainability.md) for runtime ownership, persistence, and compatibility details.
 
+## Git hooks
+
+`npm ci` installs the [Husky](https://typicode.github.io/husky/) hooks in `.husky/`. Before each commit, the hook formats the staged files with Prettier and runs `npm run lint`. Before each push, the hook runs `npm run typecheck` and `TEST_REPORTER=dot npm test`, so commits stay quick and a push carries only checked code.
+
+## Continuous integration
+
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and every push to `main`, except when only Markdown files, `docs/` or `LICENSE` change. Three jobs run side by side:
+
+- **Format, lint, typecheck and test** runs `format:check`, `lint`, `typecheck` and `npm test`.
+- **Browser smoke test** runs `npm run test:browser` in the runner's Google Chrome. It is the longest job, so it does not wait for the others.
+- **Workflow security** audits the workflows and the Dependabot configuration with [zizmor](https://docs.zizmor.sh), configured in `.github/zizmor.yml`.
+
+The [Docker image workflow](../.github/workflows/docker.yml) builds the production image for amd64 and runs `tests/docker-smoke.mjs` against it. Pull requests run it when they change the image's packaging (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`, the package and lock files, `tsconfig.json`, `scripts/`) or the startup and update code the container checks cover (`server/index.ts`, `server/launcher.ts`, `server/runtime-identity.ts`, `server/updates.ts`). Every push to `main` runs it, which also keeps the build cache warm for releases. Add a file to its `paths` list when the container checks start to depend on it.
+
+The browser smoke test waits for app state, not for time. When a check needs the app's next status poll, it calls `pollStatusNow()`, which fires the poll the app makes when its tab becomes visible instead of waiting out the 10-second idle interval.
+
 ## Dependency updates
 
 [Dependabot](https://docs.github.com/code-security/dependabot) is configured in [`.github/dependabot.yml`](../.github/dependabot.yml). Every Monday it checks for new versions and opens pull requests, which run CI like any other pull request:
 
 - **npm** (`/` and `/frontend`): minor and patch updates are grouped into one pull request per directory for production packages and one for development packages. Each major update gets its own pull request. Releases younger than 3 days (7 for majors) are skipped, which gives the registry time to catch broken or compromised publishes. `@types/node` majors are ignored because they follow the Node.js runtime.
-- **GitHub Actions**: all action updates arrive in one pull request, with the pinned SHA and its version comment updated together.
-- **Docker**: proposes a new `node:<major>-alpine` base image. Patch and minor Node.js releases already arrive on every image build. A Node.js major update also needs `node-version` in both workflows, `engines` in `package.json`, and `@types/node` changed in the same pull request. Close pull requests for odd-numbered, non-LTS majors; Dependabot then ignores that version.
+- **GitHub Actions**: all action updates arrive in one pull request, with the pinned SHA and its version comment updated together. The same cooldown as npm applies.
+- **Docker**: proposes a new `node:<major>-alpine` base image, with the same cooldown as npm. Patch and minor Node.js releases already arrive on every image build. A Node.js major update also needs `node-version` in every workflow, `engines` in `package.json`, and `@types/node` changed in the same pull request. Close pull requests for odd-numbered, non-LTS majors; Dependabot then ignores that version.
 
 Dependabot security updates are separate from this schedule. They open a pull request as soon as an advisory affects a locked version, with no cooldown.
 
@@ -131,7 +147,7 @@ Before publishing:
 4. Commit the changes and push the commit and matching version tag, such as `v2.6.1`.
 5. Publish the GitHub release using that tag and the release notes, then verify the Docker publishing workflow completes successfully.
 
-The release tag must match both package versions. A stable release such as `v2.6.1` publishes `:2.6.1`, `:2.6`, and `:latest`; prereleases publish only their full version tag. The workflow validates the package versions, runs the linter and the server tests, and builds the production Dockerfile before pushing images.
+The release tag must match both package versions. A stable release such as `v2.6.1` publishes `:2.6.1`, `:2.6`, and `:latest`; prereleases publish only their full version tag. The workflow validates the package versions, runs the same checks as CI (formatting, lint, typecheck, server tests and the browser smoke test), and builds the production Dockerfile before pushing images. It installs packages without the npm cache, so nothing another workflow cached can reach the published image or update package.
 
 To rerun publication, use **Actions → Publish Docker image → Run workflow** with an existing release tag and the prerelease option when appropriate. Publishing an image does not update running containers. Users either install the release in-app or pull the image and recreate their containers.
 
