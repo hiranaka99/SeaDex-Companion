@@ -11,7 +11,7 @@ import type {
 } from '../shared/usenet-contracts.js'
 import { buildReview, optionAvailabilityKey, reviewProtocol, usenetEligibility } from '../frontend/src/bulk-review.js'
 import { serviceOfField } from '../frontend/src/config-services.js'
-import { awaitsCheck, downloadRoutes } from '../frontend/src/download-routes.js'
+import { awaitsCheck, downloadRoutes } from '../frontend/src/send-routes.js'
 import type { Config } from '../frontend/src/types.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { availabilityKey } from '../frontend/src/usenet-observation.js'
@@ -301,6 +301,27 @@ test('a release a file-list search can look for counts as eligible for Usenet', 
   assert.equal(buildReview(results, usenetEligibility(null, USENET), USENET).ready.length, 0)
   const torrentOnly = downloadRoutes({ ...USENET_CONFIG, download_mode: 'torrent_only' })
   assert.equal(buildReview(results, usenetEligibility(rows, torrentOnly), torrentOnly).ready.length, 0)
+})
+
+test('bulk review searches Usenet only for releases the server may look up there', () => {
+  const searched = (config: Config, release: Release) => downloadRoutes(config).usenetSearchable(release)
+  assert.equal(searched(USENET_CONFIG, release()), true, 'a public hash with a hash indexer enabled')
+  const noIndexer = { ...USENET_CONFIG, animetosho_enabled: false, amenzb_enabled: false }
+  assert.equal(searched(noIndexer, release()), false, 'a public hash with no hash indexer enabled')
+  const usenetProwlarr: Config = {
+    ...USENET_CONFIG,
+    prowlarr_enabled: true,
+    prowlarr_url: PROWLARR_CONFIG.prowlarr_url,
+    prowlarr_key_configured: true,
+    prowlarr_coverage: { trackers: [], usenet: true },
+  }
+  assert.equal(searched(usenetProwlarr, privateRelease), true, 'Prowlarr has a Usenet indexer')
+  assert.equal(
+    searched({ ...usenetProwlarr, prowlarr_coverage: { trackers: [], usenet: false } }, privateRelease),
+    false,
+  )
+  assert.equal(searched({ ...usenetProwlarr, sabnzbd_url: '' }, privateRelease), false, 'no SABnzbd')
+  assert.equal(searched({ ...USENET_CONFIG, download_mode: 'torrent_only' }, release()), false)
 })
 
 test('bulk review offers torrents as the download mode and Prowlarr coverage allow', () => {

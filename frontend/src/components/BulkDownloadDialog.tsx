@@ -23,7 +23,7 @@ import {
 } from '../bulk-review'
 import { usePreflight, useReviewAvailability, useReviewChecks } from '../useBulkReviewChecks'
 import { checkBlockedReason, plannedProof, usageText, verifyProgressText } from '../usenet-review'
-import { awaitsCheck, type DownloadRoutes } from '../download-routes'
+import { awaitsCheck, type DownloadRoutes } from '../send-routes'
 
 type ViewId = 'ready' | 'unavailable'
 

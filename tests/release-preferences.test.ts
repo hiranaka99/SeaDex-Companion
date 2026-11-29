@@ -25,7 +25,7 @@ import {
   unreachableTrackerReason,
 } from '../shared/settings.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { prowlarrReady } from '../frontend/src/download-routes.js'
+import { sendReadiness } from '../shared/send-routes.js'
 import type { TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
@@ -633,10 +633,10 @@ test('reachable-tracker mode lets Prowlarr look for private-tracker releases, as
       baseUrl: 'http://prowlarr.test',
       apiKey: 'key',
     })
-    assert.equal(prowlarrReady(publicConfig({ ...config, tracker_mode })), true)
+    assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode })).privateSearch, true)
   }
   assert.equal(privateSearchSettings({ ...config, tracker_mode: 'public' }), null)
-  assert.equal(prowlarrReady(publicConfig({ ...config, tracker_mode: 'public' })), false)
+  assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode: 'public' })).privateSearch, false)
 })
 
 test('private and public tracker modes sign their results as before, and reachable-tracker mode adds what Prowlarr covers', () => {

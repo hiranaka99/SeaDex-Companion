@@ -31,7 +31,7 @@ import { applyConfigUpdate, publicConfig } from '../server/config.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import type { Config, ResultItem } from '../server/types.js'
 import { currentDownloadAssociations } from '../frontend/src/download-store.js'
-import { findsPrivateTorrent } from '../frontend/src/download-routes.js'
+import { downloadRoutes } from '../frontend/src/send-routes.js'
 import type { DownloadProgress } from '../shared/download-contracts.js'
 import { baseConfig, purgeTestDataDir, resultFixture, releaseFixture, QB, SAB } from './support/download-fixtures.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
@@ -1046,12 +1046,16 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
       ...publicConfig(prowlarrConfig()),
     }
     const release = privateResults()[0].releases[0]
-    assert.equal(findsPrivateTorrent(release, config), false, 'unknown coverage offers nothing')
-    assert.equal(findsPrivateTorrent(release, { ...config, prowlarr_coverage: { trackers: [], usenet: true } }), false)
-    assert.equal(
-      findsPrivateTorrent(release, { ...config, prowlarr_coverage: { trackers: ['ab'], usenet: true } }),
-      true,
-    )
+    /** The browser offers the release's torrent through Prowlarr. */
+    const viaProwlarr = (coverage?: { trackers: string[]; usenet: boolean }) =>
+      downloadRoutes({ ...config, ...(coverage ? { prowlarr_coverage: coverage } : {}) }).release(
+        {},
+        release,
+        undefined,
+      ).torrent.viaProwlarr
+    assert.equal(viaProwlarr(), false, 'unknown coverage offers nothing')
+    assert.equal(viaProwlarr({ trackers: [], usenet: true }), false)
+    assert.equal(viaProwlarr({ trackers: ['ab'], usenet: true }), true)
 
     // Without a Usenet indexer, no Prowlarr search is offered for the release.
     state.indexers = INDEXERS.filter(indexer => indexer.protocol !== 'usenet')

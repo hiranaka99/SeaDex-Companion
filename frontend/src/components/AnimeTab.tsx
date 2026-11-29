@@ -13,7 +13,7 @@ import {
   Fragment,
 } from 'react'
 import { ResultItem, Config, Status, GroupedCard, LibraryFilterRequest } from '../types'
-import { downloadRoutes } from '../download-routes'
+import { downloadRoutes } from '../send-routes'
 import {
   groupResults,
   seasonLabel,

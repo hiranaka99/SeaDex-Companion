@@ -4,7 +4,7 @@ import type { Release, ResultItem } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { releaseIdentity } from '../shared/releases.js'
-import { downloadRoutes } from '../frontend/src/download-routes.js'
+import { downloadRoutes } from '../frontend/src/send-routes.js'
 import type { DiskSpaceCheck, DownloadMode, DownloadPreflight } from '../shared/download-contracts.js'
 import type { SendOutcome } from '../frontend/src/api.js'
 import {
@@ -154,7 +154,23 @@ test('a release no route can send names why in its verdict', () => {
   assert.equal(torrentOnly.facts, '', 'Nothing is sent, so nothing is said about what a send covers')
 
   const either = verdictFor(config('choose'), season([privateRelease]), { availability: row('no_match') })
-  assert.equal(either.reason, 'No public magnet: AB is a private tracker; No Usenet copy found')
+  assert.equal(
+    either.reason,
+    'No public magnet: AB is a private tracker; Usenet needs Prowlarr with a Usenet indexer for private-tracker releases',
+  )
+  const ruledOut = verdictFor(config('usenet_only'), season([publicRelease]), { availability: row('no_match') })
+  assert.equal(ruledOut.reason, 'No Usenet copy found')
+})
+
+test('a public release with no hash indexer enabled says Usenet needs one, and still sends its torrent', () => {
+  const noIndexer = { animetosho_enabled: false, amenzb_enabled: false }
+  const availability = row('not_configured')
+  const usenetOnly = verdictFor(config('usenet_only', noIndexer), season([publicRelease]), { availability })
+  assert.equal(usenetOnly.enabled, false)
+  assert.equal(usenetOnly.reason, 'Usenet needs a hash indexer for public releases')
+  const choose = verdictFor(config('choose', noIndexer), season([publicRelease]), { availability })
+  assert.equal(choose.protocol, 'torrent')
+  assert.equal(choose.enabled, true)
 })
 
 test('a proven Usenet copy sends the whole source to SABnzbd', () => {

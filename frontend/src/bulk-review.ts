@@ -4,7 +4,7 @@ import type { UsenetAvailabilityResult } from '../../shared/usenet-contracts.js'
 import type { Release, ResultItem } from './types.js'
 import { availabilityKey } from './usenet-observation.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
-import type { DownloadRoutes } from './download-routes.js'
+import type { DownloadRoutes } from './send-routes.js'
 
 export interface IndexedRelease {
   index: number

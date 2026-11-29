@@ -3,7 +3,7 @@ import { releaseIdentity } from '../../shared/releases'
 import * as api from './api'
 import type { DownloadProtocol, UsenetAvailabilityResult } from './api'
 import type { DownloadEntry } from './download-entry'
-import { downloadRoutes, type DownloadRoutes, type ReleaseRoute } from './download-routes'
+import { downloadRoutes, type DownloadRoutes, type ReleaseRoute } from './send-routes'
 import { reloadDownloads } from './download-store'
 import {
   createReleaseSends,

@@ -7,7 +7,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Config, Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel, sizeDelta } from '../utils'
-import type { DownloadRoutes } from '../download-routes'
+import type { DownloadRoutes } from '../send-routes'
 import { buttonBase, cx, downloadTextTone } from '../styles'
 import Icon from './Icons'
 import { DownloadActions, ImportStatusLine } from './DownloadsPanel'
