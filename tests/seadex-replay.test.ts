@@ -63,6 +63,20 @@ test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, whatever i
   ])
 })
 
+test('replaying the real Mushoku Tensei Season 2 catalog starts Diddy one episode early, as it files episode 0 as a special', async () => {
+  const { result, violations } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    listedReleases(result).filter(([, group]) => group?.endsWith('(Nyaa)')),
+    [
+      ['Cour 1', 'MTBB (Nyaa)', 'Eps 0–12'],
+      ['Cour 1', 'Diddy (Nyaa)', 'Eps 1–12'],
+      ['Cour 2', 'Diddy (Nyaa)', 'Eps 13–24'],
+      ['Cour 2', 'MTBB (Nyaa)', 'Eps 13–24'],
+    ],
+  )
+})
+
 test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 3 - 14" as episode 14', async () => {
   const { result, violations } = await replaySeason('attack-on-titan-s3.json', 'season 3')
   assert.deepEqual(violations, [])
