@@ -83,7 +83,7 @@ export function sectionRows(rows: HistoryRow[]): Array<{ type: string; rows: His
   for (const row of rows) {
     const type = historyRowType(row)
     const last = sections[sections.length - 1]
-    if (last && last.type === type) last.rows.push(row)
+    if (last?.type === type) last.rows.push(row)
     else sections.push({ type, rows: [row] })
   }
   return sections

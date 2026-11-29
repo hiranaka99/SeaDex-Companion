@@ -230,8 +230,9 @@ async function prowlarrCopy(
         ...(spend.cancellable ? { cancellable: true } : {}),
       }
       // Failures come back as states of the source; only a defect lands here, and its text is not logged.
-      void resolveSource(config, source, searchContext(request.result, request.release), options).catch(error =>
-        log('WARNING', `Prowlarr NZB search stopped: ${error instanceof Error ? error.name : 'unknown error'}`),
+      void resolveSource(config, source, searchContext(request.result, request.release), options).catch(
+        (error: unknown) =>
+          log('WARNING', `Prowlarr NZB search stopped: ${error instanceof Error ? error.name : 'unknown error'}`),
       )
     }
   }

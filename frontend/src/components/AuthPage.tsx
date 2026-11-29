@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useId, useState } from 'react'
+import { type SubmitEvent, useEffect, useId, useState } from 'react'
 import * as api from '../api'
 import type { AuthState } from '../types'
 import { buttonPrimary, control } from '../styles'
@@ -61,7 +61,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
     return () => controller.abort()
   }, [])
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy) return
     setError('')

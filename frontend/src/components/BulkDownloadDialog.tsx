@@ -1,5 +1,5 @@
 import { rowKey } from '../../../shared/ids.js'
-import { ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Release, ResultItem } from '../types'
 import { formatBytes, seasonLabel } from '../utils'
 import { cx } from '../styles'

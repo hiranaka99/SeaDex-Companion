@@ -9,12 +9,12 @@ import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { spaceVerdict } from '../server/download-client-types.js'
 import { consumePlan } from '../server/download-plans.js'
-import { acceptDownloadPlan, PlanRejected, receiptFromJob } from '../server/download-submit.js'
+import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { addDownloadRecord, downloadRecords, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
 import { collectDownloadProgress } from '../server/download-progress.js'
-import { ResultItem } from '../server/types.js'
+import { type ResultItem } from '../server/types.js'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 
@@ -865,7 +865,7 @@ test('a review whose every selection was blocked is refused at acceptance instea
     )
     await assert.rejects(
       acceptDownloadPlan(config, consumePlan(built.review.plan_id)!, undefined, [], downloadClients(config)),
-      (error: PlanRejected) => error.status === 409 && /Nothing in this review/.test(error.message),
+      (error: PlanRejected) => error.status === 409 && error.message.includes('Nothing in this review'),
     )
   } finally {
     cleanup()

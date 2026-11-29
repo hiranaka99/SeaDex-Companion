@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { ScanSchedule } from '../../types'
+import { type ScanSchedule } from '../../types'
 import Icon from '../Icons'
 import { nextScanTime } from '../../../../shared/scan-schedule'
 import { buttonBase, control, cx } from '../../styles'

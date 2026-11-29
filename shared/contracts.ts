@@ -1,4 +1,5 @@
 import type { DownloadMode } from './download-contracts.js'
+import type { TorrentFiles } from './download-estimate.js'
 
 /**
  * A torrent SeaDex lists on a private tracker, without a public info hash. Its file list identifies it, so a
@@ -101,7 +102,7 @@ export interface Release {
   /** Static availability of usable torrent hashes. Usenet availability is a separate lookup. */
   torrent_available: boolean
   selected_files?: string[]
-  torrent_files?: import('./download-estimate.js').TorrentFiles[]
+  torrent_files?: TorrentFiles[]
   /** Private-tracker torrents behind this release, which only Prowlarr can find. Empty for public releases. */
   private_sources?: PrivateSource[]
   /** The release the saved preferences pick as the download target for its season or cour. */

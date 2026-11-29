@@ -405,7 +405,7 @@ function scheduleHashRefresh(config: Config, hash: string, refresh: boolean, bac
   const chain = parts().refreshes.start(key, { background }, flight =>
     resolveUsenetHash(config, hash, refresh, background, () => flight.current),
   )
-  void chain.promise.catch(error =>
+  void chain.promise.catch((error: unknown) =>
     log('WARNING', `Usenet availability refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`),
   )
 }

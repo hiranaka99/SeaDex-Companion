@@ -68,7 +68,7 @@ before(async () => {
 })
 
 after(async () => {
-  if (child && child.exitCode === null) {
+  if (child?.exitCode === null) {
     child.kill('SIGTERM')
     await once(child, 'exit')
   }

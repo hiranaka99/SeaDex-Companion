@@ -178,7 +178,7 @@ async function main(): Promise<void> {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.on(signal, () => {
       stopping = true
-      if (child && child.exitCode === null) child.kill(signal)
+      if (child?.exitCode === null) child.kill(signal)
       else process.exit(0)
     })
   }

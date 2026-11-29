@@ -382,7 +382,7 @@ const nzbReferences = (record: SearchRecord | undefined): string =>
   (record?.candidates ?? [])
     .flatMap(candidate => (candidate.check?.nzb_sha256 ? [candidate.check.nzb_sha256] : []))
     .sort()
-    .join()
+    .join(',')
 
 /**
  * Search records, usage counters and the sweep summary persist as one atomic snapshot; NZBs are separate

@@ -275,6 +275,8 @@ export function candidateFinding(candidate: UsenetCandidate): CandidateFinding {
       const names = namesMatched(candidate)
       return { text: `Sizes differ from the listed release${names ? `; ${names}` : ''}`, tone: 'warn' }
     }
+    case undefined:
+      break
   }
   // A checked candidate without a proof level: say what was counted.
   return {
@@ -319,6 +321,11 @@ export function candidateConfirmText(candidate: UsenetCandidate, group: string):
       const names = namesMatched(candidate)
       return `Its sizes differ from the files SeaDex lists for ${group}${names ? `; ${names}` : ''}.`
     }
+    // A proven copy is sent without asking, so it has no confirmation text.
+    case 'exact':
+    case 'near_exact':
+    case undefined:
+      break
   }
   return candidate.sizes_known
     ? `Only ${candidate.files_matched} of ${candidate.files_expected} episode files match what SeaDex lists for ${group}.`

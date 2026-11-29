@@ -57,6 +57,8 @@ export const getDownloadSnapshot = () => snapshot
 export const getUnavailableClients = () => unavailableClients
 
 /** A background tab reads nothing; it catches up as soon as it is shown again. */
+// `document?.hidden` would throw where `document` is not declared at all, as in the Node tests.
+// oxlint-disable-next-line typescript/prefer-optional-chain
 const pageHidden = () => typeof document !== 'undefined' && document.hidden
 
 export function refreshDownloads(): Promise<void> {

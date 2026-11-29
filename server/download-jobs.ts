@@ -87,7 +87,7 @@ function decodeJobs(value: unknown): DownloadJob[] {
   const container = object(value)
   const rawJobs: unknown[] = Array.isArray(value)
     ? value
-    : container && container.version === 2 && Array.isArray(container.jobs)
+    : container?.version === 2 && Array.isArray(container.jobs)
       ? container.jobs
       : []
   return rawJobs.flatMap(raw => {

@@ -12,7 +12,7 @@ import {
   type ReactNode,
   Fragment,
 } from 'react'
-import { ResultItem, Config, Status, GroupedCard, LibraryFilterRequest } from '../types'
+import { type ResultItem, type Config, type Status, type GroupedCard, type LibraryFilterRequest } from '../types'
 import { browserSendRoutes } from '../send-routes'
 import {
   groupResults,
@@ -29,7 +29,7 @@ import Card from './Card'
 import BulkDownloadDialog from './BulkDownloadDialog'
 import BulkCancelDialog from './BulkCancelDialog'
 import ErrorBoundary from './ErrorBoundary'
-import Icon, { IconName } from './Icons'
+import Icon, { type IconName } from './Icons'
 import { useToast } from './Toast'
 import * as api from '../api'
 import { buttonBase, buttonPrimary, control, cx } from '../styles'
@@ -408,7 +408,7 @@ export default function AnimeTab({
                     .restoreReleaseChanges(reviewed)
                     .then(() => onResultsChanged())
                     .then(() => toast.show('Changes are unseen again', 'success'))
-                    .catch(error => toast.show(`Could not undo: ${errorMessage(error)}`, 'error'))
+                    .catch((error: unknown) => toast.show(`Could not undo: ${errorMessage(error)}`, 'error'))
                 },
               }
             : undefined,

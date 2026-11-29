@@ -350,7 +350,7 @@ export async function fetchProviderNzb(
       fetchImpl,
     )
   } catch (error) {
-    throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message)
+    throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message, { cause: error })
   }
   const status = httpStatusFailure(response, provider)
   if (status) throw new Error(status.message)
@@ -358,7 +358,7 @@ export async function fetchProviderNzb(
   try {
     read = await readNzb(response, { indexer: provider })
   } catch (error) {
-    throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message)
+    throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message, { cause: error })
   }
   if (read.kind === 'failed') throw new Error(read.failure.message)
   return read.bytes

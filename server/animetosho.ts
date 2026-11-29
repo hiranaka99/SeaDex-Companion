@@ -176,7 +176,7 @@ export async function testAnimeTosho(settings: ProviderSettings, fetchImpl: type
   try {
     response = await originRequest(lookupRequest(settings, '/api?t=caps', 'application/xml'), fetchImpl)
   } catch (error) {
-    throw new Error(lookupFailure(error, settings).message)
+    throw new Error(lookupFailure(error, settings).message, { cause: error })
   }
   const status = httpStatusFailure(response, 'AnimeTosho')
   if (status) throw new Error(status.message)
@@ -185,7 +185,7 @@ export async function testAnimeTosho(settings: ProviderSettings, fetchImpl: type
   try {
     bytes = await readResponseCapped(response, LOOKUP_MAX_BYTES)
   } catch (error) {
-    throw new Error(lookupFailure(error, settings).message)
+    throw new Error(lookupFailure(error, settings).message, { cause: error })
   }
   let document: unknown
   try {
@@ -193,6 +193,7 @@ export async function testAnimeTosho(settings: ProviderSettings, fetchImpl: type
   } catch (error) {
     throw new Error(
       error instanceof NewznabXmlError ? safeText(error.message) : 'AnimeTosho capabilities response could not be read',
+      { cause: error },
     )
   }
   if (!isRecord(document) || !isRecord(document.caps)) {

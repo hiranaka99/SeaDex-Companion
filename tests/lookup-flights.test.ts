@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import {
-  Flight,
+  type Flight,
   FlightTable,
   LookupEpoch,
   LookupGuardTimeout,

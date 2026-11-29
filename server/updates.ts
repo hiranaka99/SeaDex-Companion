@@ -79,8 +79,7 @@ function imageRuntime(): RuntimeIdentity | null {
 export function isUpdateManifest(value: unknown): value is UpdateManifest {
   const record = value as Partial<UpdateManifest> | null
   return Boolean(
-    record &&
-    record.format === 1 &&
+    record?.format === 1 &&
     typeof record.version === 'string' &&
     VERSION_PATTERN.test(record.version) &&
     record.bundle &&
@@ -335,6 +334,6 @@ export function reportUpdateState(): void {
   if (status.current !== status.image)
     log('INFO', `Running in-app update v${status.current} on Docker image v${status.image}`)
   const failure = status.last_failure
-  if (failure && failure.restored === APP_VERSION)
+  if (failure?.restored === APP_VERSION)
     log('WARNING', `Update v${failure.version} ${failure.reason}; SeaDex Companion returned to v${failure.restored}`)
 }
