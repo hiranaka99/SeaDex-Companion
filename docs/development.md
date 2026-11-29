@@ -90,9 +90,13 @@ A multi-series release (see `GLOSSARY.md`) needs each part's AniList title, whic
 npm run replay:seadex -- --alid 3455 --episodes 26 --title "To LOVE-Ru"
 ```
 
-For an entry that TVDB splits into several Sonarr seasons (split seasons), pass `--split` with each season's episode count instead of `--episodes` and `--season`, for example `npm run replay:seadex -- --alid 269 --split 20,21,22,28,21,24,16,18,22,35,6,21,40,28,22,22` for Bleach. It prints every split season's releases and, for each release that covers more than its season, the seasons and files of its whole release. `replaySplitCatalog` does the same from a test.
+For an entry that TVDB splits into several Sonarr seasons (split seasons), pass `--split` with each season's episode count instead of `--episodes` and `--season`, for example `npm run replay:seadex -- --alid 269 --split 20,21,22,28,21,24,16,18,22,35,6,21,40,28,22,22` for Bleach. It prints every split season's releases and, for each release that covers more than its season, the seasons and files of its whole release. `replaySplitCatalog` does the same from a test, as `tests/seadex-replay.test.ts` does with Bleach. Both replays pass their results through `normalizeResults`, so they check the results as the app serves them.
 
-To turn a case into a regression test, save the entries under `tests/fixtures/seadex/` and call `replayCatalog` from `tests/support/seadex-replay.ts`, as `tests/seadex-replay.test.ts` does. Each part there takes an optional `title`, as `--title` does.
+Saved entries live in `tests/fixtures/seadex/`. `tests/fixtures/seadex/cases.json` says for each fixture what it holds, when it was fetched, and the cases it is replayed in (a season with its parts and options, or a `split`, with the same options as the command line). `npm run replay:seadex -- --case bleach` replays every case of one fixture.
+
+Each fixture's replayed listing is recorded beside it in `<fixture>.listing.txt`, and `npm test -- seadex-listings` fails when a replay lists anything else. After a change to the catalog, season assessment or the season scope that moves a listing on purpose, run `UPDATE_LISTINGS=1 npm test -- seadex-listings` and read the diff of the listing files: every line it changes is a listing the change moved.
+
+To turn a case into a regression test, save its entries with `--save`, add the fixture and its cases to `cases.json`, record its listing with `UPDATE_LISTINGS=1`, and assert what the listing means with `replayCase` from `tests/support/seadex-replay.ts`, as `tests/seadex-replay.test.ts` does.
 
 See [maintainability notes](maintainability.md) for runtime ownership, persistence, and compatibility details.
 

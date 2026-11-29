@@ -1,5 +1,5 @@
 import { loadCatalogPage } from './catalog-client.js'
-import { episodeFromFilename, type ParsedEpisode } from './matching.js'
+import { listedEpisodes, numberedSeasons, seasonFiles } from './season-scope.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { filesSourceId } from './source-files.js'
@@ -26,26 +26,6 @@ export function guessQuality(filename: string): string {
   return `${resolution} ${source}`.trim()
 }
 
-export function seasonsFromFiles(files: JsonObject[] = []): Set<number> {
-  const seasons = new Set<number>()
-  for (const file of files) {
-    for (const match of String(file.name || '').matchAll(/S(\d{1,3})E(\d{1,3})/gi)) seasons.add(Number(match[1]))
-  }
-  return seasons
-}
-
-/** Episode numbers from the release's video files, preferring explicit episode labels over incidental numbers in extras. */
-function candidateEpisodes(candidate: ReleaseCandidate): number[] {
-  const parsed = (candidate.source_files || [])
-    .map(file => episodeFromFilename(file.name))
-    .filter((item): item is ParsedEpisode => item !== null)
-  const episodes = parsed.some(item => item.explicit) ? parsed.filter(item => item.explicit) : parsed
-  return episodes
-    .map(item => item.episode)
-    .filter(Number.isInteger)
-    .sort((left, right) => left - right)
-}
-
 /**
  * Groups upload a season either as one batched torrent or as multiple
  * complementary torrents (per-episode uploads or partial batches). Complementary
@@ -60,7 +40,7 @@ export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): Re
     const key = `${candidate.releaseGroup.trim().toLowerCase()}\0${String(candidate.tracker || '')
       .trim()
       .toLowerCase()}`
-    const episodes = candidateEpisodes(candidate)
+    const episodes = listedEpisodes(candidate)
     const groupSets = sets.get(key) || []
     // Without episode coverage, separate uploads may be alternate full batches.
     let target = episodes.length
@@ -83,8 +63,8 @@ export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): Re
       }
       const members = [...set.members].sort(
         (left, right) =>
-          (candidateEpisodes(left)[0] ?? Number.POSITIVE_INFINITY) -
-          (candidateEpisodes(right)[0] ?? Number.POSITIVE_INFINITY),
+          (listedEpisodes(left)[0] ?? Number.POSITIVE_INFINITY) -
+          (listedEpisodes(right)[0] ?? Number.POSITIVE_INFINITY),
       )
       merged.push({
         ...members[0],
@@ -118,36 +98,24 @@ export async function seadexBest(
       // scanner can then mark the mapped season as uncovered (with its page
       // link) instead of incorrectly claiming that it is not listed at all.
       if (!torrents.length) continue
-      const torrentInfos: Array<[JsonObject, JsonObject[], Set<number>]> = []
+      const torrentInfos: Array<[JsonObject, { name: string; length: number }[], Set<number>]> = []
       const entrySeasons = new Set<number>()
       for (const torrent of torrents) {
-        const files = torrent.files || []
-        const seasons = seasonsFromFiles(files)
+        const files = (torrent.files || []).map((file: JsonObject) => ({
+          name: String(file.name || ''),
+          length: Number(file.length || 0),
+        }))
+        const seasons = numberedSeasons(files)
         for (const season of seasons) entrySeasons.add(season)
         torrentInfos.push([torrent, files, seasons])
       }
-      for (const [torrent, files, detectedSeasons] of torrentInfos) {
+      for (const [torrent, allFiles, detectedSeasons] of torrentInfos) {
         const seasons = detectedSeasons.size ? detectedSeasons : entrySeasons.size ? entrySeasons : new Set([0])
-        const quality = guessQuality(files.map(file => file.name || '').join(' '))
-        const sizes = new Map<number, number>()
-        const counts = new Map<number, number>()
-        for (const file of files) {
-          const season = Number(String(file.name || '').match(/S(\d{1,3})E/i)?.[1] || 0)
-          sizes.set(season, (sizes.get(season) || 0) + (file.length || 0))
-          counts.set(season, (counts.get(season) || 0) + 1)
-        }
+        const quality = guessQuality(allFiles.map(file => file.name).join(' '))
         for (const season of seasons) {
           entry.seasons[season] ||= { candidates: [] }
-          let size = sizes.get(season) || 0
-          let count = counts.get(season) || 0
-          if (!size && season !== 0) size = sizes.get(0) || 0
-          if (!count && season !== 0) count = counts.get(0) || 0
-          const seasonFiles =
-            detectedSeasons.size > 1
-              ? files.filter(file => Number(String(file.name || '').match(/S(\d{1,3})E/i)?.[1] || 0) === season)
-              : files
+          const { files: ownFiles, size, count } = seasonFiles(allFiles, season, detectedSeasons)
           const hash = String(torrent.infoHash || '')
-          const allFiles = files.map(file => ({ name: String(file.name || ''), length: Number(file.length || 0) }))
           // SeaDex withholds a private tracker's info hash ("<redacted>") but still lists the torrent's files.
           const privateSource =
             !normalizeInfoHash(hash) &&
@@ -171,18 +139,8 @@ export async function seadexBest(
             info_hashes: hash ? [hash] : [],
             ...(privateSource ? { private_sources: [privateSource] } : {}),
             is_best: Boolean(torrent.isBest),
-            source_files: seasonFiles.map(file => ({
-              name: String(file.name || ''),
-              length: Number(file.length || 0),
-            })),
-            torrent_files: hash
-              ? [
-                  {
-                    hash: hash.toLowerCase(),
-                    files: files.map(file => ({ name: String(file.name || ''), length: Number(file.length || 0) })),
-                  },
-                ]
-              : [],
+            source_files: ownFiles.map(file => ({ ...file })),
+            torrent_files: hash ? [{ hash: hash.toLowerCase(), files: allFiles.map(file => ({ ...file })) }] : [],
           }
           entry.seasons[season].candidates.push(release)
         }

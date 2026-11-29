@@ -39,8 +39,9 @@ function selectedFilesOf(release: Release): string[] {
 }
 
 /**
- * Selected files by the episode each names, read as file scoping reads them: explicitly labelled episodes win over
- * unlabelled numbers. Files that name no episode are left out.
+ * Selected files by the episode each names, read on their own rather than through the season scope, so the rule
+ * checks the scope instead of repeating it: explicitly labelled episodes win over unlabelled numbers. Files that name
+ * no episode are left out.
  */
 function filesByEpisode(files: string[]): Map<string, string[]> {
   const parsed = files.flatMap(file => {

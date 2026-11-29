@@ -13,20 +13,17 @@ import type { TrackerMode } from '../shared/contracts.js'
 import {
   effectiveSeasonParts,
   entryParts,
-  episodeMisfit,
   exclusionReason,
-  type EpisodeFit,
   isDownloadable,
   localPartOwnership,
   seadexSlot,
   pickBest,
-  scopeReleaseToPart,
-  scopeReleaseToSeasonRange,
   commonBestRelease,
   orderedPartReleases,
   releaseDict,
 } from './matching.js'
 import { verifyPart, type PartVerification } from './verification.js'
+import { listForSeason, seasonScope, type EpisodeFit, type SeasonShape } from './season-scope.js'
 import { sameRelease } from '../shared/releases.js'
 import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
@@ -350,7 +347,6 @@ export function assessSeason({
   const anilistEpisodes = (index: number) =>
     multiSeasonSplit ? Number(spanEpisodes || 0) : Number(anilistParts[index]?.episodeCount || 0)
   const fitOf = (candidate: ReleaseCandidate, partIndex: number): EpisodeFit => ({
-    season,
     covered: multiSeasonSplit ? Number(spanEpisodes || 0) : Number(parts[partIndex].episodeCount || 0),
     seasonEpisodes,
     // A release several parts list holds the AniList episodes of each of them.
@@ -381,14 +377,31 @@ export function assessSeason({
       unavailableParts.push({ label: partName(label), reason: 'No releases available on SeaDex' })
       continue
     }
-    const slotCandidates = multiSeasonSplit
-      ? slot.candidates.flatMap(candidate => {
-          const episodeNumbers =
-            part.episodeNumbers || Array.from({ length: Number(part.episodeCount || 0) }, (_, index) => index + 1)
-          const scoped = scopeReleaseToSeasonRange(candidate, episodeNumbers, currentEpisodeOffset, season)
-          return scoped ? [scoped] : []
-        })
-      : slot.candidates
+    // What the season takes of each release. The files of a multi-series release are matched against the part's
+    // AniList title and Sonarr's titles for this season alone, as a title for every season names the whole series.
+    const shape: SeasonShape = {
+      season,
+      offset: currentEpisodeOffset,
+      titles: [
+        ...(part.title ? [part.title] : []),
+        ...(item.alternate_titles || [])
+          .filter(alternate => alternate.season === season)
+          .map(alternate => alternate.title),
+      ],
+      take: multiSeasonSplit
+        ? {
+            split:
+              part.episodeNumbers || Array.from({ length: Number(part.episodeCount || 0) }, (_, index) => index + 1),
+          }
+        : { parts: parts.length, episodes: part.episodeCount },
+    }
+    // The catalog is shared between library titles, so each release is listed for the season as a copy, with the
+    // episode order it does not fit judged on the release as listed. A split season lists only the releases holding
+    // its own episodes.
+    const slotCandidates = slot.candidates.flatMap(candidate => {
+      const listed = listForSeason(candidate, shape, checksFit ? fitOf(candidate, partIndex) : undefined)
+      return listed ? [listed] : []
+    })
     // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
     // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
     const publicOnly = settings.trackers === 'public'
@@ -404,16 +417,13 @@ export function assessSeason({
       unavailableParts.push({ label: partName(label), reason: PRIVATE_ONLY_REASON })
       continue
     }
-    // The catalog is shared between library titles, so exclusions are noted on copies. Episode numbering is judged
-    // on the release as listed, before scoping keeps only the episodes a part needs.
     const noteExclusion = (candidate: ReleaseCandidate): ReleaseCandidate => {
-      const misfit = checksFit ? episodeMisfit(candidate, fitOf(candidate, partIndex)) : undefined
+      const misfit = candidate.episode_misfit
       if (misfit)
         return {
           ...candidate,
           excluded_by: episodeMisfitReason(candidate.releaseGroup, season, misfit),
           excluded_kind: 'episode_order',
-          episode_misfit: misfit,
         }
       const reason = exclusionReason(candidate, part.episodeCount, preferences)
       return reason ? { ...candidate, excluded_by: reason, excluded_kind: 'preferences' } : candidate
@@ -465,28 +475,9 @@ export function assessSeason({
     }
     resolvedOutcome.push(outcomes.length)
     outcomes.push('resolved')
-    // What the files of a multi-series release are matched against: the part's AniList title and Sonarr's
-    // titles for this season alone, as a title for every season names the whole series rather than this season's.
-    const seriesTitles = [
-      ...(part.title ? [part.title] : []),
-      ...(item.alternate_titles || [])
-        .filter(alternate => alternate.season === season)
-        .map(alternate => alternate.title),
-    ]
-    // A release that does not fit is never downloaded, so it selects no files: scoping would keep the first
+    // A release that does not fit is never downloaded, so it selects no files: its season scope would keep the first
     // episodes of a longer release, which is how a 30-segment release would pass for a 13-episode season.
-    const scope = (release: ReleaseCandidate) =>
-      multiSeasonSplit || releaseForbidden(release)
-        ? release
-        : scopeReleaseToPart(
-            release,
-            part.episodeCount,
-            partIndex,
-            parts.length,
-            currentEpisodeOffset,
-            season,
-            seriesTitles,
-          )
+    const scope = (release: ReleaseCandidate) => seasonScope(release, shape)
     resolved.push({
       label,
       source,

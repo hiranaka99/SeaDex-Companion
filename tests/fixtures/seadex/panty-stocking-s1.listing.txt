@@ -1,0 +1,9 @@
+## DVD order
+Season 1: upgrade · best Underwater · 37955404194 bytes
+  Season · best Underwater (Nyaa) · 13 files, Eps 1–13 · 37955404194 bytes · 1 torrent
+      target
+
+## aired order on Sonarr v3, holding Underwater
+Season 1: best · best Underwater · 38775021146 bytes
+  Season · best Underwater (Nyaa) · never downloaded · 38775021146 bytes · 1 torrent
+      excluded (episode_order): Doesn't fit your episode order: Underwater numbers Season 1 as 13 episodes, but your series has 26. Sonarr would import its files onto the wrong episodes.

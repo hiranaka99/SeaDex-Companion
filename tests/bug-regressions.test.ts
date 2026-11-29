@@ -30,7 +30,7 @@ import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
 import { loadLocalLibrary } from '../server/library.js'
 import type { SeaDexEntry } from '../server/types.js'
-import { scopeReleaseToPart } from '../server/matching.js'
+import { partScope } from './support/season-scope.js'
 import {
   processAutocheck,
   processWebhookScans,
@@ -190,7 +190,7 @@ test('multi-season catalog torrents select only the requested season files', asy
   try {
     const catalog = await seadexBest()
     const candidate = catalog.get(42)!.seasons[1].candidates[0]
-    assert.deepEqual(scopeReleaseToPart(candidate, 1, 0, 1, 0, 1).selected_files, ['Show S01E01.mkv'])
+    assert.deepEqual(partScope(candidate, { episodes: 1 }).selected_files, ['Show S01E01.mkv'])
   } finally {
     globalThis.fetch = original
   }
@@ -328,7 +328,7 @@ test('part-sized catalog uploads still scope other seasons out of their torrent'
       source_files: sourceFiles,
       torrent_files: [{ hash: 'a'.repeat(40), files: [...otherSeason, ...sourceFiles] }],
     }
-    const scoped = scopeReleaseToPart(candidate, 2, partIndex, 2, partIndex * 2, 2)
+    const scoped = partScope(candidate, { episodes: 2, part: partIndex, parts: 2, season: 2 })
     assert.deepEqual(
       scoped.selected_files,
       sourceFiles.map(file => file.name),
@@ -337,7 +337,7 @@ test('part-sized catalog uploads still scope other seasons out of their torrent'
     assert.equal(scoped.file_count, 2)
     assert.deepEqual(scoped.torrent_files, candidate.torrent_files)
     const standalone = { ...candidate, torrent_files: [{ hash: 'a'.repeat(40), files: sourceFiles }] }
-    assert.equal(scopeReleaseToPart(standalone, 2, partIndex, 2, partIndex * 2, 2).selected_files, undefined)
+    assert.equal(partScope(standalone, { episodes: 2, part: partIndex, parts: 2, season: 2 }).selected_files, undefined)
   }
 })
 
@@ -358,7 +358,7 @@ test('incomplete cour coverage does not silently discard unrecognized episodes',
       { name: 'Unrecognized episode.mkv', length: 100 },
     ],
   }
-  const uncertain = scopeReleaseToPart(candidate, 2, 1, 2, 2, 1)
+  const uncertain = partScope(candidate, { episodes: 2, part: 1, parts: 2 })
   assert.equal(uncertain.selected_files, undefined)
   assert.equal(uncertain.size, 400)
   assert.equal(uncertain.file_count, 4)
@@ -368,7 +368,7 @@ test('incomplete cour coverage does not silently discard unrecognized episodes',
       index === 3 ? { ...file, name: 'Show S01E04.mkv' } : file,
     ),
   }
-  const scoped = scopeReleaseToPart(complete, 2, 1, 2, 2, 1)
+  const scoped = partScope(complete, { episodes: 2, part: 1, parts: 2 })
   assert.deepEqual(scoped.selected_files, ['Show S01E03.mkv', 'Show S01E04.mkv'])
   assert.equal(scoped.size, 200)
   assert.equal(scoped.file_count, 2)
@@ -1068,8 +1068,8 @@ test('dot-separated SxxExx tags such as ".1080p" are not read as fractional epis
     source_files: files,
     torrent_files: [{ hash: 'b'.repeat(40), files }],
   }
-  const part1 = scopeReleaseToPart(candidate, 13, 0, 2, 0, 1)
-  const part2 = scopeReleaseToPart(candidate, 12, 1, 2, 13, 1)
+  const part1 = partScope(candidate, { episodes: 13, parts: 2 })
+  const part2 = partScope(candidate, { episodes: 12, part: 1, parts: 2, offset: 13 })
   assert.equal(part1.selected_files?.length, 13)
   assert.equal(episodeRangeLabel(part1.selected_files || []), 'Eps 1–13')
   assert.equal(part2.selected_files?.length, 12)

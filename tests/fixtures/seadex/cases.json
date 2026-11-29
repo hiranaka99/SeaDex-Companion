@@ -1,0 +1,118 @@
+[
+  {
+    "fixture": "dr-stone-new-world.json",
+    "fetched": "2026-11-27",
+    "about": "Dr. STONE: NEW WORLD (AniList 131518 and 162670): sam's 22-episode batch on Nyaa, whose first-cour episodes are v2 re-releases, and the same encode on AB per cour.",
+    "cases": [
+      {
+        "name": "season 3, holding sam",
+        "season": 3,
+        "parts": [
+          { "alid": 131518, "episodes": 11 },
+          { "alid": 162670, "episodes": 11 }
+        ],
+        "own": ["sam"]
+      }
+    ]
+  },
+  {
+    "fixture": "fate-zero.json",
+    "fetched": "2026-11-28",
+    "about": "Fate/Zero (AniList 10087 and 11741): Okay-Subs's 25-episode batch and LYS1TH3A's dot-separated S01E01.1080p 25-episode batch on Nyaa, alongside per-cour copies of both encodes on AB.",
+    "cases": [
+      {
+        "name": "private trackers, holding Okay-Subs",
+        "season": 1,
+        "parts": [
+          { "alid": 10087, "episodes": 13 },
+          { "alid": 11741, "episodes": 12 }
+        ],
+        "own": ["Okay-Subs"],
+        "trackers": "private"
+      },
+      {
+        "name": "default trackers",
+        "season": 1,
+        "parts": [
+          { "alid": 10087, "episodes": 13 },
+          { "alid": 11741, "episodes": 12 }
+        ]
+      }
+    ]
+  },
+  {
+    "fixture": "panty-stocking-s1.json",
+    "fetched": "2026-11-28",
+    "about": "Panty & Stocking with Garterbelt Season 1 (AniList 8795): Underwater's 13 combined files. TVDB's aired order counts each segment as an episode (26); its DVD order combines them into 13.",
+    "cases": [
+      {
+        "name": "DVD order",
+        "season": 1,
+        "parts": [{ "alid": 8795, "episodes": 13 }],
+        "seasonEpisodes": 13,
+        "episodeOrder": "dvd"
+      },
+      {
+        "name": "aired order on Sonarr v3, holding Underwater",
+        "season": 1,
+        "parts": [{ "alid": 8795, "episodes": 13 }],
+        "seasonEpisodes": 26,
+        "own": ["Underwater"]
+      }
+    ]
+  },
+  {
+    "fixture": "panty-stocking-s2.json",
+    "fetched": "2026-11-28",
+    "about": "Panty & Stocking with Garterbelt Season 2 (AniList 151799): NAN0's 30 segment files S02E01–S02E30, best, and GetItTwisted's 13 combined files S02E01–S02E13, alternative. TVDB's aired order has 30 episodes, its DVD order 13.",
+    "cases": [
+      {
+        "name": "DVD order, holding GetItTwisted",
+        "season": 2,
+        "parts": [{ "alid": 151799, "episodes": 13 }],
+        "seasonEpisodes": 13,
+        "episodeOrder": "dvd",
+        "own": ["GetItTwisted"]
+      },
+      {
+        "name": "aired order",
+        "season": 2,
+        "parts": [{ "alid": 151799, "episodes": 13 }],
+        "seasonEpisodes": 30,
+        "episodeOrder": "official"
+      }
+    ]
+  },
+  {
+    "fixture": "to-love-ru.json",
+    "fetched": "2026-11-28",
+    "about": "To LOVE-Ru (AniList 3455) and To LOVE-Ru Darkness (AniList 13663): both list Holomux's 77-file multi-series release on Nyaa (To LOVE-Ru, Motto To LOVE-Ru, Darkness, Darkness 2nd and the OVAs, each numbered from 01). SeaDex does not list it on Darkness 2nd (AniList 20995); the copy lists it there too, as AniList names that series \"Darkness 2\" where the release says \"Darkness 2nd\". Each part carries the title a scan gives it, AniList's English one.",
+    "copies": [{ "alid": 20995, "from": 3455 }],
+    "cases": [
+      { "name": "season 1", "season": 1, "parts": [{ "alid": 3455, "episodes": 26, "title": "To Love Ru" }] },
+      { "name": "season 1 without a title", "season": 1, "parts": [{ "alid": 3455, "episodes": 26 }] },
+      {
+        "name": "season 3",
+        "season": 3,
+        "parts": [{ "alid": 13663, "episodes": 12, "title": "To Love Ru Darkness" }]
+      },
+      {
+        "name": "season 4",
+        "season": 4,
+        "parts": [{ "alid": 20995, "episodes": 14, "title": "To Love Ru Darkness 2" }]
+      }
+    ]
+  },
+  {
+    "fixture": "bleach.json",
+    "fetched": "2026-11-29",
+    "about": "Bleach (AniList 269): ASC's DVD encode of episodes 1–167 on Nyaa as one torrent numbered 001–167, and the same encode on AB in eight torrents. TVDB splits the entry's 366 episodes into 16 Sonarr seasons; the first seven hold episodes 1–152, and season 8 holds 153–170.",
+    "cases": [
+      {
+        "name": "TVDB's split seasons, private trackers",
+        "split": { "alid": 269, "seasons": [20, 21, 22, 28, 21, 24, 16, 18, 22, 35, 6, 21, 40, 28, 22, 22] },
+        "trackers": "private"
+      }
+    ]
+  }
+]

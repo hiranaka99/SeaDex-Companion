@@ -1,9 +1,10 @@
 import { isRecord, asRecord } from '../shared/guards.js'
 import type { ExclusionKind, Release, ResultItem } from '../shared/contracts.js'
-import { torrentHashes, planTorrents } from '../shared/download-plan.js'
+import { torrentHashes } from '../shared/download-plan.js'
 import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
+import { scopeHashes } from './season-scope.js'
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
@@ -120,7 +121,7 @@ function readResults(value: unknown[]): ResultItem[] {
               }
             : {}),
         }
-        release.info_hashes = planTorrents([{ release, category: '' }]).map(torrent => torrent.hash)
+        release.info_hashes = scopeHashes(release)
         release.torrent_available = release.info_hashes.length > 0
         const sources = release.torrent_available ? undefined : privateSources(source.private_sources)
         if (sources) release.private_sources = sources

@@ -8,7 +8,10 @@ import { parseArgs } from 'node:util'
 const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [options]
        npm run replay:seadex -- --alid <id,id…> --episodes <n,n…> [options]
        npm run replay:seadex -- --alid <id> --split <n,n…> [options]
+       npm run replay:seadex -- --case <fixture> [--files]
 
+  --case       Replay every case of a saved fixture in tests/fixtures/seadex/ (bleach, fate-zero…) as
+               tests/fixtures/seadex/cases.json describes them; takes no other option but --files
   --series     Look the title up on AniList as a scan does and replay each of its seasons with AniList's IDs,
                episode counts and titles; --season replays one of them (default: every season)
   --alid       AniList IDs of the season's SeaDex entries, one per part, in order
@@ -32,6 +35,7 @@ const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [
 
 const { values } = parseArgs({
   options: {
+    case: { type: 'string' },
     series: { type: 'string' },
     alid: { type: 'string' },
     episodes: { type: 'string' },
@@ -58,26 +62,29 @@ const titles = values.title || []
 const seasonEpisodes = values['season-episodes'] === undefined ? undefined : Number(values['season-episodes'])
 const TRACKER_MODES = ['public', 'private', 'reachable']
 const seriesMode = values.series !== undefined
-const valid =
-  (seriesMode
-    ? Boolean(values.series.trim()) &&
-      !alids.length &&
-      !episodes.length &&
-      !titles.length &&
-      !split.length &&
-      (seasonEpisodes === undefined || season !== undefined)
-    : alids.length > 0 &&
-      (split.length
-        ? alids.length === 1 &&
-          split.length > 1 &&
-          seasonEpisodes === undefined &&
-          !values.order &&
-          !values['own-files'] &&
-          !titles.length
-        : alids.length === episodes.length && (!titles.length || titles.length === alids.length))) &&
-  [...alids, ...episodes, ...split, season ?? 1].every(Number.isSafeInteger) &&
-  (seasonEpisodes === undefined || (Number.isSafeInteger(seasonEpisodes) && seasonEpisodes > 0)) &&
-  (!values.trackers || TRACKER_MODES.includes(values.trackers))
+const caseMode = values.case !== undefined
+const optionsGiven = Object.keys(values).some(key => key !== 'case' && key !== 'files' && key !== 'help')
+const valid = caseMode
+  ? Boolean(values.case.trim()) && !optionsGiven
+  : (seriesMode
+      ? Boolean(values.series.trim()) &&
+        !alids.length &&
+        !episodes.length &&
+        !titles.length &&
+        !split.length &&
+        (seasonEpisodes === undefined || season !== undefined)
+      : alids.length > 0 &&
+        (split.length
+          ? alids.length === 1 &&
+            split.length > 1 &&
+            seasonEpisodes === undefined &&
+            !values.order &&
+            !values['own-files'] &&
+            !titles.length
+          : alids.length === episodes.length && (!titles.length || titles.length === alids.length))) &&
+    [...alids, ...episodes, ...split, season ?? 1].every(Number.isSafeInteger) &&
+    (seasonEpisodes === undefined || (Number.isSafeInteger(seasonEpisodes) && seasonEpisodes > 0)) &&
+    (!values.trackers || TRACKER_MODES.includes(values.trackers))
 if (values.help || !valid) {
   console.log(usage)
   process.exit(values.help ? 0 : 2)
@@ -138,56 +145,80 @@ async function seasonsToReplay() {
   })
 }
 
-const seasons = await seasonsToReplay()
-const ids = seasons.flatMap(entry => entry.parts.map(part => part.alid))
-
-async function fetchEntries() {
-  const { SEADEX, fetchWithTimeout } = await import('../dist/server/http.js')
-  const filter = ids.map(id => `alID=${id}`).join('||')
-  const url = `${SEADEX}/collections/entries/records?filter=(${encodeURIComponent(filter)})&perPage=500&expand=trs`
-  const response = await fetchWithTimeout(url, {}, 30_000)
-  if (!response.ok) throw new Error(`SeaDex answered ${response.status} for ${url}`)
-  return (await response.json()).items
-}
-
-// A saved file holds `{ items }` as the API answers, or the bare list of entries.
-const saved = values.from ? JSON.parse(readFileSync(values.from, 'utf8')) : null
-const items = saved ? (Array.isArray(saved) ? saved : saved.items) : ids.length ? await fetchEntries() : []
-if (!Array.isArray(items)) {
-  console.error(`${values.from || 'SeaDex'} holds no list of SeaDex entries`)
-  process.exit(2)
-}
-if (values.save) writeFileSync(values.save, `${JSON.stringify({ items }, null, 2)}\n`)
-const missing = ids.filter(id => !items.some(item => Number(item.alID) === id))
-if (missing.length) console.log(`SeaDex lists no entry for AniList ${missing.join(', ')}`)
-
-const own = (values.own || '').split(',').filter(Boolean)
-const trackers = values.trackers ? { trackers: values.trackers } : {}
 const violations = []
-if (split.length) {
-  const replay = await replaySplitCatalog(items, { alid: alids[0], seasons: split, own, ...trackers })
-  for (const result of replay.results) printSeason(result)
-  violations.push(...replay.violations)
-} else {
-  for (const { season: number, parts } of seasons) {
-    if (seriesMode)
-      console.log(
-        `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.title || '?'}" · ${part.episodes} episodes`).join(', ')}`,
-      )
-    const { result, violations: broken } = await replayCatalog(items, {
-      season: number,
-      parts,
-      ...(seasonEpisodes !== undefined ? { seasonEpisodes } : {}),
-      ...(values.order ? { episodeOrder: values.order } : {}),
-      own,
-      ownFiles: (values['own-files'] || '').split(',').filter(Boolean),
-      ...trackers,
-    })
-    printSeason(result)
-    violations.push(...broken.map(violation => (seasons.length > 1 ? `Season ${number}: ${violation}` : violation)))
+if (caseMode) await replayCases(values.case)
+else await replayOptions()
+
+/** Replays every case of a fixture under tests/fixtures/seadex/, as its cases.json entry describes them. */
+async function replayCases(name) {
+  const { replayFixtureCase, seadexCases } = await import('../dist/tests/support/seadex-replay.js')
+  const file = name.endsWith('.json') ? name : `${name}.json`
+  const fixture = seadexCases().find(candidate => candidate.fixture === file)
+  if (!fixture) {
+    console.error(`tests/fixtures/seadex/cases.json has no fixture ${file}`)
+    process.exit(2)
+  }
+  console.log(`${fixture.fixture}, fetched ${fixture.fetched}: ${fixture.about}`)
+  for (const replay of fixture.cases) {
+    console.log(`
+## ${replay.name}`)
+    const { results, violations: broken } = await replayFixtureCase(fixture, replay)
+    for (const result of results) printSeason(result)
+    violations.push(...broken.map(violation => `${replay.name}: ${violation}`))
   }
 }
 
+/** Replays the seasons the options describe, from seadex.moe or a saved file. */
+async function replayOptions() {
+  const seasons = await seasonsToReplay()
+  const ids = seasons.flatMap(entry => entry.parts.map(part => part.alid))
+
+  async function fetchEntries(ids) {
+    const { SEADEX, fetchWithTimeout } = await import('../dist/server/http.js')
+    const filter = ids.map(id => `alID=${id}`).join('||')
+    const url = `${SEADEX}/collections/entries/records?filter=(${encodeURIComponent(filter)})&perPage=500&expand=trs`
+    const response = await fetchWithTimeout(url, {}, 30_000)
+    if (!response.ok) throw new Error(`SeaDex answered ${response.status} for ${url}`)
+    return (await response.json()).items
+  }
+
+  // A saved file holds `{ items }` as the API answers, or the bare list of entries.
+  const saved = values.from ? JSON.parse(readFileSync(values.from, 'utf8')) : null
+  const items = saved ? (Array.isArray(saved) ? saved : saved.items) : ids.length ? await fetchEntries(ids) : []
+  if (!Array.isArray(items)) {
+    console.error(`${values.from || 'SeaDex'} holds no list of SeaDex entries`)
+    process.exit(2)
+  }
+  if (values.save) writeFileSync(values.save, `${JSON.stringify({ items }, null, 2)}\n`)
+  const missing = ids.filter(id => !items.some(item => Number(item.alID) === id))
+  if (missing.length) console.log(`SeaDex lists no entry for AniList ${missing.join(', ')}`)
+
+  const own = (values.own || '').split(',').filter(Boolean)
+  const trackers = values.trackers ? { trackers: values.trackers } : {}
+  if (split.length) {
+    const replay = await replaySplitCatalog(items, { alid: alids[0], seasons: split, own, ...trackers })
+    for (const result of replay.results) printSeason(result)
+    violations.push(...replay.violations)
+  } else {
+    for (const { season: number, parts } of seasons) {
+      if (seriesMode)
+        console.log(
+          `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.title || '?'}" · ${part.episodes} episodes`).join(', ')}`,
+        )
+      const { result, violations: broken } = await replayCatalog(items, {
+        season: number,
+        parts,
+        ...(seasonEpisodes !== undefined ? { seasonEpisodes } : {}),
+        ...(values.order ? { episodeOrder: values.order } : {}),
+        own,
+        ownFiles: (values['own-files'] || '').split(',').filter(Boolean),
+        ...trackers,
+      })
+      printSeason(result)
+      violations.push(...broken.map(violation => (seasons.length > 1 ? `Season ${number}: ${violation}` : violation)))
+    }
+  }
+}
 function printSeason(result) {
   console.log(`Season ${result.season}: ${result.status}${result.best_group ? ` · best ${result.best_group}` : ''}`)
   for (const part of result.unavailable_parts || []) console.log(`  ${part.label}: ${part.reason}`)

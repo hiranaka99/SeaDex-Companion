@@ -29,16 +29,20 @@ One piece of a season that SeaDex lists releases for separately, labelled as Sea
 _Avoid_: cour (except as a part's label)
 
 **Split season**:
-One of the Sonarr seasons that TVDB cuts a single continuous AniList entry into, recognised when those seasons' episodes add up exactly to the entry's episode count (Bleach: one entry of 366 episodes in 16 seasons). Each split season lists the entry's releases narrowed to its own files.
-_Avoid_: sub-season, part (a part is a piece of one season), cour
+One of several Sonarr seasons that hold a single AniList entry between them, because TVDB cuts one continuous series into seasons where AniList does not (Bleach: one entry of 366 episodes in 16 Sonarr seasons). Recognised when those seasons' episodes add up exactly to the entry's episode count. Each split season lists the entry's releases with its own season scope.
+_Avoid_: mismatched season (a mismatch is a release whose files differ from the library's), part or cour (the opposite case: one Sonarr season holding several AniList entries), sub-season
 
 **Whole release**:
-A release listed on split seasons, taken without the season narrowing: every file of its torrent, covering each split season that lists it.
+A release listed on split seasons, taken without its season scope: every file of each of its torrents, covering each split season that lists it.
 _Avoid_: full release, complete series, batch
 
 **Multi-series release**:
 A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own.
 _Avoid_: batch, franchise batch
+
+**Season scope**:
+The files of a listed release that one season, part or split season takes: its own episodes, read the same way wherever they are counted, sized or downloaded. Files in extras folders, NC openings and endings, and the other series of a multi-series release are never in it; a release whose episode numbering does not fit the series' episode order takes none.
+_Avoid_: selected files, scoping (for the concept), narrowing
 
 **Excluded release**:
 A listed release that the release preferences, a private tracker Prowlarr cannot reach, or episode numbering that does not fit the series' episode order rule out as a download target. It stays listed and can still be downloaded on its own, unless it was excluded for its episode numbering: Sonarr would import those files onto the wrong episodes.
