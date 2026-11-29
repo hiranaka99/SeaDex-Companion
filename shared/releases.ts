@@ -29,13 +29,21 @@ export interface ParsedEpisode {
 const AUDIO_CHANNELS =
   /\b(?:E-?AC-?3|AC-?3|DDP?\+?|DD\+|AAC(?:-LC)?|FLAC|Opus|DTS(?:-HD)?(?:[ .-]?(?:MA|HRA|X))?|TrueHD|Atmos|L?PCM|MP3|Vorbis)[ ._-]?\d\.\d\b/gi
 
+/**
+ * A season named in words, such as "Season 3". After an ordinal the season is already named, so the number that
+ * follows is the episode: "2nd Season 25" and "Second Season - 01" name episodes 25 and 1.
+ */
+const SEASON_NUMBER =
+  /(?<!(?:\d(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final)[ ._])\bSeason[ ._]?\d{1,2}\b/gi
+
 /** A file's episode number, and where in the file's own name the number sits. */
 function locateEpisode(name: string): { episode: ParsedEpisode; filename: string; index: number } | null {
   const filename = name.split(/[\\/]/).pop() || ''
   if (!VIDEO_FILE.test(filename) || /NCOP|NCED/i.test(filename)) return null
   // Fractional episodes are a single decimal digit (e.g. "S01E11.5") followed by a delimiter or version tag,
-  // so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay whole episode numbers.
-  const standard = filename.match(/S(\d{1,3})E(\d{1,3}(?:\.\d(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$)))?)/i)
+  // so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay whole episode numbers. Some scene
+  // releases put a dot between the two, as "S05.E01".
+  const standard = filename.match(/S(\d{1,3})\.?E(\d{1,3}(?:\.\d(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$)))?)/i)
   if (standard)
     return {
       episode: { season: Number(standard[1]), episode: Number(standard[2]), explicit: true },
@@ -50,9 +58,11 @@ function locateEpisode(name: string): { episode: ParsedEpisode; filename: string
   // Audio channel layouts such as "E-AC3 5.1" or "AAC 2.0" are not episode numbers; they are blanked to their own
   // length, so the number keeps its place in the name. A number never matches as just the whole part of a
   // decimal, so "5.1)" cannot read as episode 5.
-  // A version suffix marks a re-release of the episode, so "01v2" is episode 1.
+  // A version suffix marks a re-release of the episode, so "01v2" is episode 1. A season number is no episode number
+  // either, so "Attack on Titan Season 3 - 14" is episode 14.
   const absolute = filename
     .replace(AUDIO_CHANNELS, match => ' '.repeat(match.length))
+    .replace(SEASON_NUMBER, match => ' '.repeat(match.length))
     .match(/(?:^|[\s_-])(\d{1,3}(?:\.\d+)?)(?!\.?\d)(?:v\d{1,2})?(?=[\s(.\]]|$)/)
   return absolute
     ? { episode: { season: null, episode: Number(absolute[1]), explicit: false }, filename, index: absolute.index! }
@@ -86,9 +96,12 @@ export function episodeRangeLabel(names: string[]): string | null {
   // Creditless openings and endings are extras, not episodes.
   const parsed = names.filter(name => VIDEO_FILE.test(name) && !/NCOP|NCED/i.test(name)).map(episodeFromFilename)
   if (!parsed.length || parsed.some(episode => !episode)) return null
-  const explicit = parsed.some(episode => episode!.explicit)
+  // An `S00` special is not one of the regular episodes, nor a sign of how they are numbered.
+  const regular = parsed.filter(episode => episode!.season !== 0)
+  const counted = regular.length ? regular : parsed
+  const explicit = counted.some(episode => episode!.explicit)
   const numbers = [
-    ...new Set(parsed.filter(episode => !explicit || episode!.explicit).map(episode => episode!.episode)),
+    ...new Set(counted.filter(episode => !explicit || episode!.explicit).map(episode => episode!.episode)),
   ]
   if (!numbers.length || numbers.some(number => !Number.isInteger(number))) return null
   numbers.sort((a, b) => a - b)
