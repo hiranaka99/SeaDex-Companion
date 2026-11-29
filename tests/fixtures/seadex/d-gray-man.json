@@ -1,0 +1,882 @@
+{
+  "items": [
+    {
+      "alID": 1482,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/9jBmlNKf",
+      "created": "2024-06-23 20:07:18.105Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-06-23 20:07:17.819Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 546145264,
+                "name": "[ParanDark]_D.Gray-man_001v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 529213508,
+                "name": "[ParanDark]_D.Gray-man_002v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 545816923,
+                "name": "[ParanDark]_D.Gray-man_003v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 499658609,
+                "name": "[ParanDark]_D.Gray-man_004v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 561950158,
+                "name": "[ParanDark]_D.Gray-man_005v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 557310849,
+                "name": "[ParanDark]_D.Gray-man_006v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 586357029,
+                "name": "[ParanDark]_D.Gray-man_007v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 481151267,
+                "name": "[ParanDark]_D.Gray-man_008v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 557262122,
+                "name": "[ParanDark]_D.Gray-man_009v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 510301972,
+                "name": "[ParanDark]_D.Gray-man_010v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 608210284,
+                "name": "[ParanDark]_D.Gray-man_011v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 602467546,
+                "name": "[ParanDark]_D.Gray-man_012v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 560505386,
+                "name": "[ParanDark]_D.Gray-man_013v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 582280246,
+                "name": "[ParanDark]_D.Gray-man_014v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 659671494,
+                "name": "[ParanDark]_D.Gray-man_015v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 509144962,
+                "name": "[ParanDark]_D.Gray-man_016v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 538182460,
+                "name": "[ParanDark]_D.Gray-man_017v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 571690705,
+                "name": "[ParanDark]_D.Gray-man_018v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 502004157,
+                "name": "[ParanDark]_D.Gray-man_019v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 534416618,
+                "name": "[ParanDark]_D.Gray-man_020v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 491100762,
+                "name": "[ParanDark]_D.Gray-man_021v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 528558788,
+                "name": "[ParanDark]_D.Gray-man_022v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 564321795,
+                "name": "[ParanDark]_D.Gray-man_023v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 515138179,
+                "name": "[ParanDark]_D.Gray-man_024v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 537922679,
+                "name": "[ParanDark]_D.Gray-man_025v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 625074065,
+                "name": "[ParanDark]_D.Gray-man_026v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 547385661,
+                "name": "[ParanDark]_D.Gray-man_027v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 501035966,
+                "name": "[ParanDark]_D.Gray-man_028v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 547404665,
+                "name": "[ParanDark]_D.Gray-man_029v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 503465374,
+                "name": "[ParanDark]_D.Gray-man_030v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 508467434,
+                "name": "[ParanDark]_D.Gray-man_031v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 506944091,
+                "name": "[ParanDark]_D.Gray-man_032v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 489021833,
+                "name": "[ParanDark]_D.Gray-man_033v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 494833639,
+                "name": "[ParanDark]_D.Gray-man_034v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 501825815,
+                "name": "[ParanDark]_D.Gray-man_035v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 564972856,
+                "name": "[ParanDark]_D.Gray-man_036v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 570780066,
+                "name": "[ParanDark]_D.Gray-man_037v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 548616620,
+                "name": "[ParanDark]_D.Gray-man_038v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 535808054,
+                "name": "[ParanDark]_D.Gray-man_039v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 573411548,
+                "name": "[ParanDark]_D.Gray-man_040v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 684159326,
+                "name": "[ParanDark]_D.Gray-man_041v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 556943293,
+                "name": "[ParanDark]_D.Gray-man_042v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 519717929,
+                "name": "[ParanDark]_D.Gray-man_043v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 565009415,
+                "name": "[ParanDark]_D.Gray-man_044v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 567807464,
+                "name": "[ParanDark]_D.Gray-man_045v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 641316329,
+                "name": "[ParanDark]_D.Gray-man_046v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 534509515,
+                "name": "[ParanDark]_D.Gray-man_047v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 596087300,
+                "name": "[ParanDark]_D.Gray-man_048v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 547773793,
+                "name": "[ParanDark]_D.Gray-man_049v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 595991703,
+                "name": "[ParanDark]_D.Gray-man_050v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 540247651,
+                "name": "[ParanDark]_D.Gray-man_051v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 635212957,
+                "name": "[ParanDark]_D.Gray-man_052v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 628950459,
+                "name": "[ParanDark]_D.Gray-man_053v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 628231314,
+                "name": "[ParanDark]_D.Gray-man_054v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 699339354,
+                "name": "[ParanDark]_D.Gray-man_055v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 551749737,
+                "name": "[ParanDark]_D.Gray-man_056v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 641838719,
+                "name": "[ParanDark]_D.Gray-man_057v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 614370577,
+                "name": "[ParanDark]_D.Gray-man_058v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 605994162,
+                "name": "[ParanDark]_D.Gray-man_059v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 623007757,
+                "name": "[ParanDark]_D.Gray-man_060v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 638787332,
+                "name": "[ParanDark]_D.Gray-man_061v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 672031401,
+                "name": "[ParanDark]_D.Gray-man_062v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 611701909,
+                "name": "[ParanDark]_D.Gray-man_063v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 608640305,
+                "name": "[ParanDark]_D.Gray-man_064v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 533364058,
+                "name": "[ParanDark]_D.Gray-man_065v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 565304887,
+                "name": "[ParanDark]_D.Gray-man_066v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 592677086,
+                "name": "[ParanDark]_D.Gray-man_067v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 571010886,
+                "name": "[ParanDark]_D.Gray-man_068v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 602846750,
+                "name": "[ParanDark]_D.Gray-man_069v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 693636350,
+                "name": "[ParanDark]_D.Gray-man_070v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 495699667,
+                "name": "[ParanDark]_D.Gray-man_071v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 587012515,
+                "name": "[ParanDark]_D.Gray-man_072v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 599931571,
+                "name": "[ParanDark]_D.Gray-man_073v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 639929490,
+                "name": "[ParanDark]_D.Gray-man_074v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 600080629,
+                "name": "[ParanDark]_D.Gray-man_075v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 629638276,
+                "name": "[ParanDark]_D.Gray-man_076v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 568294124,
+                "name": "[ParanDark]_D.Gray-man_077v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 677984132,
+                "name": "[ParanDark]_D.Gray-man_078v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 653556983,
+                "name": "[ParanDark]_D.Gray-man_079v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 524949063,
+                "name": "[ParanDark]_D.Gray-man_080v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 542258129,
+                "name": "[ParanDark]_D.Gray-man_081v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 619485001,
+                "name": "[ParanDark]_D.Gray-man_082v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 585848327,
+                "name": "[ParanDark]_D.Gray-man_083v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 626625896,
+                "name": "[ParanDark]_D.Gray-man_084v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 668996666,
+                "name": "[ParanDark]_D.Gray-man_085v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 674653908,
+                "name": "[ParanDark]_D.Gray-man_086v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 637009560,
+                "name": "[ParanDark]_D.Gray-man_087v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 636919175,
+                "name": "[ParanDark]_D.Gray-man_088v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 620842690,
+                "name": "[ParanDark]_D.Gray-man_089v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 687969665,
+                "name": "[ParanDark]_D.Gray-man_090v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 701028537,
+                "name": "[ParanDark]_D.Gray-man_091v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 694909107,
+                "name": "[ParanDark]_D.Gray-man_092v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 719931151,
+                "name": "[ParanDark]_D.Gray-man_093v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 634084085,
+                "name": "[ParanDark]_D.Gray-man_094v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 578822801,
+                "name": "[ParanDark]_D.Gray-man_095v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 540141330,
+                "name": "[ParanDark]_D.Gray-man_096v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 594837014,
+                "name": "[ParanDark]_D.Gray-man_097v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 621692761,
+                "name": "[ParanDark]_D.Gray-man_098v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 633462292,
+                "name": "[ParanDark]_D.Gray-man_099v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 677296146,
+                "name": "[ParanDark]_D.Gray-man_100v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 614023484,
+                "name": "[ParanDark]_D.Gray-man_101v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 679928873,
+                "name": "[ParanDark]_D.Gray-man_102v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 598979941,
+                "name": "[ParanDark]_D.Gray-man_103v3_(R2DVD_576p_x264_AC3).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "mzz6y9es8s1g34v",
+            "infoHash": "db07d07c8a009f56b3e02355a3a67b2d61e4d22b",
+            "isBest": true,
+            "releaseGroup": "ParanDark",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-11-06 02:52:02.820Z",
+            "url": "https://nyaa.si/view/1416141"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-06-23 20:07:18.005Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 546145264,
+                "name": "[ParanDark]_D.Gray-man_001v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 529213508,
+                "name": "[ParanDark]_D.Gray-man_002v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 545816923,
+                "name": "[ParanDark]_D.Gray-man_003v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 499658609,
+                "name": "[ParanDark]_D.Gray-man_004v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 561950158,
+                "name": "[ParanDark]_D.Gray-man_005v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 557310849,
+                "name": "[ParanDark]_D.Gray-man_006v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 586357029,
+                "name": "[ParanDark]_D.Gray-man_007v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 481151267,
+                "name": "[ParanDark]_D.Gray-man_008v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 557262122,
+                "name": "[ParanDark]_D.Gray-man_009v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 510301972,
+                "name": "[ParanDark]_D.Gray-man_010v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 608210284,
+                "name": "[ParanDark]_D.Gray-man_011v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 602467546,
+                "name": "[ParanDark]_D.Gray-man_012v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 560505386,
+                "name": "[ParanDark]_D.Gray-man_013v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 582280246,
+                "name": "[ParanDark]_D.Gray-man_014v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 659671494,
+                "name": "[ParanDark]_D.Gray-man_015v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 509144962,
+                "name": "[ParanDark]_D.Gray-man_016v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 538182460,
+                "name": "[ParanDark]_D.Gray-man_017v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 571690705,
+                "name": "[ParanDark]_D.Gray-man_018v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 502004157,
+                "name": "[ParanDark]_D.Gray-man_019v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 534416618,
+                "name": "[ParanDark]_D.Gray-man_020v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 491100762,
+                "name": "[ParanDark]_D.Gray-man_021v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 528558788,
+                "name": "[ParanDark]_D.Gray-man_022v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 564321795,
+                "name": "[ParanDark]_D.Gray-man_023v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 515138179,
+                "name": "[ParanDark]_D.Gray-man_024v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 537922679,
+                "name": "[ParanDark]_D.Gray-man_025v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 625074065,
+                "name": "[ParanDark]_D.Gray-man_026v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 547385661,
+                "name": "[ParanDark]_D.Gray-man_027v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 501035966,
+                "name": "[ParanDark]_D.Gray-man_028v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 547404665,
+                "name": "[ParanDark]_D.Gray-man_029v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 503465374,
+                "name": "[ParanDark]_D.Gray-man_030v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 508467434,
+                "name": "[ParanDark]_D.Gray-man_031v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 506944091,
+                "name": "[ParanDark]_D.Gray-man_032v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 489021833,
+                "name": "[ParanDark]_D.Gray-man_033v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 494833639,
+                "name": "[ParanDark]_D.Gray-man_034v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 501825815,
+                "name": "[ParanDark]_D.Gray-man_035v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 564972856,
+                "name": "[ParanDark]_D.Gray-man_036v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 570780066,
+                "name": "[ParanDark]_D.Gray-man_037v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 548616620,
+                "name": "[ParanDark]_D.Gray-man_038v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 535808054,
+                "name": "[ParanDark]_D.Gray-man_039v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 573411548,
+                "name": "[ParanDark]_D.Gray-man_040v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 684159326,
+                "name": "[ParanDark]_D.Gray-man_041v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 556943293,
+                "name": "[ParanDark]_D.Gray-man_042v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 519717929,
+                "name": "[ParanDark]_D.Gray-man_043v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 565009415,
+                "name": "[ParanDark]_D.Gray-man_044v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 567807464,
+                "name": "[ParanDark]_D.Gray-man_045v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 641316329,
+                "name": "[ParanDark]_D.Gray-man_046v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 534509515,
+                "name": "[ParanDark]_D.Gray-man_047v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 596087300,
+                "name": "[ParanDark]_D.Gray-man_048v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 547773793,
+                "name": "[ParanDark]_D.Gray-man_049v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 595991703,
+                "name": "[ParanDark]_D.Gray-man_050v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 540247651,
+                "name": "[ParanDark]_D.Gray-man_051v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 635212957,
+                "name": "[ParanDark]_D.Gray-man_052v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 628950459,
+                "name": "[ParanDark]_D.Gray-man_053v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 628231314,
+                "name": "[ParanDark]_D.Gray-man_054v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 699339354,
+                "name": "[ParanDark]_D.Gray-man_055v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 551749737,
+                "name": "[ParanDark]_D.Gray-man_056v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 641838719,
+                "name": "[ParanDark]_D.Gray-man_057v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 614370577,
+                "name": "[ParanDark]_D.Gray-man_058v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 605994162,
+                "name": "[ParanDark]_D.Gray-man_059v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 623007757,
+                "name": "[ParanDark]_D.Gray-man_060v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 638787332,
+                "name": "[ParanDark]_D.Gray-man_061v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 672031401,
+                "name": "[ParanDark]_D.Gray-man_062v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 611701909,
+                "name": "[ParanDark]_D.Gray-man_063v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 608640305,
+                "name": "[ParanDark]_D.Gray-man_064v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 533364058,
+                "name": "[ParanDark]_D.Gray-man_065v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 565304887,
+                "name": "[ParanDark]_D.Gray-man_066v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 592677086,
+                "name": "[ParanDark]_D.Gray-man_067v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 571010886,
+                "name": "[ParanDark]_D.Gray-man_068v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 602846750,
+                "name": "[ParanDark]_D.Gray-man_069v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 693636350,
+                "name": "[ParanDark]_D.Gray-man_070v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 495699667,
+                "name": "[ParanDark]_D.Gray-man_071v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 587012515,
+                "name": "[ParanDark]_D.Gray-man_072v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 599931571,
+                "name": "[ParanDark]_D.Gray-man_073v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 639929490,
+                "name": "[ParanDark]_D.Gray-man_074v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 600080629,
+                "name": "[ParanDark]_D.Gray-man_075v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 629638276,
+                "name": "[ParanDark]_D.Gray-man_076v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 568294124,
+                "name": "[ParanDark]_D.Gray-man_077v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 677984132,
+                "name": "[ParanDark]_D.Gray-man_078v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 653556983,
+                "name": "[ParanDark]_D.Gray-man_079v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 524949063,
+                "name": "[ParanDark]_D.Gray-man_080v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 542258129,
+                "name": "[ParanDark]_D.Gray-man_081v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 619485001,
+                "name": "[ParanDark]_D.Gray-man_082v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 585848327,
+                "name": "[ParanDark]_D.Gray-man_083v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 626625896,
+                "name": "[ParanDark]_D.Gray-man_084v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 668996666,
+                "name": "[ParanDark]_D.Gray-man_085v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 674653908,
+                "name": "[ParanDark]_D.Gray-man_086v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 637009560,
+                "name": "[ParanDark]_D.Gray-man_087v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 636919175,
+                "name": "[ParanDark]_D.Gray-man_088v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 620842690,
+                "name": "[ParanDark]_D.Gray-man_089v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 687969665,
+                "name": "[ParanDark]_D.Gray-man_090v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 701028537,
+                "name": "[ParanDark]_D.Gray-man_091v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 694909107,
+                "name": "[ParanDark]_D.Gray-man_092v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 719931151,
+                "name": "[ParanDark]_D.Gray-man_093v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 634084085,
+                "name": "[ParanDark]_D.Gray-man_094v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 578822801,
+                "name": "[ParanDark]_D.Gray-man_095v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 540141330,
+                "name": "[ParanDark]_D.Gray-man_096v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 594837014,
+                "name": "[ParanDark]_D.Gray-man_097v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 621692761,
+                "name": "[ParanDark]_D.Gray-man_098v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 633462292,
+                "name": "[ParanDark]_D.Gray-man_099v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 677296146,
+                "name": "[ParanDark]_D.Gray-man_100v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 614023484,
+                "name": "[ParanDark]_D.Gray-man_101v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 679928873,
+                "name": "[ParanDark]_D.Gray-man_102v2_(R2DVD_576p_x264_AC3).mkv"
+              },
+              {
+                "length": 598979941,
+                "name": "[ParanDark]_D.Gray-man_103v3_(R2DVD_576p_x264_AC3).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "l7gg4q7rddz8v0t",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "ParanDark",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-11-06 02:52:02.943Z",
+            "url": "/torrents.php?id=767&torrentid=416037"
+          }
+        ]
+      },
+      "id": "c063zpb7fj00jb2",
+      "incomplete": false,
+      "notes": "ParanDark is SOFCJ-Raws+modified Shinsen-Subs",
+      "theoreticalBest": "",
+      "trs": [
+        "mzz6y9es8s1g34v",
+        "l7gg4q7rddz8v0t"
+      ],
+      "updated": "2026-11-06 02:52:03.294Z"
+    }
+  ]
+}
