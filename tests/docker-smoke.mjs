@@ -81,6 +81,7 @@ try {
   // and the plan stays single-use.
   const review = await request('/api/download_bulk/preflight', {
     selections: [{ key: 'container-smoke-missing', release: 0 }],
+    review: 'bulk',
   })
   assert.equal(review.status, 200)
   const plan = await review.json()

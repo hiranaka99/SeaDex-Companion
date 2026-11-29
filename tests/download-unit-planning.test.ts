@@ -173,6 +173,7 @@ test('review plans with a test adapter: its units are shown without client-only 
       torrent: { planUnits: fixedPlanner('b'.repeat(40), 700, { requiresAck: true }), freeBytes: 500 },
     })
     const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: memory.clients,
     })
@@ -208,7 +209,7 @@ test('review blocks a source two test adapters both plan as new, whatever each c
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'usenet' },
       ],
-      { results, clients: memory.clients },
+      { kind: 'bulk', results, clients: memory.clients },
     )
     assert.deepEqual(review.units, [])
     assert.deepEqual(

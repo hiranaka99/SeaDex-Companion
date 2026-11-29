@@ -627,6 +627,7 @@ test('bulk review refuses a release Prowlarr cannot reach and says why, while a 
   const config: Config = { ...DEFAULT_CONFIG, qbittorrent_url: '', tracker_mode: 'reachable' }
   const pick = (key: string) => ({ key, release: index, identity: releaseIdentity(result.releases[index]) })
   const bulk = await buildDownloadPlan(config, [pick('row'), pick('other')], {
+    kind: 'bulk',
     results: [
       { ...result, key: 'row' },
       { ...result, key: 'other' },
@@ -642,6 +643,7 @@ test('bulk review refuses a release Prowlarr cannot reach and says why, while a 
     ],
   )
   const single = await buildDownloadPlan(config, [pick('row')], {
+    kind: 'single',
     results: [{ ...result, key: 'row' }],
     clients: downloadClients(config),
   })
@@ -862,6 +864,7 @@ test('bulk review refuses a release the preferences exclude, while a single down
   const other = { ...result, key: 'other' }
   assert.equal(releaseOffered(result.releases[encodeIndex]), true)
   const bulk = await buildDownloadPlan(config, [pick(remuxIndex), { ...pick(remuxIndex), key: 'other' }], {
+    kind: 'bulk',
     results: [result, other],
     clients: downloadClients(config),
   })
@@ -874,6 +877,7 @@ test('bulk review refuses a release the preferences exclude, while a single down
     ],
   )
   const single = await buildDownloadPlan(config, [pick(remuxIndex)], {
+    kind: 'single',
     results: [result],
     clients: downloadClients(config),
   })

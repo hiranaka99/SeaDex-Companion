@@ -171,6 +171,7 @@ test('restored manifest paths remain exact so cached scope checks cannot hide ex
         sabnzbd_key: 'test-key',
       })
       const built = await buildDownloadPlan(cacheConfig, [{ key: 'cache-show', release: 0, protocol: 'usenet' }], {
+        kind: 'single',
         results,
         clients: downloadClients(cacheConfig),
       })

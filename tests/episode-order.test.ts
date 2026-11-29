@@ -8,7 +8,7 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { prefetchPlan } from '../server/usenet-prefetch.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import { episodeRangeLabel, releaseIdentity } from '../shared/releases.js'
-import type { DownloadProtocol } from '../shared/download-contracts.js'
+import type { DownloadProtocol, ReviewKind } from '../shared/download-contracts.js'
 import { assessSeason } from './support/assessment.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
@@ -283,20 +283,21 @@ test('the download preflight rejects a release excluded for its episode order, a
     identity: releaseIdentity(result.releases[index]),
     protocol,
   })
-  const plan = async (selections: ReturnType<typeof pick>[]) => {
+  const plan = async (kind: ReviewKind, selections: ReturnType<typeof pick>[]) => {
     const planned = await buildDownloadPlan(config, selections, {
       results: [
         { ...result, key: 'row' },
         { ...result, key: 'other' },
       ],
       clients: downloadClients(config),
+      kind,
     })
     assert.ok('review' in planned)
     return planned.review.blocked.map(row => [row.key, row.code, row.reason])
   }
-  assert.deepEqual(await plan([pick('row')]), [['row', 'invalid', reason]])
-  assert.deepEqual(await plan([pick('row', 'usenet')]), [['row', 'invalid', reason]])
-  assert.deepEqual(await plan([pick('row'), pick('other')]), [
+  assert.deepEqual(await plan('single', [pick('row')]), [['row', 'invalid', reason]])
+  assert.deepEqual(await plan('single', [pick('row', 'usenet')]), [['row', 'invalid', reason]])
+  assert.deepEqual(await plan('bulk', [pick('row'), pick('other')]), [
     ['row', 'invalid', reason],
     ['other', 'invalid', reason],
   ])

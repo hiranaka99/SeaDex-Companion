@@ -37,6 +37,7 @@ import type {
   DownloadUnitEntry,
   DownloadUnitFailure,
   PlannedUnit,
+  ReviewKind,
 } from '../shared/download-contracts.js'
 import type {
   UsenetAvailabilityRequest,
@@ -430,7 +431,7 @@ let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
 const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
-const preflightRequests: { selections: DownloadSelection[] }[] = []
+const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
 let holdNextAvailability = false
 let releaseAvailability: (() => void) | null = null
@@ -678,9 +679,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { error: 'Fixture log unavailable' }
       } else response = { lines: fixtureLogs }
     } else if (path === '/api/download_bulk/preflight') {
-      const request = body as { selections: DownloadSelection[] }
+      const request = body as { selections: DownloadSelection[]; review?: ReviewKind }
       preflightRequests.push(request)
-      if (request.selections.some(isStale)) {
+      // As the server does: the page names the kind of review, and a single review takes one release.
+      if (
+        (request.review !== 'single' && request.review !== 'bulk') ||
+        (request.review === 'single' && request.selections.length !== 1)
+      ) {
+        res.statusCode = 400
+        response = { error: `Fixture review without a valid kind: ${String(request.review)}` }
+      } else if (request.selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else if (preflightMode === 'failure') {
@@ -2333,6 +2341,11 @@ try {
       'The review asks for the check of an unsearched Usenet row exactly once',
     )
     assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'The review plans the checked row')
+    assert.deepEqual(
+      [last(preflightRequests).review, last(preflightRequests).selections.length],
+      ['bulk', 1],
+      'A bulk review of one row says it is a bulk review',
+    )
     await key('Escape')
     ;({ config, fixtureResults, progressMode, preflightMode } = beforeBulkUsenet)
     availabilityMode = 'available'

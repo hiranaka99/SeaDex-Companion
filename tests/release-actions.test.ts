@@ -352,6 +352,11 @@ test('too little free space holds a send until the person sends it anyway', asyn
     [{ key: 'show', release: 1, identity: releaseIdentity(privateRelease), protocol: 'usenet', nzb: 'nzb-7' }],
     'Send anyway repeats the held send, chosen NZB included',
   )
+  assert.deepEqual(
+    calls.preflight.map(call => call[1]),
+    calls.preflight.map(() => 'single'),
+    'A release row is reviewed as a single review',
+  )
   assert.deepEqual(calls.send, [['plan-1', 'usenet', { whole_source: true, disk_space: true }]])
   assert.deepEqual(notes, [{ message: 'Sent S01 · Group A to SABnzbd · 100 B free', tone: 'success' }])
 })

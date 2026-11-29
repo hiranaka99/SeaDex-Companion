@@ -42,6 +42,7 @@ test('torrent_only mode refuses usenet selections and choose mode requires an ex
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const torrentOnly = baseConfig({ download_mode: 'torrent_only' })
     const refused = await buildDownloadPlan(torrentOnly, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(torrentOnly),
     })
@@ -54,6 +55,7 @@ test('torrent_only mode refuses usenet selections and choose mode requires an ex
 
     const chooseConfig = baseConfig()
     const missing = await buildDownloadPlan(chooseConfig, [{ key: 'show-1', release: 0 }], {
+      kind: 'single',
       results,
       clients: downloadClients(chooseConfig),
     })
@@ -73,6 +75,7 @@ test('usenet rows are blocked while SABnzbd is missing and identities are enforc
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const noSabConfig = baseConfig({ sabnzbd_key: '' })
     const noSab = await buildDownloadPlan(noSabConfig, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(noSabConfig),
     })
@@ -85,6 +88,7 @@ test('usenet rows are blocked while SABnzbd is missing and identities are enforc
     const config = baseConfig()
     await assert.rejects(
       buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet', identity: 'stale-identity' }], {
+        kind: 'single',
         results,
         clients: downloadClients(config),
       }),
@@ -109,7 +113,7 @@ test('two cours sharing one hash produce one deduplicated torrent unit carrying 
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'torrent' },
       ],
-      { results, clients: downloadClients(config) },
+      { kind: 'bulk', results, clients: downloadClients(config) },
     )
     assert.ok('review' in built)
     assert.equal(built.review.units.length, 1)
@@ -130,6 +134,7 @@ test('a hash already present in qBittorrent is an existing unit, never a new sub
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -156,7 +161,7 @@ test('the same source requested through both protocols is blocked as a conflict'
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'usenet' },
       ],
-      { results, clients: downloadClients(config) },
+      { kind: 'bulk', results, clients: downloadClients(config) },
     )
     assert.ok('review' in built)
     assert.equal(built.review.units.length, 0)
@@ -172,6 +177,7 @@ test('usenet whole-source scope is surfaced with known extra files and forces th
     const config = baseConfig()
     const results = [resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -195,6 +201,7 @@ test('plans are single-use and stale generations or missing acknowledgements are
     const results = [resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })])] as unknown as ResultItem[]
     const config = baseConfig()
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -209,6 +216,7 @@ test('plans are single-use and stale generations or missing acknowledgements are
     assert.equal(consumePlan(planId), null, 'a consumed plan can never be replayed')
 
     const fresh = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -239,6 +247,7 @@ test('torrent acceptance writes the intent before the client call and finalizes 
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -282,6 +291,7 @@ test('a clean client rejection tombstones the intent and reports the row as fail
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -318,6 +328,7 @@ test('an ambiguous SABnzbd outcome keeps the record, never retries the add, and 
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -543,6 +554,7 @@ test('a rejected plan row still lets the other rows submit', async () => {
       }),
     ] as unknown as ResultItem[]
     const plan = putPlan({
+      kind: 'bulk',
       config_generation: currentGeneration(),
       selections: [
         { key: 'show-1', release: 0, protocol: 'torrent' },
@@ -580,6 +592,7 @@ test('a rejected download-job route releases operation ownership for the next re
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const plan = putPlan({
+        kind: 'bulk',
         config_generation: currentGeneration() - 1,
         selections: [{ key: 'show-1', release: 0, protocol: 'torrent' }],
         requires_whole_ack: false,
@@ -616,7 +629,7 @@ test('an intent write failure finalizes every pending unit without submitting to
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'torrent' },
       ],
-      { results, clients: downloadClients(config) },
+      { kind: 'bulk', results, clients: downloadClients(config) },
     )
     assert.ok('review' in built)
     fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {

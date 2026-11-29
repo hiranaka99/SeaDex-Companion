@@ -55,6 +55,7 @@ test('torrent and Usenet categories are separated for Sonarr and Radarr', async 
     ] as const) {
       const results = [resultFixture([releaseFixture()], { arr })] as unknown as ResultItem[]
       const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
+        kind: 'single',
         results,
         clients: downloadClients(config),
       })
@@ -73,6 +74,7 @@ test('live disk and whole-source acknowledgements are checked before any intent 
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -100,6 +102,7 @@ test('live disk and whole-source acknowledgements are checked before any intent 
       resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })]),
     ] as unknown as ResultItem[]
     const scoped = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results: scopedResults,
       clients: downloadClients(config),
     })
@@ -138,6 +141,7 @@ test('accepted SABnzbd responses without IDs retain duplicate protection in the 
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -156,6 +160,7 @@ test('accepted SABnzbd responses without IDs retain duplicate protection in the 
     assert.equal(receipt.acceptance_unknown, true)
     assert.equal(downloadRecords()[0].state, 'acceptance_unknown')
     const review = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -178,6 +183,7 @@ test('a torrent whose cleanup fails remains owned with its requested scope', asy
     const config = baseConfig()
     const results = [resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -271,6 +277,7 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
         category: 'sonarr-anime',
       })
       const existing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
+        kind: 'single',
         results,
         clients: downloadClients(config),
       })
@@ -280,6 +287,7 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
       state.qbTorrents = []
       state.sabQueue = []
       const missing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
+        kind: 'single',
         results,
         clients: downloadClients(config),
       })
@@ -294,6 +302,7 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
         protocol === 'torrent' ? { qbittorrent_url: 'http://other-qb.test' } : { sabnzbd_url: 'http://other-sab.test' },
       )
       const unbound = await buildDownloadPlan(unboundConfig, [{ key: 'show-1', release: 0, protocol }], {
+        kind: 'single',
         results,
         clients: downloadClients(unboundConfig),
       })
@@ -313,6 +322,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const sab = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -329,6 +339,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
     )
     const approximateResults = [resultFixture([releaseFixture({ torrent_files: [] })])] as unknown as ResultItem[]
     const qb = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results: approximateResults,
       clients: downloadClients(config),
     })
@@ -339,6 +350,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
     )
     state.qbFreeBytes = String(qb.review.disk_space[0].required_bytes + 1)
     const tight = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results: approximateResults,
       clients: downloadClients(config),
     })
@@ -349,6 +361,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
     )
     state.qbFreeBytes = '0'
     const insufficient = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results: approximateResults,
       clients: downloadClients(config),
     })
@@ -377,7 +390,11 @@ test('a whole-library review keeps more than 200 selections in one deduplicated 
       resultFixture([releaseFixture()], { key: `show-${index}` }),
     ) as unknown as ResultItem[]
     const selections = results.map(result => ({ key: result.key, release: 0, protocol: 'torrent' as const }))
-    const built = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config) })
+    const built = await buildDownloadPlan(config, selections, {
+      kind: 'bulk',
+      results,
+      clients: downloadClients(config),
+    })
     assert.ok('review' in built)
     assert.equal(built.review.selection_count, 201)
     assert.equal(built.review.units.length, 1)
@@ -416,6 +433,7 @@ test('a multi-source single submission returns a partial failure receipt instead
       ]),
     ] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -471,7 +489,7 @@ test('unrelated submitted rows keep separate outcomes when only one source fails
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'torrent' },
       ],
-      { results, clients: downloadClients(config) },
+      { kind: 'bulk', results, clients: downloadClients(config) },
     )
     assert.ok('review' in built)
     const { job, completion } = await acceptDownloadPlan(
@@ -519,6 +537,7 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
       const config = baseConfig()
       const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
       const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+        kind: 'single',
         results,
         clients: downloadClients(config),
       })
@@ -567,6 +586,7 @@ test('an ambiguous torrent add retains its intent and blocks reacquisition even 
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -587,6 +607,7 @@ test('an ambiguous torrent add retains its intent and blocks reacquisition even 
     assert.match(receipt.error || '', /Check qBittorrent/)
     assert.equal(findTorrentRecord(HASH)?.state, 'acceptance_unknown')
     const review = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -618,6 +639,7 @@ test('a present accepted SABnzbd source remains existing without provider redisc
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -655,6 +677,7 @@ test('an incomplete presence read blocks an accepted source instead of proving i
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -684,6 +707,7 @@ test('invalid provider NZB bytes never reach SABnzbd even after a matched review
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -718,6 +742,7 @@ test('a Usenet category SABnzbd does not have blocks the review instead of filin
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results,
       clients: downloadClients(config),
     })
@@ -829,6 +854,7 @@ test('a review whose every selection was blocked is refused at acceptance instea
   try {
     const config = baseConfig()
     const built = await buildDownloadPlan(config, [{ key: 'missing', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
       results: [],
       clients: downloadClients(config),
     })

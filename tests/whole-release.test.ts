@@ -9,7 +9,7 @@ import { acceptDownloadPlan } from '../server/download-submit.js'
 import { HttpError } from '../server/http-error.js'
 import { collectDownloadProgress } from '../server/download-progress.js'
 import { currentDownloadAssociations } from '../frontend/src/download-store.js'
-import type { DownloadSelection } from '../shared/download-contracts.js'
+import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { findTorrentRecord } from './support/ledger.js'
 import type { ResultItem } from '../server/types.js'
 import { HASH, animetoshoMatch, baseConfig, installRouter, type RouterState } from './support/download-fixtures.js'
@@ -58,7 +58,7 @@ test('a whole-release selection is one whole-source torrent with the whole size'
     const { review } = await buildDownloadPlan(
       config,
       [{ key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true }],
-      { results: splitResults(), clients: downloadClients(config) },
+      { kind: 'single', results: splitResults(), clients: downloadClients(config) },
     )
     assert.deepEqual(review.blocked, [])
     assert.equal(review.units.length, 1)
@@ -85,7 +85,10 @@ test('a whole-release request for a row that offers none asks for the review to 
       splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
     ] as unknown as ResultItem[]
     for (const results of [ordinary, narrowed])
-      await assert.rejects(buildDownloadPlan(config, [whole], { results, clients: downloadClients(config) }), changed)
+      await assert.rejects(
+        buildDownloadPlan(config, [whole], { kind: 'single', results, clients: downloadClients(config) }),
+        changed,
+      )
     // A malformed flag is still a bad request.
     assert.throws(
       () => parseSelections([{ key: 'bleach-1', release: 0, whole_release: 'yes' }]),
@@ -100,8 +103,13 @@ test('a whole-release request for a row that offers none asks for the review to 
 const qbFiles = () => FILES.map((file, index) => ({ name: file.name, index, size: file.length, priority: 0 }))
 
 /** Reviews and accepts one send, acknowledging whatever the review asks. */
-async function send(config: ReturnType<typeof baseConfig>, results: ResultItem[], selections: DownloadSelection[]) {
-  const { review } = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config) })
+async function send(
+  config: ReturnType<typeof baseConfig>,
+  results: ResultItem[],
+  kind: ReviewKind,
+  selections: DownloadSelection[],
+) {
+  const { review } = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config), kind })
   const plan = consumePlan(review.plan_id)!
   const { completion } = await acceptDownloadPlan(
     config,
@@ -128,7 +136,7 @@ test('a whole-release send shows on every split season, a season-only send only 
   try {
     const config = baseConfig()
     const results = splitResults()
-    const { result } = await send(config, results, [
+    const { result } = await send(config, results, 'single', [
       { key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true },
     ])
     assert.equal(result.count, 1)
@@ -141,7 +149,7 @@ test('a whole-release send shows on every split season, a season-only send only 
   try {
     const config = baseConfig()
     const results = splitResults()
-    await send(config, results, [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+    await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
     assert.deepEqual(await seasonsShowing(config, results), [2])
   } finally {
     cleanup()
@@ -153,7 +161,7 @@ test('a whole release and a season of it in one review are one whole torrent tha
   try {
     const config = baseConfig()
     const results = splitResults()
-    const { review, result } = await send(config, results, [
+    const { review, result } = await send(config, results, 'bulk', [
       { key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true },
       { key: 'bleach-2', release: 0, protocol: 'torrent' },
     ])
@@ -184,10 +192,10 @@ test('a torrent the app added for one split season is widened by a whole-release
   try {
     const config = baseConfig()
     const results = splitResults()
-    await send(config, results, [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+    await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
     state.qbFilePriorities = []
     state.calls = []
-    const { review, result } = await send(config, results, [
+    const { review, result } = await send(config, results, 'single', [
       { key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true },
     ])
     const [unit] = review.units
@@ -215,9 +223,9 @@ test('sending a second split season adds its files to the torrent the app added 
   try {
     const config = baseConfig()
     const results = splitResults()
-    await send(config, results, [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+    await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
     state.qbFilePriorities = []
-    const { review } = await send(config, results, [{ key: 'bleach-3', release: 0, protocol: 'torrent' }])
+    const { review } = await send(config, results, 'single', [{ key: 'bleach-3', release: 0, protocol: 'torrent' }])
     assert.equal(review.units[0].widens, true)
     assert.equal(review.units[0].size_bytes, 2_000)
     assert.deepEqual(switched(state.qbFilePriorities, '1'), [4, 5])
@@ -234,7 +242,7 @@ test('a torrent the app did not add is left untouched', async () => {
   try {
     const config = baseConfig()
     const results = splitResults()
-    const { review } = await send(config, results, [
+    const { review } = await send(config, results, 'single', [
       { key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true },
     ])
     assert.equal(review.units[0].status, 'existing')
@@ -253,11 +261,13 @@ test('a recorded torrent that is gone from qBittorrent is added again with the r
   try {
     const config = baseConfig()
     const results = splitResults()
-    await send(config, results, [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+    await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
     // Sonarr imported the files and the torrent was removed from qBittorrent.
     state.qbTorrents = []
     state.calls = []
-    const { review, result } = await send(config, results, [{ key: 'bleach-3', release: 0, protocol: 'torrent' }])
+    const { review, result } = await send(config, results, 'single', [
+      { key: 'bleach-3', release: 0, protocol: 'torrent' },
+    ])
     assert.equal(review.units[0].status, 'new')
     assert.equal(review.units[0].widens, undefined)
     assert.equal(result.count, 1)
@@ -276,7 +286,7 @@ test('a whole-release Usenet send needs no acknowledgement of extra or unknown f
     const { review } = await buildDownloadPlan(
       config,
       [{ key: 'bleach-2', release: 0, protocol: 'usenet', whole_release: true }],
-      { results, clients: downloadClients(config) },
+      { kind: 'single', results, clients: downloadClients(config) },
     )
     assert.deepEqual(review.blocked, [])
     const [unit] = review.units
@@ -303,7 +313,7 @@ test('a season-only Usenet send of a split season is refused and points to the w
         { key: 'bleach-1', release: 0, protocol: 'usenet' },
         { key: 'bleach-2', release: 0, protocol: 'usenet' },
       ],
-      { results, clients: downloadClients(config) },
+      { kind: 'bulk', results, clients: downloadClients(config) },
     )
     assert.deepEqual(
       review.blocked.map(row => [row.key, row.code]),
@@ -319,6 +329,7 @@ test('a season-only Usenet send of a split season is refused and points to the w
       splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
     ] as unknown as ResultItem[]
     const single = await buildDownloadPlan(config, [{ key: 'bleach-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
       results: alone,
       clients: downloadClients(config),
     })
