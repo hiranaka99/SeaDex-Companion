@@ -12,7 +12,6 @@ import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
 import { route, type Route } from './router.js'
-import { sabnzbdConfigured } from './usenet.js'
 import { usenetAvailability } from './usenet-copies.js'
 import { prowlarrIndexerUsage } from './usenet-search.js'
 import { usenetSearchStatus } from './usenet-prefetch.js'
@@ -20,6 +19,7 @@ import { privateSearchSettings, prowlarrCoverage, prowlarrSettings } from './pro
 import { applyUserRulesToResults } from './user-rules.js'
 import type { DownloadSelection } from '../shared/download-contracts.js'
 import { errorMessage } from '../shared/errors.js'
+import { sendReadiness } from '../shared/send-routes.js'
 import { asRecord } from '../shared/guards.js'
 import type { JsonObject, ResultItem } from './types.js'
 
@@ -112,7 +112,7 @@ export const downloadRoutes: Route[] = [
       config_generation: currentGeneration(),
       providers_enabled: { animetosho: config.animetosho_enabled, amenzb: config.amenzb_enabled },
       prowlarr_configured: privateSearchSettings(config) !== null,
-      sabnzbd_configured: sabnzbdConfigured(config),
+      sabnzbd_configured: sendReadiness(config).sabnzbd,
       results,
       ...(prowlarrSettings(config) ? { prowlarr_usage: prowlarrIndexerUsage(config) } : {}),
     })

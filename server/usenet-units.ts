@@ -1,6 +1,7 @@
 import { normalizeTorrentPath } from '../shared/download-plan.js'
 import { rowKey } from '../shared/ids.js'
 import type { PreflightBlocked } from '../shared/download-contracts.js'
+import { sendRouteSentence } from '../shared/send-routes.js'
 import type { UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import type { Config, PrivateSource } from './types.js'
 import { resolveUsenetCopies, usenetSourceIds, type UsenetCopies } from './usenet-copies.js'
@@ -21,7 +22,6 @@ const CHOSEN_NZB_COPY = 'The chosen NZB is no longer known or could not be fetch
 
 /** Usenet outcomes that have their own wording; every other non-available outcome is a failed lookup. */
 const USENET_BLOCK: Partial<Record<UsenetUnitState, PreflightBlocked['code']>> = {
-  not_configured: 'usenet_unconfigured',
   // Only a Prowlarr search still running elsewhere leaves a hash unchecked once the hash indexers answered.
   not_checked: 'not_searched',
   no_match: 'no_match',
@@ -34,7 +34,6 @@ const FILE_LIST_BLOCK: Partial<Record<UsenetUnitState, PreflightBlocked['code']>
   not_checked: 'not_searched',
   unverified: 'not_verified',
   lookup_failed: 'lookup_failed',
-  not_configured: 'usenet_unconfigured',
 }
 
 interface UsenetRowPlan {
@@ -43,6 +42,12 @@ interface UsenetRowPlan {
   listed: PrivateSource[]
   /** `detail` as `RowBlocks.add` takes it: appended to the code's copy, or replacing it. */
   blocked?: { code: PreflightBlocked['code']; detail?: string | { reason: string } }
+}
+
+/** What an unconfigured lookup is missing: a hash indexer for a hash, Prowlarr with a Usenet indexer for a file list. */
+const UNCONFIGURED_WORDING: Record<UsenetCopies['by'], { reason: string }> = {
+  hash: { reason: sendRouteSentence('hash_indexer_missing') },
+  file_list: { reason: sendRouteSentence('prowlarr_usenet_missing') },
 }
 
 /** The hint for a hash the hash indexers lack while nothing is known from Prowlarr about it. */
@@ -63,10 +68,12 @@ function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
     // Every source of a private-tracker release needs a proven or chosen NZB.
     const miss = hashes.find(copy => copy.state !== 'available')
     if (!miss) return { available: hashes, listed }
+    if (miss.state === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_WORDING.file_list)
     // The detail is what the search or the check last said: no candidate, a daily limit, an indexer that failed.
     return blocked(FILE_LIST_BLOCK[miss.state] ?? 'no_match', miss.error)
   }
   const { aggregate } = copies
+  if (aggregate === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_WORDING.hash)
   if (aggregate === 'available') return { available: hashes.filter(hash => hash.state === 'available'), listed }
   if (aggregate === 'no_match') {
     const absent = hashes.find(hash => hash.state === 'no_match' && hash.error)

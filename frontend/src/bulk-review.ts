@@ -4,7 +4,7 @@ import type { UsenetAvailabilityResult } from '../../shared/usenet-contracts.js'
 import type { Release, ResultItem } from './types.js'
 import { availabilityKey } from './usenet-observation.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
-import type { DownloadRoutes } from './download-routes.js'
+import type { BrowserSendRoutes } from './send-routes.js'
 
 export interface IndexedRelease {
   index: number
@@ -34,32 +34,32 @@ export const optionAvailabilityKey = (result: Pick<ResultItem, 'key'>, option: I
  */
 export function usenetEligibility(
   rows: Readonly<Record<string, UsenetAvailabilityResult>> | null,
-  routes: DownloadRoutes,
+  sendRoutes: BrowserSendRoutes,
 ): (result: ResultItem, option: IndexedRelease) => boolean {
   return (result, option) => {
-    // Bulk download sends season files, which a split season's route keeps off Usenet.
+    // Bulk download sends season files, which a split season's send route keeps off Usenet.
     if (!rows) return false
-    const { usenet } = routes.release(result, option.release, rows[optionAvailabilityKey(result, option)])
+    const { usenet } = sendRoutes.release(result, option.release, rows[optionAvailabilityKey(result, option)])
     return usenet.sendable || usenet.pending
   }
 }
 
 /** The protocol a review row sends with, decided as a card decides it for the same release. */
 export function reviewProtocol(
-  routes: DownloadRoutes,
+  sendRoutes: BrowserSendRoutes,
   rows: Readonly<Record<string, UsenetAvailabilityResult>> | null | undefined,
   result: ResultItem,
   option: IndexedRelease,
   chosen?: DownloadProtocol,
 ): DownloadProtocol {
-  return routes.release(result, option.release, rows?.[optionAvailabilityKey(result, option)], chosen).protocol
+  return sendRoutes.release(result, option.release, rows?.[optionAvailabilityKey(result, option)], chosen).protocol
 }
 
 /** Sorts every upgradable season or cour into what can be sent now and what cannot. */
 export function buildReview(
   results: ResultItem[],
   usenetEligible: (result: ResultItem, option: IndexedRelease) => boolean,
-  routes: DownloadRoutes,
+  sendRoutes: BrowserSendRoutes,
 ): Review {
   const ready: ReviewGroup[] = []
   const blocked: ReviewGroup[] = []
@@ -67,7 +67,7 @@ export function buildReview(
   for (const result of results)
     for (const part of wantedParts(result)) {
       const group = { id: `${result.key}::${part.part || 'all'}`, result, part: part.part, options: part.options }
-      const torrent = group.options.some(option => routes.release(result, option.release, undefined).torrent.sendable)
+      const torrent = group.options.some(option => sendRoutes.release(result, option.release, undefined).torrent.open)
       if (torrent || group.options.some(option => usenetEligible(result, option))) ready.push(group)
       else blocked.push(group)
     }

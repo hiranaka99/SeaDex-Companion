@@ -70,8 +70,8 @@ export default function DetailsSeason({
   defaultOpen,
 }: Props) {
   const root = useRef<HTMLElement>(null)
-  const { routes } = actions
-  const { usenetAllowed } = routes
+  const { sendRoutes } = actions
+  const { usenetAllowed } = sendRoutes
   const [initiallyOpen] = useState(defaultOpen)
   const groups = releaseCours(r)
   const split = groups.some(group => group.part)
@@ -149,7 +149,13 @@ export default function DetailsSeason({
     <div className="flex min-w-0 flex-col gap-3">
       {items.map(({ rel, index }) => (
         <div key={releaseIdentity(rel)} data-release-index={index}>
-          <ReleaseDetails result={r} release={rel} config={config} routes={routes} actions={actions.release(index)} />
+          <ReleaseDetails
+            result={r}
+            release={rel}
+            config={config}
+            sendRoutes={sendRoutes}
+            actions={actions.release(index)}
+          />
         </div>
       ))}
     </div>
@@ -159,14 +165,14 @@ export default function DetailsSeason({
    * An upgrade that only exists on a private tracker: nothing here can send it, so the status says so up front instead
    * of promising a download the release row cannot start.
    */
-  const torrentOnly = routes.mode === 'torrent_only'
+  const torrentOnly = sendRoutes.mode === 'torrent_only'
   const manualOnly = (items: (typeof groups)[number]['items'], kind: string) => {
     const wanted = items.filter(({ rel }) => !releaseOwned(r, rel))
     return (
       torrentOnly &&
       kind === 'upgrade' &&
       wanted.length > 0 &&
-      wanted.every(({ rel }) => !routes.release(r, rel, undefined).torrent.sendable)
+      wanted.every(({ rel }) => !sendRoutes.release(r, rel, undefined).torrent.open)
     )
   }
   const manualNote = <span className="details-summary-note text-muted">Manual download only · no public magnet</span>

@@ -11,7 +11,7 @@ import type {
   UsenetProof,
 } from '../../shared/usenet-contracts.js'
 import { displayDateTimeMinutes } from './datetime.js'
-import { awaitsCheck } from './download-routes.js'
+import { awaitsCheck } from './send-routes.js'
 import { availabilityKey as rowId, type AvailabilityRow } from './usenet-observation.js'
 import { formatBytes, providerNames } from './utils.js'
 

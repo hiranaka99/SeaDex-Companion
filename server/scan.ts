@@ -23,10 +23,11 @@ import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf }
 import { isDownloadable } from './matching.js'
 import { prowlarrIndexers, prowlarrSettings, trackerIndexers, type ProwlarrSettings } from './prowlarr.js'
 import { DEFAULT_RELEASE_PREFERENCES, normalizeReleasePreferences, normalizeTrackerMode } from '../shared/settings.js'
+import { trackerKey } from '../shared/send-routes.js'
 import type { Config, ScanScope, ScanTrigger, LocalItem, ResultItem, SeaDexEntry } from './types.js'
 
 const trackerKeys = (trackers: readonly string[]): string[] =>
-  [...new Set(trackers.map(tracker => tracker.trim().toLowerCase()).filter(Boolean))].sort()
+  [...new Set(trackers.map(trackerKey).filter(Boolean))].sort()
 
 /**
  * Identifies the settings a season is judged under; results computed under another signature are not comparable.

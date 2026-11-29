@@ -51,7 +51,7 @@ export type DownloadAction = (typeof DOWNLOAD_ACTIONS)[number]
 export type DownloadAcknowledge = NonNullable<DownloadSubmission['acknowledge']>
 
 import { followDownloadJob, waitForDownloadJob, watchDownloadJob } from './bulk-job-store.js'
-import { availabilityFingerprint } from './download-routes.js'
+import { availabilityFingerprint } from './send-routes.js'
 import { protocolClient } from './download-entry.js'
 export { waitForDownloadJob, watchDownloadJob }
 

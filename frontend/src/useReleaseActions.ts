@@ -3,7 +3,7 @@ import { releaseIdentity } from '../../shared/releases'
 import * as api from './api'
 import type { DownloadProtocol, UsenetAvailabilityResult } from './api'
 import type { DownloadEntry } from './download-entry'
-import { downloadRoutes, type DownloadRoutes, type ReleaseRoute } from './download-routes'
+import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes'
 import { reloadDownloads } from './download-store'
 import {
   createReleaseSends,
@@ -39,10 +39,10 @@ export interface ReleaseActions {
   /** Usenet availability of this very release. */
   availability: UsenetAvailabilityResult | undefined
   availabilityLoading: boolean
-  /** The route of this season's own files. */
-  route: ReleaseRoute
-  /** The route of the whole release; null where the row has none. */
-  wholeRoute: ReleaseRoute | null
+  /** The send route of this season's own files. */
+  sendRoute: ReleaseSendRoute
+  /** The send route of the whole release; null where the row has none. */
+  wholeSendRoute: ReleaseSendRoute | null
   /** The protocol a send uses, with the download mode and the person's choice applied. */
   protocol: DownloadProtocol
   verdict: SendVerdict
@@ -81,7 +81,7 @@ export interface ReleaseLeader {
 
 /** What a season's details need beyond layout: its availability state, and each release row's actions. */
 export interface SeasonActions {
-  routes: DownloadRoutes
+  sendRoutes: BrowserSendRoutes
   /** The last Usenet refresh of this season failed; last-known answers stay shown. */
   availabilityError: string | null
   /** Releases with a download still running, whose rows open on their own. */
@@ -107,10 +107,10 @@ interface Options {
 export function useReleaseActions(group: GroupedCard, config: Config | null, options: Options) {
   const { notify, detailsOpen } = options
   const { dlBySeason, activeDownloads, busyDownload, handleDownloadAction } = useCardDownloads(group, notify)
-  const routes = useMemo(() => downloadRoutes(config), [config])
-  const configScope = routes.availabilityFingerprint
+  const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
+  const configScope = sendRoutes.availabilityFingerprint
   const { availability, load, revision } = useSeasonAvailability(
-    routes.usenetAllowed,
+    sendRoutes.usenetAllowed,
     group.seasons,
     detailsOpen,
     configScope,
@@ -138,14 +138,15 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
       currentAvailability(seasonAvailability?.byRelease, release, index)
     const canSend = (release: Release, index: number) => {
       const row = availabilityOf(release, index)
-      const works = (route: ReleaseRoute | null) => Boolean(route && (route.torrent.sendable || route.usenet.sendable))
+      const works = (sendRoute: ReleaseSendRoute | null) =>
+        Boolean(sendRoute && (sendRoute.torrent.open || sendRoute.usenet.sendable))
       // A split season's own files may be refused Usenet while its whole release can still go there.
-      return works(routes.release(item, release, row)) || works(routes.whole(item, release, row))
+      return works(sendRoutes.release(item, release, row)) || works(sendRoutes.whole(item, release, row))
     }
     // One leading release per season or cour, preferring one that can actually be sent.
     const recommended = recommendedReleases(item, canSend)
     return {
-      routes,
+      sendRoutes,
       availabilityError: seasonAvailability?.error ?? null,
       activeReleases: Object.entries(downloads)
         .filter(([, state]) => state.transfers.some(transfer => transfer.phase !== 'complete'))
@@ -157,18 +158,18 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
         const protocolKey = `${revision}\u0000${configScope}\u0000${key}\u0000${releaseIdentity(release)}`
         const rowAvailability = availabilityOf(release, index)
         const chosen = protocols[protocolKey]
-        const wholeRoute = routes.whole(item, release, rowAvailability, chosen)
-        // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its route
+        const wholeSendRoute = sendRoutes.whole(item, release, rowAvailability, chosen)
+        // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its send route
         // decides it, and the season's own send then explains why it cannot.
-        const route = routes.release(item, release, rowAvailability, chosen ?? wholeRoute?.protocol)
+        const sendRoute = sendRoutes.release(item, release, rowAvailability, chosen ?? wholeSendRoute?.protocol)
         const transfers = downloads[index]?.transfers || []
         const ref = { key, release: index }
         const verdictInput = {
           result: item,
           release,
           config,
-          routes,
-          route,
+          sendRoutes,
+          sendRoute,
           availability: rowAvailability,
           transfers,
           recommended,
@@ -186,11 +187,11 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
           error: sendState.errors[sendKey(ref)] ?? null,
           availability: rowAvailability,
           availabilityLoading: Boolean(seasonAvailability?.loading),
-          route,
-          wholeRoute,
-          protocol: route.protocol,
+          sendRoute,
+          wholeSendRoute,
+          protocol: sendRoute.protocol,
           verdict: sendVerdict(verdictInput),
-          whole: wholeRoute ? wholeReleaseVerdict({ ...verdictInput, route: wholeRoute }) : null,
+          whole: wholeSendRoute ? wholeReleaseVerdict({ ...verdictInput, sendRoute: wholeSendRoute }) : null,
           leader:
             leaderIndex === undefined || leaderIndex === index
               ? null
@@ -202,8 +203,8 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
                       ? 'sendable'
                       : 'order',
                 },
-          send: () => void sends.send(item, index, route.protocol),
-          sendWhole: () => void sends.sendWhole(item, index, wholeRoute?.protocol ?? route.protocol),
+          send: () => void sends.send(item, index, sendRoute.protocol),
+          sendWhole: () => void sends.sendWhole(item, index, wholeSendRoute?.protocol ?? sendRoute.protocol),
           sendAnyway: () => void sends.sendAnyway(item, index),
           sendNzb: nzb => void sends.send(item, index, 'usenet', nzb),
           pickProtocol: protocol => setProtocols(current => ({ ...current, [protocolKey]: protocol })),

@@ -4,7 +4,8 @@ import type { Release, ResultItem } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { releaseIdentity } from '../shared/releases.js'
-import { downloadRoutes } from '../frontend/src/download-routes.js'
+import { browserSendRoutes } from '../frontend/src/send-routes.js'
+import { sendRouteWording } from '../shared/send-routes.js'
 import type { DiskSpaceCheck, DownloadMode, DownloadPreflight } from '../shared/download-contracts.js'
 import type { SendOutcome } from '../frontend/src/api.js'
 import {
@@ -82,13 +83,13 @@ const row = (
 
 /** The verdict a release row shows for the first release of `result`. */
 const verdictFor = (settings: Config, result: ResultItem, changes: Partial<Parameters<typeof sendVerdict>[0]> = {}) => {
-  const routes = downloadRoutes(settings)
+  const sendRoutes = browserSendRoutes(settings)
   return sendVerdict({
     result,
     release: result.releases[0],
     config: settings,
-    routes,
-    route: routes.release(result, result.releases[0], changes.availability),
+    sendRoutes,
+    sendRoute: sendRoutes.release(result, result.releases[0], changes.availability),
     transfers: [],
     ...changes,
   })
@@ -124,13 +125,13 @@ test('a release names the category of the instance it came from, or that it has 
   })
   const additional = season([publicRelease], { instance: 'uhd4k', instance_name: 'Sonarr 4K' })
   assert.equal(verdictFor(settings, additional).reason, 'Send this release to qBittorrent (category: sonarr-4k)')
-  const routes = downloadRoutes(settings)
+  const sendRoutes = browserSendRoutes(settings)
   const viaUsenet = sendVerdict({
     result: additional,
     release: publicRelease,
     config: settings,
-    routes,
-    route: routes.release(additional, publicRelease, row('available'), 'usenet'),
+    sendRoutes,
+    sendRoute: sendRoutes.release(additional, publicRelease, row('available'), 'usenet'),
     availability: row('available'),
     transfers: [],
   })
@@ -146,15 +147,31 @@ test('a release names the category of the instance it came from, or that it has 
   assert.equal(verdictFor(settings, removed).reason, 'Send this release to qBittorrent without a category')
 })
 
-test('a release no route can send names why in its verdict', () => {
+test('a release neither protocol can send names why in its verdict', () => {
   const torrentOnly = verdictFor(config('torrent_only'), season([privateRelease]))
   assert.equal(torrentOnly.enabled, false)
   assert.equal(torrentOnly.label, 'Unavailable')
-  assert.equal(torrentOnly.reason, 'No public magnet: AB is a private tracker')
+  assert.equal(torrentOnly.reason, sendRouteWording('private_tracker', 'AB'))
   assert.equal(torrentOnly.facts, '', 'Nothing is sent, so nothing is said about what a send covers')
 
   const either = verdictFor(config('choose'), season([privateRelease]), { availability: row('no_match') })
-  assert.equal(either.reason, 'No public magnet: AB is a private tracker; No Usenet copy found')
+  assert.equal(
+    either.reason,
+    `${sendRouteWording('private_tracker', 'AB')}; ${sendRouteWording('prowlarr_usenet_missing')}`,
+  )
+  const ruledOut = verdictFor(config('usenet_only'), season([publicRelease]), { availability: row('no_match') })
+  assert.equal(ruledOut.reason, sendRouteWording('no_usenet_copy'))
+})
+
+test('a public release with no hash indexer enabled says Usenet needs one, and still sends its torrent', () => {
+  const noIndexer = { animetosho_enabled: false, amenzb_enabled: false }
+  const availability = row('not_configured')
+  const usenetOnly = verdictFor(config('usenet_only', noIndexer), season([publicRelease]), { availability })
+  assert.equal(usenetOnly.enabled, false)
+  assert.equal(usenetOnly.reason, sendRouteWording('hash_indexer_missing'))
+  const choose = verdictFor(config('choose', noIndexer), season([publicRelease]), { availability })
+  assert.equal(choose.protocol, 'torrent')
+  assert.equal(choose.enabled, true)
 })
 
 test('a proven Usenet copy sends the whole source to SABnzbd', () => {
@@ -417,16 +434,16 @@ const splitSeason = (release: Release) => season([release], { season: 2, split_s
 
 /** The whole-release verdict for the first release of `result`. */
 const wholeFor = (settings: Config, result: ResultItem, changes: Partial<Parameters<typeof sendVerdict>[0]> = {}) => {
-  const routes = downloadRoutes(settings)
-  const route = routes.whole(result, result.releases[0], changes.availability)
+  const sendRoutes = browserSendRoutes(settings)
+  const sendRoute = sendRoutes.whole(result, result.releases[0], changes.availability)
   return (
-    route &&
+    sendRoute &&
     wholeReleaseVerdict({
       result,
       release: result.releases[0],
       config: settings,
-      routes,
-      route,
+      sendRoutes,
+      sendRoute,
       transfers: [],
       ...changes,
     })
@@ -510,7 +527,7 @@ test('the whole release goes to Usenet as one NZB, which a season alone cannot',
   const seasonOnly = verdictFor(config('usenet_only'), result, { availability })
   assert.equal(seasonOnly.enabled, false)
   assert.equal(seasonOnly.label, 'Season alone not on Usenet', 'The label names the constraint, not a dead end')
-  assert.equal(seasonOnly.reason, 'Usenet cannot fetch one season alone; download the whole release on Usenet instead')
+  assert.equal(seasonOnly.reason, sendRouteWording('split_season'))
   // An ordinary season keeps its Usenet download.
   assert.equal(
     verdictFor(config('usenet_only'), season([splitRelease()]), { availability }).label,
@@ -552,15 +569,22 @@ const misfitRelease: Release = {
 
 test('a release excluded for its episode order offers no torrent or Usenet download and is never recommended', () => {
   const settings = config('choose')
-  const routes = downloadRoutes(settings)
+  const sendRoutes = browserSendRoutes(settings)
   const result = season([misfitRelease], { season: 2 })
-  assert.equal(routes.usenetSearchable(misfitRelease), false)
+  assert.equal(sendRoutes.usenetSearchable(misfitRelease), false)
   for (const chosen of ['torrent', 'usenet'] as const) {
-    const route = routes.release(result, misfitRelease, row('available'), chosen)
-    assert.equal(route.torrent.sendable, false)
-    assert.equal(route.usenet.sendable, false)
-    assert.equal(route.usenet.pending, false)
-    const verdict = sendVerdict({ result, release: misfitRelease, config: settings, routes, route, transfers: [] })
+    const sendRoute = sendRoutes.release(result, misfitRelease, row('available'), chosen)
+    assert.equal(sendRoute.torrent.open, false)
+    assert.equal(sendRoute.usenet.sendable, false)
+    assert.equal(sendRoute.usenet.pending, false)
+    const verdict = sendVerdict({
+      result,
+      release: misfitRelease,
+      config: settings,
+      sendRoutes,
+      sendRoute,
+      transfers: [],
+    })
     assert.equal(verdict.enabled, false)
     assert.equal(verdict.recommended, false)
     assert.equal(verdict.reason, misfitRelease.excluded_by)

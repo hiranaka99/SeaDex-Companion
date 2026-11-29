@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import type { ProwlarrSearchStatus } from '../../shared/contracts'
 import type { Config, ResultItem } from './types'
-import { prowlarrConfigured } from './download-routes'
+import { prowlarrConfigured } from './send-routes'
 
 /**
  * What a background search of the current library would cost and what the latest one found, for the Prowlarr

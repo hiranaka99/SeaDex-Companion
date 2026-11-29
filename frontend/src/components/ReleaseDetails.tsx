@@ -7,7 +7,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Config, Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel, sizeDelta } from '../utils'
-import type { DownloadRoutes } from '../download-routes'
+import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, cx, downloadTextTone } from '../styles'
 import Icon from './Icons'
 import { DownloadActions, ImportStatusLine } from './DownloadsPanel'
@@ -37,7 +37,7 @@ interface Props {
   release: Release
   config: Config | null
   /** What this release can be sent through. */
-  routes: DownloadRoutes
+  sendRoutes: BrowserSendRoutes
   /** The row's transfers, send state, availability and verdict, and what it can do. */
   actions: ReleaseActions
 }
@@ -63,7 +63,7 @@ const PHASE_ORDER: DownloadPhase[] = [
   'complete',
 ]
 
-export default function ReleaseDetails({ result: r, release: rel, config, routes, actions }: Props) {
+export default function ReleaseDetails({ result: r, release: rel, config, sendRoutes, actions }: Props) {
   const {
     transfers,
     busy,
@@ -73,8 +73,8 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
     error: sendError,
     availability: currentAvailability,
     availabilityLoading,
-    route,
-    wholeRoute,
+    sendRoute,
+    wholeSendRoute,
     verdict,
     whole,
   } = actions
@@ -85,13 +85,13 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
   const complete = transfers.length > 0 && active.length === 0
   const inClient = active.length > 0
   const publicOnly = (config?.tracker_mode || DEFAULT_TRACKER_MODE) === 'public'
-  const usenetEnabled = routes.usenetAllowed
+  const usenetEnabled = sendRoutes.usenetAllowed
   const usenet = usenetEnabled
     ? describeUsenet(
         currentAvailability,
-        routes.usenetReady,
+        sendRoutes.usenetReady,
         Boolean(rel.private_sources?.length),
-        routes.prowlarrConfigured,
+        sendRoutes.prowlarrConfigured,
       )
     : null
   /** The row shows a Prowlarr result (a private-tracker release, or a public one the hash indexers lack). */
@@ -106,10 +106,10 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
   const refreshError = currentAvailability ? availabilityErrors([currentAvailability]) : null
   const chosen: DownloadProtocol = verdict.protocol
   /** A private-tracker torrent the server finds through Prowlarr and checks file by file before sending. */
-  const viaProwlarr = route.torrent.viaProwlarr
-  const torrentUsable = route.torrent.sendable
+  const viaProwlarr = sendRoute.torrent.viaProwlarr
+  const torrentUsable = sendRoute.torrent.open
   /** Usenet can take one of the row's sends: on a split season, only its whole release. */
-  const usenetUsable = route.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
+  const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeSendRoute?.usenet.sendable)
   const disabled = !verdict.enabled
   /** Owning this release already; sending it again is a deliberate re-download, not an upgrade. */
   const owned = releaseOwned(r, rel)
@@ -405,7 +405,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
           </button>
         )
 
-  const showMethod = routes.mode === 'choose' && !inClient && !complete && !forbidden
+  const showMethod = sendRoutes.mode === 'choose' && !inClient && !complete && !forbidden
   // One stop in the tab order: the chosen method, or the first one that works when the chosen one cannot send.
   const methodTabStop: DownloadProtocol = (chosen === 'torrent' ? torrentUsable : usenetUsable)
     ? chosen
@@ -1086,9 +1086,11 @@ export default function ReleaseDetails({ result: r, release: rel, config, routes
                             buttonBase,
                             'min-h-11 shrink-0 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
                           )}
-                          disabled={!routes.usenetReady || inClient || complete || sendLocked || lowSpace !== null}
+                          disabled={!sendRoutes.usenetReady || inClient || complete || sendLocked || lowSpace !== null}
                           title={
-                            routes.usenetReady ? 'Send this NZB to SABnzbd after confirming it' : 'Set up SABnzbd first'
+                            sendRoutes.usenetReady
+                              ? 'Send this NZB to SABnzbd after confirming it'
+                              : 'Set up SABnzbd first'
                           }
                           aria-label={`Download this NZB · ${candidate.title}`}
                           onClick={() => {

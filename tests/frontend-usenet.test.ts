@@ -11,7 +11,7 @@ import type {
 } from '../shared/usenet-contracts.js'
 import { buildReview, optionAvailabilityKey, reviewProtocol, usenetEligibility } from '../frontend/src/bulk-review.js'
 import { serviceOfField } from '../frontend/src/config-services.js'
-import { awaitsCheck, downloadRoutes } from '../frontend/src/download-routes.js'
+import { awaitsCheck, browserSendRoutes } from '../frontend/src/send-routes.js'
 import type { Config } from '../frontend/src/types.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { availabilityKey } from '../frontend/src/usenet-observation.js'
@@ -265,7 +265,7 @@ const PROWLARR_CONFIG = publicConfig({
   prowlarr_url: 'http://prowlarr.test',
   prowlarr_key: 'key',
 })
-const USENET = downloadRoutes(USENET_CONFIG)
+const USENET = browserSendRoutes(USENET_CONFIG)
 
 test('a release a file-list search can look for counts as eligible for Usenet', () => {
   const unsearched = season('unsearched', [privateRelease])
@@ -292,22 +292,43 @@ test('a release a file-list search can look for counts as eligible for Usenet', 
     ['ruled-out', 'hash-only'],
     'A search that found nothing, and a row Prowlarr cannot look for, stay unavailable',
   )
-  const noSab = downloadRoutes({ ...USENET_CONFIG, sabnzbd_url: '' })
+  const noSab = browserSendRoutes({ ...USENET_CONFIG, sabnzbd_url: '' })
   assert.equal(
     buildReview(results, usenetEligibility(rows, noSab), noSab).ready.length,
     0,
     'Nothing is offered for Usenet without SABnzbd',
   )
   assert.equal(buildReview(results, usenetEligibility(null, USENET), USENET).ready.length, 0)
-  const torrentOnly = downloadRoutes({ ...USENET_CONFIG, download_mode: 'torrent_only' })
+  const torrentOnly = browserSendRoutes({ ...USENET_CONFIG, download_mode: 'torrent_only' })
   assert.equal(buildReview(results, usenetEligibility(rows, torrentOnly), torrentOnly).ready.length, 0)
+})
+
+test('bulk review searches Usenet only for releases the server may look up there', () => {
+  const searched = (config: Config, release: Release) => browserSendRoutes(config).usenetSearchable(release)
+  assert.equal(searched(USENET_CONFIG, release()), true, 'a public hash with a hash indexer enabled')
+  const noIndexer = { ...USENET_CONFIG, animetosho_enabled: false, amenzb_enabled: false }
+  assert.equal(searched(noIndexer, release()), false, 'a public hash with no hash indexer enabled')
+  const usenetProwlarr: Config = {
+    ...USENET_CONFIG,
+    prowlarr_enabled: true,
+    prowlarr_url: PROWLARR_CONFIG.prowlarr_url,
+    prowlarr_key_configured: true,
+    prowlarr_coverage: { trackers: [], usenet: true },
+  }
+  assert.equal(searched(usenetProwlarr, privateRelease), true, 'Prowlarr has a Usenet indexer')
+  assert.equal(
+    searched({ ...usenetProwlarr, prowlarr_coverage: { trackers: [], usenet: false } }, privateRelease),
+    false,
+  )
+  assert.equal(searched({ ...usenetProwlarr, sabnzbd_url: '' }, privateRelease), false, 'no SABnzbd')
+  assert.equal(searched({ ...USENET_CONFIG, download_mode: 'torrent_only' }, release()), false)
 })
 
 test('bulk review offers torrents as the download mode and Prowlarr coverage allow', () => {
   const both = { ...USENET_CONFIG, ...PROWLARR_CONFIG, prowlarr_coverage: { trackers: ['AB'], usenet: true } }
   const results = [season('public', [release()]), season('private', [privateRelease])]
   const ready = (config: Config) => {
-    const routes = downloadRoutes(config)
+    const routes = browserSendRoutes(config)
     return buildReview(results, usenetEligibility({}, routes), routes).ready.map(group => group.result.key)
   }
   assert.deepEqual(ready(both), ['public', 'private'])
@@ -563,7 +584,7 @@ test('limits are whole numbers within their range, and the limits keep the Prowl
 })
 
 test('bulk review never offers Usenet for a split season whose release covers more than that season', () => {
-  const usenetOnly = downloadRoutes({ ...USENET_CONFIG, download_mode: 'usenet_only' })
+  const usenetOnly = browserSendRoutes({ ...USENET_CONFIG, download_mode: 'usenet_only' })
   const whole = release({ selected_files: ['Show - 01.mkv'], whole_release: { seasons: [1, 2], held: [] } })
   const split = { ...season('split', [whole]), split_seasons: [1, 2] }
   const ordinary = season('ordinary', [whole])

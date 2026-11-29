@@ -1,5 +1,6 @@
 import type { Config } from './types.js'
 import { HASH_INDEXER_CONFIG_KEYS, type UsenetProvider } from '../shared/usenet-contracts.js'
+import { sendReadiness } from '../shared/send-routes.js'
 import { ANIMETOSHO_ENTRY_PATTERN, fetchAnimeToshoNzb, lookupAnimeTosho, testAnimeTosho } from './animetosho.js'
 import { AMENZB_ENTRY_PATTERN, fetchAmeNZBNzb, lookupAmeNZB, testAmeNZB } from './amenzb.js'
 import type { ProviderLookup, ProviderSettings, UsenetMatch } from './usenet-provider-types.js'
@@ -27,7 +28,7 @@ export const USENET_PROVIDERS: Record<UsenetProvider, UsenetProviderDefinition> 
     configKeys: HASH_INDEXER_CONFIG_KEYS.animetosho,
     entryPattern: ANIMETOSHO_ENTRY_PATTERN,
     connection: config => ({ baseUrl: config.animetosho_url }),
-    usable: config => Boolean(config.animetosho_enabled && config.animetosho_url),
+    usable: config => sendReadiness(config).hashIndexers.animetosho,
     lookup: (settings, hash, fetchImpl) => lookupAnimeTosho(settings, hash, fetchImpl),
     fetchNzb: (settings, match, fetchImpl) => fetchAnimeToshoNzb(settings, match, fetchImpl),
     test: (settings, fetchImpl) => testAnimeTosho(settings, fetchImpl),
@@ -37,7 +38,7 @@ export const USENET_PROVIDERS: Record<UsenetProvider, UsenetProviderDefinition> 
     configKeys: HASH_INDEXER_CONFIG_KEYS.amenzb,
     entryPattern: AMENZB_ENTRY_PATTERN,
     connection: config => ({ baseUrl: config.amenzb_url, apiKey: config.amenzb_key }),
-    usable: config => Boolean(config.amenzb_enabled && config.amenzb_url && config.amenzb_key),
+    usable: config => sendReadiness(config).hashIndexers.amenzb,
     lookup: (settings, hash, fetchImpl) => lookupAmeNZB(settings, hash, fetchImpl),
     fetchNzb: (settings, match, fetchImpl) => fetchAmeNZBNzb(settings, match, fetchImpl),
     test: (settings, fetchImpl) => testAmeNZB(settings, fetchImpl),

@@ -25,7 +25,7 @@ import {
   unreachableTrackerReason,
 } from '../shared/settings.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { prowlarrReady } from '../frontend/src/download-routes.js'
+import { sendReadiness } from '../shared/send-routes.js'
 import type { TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
@@ -510,6 +510,38 @@ test('a release on a tracker Prowlarr covers is targeted before a public alterna
   assert.ok(mirrored.releases.every(release => release.excluded_by === undefined))
 })
 
+test("a release's tracker name is matched without regard to case or spaces, and a release without one is never reachable", () => {
+  const vault = privateCandidate('Vault', 7)
+  const mini = candidate('Mini', 1, { is_best: false })
+  const result = assess([vault, privateCandidate('Crypt', 5, ' beyondHD '), mini], prefs(), undefined, 'reachable', [
+    'BeyondHD',
+  ])
+  assert.deepEqual(marked(result), [
+    ['best', 'Crypt', true, undefined],
+    ['best', 'Vault', false, UNREACHABLE_AB],
+    ['alt', 'Mini', false, undefined],
+  ])
+
+  // A listing can lack its tracker name. Such a release is on no tracker Prowlarr covers, so the target gives way.
+  for (const tracker of ['', undefined])
+    assert.deepEqual(
+      marked(
+        assess(
+          [{ ...vault, tracker: tracker as string }, privateCandidate('Crypt', 5, 'BeyondHD'), mini],
+          prefs(),
+          undefined,
+          'reachable',
+          ['BeyondHD'],
+        ),
+      ).map(([kind, group, target]) => [kind, group, target]),
+      [
+        ['best', 'Crypt', true],
+        ['best', 'Vault', false],
+        ['alt', 'Mini', false],
+      ],
+    )
+})
+
 test('a season with two cours changes only the cour whose target Prowlarr cannot reach', () => {
   const first = [privateCandidate('Vault', 7), candidate('Mini', 1, { is_best: false })]
   const second = [privateCandidate('Crypt', 5, 'BeyondHD'), candidate('Small', 1, { is_best: false })]
@@ -633,10 +665,10 @@ test('reachable-tracker mode lets Prowlarr look for private-tracker releases, as
       baseUrl: 'http://prowlarr.test',
       apiKey: 'key',
     })
-    assert.equal(prowlarrReady(publicConfig({ ...config, tracker_mode })), true)
+    assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode })).privateSearch, true)
   }
   assert.equal(privateSearchSettings({ ...config, tracker_mode: 'public' }), null)
-  assert.equal(prowlarrReady(publicConfig({ ...config, tracker_mode: 'public' })), false)
+  assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode: 'public' })).privateSearch, false)
 })
 
 test('private and public tracker modes sign their results as before, and reachable-tracker mode adds what Prowlarr covers', () => {

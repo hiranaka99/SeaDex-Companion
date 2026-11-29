@@ -28,6 +28,7 @@ import { sameRelease } from '../shared/releases.js'
 import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
+import { trackerCoverage } from '../shared/send-routes.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
   DEFAULT_TRACKER_MODE,
@@ -193,11 +194,6 @@ export const DEFAULT_ASSESSMENT: AssessmentSettings = {
 export { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON }
 
 const groupKey = (group: string) => group.trim().toLowerCase()
-// A listing can lack its tracker name; such a release is on no tracker Prowlarr covers.
-const trackerKey = (tracker: string) =>
-  String(tracker || '')
-    .trim()
-    .toLowerCase()
 
 /** Everything one season's recommendation is computed from. */
 export interface SeasonAssessment {
@@ -330,9 +326,9 @@ export function assessSeason({
   const outcomes: ('missing' | 'uncovered' | 'resolved')[] = []
   const partName = (label: string | null) => label || (season ? seasonTag(season) : 'Movie')
   // Reachable mode: a private-tracker release can only be fetched where Prowlarr has an indexer for its tracker.
-  const coveredTrackers = new Set((settings.coveredTrackers || []).map(trackerKey))
+  const covered = trackerCoverage(settings.coveredTrackers || [])
   const unreachable = (release: ReleaseCandidate) =>
-    settings.trackers === 'reachable' && !isDownloadable(release) && !coveredTrackers.has(trackerKey(release.tracker))
+    settings.trackers === 'reachable' && !isDownloadable(release) && !covered(release.tracker)
   /** The private-tracker release each part's target replaced because Prowlarr cannot reach its tracker. */
   const displaced = new Map<ResolvedPart, ReleaseCandidate>()
   // Episode order: what a release's numbering is measured against. Movies have no episodes to number.
