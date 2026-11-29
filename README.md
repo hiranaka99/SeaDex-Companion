@@ -362,12 +362,12 @@ For remote access, prefer a private VPN. If you use a reverse proxy, require HTT
 
 ### Bulk cancellation
 
-<img width="100%" alt="Bulk cancellation review showing selected app-managed torrents and the optional file-deletion warning" src="docs/screenshots/bulk-cancellation.png" />
+<img width="100%" alt="Cancel downloads review showing selected in-progress downloads and the optional file-deletion warning" src="docs/screenshots/bulk-cancellation.png" />
 
 ### Scan history
 
-<img width="100%" alt="Scan history page" src="docs/screenshots/scan-history.png" />
+<img width="100%" alt="Scan history showing the latest scan summary and per-scan changes" src="docs/screenshots/scan-history.png" />
 
 ### Sign in
 
-<img width="100%" alt="SeaDex Companion sign-in page" src="docs/screenshots/sign-in.png" />
+<img width="100%" alt="SeaDex Companion sign-in page with library artwork" src="docs/screenshots/sign-in.png" />
