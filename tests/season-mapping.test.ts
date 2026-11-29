@@ -245,6 +245,53 @@ describe('release selection and combined cours', () => {
     )
   })
 
+  test('starts the second part one episode earlier in a season with a leading episode', () => {
+    // Mushoku Tensei Season 2: AniList's 13 + 12 episodes, Sonarr's 24, and a listed release that numbers episode 0.
+    const sonarr = { episode_numbers: Array.from({ length: 24 }, (_, index) => index + 1) }
+    const anilist = [
+      { id: 1, episodeCount: 13 },
+      { id: 2, episodeCount: 12 },
+    ]
+    const parts = effectiveSeasonParts(sonarr, anilist, 1)
+    assert.deepEqual(
+      parts.map(part => [part.episodeNumbers?.[0], part.episodeNumbers?.at(-1), part.leadingEpisodes]),
+      [
+        [1, 12, 1],
+        [13, 24, undefined],
+      ],
+    )
+    // A season SeaDex does not split notes its leading episode too, which the season scope takes with it.
+    const [whole] = effectiveSeasonParts(sonarr, [{ id: 1, episodeCount: 25 }], 1)
+    assert.deepEqual([whole.episodeCount, whole.leadingEpisodes], [24, 1])
+    // Without a release numbered from 0, nothing says which part the missing episode belongs to.
+    assert.deepEqual(
+      effectiveSeasonParts(sonarr, anilist).map(part => [part.episodeCount, part.leadingEpisodes]),
+      [
+        [13, undefined],
+        [11, undefined],
+      ],
+    )
+  })
+
+  test('keeps the part boundaries for a release numbered from 0 when the Sonarr season is not short', () => {
+    // Sonarr numbers the episode a release calls 0 as a regular episode, so the season has no leading episode.
+    const parts = effectiveSeasonParts(
+      { episode_numbers: Array.from({ length: 25 }, (_, index) => index + 1) },
+      [
+        { id: 1, episodeCount: 13 },
+        { id: 2, episodeCount: 12 },
+      ],
+      1,
+    )
+    assert.deepEqual(
+      parts.map(part => [part.episodeCount, part.leadingEpisodes]),
+      [
+        [13, undefined],
+        [12, undefined],
+      ],
+    )
+  })
+
   test('maps owned release groups to their actual cours', () => {
     const ownership = localPartOwnership(
       {

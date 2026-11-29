@@ -1,6 +1,7 @@
 import { seasonTag } from '../shared/ids.js'
 import type {
   ChainEntry,
+  ChainPart,
   ResultItem,
   LocalItem,
   LocalSeason,
@@ -23,7 +24,7 @@ import {
   releaseDict,
 } from './matching.js'
 import { verifyPart, type PartVerification } from './verification.js'
-import { listForSeason, seasonScope, type EpisodeFit, type SeasonShape } from './season-scope.js'
+import { episodesNumberedAhead, listForSeason, seasonScope, type EpisodeFit, type SeasonShape } from './season-scope.js'
 import { sameRelease } from '../shared/releases.js'
 import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
@@ -291,7 +292,24 @@ export function assessSeason({
   // A movie is a single file, so a per-episode size limit says nothing about it.
   const preferences = season === 0 ? { ...settings.preferences, max_episode_gb: 0 } : settings.preferences
   const anilistParts = entryParts(entry)
-  const parts = effectiveSeasonParts(local, anilistParts)
+  // The files of a multi-series release are matched against the part's AniList title and Sonarr's titles for this
+  // season alone, as a title for every season names the whole series.
+  const partTitles = (part: ChainPart) => [
+    ...(part.title ? [part.title] : []),
+    ...(item.alternate_titles || []).filter(alternate => alternate.season === season).map(alternate => alternate.title),
+  ]
+  const partSlots = anilistParts.map(part => {
+    const listing = best.get(part.id)
+    return listing ? seadexSlot(listing, season) : null
+  })
+  // A release listed on the first part that numbers an episode 0 shows the season to have a leading episode.
+  const numberedAhead = Math.max(
+    0,
+    ...(partSlots[0]?.candidates || []).map(candidate =>
+      episodesNumberedAhead(candidate, season, partTitles(anilistParts[0])),
+    ),
+  )
+  const parts = effectiveSeasonParts(local, anilistParts, numberedAhead)
   const partOwnership = localPartOwnership(local, parts)
   const common: Omit<ResultItem, 'key' | 'status' | 'best_group' | 'best_size' | 'releases'> = {
     group_id: groupId,
@@ -336,10 +354,6 @@ export function assessSeason({
   const seasonEpisodes = multiSeasonSplit
     ? Number(spanEpisodes || 0)
     : localSeasonEpisodeCount(local) || parts.reduce((sum, part) => sum + Number(part.episodeCount || 0), 0)
-  const partSlots = parts.map(part => {
-    const listing = best.get(part.id)
-    return listing ? seadexSlot(listing, season) : null
-  })
   const anilistEpisodes = (index: number) =>
     multiSeasonSplit ? Number(spanEpisodes || 0) : Number(anilistParts[index]?.episodeCount || 0)
   const fitOf = (candidate: ReleaseCandidate, partIndex: number): EpisodeFit => ({
@@ -355,11 +369,21 @@ export function assessSeason({
     ),
     ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
   })
-  const seasonTotal = parts.reduce((sum, part) => sum + Number(part.episodeCount || 0), 0)
+  // A release is measured against a part's episodes as a release that numbers the leading episodes counts them:
+  // those Sonarr has, and the leading episodes with the first part.
+  const seasonLeading = Number(parts[0]?.leadingEpisodes || 0)
+  const releaseEpisodes = (part: ChainPart) =>
+    part.episodeCount === null ? null : part.episodeCount + Number(part.leadingEpisodes || 0)
+  // A season with leading episodes is short of AniList's count in Sonarr, perhaps by more than them, and a release
+  // that numbers them all still reaches that count.
+  const seasonTotal = Math.max(
+    parts.reduce((sum, part) => sum + Number(releaseEpisodes(part) || 0), 0),
+    seasonLeading ? anilistParts.reduce((sum, part) => sum + Number(part.episodeCount || 0), 0) : 0,
+  )
   let episodeOffset = seasonEpisodeOffset
   for (const [partIndex, part] of parts.entries()) {
     const currentEpisodeOffset = episodeOffset
-    episodeOffset += Number(part.episodeCount || 0)
+    episodeOffset += Number(releaseEpisodes(part) || 0)
     const label = parts.length > 1 ? `Cour ${partIndex + 1}` : null
     const source = best.get(part.id)
     if (!source) {
@@ -374,23 +398,17 @@ export function assessSeason({
       unavailableParts.push({ label: partName(label), reason: 'No releases available on SeaDex' })
       continue
     }
-    // What the season takes of each release. The files of a multi-series release are matched against the part's
-    // AniList title and Sonarr's titles for this season alone, as a title for every season names the whole series.
+    // What the season takes of each release.
     const shape: SeasonShape = {
       season,
       offset: currentEpisodeOffset,
-      titles: [
-        ...(part.title ? [part.title] : []),
-        ...(item.alternate_titles || [])
-          .filter(alternate => alternate.season === season)
-          .map(alternate => alternate.title),
-      ],
+      titles: partTitles(part),
       take: multiSeasonSplit
         ? {
             split:
               part.episodeNumbers || Array.from({ length: Number(part.episodeCount || 0) }, (_, index) => index + 1),
           }
-        : { parts: parts.length, episodes: part.episodeCount, total: seasonTotal },
+        : { parts: parts.length, episodes: releaseEpisodes(part), total: seasonTotal, leading: seasonLeading },
     }
     // The catalog is shared between library titles, so each release is listed for the season as a copy, with the
     // episode order it does not fit judged on the release as listed. A split season lists only the releases holding
@@ -422,17 +440,17 @@ export function assessSeason({
           excluded_by: episodeMisfitReason(candidate.releaseGroup, season, misfit),
           excluded_kind: 'episode_order',
         }
-      const reason = exclusionReason(candidate, part.episodeCount, preferences)
+      const reason = exclusionReason(candidate, releaseEpisodes(part), preferences)
       return reason ? { ...candidate, excluded_by: reason, excluded_kind: 'preferences' } : candidate
     }
     const eligibleCandidates = (publicCandidates.length ? publicCandidates : ownedPrivate).map(noteExclusion)
     // A release whose numbering does not fit is never the target, like any excluded release; another can be.
-    let [selected, alternatives] = pickBest(eligibleCandidates, part.episodeCount, preferences)
+    let [selected, alternatives] = pickBest(eligibleCandidates, releaseEpisodes(part), preferences)
     // When the preferences or the episode order exclude every release, SeaDex's own pick still shows what the
     // library holds.
     const blocked = !selected && eligibleCandidates.length > 0
     if (blocked)
-      [selected, alternatives] = pickBest(eligibleCandidates, part.episodeCount, DEFAULT_RELEASE_PREFERENCES, {
+      [selected, alternatives] = pickBest(eligibleCandidates, releaseEpisodes(part), DEFAULT_RELEASE_PREFERENCES, {
         seadexPick: true,
       })
     if (publicCandidates.length) alternatives = [...alternatives, ...ownedPrivate.map(noteExclusion)]

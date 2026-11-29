@@ -28,6 +28,10 @@ A library is **connected** when at least one library instance, primary or additi
 One piece of a season that SeaDex lists releases for separately, labelled as SeaDex labels it ("Cour 2", "Part 1"); a season SeaDex does not split has a single unnamed part.
 _Avoid_: cour (except as a part's label)
 
+**Leading episode**:
+An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised when the Sonarr season is shorter than AniList's count and a release listed on the season's first part numbers an episode 0. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts.
+_Avoid_: episode 0 (a release may file it as a special instead), special (it is one only in Sonarr), prologue
+
 **Split season**:
 One of several Sonarr seasons that hold a single AniList entry between them, because TVDB cuts one continuous series into seasons where AniList does not (Bleach: one entry of 366 episodes in 16 Sonarr seasons). Recognised when those seasons' episodes add up exactly to the entry's episode count. Each split season lists the entry's releases with its own season scope.
 _Avoid_: mismatched season (a mismatch is a release whose files differ from the library's), part or cour (the opposite case: one Sonarr season holding several AniList entries), sub-season

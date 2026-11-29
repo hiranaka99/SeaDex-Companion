@@ -142,6 +142,15 @@
           { "alid": 146065, "episodes": 13 },
           { "alid": 166873, "episodes": 12 }
         ]
+      },
+      {
+        "name": "season 2, Sonarr's 24 episodes",
+        "season": 2,
+        "parts": [
+          { "alid": 146065, "episodes": 13 },
+          { "alid": 166873, "episodes": 12 }
+        ],
+        "seasonEpisodes": 24
       }
     ]
   },
