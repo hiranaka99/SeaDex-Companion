@@ -1,5 +1,5 @@
 import { loadCatalogPage } from './catalog-client.js'
-import { labelledEpisodes, type LabelledEpisode } from './season-scope.js'
+import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './season-scope.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { filesSourceId } from './source-files.js'
@@ -27,39 +27,45 @@ export function guessQuality(filename: string): string {
 }
 
 /**
+ * Whether two episodes as file names give them may be one: the same number, labelled with the same season or either
+ * without a label, as nothing says an unlabelled episode is of another season than a labelled one.
+ */
+const mayBeOneEpisode = (left: LabelledEpisode, right: LabelledEpisode): boolean =>
+  left.episode === right.episode && (left.season === right.season || left.season === null || right.season === null)
+
+/**
  * Groups upload an entry either as one batched torrent or as several complementary torrents (per-episode uploads or
  * partial batches). The releases of one SeaDex entry from the same group and tracker whose episodes, as their file
  * names give them with their season labels, do not overlap are merged into one release, so downloading it queues every
  * torrent of it. Overlapping uploads (re-releases of the same episodes under new hashes) stay separate, so the pick
- * chooses one of them, as do uploads whose episodes cannot be read.
+ * chooses one of them, as do uploads whose episodes cannot be read. An unlabelled episode overlaps a labelled one of
+ * the same number, as either upload may be the other re-released.
  */
 export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): ReleaseCandidate[] {
-  const sets = new Map<string, Array<{ members: ReleaseCandidate[]; coverage: Set<string> }>>()
+  const sets = new Map<string, Array<{ members: ReleaseCandidate[]; coverage: LabelledEpisode[] }>>()
   const first = new Map<ReleaseCandidate, LabelledEpisode | undefined>()
   for (const candidate of candidates) {
     const key = `${candidate.releaseGroup.trim().toLowerCase()}\0${String(candidate.tracker || '')
       .trim()
       .toLowerCase()}`
-    const listed = labelledEpisodes(candidate)
-    first.set(candidate, listed[0])
-    const episodes = listed.map(episode => `${episode.season}:${episode.episode}`)
+    const episodes = labelledEpisodes(candidate)
+    first.set(candidate, episodes[0])
     const groupSets = sets.get(key) || []
     // Without episode coverage, separate uploads may be alternate full batches.
     let target = episodes.length
-      ? groupSets.find(set => set.coverage.size > 0 && !episodes.some(episode => set.coverage.has(episode)))
+      ? groupSets.find(
+          set =>
+            set.coverage.length > 0 &&
+            !episodes.some(episode => set.coverage.some(held => mayBeOneEpisode(held, episode))),
+        )
       : undefined
     if (!target) {
-      target = { members: [], coverage: new Set<string>() }
+      target = { members: [], coverage: [] }
       groupSets.push(target)
       sets.set(key, groupSets)
     }
     target.members.push(candidate)
-    for (const episode of episodes) target.coverage.add(episode)
-  }
-  // Members are merged in the order of their first episodes; an upload without one comes last.
-  const position = (release: ReleaseCandidate): [number, number] => {
-    const episode = first.get(release)
-    return episode ? [episode.season ?? -1, episode.episode] : [Infinity, Infinity]
+    target.coverage.push(...episodes)
   }
   const merged: ReleaseCandidate[] = []
   for (const groupSets of sets.values()) {
@@ -68,10 +74,11 @@ export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): Re
         merged.push(set.members[0])
         continue
       }
+      // Members are merged in the order of their first episodes; an upload without one comes last.
       const members = [...set.members].sort((left, right) => {
-        const [leftSeason, leftEpisode] = position(left)
-        const [rightSeason, rightEpisode] = position(right)
-        return leftSeason - rightSeason || leftEpisode - rightEpisode
+        const [leftFirst, rightFirst] = [first.get(left), first.get(right)]
+        if (!leftFirst || !rightFirst) return Number(!leftFirst) - Number(!rightFirst)
+        return byLabelledEpisode(leftFirst, rightFirst)
       })
       merged.push({
         ...members[0],

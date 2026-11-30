@@ -291,7 +291,7 @@ test('a series under DVD order measures a release against the DVD seasons and na
   assert.equal(takes(row(result, 'Dvd')), 'whole torrent')
 })
 
-test('a cour-sized upload both cours list is listed only for the cour whose episodes it has', () => {
+test('a part-sized upload both parts list is listed only for the part whose episodes it has', () => {
   const upload = release('Upload', unlabelled('Upload', range(1, 12)))
   const result = assess({
     seasons: { 1: 24 },
@@ -433,9 +433,31 @@ test("Sonarr's specials season takes as many episodes as it has of a release tha
 
 const GB = 1024 ** 3
 
+test("a Radarr movie's pick compares a release that labels one season by its labelled files, not its extras", () => {
+  // Counted whole, the labelled release would have two files for the movie's one and lose to the smaller one.
+  const labelledRelease = release(
+    'Labelled',
+    ['[Labelled] Movie - S01E01.mkv', '[Labelled] Movie - Interview.mkv'],
+    4 * GB,
+  )
+  const plain = release('Plain', ['[Plain] Movie.mkv'], 3 * GB)
+  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
+  const result = assessSeason({
+    item,
+    season: 0,
+    local: item.seasons[0],
+    chain: [entry(0, 100, 1)],
+    best: new Map([[100, seadexEntry([plain, labelledRelease])]]),
+    libraryKey: 'Radarr:item1',
+    arrUrl: null,
+  })
+  assert.equal(row(result, 'Labelled').target, true)
+  assert.deepEqual(row(result, 'Labelled').selected_files, ['[Labelled] Movie - S01E01.mkv'])
+})
+
 /**
  * Cour 1's target where SeaDex lists, both flagged best, a batch of the whole season of 24 at `batch` bytes an
- * episode and a cour-sized upload of Cour 1 at `upload` bytes an episode.
+ * episode and a part-sized upload of Cour 1 at `upload` bytes an episode.
  */
 function batchOrUpload(
   batch: number,
@@ -462,12 +484,12 @@ function batchOrUpload(
   return result.releases.find(listed => listed.part === 'Cour 1' && listed.target)?.releaseGroup
 }
 
-test("a batch of the whole season and a cour-sized upload compete for the cour on the cour's own files, preferring the largest", () => {
+test("a batch of the whole season and a part-sized upload compete for the part on the part's own files, preferring the largest", () => {
   assert.equal(batchOrUpload(2 * GB, 1.5 * GB), 'Batch')
   assert.equal(batchOrUpload(1 * GB, 1.5 * GB), 'Upload')
 })
 
-test("a batch of the whole season and a cour-sized upload compete for the cour on the cour's own files, preferring the smallest", () => {
+test("a batch of the whole season and a part-sized upload compete for the part on the part's own files, preferring the smallest", () => {
   assert.equal(batchOrUpload(1 * GB, 1.5 * GB, { size: 'smallest' }), 'Batch')
   assert.equal(batchOrUpload(2 * GB, 1.5 * GB, { size: 'smallest' }), 'Upload')
 })
@@ -524,7 +546,7 @@ test('a release that numbers the leading episode competes equally with one that 
   assert.equal(target([numbered(1.2 * GB), without(1 * GB)]), 'Numbered')
 })
 
-test("the per-episode limit judges a batch of the whole season on each cour's own files", () => {
+test("the per-episode limit judges a batch of the whole season on each part's own files", () => {
   // Cour 1's episodes are 1 GB each and Cour 2's 4 GB: 2.5 GB an episode over the whole batch.
   const names = labelled('Batch', 1, range(1, 24))
   const files = names.map((name, index) => ({ name, length: (index < 12 ? 1 : 4) * GB }))
@@ -552,7 +574,7 @@ test("the per-episode limit judges a batch of the whole season on each cour's ow
   assert.equal(row(result, 'Batch', 'Cour 2').excluded_by, 'Over 2 GB per episode')
 })
 
-test("in reachable-tracker mode, the release replacing a target Prowlarr cannot fetch is compared on the cour's own files", () => {
+test("in reachable-tracker mode, the release replacing a target Prowlarr cannot fetch is compared on the part's own files", () => {
   const unreachable: ReleaseCandidate = {
     ...release('Private', labelled('Private', 1, range(1, 12)), 3 * GB),
     tracker: 'AB',

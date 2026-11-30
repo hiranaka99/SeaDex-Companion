@@ -306,7 +306,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   assert.equal(direct.releases.length, 2)
 })
 
-test("part-sized catalog uploads still scope other seasons' files out of their torrent", () => {
+test('each part takes only its own files of a catalog torrent that also holds another season', () => {
   const otherSeason = [
     { name: 'Show S01E01.mkv', length: 10 },
     { name: 'Show S01E02.mkv', length: 10 },
@@ -326,15 +326,15 @@ test("part-sized catalog uploads still scope other seasons' files out of their t
   for (const partIndex of [0, 1]) {
     const partFiles = [1, 2].map(episode => ({ name: `Show S02E${partIndex * 2 + episode}.mkv`, length: 100 }))
     const candidate = release([...otherSeason, ...partFiles])
-    const cour = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
-    const scoped = listedScope(candidate, cour)
+    const part = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
+    const scoped = listedScope(candidate, part)
     assert.deepEqual(
       scoped?.selected_files,
       partFiles.map(file => file.name),
     )
     assert.equal(scoped?.size, 200)
     assert.deepEqual(scoped?.torrent_files, candidate.torrent_files)
-    assert.equal(listedScope(release(partFiles), cour)?.selected_files, undefined)
+    assert.equal(listedScope(release(partFiles), part)?.selected_files, undefined)
   }
 })
 

@@ -34,11 +34,13 @@ export interface LabelledEpisode {
 export function labelledEpisodes(release: ReleaseCandidate): LabelledEpisode[] {
   const episodes = new Map<string, LabelledEpisode>()
   for (const { episode } of numberedEpisodes(listedFiles(release)))
-    episodes.set(`${episode.season}:${episode.episode}`, { season: episode.season, episode: episode.episode })
-  return [...episodes.values()].sort(
-    (left, right) => (left.season ?? -1) - (right.season ?? -1) || left.episode - right.episode,
-  )
+    episodes.set(episodeKey(episode), { season: episode.season, episode: episode.episode })
+  return [...episodes.values()].sort(byLabelledEpisode)
 }
+
+/** Orders episodes as file names give them by season, unlabelled ones first, then by number. */
+export const byLabelledEpisode = (left: LabelledEpisode, right: LabelledEpisode): number =>
+  (left.season ?? -1) - (right.season ?? -1) || left.episode - right.episode
 
 /**
  * The regular episodes a release numbers a season with: a release labelled by season is read in the target season,
@@ -47,16 +49,19 @@ export function labelledEpisodes(release: ReleaseCandidate): LabelledEpisode[] {
  */
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))
-  const frequency = new Map<number, number>()
-  for (const { episode } of numbered)
-    if (episode.season && episode.season > 0) frequency.set(episode.season, (frequency.get(episode.season) || 0) + 1)
-  const primary = frequency.has(season)
-    ? season
-    : ([...frequency].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null)
+  const primary = readSeason(numbered, season)
   return seriesFiles(
     numbered.filter(({ episode }) => episode.season === primary),
     titles,
   )
+}
+
+/** The season a release is read in for a season: that one where it labels it, else its most-labelled regular one. */
+function readSeason(numbered: EpisodeFile[], season: number): number | null {
+  const frequency = new Map<number, number>()
+  for (const { episode } of numbered)
+    if (episode.season && episode.season > 0) frequency.set(episode.season, (frequency.get(episode.season) || 0) + 1)
+  return frequency.has(season) ? season : ([...frequency].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null)
 }
 
 const distinctEpisodes = (files: EpisodeFile[]): number => new Set(files.map(item => item.episode.episode)).size
@@ -147,6 +152,25 @@ export function movieOrSpecialsScope(
   const paths = new Set(files.map(file => normalizeTorrentPath(file.name)))
   if (listed.every(file => paths.has(normalizeTorrentPath(file.name)))) return release
   return withFiles(release, files, chosen.length)
+}
+
+/**
+ * The size and file count a Radarr movie's or a Sonarr season 0's pick compares a release at: those of its files
+ * labelled with the season `movieOrSpecialsScope` reads it in, so unlabelled extras beside them do not count, else
+ * those of the whole release.
+ */
+export function labelledSeason(
+  release: ReleaseCandidate,
+  season: number,
+): Pick<ReleaseCandidate, 'size' | 'file_count'> {
+  const numbered = numberedEpisodes(listedFiles(release))
+  const primary = readSeason(numbered, season)
+  if (primary === null) return { size: release.size, file_count: release.file_count }
+  const files = uniqueFiles(
+    numbered.filter(({ episode }) => episode.season === primary),
+    item => item.file,
+  ).map(item => item.file)
+  return { size: files.reduce((sum, file) => sum + (file.length || 0), 0), file_count: files.length }
 }
 
 /** Whether two listings are of one source: they share a torrent, or a private-tracker torrent's file list. */

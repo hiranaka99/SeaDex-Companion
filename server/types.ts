@@ -60,8 +60,10 @@ export interface ReleaseCandidate {
   excluded_kind?: ExclusionKind
   episode_misfit?: EpisodeMisfit
   /**
-   * Size of one episode in the season it is listed for: of a Sonarr season's part, its files' size over the episodes
-   * they are placed on; else `episodeBytes`. Never saved.
+   * Size of one episode of the release as the part listing it reads it, which the per-episode size limit judges: of a
+   * Sonarr season's part, its files' size over the episodes they are placed on. A release the part takes whole, one
+   * whose numbering does not fit the episode order, and a Radarr movie's or a season 0's release fall back on the
+   * count-based `episodeBytes`. Never saved.
    */
   episode_bytes?: number
   /**
@@ -69,6 +71,11 @@ export interface ReleaseCandidate {
    * once the target is picked; never saved.
    */
   season_scope?: SeasonScope
+  /**
+   * What a Radarr movie's or a Sonarr season 0's pick compares a release at, in place of the whole release's size and
+   * file count: those of its files labelled with the season it is read in (`labelledSeason`); never saved.
+   */
+  labelled_season?: Pick<ReleaseCandidate, 'size' | 'file_count'>
 }
 
 /**

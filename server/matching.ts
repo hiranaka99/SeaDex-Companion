@@ -47,23 +47,28 @@ export function exclusionReason(
 
 /**
  * Whether a candidate holds every episode of its part: one carrying a season scope that looked its episodes up when
- * no episode of the part is missing, any other when its file count is the part's `episodeCount`.
+ * no episode of the part is missing, any other when the file count the pick compares is the part's `episodeCount`.
  */
 function holdsEveryEpisode(candidate: ReleaseCandidate, episodeCount: number | null | undefined): boolean {
   const missing = candidate.season_scope?.missing_episodes
   if (missing) return !missing.length
-  const files = (candidate.season_scope ?? candidate).file_count
+  const files = picked(candidate).file_count
   return Boolean(episodeCount && episodeCount > 0) && files === episodeCount
 }
 
-/** The size the pick compares: that of the files the candidate's season scope takes, else of the listed release. */
-const pickedSize = (candidate: ReleaseCandidate) => (candidate.season_scope ?? candidate).size
+/**
+ * The size and file count the pick compares: those of the files the candidate's season scope takes, else of its
+ * labelled season, else of the listed release.
+ */
+const picked = (candidate: ReleaseCandidate): Pick<ReleaseCandidate, 'size' | 'file_count'> =>
+  candidate.season_scope ?? candidate.labelled_season ?? candidate
+const pickedSize = (candidate: ReleaseCandidate) => picked(candidate).size
 
 /**
- * Chooses the download target among the releases SeaDex lists for one season or cour, compared on what the part
- * takes of them: a release holding every episode of the part before one lacking some, then a torrent over none, then
- * the size of the part's files. A release without a season scope (a movie's, season 0's) is compared as listed, by
- * its file count against `episodeCount` and at its full size.
+ * Chooses the download target among the releases one part lists of its SeaDex entry's release list, compared on what
+ * the part takes of them: a release holding every episode of the part before one lacking some, then a torrent over
+ * none, then the size of the part's files. A Radarr movie's or a season 0's release, which has no season scope, is
+ * compared on its labelled season: by its file count against `episodeCount` and at its size.
  * With the default preferences this is the largest best release whose numbering fits the series.
  * Returns no target, but every candidate, when the preferences or the episode order exclude them all.
  * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all.
@@ -201,7 +206,7 @@ export function replacesCopy(
 }
 
 /**
- * The distinct releases of one season or cour, the chosen one first. Copies of one release on
+ * The distinct releases of one season or part, the chosen one first. Copies of one release on
  * several trackers collapse into the downloadable copy, unless that one does not fit the series' episode order;
  * a group's other releases stay listed.
  */

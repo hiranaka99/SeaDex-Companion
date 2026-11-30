@@ -403,6 +403,29 @@ test('complementary uploads become one release of the entry, even across seasons
   )
 })
 
+test('a labelled and an unlabelled upload of the same episode numbers stay apart, as either may be the other re-released', async () => {
+  const catalog = await readCatalog({
+    1: [
+      listedTorrent('a'.repeat(40), ['Show - 01.mkv', 'Show - 02.mkv']),
+      listedTorrent('b'.repeat(40), ['Show S02E01.mkv', 'Show S02E02.mkv']),
+      listedTorrent('c'.repeat(40), ['Show S01E03.mkv'], { releaseGroup: 'Weekly' }),
+      listedTorrent('d'.repeat(40), ['Show - 04.mkv'], { releaseGroup: 'Weekly' }),
+    ],
+  })
+  assert.deepEqual(
+    catalog
+      .get(1)!
+      .releases.map(release =>
+        release.info_hashes
+          .map(hash => hash[0])
+          .sort()
+          .join(''),
+      )
+      .sort(),
+    ['a', 'b', 'cd'],
+  )
+})
+
 test('a private-tracker release is identified by every file of its torrent', async () => {
   const batch = ['Show/Show S01E01.mkv', 'Show/Show S01E02.mkv', 'Show/Show S02E01.mkv']
   const catalog = await readCatalog({

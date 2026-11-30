@@ -181,8 +181,12 @@ export interface EpisodeMap {
   misfit?: EpisodeMisfit
 }
 
-/** A Sonarr episode as one string, `season:episode`, to look it up or count it once. */
-export const episodeKey = (episode: EpisodeRef) => `${episode.season}:${episode.episode}`
+/**
+ * An episode as one string, `season:episode`, to look it up or count it once: a Sonarr episode, or one a file name
+ * gives, whose season is null when the name has no label.
+ */
+export const episodeKey = (episode: { season: number | null; episode: number }) =>
+  `${episode.season}:${episode.episode}`
 
 /** A series' regular Sonarr episodes, in season and episode order: every episode outside season 0. */
 export const regularEpisodes = (episodes: SonarrEpisode[]): SonarrEpisode[] =>
@@ -404,8 +408,15 @@ export function mapEpisodes({
   const taken = placed.flatMap(item => (own(item) || (takesLeading && item.file === leading) ? [item.file] : []))
   // The fit is judged on the season the release is read in for the anchor, so a batch's other seasons never
   // exclude it here.
-  const read = numbered.filter(({ episode }) => episode.season === primary)
-  const misfit = episodeMisfit(index, anchor, seriesFiles(read, titles), read, best.placed, anilistEpisodes)
+  const primaryFiles = numbered.filter(({ episode }) => episode.season === primary)
+  const misfit = episodeMisfit(
+    index,
+    anchor,
+    seriesFiles(primaryFiles, titles),
+    primaryFiles,
+    best.placed,
+    anilistEpisodes,
+  )
   return {
     files: placed,
     taken: whole ? files : taken,

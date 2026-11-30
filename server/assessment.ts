@@ -28,6 +28,7 @@ import {
   episodeBytes,
   episodesNumberedAhead,
   mappedSeasonScopes,
+  labelledSeason,
   movieOrSpecialsScope,
   sameSource,
   unscoped,
@@ -498,7 +499,9 @@ export function assessSeason({
           partTitles(part),
         )
       // A movie or a specials season lists every release of its entry whole, and takes its files once it is picked.
-      if (!mapped) return { ...candidate, episode_bytes: countedBytes() }
+      // The pick compares it on its files labelled with the season it is read in.
+      if (!mapped)
+        return { ...candidate, episode_bytes: countedBytes(), labelled_season: labelledSeason(candidate, season) }
       const scoped = mapped[index]
       if (!scoped) return null
       const { season_scope } = scoped
@@ -511,18 +514,19 @@ export function assessSeason({
         season_scope,
       }
     })
-    const slotCandidates = listedCandidates.flatMap(listed => (listed ? [listed] : []))
+    // The releases of the entry's release list that the part lists.
+    const listedReleases = listedCandidates.flatMap(listed => (listed ? [listed] : []))
     // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
     // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
     const publicOnly = settings.trackers === 'public'
     const ownedGroups = new Set((partOwnership.owned[label || ''] || []).map(groupKey))
-    const publicCandidates = publicOnly ? slotCandidates.filter(isDownloadable) : slotCandidates
+    const publicCandidates = publicOnly ? listedReleases.filter(isDownloadable) : listedReleases
     const ownedPrivate = publicOnly
-      ? slotCandidates.filter(
+      ? listedReleases.filter(
           candidate => !isDownloadable(candidate) && ownedGroups.has(groupKey(candidate.releaseGroup)),
         )
       : []
-    if (slotCandidates.length && !publicCandidates.length && !ownedPrivate.length) {
+    if (listedReleases.length && !publicCandidates.length && !ownedPrivate.length) {
       outcomes.push('uncovered')
       unavailableParts.push({ label: partName(label), reason: PRIVATE_ONLY_REASON })
       continue
@@ -589,13 +593,15 @@ export function assessSeason({
     // Each listed release takes the files its season scope selects; one that does not fit the episode order is never
     // downloaded and selects none.
     const scope = (release: ReleaseCandidate): ReleaseCandidate => {
-      if (!mapped)
-        return movieOrSpecialsScope(release, {
+      if (!mapped) {
+        const { labelled_season: _labelled, ...listed } = release
+        return movieOrSpecialsScope(listed, {
           season,
           titles: partTitles(part),
           episodes: releaseEpisodes(part),
           start,
         })
+      }
       const { season_scope: scoped, ...listed } = release
       if (!scoped) return release
       const { missing_episodes: _missing, ...files } = scoped
