@@ -6,7 +6,7 @@ import { downloadCategory } from '../../shared/arr-instances.js'
 import { normalizeTorrentPath as normalizeFile, releaseForbidden, releaseOwned } from '../../shared/download-plan.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
-import { episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
+import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail } from '../../shared/episode-order.js'
 import type { UsenetAvailabilityResult } from '../../shared/usenet-contracts.js'
 import { errorMessage } from '../../shared/errors.js'
@@ -370,6 +370,17 @@ export function exclusionNote(result: ResultItem, rel: Release): ExclusionNote |
     detail: 'Bulk download skips it.',
     downloadable: true,
   }
+}
+
+/**
+ * What a release card says about the bundled specials a release downloads with its season or part, by Sonarr's
+ * number and title, so a download larger than its episodes reads as it is. Null for a release with none.
+ */
+export function bundledSpecialsNote(rel: Release): string | null {
+  const labels = (rel.bundled_specials || []).map(bundledSpecialLabel)
+  if (!labels.length) return null
+  const named = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0]
+  return `Includes the special${labels.length > 1 ? 's' : ''} ${named}, counted in the download size.`
 }
 
 const usenetDetail = (

@@ -1590,6 +1590,24 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log('PASS details file scope, missing-metadata uncertainty, progress semantics, and focus restoration')
 
+    example.releases[1].bundled_specials = [{ episode: 1, title: 'Eris the Goblin Slayer', file: '02.mkv' }]
+    await evaluate(`location.reload()`)
+    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+    await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+    await wait(`document.querySelectorAll('.release-row').length === 2`)
+    assert.ok(
+      await evaluate(
+        `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); return !example.querySelector('.release-bundled') && alternative.querySelector('.release-bundled')?.textContent === 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.' })()`,
+      ),
+      'Release details name a bundled special by its Sonarr number and title',
+    )
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    delete example.releases[1].bundled_specials
+    await evaluate(`location.reload()`)
+    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+    console.log('PASS release details name bundled specials')
+
     const progressBeforeDetailsReview = progressMode
     progressMode = 'absent'
     fixtureResults = [

@@ -15,7 +15,13 @@ import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '
 import type { DownloadPhase, DownloadProtocol } from '../api'
 import type { UsenetCandidate } from '../../../shared/usenet-contracts'
 import { DiskLine } from './PlanReview'
-import { categoryPhrase, exclusionNote, releaseDifference, releaseFileScope } from '../release-actions'
+import {
+  bundledSpecialsNote,
+  categoryPhrase,
+  exclusionNote,
+  releaseDifference,
+  releaseFileScope,
+} from '../release-actions'
 import { wrongEpisodesNote } from '../../../shared/episode-order'
 import { wholeReleaseOf, wholeTransfer } from '../../../shared/split-season'
 import type { ReleaseActions } from '../useReleaseActions'
@@ -329,6 +335,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
   const forbidden = releaseForbidden(rel) && !inClient && !complete
   const exclusion = exclusionNote(r, rel)
   const wrongEpisodes = wrongEpisodesNote(r, rel)
+  const bundledSpecials = bundledSpecialsNote(rel)
   const tracker = rel.tracker.trim()
   /** No public magnet means the release sits on a private tracker. */
   const privateTracker = !rel.torrent_available
@@ -616,6 +623,12 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
         <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">{wrongEpisodes}</span>
+        </p>
+      )}
+      {bundledSpecials && !forbidden && (
+        <p className="release-bundled m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 wrap-anywhere">{bundledSpecials}</span>
         </p>
       )}
       {whole && !manualOnly && (
