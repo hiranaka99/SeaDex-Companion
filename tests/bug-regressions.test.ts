@@ -806,7 +806,7 @@ test('AniList title lookup strips trailing TVDB year disambiguation and prefers 
   assert.equal(pickAniListSearchResult(yuukiCandidates, 'Yuuki Yuuna Is a Hero')?.id, 20800)
 })
 
-test('the title assessment aligns continuous multi-season TVDB splits and multi-cour sequel seasons by episode count', () => {
+test('the title assessment aligns continuous multi-season TVDB splits and sequel seasons of several parts by episode count', () => {
   const item = {
     arr: 'Sonarr' as const,
     id: 30,

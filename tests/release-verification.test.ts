@@ -295,17 +295,17 @@ test('extras and subtitles in a release never count as episode files', () => {
   })
 })
 
-test('each cour is verified against its own episodes', () => {
+test('each part is verified against its own episodes', () => {
   const first = [gb(1), gb(1.1)]
   const second = [gb(1.2), gb(1.3)]
   const local = localSeason('Best', [...first, gb(1.2), gb(9)])
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
-  const cour = (sizes: number[], letter: string) => candidate('Best', sizes, { info_hashes: [hash(letter)] })
+  const partRelease = (sizes: number[], letter: string) => candidate('Best', sizes, { info_hashes: [hash(letter)] })
   const result = seasonResult(
     assessTitle({
       item,
       chain: chain([2, 2]),
-      catalog: catalog({ 42: [cour(first, 'a')], 43: [cour(second, 'b')] }),
+      catalog: catalog({ 42: [partRelease(first, 'a')], 43: [partRelease(second, 'b')] }),
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
       settings: settings(true),

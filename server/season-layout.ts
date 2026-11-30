@@ -37,16 +37,26 @@ export interface LayoutPart {
   episodeNumbers?: number[]
   /** The stretch of Sonarr's absolute numbering the part holds, its leading episodes included, when it is known. */
   absoluteStretch?: { first: number; last: number }
-  /** Where the part stands in Sonarr, the episode map's anchor. */
+  /**
+   * Where the part stands in Sonarr, the episode map's anchor. The first part's carries the season's leading episodes,
+   * as the specials Sonarr files them as.
+   */
   anchor: EpisodeAnchor
   /**
    * The titles the part's files of a multi-series release are matched by: the part's AniList title and Sonarr's
    * titles for this season alone, as a title for every season names the whole series.
    */
   titles: string[]
-  /** The season's leading episodes, as the specials Sonarr files them as; only the first part has any. */
-  leading: EpisodeRef[]
   ownership: PartOwnership
+}
+
+/**
+ * How a split season shares its entry: the title's split seasons, and the Sonarr episodes of all of them,
+ * the entry's span.
+ */
+export interface SeasonSplit {
+  seasons: number[]
+  spanEpisodes: number
 }
 
 /** One Sonarr season of a title, laid out. */
@@ -60,8 +70,8 @@ export interface SeasonLayout {
   parts: LayoutPart[]
   /** Whether the library's ownership of the parts is known per episode. */
   preciseOwnership: boolean
-  /** Set on a split season: the title's split seasons, and the Sonarr episodes of all of them, the entry's span. */
-  split?: { seasons: number[]; spanEpisodes: number }
+  /** Set on a split season. */
+  split?: SeasonSplit
   /**
    * The title's other Sonarr seasons with an entry, each with the AniList IDs of its parts, leaving out this season's
    * own: the SeaDex entries a multi-season batch's other seasons list it in.
@@ -88,7 +98,7 @@ export interface TitleLayoutInput {
 /** How the automatic chain resolves one Sonarr season. */
 interface ResolvedSeason {
   entry: ChainEntry | undefined
-  split?: { seasons: number[]; spanEpisodes: number }
+  split?: SeasonSplit
 }
 
 export function entryParts(entry: ChainEntry): ChainPart[] {
@@ -441,7 +451,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
           ...(partLeading.length ? { leading: partLeading } : {}),
         },
         titles: [...(part.title ? [part.title] : []), ...seasonTitles],
-        leading: partLeading,
         ownership: ownership[index],
       }
     })
