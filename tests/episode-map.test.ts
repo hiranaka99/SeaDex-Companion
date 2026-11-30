@@ -251,17 +251,33 @@ test('a release labelled S01E00-S01E21 for a season of 21 takes episodes 1-21, t
 })
 
 test("an entry's episode 0 comes with the first part when a special has its title", () => {
-  const leading = '[Group] Show - S01E00 - Initium Iter [BD 1080p].mkv'
-  const names = [leading, ...labelled(1, range(1, 21))]
-  const episodes = airedSeason(21, '2019-10-05', [
-    { title: 'Recap', air_date: '2019-10-01' },
-    { title: 'Initium Iter', air_date: '2019-05-01' },
-  ])
-  const first = map(names, episodes, { season: 1, episodes: range(1, 11) })
-  assert.equal(first.placed[leading], 'S00E02')
-  assert.deepEqual(first.taken, names.slice(0, 12))
-  // A later part keeps to its own episodes.
-  assert.deepEqual(map(names, episodes, { season: 1, episodes: range(12, 21) }).taken, names.slice(12))
+  // Babylonia's episode 0 and Sonarr's specials, the one it is airing two months ahead of episode 1.
+  const specials = [
+    { title: 'Fate/Grand Order -First Order-', air_date: '2016-12-31' },
+    { title: 'Episode 0 Initium Iter', air_date: '2019-08-04' },
+    { title: 'Summary I - The Beginning of the Journey', air_date: '2019-12-21' },
+  ]
+  const cases = [
+    { leading: 'Fate Grand Order - Absolute Demonic Front Babylonia S01E00 Initium Iter.mkv', specials },
+    // A file's title can also hold the special's, with the encode named after it.
+    { leading: 'Show.S01E00.Initium.Iter.1080p.BluRay.x264-GRP.mkv', specials: [{ title: 'Initium Iter' }] },
+  ]
+  for (const { leading, specials: listed } of cases) {
+    const names = [leading, ...labelled(1, range(1, 21))]
+    const episodes = airedSeason(21, '2019-10-05', [{ title: 'Recap', air_date: '2019-10-01' }, ...listed])
+    const first = map(names, episodes, { season: 1, episodes: range(1, 11) })
+    assert.equal(first.placed[leading], `S00E0${listed.length === 1 ? 2 : 3}`, leading)
+    assert.deepEqual(first.taken, names.slice(0, 12), leading)
+    // A later part keeps to its own episodes.
+    assert.deepEqual(map(names, episodes, { season: 1, episodes: range(12, 21) }).taken, names.slice(12), leading)
+  }
+  // A title two specials share places it on neither.
+  const shared = map(
+    ['Show.S01E00.Prologue.mkv', ...labelled(1, range(1, 12))],
+    airedSeason(12, '2019-10-05', [{ title: 'Prologue Part 1' }, { title: 'Prologue Part 2' }]),
+    { season: 1, episodes: range(1, 12) },
+  )
+  assert.equal(shared.placed['Show.S01E00.Prologue.mkv'], null)
 })
 
 test("an entry's episode 0 comes with it when it is the only special airing in the 14 days up to episode 1", () => {

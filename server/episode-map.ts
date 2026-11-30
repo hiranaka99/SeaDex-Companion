@@ -276,15 +276,17 @@ const LEADING_DAYS = 14
 const DAY = 86_400_000
 
 /**
- * The special an entry's leading-episode file is: the one whose title the file names after its episode number, or
- * else the only special airing in the `LEADING_DAYS` up to the air date of the entry's first episode. Null when
- * neither picks out one special.
+ * The special an entry's leading-episode file is: the one whose title matches the episode title the file names after
+ * its episode number, one holding every word of the other ("Initium Iter" and "Episode 0 Initium Iter"), or else the
+ * only special airing in the `LEADING_DAYS` up to the air date of the entry's first episode. Null when neither picks
+ * out one special: a title that matches several specials places the file on none.
  */
 function leadingSpecial(index: EpisodeIndex, file: ListedFile, first: SonarrEpisode | undefined): SonarrEpisode | null {
   const named = titleWords(episodeName(file.name) || '')
+  const holds = (outer: Set<string>, inner: Set<string>) => inner.size > 0 && [...inner].every(word => outer.has(word))
   const byTitle = index.specials.filter(special => {
-    const words = [...titleWords(special.title || '')]
-    return words.length > 0 && words.every(word => named.has(word))
+    const title = titleWords(special.title || '')
+    return holds(named, title) || holds(title, named)
   })
   if (byTitle.length) return byTitle.length === 1 ? byTitle[0] : null
   const aired = Date.parse(first?.air_date || '')
