@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { assessSeason, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
+import { assessSeason, DEFAULT_ASSESSMENT, type SeasonAssessment } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
 import { normalizeResults } from '../../server/result-model.js'
@@ -140,6 +140,8 @@ export interface ReplayOptions {
   ownFiles?: string[]
   trackers?: TrackerMode
   title?: string
+  /** Receives each listed release through today's season scope and the episode map's (`SeasonAssessment`). */
+  compareScopes?: SeasonAssessment['compareScopes']
 }
 
 /**
@@ -194,6 +196,7 @@ export async function replayCatalog(
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
       settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+      ...(options.compareScopes ? { compareScopes: options.compareScopes } : {}),
     }),
   ])
   return { result, violations: listingViolations(result), item, assumed }
@@ -208,6 +211,7 @@ export interface SplitReplayOptions {
   own?: string[]
   trackers?: TrackerMode
   title?: string
+  compareScopes?: SeasonAssessment['compareScopes']
 }
 
 /**
@@ -247,6 +251,7 @@ export async function replaySplitCatalog(
         libraryKey: 'Sonarr:item1',
         arrUrl: null,
         settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+        ...(options.compareScopes ? { compareScopes: options.compareScopes } : {}),
       }),
     ),
   )
@@ -309,11 +314,13 @@ export function sonarrEpisodeList(file: string): JsonObject[] {
 
 /**
  * Replays one case of a fixture. Returns every season's result, the listing rules they break, and the Sonarr seasons
- * whose episode count the case leaves to AniList's.
+ * whose episode count the case leaves to AniList's. `compareScopes` receives each listed release through today's
+ * season scope and the episode map's.
  */
 export async function replayFixtureCase(
   fixture: FixtureCases,
   replay: ReplayCase,
+  compareScopes?: SeasonAssessment['compareScopes'],
 ): Promise<{ results: ResultItem[]; violations: string[]; assumed: number[] }> {
   const items = fixtureItems(fixture)
   if ('split' in replay) {
@@ -322,6 +329,7 @@ export async function replayFixtureCase(
       ...(replay.own ? { own: replay.own } : {}),
       ...(replay.trackers ? { trackers: replay.trackers } : {}),
       ...(replay.title ? { title: replay.title } : {}),
+      ...(compareScopes ? { compareScopes } : {}),
     })
     return { results, violations, assumed: [] }
   }
@@ -329,6 +337,7 @@ export async function replayFixtureCase(
   const { result, violations, assumed } = await replayCatalog(items, {
     ...options,
     ...(sonarrEpisodes ? { sonarrEpisodes: sonarrEpisodeList(sonarrEpisodes) } : {}),
+    ...(compareScopes ? { compareScopes } : {}),
   })
   return { results: [result], violations, assumed }
 }

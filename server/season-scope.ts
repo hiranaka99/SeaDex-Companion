@@ -1,11 +1,20 @@
 // The season scope: which files of a listed release one season, part or split season takes, read under one set of
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
-import { normalizeTorrentPath, planTorrents } from '../shared/download-plan.js'
+import { normalizeTorrentPath, planTorrents, torrentHashes } from '../shared/download-plan.js'
 import { episodeFromFilename } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
-import type { ReleaseCandidate } from './types.js'
-import { holdsUnreadEpisodes, numberedEpisodes, seriesFiles, type EpisodeFile, type ListedFile } from './episode-map.js'
+import type { ReleaseCandidate, SonarrEpisode } from './types.js'
+import {
+  holdsUnreadEpisodes,
+  mapEpisodes,
+  numberedEpisodes,
+  seriesFiles,
+  type EpisodeAnchor,
+  type EpisodeFile,
+  type ListedFile,
+  type PlacedFile,
+} from './episode-map.js'
 
 /** The season a file's own `SxxEyy` label names; null for a file with none. */
 function fileSeason(name: string): number | null {
@@ -361,6 +370,126 @@ export function seasonScope(release: ReleaseCandidate, shape: SeasonShape): Rele
     return unscoped
   }
   return 'split' in shape.take ? release : partScope(release, shape, shape.take)
+}
+
+/** Whether two listings are of one source: they share a torrent, or a private-tracker torrent's file list. */
+export function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
+  const sources = (release: ReleaseCandidate) => [
+    ...torrentHashes(release),
+    ...(release.private_sources || []).map(source => source.id),
+  ]
+  const own = new Set(sources(left))
+  return sources(right).some(source => own.has(source))
+}
+
+/** One season, part or split season, as the episode map reads the releases SeaDex lists for it. */
+export interface MappedPart {
+  /** Where the part stands in Sonarr; a split season's anchor says where its entry starts. */
+  anchor: EpisodeAnchor
+  /** Titles of the part's own series, which pick its files of a multi-series release. */
+  titles: string[]
+  /** AniList's episode count of the part's entry; of a split season, that of the whole entry. */
+  anilistEpisodes: number
+  /** The releases SeaDex lists for the part. */
+  candidates: ReleaseCandidate[]
+}
+
+/** A Sonarr season's parts, and what the episode map reads their releases against. */
+export interface MappedSeason {
+  /** Every episode Sonarr lists for the series, specials included. */
+  episodes: SonarrEpisode[]
+  /** The season's parts in order: its only part, its cours, or the season's share of a split season. */
+  parts: MappedPart[]
+  /** The title's other Sonarr seasons whose SeaDex entries list the same source as a release. */
+  alsoListedFor: (release: ReleaseCandidate) => number[]
+  /** The series' episode order, when Sonarr reports one. */
+  episodeOrder?: string
+}
+
+/**
+ * The season scope of every release SeaDex lists for a season, through the episode map: for each part, each of its
+ * candidates as the part lists and scopes it. Null where the part does not list the release: a split season lacking
+ * any of its episodes. A release whose numbering does not fit the series' episode order selects no files and carries
+ * the misfit; one taken whole, or whose own episodes are every file it has, selects none either.
+ *
+ * A release listed for several parts of the season is mapped once, against the episodes of every part that lists it:
+ * it numbers its episodes one way for all of them, and each part takes the files placed on its own episodes, the
+ * entry's leading-episode file with the part holding the season's first episode.
+ */
+export function mappedSeasonScopes({
+  episodes,
+  parts,
+  alsoListedFor,
+  episodeOrder,
+}: MappedSeason): (ReleaseCandidate | null)[][] {
+  const listings = parts.flatMap((part, index) => part.candidates.map((candidate, at) => ({ index, at, candidate })))
+  const sources: (typeof listings)[] = []
+  for (const listing of listings) {
+    const source = sources.find(members => members.some(member => sameSource(member.candidate, listing.candidate)))
+    if (source) source.push(listing)
+    else sources.push([listing])
+  }
+  const scopes = parts.map(part => part.candidates.map((): ReleaseCandidate | null => null))
+  for (const members of sources) {
+    const listing = [...new Set(members.map(member => member.index))].map(index => parts[index])
+    const season = listing[0].anchor.season
+    const anchor: EpisodeAnchor = {
+      season,
+      episodes: [...new Set(listing.flatMap(part => part.anchor.episodes))].sort((left, right) => left - right),
+      ...(listing[0].anchor.entryStart === undefined ? {} : { entryStart: listing[0].anchor.entryStart }),
+    }
+    const map = mapEpisodes({
+      files: [
+        ...new Map(
+          members
+            .flatMap(({ candidate }) => listedFiles(candidate))
+            .map(file => [normalizeTorrentPath(file.name), file]),
+        ).values(),
+      ],
+      episodes,
+      anchor,
+      titles: [...new Set(listing.flatMap(part => part.titles))],
+      alsoListedFor: [...new Set(members.flatMap(({ candidate }) => alsoListedFor(candidate)))],
+      anilistEpisodes: listing.reduce((sum, part) => sum + part.anilistEpisodes, 0),
+      ...(episodeOrder ? { episodeOrder } : {}),
+    })
+    const leading = new Set(map.files.filter(item => item.episode?.season === 0).map(item => item.file))
+    for (const { index, at, candidate } of members) {
+      const own = parts[index].anchor
+      const onOwn = (item: PlacedFile) =>
+        item.episode?.season === own.season && own.episodes.includes(item.episode.episode)
+      // A split season lists only the releases holding every one of its episodes.
+      if (own.entryStart !== undefined && own.episodes.some(episode => map.missing.includes(episode))) continue
+      if (map.misfit) {
+        const { selected_files: _selected, ...unscoped } = candidate
+        scopes[index][at] = { ...unscoped, episode_misfit: map.misfit }
+        continue
+      }
+      const firstPart = own.episodes[0] === anchor.episodes[0]
+      const taken = map.files.filter(
+        item => map.taken.includes(item.file) && (onOwn(item) || (firstPart && leading.has(item.file))),
+      )
+      const names = new Set(listedFiles(candidate).map(file => normalizeTorrentPath(file.name)))
+      const files = [
+        ...new Map(
+          taken
+            .filter(item => names.has(normalizeTorrentPath(item.file.name)))
+            .map(item => [normalizeTorrentPath(item.file.name), item]),
+        ).values(),
+      ]
+      const paths = new Set(files.map(item => normalizeTorrentPath(item.file.name)))
+      const every = everyFile(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
+      scopes[index][at] =
+        map.whole || every
+          ? candidate
+          : withFiles(
+              candidate,
+              files.map(item => item.file),
+              new Set(files.map(item => `${item.episode?.season}:${item.episode?.episode}`)).size,
+            )
+    }
+  }
+  return scopes
 }
 
 /** The torrents a release's season scope takes files of: all of them unless it selects files of only some. */

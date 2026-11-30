@@ -207,37 +207,21 @@
   {
     "fixture": "mushoku-tensei-s2.json",
     "fetched": "2026-11-29",
-    "about": "Mushoku Tensei: Jobless Reincarnation Season 2 (AniList 146065 and 166873): MTBB's batch on Nyaa numbered 0–24, and Diddy's numbered S02E01–S02E24 with episode 0 filed as \"S00E02 - Guardian Fitz\", both listed on both parts, beside per-cour copies of both on AB.",
+    "about": "Mushoku Tensei: Jobless Reincarnation Season 2 (AniList 146065 and 166873): MTBB's batch on Nyaa numbered 0–24, and Diddy's numbered S02E01–S02E24 with episode 0 filed as \"S00E02 - Guardian Fitz\", both listed on both parts, beside per-cour copies of both on AB. The Sonarr episodes are TVDB's, saved on 2026-11-30: season 2 is absolute 26–49, and \"Guardian Fitz\" (S00E02) airs on 2023-07-03, a week before its first episode.",
     "cases": [
       {
         "name": "season 2",
         "season": 2,
         "seasons": [
-          {
-            "season": 1,
-            "episodes": 23,
-            "specials": [{ "episode": 1, "title": "Eris the Goblin Slayer", "air_date": "2022-03-16" }]
-          },
+          { "season": 1, "episodes": 23 },
           {
             "season": 2,
             "episodes": 24,
-            "specials": [
-              { "episode": 2, "title": "Guardian Fitz", "air_date": "2023-07-03" },
-              {
-                "episode": 3,
-                "title": "Mushoku Tensei II ~I'll be serious when I go to another world~ [Transfer Labyrinth Edition] Last Minute Special",
-                "air_date": "2024-05-19"
-              },
-              {
-                "episode": 4,
-                "title": "Mushoku Tensei II: Jobless Reincarnation II ~I Will Seriously Try If I Go to Another World~ Special Program",
-                "air_date": "2024-05-20"
-              }
-            ],
             "parts": [{ "alid": 146065, "episodes": 13 }, { "alid": 166873, "episodes": 12 }]
           },
           { "season": 3, "episodes": 14 }
-        ]
+        ],
+        "sonarrEpisodes": "mushoku-tensei-episodes.json"
       }
     ]
   },

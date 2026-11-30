@@ -1,0 +1,455 @@
+[
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 17,
+    "title": "Eris the Goblin Slayer",
+    "airDate": "2022-03-16"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 25,
+    "title": "Guardian Fitz",
+    "airDate": "2023-07-03"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "title": "Mushoku Tensei II ~I'll be serious when I go to another world~ [Transfer Labyrinth Edition] Last Minute Special",
+    "airDate": "2024-05-19"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "title": "Mushoku Tensei II: Jobless Reincarnation II ~I Will Seriously Try If I Go to Another World~ Special Program",
+    "airDate": "2024-05-20"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 1,
+    "title": "Jobless Reincarnation",
+    "airDate": "2021-01-11"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 2,
+    "title": "Master",
+    "airDate": "2021-01-18"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 3,
+    "title": "A Friend",
+    "airDate": "2021-01-25"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 4,
+    "title": "Emergency Family Meeting",
+    "airDate": "2021-02-01"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 5,
+    "title": "A Young Lady and Violence",
+    "airDate": "2021-02-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 6,
+    "title": "A Day Off in Roa",
+    "airDate": "2021-02-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 7,
+    "title": "What Lies Beyond Effort",
+    "airDate": "2021-02-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 8,
+    "title": "Turning Point 1",
+    "airDate": "2021-03-01"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 9,
+    "title": "A Chance Encounter",
+    "airDate": "2021-03-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 10,
+    "title": "The Value of a Life and the First Job",
+    "airDate": "2021-03-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 11,
+    "title": "Children and Warriors",
+    "airDate": "2021-03-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 12,
+    "title": "The Woman with the Demon Eyes",
+    "airDate": "2021-10-04"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 13,
+    "title": "Missed Connections",
+    "airDate": "2021-10-11"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 14,
+    "title": "No Such Thing As a Free Lunch",
+    "airDate": "2021-10-18"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 15,
+    "title": "Slow Life in the Doldia Village",
+    "airDate": "2021-10-25"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 16,
+    "title": "Family Squabble",
+    "airDate": "2021-11-01"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 18,
+    "title": "Reunion",
+    "airDate": "2021-11-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 19,
+    "title": "Separate Journeys",
+    "airDate": "2021-11-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 20,
+    "title": "Route Selection",
+    "airDate": "2021-11-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 21,
+    "title": "The Birth of My Little Sister, the Maid",
+    "airDate": "2021-11-29"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 22,
+    "title": "Turning Point 2",
+    "airDate": "2021-12-06"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 23,
+    "title": "Dreams and Reality",
+    "airDate": "2021-12-13"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 24,
+    "title": "Wake Up and Take a Step",
+    "airDate": "2021-12-20"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 26,
+    "title": "The Brokenhearted Mage",
+    "airDate": "2023-07-10"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 27,
+    "title": "The Forest in the Dead of Night",
+    "airDate": "2023-07-17"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 28,
+    "title": "Abrupt Approach",
+    "airDate": "2023-07-24"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 29,
+    "title": "Letter of Invitation",
+    "airDate": "2023-07-31"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 30,
+    "title": "Ranoa University of Magic",
+    "airDate": "2023-08-07"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 31,
+    "title": "I Don't Want To Die",
+    "airDate": "2023-08-14"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 32,
+    "title": "The Kidnapping and Confinement of Beast Girls",
+    "airDate": "2023-08-21"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 33,
+    "title": "The Fiancé of Despair",
+    "airDate": "2023-08-28"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 34,
+    "title": "The White Mask",
+    "airDate": "2023-09-04"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 35,
+    "title": "These Feelings",
+    "airDate": "2023-09-11"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 36,
+    "title": "To You",
+    "airDate": "2023-09-18"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 37,
+    "title": "I Want to Tell You",
+    "airDate": "2023-09-25"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 38,
+    "title": "My Dream Home",
+    "airDate": "2024-04-08"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 39,
+    "title": "Wedding Reception",
+    "airDate": "2024-04-15"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 40,
+    "title": "Afar",
+    "airDate": "2024-04-22"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 41,
+    "title": "Norn and Aisha",
+    "airDate": "2024-04-29"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 42,
+    "title": "My Older Brother's Feelings",
+    "airDate": "2024-05-06"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 43,
+    "title": "Turning Point 3",
+    "airDate": "2024-05-13"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 44,
+    "title": "Desert Journey",
+    "airDate": "2024-05-27"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 45,
+    "title": "Into the Labyrinth",
+    "airDate": "2024-06-03"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 46,
+    "title": "Magic Circle to the Sixth Stratum",
+    "airDate": "2024-06-10"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 47,
+    "title": "Parents",
+    "airDate": "2024-06-17"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 48,
+    "title": "Let's Go Home",
+    "airDate": "2024-06-24"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 49,
+    "title": "Succession",
+    "airDate": "2024-07-01"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 50,
+    "title": "Burn Bright, Mad Dog",
+    "airDate": "2026-07-04"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 51,
+    "title": "Howl, Mad Dog",
+    "airDate": "2026-07-04"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 52,
+    "title": "Life Back at Home",
+    "airDate": "2026-07-13"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 53,
+    "title": "A King-Class Water Mage",
+    "airDate": "2026-07-20"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 54,
+    "title": "Celebrations",
+    "airDate": "2026-07-27"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 55,
+    "title": "Another Domestic Disaster?",
+    "airDate": "2026-08-03"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 56,
+    "title": "Phase Four",
+    "airDate": "2026-08-10"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 57,
+    "title": "The Flying Fortress",
+    "airDate": "2026-08-17"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 58,
+    "title": "Lament",
+    "airDate": "2026-08-24"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 59,
+    "title": "An Audience with an Immortal Demon King",
+    "airDate": "2026-08-31"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 60,
+    "title": "Turning Point 4",
+    "airDate": "2026-09-07"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 61,
+    "title": "An End and a Beginning",
+    "airDate": "2026-09-14"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 62,
+    "title": "The Diary",
+    "airDate": "2026-09-21"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 63,
+    "title": "Resolve",
+    "airDate": "2026-09-28"
+  }
+]

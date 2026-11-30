@@ -104,6 +104,8 @@ Saved entries live in `tests/fixtures/seadex/`. `tests/fixtures/seadex/cases.jso
 
 Each fixture's replayed listing is recorded beside it in `<fixture>.listing.txt`, and `npm test -- seadex-listings` fails when a replay lists anything else. After a change to the catalog, season assessment or the season scope that moves a listing on purpose, run `UPDATE_LISTINGS=1 npm test -- seadex-listings` and read the diff of the listing files: every line it changes is a listing the change moved.
 
+While the season scope is computed both by the count-based rules and through the episode map, `npm test -- season-scope-comparison` replays every fixture case through both and fails on any release a season, part or split season would select other files of, unless that difference is on the test's list of intended corrections with its reason. A change to either scope that moves a selection fails there until the difference is gone or listed. The test goes with the count-based rules.
+
 To turn a case into a regression test, save its entries with `--save`, add the fixture and its cases to `cases.json`, record its listing with `UPDATE_LISTINGS=1`, and assert what the listing means with `replayCase` from `tests/support/seadex-replay.ts`, as `tests/seadex-replay.test.ts` does.
 
 See [maintainability notes](maintainability.md) for runtime ownership, persistence, and compatibility details.
