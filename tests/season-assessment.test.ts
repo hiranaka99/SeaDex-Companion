@@ -8,6 +8,7 @@ import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry 
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
@@ -63,12 +64,6 @@ const localSeason = (count: number): LocalSeason => ({
   size: 0,
   episode_count: count,
   episode_numbers: range(1, count),
-})
-
-const listing = (candidates: ReleaseCandidate[]): SeaDexEntry => ({
-  url: 'https://seadex.moe/x/',
-  notes: '-',
-  seasons: { 0: { candidates } },
 })
 
 const entry = (season: number, id: number, ...partCounts: number[]): ChainEntry => ({
@@ -136,7 +131,7 @@ test("an episode 0 labelled in the season is taken with it when it is a special'
     seasons: { 1: 21 },
     season: 1,
     chain: [entry(1, 100, 21)],
-    best: new Map([[100, listing([batch])]]),
+    best: new Map([[100, seadexEntry([batch])]]),
     episodes: sonarrEpisodes(
       { 1: 21 },
       { specials: [{ episodeNumber: 5, title: 'Episode 0 Initium Iter', airDate: '2019-10-05' }] },
@@ -157,7 +152,7 @@ test('an episode 0 labelled in the season with no special to be is left out, and
     seasons: { 1: 21 },
     season: 1,
     chain: [entry(1, 100, 21)],
-    best: new Map([[100, listing([batch])]]),
+    best: new Map([[100, seadexEntry([batch])]]),
   })
   assert.deepEqual(
     row(result, 'Leading').selected_files,
@@ -168,8 +163,8 @@ test('an episode 0 labelled in the season with no special to be is left out, and
 test('a multi-season batch labelled S01E01–S01E24 gives each of two seasons its own episodes when both entries list it', () => {
   const batch = release('Batch', labelled('Batch', 1, range(1, 24)))
   const best = new Map([
-    [100, listing([batch])],
-    [200, listing([batch])],
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
   ])
   const chain = [entry(1, 100, 12), entry(2, 200, 12)]
   const first = row(assess({ seasons: { 1: 12, 2: 12 }, season: 1, chain, best }), 'Batch')
@@ -186,8 +181,8 @@ test('a multi-season batch both seasons list never selects one file in both seas
     release('Unlabelled', unlabelled('Unlabelled', range(1, 24))),
   ]
   const best = new Map([
-    [100, listing(batches)],
-    [200, listing(batches)],
+    [100, seadexEntry(batches)],
+    [200, seadexEntry(batches)],
   ])
   const chain = [entry(1, 100, 12), entry(2, 200, 12)]
   const selected = (season: number, group: string) =>
@@ -211,7 +206,7 @@ test('a batch labelled S01E01–S01E24 that only the first season lists does not
     seasons: { 1: 12, 2: 12 },
     season: 1,
     chain: [entry(1, 100, 12), entry(2, 200, 12)],
-    best: new Map([[100, listing([batch])]]),
+    best: new Map([[100, seadexEntry([batch])]]),
   })
   const listed = row(result, 'Batch')
   assert.equal(listed.excluded_kind, 'episode_order')
@@ -227,7 +222,7 @@ test("a release labelled past the series' end is excluded, with both counts in t
     seasons: { 1: 13 },
     season: 1,
     chain: [entry(1, 100, 13)],
-    best: new Map([[100, listing([segments, fitting])]]),
+    best: new Map([[100, seadexEntry([segments, fitting])]]),
   })
   const listed = row(result, 'Segments')
   assert.equal(listed.excluded_kind, 'episode_order')
@@ -243,7 +238,7 @@ test('a release numbered past every episode the series has is taken whole, at it
     seasons: { 1: 12, 2: 12 },
     season: 2,
     chain: [entry(1, 100, 12), entry(2, 200, 12)],
-    best: new Map([[200, listing([batch])]]),
+    best: new Map([[200, seadexEntry([batch])]]),
   })
   const listed = row(result, 'Beyond')
   assert.equal(listed.excluded_by, undefined)
@@ -254,8 +249,8 @@ test('a release numbered past every episode the series has is taken whole, at it
 test('a series Sonarr numbers without absolute numbers gives an unlabelled batch its episodes counted in order', () => {
   const batch = release('Run', unlabelled('Run', range(1, 24)))
   const best = new Map([
-    [100, listing([batch])],
-    [200, listing([batch])],
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
   ])
   const episodes = sonarrEpisodes({ 1: 12, 2: 12 }, { absolute: false })
   const second = assess({
@@ -276,7 +271,7 @@ test('a series under DVD order measures a release against the DVD seasons and na
     seasons: { 1: 13, 2: 13 },
     season: 1,
     chain: [entry(1, 100, 13), entry(2, 200, 13)],
-    best: new Map([[100, listing([aired, dvd])]]),
+    best: new Map([[100, seadexEntry([aired, dvd])]]),
     episodeOrder: 'dvd',
   })
   const misfit = row(result, 'Aired')
@@ -294,8 +289,8 @@ test('a cour-sized upload both cours list is listed only for the cour whose epis
     season: 1,
     chain: [entry(1, 10, 12, 12)],
     best: new Map([
-      [10, listing([upload])],
-      [11, listing([upload])],
+      [10, seadexEntry([upload])],
+      [11, seadexEntry([upload])],
     ]),
   })
   assert.deepEqual(
@@ -313,7 +308,7 @@ test("a torrent of several movies listed for a Radarr movie gives it the first m
     season: 0,
     local: item.seasons[0],
     chain: [entry(0, 100, 1)],
-    best: new Map([[100, listing([movies])]]),
+    best: new Map([[100, seadexEntry([movies])]]),
     libraryKey: 'Radarr:item1',
     arrUrl: null,
   })
@@ -329,7 +324,7 @@ test("Sonarr's specials season takes a specials batch whole, however many specia
     seasons: { 0: 2, 1: 12 },
     season: 0,
     chain: [entry(1, 100, 12)],
-    best: new Map([[100, listing([specials])]]),
+    best: new Map([[100, seadexEntry([specials])]]),
   })
   const listed = row(result, 'Specials')
   assert.equal(listed.excluded_by, undefined)
@@ -342,7 +337,7 @@ test("Sonarr's specials season takes as many episodes as it has of a release tha
     seasons: { 0: 2, 1: 12 },
     season: 0,
     chain: [entry(1, 100, 12)],
-    best: new Map([[100, listing([ovas])]]),
+    best: new Map([[100, seadexEntry([ovas])]]),
   })
   assert.deepEqual(
     row(result, 'Ovas').selected_files,

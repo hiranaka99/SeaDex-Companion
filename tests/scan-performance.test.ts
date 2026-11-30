@@ -13,6 +13,7 @@ import { scanRequests } from '../server/http.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { getState, setState } from '../server/scan-state.js'
 import type { JsonObject, LocalItem, ReleaseCandidate } from '../server/types.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 function media(id: number, sequels: number[] = []): JsonObject {
   return {
@@ -398,8 +399,7 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
       season_mappings: { 'Sonarr:item1:1': [1], 'Sonarr:item1:2': [1] },
       exclusions: [],
     }),
-    seadexBest: async () =>
-      new Map([[1, { url: 'https://seadex.moe/1', notes: '-', seasons: { 0: { candidates: [release] } } }]]),
+    seadexBest: async () => new Map([[1, seadexEntry([release], { url: 'https://seadex.moe/1' })]]),
     anilistChain: async () => assert.fail('Full manual coverage must skip automatic title and sequel lookup'),
     anilistSeason: (ids, saved, dependencies) =>
       anilistSeason(ids, saved, {
@@ -472,12 +472,7 @@ test('unrelated fully manual matches are batched without inferring a continuous 
       exclusions: [],
     }),
     seadexBest: async () =>
-      new Map(
-        [1, 2].map(id => [
-          id,
-          { url: `https://seadex.moe/${id}`, notes: '-', seasons: { 0: { candidates: [candidate] } } },
-        ]),
-      ),
+      new Map([1, 2].map(id => [id, seadexEntry([candidate], { url: `https://seadex.moe/${id}` })])),
     anilistChain: async () => assert.fail('Full manual coverage must not use automatic lookup'),
     anilistSeason: (ids, saved, dependencies) =>
       anilistSeason(ids, saved, {
@@ -572,26 +567,21 @@ test('scan history records torrent replacements once and ignores private-tracker
       new Map([
         [
           1,
-          {
-            url: 'https://seadex.moe/1',
-            notes: '-',
-            seasons: {
-              0: {
-                candidates: [
-                  {
-                    releaseGroup: 'Best',
-                    tracker: 'AB',
-                    quality: '1080p',
-                    tags: [],
-                    size: 400,
-                    file_count: 2,
-                    info_hashes: [hash],
-                    is_best: true,
-                  },
-                ],
+          seadexEntry(
+            [
+              {
+                releaseGroup: 'Best',
+                tracker: 'AB',
+                quality: '1080p',
+                tags: [],
+                size: 400,
+                file_count: 2,
+                info_hashes: [hash],
+                is_best: true,
               },
-            },
-          },
+            ],
+            { url: 'https://seadex.moe/1' },
+          ),
         ],
       ]),
     recordReleaseChanges: () => {},

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
@@ -96,7 +97,7 @@ function assess(
   const local = season(groups)
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
-    [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates } } }],
+    [42, seadexEntry({ 1: candidates }, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
   return assessSeason({
     item: item,
@@ -172,7 +173,7 @@ function assessCours(
     best: new Map<number, SeaDexEntry>(
       cours.map((candidates, index) => [
         42 + index,
-        { url: `https://seadex.moe/${42 + index}/`, notes: '', seasons: { 1: { candidates } } },
+        seadexEntry({ 1: candidates }, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
       ]),
     ),
     libraryKey: 'Sonarr:item1',
@@ -269,7 +270,7 @@ test('movies are not held to a per-episode limit', () => {
     season: 0,
     local: local,
     chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-    best: new Map([[42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 0: { candidates: [movie] } } }]]),
+    best: new Map([[42, seadexEntry([movie], { url: 'https://seadex.moe/42/', notes: '' })]]),
     libraryKey: 'Radarr:item5',
     arrUrl: null,
     settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
@@ -707,9 +708,7 @@ test('results saved under the season scope that counted episodes make the next s
   const local = season()
   const service = createScanService({
     seadexBest: async () =>
-      new Map([
-        [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: publicAlternatives() } } }],
-      ]),
+      new Map([[42, seadexEntry({ 1: publicAlternatives() }, { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),
@@ -764,8 +763,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const local = season()
   const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
   const service = createScanService({
-    seadexBest: async () =>
-      new Map([[42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: listing } } }]]),
+    seadexBest: async () => new Map([[42, seadexEntry({ 1: listing }, { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),

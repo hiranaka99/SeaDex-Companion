@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AssessmentSettings } from '../server/assessment.js'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { verifyPart } from '../server/verification.js'
 import { normalizeResults } from '../server/result-model.js'
 import { releaseOwned, wantedParts } from '../shared/download-plan.js'
@@ -56,7 +57,7 @@ const catalog = (entries: Record<number, ReleaseCandidate[]>, season = 1) =>
   new Map<number, SeaDexEntry>(
     Object.entries(entries).map(([id, candidates]) => [
       Number(id),
-      { url: `https://seadex.moe/${id}/`, notes: '', seasons: { [season]: { candidates } } },
+      seadexEntry({ [season]: candidates }, { url: `https://seadex.moe/${id}/`, notes: '' }),
     ]),
   )
 const settings = (verify: boolean): AssessmentSettings => ({

@@ -16,6 +16,7 @@ import {
 import { DATA_DIR } from '../server/paths.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { listedScope } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
 import { wantedParts } from '../shared/download-plan.js'
@@ -59,8 +60,8 @@ function release(group: string, count: number, best = false, hashCharacter = 'a'
   }
 }
 
-function seadexEntry(alid: number, candidate: ReleaseCandidate, bucket = 0): SeaDexEntry {
-  return { url: `https://seadex.moe/${alid}/`, notes: '-', seasons: { [bucket]: { candidates: [candidate] } } }
+function listedEntry(alid: number, candidate: ReleaseCandidate, bucket = 0): SeaDexEntry {
+  return seadexEntry({ [bucket]: [candidate] }, { url: `https://seadex.moe/${alid}/` })
 }
 
 async function makeChain(nodes: Map<number, JsonObject>) {
@@ -194,7 +195,7 @@ describe('AniList season chains', () => {
 
 describe('release selection and combined cours', () => {
   test('uses TVDB totals for a single-part season instead of AniList totals', async () => {
-    const best = new Map([[400, seadexEntry(400, release('IK', 12, true, 'a'))]])
+    const best = new Map([[400, listedEntry(400, release('IK', 12, true, 'a'))]])
     const chain = [
       {
         season: 1,
@@ -551,16 +552,7 @@ describe('release selection and combined cours', () => {
   })
 
   test('treats a filler SeaDex page with no releases as uncovered', async () => {
-    const best = new Map([
-      [
-        300,
-        {
-          url: 'https://seadex.moe/300/',
-          notes: '-',
-          seasons: {},
-        },
-      ],
-    ])
+    const best = new Map([[300, seadexEntry({}, { url: 'https://seadex.moe/300/' })]])
     const chain = [
       {
         season: 1,
@@ -600,7 +592,7 @@ describe('release selection and combined cours', () => {
         banner: 'banner',
       },
     ]
-    await scanWith(new Map([[101, seadexEntry(101, release('Available', 12, true, 'a'))]]), chain, [
+    await scanWith(new Map([[101, listedEntry(101, release('Available', 12, true, 'a'))]]), chain, [
       { arr: 'Sonarr', id: 1, title: 'Split', seasons: { 1: { groups: ['Local'], size: 100 } } },
     ])
     const result = getState().results[0]
@@ -693,11 +685,8 @@ describe('release selection and combined cours', () => {
     private1.tracker = 'AB'
     const private2 = release('Diddy', 12, true, 'private')
     private2.tracker = 'AB'
-    const entry = (id: number, candidates: ReleaseCandidate[]) => ({
-      url: `https://seadex.moe/${id}/`,
-      notes: '-',
-      seasons: { 2: { candidates } },
-    })
+    const entry = (id: number, candidates: ReleaseCandidate[]) =>
+      seadexEntry({ 2: candidates }, { url: `https://seadex.moe/${id}/` })
     const best = new Map([
       [21, entry(21, [mtbb1, private1, diddy1])],
       [22, entry(22, [mtbb2, diddy2, private2])],
@@ -747,14 +736,14 @@ describe('release selection and combined cours', () => {
         banner: 'banner-2',
       },
     ]
-    const courOne = seadexEntry(140960, release('ABdex', 12, true, 'a'))
+    const courOne = listedEntry(140960, release('ABdex', 12, true, 'a'))
     courOne.notes = 'Cour one note'
-    const courTwo = seadexEntry(142838, release('NAN0', 13, true, 'b'))
+    const courTwo = listedEntry(142838, release('NAN0', 13, true, 'b'))
     courTwo.notes = 'Cour two note'
     const best = new Map([
       [140960, courOne],
       [142838, courTwo],
-      [158927, seadexEntry(158927, release('NAN0', 12, true, 'c'))],
+      [158927, listedEntry(158927, release('NAN0', 12, true, 'c'))],
     ])
     await scanWith(best, chain, [
       {
@@ -782,9 +771,7 @@ describe('release selection and combined cours', () => {
     ntrx.size = 15300
     const okay = release('Okay-Subs', 13, true, 'b')
     okay.size = 14600
-    const best = new Map([
-      [100, { url: 'https://seadex.moe/100/', notes: '-', seasons: { 1: { candidates: [ntrx, okay] } } }],
-    ])
+    const best = new Map([[100, seadexEntry({ 1: [ntrx, okay] }, { url: 'https://seadex.moe/100/' })]])
     const chain = [
       {
         season: 1,
@@ -922,21 +909,11 @@ describe('split seasons', () => {
     new Map<number, SeaDexEntry>([
       [
         269,
-        {
+        seadexEntry([absolute('Complete', 63, 'a', true), absolute('ASC', 41, 'b'), absolute('FirstOnly', 20, 'c')], {
           url: 'https://seadex.moe/269/',
-          notes: '-',
-          seasons: {
-            0: {
-              candidates: [
-                absolute('Complete', 63, 'a', true),
-                absolute('ASC', 41, 'b'),
-                absolute('FirstOnly', 20, 'c'),
-              ],
-            },
-          },
-        },
+        }),
       ],
-      [116674, seadexEntry(116674, release('LGH', 13, true, 'd'), 4)],
+      [116674, listedEntry(116674, release('LGH', 13, true, 'd'), 4)],
     ])
   const wholeOf = (result: JsonObject, group: string) =>
     (result.releases as JsonObject[]).find(item => item.releaseGroup === group)?.whole_release
@@ -988,9 +965,9 @@ describe('split seasons', () => {
       { season: 2, id: 158927, ids: [158927], parts: [{ id: 158927, episodeCount: 12 }] },
     ]
     const best = new Map([
-      [140960, seadexEntry(140960, release('ABdex', 25, true, 'a'))],
-      [142838, seadexEntry(142838, release('ABdex', 25, true, 'a'))],
-      [158927, seadexEntry(158927, release('NAN0', 12, true, 'c'))],
+      [140960, listedEntry(140960, release('ABdex', 25, true, 'a'))],
+      [142838, listedEntry(142838, release('ABdex', 25, true, 'a'))],
+      [158927, listedEntry(158927, release('NAN0', 12, true, 'c'))],
     ])
     await scanWith(best, chain, [
       { arr: 'Sonarr', id: 10, title: 'SPY x FAMILY', slug: 'spy-x-family', seasons: { 1: local(25), 2: local(12) } },

@@ -40,6 +40,7 @@ import {
 } from '../server/scheduler.js'
 import { join } from 'node:path'
 import { assessSeason, listedScope } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
 
@@ -129,26 +130,21 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
       best: new Map([
         [
           42,
-          {
-            url: 'https://seadex.moe/42/',
-            notes: '',
-            seasons: {
-              0: {
-                candidates: [
-                  {
-                    releaseGroup: 'Best group',
-                    tracker: 'Nyaa',
-                    quality: '1080p',
-                    tags: [],
-                    size: 123,
-                    file_count: 1,
-                    info_hashes: ['a'.repeat(40)],
-                    is_best: true,
-                  },
-                ],
+          seadexEntry(
+            [
+              {
+                releaseGroup: 'Best group',
+                tracker: 'Nyaa',
+                quality: '1080p',
+                tags: [],
+                size: 123,
+                file_count: 1,
+                info_hashes: ['a'.repeat(40)],
+                is_best: true,
               },
-            },
-          },
+            ],
+            { url: 'https://seadex.moe/42/', notes: '' },
+          ),
         ],
       ]),
       libraryKey: 'Radarr:item1',
@@ -205,26 +201,23 @@ test('an unmapped later season cannot inherit the first season recommendation', 
     best: new Map([
       [
         42,
-        {
-          url: 'https://seadex.moe/42/',
-          notes: '',
-          seasons: {
-            1: {
-              candidates: [
-                {
-                  releaseGroup: 'Best group',
-                  tracker: 'Nyaa',
-                  quality: '1080p',
-                  size: 200,
-                  file_count: 1,
-                  info_hashes: ['a'.repeat(40)],
-                  is_best: true,
-                  tags: [],
-                },
-              ],
-            },
+        seadexEntry(
+          {
+            1: [
+              {
+                releaseGroup: 'Best group',
+                tracker: 'Nyaa',
+                quality: '1080p',
+                size: 200,
+                file_count: 1,
+                info_hashes: ['a'.repeat(40)],
+                is_best: true,
+                tags: [],
+              },
+            ],
           },
-        },
+          { url: 'https://seadex.moe/42/', notes: '' },
+        ),
       ],
     ]),
     libraryKey: 'Sonarr:item1',
@@ -255,14 +248,10 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     ids: [40 + season],
     parts: [{ id: 40 + season, episodeCount: 1 }],
   }))
-  const source = {
-    url: 'https://seadex.moe/43/',
-    notes: '',
-    seasons: {
-      1: { candidates: [{ ...candidate, source_files: [{ name: 'Show S01E01.mkv', length: 100 }] }] },
-      2: { candidates: [{ ...candidate, source_files: [{ name: 'Show S02E01.mkv', length: 100 }] }] },
-    },
-  }
+  const first = [{ ...candidate, source_files: [{ name: 'Show S01E01.mkv', length: 100 }] }]
+  const second = [{ ...candidate, source_files: [{ name: 'Show S02E01.mkv', length: 100 }] }]
+  const fields = { url: 'https://seadex.moe/43/', notes: '' }
+  const source = seadexEntry({ 1: first, 2: second }, fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
   const result = assessSeason({
     item,
@@ -281,14 +270,13 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
 
   // A lone bucket remains valid: release numbering can restart at S01 for a
   // sequel whose Sonarr season is S03, or use absolute episode numbering.
-  for (const seasonKey of [0, 1]) {
-    const seasons = { [seasonKey]: seasonKey === 0 ? { candidates: [candidate] } : source.seasons[1] }
+  for (const filed of [[candidate], { 1: first }]) {
     const single = assessSeason({
       item,
       season: 3,
       local,
       chain,
-      best: new Map([[43, { ...source, seasons }]]),
+      best: new Map([[43, seadexEntry(filed, fields)]]),
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
     })
@@ -842,73 +830,62 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
   const best = new Map<number, SeaDexEntry>([
     [
       269,
-      {
-        url: 'https://seadex.moe/269/',
-        notes: '-',
-        seasons: {
-          0: {
-            candidates: [
-              {
-                releaseGroup: 'ASC',
-                tracker: 'Nyaa',
-                quality: '576p',
-                tags: [],
-                size: 410,
-                file_count: 41,
-                info_hashes: ['a'.repeat(40)],
-                is_best: true,
-                source_files: ascFiles,
-              },
-            ],
+      seadexEntry(
+        [
+          {
+            releaseGroup: 'ASC',
+            tracker: 'Nyaa',
+            quality: '576p',
+            tags: [],
+            size: 410,
+            file_count: 41,
+            info_hashes: ['a'.repeat(40)],
+            is_best: true,
+            source_files: ascFiles,
           },
-        },
-      },
+        ],
+        { url: 'https://seadex.moe/269/' },
+      ),
     ],
     [
       116674,
-      {
-        url: 'https://seadex.moe/116674/',
-        notes: '-',
-        seasons: {
-          4: {
-            candidates: [
-              {
-                releaseGroup: 'LGH',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                tags: [],
-                size: 130,
-                file_count: 13,
-                info_hashes: ['b'.repeat(40)],
-                is_best: true,
-              },
-            ],
-          },
+      seadexEntry(
+        {
+          4: [
+            {
+              releaseGroup: 'LGH',
+              tracker: 'Nyaa',
+              quality: '1080p',
+              tags: [],
+              size: 130,
+              file_count: 13,
+              info_hashes: ['b'.repeat(40)],
+              is_best: true,
+            },
+          ],
         },
-      },
+        { url: 'https://seadex.moe/116674/' },
+      ),
     ],
     [
       159322,
-      {
-        url: 'https://seadex.moe/159322/',
-        notes: '-',
-        seasons: {
-          4: {
-            candidates: [
-              {
-                releaseGroup: 'LGH',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                tags: [],
-                size: 130,
-                file_count: 13,
-                info_hashes: ['c'.repeat(40)],
-                is_best: true,
-              },
-            ],
-          },
+      seadexEntry(
+        {
+          4: [
+            {
+              releaseGroup: 'LGH',
+              tracker: 'Nyaa',
+              quality: '1080p',
+              tags: [],
+              size: 130,
+              file_count: 13,
+              info_hashes: ['c'.repeat(40)],
+              is_best: true,
+            },
+          ],
         },
-      },
+        { url: 'https://seadex.moe/159322/' },
+      ),
     ],
   ])
 

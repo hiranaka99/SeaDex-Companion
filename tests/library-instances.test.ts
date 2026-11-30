@@ -27,6 +27,7 @@ import { arrScopeOptions, testIntegration } from '../server/integration-tests.js
 import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
 import { getState } from '../server/scan-state.js'
 import { resetRuntimeForTests } from './support/runtime.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { cardKey } from '../shared/ids.js'
 import { processWebhookScans, queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { groupResults } from '../frontend/src/utils.js'
@@ -395,26 +396,23 @@ test('the same anime in two instances stays two results, two cards, and two sour
       new Map([
         [
           42,
-          {
-            url: 'https://seadex.moe/42/',
-            notes: '',
-            seasons: {
-              1: {
-                candidates: [
-                  {
-                    releaseGroup: 'Best',
-                    tracker: 'Nyaa',
-                    quality: '1080p',
-                    tags: [],
-                    size: 100,
-                    file_count: 2,
-                    info_hashes: ['a'.repeat(40)],
-                    is_best: true,
-                  },
-                ],
-              },
+          seadexEntry(
+            {
+              1: [
+                {
+                  releaseGroup: 'Best',
+                  tracker: 'Nyaa',
+                  quality: '1080p',
+                  tags: [],
+                  size: 100,
+                  file_count: 2,
+                  info_hashes: ['a'.repeat(40)],
+                  is_best: true,
+                },
+              ],
             },
-          },
+            { url: 'https://seadex.moe/42/', notes: '' },
+          ),
         ],
       ]),
     anilistChain: async () => [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
