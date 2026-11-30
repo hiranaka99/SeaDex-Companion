@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AssessmentSettings } from '../server/assessment.js'
-import { assessSeason } from './support/assessment.js'
+import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { verifyPart } from '../server/verification.js'
 import { normalizeResults } from '../server/result-model.js'
@@ -68,16 +68,17 @@ const settings = (verify: boolean): AssessmentSettings => ({
 
 function assess(local: LocalSeason, candidates: ReleaseCandidate[], verify = true) {
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
-  return assessSeason({
-    item: item,
-    season: 1,
-    local: local,
-    chain: chain([local.episode_count || 0]),
-    best: catalog({ 42: candidates }),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: settings(verify),
-  })
+  return seasonResult(
+    assessTitle({
+      item,
+      chain: chain([local.episode_count || 0]),
+      catalog: catalog({ 42: candidates }),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: settings(verify),
+    }),
+    1,
+  )
 }
 
 test('files whose sizes match the listed release are verified, and the season is best', () => {
@@ -182,20 +183,21 @@ test('a movie lists every release of a group, and the one the library holds is m
     files: [{ size: 7_222_972_083, episodes: [], group: 'BlackRose' }],
   }
   const assessMovie = (accept_alternatives: boolean) =>
-    assessSeason({
-      item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
-      season: 0,
-      local,
-      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-      best: catalog({ 42: [megaMTBB, large, small] }),
-      libraryKey: 'Radarr:item7',
-      arrUrl: null,
-      settings: {
-        preferences: { ...DEFAULT_RELEASE_PREFERENCES, accept_alternatives },
-        verify: true,
-        trackers: 'public',
-      },
-    })
+    seasonResult(
+      assessTitle({
+        item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
+        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
+        catalog: catalog({ 42: [megaMTBB, large, small] }),
+        libraryKey: 'Radarr:item7',
+        arrUrl: null,
+        settings: {
+          preferences: { ...DEFAULT_RELEASE_PREFERENCES, accept_alternatives },
+          verify: true,
+          trackers: 'public',
+        },
+      }),
+      0,
+    )
 
   const result = assessMovie(false)
   assert.deepEqual(
@@ -293,22 +295,23 @@ test('extras and subtitles in a release never count as episode files', () => {
   })
 })
 
-test('each cour is verified against its own episodes', () => {
+test('each part is verified against its own episodes', () => {
   const first = [gb(1), gb(1.1)]
   const second = [gb(1.2), gb(1.3)]
   const local = localSeason('Best', [...first, gb(1.2), gb(9)])
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
-  const cour = (sizes: number[], letter: string) => candidate('Best', sizes, { info_hashes: [hash(letter)] })
-  const result = assessSeason({
-    item: item,
-    season: 1,
-    local: local,
-    chain: chain([2, 2]),
-    best: catalog({ 42: [cour(first, 'a')], 43: [cour(second, 'b')] }),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: settings(true),
-  })
+  const partRelease = (sizes: number[], letter: string) => candidate('Best', sizes, { info_hashes: [hash(letter)] })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain([2, 2]),
+      catalog: catalog({ 42: [partRelease(first, 'a')], 43: [partRelease(second, 'b')] }),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: settings(true),
+    }),
+    1,
+  )
   assert.deepEqual(result.verified_by_part, { 'Cour 1': ['Best'] })
   assert.deepEqual(result.mismatched_by_part, { 'Cour 2': ['Best'] })
   assert.equal(result.status, 'upgrade')
@@ -326,16 +329,17 @@ test('a movie is verified by the size of its single file', () => {
   })
   const release = candidate('Best', [gb(20)], { source_files: [{ name: 'Movie (2020).mkv', length: gb(20) }] })
   const assessMovie = (local: LocalSeason) =>
-    assessSeason({
-      item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
-      season: 0,
-      local: local,
-      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-      best: catalog({ 42: [release] }),
-      libraryKey: 'Radarr:item7',
-      arrUrl: null,
-      settings: settings(true),
-    })
+    seasonResult(
+      assessTitle({
+        item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
+        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
+        catalog: catalog({ 42: [release] }),
+        libraryKey: 'Radarr:item7',
+        arrUrl: null,
+        settings: settings(true),
+      }),
+      0,
+    )
   assert.equal(assessMovie(movie(gb(20))).status, 'best')
   const different = assessMovie(movie(gb(8)))
   assert.equal(different.status, 'upgrade')

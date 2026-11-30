@@ -95,12 +95,6 @@ export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_f
 export interface ChainPart {
   id: number
   episodeCount: number | null
-  episodeNumbers?: number[]
-  /**
-   * Leading episodes (see `GLOSSARY.md`) of the season, set on its first part once Sonarr's episodes are known:
-   * `episodeCount` and `episodeNumbers` leave them out.
-   */
-  leadingEpisodes?: number
   title?: string
   cover?: string
   banner?: string

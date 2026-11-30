@@ -1,20 +1,31 @@
 import assert from 'node:assert/strict'
-import { assessSeason as assess } from '../../server/assessment.js'
-import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate } from '../../server/types.js'
+import { assessTitle as assess, type TitleAssessment } from '../../server/assessment.js'
+import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, ResultItem } from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
 import { listingViolations } from './listing-invariants.js'
 import { seadexEntry } from './seadex-entry.js'
 
-/** `assessSeason` for tests: every result it returns must keep the listing rules of `listingViolations`. */
-export function assessSeason(...args: Parameters<typeof assess>): ReturnType<typeof assess> {
-  const result = assess(...args)
-  assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
+/**
+ * `assessTitle` for tests: every season's result of the title, each of which must keep the listing rules of
+ * `listingViolations`.
+ */
+export function assessTitle(input: TitleAssessment): ResultItem[] {
+  const results = assess(input)
+  for (const result of results)
+    assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
+  return results
+}
+
+/** The result of one season the library shows, among a title assessment's. */
+export function seasonResult(results: ResultItem[], season: number): ResultItem {
+  const result = results.find(found => found.season === season)
+  assert.ok(result, `season ${season} is assessed`)
   return result
 }
 
 /**
  * The season scope a Sonarr season, or one of its cours, takes of a release SeaDex lists for it, read through the
- * season assessment: season `season` (default 1) of a series whose seasons hold `seasons` episodes, the season split
+ * title assessment: season `season` (default 1) of a series whose seasons hold `seasons` episodes, the season split
  * into cours of `cours` episodes (default: one part), the release listed for cour `part` (from 0) alone. Undefined
  * where the part does not list the release.
  */
@@ -43,15 +54,16 @@ export function listedScope(
     }
   })
   const listed = season * 100 + part
-  const result = assessSeason({
-    item,
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain,
+      catalog: new Map([[listed, seadexEntry([release])]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
     season,
-    local: seasons[season],
-    chain,
-    best: new Map([[listed, seadexEntry([release])]]),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  )
   const label = options.cours && options.cours.length > 1 ? `Cour ${part + 1}` : undefined
   return result.releases.find(row => row.releaseGroup === release.releaseGroup && (!label || row.part === label))
 }

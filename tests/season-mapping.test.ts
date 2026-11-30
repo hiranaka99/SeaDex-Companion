@@ -6,13 +6,7 @@ import { anilistChain, pickAniListSearchResult } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
 import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
-import {
-  commonBestRelease,
-  effectiveSeasonParts,
-  localPartOwnership,
-  orderedPartReleases,
-  pickBest,
-} from '../server/matching.js'
+import { commonBestRelease, orderedPartReleases, pickBest } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { listedScope } from './support/assessment.js'
@@ -222,102 +216,6 @@ describe('release selection and combined cours', () => {
     const result = getState().results[0]
     assert.equal(result.status, 'best')
     assert.deepEqual(result.owned_by_part, { '': ['IK'] })
-  })
-
-  test('keeps AniList cour boundaries but gives the final cour the remaining TVDB episodes', () => {
-    const tvdbEpisodes = Array.from({ length: 24 }, (_, index) => 24 - index)
-    const parts = effectiveSeasonParts({ episode_numbers: [...tvdbEpisodes, 12] }, [
-      { id: 1, episodeCount: 12 },
-      { id: 2, episodeCount: 13 },
-    ])
-
-    assert.deepEqual(
-      parts.map(part => part.episodeCount),
-      [12, 12],
-    )
-    assert.deepEqual(
-      parts[0].episodeNumbers,
-      Array.from({ length: 12 }, (_, index) => index + 1),
-    )
-    assert.deepEqual(
-      parts[1].episodeNumbers,
-      Array.from({ length: 12 }, (_, index) => index + 13),
-    )
-  })
-
-  test('starts the second part one episode earlier in a season with a leading episode', () => {
-    // Mushoku Tensei Season 2: AniList's 13 + 12 episodes, Sonarr's 24, and Guardian Fitz directly before the season.
-    const sonarr = { episode_numbers: Array.from({ length: 24 }, (_, index) => index + 1) }
-    const anilist = [
-      { id: 1, episodeCount: 13 },
-      { id: 2, episodeCount: 12 },
-    ]
-    const parts = effectiveSeasonParts(sonarr, anilist, 1)
-    assert.deepEqual(
-      parts.map(part => [part.episodeNumbers?.[0], part.episodeNumbers?.at(-1), part.leadingEpisodes]),
-      [
-        [1, 12, 1],
-        [13, 24, undefined],
-      ],
-    )
-    // A season SeaDex does not split notes its leading episode too, which the season scope takes with it.
-    const [whole] = effectiveSeasonParts(sonarr, [{ id: 1, episodeCount: 25 }], 1)
-    assert.deepEqual([whole.episodeCount, whole.leadingEpisodes], [24, 1])
-    // Without a leading special, nothing says which part the missing episode belongs to, so the last part is short.
-    assert.deepEqual(
-      effectiveSeasonParts(sonarr, anilist).map(part => [part.episodeCount, part.leadingEpisodes]),
-      [
-        [13, undefined],
-        [11, undefined],
-      ],
-    )
-  })
-
-  test('keeps the part boundaries when the Sonarr season is not short of AniList', () => {
-    // Sonarr numbers as many episodes as AniList counts, so the season has no leading episode to note.
-    const parts = effectiveSeasonParts(
-      { episode_numbers: Array.from({ length: 25 }, (_, index) => index + 1) },
-      [
-        { id: 1, episodeCount: 13 },
-        { id: 2, episodeCount: 12 },
-      ],
-      1,
-    )
-    assert.deepEqual(
-      parts.map(part => [part.episodeCount, part.leadingEpisodes]),
-      [
-        [13, undefined],
-        [12, undefined],
-      ],
-    )
-  })
-
-  test('maps owned release groups to their actual cours', () => {
-    const ownership = localPartOwnership(
-      {
-        groups: ['ABdex', 'LostYears', 'NAN0'],
-        groups_by_episode: {
-          ABdex: Array.from({ length: 12 }, (_, index) => index + 1),
-          LostYears: Array.from({ length: 13 }, (_, index) => index + 13),
-          NAN0: [13, 14, 15],
-        },
-        sizes_by_episode: Object.fromEntries(Array.from({ length: 25 }, (_, index) => [index + 1, 10])),
-      },
-      [{ episodeCount: 12 }, { episodeCount: 13 }],
-    )
-
-    assert.equal(ownership.precise, true)
-    assert.deepEqual(ownership.have, { 'Cour 1': ['ABdex'], 'Cour 2': ['LostYears', 'NAN0'] })
-    assert.deepEqual(ownership.owned, { 'Cour 1': ['ABdex'], 'Cour 2': ['LostYears'] })
-    assert.deepEqual(ownership.sizes, { 'Cour 1': 120, 'Cour 2': 130 })
-  })
-
-  test('estimates cour sizes from the season total when episode-file sizes are unavailable', () => {
-    const ownership = localPartOwnership({ groups: ['Group'], size: 2500 }, [
-      { episodeCount: 12 },
-      { episodeCount: 13 },
-    ])
-    assert.deepEqual(ownership.sizes, { 'Cour 1': 1200, 'Cour 2': 1300 })
   })
 
   test('drops extras and specials from normal season downloads', () => {

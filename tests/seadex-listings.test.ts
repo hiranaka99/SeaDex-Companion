@@ -1,7 +1,7 @@
 // Every saved SeaDex fixture, replayed in each of its cases (tests/fixtures/seadex/cases.json), lists exactly what its
-// <fixture>.listing.txt records. A change to the catalog, season assessment or season scope that alters a listing
-// fails here; after checking the change is meant, \`UPDATE_LISTINGS=1 npm test -- seadex-listings\` rewrites the files,
-// and their diff shows every listing the change moved.
+// <fixture>.listing.txt records. A change to the catalog, season layout, title assessment or season scope that alters
+// a listing fails here; after checking the change is meant, \`UPDATE_LISTINGS=1 npm test -- seadex-listings\` rewrites
+// the files, and their diff shows every listing the change moved.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { assessSeason } from './support/assessment.js'
+import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -100,21 +100,22 @@ function assess(
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
-  return assessSeason({
-    item: item,
-    season: 1,
-    local: local,
-    chain: chain,
-    best: catalog,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: {
-      preferences,
-      verify: true,
-      trackers,
-      ...(coveredTrackers ? { coveredTrackers } : {}),
-    },
-  })
+  return seasonResult(
+    assessTitle({
+      item,
+      chain,
+      catalog,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: {
+        preferences,
+        verify: true,
+        trackers,
+        ...(coveredTrackers ? { coveredTrackers } : {}),
+      },
+    }),
+    1,
+  )
 }
 const targetOf = (result: ReturnType<typeof assess>) => result.releases.find(release => release.target)?.releaseGroup
 
@@ -137,9 +138,9 @@ const marked = (result: ReturnType<typeof assess>, part?: string) =>
     .filter(release => part === undefined || release.part === part)
     .map(release => [release.kind, release.releaseGroup, release.target === true, release.excluded_by])
 
-/** A season SeaDex lists as two cours, each with its own releases. `owned` maps release groups to episodes. */
-function assessCours(
-  cours: [ReleaseCandidate[], ReleaseCandidate[]],
+/** A season SeaDex lists as two parts, each with its own releases. `owned` maps release groups to episodes. */
+function assessTwoParts(
+  parts: [ReleaseCandidate[], ReleaseCandidate[]],
   trackers: TrackerMode,
   coveredTrackers?: string[],
   owned?: Record<string, number[]>,
@@ -155,32 +156,33 @@ function assessCours(
     groups_by_episode: groups,
     sizes_by_episode: {},
   }
-  return assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } },
-    season: 1,
-    local,
-    chain: [
-      {
-        season: 1,
-        id: 42,
-        ids: [42, 43],
-        parts: [
-          { id: 42, episodeCount: 12 },
-          { id: 43, episodeCount: 12 },
-        ],
-        episodeCount: 24,
-      },
-    ],
-    best: new Map<number, SeaDexEntry>(
-      cours.map((candidates, index) => [
-        42 + index,
-        seadexEntry(candidates, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
-      ]),
-    ),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: { preferences: prefs(), verify: true, trackers, ...(coveredTrackers ? { coveredTrackers } : {}) },
-  })
+  return seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } },
+      chain: [
+        {
+          season: 1,
+          id: 42,
+          ids: [42, 43],
+          parts: [
+            { id: 42, episodeCount: 12 },
+            { id: 43, episodeCount: 12 },
+          ],
+          episodeCount: 24,
+        },
+      ],
+      catalog: new Map<number, SeaDexEntry>(
+        parts.map((candidates, index) => [
+          42 + index,
+          seadexEntry(candidates, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
+        ]),
+      ),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { preferences: prefs(), verify: true, trackers, ...(coveredTrackers ? { coveredTrackers } : {}) },
+    }),
+    1,
+  )
 }
 
 test("the default preferences keep SeaDex's own pick: the largest best release", () => {
@@ -266,16 +268,17 @@ test('movies are not held to a per-episode limit', () => {
     source_files: [{ name: 'Movie (2020).mkv', length: 30 * GB }],
   })
   const local: LocalSeason = { groups: [], size: 0 }
-  const result = assessSeason({
-    item: { arr: 'Radarr', id: 5, title: 'Movie', seasons: { 0: local } },
-    season: 0,
-    local: local,
-    chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-    best: new Map([[42, seadexEntry([movie], { url: 'https://seadex.moe/42/', notes: '' })]]),
-    libraryKey: 'Radarr:item5',
-    arrUrl: null,
-    settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
-  })
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Radarr', id: 5, title: 'Movie', seasons: { 0: local } },
+      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
+      catalog: new Map([[42, seadexEntry([movie], { url: 'https://seadex.moe/42/', notes: '' })]]),
+      libraryKey: 'Radarr:item5',
+      arrUrl: null,
+      settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
+    }),
+    0,
+  )
   assert.equal(result.status, 'upgrade')
   assert.equal(result.releases[0].excluded_by, undefined)
 })
@@ -544,11 +547,11 @@ test("a release's tracker name is matched without regard to case or spaces, and 
     )
 })
 
-test('a season with two cours changes only the cour whose target Prowlarr cannot reach', () => {
+test('a season with two parts changes only the part whose target Prowlarr cannot reach', () => {
   const first = [privateCandidate('Vault', 7), candidate('Mini', 1, { is_best: false })]
   const second = [privateCandidate('Crypt', 5, 'BeyondHD'), candidate('Small', 1, { is_best: false })]
-  const listed = assessCours([first, second], 'private')
-  const result = assessCours([first, second], 'reachable', ['beyondhd'])
+  const listed = assessTwoParts([first, second], 'private')
+  const result = assessTwoParts([first, second], 'reachable', ['beyondhd'])
   assert.equal(listed.best_group, 'Vault + Crypt')
   assert.equal(result.best_group, 'Mini + Crypt')
   assert.equal(result.status, 'upgrade')
@@ -559,7 +562,7 @@ test('a season with two cours changes only the cour whose target Prowlarr cannot
   assert.deepEqual(
     result.releases.filter(release => release.part === 'Cour 2'),
     listed.releases.filter(release => release.part === 'Cour 2'),
-    'The cour on a covered tracker reads as it does in private-tracker mode',
+    'The part on a covered tracker reads as it does in private-tracker mode',
   )
   assert.deepEqual(
     wantedParts(result).map(part => [part.part, part.options.map(option => option.release.releaseGroup)]),
@@ -568,15 +571,15 @@ test('a season with two cours changes only the cour whose target Prowlarr cannot
       ['Cour 2', ['Crypt']],
     ],
   )
-  // Each cour is settled by its own target.
-  const firstCour = Array.from({ length: 12 }, (_, index) => index + 1)
-  const secondCour = firstCour.map(episode => episode + 12)
+  // Each part is settled by its own target.
+  const firstPart = Array.from({ length: 12 }, (_, index) => index + 1)
+  const secondPart = firstPart.map(episode => episode + 12)
   const owning = (groups: Record<string, number[]>) =>
-    assessCours([first, second], 'reachable', ['beyondhd'], groups).status
-  assert.equal(owning({ Mini: firstCour, Crypt: secondCour }), 'best')
-  assert.equal(owning({ Vault: firstCour, Crypt: secondCour }), 'best')
-  assert.equal(owning({ Mini: firstCour, Small: secondCour }), 'upgrade')
-  assert.equal(owning({ Old: firstCour, Crypt: secondCour }), 'upgrade')
+    assessTwoParts([first, second], 'reachable', ['beyondhd'], groups).status
+  assert.equal(owning({ Mini: firstPart, Crypt: secondPart }), 'best')
+  assert.equal(owning({ Vault: firstPart, Crypt: secondPart }), 'best')
+  assert.equal(owning({ Mini: firstPart, Small: secondPart }), 'upgrade')
+  assert.equal(owning({ Old: firstPart, Crypt: secondPart }), 'upgrade')
 })
 
 test('an owned release on a tracker Prowlarr cannot reach still settles its season, unless only the target counts', () => {

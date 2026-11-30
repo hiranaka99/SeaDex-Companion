@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { anilistChain, anilistLookup, anilistSeason, pickAniListSearchResult } from '../server/anilist.js'
 import { createAniListClient } from '../server/anilist-client.js'
-import { resolveSeasonChainEntry } from '../server/assessment.js'
-import { assessSeason } from './support/assessment.js'
+import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
@@ -63,66 +62,19 @@ function catalog(candidate: ReleaseCandidate): Map<number, SeaDexEntry> {
 
 const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => offset + index + 1)
 
-test('continuous seasons exhaust the original entry before mapping all four sequel cours', () => {
-  const counts = [20, 21, 22, 28, 18, 22, 20, 16, 22, 16, 7, 17, 36, 51, 26, 24]
-  assert.equal(
-    counts.reduce((sum, count) => sum + count, 0),
-    366,
-  )
-  const item = show(Object.fromEntries([...counts, 52].map((count, index) => [index + 1, local(count)])))
-  const entries = chain(366, 13, 13, 13, 13)
-  for (let season = 1; season <= 16; season++) {
-    const resolved = resolveSeasonChainEntry(item, season, entries)
-    assert.equal(resolved.entry?.id, 100)
-  }
-  assert.deepEqual(resolveSeasonChainEntry(item, 17, entries).entry?.ids, [101, 102, 103, 104])
-})
-
-test('a single Sonarr season can contain multiple AniList entries', () => {
-  assert.deepEqual(resolveSeasonChainEntry(show({ 1: local(26) }), 1, chain(13, 13)).entry?.ids, [100, 101])
-})
-
-test('automatic cour merging requires a complete episode budget', () => {
-  const entry = resolveSeasonChainEntry(show({ 1: local(26), 2: local(12) }), 1, chain(13, 12, 12)).entry
-  assert.notDeepEqual(entry?.ids, [100, 101], 'Do not expand an incomplete 25-episode merge to cover 26 TVDB episodes')
-})
-
-test('missing season metadata cannot shift continuous anime to a sequel', () => {
-  const resolved = resolveSeasonChainEntry(show({ 1: local(20), 3: local(22) }), 3, chain(63, 13, 13))
-  assert.equal(resolved.entry, undefined)
-})
-
-test('unconsumed episodes cannot be discarded to fit a later sequel season', () => {
-  const resolved = resolveSeasonChainEntry(show({ 1: local(20), 2: local(21), 3: local(26) }), 3, chain(63, 13, 13))
-  assert.equal(resolved.entry, undefined)
-})
-
-test('an incomplete season budget cannot establish a continuous-entry mapping', () => {
-  const resolved = resolveSeasonChainEntry(show({ 1: local(6), 2: local(6) }), 2, chain(13, 12))
-  assert.equal(resolved.entry, undefined)
-})
-
-test('unknown episode counts after continuous alignment require review', () => {
-  const resolved = resolveSeasonChainEntry(
-    show({ 1: local(20), 2: local(21), 3: { groups: [], size: 0 } }),
-    3,
-    chain(63, 13, 13),
-  )
-  assert.equal(resolved.entry, undefined)
-})
-
 test('continuous mappings accept a verified season-specific torrent without requiring preceding episodes', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const candidate = release(numbers(21), 2)
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: chain(63),
-    best: catalog(candidate),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain(63),
+      catalog: catalog(candidate),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   assert.equal(result.status, 'upgrade')
   // Its files are the split season's 21 episodes and nothing else, so the season takes the torrent whole.
   assert.equal(result.releases[0].selected_files, undefined)
@@ -132,15 +84,16 @@ test('continuous mappings accept a verified season-specific torrent without requ
 test('file counts do not prove absolute episode coverage when there are gaps', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const candidate = release([...numbers(20), ...numbers(21, 41)])
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: chain(63),
-    best: catalog(candidate),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain(63),
+      catalog: catalog(candidate),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   assert.equal(result.match_status, 'matched')
   assert.equal(result.status, 'uncovered')
   assert.deepEqual(result.releases, [])
@@ -148,15 +101,16 @@ test('file counts do not prove absolute episode coverage when there are gaps', (
 
 test('partial absolute batches use episode numbers rather than positions within the file list', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: chain(63),
-    best: catalog(release(numbers(71, 9))),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain(63),
+      catalog: catalog(release(numbers(71, 9))),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
   assert.equal(result.releases[0].selected_files?.at(-1), 'Anime - 041.mkv')
   assert.equal(result.best_size, 210)
@@ -168,15 +122,16 @@ test('known Sonarr totals can align continuous seasons when explicit episode lis
     2: { groups: [], size: 0, episode_count: 21 },
     3: { groups: [], size: 0, episode_count: 22 },
   })
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: chain(63),
-    best: catalog(release(numbers(63))),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain(63),
+      catalog: catalog(release(numbers(63))),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
   assert.equal(result.releases[0].selected_files?.length, 21)
 })
@@ -184,15 +139,16 @@ test('known Sonarr totals can align continuous seasons when explicit episode lis
 test('continuous mappings do not offer unverified whole torrents based on file count alone', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const candidate = { ...release(numbers(63)), source_files: undefined, torrent_files: undefined }
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: chain(63),
-    best: catalog(candidate),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain(63),
+      catalog: catalog(candidate),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   assert.equal(result.status, 'uncovered')
   assert.deepEqual(result.releases, [])
 })
@@ -200,16 +156,17 @@ test('continuous mappings do not offer unverified whole torrents based on file c
 test('confirming the same continuous AniList entry manually preserves its season episode offset', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const entries = chain(63)
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: entries,
-    best: catalog(release(numbers(63))),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    override: { entry: entries[0], groupId: 100, ids: [100] },
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: entries,
+      catalog: catalog(release(numbers(63))),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      matches: new Map([[2, { entry: entries[0], ids: [100] }]]),
+    }),
+    2,
+  )
   assert.equal(result.season_mapping_override, true)
   assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
   assert.equal(result.releases[0].selected_files?.at(-1), 'Anime - 041.mkv')
@@ -220,16 +177,17 @@ test('a manual match to a different anime does not inherit a continuous season o
   const manual = { ...chain(21)[0], id: 900, ids: [900], parts: [{ id: 900, episodeCount: 21 }] }
   const sources = catalog(release(numbers(63)))
   sources.set(900, seadexEntry([release(numbers(21))], { url: 'https://seadex.moe/900' }))
-  const result = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain: chain(63),
-    best: sources,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    override: { entry: manual, groupId: 100, ids: [900] },
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain(63),
+      catalog: sources,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      matches: new Map([[2, { entry: manual, ids: [900] }]]),
+    }),
+    2,
+  )
   assert.equal(result.anilist_id, 900)
   assert.equal(result.status, 'upgrade')
   assert.equal(result.best_size, 210)
