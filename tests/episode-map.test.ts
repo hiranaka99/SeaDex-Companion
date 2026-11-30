@@ -308,6 +308,17 @@ test("an entry's episode 0 comes with it when it is the only special airing in t
   assert.deepEqual(only.taken, names)
 })
 
+test("an entry's episode 0 neither fills nor misses an episode of the anchor", () => {
+  const specials = [{ title: 'Prologue', air_date: '2021-06-26' }]
+  const anchor = { season: 1, episodes: range(1, 12) }
+  const whole = map(unlabelled(range(0, 12)), airedSeason(12, '2021-07-10', specials), anchor)
+  assert.equal(whole.placed['[Group] Show - 00 [1080p].mkv'], 'S00E01')
+  assert.deepEqual(whole.missing, [])
+  const short = map(unlabelled([0, ...range(2, 12)]), airedSeason(12, '2021-07-10', specials), anchor)
+  assert.equal(short.placed['[Group] Show - 00 [1080p].mkv'], 'S00E01')
+  assert.deepEqual(short.missing, [1])
+})
+
 test('an episode 0 with no special to place it on, or with several, is left out', () => {
   const names = unlabelled(range(0, 12))
   const anchor = { season: 1, episodes: range(1, 12) }

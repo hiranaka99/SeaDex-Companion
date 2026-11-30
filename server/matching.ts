@@ -48,7 +48,24 @@ export function exclusionReason(
 }
 
 /**
- * Chooses the download target among the releases SeaDex lists for one season or cour.
+ * Whether a candidate holds every episode of its part: one carrying a season scope that looked its episodes up when
+ * no episode of the part is missing, any other when its file count is the part's `episodeCount`.
+ */
+function holdsEveryEpisode(candidate: ReleaseCandidate, episodeCount: number | null | undefined): boolean {
+  const missing = candidate.season_scope?.missing_episodes
+  if (missing) return !missing.length
+  const files = (candidate.season_scope ?? candidate).file_count
+  return Boolean(episodeCount && episodeCount > 0) && files === episodeCount
+}
+
+/** The size the pick compares: that of the files the candidate's season scope takes, else of the listed release. */
+const pickedSize = (candidate: ReleaseCandidate) => (candidate.season_scope ?? candidate).size
+
+/**
+ * Chooses the download target among the releases SeaDex lists for one season or cour, compared on what the part
+ * takes of them: a release holding every episode of the part before one lacking some, then a torrent over none, then
+ * the size of the part's files. A release without a season scope (a movie's, season 0's) is compared as listed, by
+ * its file count against `episodeCount` and at its full size.
  * With the default preferences this is the largest best release whose numbering fits the series.
  * Returns no target, but every candidate, when the preferences or the episode order exclude them all.
  * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all.
@@ -73,17 +90,16 @@ export function pickBest(
   if (preferences.dual_audio && pool.some(candidate => candidate.dual_audio))
     pool = pool.filter(candidate => candidate.dual_audio)
   if (pool.some(countsAsBest)) pool = pool.filter(countsAsBest)
-  if (episodeCount && episodeCount > 0) {
-    const matching = pool.filter(candidate => candidate.file_count === episodeCount)
-    if (matching.length) pool = matching
-  }
+  const complete = pool.filter(candidate => holdsEveryEpisode(candidate, episodeCount))
+  if (complete.length) pool = complete
   const downloadable = pool.filter(isDownloadable)
   const selectedPool = downloadable.length ? downloadable : pool
   // An unknown size never wins as the smallest release.
   const beats =
     preferences.size === 'smallest'
-      ? (candidate: ReleaseCandidate, best: ReleaseCandidate) => (candidate.size || Infinity) < (best.size || Infinity)
-      : (candidate: ReleaseCandidate, best: ReleaseCandidate) => (candidate.size || 0) > (best.size || 0)
+      ? (candidate: ReleaseCandidate, best: ReleaseCandidate) =>
+          (pickedSize(candidate) || Infinity) < (pickedSize(best) || Infinity)
+      : (candidate: ReleaseCandidate, best: ReleaseCandidate) => (pickedSize(candidate) || 0) > (pickedSize(best) || 0)
   const chosen = selectedPool.reduce((best, candidate) => (beats(candidate, best) ? candidate : best))
   return [chosen, candidates.filter(candidate => candidate !== chosen)]
 }

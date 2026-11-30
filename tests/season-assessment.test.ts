@@ -4,18 +4,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
+import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
-import type { Release, ResultItem } from '../shared/contracts.js'
+import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
+import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { assessSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
 
-/** A release of the given file names, on one public torrent. */
-function release(group: string, names: string[]): ReleaseCandidate {
-  const files = names.map((name, index) => ({ name, length: 1_000_000 + index }))
+/** A release of the given file names, on one public torrent, each file about `length` bytes. */
+function release(group: string, names: string[], length = 1_000_000): ReleaseCandidate {
+  const files = names.map((name, index) => ({ name, length: length + index }))
   const hash = nextHash()
   return {
     releaseGroup: group,
@@ -82,6 +84,8 @@ function assess(options: {
   best: Map<number, SeaDexEntry>
   episodes?: ReturnType<typeof sonarrEpisodes>
   episodeOrder?: string
+  preferences?: Partial<ReleasePreferences>
+  trackers?: TrackerMode
 }): ResultItem {
   const seasons = Object.fromEntries(
     Object.entries(options.seasons).map(([season, count]) => [season, localSeason(count)]),
@@ -102,6 +106,11 @@ function assess(options: {
     best: options.best,
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
+    settings: {
+      ...DEFAULT_ASSESSMENT,
+      preferences: { ...DEFAULT_RELEASE_PREFERENCES, ...options.preferences },
+      ...(options.trackers ? { trackers: options.trackers } : {}),
+    },
   })
 }
 
@@ -400,4 +409,137 @@ test("Sonarr's specials season takes as many episodes as it has of a release tha
     row(result, 'Ovas').selected_files,
     ovas.source_files!.slice(0, 2).map(file => file.name),
   )
+})
+
+const GB = 1024 ** 3
+
+/**
+ * Cour 1's target where SeaDex lists, both flagged best, a batch of the whole season of 24 at `batch` bytes an
+ * episode and a cour-sized upload of Cour 1 at `upload` bytes an episode.
+ */
+function batchOrUpload(
+  batch: number,
+  upload: number,
+  preferences: Partial<ReleasePreferences> = {},
+  { trackers, beside = [] }: { trackers?: TrackerMode; beside?: ReleaseCandidate[] } = {},
+) {
+  const releases = [
+    ...beside,
+    release('Batch', labelled('Batch', 1, range(1, 24)), batch),
+    release('Upload', labelled('Upload', 1, range(1, 12)), upload),
+  ]
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([
+      [10, seadexEntry(releases)],
+      [11, seadexEntry(releases)],
+    ]),
+    preferences,
+    ...(trackers ? { trackers } : {}),
+  })
+  return result.releases.find(listed => listed.part === 'Cour 1' && listed.target)?.releaseGroup
+}
+
+test("a batch of the whole season and a cour-sized upload compete for the cour on the cour's own files, preferring the largest", () => {
+  assert.equal(batchOrUpload(2 * GB, 1.5 * GB), 'Batch')
+  assert.equal(batchOrUpload(1 * GB, 1.5 * GB), 'Upload')
+})
+
+test("a batch of the whole season and a cour-sized upload compete for the cour on the cour's own files, preferring the smallest", () => {
+  assert.equal(batchOrUpload(1 * GB, 1.5 * GB, { size: 'smallest' }), 'Batch')
+  assert.equal(batchOrUpload(2 * GB, 1.5 * GB, { size: 'smallest' }), 'Upload')
+})
+
+/** The target of a season of 12 that SeaDex lists the releases of, all flagged best. */
+const seasonTarget = (releases: ReleaseCandidate[], preferences: Partial<ReleasePreferences> = {}) =>
+  assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, seadexEntry(releases)]]),
+    preferences,
+  }).releases.find(listed => listed.target)?.releaseGroup
+
+test('a partial upload of the season loses to a complete one, however much larger it is', () => {
+  const complete = release('Complete', labelled('Complete', 1, range(1, 12)), 1 * GB)
+  const partial = release('Partial', labelled('Partial', 1, range(1, 11)), 3 * GB)
+  assert.equal(seasonTarget([partial, complete]), 'Complete')
+})
+
+test('a release with one numbered file more than the season competes equally with one holding exactly its episodes', () => {
+  const extra = (length: number) => release('Extra', labelled('Extra', 1, range(1, 13)), length)
+  const exact = (length: number) => release('Exact', labelled('Exact', 1, range(1, 12)), length)
+  assert.equal(seasonTarget([exact(1 * GB), extra(1.2 * GB)]), 'Extra')
+  assert.equal(seasonTarget([exact(1.2 * GB), extra(1 * GB)]), 'Exact')
+})
+
+test('a release that numbers the leading episode competes equally with one that does not', () => {
+  // AniList counts 13 episodes where Sonarr has 12 and files episode 0 as a special.
+  const numbered = (length: number) =>
+    release(
+      'Numbered',
+      [
+        '[Numbered] Anime - S01E00 - Initium Iter.mkv',
+        ...labelled('Numbered', 1, range(1, 12)),
+        '[Numbered] Anime - NCOP.mkv',
+      ],
+      length,
+    )
+  const without = (length: number) =>
+    release('Without', [...labelled('Without', 1, range(1, 12)), '[Without] Anime - NCOP.mkv'], length)
+  const target = (releases: ReleaseCandidate[]) => {
+    const result = assess({
+      seasons: { 1: 12 },
+      season: 1,
+      chain: [entry(1, 100, 13)],
+      best: new Map([[100, seadexEntry(releases)]]),
+      episodes: sonarrEpisodes({ 1: 12 }, { specials: [{ episodeNumber: 1, title: 'Initium Iter' }] }),
+    })
+    assert.equal(takes(row(result, 'Numbered')), 'Eps 0–12', 'the leading episode is taken with the season')
+    return result.releases.find(listed => listed.target)?.releaseGroup
+  }
+  assert.equal(target([numbered(1 * GB), without(1.2 * GB)]), 'Without')
+  assert.equal(target([numbered(1.2 * GB), without(1 * GB)]), 'Numbered')
+})
+
+test("the per-episode limit judges a batch of the whole season on each cour's own files", () => {
+  // Cour 1's episodes are 1 GB each and Cour 2's 4 GB: 2.5 GB an episode over the whole batch.
+  const names = labelled('Batch', 1, range(1, 24))
+  const files = names.map((name, index) => ({ name, length: (index < 12 ? 1 : 4) * GB }))
+  const hash = nextHash()
+  const batch: ReleaseCandidate = {
+    ...release('Batch', []),
+    size: files.reduce((sum, file) => sum + file.length, 0),
+    file_count: files.length,
+    info_hashes: [hash],
+    source_files: files,
+    torrent_files: [{ hash, files }],
+  }
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([
+      [10, seadexEntry([batch])],
+      [11, seadexEntry([batch])],
+    ]),
+    preferences: { max_episode_gb: 2 },
+  })
+  assert.equal(row(result, 'Batch', 'Cour 1').target, true)
+  assert.equal(row(result, 'Batch', 'Cour 1').excluded_by, undefined)
+  assert.equal(row(result, 'Batch', 'Cour 2').excluded_by, 'Over 2 GB per episode')
+})
+
+test("in reachable-tracker mode, the release replacing a target Prowlarr cannot fetch is compared on the cour's own files", () => {
+  const unreachable: ReleaseCandidate = {
+    ...release('Private', labelled('Private', 1, range(1, 12)), 3 * GB),
+    tracker: 'AB',
+    info_hashes: [],
+    torrent_files: [],
+  }
+  const options = { trackers: 'reachable' as const, beside: [unreachable] }
+  assert.equal(batchOrUpload(2 * GB, 1.5 * GB, {}, options), 'Batch')
+  assert.equal(batchOrUpload(1 * GB, 1.5 * GB, {}, options), 'Upload')
 })

@@ -459,10 +459,13 @@ export function assessSeason({
         ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
       })
     : undefined
-  // A release is measured against a part's episodes as a release that numbers the leading episodes counts them:
-  // those Sonarr has, and the leading episodes with the first part.
+  // The episodes a release is measured against where its own are not looked up: a Sonarr season's part's own, which
+  // its season scope compares a release taken whole with. A movie or a specials season counts them as a release that
+  // numbers the leading episodes does: those Sonarr has, and the leading episodes with the first part.
   const releaseEpisodes = (part: ChainPart) =>
-    part.episodeCount === null ? null : part.episodeCount + Number(part.leadingEpisodes || 0)
+    part.episodeCount === null || mapsEpisodes
+      ? part.episodeCount
+      : part.episodeCount + Number(part.leadingEpisodes || 0)
   // The episodes the parts before each part take, where a movie or a specials season takes its share of a release.
   let partStart = 0
   for (const [partIndex, part] of parts.entries()) {
@@ -484,30 +487,32 @@ export function assessSeason({
       continue
     }
     // The catalog is shared between library titles, so each release is listed for the season as a copy, with the
-    // episode order it does not fit judged on the season the release is read in. A part lists only the releases its season scope
-    // takes files of, and a split season only those holding all its own episodes; a split season's release is
-    // compared as its own episodes, any other as listed.
+    // episode order it does not fit judged on the season the release is read in. A part lists only the releases its
+    // season scope takes files of, and a split season only those holding all its own episodes; a split season's
+    // release is listed as its own episodes, any other as SeaDex lists it. Each carries its season scope, which the
+    // pick compares, and the size of one episode of it the per-episode limit reads: of the part's files, over the
+    // episodes they are placed on.
     const mapped = mappedScopes?.[partIndex]
     const listedCandidates = candidates.map((candidate, index) => {
-      const episode_bytes = episodeBytes(
-        candidate,
-        multiSeasonSplit ? part.episodeNumbers?.length || part.episodeCount : releaseEpisodes(part),
-        season,
-        partTitles(part),
-      )
+      const countedBytes = () =>
+        episodeBytes(
+          candidate,
+          multiSeasonSplit ? part.episodeNumbers?.length || part.episodeCount : releaseEpisodes(part),
+          season,
+          partTitles(part),
+        )
       // A movie or a specials season lists every release as SeaDex lists it.
-      if (!mapped) return { ...candidate, episode_bytes }
+      if (!mapped) return { ...candidate, episode_bytes: countedBytes() }
       const scoped = mapped[index]
       if (!scoped) return null
+      const { season_scope } = scoped
       return {
         ...(multiSeasonSplit ? scoped : unscoped(candidate)),
         ...(scoped.episode_misfit ? { episode_misfit: scoped.episode_misfit } : {}),
-        episode_bytes,
-        season_scope: {
-          file_count: scoped.file_count,
-          size: scoped.size,
-          ...(scoped.selected_files ? { selected_files: scoped.selected_files } : {}),
-        },
+        episode_bytes: season_scope.missing_episodes
+          ? season_scope.size / Math.max(1, season_scope.file_count)
+          : countedBytes(),
+        season_scope,
       }
     })
     const slotCandidates = listedCandidates.flatMap(listed => (listed ? [listed] : []))
@@ -556,7 +561,7 @@ export function assessSeason({
       const chosen = selected
       const [replacement] = pickBest(
         eligibleCandidates.filter(candidate => !unreachable(candidate)),
-        part.episodeCount,
+        releaseEpisodes(part),
         preferences,
       )
       if (replacement) {
@@ -596,7 +601,9 @@ export function assessSeason({
           start,
         })
       const { season_scope: scoped, ...listed } = release
-      return scoped ? { ...unscoped(listed), ...scoped } : release
+      if (!scoped) return release
+      const { missing_episodes: _missing, ...files } = scoped
+      return { ...unscoped(listed), ...files }
     }
     resolved.push({
       label,
@@ -706,9 +713,11 @@ export function assessSeason({
     unavailableParts.push({ label: partName(part.label), reason: PREFERENCE_BLOCKED_REASON })
   })
   notePrivateOnly()
+  // A part listed with an owned batch first still lists its target, and as its copy with a torrent.
   const listReleases = (part: ResolvedPart, primary: ReleaseCandidate) => {
     const matches = verification[resolved.indexOf(part)].matches
-    return orderedPartReleases(primary, part.alts).map(([, release]) => {
+    const others = primary === part.best ? part.alts : [part.best, ...part.alts]
+    return orderedPartReleases(primary, others).map(([, release]) => {
       const kind = isBestKind(part, release) ? 'best' : 'alt'
       const satisfies = releaseSettles(part, release)
       return releaseDict(kind, release, part.label, part.source.url, {

@@ -2,8 +2,8 @@
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
 import { normalizeTorrentPath, planTorrents, torrentHashes } from '../shared/download-plan.js'
-import { episodeFromFilename } from '../shared/releases.js'
-import type { ReleaseCandidate, SonarrEpisode } from './types.js'
+import { VIDEO_FILE, episodeFromFilename } from '../shared/releases.js'
+import type { ReleaseCandidate, SeasonScope, SonarrEpisode } from './types.js'
 import {
   episodeKey,
   holdsOnlySpecials,
@@ -237,6 +237,9 @@ export interface MappedSeason {
   episodeOrder?: string
 }
 
+/** A release as one Sonarr season's part lists it, with what the part takes of it, its `season_scope`. */
+export type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
+
 /**
  * The season scope of every release SeaDex lists for a season, through the episode map: for each part, each of its
  * candidates as the part lists and scopes it. Null where the part does not list the release: one whose video files are
@@ -245,6 +248,11 @@ export interface MappedSeason {
  * A release whose numbering does not fit the series' episode order selects no files and carries the misfit; one
  * taken whole, whose own episodes are every file it has, or none of whose files is any episode the series has,
  * selects none either.
+ *
+ * Each listed release carries its season scope: the part's files, their size and the episodes they are placed on,
+ * with the part's episodes no file lands on. A leading-episode file is placed on a special, so it adds an episode
+ * placed on and neither fills nor misses one of the part's. A release taken whole, whose episodes cannot be read or
+ * land on none the series has, carries its full size and its video file count instead, and no missing episodes.
  *
  * A release listed for several parts of the season is mapped once, against the episodes of every part that lists it:
  * it numbers its episodes one way for all of them, and each part takes the files placed on its own episodes, the
@@ -255,7 +263,7 @@ export function mappedSeasonScopes({
   parts,
   alsoListedFor,
   episodeOrder,
-}: MappedSeason): (ReleaseCandidate | null)[][] {
+}: MappedSeason): (ScopedRelease | null)[][] {
   // A release of only specials, extras and creditless videos is no regular season's.
   const listings = parts.flatMap((part, index) =>
     part.candidates.flatMap((candidate, at) =>
@@ -268,7 +276,7 @@ export function mappedSeasonScopes({
     if (source) source.push(listing)
     else sources.push([listing])
   }
-  const scopes = parts.map(part => part.candidates.map((): ReleaseCandidate | null => null))
+  const scopes = parts.map(part => part.candidates.map((): ScopedRelease | null => null))
   for (const members of sources) {
     const listing = [...new Set(members.map(member => member.index))].map(index => parts[index])
     const season = listing[0].anchor.season
@@ -297,7 +305,12 @@ export function mappedSeasonScopes({
       // A split season lists only the releases holding every one of its episodes.
       if (own.entryStart !== undefined && own.episodes.some(episode => map.missing.includes(episode))) continue
       if (map.misfit) {
-        scopes[index][at] = { ...unscoped(candidate), episode_misfit: map.misfit }
+        const listed = unscoped(candidate)
+        scopes[index][at] = {
+          ...listed,
+          episode_misfit: map.misfit,
+          season_scope: { file_count: listed.file_count, size: listed.size },
+        }
         continue
       }
       const firstPart = own.episodes[0] === anchor.episodes[0]
@@ -311,18 +324,40 @@ export function mappedSeasonScopes({
       )
       // A release the map places files of, none on this part's own episodes, is another part's.
       if (!map.whole && !files.length && map.files.some(item => item.episode)) continue
-      const paths = new Set(files.map(item => normalizeTorrentPath(item.file.name)))
-      const every = everyFile(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
       // A release none of whose files the map places on an episode the series has is taken whole, as nothing says
       // which of its files are the part's.
-      scopes[index][at] =
-        map.whole || every || !files.length
-          ? candidate
-          : withFiles(
-              candidate,
-              files.map(item => item.file),
-              new Set(files.flatMap(item => (item.episode ? [episodeKey(item.episode)] : []))).size,
-            )
+      if (map.whole || !files.length) {
+        scopes[index][at] = {
+          ...candidate,
+          season_scope: {
+            file_count: listedFiles(candidate).filter(file => VIDEO_FILE.test(file.name)).length,
+            size: candidate.size,
+          },
+        }
+        continue
+      }
+      const placedOn = new Set(files.flatMap(item => (item.episode ? [episodeKey(item.episode)] : []))).size
+      const missing = own.episodes.filter(
+        episode => !files.some(item => onOwn(item) && item.episode?.episode === episode),
+      )
+      const paths = new Set(files.map(item => normalizeTorrentPath(item.file.name)))
+      const every = everyFile(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
+      const scoped = every
+        ? candidate
+        : withFiles(
+            candidate,
+            files.map(item => item.file),
+            placedOn,
+          )
+      scopes[index][at] = {
+        ...scoped,
+        season_scope: {
+          file_count: placedOn,
+          size: scoped.size,
+          ...(scoped.selected_files ? { selected_files: scoped.selected_files } : {}),
+          missing_episodes: missing,
+        },
+      }
     }
   }
   return scopes

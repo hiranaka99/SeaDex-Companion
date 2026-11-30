@@ -59,13 +59,30 @@ export interface ReleaseCandidate {
   excluded_by?: string
   excluded_kind?: ExclusionKind
   episode_misfit?: EpisodeMisfit
-  /** Average size of one of its episode files in the season it is listed for (`episodeBytes`); never saved. */
+  /**
+   * Size of one episode in the season it is listed for: of a Sonarr season's part, its files' size over the episodes
+   * they are placed on; else `episodeBytes`. Never saved.
+   */
   episode_bytes?: number
   /**
-   * The files a Sonarr season's part takes of a release it lists, which the listed release carries until its target
-   * is picked and then takes on; never saved.
+   * What a Sonarr season's part takes of a release it lists, which the pick compares and the listed release takes on
+   * once the target is picked; never saved.
    */
-  season_scope?: Pick<ReleaseCandidate, 'file_count' | 'size' | 'selected_files'>
+  season_scope?: SeasonScope
+}
+
+/**
+ * The season scope of a release one Sonarr season's part lists: the files the part takes, their size, and the part's
+ * episodes no file lands on.
+ */
+export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_files'> {
+  /** The episodes the part's files are placed on; of a release taken whole, its video files. */
+  file_count: number
+  /**
+   * The part's episodes no file of the release lands on. Absent for a release taken whole, as nothing says which of
+   * its episodes it holds, and for one excluded for its episode order.
+   */
+  missing_episodes?: number[]
 }
 
 export interface ChainPart {
