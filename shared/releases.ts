@@ -17,6 +17,12 @@ export function releaseIdentity(release: {
   ])
 }
 
+/** A bundled special as release details name it: Sonarr's special and its title, "S00E01 Eris the Goblin Slayer". */
+export function bundledSpecialLabel(special: { episode: number; title?: string }): string {
+  const number = `S00E${String(special.episode).padStart(2, '0')}`
+  return special.title ? `${number} ${special.title}` : number
+}
+
 export const VIDEO_FILE = /\.(?:mkv|mp4|avi|m4v|ts|webm)$/i
 
 /**

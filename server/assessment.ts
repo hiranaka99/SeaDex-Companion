@@ -4,7 +4,6 @@ import type {
   ResultItem,
   LocalItem,
   ReleaseCandidate,
-  SonarrEpisode,
   ReleasePreferences,
   SeaDexEntry,
   ResolvedPart,
@@ -26,7 +25,9 @@ import {
   movieOrSpecialsScope,
   sameSource,
   unscoped,
-  type MappedPart,
+  withBundledSpecials,
+  withTitleBundledSpecials,
+  type ScopedRelease,
 } from './season-scope.js'
 import { layoutSeasons, type LayoutPart, type SeasonLayout, type SeasonMatch } from './season-layout.js'
 import { sameRelease } from '../shared/releases.js'
@@ -107,15 +108,27 @@ export interface TitleAssessment {
 
 /** What every season of a title is assessed with, besides its layout. */
 interface TitleContext extends Omit<TitleAssessment, 'matches' | 'settings' | 'groupId'> {
-  /** Every episode Sonarr lists for the series, specials included. */
-  episodes: SonarrEpisode[]
   settings: AssessmentSettings
   groupId: number | null
 }
 
 /**
+ * A part's candidates: every release of its SeaDex entry, null where the entry lists none. The episode map says which
+ * of them a Sonarr season's part lists; a movie or season 0 lists them all.
+ */
+const partCandidates = (catalog: Map<number, SeaDexEntry>, part: LayoutPart): ReleaseCandidate[] | null => {
+  const releases = catalog.get(part.id)?.releases
+  return releases?.length ? releases : null
+}
+
+/**
  * Every season's recommendation for a title, in season order: the seasons the library shows are laid out once
  * (`layoutSeasons`), and each is assessed against its layout. A season with no AniList entry is unmatched.
+ *
+ * A Sonarr season's files are looked up among Sonarr's episodes (`mappedSeasonScopes`), every season's before any is
+ * assessed, so the bundled specials a release carries are given out once across the title's seasons and parts
+ * (`withTitleBundledSpecials`). A movie or the specials of season 0 have no regular episodes to look them up in, and
+ * take theirs by count (`movieOrSpecialsScope`).
  */
 export function assessTitle({
   matches,
@@ -126,20 +139,49 @@ export function assessTitle({
   const { episodes, seasons } = layoutSeasons({ item: title.item, chain: title.chain, matches })
   const context: TitleContext = {
     ...title,
-    episodes,
     settings,
     groupId: groupId === undefined ? (title.chain[0]?.id ?? null) : groupId,
   }
-  return seasons.map(laid => assessSeason(laid, context))
+  const { item, catalog } = title
+  const mapped = seasons.flatMap(laid =>
+    laid.entry && item.arr === 'Sonarr' && laid.season > 0
+      ? [
+          {
+            laid,
+            parts: laid.parts,
+            scopes: mappedSeasonScopes({
+              episodes,
+              parts: laid.parts.map(part => ({
+                anchor: part.anchor,
+                titles: part.titles,
+                anilistEpisodes: part.anilistEpisodes,
+                candidates: partCandidates(catalog, part) || [],
+              })),
+              alsoListedFor: seasonsAlsoListing(laid, catalog),
+              ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
+            }),
+          },
+        ]
+      : [],
+  )
+  const bundled = withTitleBundledSpecials(episodes, mapped)
+  const scopesOf = new Map(mapped.map(({ laid }, index) => [laid, bundled[index]]))
+  return seasons.map(laid => assessSeason(laid, context, scopesOf.get(laid)))
 }
 
 /** A label keyed record of one value per part, as results save per-part fields. */
 const byLabel = <Value>(parts: LayoutPart[], value: (part: LayoutPart) => Value): Record<string, Value> =>
   Object.fromEntries(parts.map(part => [part.label || '', value(part)]))
 
+/**
+ * One season's recommendation against its layout. `mappedScopes` are a Sonarr season's season scopes, each part's
+ * releases as the episode map lists and scopes them, in the order of the part's candidates; a movie or the specials
+ * of season 0 have none.
+ */
 function assessSeason(
   laid: SeasonLayout,
-  { item, episodes, chain, catalog, libraryKey, mappingId, arrUrl, groupId, settings }: TitleContext,
+  { item, chain, catalog, libraryKey, mappingId, arrUrl, groupId, settings }: TitleContext,
+  mappedScopes?: (ScopedRelease | null)[][],
 ): ResultItem {
   const { season, entry, match, split } = laid
   const local = item.seasons[season]
@@ -192,15 +234,6 @@ function assessSeason(
   // A movie is a single file, so a per-episode size limit says nothing about it.
   const preferences = season === 0 ? { ...settings.preferences, max_episode_gb: 0 } : settings.preferences
   const { parts } = laid
-  // A Sonarr season's files are looked up among Sonarr's episodes. A movie or the specials of season 0 have no
-  // regular episodes to look them up in, and take theirs by count (`movieOrSpecialsScope`).
-  const mapsEpisodes = item.arr === 'Sonarr' && season > 0
-  // A part's candidates are every release of its SeaDex entry. The episode map says which of them a Sonarr season's
-  // part lists; a movie or season 0 lists them all. Null where the entry lists none.
-  const partCandidates = (part: LayoutPart): ReleaseCandidate[] | null => {
-    const releases = catalog.get(part.id)?.releases
-    return releases?.length ? releases : null
-  }
   // The release groups holding every episode of each part, by its label.
   const ownedByLabel = byLabel(parts, part => part.ownership.owned)
   const common: Omit<ResultItem, 'key' | 'status' | 'best_group' | 'best_size' | 'releases'> = {
@@ -241,20 +274,6 @@ function assessSeason(
     settings.trackers === 'reachable' && !isDownloadable(release) && !covered(release.tracker)
   /** The private-tracker release each part's target replaced because Prowlarr cannot reach its tracker. */
   const displaced = new Map<ResolvedPart, ReleaseCandidate>()
-  // A Sonarr season's scope is decided through the episode map, against the parts' anchors in Sonarr's episodes.
-  const mappedScopes = mapsEpisodes
-    ? mappedSeasonScopes({
-        episodes,
-        parts: parts.map((part): MappedPart => ({
-          anchor: part.anchor,
-          titles: part.titles,
-          anilistEpisodes: part.anilistEpisodes,
-          candidates: partCandidates(part) || [],
-        })),
-        alsoListedFor: seasonsAlsoListing(laid, catalog),
-        ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
-      })
-    : undefined
   // The episodes the parts before each part take, where a movie or a specials season takes its share of a release.
   let partStart = 0
   for (const [partIndex, part] of parts.entries()) {
@@ -269,7 +288,7 @@ function assessSeason(
     }
     sources.push({ label: label || 'seadex.moe', url: source.url })
     // The same array the episode map was handed, as its scopes are read by position.
-    const candidates = partCandidates(part)
+    const candidates = partCandidates(catalog, part)
     if (!candidates) {
       outcomes.push('uncovered')
       unavailableParts.push({ label: partName(label), reason: 'No releases available on SeaDex' })
@@ -382,8 +401,8 @@ function assessSeason(
     }
     resolvedOutcome.push(outcomes.length)
     outcomes.push('resolved')
-    // Each listed release takes the files its season scope selects; one that does not fit the episode order is never
-    // downloaded and selects none.
+    // Each listed release takes the files its season scope selects, and its bundled specials, which the pick ignored;
+    // one that does not fit the episode order is never downloaded and selects none.
     const scope = (release: ReleaseCandidate): ReleaseCandidate => {
       if (!mapped) {
         const { labelled_season: _labelled, ...listed } = release
@@ -396,8 +415,8 @@ function assessSeason(
       }
       const { season_scope: scoped, ...listed } = release
       if (!scoped) return release
-      const { missing_episodes: _missing, ...files } = scoped
-      return { ...unscoped(listed), ...files }
+      const { missing_episodes: _missing, bundled_specials: bundled, ...files } = scoped
+      return withBundledSpecials({ ...unscoped(listed), ...files }, bundled)
     }
     resolved.push({
       label,

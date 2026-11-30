@@ -53,8 +53,12 @@ A release that numbers several seasons of a title in one run, without telling th
 _Avoid_: whole release (a split season's), multi-series release (each series is numbered from 1), season batch (one season's episodes)
 
 **Season scope**:
-The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, read the same way wherever they are counted, sized or downloaded. A movie, or Sonarr's season of specials, has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
+The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, and its bundled specials, read the same way wherever they are counted, sized or downloaded. A movie, or Sonarr's season of specials, has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
 _Avoid_: selected files, scoping (for the concept), narrowing
+
+**Bundled special**:
+A special that a listed release labels as one of Sonarr's (`S00E01`), taken along with the season's or part's own episodes. Of the seasons and parts that list the release, the one whose stretch of Sonarr's absolute numbering holds the special takes it (Eris the Goblin Slayer, absolute 17, goes with Mushoku Tensei Season 1's second part); a special without an absolute number, or one no stretch of theirs holds, goes with the last of them. It shows in the size of what is downloaded, but nothing is judged by it: not the download target, ownership, missing episodes, the per-episode size limit or whether an upgrade is available.
+_Avoid_: extra (that is a file in an extras folder), leading episode (one AniList counts), bonus episode
 
 **Excluded release**:
 A listed release that the release preferences, a private tracker Prowlarr cannot reach, or episode numbering that does not fit the series' episode order rule out as a download target. It stays listed and can still be downloaded on its own, unless it was excluded for its episode numbering: Sonarr would import those files onto the wrong episodes.

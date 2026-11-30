@@ -23,6 +23,12 @@ export interface PartOwnership {
   size: number
 }
 
+/** A stretch of Sonarr's absolute numbering, from its first number to its last. */
+export interface AbsoluteStretch {
+  first: number
+  last: number
+}
+
 /** One part of a Sonarr season: its SeaDex entry and the Sonarr episodes it holds. */
 export interface LayoutPart {
   /** "Cour n" when the season has several parts, none otherwise. */
@@ -35,8 +41,11 @@ export interface LayoutPart {
   episodeCount: number
   /** The part's Sonarr episode numbers in the season, when Sonarr's episodes of the season are known. */
   episodeNumbers?: number[]
-  /** The stretch of Sonarr's absolute numbering the part holds, its leading episodes included, when it is known. */
-  absoluteStretch?: { first: number; last: number }
+  /**
+   * The stretch of Sonarr's absolute numbering the part holds, its leading episodes included, when it is known: the
+   * bundled specials it takes are those inside it.
+   */
+  absoluteStretch?: AbsoluteStretch
   /**
    * Where the part stands in Sonarr, the episode map's anchor. The first part's carries the season's leading episodes,
    * as the specials Sonarr files them as.
