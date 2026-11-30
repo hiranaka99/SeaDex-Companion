@@ -65,6 +65,9 @@ user_rules.json
 logs/
 data/
 
+# Downloads the catalog audit keeps between runs (npm run audit:catalog)
+.cache/
+
 # Impeccable settings and artifacts stay local at every project level.
 .impeccable/
 

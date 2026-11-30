@@ -1,0 +1,697 @@
+[
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 1,
+    "title": "Special Articles",
+    "airDate": "2021-03-30"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "title": "Chibi Revengers #1",
+    "airDate": "2021-04-12"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "title": "Chibi Revengers #2",
+    "airDate": "2021-04-19"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "title": "Chibi Revengers #3",
+    "airDate": "2021-04-26"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 5,
+    "title": "Chibi Revengers #4",
+    "airDate": "2021-05-03"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 6,
+    "title": "Chibi Revengers #5",
+    "airDate": "2021-05-10"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 7,
+    "title": "Chibi Revengers #6",
+    "airDate": "2021-05-17"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 8,
+    "title": "Chibi Revengers #7",
+    "airDate": "2021-05-24"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 9,
+    "title": "Chibi Revengers #8",
+    "airDate": "2021-05-31"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 10,
+    "title": "Chibi Revengers #9",
+    "airDate": "2021-06-07"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 11,
+    "title": "Chibi Revengers #10",
+    "airDate": "2021-06-14"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 12,
+    "title": "Chibi Revengers #11",
+    "airDate": "2021-06-21"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 13,
+    "title": "Chibi Revengers #12",
+    "airDate": "2021-06-28"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 14,
+    "title": "Chibi Revengers #13",
+    "airDate": "2021-07-05"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 15,
+    "title": "Chibi Revengers #14",
+    "airDate": "2021-07-12"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 16,
+    "title": "Chibi Revengers #15",
+    "airDate": "2021-07-19"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 17,
+    "title": "Chibi Revengers #16",
+    "airDate": "2021-07-26"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 18,
+    "title": "Chibi Revengers #17",
+    "airDate": "2021-08-02"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 19,
+    "title": "Chibi Revengers #18",
+    "airDate": "2021-08-09"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 20,
+    "title": "Chibi Revengers #19",
+    "airDate": "2021-08-16"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 21,
+    "title": "Chibi Revengers #20",
+    "airDate": "2021-08-23"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 22,
+    "title": "Chibi Revengers #21",
+    "airDate": "2021-08-30"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 23,
+    "title": "Chibi Revengers #22",
+    "airDate": "2021-09-06"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 24,
+    "title": "Chibi Revengers #23",
+    "airDate": "2021-09-13"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 25,
+    "title": "Chibi Revengers #24",
+    "airDate": "2021-09-20"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 26,
+    "title": "Fairy Tale Revengers - Momotaro #1",
+    "airDate": "2024-10-27"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 27,
+    "title": "Fairy Tale Revengers - Momotaro #2",
+    "airDate": "2024-11-03"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 28,
+    "title": "Fairy Tale Revengers - Momotaro #3",
+    "airDate": "2024-11-10"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 29,
+    "title": "Fairy Tale Revengers - Hansel and Gretel",
+    "airDate": "2024-12-25"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 30,
+    "title": "Fairy Tale Revengers - Hansel and Gretel #2",
+    "airDate": "2025-01-01"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 31,
+    "title": "Fairy Tale Revengers - Hansel and Gretel #3",
+    "airDate": "2025-01-08"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 32,
+    "title": "Fairy Tale Revengers - Urashimataro",
+    "airDate": "2025-02-02"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 33,
+    "title": "Fairy Tale Revengers - Urashimataro #2",
+    "airDate": "2025-02-09"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 34,
+    "title": "Fairy Tale Revengers - Urashimataro #3",
+    "airDate": "2025-02-16"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 35,
+    "title": "Fairy Tale Revengers - Aladdin and the Magic Lamp",
+    "airDate": "2025-03-22"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 36,
+    "title": "Fairy Tale Revengers - Aladdin and the Magic Lamp #2",
+    "airDate": "2025-03-29"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 37,
+    "title": "Fairy Tale Revengers - Aladdin and the Magic Lamp #3",
+    "airDate": "2025-04-04"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 38,
+    "title": "Fairy Tale Revengers - Princess Kaguya #1",
+    "airDate": "2025-04-29"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 39,
+    "title": "Fairy Tale Revengers - Princess Kaguya #2",
+    "airDate": "2025-05-06"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 40,
+    "title": "Fairy Tale Revengers - Princess Kaguya #3",
+    "airDate": "2025-05-13"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 41,
+    "title": "Fairy Tale Revengers - Snow White #1",
+    "airDate": "2025-07-19"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 42,
+    "title": "Fairy Tale Revengers - Snow White #2",
+    "airDate": "2025-07-26"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 43,
+    "title": "Fairy Tale Revengers - Snow White #3",
+    "airDate": "2025-08-02"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 1,
+    "title": "Reborn",
+    "airDate": "2021-04-11"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 2,
+    "title": "Resist",
+    "airDate": "2021-04-18"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 3,
+    "title": "Resolve",
+    "airDate": "2021-04-25"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 4,
+    "title": "Return",
+    "airDate": "2021-05-02"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 5,
+    "title": "Releap",
+    "airDate": "2021-05-09"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 6,
+    "title": "Regret",
+    "airDate": "2021-05-16"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 7,
+    "title": "Revive",
+    "airDate": "2021-05-23"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 8,
+    "title": "Rechange",
+    "airDate": "2021-05-30"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 9,
+    "title": "Revolt",
+    "airDate": "2021-06-06"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 10,
+    "title": "Rerise",
+    "airDate": "2021-06-13"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 11,
+    "title": "Respect",
+    "airDate": "2021-06-20"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 12,
+    "title": "Revenge",
+    "airDate": "2021-06-27"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 13,
+    "title": "Odds and Ends",
+    "airDate": "2021-07-03"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 14,
+    "title": "Break Up",
+    "airDate": "2021-07-11"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 15,
+    "title": "No Pain, No Gain",
+    "airDate": "2021-07-18"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 16,
+    "title": "Once Upon a Time",
+    "airDate": "2021-07-25"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 17,
+    "title": "No Way",
+    "airDate": "2021-08-01"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 18,
+    "title": "Open Fire",
+    "airDate": "2021-08-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 19,
+    "title": "Turn Around",
+    "airDate": "2021-08-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 20,
+    "title": "Dead or Alive",
+    "airDate": "2021-08-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 21,
+    "title": "One and Only",
+    "airDate": "2021-08-29"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 22,
+    "title": "One for All",
+    "airDate": "2021-09-05"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 23,
+    "title": "End of War",
+    "airDate": "2021-09-12"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 24,
+    "title": "A Cry Baby",
+    "airDate": "2021-09-19"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 25,
+    "title": "It Is What It Is",
+    "airDate": "2023-01-08"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 26,
+    "title": "Gotta Go",
+    "airDate": "2023-01-15"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 27,
+    "title": "Stand Alone",
+    "airDate": "2023-01-22"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 28,
+    "title": "Family Bonds",
+    "airDate": "2023-01-29"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 29,
+    "title": "Christmas Eve",
+    "airDate": "2023-02-05"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 30,
+    "title": "Whip Up Morale",
+    "airDate": "2023-02-12"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 31,
+    "title": "Sibling Rivalry",
+    "airDate": "2023-02-19"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 32,
+    "title": "Strive Together",
+    "airDate": "2023-02-26"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 33,
+    "title": "Dawning of a New Era",
+    "airDate": "2023-03-05"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 34,
+    "title": "The Light of My Life",
+    "airDate": "2023-03-12"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 35,
+    "title": "On My Way Home",
+    "airDate": "2023-03-19"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 36,
+    "title": "Last Order",
+    "airDate": "2023-03-26"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 37,
+    "title": "When It Rains, It Pours",
+    "airDate": "2023-04-02"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 38,
+    "title": "The Longest Day",
+    "airDate": "2023-10-04"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 39,
+    "title": "Mortal Enemy",
+    "airDate": "2023-10-11"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 40,
+    "title": "Run Out of Patience",
+    "airDate": "2023-10-18"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 41,
+    "title": "Come Back to Life",
+    "airDate": "2023-10-25"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 42,
+    "title": "A Bad Hunch",
+    "airDate": "2023-11-01"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 43,
+    "title": "Rise Against",
+    "airDate": "2023-11-08"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 44,
+    "title": "Turn the Tide",
+    "airDate": "2023-11-15"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 45,
+    "title": "I Know in My Head",
+    "airDate": "2023-11-22"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 46,
+    "title": "The Blue Ogre",
+    "airDate": "2023-11-29"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 47,
+    "title": "Brave Heart",
+    "airDate": "2023-12-06"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 48,
+    "title": "Nothing is left",
+    "airDate": "2023-12-13"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 49,
+    "title": "Paradise Lost",
+    "airDate": "2023-12-20"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 50,
+    "title": "Meet His Fate",
+    "airDate": "2023-12-27"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 51,
+    "title": "Break Up",
+    "airDate": "2026-10-03"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 52,
+    "title": "Be Left Behind the Times",
+    "airDate": "2026-10-10"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 53,
+    "title": "Crack a Smile",
+    "airDate": "2026-10-17"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 54,
+    "title": "Give Me a Hand",
+    "airDate": "2026-10-24"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 55,
+    "title": "Turbulent Period",
+    "airDate": "2026-10-31"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 56,
+    "title": "Shows Her Color",
+    "airDate": "2026-11-07"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 57,
+    "title": "A Sense of Foreboding",
+    "airDate": "2026-11-14"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 58,
+    "title": "Give Back",
+    "airDate": "2026-11-21"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 59,
+    "title": "Gangster",
+    "airDate": "2026-11-28"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 60,
+    "airDate": "2026-12-05"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 61,
+    "airDate": "2026-12-12"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 62,
+    "airDate": "2026-12-19"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 63,
+    "airDate": "2026-12-26"
+  }
+]

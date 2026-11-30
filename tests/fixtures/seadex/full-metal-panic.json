@@ -1,0 +1,186 @@
+{
+  "items": [
+    {
+      "alID": 21451,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/vVFNkN9Q,https://slow.pics/c/QND1NQ5P",
+      "created": "2024-07-01 17:46:30.437Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-01 17:46:30.127Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 212960505,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCED (English Version) [BD 1080p FLAC] [FEE48689].mkv"
+              },
+              {
+                "length": 214655070,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCED [BD 1080p FLAC] [90335A3B].mkv"
+              },
+              {
+                "length": 230804862,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCOP (English Version) [BD 1080p FLAC] [633F0B5A].mkv"
+              },
+              {
+                "length": 236385890,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCOP [BD 1080p FLAC] [CAF6580D].mkv"
+              },
+              {
+                "length": 2693975846,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 01 [BD 1080p FLAC] [81647C1A].mkv"
+              },
+              {
+                "length": 3268474632,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 02 [BD 1080p FLAC] [C601231B].mkv"
+              },
+              {
+                "length": 3756963558,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 03 [BD 1080p FLAC] [6796037F].mkv"
+              },
+              {
+                "length": 2645669495,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 04 [BD 1080p FLAC] [E96A7E1B].mkv"
+              },
+              {
+                "length": 2709828951,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 05 [BD 1080p FLAC] [DFE51F18].mkv"
+              },
+              {
+                "length": 2578868253,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 06 [BD 1080p FLAC] [A9A27282].mkv"
+              },
+              {
+                "length": 3145022749,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 07 [BD 1080p FLAC] [A0A8042C].mkv"
+              },
+              {
+                "length": 3206183353,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 08 [BD 1080p FLAC] [F31FF661].mkv"
+              },
+              {
+                "length": 2529966822,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 09 [BD 1080p FLAC] [CFF09636].mkv"
+              },
+              {
+                "length": 2647246075,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 10 [BD 1080p FLAC] [EE3DD4FC].mkv"
+              },
+              {
+                "length": 3138802201,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 11 [BD 1080p FLAC] [C746F4F2].mkv"
+              },
+              {
+                "length": 3258617991,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 12 [BD 1080p FLAC] [FB8A4BE1].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "hcmxm85od85bj9m",
+            "infoHash": "d7f64d767b704ec7117ab93b3a4262763f405863",
+            "isBest": true,
+            "releaseGroup": "sam",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-07-01 17:46:47.770Z",
+            "url": "https://nyaa.si/view/1447847"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-01 17:46:30.326Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 212960505,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCED (English Version) [BD 1080p FLAC] [FEE48689].mkv"
+              },
+              {
+                "length": 214655070,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCED [BD 1080p FLAC] [90335A3B].mkv"
+              },
+              {
+                "length": 230804862,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCOP (English Version) [BD 1080p FLAC] [633F0B5A].mkv"
+              },
+              {
+                "length": 236385890,
+                "name": "[sam] Full Metal Panic! Invisible Victory - NCOP [BD 1080p FLAC] [CAF6580D].mkv"
+              },
+              {
+                "length": 2693975846,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 01 [BD 1080p FLAC] [81647C1A].mkv"
+              },
+              {
+                "length": 3268474632,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 02 [BD 1080p FLAC] [C601231B].mkv"
+              },
+              {
+                "length": 3756963558,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 03 [BD 1080p FLAC] [6796037F].mkv"
+              },
+              {
+                "length": 2645669495,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 04 [BD 1080p FLAC] [E96A7E1B].mkv"
+              },
+              {
+                "length": 2709828951,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 05 [BD 1080p FLAC] [DFE51F18].mkv"
+              },
+              {
+                "length": 2578868253,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 06 [BD 1080p FLAC] [A9A27282].mkv"
+              },
+              {
+                "length": 3145022749,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 07 [BD 1080p FLAC] [A0A8042C].mkv"
+              },
+              {
+                "length": 3206183353,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 08 [BD 1080p FLAC] [F31FF661].mkv"
+              },
+              {
+                "length": 2529966822,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 09 [BD 1080p FLAC] [CFF09636].mkv"
+              },
+              {
+                "length": 2647246075,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 10 [BD 1080p FLAC] [EE3DD4FC].mkv"
+              },
+              {
+                "length": 3138802201,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 11 [BD 1080p FLAC] [C746F4F2].mkv"
+              },
+              {
+                "length": 3258617991,
+                "name": "[sam] Full Metal Panic! Invisible Victory - 12 [BD 1080p FLAC] [FB8A4BE1].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "06ktd3qxafsn4rn",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "sam",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-07-01 17:46:47.960Z",
+            "url": "/torrents.php?id=51591&torrentid=964848"
+          }
+        ]
+      },
+      "id": "rn9d3gaptpbwr19",
+      "incomplete": false,
+      "notes": "sam is JPN and USA BD Encode+BlurayDesuYo",
+      "theoreticalBest": "",
+      "trs": [
+        "hcmxm85od85bj9m",
+        "06ktd3qxafsn4rn"
+      ],
+      "updated": "2024-07-01 17:46:48.078Z"
+    }
+  ]
+}

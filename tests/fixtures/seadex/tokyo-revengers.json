@@ -1,0 +1,1524 @@
+{
+  "items": [
+    {
+      "alID": 120120,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/6GOUKmVn",
+      "created": "2025-03-19 22:55:53.086Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-03-19 22:55:52.696Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 434959561,
+                "name": "NCED #01.mkv"
+              },
+              {
+                "length": 417952978,
+                "name": "NCED #02.mkv"
+              },
+              {
+                "length": 432998193,
+                "name": "NCOP #01.mkv"
+              },
+              {
+                "length": 6729606263,
+                "name": "Tokyo Revengers S01E01 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6645821261,
+                "name": "Tokyo Revengers S01E02 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6755683511,
+                "name": "Tokyo Revengers S01E03 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6490636205,
+                "name": "Tokyo Revengers S01E04 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6566906591,
+                "name": "Tokyo Revengers S01E05 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6742269865,
+                "name": "Tokyo Revengers S01E06 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6798771079,
+                "name": "Tokyo Revengers S01E07 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6730234493,
+                "name": "Tokyo Revengers S01E08 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6776231914,
+                "name": "Tokyo Revengers S01E09 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6614708858,
+                "name": "Tokyo Revengers S01E10 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6676477614,
+                "name": "Tokyo Revengers S01E11 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6755023600,
+                "name": "Tokyo Revengers S01E12 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6604447875,
+                "name": "Tokyo Revengers S01E13 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6221598822,
+                "name": "Tokyo Revengers S01E14 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6473575915,
+                "name": "Tokyo Revengers S01E15 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6459939874,
+                "name": "Tokyo Revengers S01E16 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6561184979,
+                "name": "Tokyo Revengers S01E17 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6579648871,
+                "name": "Tokyo Revengers S01E18 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6794763922,
+                "name": "Tokyo Revengers S01E19 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6689723734,
+                "name": "Tokyo Revengers S01E20 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6556139171,
+                "name": "Tokyo Revengers S01E21 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6561520604,
+                "name": "Tokyo Revengers S01E22 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6478894607,
+                "name": "Tokyo Revengers S01E23 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 6436194751,
+                "name": "Tokyo Revengers S01E24 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "t2glkydmn7mscfo",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "-ZR-",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-03-19 22:55:52.696Z",
+            "url": "/torrents.php?id=70548&torrentid=1049542"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-03-19 22:55:52.845Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 945,
+                "name": "Contact SEV.txt"
+              },
+              {
+                "length": 70956308,
+                "name": "[BD Menu 01] Tokyo 卍 Revengers - Season 01 [2021].mkv"
+              },
+              {
+                "length": 110708375,
+                "name": "[BD Menu 02] Tokyo 卍 Revengers - Season 01 [2021].mkv"
+              },
+              {
+                "length": 63781189,
+                "name": "Chibi Revengers - 01.mkv"
+              },
+              {
+                "length": 84255043,
+                "name": "Chibi Revengers - 02.mkv"
+              },
+              {
+                "length": 77075835,
+                "name": "Chibi Revengers - 03.mkv"
+              },
+              {
+                "length": 85491842,
+                "name": "Chibi Revengers - 04.mkv"
+              },
+              {
+                "length": 146125762,
+                "name": "Chibi Revengers - 05.mkv"
+              },
+              {
+                "length": 110753204,
+                "name": "Chibi Revengers - 06.mkv"
+              },
+              {
+                "length": 71960481,
+                "name": "Chibi Revengers - 07.mkv"
+              },
+              {
+                "length": 120620370,
+                "name": "Chibi Revengers - 08.mkv"
+              },
+              {
+                "length": 85008522,
+                "name": "Chibi Revengers - 09.mkv"
+              },
+              {
+                "length": 222374547,
+                "name": "Chibi Revengers - 10.mkv"
+              },
+              {
+                "length": 70042528,
+                "name": "Chibi Revengers - 11.mkv"
+              },
+              {
+                "length": 84346188,
+                "name": "Chibi Revengers - 12.mkv"
+              },
+              {
+                "length": 96541285,
+                "name": "Chibi Revengers - 13.mkv"
+              },
+              {
+                "length": 96036436,
+                "name": "Chibi Revengers - 14.mkv"
+              },
+              {
+                "length": 134333338,
+                "name": "Chibi Revengers - 15.mkv"
+              },
+              {
+                "length": 63363125,
+                "name": "Chibi Revengers - 16.mkv"
+              },
+              {
+                "length": 175632433,
+                "name": "Chibi Revengers - 17.mkv"
+              },
+              {
+                "length": 145461713,
+                "name": "Chibi Revengers - 18.mkv"
+              },
+              {
+                "length": 130383282,
+                "name": "Chibi Revengers - 19.mkv"
+              },
+              {
+                "length": 177569023,
+                "name": "Chibi Revengers - 20.mkv"
+              },
+              {
+                "length": 141209700,
+                "name": "Chibi Revengers - 21.mkv"
+              },
+              {
+                "length": 572680211,
+                "name": "Chibi Revengers - 22.mkv"
+              },
+              {
+                "length": 128279041,
+                "name": "Chibi Revengers - 23.mkv"
+              },
+              {
+                "length": 113392044,
+                "name": "Chibi Revengers - 24.mkv"
+              },
+              {
+                "length": 208336087,
+                "name": "[Ending 01] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 157553274,
+                "name": "[Ending 02] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 207236342,
+                "name": "[Opening 01] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 35292801,
+                "name": "Nakimushi - Tokyo Wonder [Tokyo 卍 Revengers - Ending 02].flac"
+              },
+              {
+                "length": 57852171,
+                "name": "Official髭男dism - Cry Baby [Tokyo 卍 Revengers - Opening 01].flac"
+              },
+              {
+                "length": 525665,
+                "name": "Cover.jpg"
+              },
+              {
+                "length": 23281494,
+                "name": "01. There's a New Day.flac"
+              },
+              {
+                "length": 25873338,
+                "name": "02. Paint the Town Red!.flac"
+              },
+              {
+                "length": 23173611,
+                "name": "03. Just Joking.flac"
+              },
+              {
+                "length": 21285441,
+                "name": "04. You Got a Problem？.flac"
+              },
+              {
+                "length": 20783824,
+                "name": "05. No Kissing.flac"
+              },
+              {
+                "length": 19066857,
+                "name": "06. Shhh.flac"
+              },
+              {
+                "length": 15083352,
+                "name": "07. I'B SOWWY….flac"
+              },
+              {
+                "length": 30734353,
+                "name": "08. That Was Hilarious.flac"
+              },
+              {
+                "length": 13989194,
+                "name": "09. Remembrance.flac"
+              },
+              {
+                "length": 23970589,
+                "name": "10. I Escaped.flac"
+              },
+              {
+                "length": 20858962,
+                "name": "11. When I Can Spend Time with You.flac"
+              },
+              {
+                "length": 21209961,
+                "name": "12. Hinata's Theme.flac"
+              },
+              {
+                "length": 21684775,
+                "name": "13. Why Am I Crying？.flac"
+              },
+              {
+                "length": 32590779,
+                "name": "14. The Mysteries Just Keep Coming.flac"
+              },
+              {
+                "length": 19419901,
+                "name": "15. Having Vague Fears.flac"
+              },
+              {
+                "length": 26642569,
+                "name": "16. Seeking the Truth.flac"
+              },
+              {
+                "length": 46540027,
+                "name": "17. Tokyo Revengers -Main Theme-.flac"
+              },
+              {
+                "length": 34262906,
+                "name": "18. The Real Deal.flac"
+              },
+              {
+                "length": 33131057,
+                "name": "19. Here We Go!.flac"
+              },
+              {
+                "length": 34834576,
+                "name": "20. Beat Ya to a Pulp.flac"
+              },
+              {
+                "length": 30277638,
+                "name": "21. The Battle for Me Myself.flac"
+              },
+              {
+                "length": 36944211,
+                "name": "22. Retry Again and Again.flac"
+              },
+              {
+                "length": 23919854,
+                "name": "23. Restart.flac"
+              },
+              {
+                "length": 27136105,
+                "name": "24. No More Crying.flac"
+              },
+              {
+                "length": 53435789,
+                "name": "25. Rerise from My Worthless Life.flac"
+              },
+              {
+                "length": 25901612,
+                "name": "26. Until You're Saved.flac"
+              },
+              {
+                "length": 24402909,
+                "name": "01. Before the Incident.flac"
+              },
+              {
+                "length": 24260798,
+                "name": "02. All You Do Is Apologize.flac"
+              },
+              {
+                "length": 21439056,
+                "name": "03. Repose.flac"
+              },
+              {
+                "length": 24840554,
+                "name": "04. Hi There Buddies.flac"
+              },
+              {
+                "length": 14498442,
+                "name": "05. Mission Start.flac"
+              },
+              {
+                "length": 24010062,
+                "name": "06. Trouble Is Piling Up.flac"
+              },
+              {
+                "length": 18735598,
+                "name": "07. Wait and See.flac"
+              },
+              {
+                "length": 19330120,
+                "name": "08. Relax Together.flac"
+              },
+              {
+                "length": 19424998,
+                "name": "09. Bad Feeling.flac"
+              },
+              {
+                "length": 23048359,
+                "name": "10. There're Things Unknown.flac"
+              },
+              {
+                "length": 28049837,
+                "name": "11. Frenemy.flac"
+              },
+              {
+                "length": 28288372,
+                "name": "12. Fight Against Time Limit.flac"
+              },
+              {
+                "length": 28930384,
+                "name": "13. Desperate Situation.flac"
+              },
+              {
+                "length": 25171713,
+                "name": "14. Regret.flac"
+              },
+              {
+                "length": 22568964,
+                "name": "15. You're Crybaby Hero.flac"
+              },
+              {
+                "length": 26772351,
+                "name": "16. Kisaki's Theme.flac"
+              },
+              {
+                "length": 33325964,
+                "name": "17. Dead or Alive.flac"
+              },
+              {
+                "length": 37819835,
+                "name": "18. Red Zone.flac"
+              },
+              {
+                "length": 65141013,
+                "name": "19. This Is Revenge.flac"
+              },
+              {
+                "length": 39679821,
+                "name": "20. Our Dream.flac"
+              },
+              {
+                "length": 55764381,
+                "name": "21. Tokyo Revengers -Reprise-.flac"
+              },
+              {
+                "length": 27704490,
+                "name": "22. I Remember Everything of You.flac"
+              },
+              {
+                "length": 26960598,
+                "name": "eill  ここで息をして (Koko de Iki o Shite) [Take a Breath Here] [Tokyo 卍 Revengers - Ending 01].flac"
+              },
+              {
+                "length": 196651608,
+                "name": "Tokyo Revengers v01 (2018) (Digital) (F) (danke-Empire).cbz"
+              },
+              {
+                "length": 214964708,
+                "name": "Tokyo Revengers v02 (2018) (Digital) (F) (danke-Empire).cbz"
+              },
+              {
+                "length": 246697834,
+                "name": "Tokyo Revengers v03 (2019) (Digital) (F) (danke-Empire).cbz"
+              },
+              {
+                "length": 439924585,
+                "name": "Tokyo Revengers v04 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 356662333,
+                "name": "Tokyo Revengers v05 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 328660016,
+                "name": "Tokyo Revengers v06 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 309298866,
+                "name": "Tokyo Revengers v07 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 220524336,
+                "name": "Tokyo Revengers v08 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 233715818,
+                "name": "Tokyo Revengers v09 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 215459287,
+                "name": "Tokyo Revengers v10 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 220048630,
+                "name": "Tokyo Revengers v11 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 221203219,
+                "name": "Tokyo Revengers v12 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 232574890,
+                "name": "Tokyo Revengers v13 (2019) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 403318664,
+                "name": "Tokyo Revengers v14 (2020) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 387734403,
+                "name": "Tokyo Revengers v15 (2020) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 338366650,
+                "name": "Tokyo Revengers v16 (2020) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 375649010,
+                "name": "Tokyo Revengers v17 (2020) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 405142009,
+                "name": "Tokyo Revengers v18 (2020) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 407182818,
+                "name": "Tokyo Revengers v19 (2021) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 462328376,
+                "name": "Tokyo Revengers v20 (2021) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 461635320,
+                "name": "Tokyo Revengers v21 (2021) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 354236585,
+                "name": "Tokyo Revengers v22 (2021) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 425517972,
+                "name": "Tokyo Revengers v23 (2021) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 239011654,
+                "name": "Tokyo Revengers v24 (2022) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 438757690,
+                "name": "Tokyo Revengers v25 (2022) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 494291460,
+                "name": "Tokyo Revengers v26 (2022) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 393994523,
+                "name": "Tokyo Revengers v27 (2022) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 473882084,
+                "name": "Tokyo Revengers v28 (2022) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 249306711,
+                "name": "Tokyo Revengers v29 (2023) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 240745056,
+                "name": "Tokyo Revengers v30 (2023) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 215416603,
+                "name": "Tokyo Revengers v31 (2023) (Digital) (danke-Empire).cbz"
+              },
+              {
+                "length": 2959357656,
+                "name": "Tokyo 卍 Revengers - Episode 01 - Reborn 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3330315735,
+                "name": "Tokyo 卍 Revengers - Episode 02 - Resist 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3472826590,
+                "name": "Tokyo 卍 Revengers - Episode 03 - Resolve 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3179902334,
+                "name": "Tokyo 卍 Revengers - Episode 04 - Return 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3240080886,
+                "name": "Tokyo 卍 Revengers - Episode 05 - Releap 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3267979879,
+                "name": "Tokyo 卍 Revengers - Episode 06 - Regret 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3505457823,
+                "name": "Tokyo 卍 Revengers - Episode 07 - Revive 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3472535863,
+                "name": "Tokyo 卍 Revengers - Episode 08 - Rechange 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3743248933,
+                "name": "Tokyo 卍 Revengers - Episode 09 - Revolt 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3547015049,
+                "name": "Tokyo 卍 Revengers - Episode 10 - Rerise 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3250783078,
+                "name": "Tokyo 卍 Revengers - Episode 11 - Respect 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3563531065,
+                "name": "Tokyo 卍 Revengers - Episode 12 - Revenge 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3022263698,
+                "name": "Tokyo 卍 Revengers - Episode 13 - Odds and Ends 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3105260549,
+                "name": "Tokyo 卍 Revengers - Episode 14 - Break up 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2996292955,
+                "name": "Tokyo 卍 Revengers - Episode 15 - Break up 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3240483324,
+                "name": "Tokyo 卍 Revengers - Episode 16 - Once upon a time 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3195334105,
+                "name": "Tokyo 卍 Revengers - Episode 17 - No way 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3497589595,
+                "name": "Tokyo 卍 Revengers - Episode 18 - Open Fire 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3476490882,
+                "name": "Tokyo 卍 Revengers - Episode 19 - Turn around 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3360032049,
+                "name": "Tokyo 卍 Revengers - Episode 20 - Dead or Alive 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3266719138,
+                "name": "Tokyo 卍 Revengers - Episode 21 - One and only 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3085457734,
+                "name": "Tokyo 卍 Revengers - Episode 22 - One for all 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3213187087,
+                "name": "Tokyo 卍 Revengers - Episode 23 - End of war 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3070004389,
+                "name": "Tokyo 卍 Revengers - Episode 24 - A Cry baby 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "7ft315zaky3w3by",
+            "infoHash": "8287a16663d5ed3f0bb2e4949e9e0d4b48b7f580",
+            "isBest": false,
+            "releaseGroup": "SEV",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-03-19 22:55:52.845Z",
+            "url": "https://nyaa.si/view/1752058"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-03-19 22:55:53.003Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2959357656,
+                "name": "Tokyo 卍 Revengers - Episode 01 - Reborn 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3330315735,
+                "name": "Tokyo 卍 Revengers - Episode 02 - Resist 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3472826590,
+                "name": "Tokyo 卍 Revengers - Episode 03 - Resolve 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3179902334,
+                "name": "Tokyo 卍 Revengers - Episode 04 - Return 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3240080886,
+                "name": "Tokyo 卍 Revengers - Episode 05 - Releap 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3267979879,
+                "name": "Tokyo 卍 Revengers - Episode 06 - Regret 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3505457823,
+                "name": "Tokyo 卍 Revengers - Episode 07 - Revive 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3472535863,
+                "name": "Tokyo 卍 Revengers - Episode 08 - Rechange 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3743248933,
+                "name": "Tokyo 卍 Revengers - Episode 09 - Revolt 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3547015049,
+                "name": "Tokyo 卍 Revengers - Episode 10 - Rerise 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3250783078,
+                "name": "Tokyo 卍 Revengers - Episode 11 - Respect 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3563531065,
+                "name": "Tokyo 卍 Revengers - Episode 12 - Revenge 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3022263698,
+                "name": "Tokyo 卍 Revengers - Episode 13 - Odds and Ends 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3105260549,
+                "name": "Tokyo 卍 Revengers - Episode 14 - Break up 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2996292955,
+                "name": "Tokyo 卍 Revengers - Episode 15 - Break up 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3240483324,
+                "name": "Tokyo 卍 Revengers - Episode 16 - Once upon a time 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3195334105,
+                "name": "Tokyo 卍 Revengers - Episode 17 - No way 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3497589595,
+                "name": "Tokyo 卍 Revengers - Episode 18 - Open Fire 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3476490882,
+                "name": "Tokyo 卍 Revengers - Episode 19 - Turn around 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3360032049,
+                "name": "Tokyo 卍 Revengers - Episode 20 - Dead or Alive 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3266719138,
+                "name": "Tokyo 卍 Revengers - Episode 21 - One and only 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3085457734,
+                "name": "Tokyo 卍 Revengers - Episode 22 - One for all 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3213187087,
+                "name": "Tokyo 卍 Revengers - Episode 23 - End of war 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3070004389,
+                "name": "Tokyo 卍 Revengers - Episode 24 - A Cry baby 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "qjqj6wbrksktnng",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "SEV",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-03-19 22:55:53.003Z",
+            "url": "/torrents.php?id=70548&torrentid=1067842"
+          }
+        ]
+      },
+      "id": "4wsivvmn1va4p3u",
+      "incomplete": false,
+      "notes": "-ZR- is JPN BD Remux+LostYears/NotYears (E1-14), AnimeTime (E15-24)\nSEV is JPN BD Encode+AnimeTime\nLostYears/NotYears and AnimeTime use Gao subs, which are restyled CR with OP/ED\nEverything from the JPN BD is uncensored",
+      "theoreticalBest": "",
+      "trs": [
+        "t2glkydmn7mscfo",
+        "7ft315zaky3w3by",
+        "qjqj6wbrksktnng"
+      ],
+      "updated": "2025-03-19 22:55:53.086Z"
+    },
+    {
+      "alID": 142853,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/amorv7j9",
+      "created": "2025-03-22 09:29:26.049Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-03-22 09:29:25.444Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 945,
+                "name": "Contact SEV.txt"
+              },
+              {
+                "length": 56776755,
+                "name": "[BD Menu 01] Tokyo 卍 Revengers - Season 02 [2023].mkv"
+              },
+              {
+                "length": 62822851,
+                "name": "[BD Menu 02] Tokyo 卍 Revengers  Season 02 [2023].mkv"
+              },
+              {
+                "length": 53236954,
+                "name": "[BD Menu 03] Tokyo 卍 Revengers  Season 02 [2023].mkv"
+              },
+              {
+                "length": 242845291,
+                "name": "[Ending 03] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 207987397,
+                "name": "[Opening 02] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 440169788,
+                "name": "Drama CD 01.wav"
+              },
+              {
+                "length": 491894972,
+                "name": "Drama CD 02.wav"
+              },
+              {
+                "length": 514057868,
+                "name": "Drama CD 03.wav"
+              },
+              {
+                "length": 60742180,
+                "name": "Official髭男dism - White Noise [Tokyo 卍 Revengers - Opening 02].flac"
+              },
+              {
+                "length": 48068410,
+                "name": "Tuyu - It might be painful, but I still love it [Tokyo 卍 Revengers - Ending 03].flac"
+              },
+              {
+                "length": 5540260428,
+                "name": "[Just before Broadcast] Tokyo 卍 Revengers - Season 02 - Christmas Showdown Arc [2023].mkv"
+              },
+              {
+                "length": 2954302380,
+                "name": "Tokyo 卍 Revengers - Episode 25 - It is what it is 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3094461063,
+                "name": "Tokyo 卍 Revengers - Episode 26 - Gotta go 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3076384076,
+                "name": "Tokyo 卍 Revengers - Episode 27 - Stand alone 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2863936965,
+                "name": "Tokyo 卍 Revengers - Episode 28 - Family bonds 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2959949917,
+                "name": "Tokyo 卍 Revengers - Episode 29 - Christmas Eve 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3063271988,
+                "name": "Tokyo 卍 Revengers - Episode 30 - Whip up morale 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3164445246,
+                "name": "Tokyo 卍 Revengers - Episode 31 - Sibling rivalry 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3091568277,
+                "name": "Tokyo 卍 Revengers - Episode 32 - Strive together 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2960555039,
+                "name": "Tokyo 卍 Revengers - Episode 33 - Dawning of a new era 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3034580803,
+                "name": "Tokyo 卍 Revengers - Episode 34 - The light of my life 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3025270623,
+                "name": "Tokyo 卍 Revengers - Episode 35 - On my way home 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3386939022,
+                "name": "Tokyo 卍 Revengers - Episode 36 - Last order 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3101999287,
+                "name": "Tokyo 卍 Revengers - Episode 37 - When it rains, it pours 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "1592fhzodlew5u5",
+            "infoHash": "1e8c5ce0e7e3cc9263556c2c40233f35857004ed",
+            "isBest": false,
+            "releaseGroup": "SEV",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-13 16:59:08.646Z",
+            "url": "https://nyaa.si/view/1752059"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-03-22 09:29:25.894Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2954302380,
+                "name": "Tokyo 卍 Revengers - Episode 25 - It is what it is 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3094461063,
+                "name": "Tokyo 卍 Revengers - Episode 26 - Gotta go 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3076384076,
+                "name": "Tokyo 卍 Revengers - Episode 27 - Stand alone 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2863936965,
+                "name": "Tokyo 卍 Revengers - Episode 28 - Family bonds 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2959949917,
+                "name": "Tokyo 卍 Revengers - Episode 29 - Christmas Eve 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3063271988,
+                "name": "Tokyo 卍 Revengers - Episode 30 - Whip up morale 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3164445246,
+                "name": "Tokyo 卍 Revengers - Episode 31 - Sibling rivalry 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3091568277,
+                "name": "Tokyo 卍 Revengers - Episode 32 - Strive together 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2960555039,
+                "name": "Tokyo 卍 Revengers - Episode 33 - Dawning of a new era 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3034580803,
+                "name": "Tokyo 卍 Revengers - Episode 34 - The light of my life 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3025270623,
+                "name": "Tokyo 卍 Revengers - Episode 35 - On my way home 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3386939022,
+                "name": "Tokyo 卍 Revengers - Episode 36 - Last order 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 3101999287,
+                "name": "Tokyo 卍 Revengers - Episode 37 - When it rains, it pours 1080p BDRip x265 PCM 2.0 Kira [SEV].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "av4fneewwmtsdjk",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "SEV",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-13 16:59:08.713Z",
+            "url": "/torrents.php?id=79939&torrentid=1074484"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-08-13 16:59:08.982Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 6731662394,
+                "name": "Tokyo.Revengers.S02E01.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6772004082,
+                "name": "Tokyo.Revengers.S02E02.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6746009372,
+                "name": "Tokyo.Revengers.S02E03.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6685023448,
+                "name": "Tokyo.Revengers.S02E04.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6753177026,
+                "name": "Tokyo.Revengers.S02E05.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6781139102,
+                "name": "Tokyo.Revengers.S02E06.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6769187946,
+                "name": "Tokyo.Revengers.S02E07.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6780555606,
+                "name": "Tokyo.Revengers.S02E08.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6767495897,
+                "name": "Tokyo.Revengers.S02E09.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6795805606,
+                "name": "Tokyo.Revengers.S02E10.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6729337489,
+                "name": "Tokyo.Revengers.S02E11.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6773439337,
+                "name": "Tokyo.Revengers.S02E12.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6774965278,
+                "name": "Tokyo.Revengers.S02E13.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "xqil9rxhab5v600",
+            "infoHash": "14e76a53984b2581b713d1de65aac32b563ab319",
+            "isBest": true,
+            "releaseGroup": "CRUCiBLE",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-13 16:59:08.982Z",
+            "url": "https://nyaa.si/view/2005708"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-08-13 16:59:09.185Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 6731662394,
+                "name": "Tokyo.Revengers.S02E01.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6772004082,
+                "name": "Tokyo.Revengers.S02E02.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6746009372,
+                "name": "Tokyo.Revengers.S02E03.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6685023448,
+                "name": "Tokyo.Revengers.S02E04.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6753177026,
+                "name": "Tokyo.Revengers.S02E05.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6781139102,
+                "name": "Tokyo.Revengers.S02E06.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6769187946,
+                "name": "Tokyo.Revengers.S02E07.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6780555606,
+                "name": "Tokyo.Revengers.S02E08.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6767495897,
+                "name": "Tokyo.Revengers.S02E09.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6795805606,
+                "name": "Tokyo.Revengers.S02E10.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6729337489,
+                "name": "Tokyo.Revengers.S02E11.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6773439337,
+                "name": "Tokyo.Revengers.S02E12.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6774965278,
+                "name": "Tokyo.Revengers.S02E13.1080p.BluRay.Remux.Dual-Audio.FLAC2.0.H.264-CRUCiBLE.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "braernahl9vhsjt",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "CRUCiBLE",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-13 16:59:09.185Z",
+            "url": "/torrents.php?id=79939&torrentid=1183782"
+          }
+        ]
+      },
+      "id": "nk13l2zosmba16l",
+      "incomplete": false,
+      "notes": "CRUCiBLE is JPN BD Remux+DSNP\nSEV is JPN BD Encode+DSNP",
+      "theoreticalBest": "",
+      "trs": [
+        "1592fhzodlew5u5",
+        "av4fneewwmtsdjk",
+        "xqil9rxhab5v600",
+        "braernahl9vhsjt"
+      ],
+      "updated": "2025-08-13 16:59:09.258Z"
+    },
+    {
+      "alID": 163329,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/flu7DjyU",
+      "created": "2025-04-04 21:37:18.268Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-04-04 21:37:18.103Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 127789190,
+                "name": "[BD Menu 01] Tokyo 卍 Revengers - Season 03 [2023].mkv"
+              },
+              {
+                "length": 132941243,
+                "name": "[BD Menu 02] Tokyo 卍 Revengers - Season 03 [2023].mkv"
+              },
+              {
+                "length": 141815979,
+                "name": "[BD Menu 03] Tokyo 卍 Revengers - Season 03 [2023].mkv"
+              },
+              {
+                "length": 274905830,
+                "name": "[Ending 04] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 204925305,
+                "name": "[Opening 03]  Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 46793599,
+                "name": "01. Say My Name.flac"
+              },
+              {
+                "length": 43186172,
+                "name": "02. Into The Soul.flac"
+              },
+              {
+                "length": 46279550,
+                "name": "03. Say My Name (Inst).flac"
+              },
+              {
+                "length": 3514609655,
+                "name": "Just Before Broadcasting Event - Tokyo 卍 Revengers - Season 03 - Tenjiku Arc [2023].mkv"
+              },
+              {
+                "length": 3962874911,
+                "name": "Opening Event Digest Day Version 2023.06.18 - Tokyo 卍 Revengers - Season 03 - Tenjiku Arc [2023].mkv"
+              },
+              {
+                "length": 3952007236,
+                "name": "Opening Event Digest Night Version 2023.06.18 - Tokyo 卍 Revengers - Season 03 - Tenjiku Arc [2023].mkv"
+              },
+              {
+                "length": 2778287876,
+                "name": "Tokyo 卍 Revengers - Episode 38 - The longest day 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2845572093,
+                "name": "Tokyo 卍 Revengers - Episode 39 - Mortal enemy 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2681971248,
+                "name": "Tokyo 卍 Revengers - Episode 40 - Run out of patience 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2835293720,
+                "name": "Tokyo 卍 Revengers - Episode 41 - Come back to life 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2873745943,
+                "name": "Tokyo 卍 Revengers - Episode 42 - A bad hunch 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2806204027,
+                "name": "Tokyo 卍 Revengers - Episode 43 - Rise against 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2812436875,
+                "name": "Tokyo 卍 Revengers - Episode 44 - Turn the tide 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2839024954,
+                "name": "Tokyo 卍 Revengers - Episode 45 - I know in my head 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2878160632,
+                "name": "Tokyo 卍 Revengers - Episode 46 - The blue ogre 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2799573010,
+                "name": "Tokyo 卍 Revengers - Episode 47 - Brave heart 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2897783786,
+                "name": "Tokyo 卍 Revengers - Episode 48 - Nothing is left 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2920276686,
+                "name": "Tokyo 卍 Revengers - Episode 49 - Paradise lost 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2966913829,
+                "name": "Tokyo 卍 Revengers - Episode 50 - Meet his fate 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "frzyjjpxqfxz1l9",
+            "infoHash": "3c06ec90b332aa697042c4c6810e0d6fd27219ee",
+            "isBest": false,
+            "releaseGroup": "SEV",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-13 16:59:13.840Z",
+            "url": "https://nyaa.si/view/1916241"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-04-04 21:37:18.214Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 274905830,
+                "name": "Extras/Creditless OP & ED/[Ending 04] Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 204925305,
+                "name": "Extras/Creditless OP & ED/[Opening 03]  Tokyo 卍 Revengers.mkv"
+              },
+              {
+                "length": 2778287876,
+                "name": "Tokyo 卍 Revengers - Episode 38 - The longest day 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2845572093,
+                "name": "Tokyo 卍 Revengers - Episode 39 - Mortal enemy 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2681971248,
+                "name": "Tokyo 卍 Revengers - Episode 40 - Run out of patience 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2835293720,
+                "name": "Tokyo 卍 Revengers - Episode 41 - Come back to life 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2873745943,
+                "name": "Tokyo 卍 Revengers - Episode 42 - A bad hunch 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2806204027,
+                "name": "Tokyo 卍 Revengers - Episode 43 - Rise against 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2812436875,
+                "name": "Tokyo 卍 Revengers - Episode 44 - Turn the tide 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2839024954,
+                "name": "Tokyo 卍 Revengers - Episode 45 - I know in my head 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2878160632,
+                "name": "Tokyo 卍 Revengers - Episode 46 - The blue ogre 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2799573010,
+                "name": "Tokyo 卍 Revengers - Episode 47 - Brave heart 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2897783786,
+                "name": "Tokyo 卍 Revengers - Episode 48 - Nothing is left 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2920276686,
+                "name": "Tokyo 卍 Revengers - Episode 49 - Paradise lost 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              },
+              {
+                "length": 2966913829,
+                "name": "Tokyo 卍 Revengers - Episode 50 - Meet his fate 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "p8jti93jlb7webq",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "SEV",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-13 16:59:13.972Z",
+            "url": "/torrents.php?id=86682&torrentid=1145575"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-08-13 16:59:14.178Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6117245743,
+                "name": "Tokyo.Revengers.S03E01.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6113133835,
+                "name": "Tokyo.Revengers.S03E02.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6107822378,
+                "name": "Tokyo.Revengers.S03E03.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6101505168,
+                "name": "Tokyo.Revengers.S03E04.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5748831757,
+                "name": "Tokyo.Revengers.S03E05.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5751351794,
+                "name": "Tokyo.Revengers.S03E06.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5774156255,
+                "name": "Tokyo.Revengers.S03E07.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5760705013,
+                "name": "Tokyo.Revengers.S03E08.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5582361975,
+                "name": "Tokyo.Revengers.S03E09.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5588947286,
+                "name": "Tokyo.Revengers.S03E10.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5583033294,
+                "name": "Tokyo.Revengers.S03E11.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5587669994,
+                "name": "Tokyo.Revengers.S03E12.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5578314804,
+                "name": "Tokyo.Revengers.S03E13.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "xau1mwugv50o87t",
+            "infoHash": "84c9310265cdd3ea15f14dd25362feda81cc2a12",
+            "isBest": true,
+            "releaseGroup": "CRUCiBLE",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-13 16:59:14.178Z",
+            "url": "https://nyaa.si/view/2005709"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-08-13 16:59:14.442Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 6117245743,
+                "name": "Tokyo.Revengers.S03E01.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6113133835,
+                "name": "Tokyo.Revengers.S03E02.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6107822378,
+                "name": "Tokyo.Revengers.S03E03.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 6101505168,
+                "name": "Tokyo.Revengers.S03E04.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5748831757,
+                "name": "Tokyo.Revengers.S03E05.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5751351794,
+                "name": "Tokyo.Revengers.S03E06.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5774156255,
+                "name": "Tokyo.Revengers.S03E07.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5760705013,
+                "name": "Tokyo.Revengers.S03E08.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5582361975,
+                "name": "Tokyo.Revengers.S03E09.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5588947286,
+                "name": "Tokyo.Revengers.S03E10.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5583033294,
+                "name": "Tokyo.Revengers.S03E11.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5587669994,
+                "name": "Tokyo.Revengers.S03E12.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              },
+              {
+                "length": 5578314804,
+                "name": "Tokyo.Revengers.S03E13.1080p.BluRay.Remux.FLAC2.0.H.264-CRUCiBLE.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ccpwl4pvebq08dc",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "CRUCiBLE",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-13 16:59:14.442Z",
+            "url": "/torrents.php?id=86682&torrentid=1183783"
+          }
+        ]
+      },
+      "id": "5pth2vkpqm9agra",
+      "incomplete": false,
+      "notes": "CRUCiBLE is JPN BD Remux+DSNP\nSEV is JPN BD Encode+DSNP",
+      "theoreticalBest": "",
+      "trs": [
+        "frzyjjpxqfxz1l9",
+        "p8jti93jlb7webq",
+        "xau1mwugv50o87t",
+        "ccpwl4pvebq08dc"
+      ],
+      "updated": "2025-08-13 16:59:14.741Z"
+    }
+  ]
+}

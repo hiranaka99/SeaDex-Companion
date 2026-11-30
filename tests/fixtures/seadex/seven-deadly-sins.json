@@ -1,0 +1,2868 @@
+{
+  "items": [
+    {
+      "alID": 20789,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/7F9qdxQf",
+      "created": "2023-11-09 22:42:27.956Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-14 02:06:14.669Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 127215729,
+                "name": "NC/[Holomux] The Seven Deadly Sins NCED 01 [BD 1080p x264 10bit FLAC 2.0][9A990ADB].mkv"
+              },
+              {
+                "length": 161584149,
+                "name": "NC/[Holomux] The Seven Deadly Sins NCED 02 [BD 1080p x264 10bit FLAC 2.0][3768393B].mkv"
+              },
+              {
+                "length": 110987588,
+                "name": "NC/[Holomux] The Seven Deadly Sins NCOP 01 [BD 1080p x264 10bit FLAC 2.0][2212A0BA].mkv"
+              },
+              {
+                "length": 164169207,
+                "name": "NC/[Holomux] The Seven Deadly Sins NCOP 02 [BD 1080p x264 10bit FLAC 2.0][816C4B27].mkv"
+              },
+              {
+                "length": 1777661551,
+                "name": "[Holomux] The Seven Deadly Sins 01 [BD 1080p x264 10bit FLAC 2.0 Dual][70A01794].mkv"
+              },
+              {
+                "length": 1842795552,
+                "name": "[Holomux] The Seven Deadly Sins 02 [BD 1080p x264 10bit FLAC 2.0 Dual][E3B5788A].mkv"
+              },
+              {
+                "length": 2342295898,
+                "name": "[Holomux] The Seven Deadly Sins 03 [BD 1080p x264 10bit FLAC 2.0 Dual][15C19463].mkv"
+              },
+              {
+                "length": 1762114880,
+                "name": "[Holomux] The Seven Deadly Sins 04 [BD 1080p x264 10bit FLAC 2.0 Dual][18B8461D].mkv"
+              },
+              {
+                "length": 1836576029,
+                "name": "[Holomux] The Seven Deadly Sins 05 [BD 1080p x264 10bit FLAC 2.0 Dual][16B360C0].mkv"
+              },
+              {
+                "length": 1877785536,
+                "name": "[Holomux] The Seven Deadly Sins 06 [BD 1080p x264 10bit FLAC 2.0 Dual][87DCFF80].mkv"
+              },
+              {
+                "length": 1602478466,
+                "name": "[Holomux] The Seven Deadly Sins 07 [BD 1080p x264 10bit FLAC 2.0 Dual][B9851B9E].mkv"
+              },
+              {
+                "length": 1591804714,
+                "name": "[Holomux] The Seven Deadly Sins 08 [BD 1080p x264 10bit FLAC 2.0 Dual][EF39CE74].mkv"
+              },
+              {
+                "length": 1642503006,
+                "name": "[Holomux] The Seven Deadly Sins 09 [BD 1080p x264 10bit FLAC 2.0 Dual][D555A913].mkv"
+              },
+              {
+                "length": 1673613720,
+                "name": "[Holomux] The Seven Deadly Sins 10 [BD 1080p x264 10bit FLAC 2.0 Dual][D62BF52B].mkv"
+              },
+              {
+                "length": 1760605209,
+                "name": "[Holomux] The Seven Deadly Sins 11 [BD 1080p x264 10bit FLAC 2.0 Dual][16877BA6].mkv"
+              },
+              {
+                "length": 1810538285,
+                "name": "[Holomux] The Seven Deadly Sins 12 [BD 1080p x264 10bit FLAC 2.0 Dual][C9F05608].mkv"
+              },
+              {
+                "length": 1902728839,
+                "name": "[Holomux] The Seven Deadly Sins 13 [BD 1080p x264 10bit FLAC 2.0 Dual][AB3EFC24].mkv"
+              },
+              {
+                "length": 1752906342,
+                "name": "[Holomux] The Seven Deadly Sins 14 [BD 1080p x264 10bit FLAC 2.0 Dual][2C8022D1].mkv"
+              },
+              {
+                "length": 2171544869,
+                "name": "[Holomux] The Seven Deadly Sins 15 [BD 1080p x264 10bit FLAC 2.0 Dual][03E83B66].mkv"
+              },
+              {
+                "length": 1754111371,
+                "name": "[Holomux] The Seven Deadly Sins 16 [BD 1080p x264 10bit FLAC 2.0 Dual][01A455B8].mkv"
+              },
+              {
+                "length": 1793506974,
+                "name": "[Holomux] The Seven Deadly Sins 17 [BD 1080p x264 10bit FLAC 2.0 Dual][6027362B].mkv"
+              },
+              {
+                "length": 1773233920,
+                "name": "[Holomux] The Seven Deadly Sins 18 [BD 1080p x264 10bit FLAC 2.0 Dual][92AFCD1C].mkv"
+              },
+              {
+                "length": 1796012402,
+                "name": "[Holomux] The Seven Deadly Sins 19 [BD 1080p x264 10bit FLAC 2.0 Dual][ADA1BB2C].mkv"
+              },
+              {
+                "length": 2018882975,
+                "name": "[Holomux] The Seven Deadly Sins 20 [BD 1080p x264 10bit FLAC 2.0 Dual][7F72B4C3].mkv"
+              },
+              {
+                "length": 1626924213,
+                "name": "[Holomux] The Seven Deadly Sins 21 [BD 1080p x264 10bit FLAC 2.0 Dual][09025980].mkv"
+              },
+              {
+                "length": 1880148301,
+                "name": "[Holomux] The Seven Deadly Sins 22v2 [BD 1080p x264 10bit FLAC 2.0 Dual][04E88EFE].mkv"
+              },
+              {
+                "length": 1901343041,
+                "name": "[Holomux] The Seven Deadly Sins 23 [BD 1080p x264 10bit FLAC 2.0 Dual][C845E405].mkv"
+              },
+              {
+                "length": 1876743384,
+                "name": "[Holomux] The Seven Deadly Sins 24 [BD 1080p x264 10bit FLAC 2.0 Dual][468F72EE].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "8kjuislgvk4ekdy",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-11-03 06:59:18.915Z",
+            "url": "/torrents.php?id=22371&torrentid=943549"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:42:27.643Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 8716912429,
+                "name": "[Holomux] The Seven Deadly Sins - Prisoners of the Sky [BD 1080p x264 FLAC-AC3 Dual][C83050CE].mkv"
+              },
+              {
+                "length": 380492146,
+                "name": "[Holomux] The Seven Deadly Sins - Revival Of The Comandments OAD  [DVDRip 480p x264 FLAC 2.0][E4B3BC08].mkv"
+              },
+              {
+                "length": 1197405769,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 01 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2077E554].mkv"
+              },
+              {
+                "length": 1201240750,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 02 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][93F27AED].mkv"
+              },
+              {
+                "length": 1291433951,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 03 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][985B8EF0].mkv"
+              },
+              {
+                "length": 1332872296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 04 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][558C8792].mkv"
+              },
+              {
+                "length": 1483930130,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 05 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AE724807].mkv"
+              },
+              {
+                "length": 1094250153,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 06 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C348D5ED].mkv"
+              },
+              {
+                "length": 1116651187,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 07 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][1ACFEC5C].mkv"
+              },
+              {
+                "length": 1291361920,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 08 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0FB8B5D7].mkv"
+              },
+              {
+                "length": 1202360717,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 09 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AB180724].mkv"
+              },
+              {
+                "length": 1210975788,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 10 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0A8CFD62].mkv"
+              },
+              {
+                "length": 1094229168,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 11 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][EC18728D].mkv"
+              },
+              {
+                "length": 1151187277,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 12 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][B7F043BD].mkv"
+              },
+              {
+                "length": 1139006296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 13 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][4B400324].mkv"
+              },
+              {
+                "length": 1204001170,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 14 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][D9EB110F].mkv"
+              },
+              {
+                "length": 1087548043,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 15 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][5DF6AC12].mkv"
+              },
+              {
+                "length": 1180049050,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 16 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C440F33D].mkv"
+              },
+              {
+                "length": 1133713624,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 17 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FECF3CC5].mkv"
+              },
+              {
+                "length": 1201289419,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 18 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][7C3F6155].mkv"
+              },
+              {
+                "length": 1289604167,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 19 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FA4FA768].mkv"
+              },
+              {
+                "length": 1129392805,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 20 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FB654922].mkv"
+              },
+              {
+                "length": 1055348812,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 21 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][6912F6D4].mkv"
+              },
+              {
+                "length": 1467892806,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 22 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][DF6957C3].mkv"
+              },
+              {
+                "length": 1318893758,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 23 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2D81F169].mkv"
+              },
+              {
+                "length": 1069651189,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 24 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][A686841F].mkv"
+              },
+              {
+                "length": 71591074,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED01 [BD 1080p x264 10bit FLAC 2.0][FD86C521].mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED02 [BD 1080p x264 10bit FLAC 2.0][115B4AAE].mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP01 [BD 1080p x264 10bit FLAC 2.0][C44CC73C].mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02 [BD 1080p x264 10bit FLAC 2.0][F29C0AB8].mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02b [BD 1080p x264 10bit FLAC 2.0][65CB4721].mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02c [BD 1080p x264 10bit FLAC 2.0][F8D4407F].mkv"
+              },
+              {
+                "length": 1562242638,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 01 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][D562CA6D].mkv"
+              },
+              {
+                "length": 1657645206,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 02 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][9CE658CB].mkv"
+              },
+              {
+                "length": 1596650782,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 03 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][C7782A7B].mkv"
+              },
+              {
+                "length": 1489428601,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 04 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][A435331F].mkv"
+              },
+              {
+                "length": 79835907,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCED [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][E38E9A90].mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCOP [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][6F5621CC].mkv"
+              },
+              {
+                "length": 2563948140,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 01 [BD 1080p FLAC-AAC 2.0 Dual][3CE72A4B].mkv"
+              },
+              {
+                "length": 2473497420,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 02 [BD 1080p FLAC-AAC 2.0 Dual][6AE41C74].mkv"
+              },
+              {
+                "length": 2387812619,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 03 [BD 1080p FLAC-AAC 2.0 Dual][B307FB90].mkv"
+              },
+              {
+                "length": 2668330962,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 04 [BD 1080p FLAC-AAC 2.0 Dual][C9888EAD].mkv"
+              },
+              {
+                "length": 2458665457,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 05 [BD 1080p FLAC-AAC 2.0 Dual][821CED35].mkv"
+              },
+              {
+                "length": 2303748122,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 06 [BD 1080p FLAC-AAC 2.0 Dual][C104C208].mkv"
+              },
+              {
+                "length": 2455956341,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 07 [BD 1080p FLAC-AAC 2.0 Dual][47281BB2].mkv"
+              },
+              {
+                "length": 2324335848,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 08 [BD 1080p FLAC-AAC 2.0 Dual][F98DBC5D].mkv"
+              },
+              {
+                "length": 2461302679,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 09 [BD 1080p FLAC-AAC 2.0 Dual][52E75394].mkv"
+              },
+              {
+                "length": 2646464367,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 10 [BD 1080p FLAC-AAC 2.0 Dual][E5A5D4DA].mkv"
+              },
+              {
+                "length": 2697418285,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 11 [BD 1080p FLAC-AAC 2.0 Dual][37975CEA].mkv"
+              },
+              {
+                "length": 2609711020,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 12 [BD 1080p FLAC-AAC 2.0 Dual][609867F0].mkv"
+              },
+              {
+                "length": 2670030088,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 13 [BD 1080p FLAC-AAC 2.0 Dual][6FBAAD4E].mkv"
+              },
+              {
+                "length": 2308075216,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 14 [BD 1080p FLAC-AAC 2.0 Dual][9A19F2FA].mkv"
+              },
+              {
+                "length": 2567973292,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 15 [BD 1080p FLAC-AAC 2.0 Dual][92F785F5].mkv"
+              },
+              {
+                "length": 2467910613,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 16 [BD 1080p FLAC-AAC 2.0 Dual][36B64878].mkv"
+              },
+              {
+                "length": 2779516802,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 17 [BD 1080p FLAC-AAC 2.0 Dual][5977D269].mkv"
+              },
+              {
+                "length": 2365069134,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 18 [BD 1080p FLAC-AAC 2.0 Dual][50B3FDD4].mkv"
+              },
+              {
+                "length": 2422069005,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 19 [BD 1080p FLAC-AAC 2.0 Dual][EAE93AED].mkv"
+              },
+              {
+                "length": 2338250596,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 20 [BD 1080p FLAC-AAC 2.0 Dual][D6DCB93C].mkv"
+              },
+              {
+                "length": 2282624387,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 21 [BD 1080p FLAC-AAC 2.0 Dual][AC83C7C8].mkv"
+              },
+              {
+                "length": 2486185701,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 22 [BD 1080p FLAC-AAC 2.0 Dual][29DF3CE2].mkv"
+              },
+              {
+                "length": 2623595927,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 23 [BD 1080p FLAC-AAC 2.0 Dual][19681D21].mkv"
+              },
+              {
+                "length": 2648543209,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 24 [BD 1080p FLAC-AAC 2.0 Dual][7E65FB64].mkv"
+              },
+              {
+                "length": 200547931,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 01 [BD 1080p FLAC 2.0][541E0203].mkv"
+              },
+              {
+                "length": 235190744,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 02 [BD 1080p FLAC 2.0][EAB38D88].mkv"
+              },
+              {
+                "length": 215669898,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 01 [BD 1080p FLAC 2.0][8A7A44F3].mkv"
+              },
+              {
+                "length": 263094189,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 02 [BD 1080p FLAC 2.0][3140E309].mkv"
+              },
+              {
+                "length": 1777661551,
+                "name": "[Holomux] The Seven Deadly Sins 01 [BD 1080p x264 10bit FLAC 2.0 Dual][70A01794].mkv"
+              },
+              {
+                "length": 1842795552,
+                "name": "[Holomux] The Seven Deadly Sins 02 [BD 1080p x264 10bit FLAC 2.0 Dual][E3B5788A].mkv"
+              },
+              {
+                "length": 2342295898,
+                "name": "[Holomux] The Seven Deadly Sins 03 [BD 1080p x264 10bit FLAC 2.0 Dual][15C19463].mkv"
+              },
+              {
+                "length": 1762114880,
+                "name": "[Holomux] The Seven Deadly Sins 04 [BD 1080p x264 10bit FLAC 2.0 Dual][18B8461D].mkv"
+              },
+              {
+                "length": 1836576029,
+                "name": "[Holomux] The Seven Deadly Sins 05 [BD 1080p x264 10bit FLAC 2.0 Dual][16B360C0].mkv"
+              },
+              {
+                "length": 1877785536,
+                "name": "[Holomux] The Seven Deadly Sins 06 [BD 1080p x264 10bit FLAC 2.0 Dual][87DCFF80].mkv"
+              },
+              {
+                "length": 1602478466,
+                "name": "[Holomux] The Seven Deadly Sins 07 [BD 1080p x264 10bit FLAC 2.0 Dual][B9851B9E].mkv"
+              },
+              {
+                "length": 1591804714,
+                "name": "[Holomux] The Seven Deadly Sins 08 [BD 1080p x264 10bit FLAC 2.0 Dual][EF39CE74].mkv"
+              },
+              {
+                "length": 1642503006,
+                "name": "[Holomux] The Seven Deadly Sins 09 [BD 1080p x264 10bit FLAC 2.0 Dual][D555A913].mkv"
+              },
+              {
+                "length": 1673613720,
+                "name": "[Holomux] The Seven Deadly Sins 10 [BD 1080p x264 10bit FLAC 2.0 Dual][D62BF52B].mkv"
+              },
+              {
+                "length": 1760605209,
+                "name": "[Holomux] The Seven Deadly Sins 11 [BD 1080p x264 10bit FLAC 2.0 Dual][16877BA6].mkv"
+              },
+              {
+                "length": 1810538285,
+                "name": "[Holomux] The Seven Deadly Sins 12 [BD 1080p x264 10bit FLAC 2.0 Dual][C9F05608].mkv"
+              },
+              {
+                "length": 1902728839,
+                "name": "[Holomux] The Seven Deadly Sins 13 [BD 1080p x264 10bit FLAC 2.0 Dual][AB3EFC24].mkv"
+              },
+              {
+                "length": 1752906342,
+                "name": "[Holomux] The Seven Deadly Sins 14 [BD 1080p x264 10bit FLAC 2.0 Dual][2C8022D1].mkv"
+              },
+              {
+                "length": 2171544869,
+                "name": "[Holomux] The Seven Deadly Sins 15 [BD 1080p x264 10bit FLAC 2.0 Dual][03E83B66].mkv"
+              },
+              {
+                "length": 1754111371,
+                "name": "[Holomux] The Seven Deadly Sins 16 [BD 1080p x264 10bit FLAC 2.0 Dual][01A455B8].mkv"
+              },
+              {
+                "length": 1793506974,
+                "name": "[Holomux] The Seven Deadly Sins 17 [BD 1080p x264 10bit FLAC 2.0 Dual][6027362B].mkv"
+              },
+              {
+                "length": 1773233920,
+                "name": "[Holomux] The Seven Deadly Sins 18 [BD 1080p x264 10bit FLAC 2.0 Dual][92AFCD1C].mkv"
+              },
+              {
+                "length": 1796012402,
+                "name": "[Holomux] The Seven Deadly Sins 19 [BD 1080p x264 10bit FLAC 2.0 Dual][ADA1BB2C].mkv"
+              },
+              {
+                "length": 2018882975,
+                "name": "[Holomux] The Seven Deadly Sins 20 [BD 1080p x264 10bit FLAC 2.0 Dual][7F72B4C3].mkv"
+              },
+              {
+                "length": 1626924213,
+                "name": "[Holomux] The Seven Deadly Sins 21 [BD 1080p x264 10bit FLAC 2.0 Dual][09025980].mkv"
+              },
+              {
+                "length": 1880148301,
+                "name": "[Holomux] The Seven Deadly Sins 22v2 [BD 1080p x264 10bit FLAC 2.0 Dual][04E88EFE].mkv"
+              },
+              {
+                "length": 1901343041,
+                "name": "[Holomux] The Seven Deadly Sins 23 [BD 1080p x264 10bit FLAC 2.0 Dual][C845E405].mkv"
+              },
+              {
+                "length": 1876743384,
+                "name": "[Holomux] The Seven Deadly Sins 24 [BD 1080p x264 10bit FLAC 2.0 Dual][468F72EE].mkv"
+              },
+              {
+                "length": 127215729,
+                "name": "[Holomux] The Seven Deadly Sins NCED 01 [BD 1080p x264 10bit FLAC 2.0][9A990ADB].mkv"
+              },
+              {
+                "length": 161584149,
+                "name": "[Holomux] The Seven Deadly Sins NCED 02 [BD 1080p x264 10bit FLAC 2.0][3768393B].mkv"
+              },
+              {
+                "length": 110987588,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 01 [BD 1080p x264 10bit FLAC 2.0][2212A0BA].mkv"
+              },
+              {
+                "length": 164169207,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 02 [BD 1080p x264 10bit FLAC 2.0][816C4B27].mkv"
+              },
+              {
+                "length": 302883621,
+                "name": "[Holomux] The Seven Deadly Sins OAD 01v2 [DVD x264 480p FLAC 2.0][8E7C707D].mkv"
+              },
+              {
+                "length": 378339094,
+                "name": "[Holomux] The Seven Deadly Sins OAD 02v2 [DVD x264 480p FLAC 2.0][A1A71B36].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "nxxdii0obau83q3",
+            "infoHash": "f8b399cb6d49dcea52e6eb353dc14c4af2144ea5",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-11-04 05:16:11.343Z",
+            "url": "https://nyaa.si/view/1431484"
+          }
+        ]
+      },
+      "id": "pzsboz7t0wg5n6w",
+      "incomplete": false,
+      "notes": "Holomux is Akatomba+WBDP\nSubs need a fact check between WBDP (Chyuu)/Solraro/Official\nMPV deband aids store",
+      "theoreticalBest": "JPN BD+?",
+      "trs": [
+        "8kjuislgvk4ekdy",
+        "nxxdii0obau83q3"
+      ],
+      "updated": "2024-11-03 06:59:19.028Z"
+    },
+    {
+      "alID": 21385,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2023-11-09 22:51:09.634Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:51:09.174Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1622798824,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 2 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1527587764,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 1 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1561996729,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 3 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1454153267,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 4 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 79835907,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - NCED (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - NCOP (BDRip 1920x1080 x264 FLAC).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "mk4dach7sivvf55",
+            "infoHash": "ea5a4b302c593e21bd40fd1a1aff414f73d61056",
+            "isBest": true,
+            "releaseGroup": "OZR",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2023-11-14 02:07:59.732Z",
+            "url": "https://nyaa.si/view/1389553"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:51:09.508Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1622798824,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 2 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1527587764,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 1 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1561996729,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 3 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1454153267,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - 4 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 79835907,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - NCED (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "[OZR] Nanatsu no Taizai - Seisen no Shirushi - NCOP (BDRip 1920x1080 x264 FLAC).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "0cdtkm29q942eki",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "OZR",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2023-11-14 02:07:59.923Z",
+            "url": "/torrents.php?id=35247&torrentid=941995"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:42:27.643Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 8716912429,
+                "name": "[Holomux] The Seven Deadly Sins - Prisoners of the Sky [BD 1080p x264 FLAC-AC3 Dual][C83050CE].mkv"
+              },
+              {
+                "length": 380492146,
+                "name": "[Holomux] The Seven Deadly Sins - Revival Of The Comandments OAD  [DVDRip 480p x264 FLAC 2.0][E4B3BC08].mkv"
+              },
+              {
+                "length": 1197405769,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 01 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2077E554].mkv"
+              },
+              {
+                "length": 1201240750,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 02 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][93F27AED].mkv"
+              },
+              {
+                "length": 1291433951,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 03 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][985B8EF0].mkv"
+              },
+              {
+                "length": 1332872296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 04 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][558C8792].mkv"
+              },
+              {
+                "length": 1483930130,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 05 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AE724807].mkv"
+              },
+              {
+                "length": 1094250153,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 06 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C348D5ED].mkv"
+              },
+              {
+                "length": 1116651187,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 07 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][1ACFEC5C].mkv"
+              },
+              {
+                "length": 1291361920,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 08 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0FB8B5D7].mkv"
+              },
+              {
+                "length": 1202360717,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 09 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AB180724].mkv"
+              },
+              {
+                "length": 1210975788,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 10 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0A8CFD62].mkv"
+              },
+              {
+                "length": 1094229168,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 11 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][EC18728D].mkv"
+              },
+              {
+                "length": 1151187277,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 12 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][B7F043BD].mkv"
+              },
+              {
+                "length": 1139006296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 13 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][4B400324].mkv"
+              },
+              {
+                "length": 1204001170,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 14 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][D9EB110F].mkv"
+              },
+              {
+                "length": 1087548043,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 15 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][5DF6AC12].mkv"
+              },
+              {
+                "length": 1180049050,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 16 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C440F33D].mkv"
+              },
+              {
+                "length": 1133713624,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 17 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FECF3CC5].mkv"
+              },
+              {
+                "length": 1201289419,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 18 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][7C3F6155].mkv"
+              },
+              {
+                "length": 1289604167,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 19 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FA4FA768].mkv"
+              },
+              {
+                "length": 1129392805,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 20 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FB654922].mkv"
+              },
+              {
+                "length": 1055348812,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 21 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][6912F6D4].mkv"
+              },
+              {
+                "length": 1467892806,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 22 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][DF6957C3].mkv"
+              },
+              {
+                "length": 1318893758,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 23 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2D81F169].mkv"
+              },
+              {
+                "length": 1069651189,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 24 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][A686841F].mkv"
+              },
+              {
+                "length": 71591074,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED01 [BD 1080p x264 10bit FLAC 2.0][FD86C521].mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED02 [BD 1080p x264 10bit FLAC 2.0][115B4AAE].mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP01 [BD 1080p x264 10bit FLAC 2.0][C44CC73C].mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02 [BD 1080p x264 10bit FLAC 2.0][F29C0AB8].mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02b [BD 1080p x264 10bit FLAC 2.0][65CB4721].mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02c [BD 1080p x264 10bit FLAC 2.0][F8D4407F].mkv"
+              },
+              {
+                "length": 1562242638,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 01 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][D562CA6D].mkv"
+              },
+              {
+                "length": 1657645206,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 02 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][9CE658CB].mkv"
+              },
+              {
+                "length": 1596650782,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 03 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][C7782A7B].mkv"
+              },
+              {
+                "length": 1489428601,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 04 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][A435331F].mkv"
+              },
+              {
+                "length": 79835907,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCED [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][E38E9A90].mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCOP [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][6F5621CC].mkv"
+              },
+              {
+                "length": 2563948140,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 01 [BD 1080p FLAC-AAC 2.0 Dual][3CE72A4B].mkv"
+              },
+              {
+                "length": 2473497420,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 02 [BD 1080p FLAC-AAC 2.0 Dual][6AE41C74].mkv"
+              },
+              {
+                "length": 2387812619,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 03 [BD 1080p FLAC-AAC 2.0 Dual][B307FB90].mkv"
+              },
+              {
+                "length": 2668330962,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 04 [BD 1080p FLAC-AAC 2.0 Dual][C9888EAD].mkv"
+              },
+              {
+                "length": 2458665457,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 05 [BD 1080p FLAC-AAC 2.0 Dual][821CED35].mkv"
+              },
+              {
+                "length": 2303748122,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 06 [BD 1080p FLAC-AAC 2.0 Dual][C104C208].mkv"
+              },
+              {
+                "length": 2455956341,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 07 [BD 1080p FLAC-AAC 2.0 Dual][47281BB2].mkv"
+              },
+              {
+                "length": 2324335848,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 08 [BD 1080p FLAC-AAC 2.0 Dual][F98DBC5D].mkv"
+              },
+              {
+                "length": 2461302679,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 09 [BD 1080p FLAC-AAC 2.0 Dual][52E75394].mkv"
+              },
+              {
+                "length": 2646464367,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 10 [BD 1080p FLAC-AAC 2.0 Dual][E5A5D4DA].mkv"
+              },
+              {
+                "length": 2697418285,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 11 [BD 1080p FLAC-AAC 2.0 Dual][37975CEA].mkv"
+              },
+              {
+                "length": 2609711020,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 12 [BD 1080p FLAC-AAC 2.0 Dual][609867F0].mkv"
+              },
+              {
+                "length": 2670030088,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 13 [BD 1080p FLAC-AAC 2.0 Dual][6FBAAD4E].mkv"
+              },
+              {
+                "length": 2308075216,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 14 [BD 1080p FLAC-AAC 2.0 Dual][9A19F2FA].mkv"
+              },
+              {
+                "length": 2567973292,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 15 [BD 1080p FLAC-AAC 2.0 Dual][92F785F5].mkv"
+              },
+              {
+                "length": 2467910613,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 16 [BD 1080p FLAC-AAC 2.0 Dual][36B64878].mkv"
+              },
+              {
+                "length": 2779516802,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 17 [BD 1080p FLAC-AAC 2.0 Dual][5977D269].mkv"
+              },
+              {
+                "length": 2365069134,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 18 [BD 1080p FLAC-AAC 2.0 Dual][50B3FDD4].mkv"
+              },
+              {
+                "length": 2422069005,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 19 [BD 1080p FLAC-AAC 2.0 Dual][EAE93AED].mkv"
+              },
+              {
+                "length": 2338250596,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 20 [BD 1080p FLAC-AAC 2.0 Dual][D6DCB93C].mkv"
+              },
+              {
+                "length": 2282624387,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 21 [BD 1080p FLAC-AAC 2.0 Dual][AC83C7C8].mkv"
+              },
+              {
+                "length": 2486185701,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 22 [BD 1080p FLAC-AAC 2.0 Dual][29DF3CE2].mkv"
+              },
+              {
+                "length": 2623595927,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 23 [BD 1080p FLAC-AAC 2.0 Dual][19681D21].mkv"
+              },
+              {
+                "length": 2648543209,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 24 [BD 1080p FLAC-AAC 2.0 Dual][7E65FB64].mkv"
+              },
+              {
+                "length": 200547931,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 01 [BD 1080p FLAC 2.0][541E0203].mkv"
+              },
+              {
+                "length": 235190744,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 02 [BD 1080p FLAC 2.0][EAB38D88].mkv"
+              },
+              {
+                "length": 215669898,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 01 [BD 1080p FLAC 2.0][8A7A44F3].mkv"
+              },
+              {
+                "length": 263094189,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 02 [BD 1080p FLAC 2.0][3140E309].mkv"
+              },
+              {
+                "length": 1777661551,
+                "name": "[Holomux] The Seven Deadly Sins 01 [BD 1080p x264 10bit FLAC 2.0 Dual][70A01794].mkv"
+              },
+              {
+                "length": 1842795552,
+                "name": "[Holomux] The Seven Deadly Sins 02 [BD 1080p x264 10bit FLAC 2.0 Dual][E3B5788A].mkv"
+              },
+              {
+                "length": 2342295898,
+                "name": "[Holomux] The Seven Deadly Sins 03 [BD 1080p x264 10bit FLAC 2.0 Dual][15C19463].mkv"
+              },
+              {
+                "length": 1762114880,
+                "name": "[Holomux] The Seven Deadly Sins 04 [BD 1080p x264 10bit FLAC 2.0 Dual][18B8461D].mkv"
+              },
+              {
+                "length": 1836576029,
+                "name": "[Holomux] The Seven Deadly Sins 05 [BD 1080p x264 10bit FLAC 2.0 Dual][16B360C0].mkv"
+              },
+              {
+                "length": 1877785536,
+                "name": "[Holomux] The Seven Deadly Sins 06 [BD 1080p x264 10bit FLAC 2.0 Dual][87DCFF80].mkv"
+              },
+              {
+                "length": 1602478466,
+                "name": "[Holomux] The Seven Deadly Sins 07 [BD 1080p x264 10bit FLAC 2.0 Dual][B9851B9E].mkv"
+              },
+              {
+                "length": 1591804714,
+                "name": "[Holomux] The Seven Deadly Sins 08 [BD 1080p x264 10bit FLAC 2.0 Dual][EF39CE74].mkv"
+              },
+              {
+                "length": 1642503006,
+                "name": "[Holomux] The Seven Deadly Sins 09 [BD 1080p x264 10bit FLAC 2.0 Dual][D555A913].mkv"
+              },
+              {
+                "length": 1673613720,
+                "name": "[Holomux] The Seven Deadly Sins 10 [BD 1080p x264 10bit FLAC 2.0 Dual][D62BF52B].mkv"
+              },
+              {
+                "length": 1760605209,
+                "name": "[Holomux] The Seven Deadly Sins 11 [BD 1080p x264 10bit FLAC 2.0 Dual][16877BA6].mkv"
+              },
+              {
+                "length": 1810538285,
+                "name": "[Holomux] The Seven Deadly Sins 12 [BD 1080p x264 10bit FLAC 2.0 Dual][C9F05608].mkv"
+              },
+              {
+                "length": 1902728839,
+                "name": "[Holomux] The Seven Deadly Sins 13 [BD 1080p x264 10bit FLAC 2.0 Dual][AB3EFC24].mkv"
+              },
+              {
+                "length": 1752906342,
+                "name": "[Holomux] The Seven Deadly Sins 14 [BD 1080p x264 10bit FLAC 2.0 Dual][2C8022D1].mkv"
+              },
+              {
+                "length": 2171544869,
+                "name": "[Holomux] The Seven Deadly Sins 15 [BD 1080p x264 10bit FLAC 2.0 Dual][03E83B66].mkv"
+              },
+              {
+                "length": 1754111371,
+                "name": "[Holomux] The Seven Deadly Sins 16 [BD 1080p x264 10bit FLAC 2.0 Dual][01A455B8].mkv"
+              },
+              {
+                "length": 1793506974,
+                "name": "[Holomux] The Seven Deadly Sins 17 [BD 1080p x264 10bit FLAC 2.0 Dual][6027362B].mkv"
+              },
+              {
+                "length": 1773233920,
+                "name": "[Holomux] The Seven Deadly Sins 18 [BD 1080p x264 10bit FLAC 2.0 Dual][92AFCD1C].mkv"
+              },
+              {
+                "length": 1796012402,
+                "name": "[Holomux] The Seven Deadly Sins 19 [BD 1080p x264 10bit FLAC 2.0 Dual][ADA1BB2C].mkv"
+              },
+              {
+                "length": 2018882975,
+                "name": "[Holomux] The Seven Deadly Sins 20 [BD 1080p x264 10bit FLAC 2.0 Dual][7F72B4C3].mkv"
+              },
+              {
+                "length": 1626924213,
+                "name": "[Holomux] The Seven Deadly Sins 21 [BD 1080p x264 10bit FLAC 2.0 Dual][09025980].mkv"
+              },
+              {
+                "length": 1880148301,
+                "name": "[Holomux] The Seven Deadly Sins 22v2 [BD 1080p x264 10bit FLAC 2.0 Dual][04E88EFE].mkv"
+              },
+              {
+                "length": 1901343041,
+                "name": "[Holomux] The Seven Deadly Sins 23 [BD 1080p x264 10bit FLAC 2.0 Dual][C845E405].mkv"
+              },
+              {
+                "length": 1876743384,
+                "name": "[Holomux] The Seven Deadly Sins 24 [BD 1080p x264 10bit FLAC 2.0 Dual][468F72EE].mkv"
+              },
+              {
+                "length": 127215729,
+                "name": "[Holomux] The Seven Deadly Sins NCED 01 [BD 1080p x264 10bit FLAC 2.0][9A990ADB].mkv"
+              },
+              {
+                "length": 161584149,
+                "name": "[Holomux] The Seven Deadly Sins NCED 02 [BD 1080p x264 10bit FLAC 2.0][3768393B].mkv"
+              },
+              {
+                "length": 110987588,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 01 [BD 1080p x264 10bit FLAC 2.0][2212A0BA].mkv"
+              },
+              {
+                "length": 164169207,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 02 [BD 1080p x264 10bit FLAC 2.0][816C4B27].mkv"
+              },
+              {
+                "length": 302883621,
+                "name": "[Holomux] The Seven Deadly Sins OAD 01v2 [DVD x264 480p FLAC 2.0][8E7C707D].mkv"
+              },
+              {
+                "length": 378339094,
+                "name": "[Holomux] The Seven Deadly Sins OAD 02v2 [DVD x264 480p FLAC 2.0][A1A71B36].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "nxxdii0obau83q3",
+            "infoHash": "f8b399cb6d49dcea52e6eb353dc14c4af2144ea5",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-11-04 05:16:11.343Z",
+            "url": "https://nyaa.si/view/1431484"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-14 02:08:00.205Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 79835907,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Signs of Holy War NCED [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][E38E9A90].mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Signs of Holy War NCOP [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][6F5621CC].mkv"
+              },
+              {
+                "length": 1562242638,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 01 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][D562CA6D].mkv"
+              },
+              {
+                "length": 1657645206,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 02 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][9CE658CB].mkv"
+              },
+              {
+                "length": 1596650782,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 03 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][C7782A7B].mkv"
+              },
+              {
+                "length": 1489428601,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 04 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][A435331F].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "h760ywodrxrpfl8",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2023-11-14 02:08:00.205Z",
+            "url": "/torrents.php?id=35247&torrentid=946737"
+          }
+        ]
+      },
+      "id": "q2ak2rlzaxdzf15",
+      "incomplete": true,
+      "notes": "Holomux/OZR are Akatomba+Bakemono",
+      "theoreticalBest": "",
+      "trs": [
+        "mk4dach7sivvf55",
+        "0cdtkm29q942eki",
+        "nxxdii0obau83q3",
+        "h760ywodrxrpfl8"
+      ],
+      "updated": "2023-11-14 02:08:00.309Z"
+    },
+    {
+      "alID": 99539,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/uyuuhWfK",
+      "created": "2023-11-09 22:53:40.010Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-14 02:09:18.350Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 71591074,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED01 [BD 1080p x264 10bit FLAC 2.0][FD86C521].mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED02 [BD 1080p x264 10bit FLAC 2.0][115B4AAE].mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP01 [BD 1080p x264 10bit FLAC 2.0][C44CC73C].mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02 [BD 1080p x264 10bit FLAC 2.0][F29C0AB8].mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02b [BD 1080p x264 10bit FLAC 2.0][65CB4721].mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02c [BD 1080p x264 10bit FLAC 2.0][F8D4407F].mkv"
+              },
+              {
+                "length": 1197405769,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 01 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2077E554].mkv"
+              },
+              {
+                "length": 1201240750,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 02 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][93F27AED].mkv"
+              },
+              {
+                "length": 1291433951,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 03 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][985B8EF0].mkv"
+              },
+              {
+                "length": 1332872296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 04 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][558C8792].mkv"
+              },
+              {
+                "length": 1483930130,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 05 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AE724807].mkv"
+              },
+              {
+                "length": 1094250153,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 06 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C348D5ED].mkv"
+              },
+              {
+                "length": 1116651187,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 07 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][1ACFEC5C].mkv"
+              },
+              {
+                "length": 1291361920,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 08 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0FB8B5D7].mkv"
+              },
+              {
+                "length": 1202360717,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 09 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AB180724].mkv"
+              },
+              {
+                "length": 1210975788,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 10 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0A8CFD62].mkv"
+              },
+              {
+                "length": 1094229168,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 11 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][EC18728D].mkv"
+              },
+              {
+                "length": 1151187277,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 12 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][B7F043BD].mkv"
+              },
+              {
+                "length": 1139006296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 13 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][4B400324].mkv"
+              },
+              {
+                "length": 1204001170,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 14 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][D9EB110F].mkv"
+              },
+              {
+                "length": 1087548043,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 15 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][5DF6AC12].mkv"
+              },
+              {
+                "length": 1180049050,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 16 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C440F33D].mkv"
+              },
+              {
+                "length": 1133713624,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 17 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FECF3CC5].mkv"
+              },
+              {
+                "length": 1201289419,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 18 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][7C3F6155].mkv"
+              },
+              {
+                "length": 1289604167,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 19 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FA4FA768].mkv"
+              },
+              {
+                "length": 1129392805,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 20 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FB654922].mkv"
+              },
+              {
+                "length": 1055348812,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 21 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][6912F6D4].mkv"
+              },
+              {
+                "length": 1467892806,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 22 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][DF6957C3].mkv"
+              },
+              {
+                "length": 1318893758,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 23 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2D81F169].mkv"
+              },
+              {
+                "length": 1069651189,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 24 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][A686841F].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ivue1i9mg14sl4i",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-11-04 05:16:11.100Z",
+            "url": "/torrents.php?id=49592&torrentid=952910"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:53:39.772Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1460362848,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 05 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1177668431,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 02 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1267882252,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 03 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1309145955,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 04 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1173755496,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 01 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1070670440,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 06 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1093089597,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 07 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1267800217,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 08 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1178804774,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 09 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1187383789,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 10 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1070668025,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 11 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1127526425,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 12 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1115446155,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 13 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1180375387,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 14 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1064009263,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 15 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1156165092,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 16 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1110141458,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 17 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1177725021,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 18 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1266032931,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 19 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1105841125,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 20 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1031782766,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 21 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1444543678,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 22 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1295544497,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 23 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1046089547,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 24 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 71591074,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCED01 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCED02 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP01 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP02 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP02b (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP02c (BDRip 1920x1080 x264 FLAC).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "p5vk1q99hziccbi",
+            "infoHash": "8824591c6d731e6a405c796fa4adaef85561024e",
+            "isBest": false,
+            "releaseGroup": "OZR",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-11-04 05:16:11.182Z",
+            "url": "https://nyaa.si/view/1388601"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:53:39.926Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1460362848,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 05 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1177668431,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 02 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1267882252,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 03 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1309145955,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 04 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1173755496,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 01 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1070670440,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 06 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1093089597,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 07 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1267800217,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 08 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1178804774,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 09 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1187383789,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 10 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1070668025,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 11 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1127526425,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 12 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1115446155,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 13 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1180375387,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 14 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1064009263,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 15 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1156165092,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 16 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1110141458,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 17 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1177725021,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 18 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1266032931,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 19 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1105841125,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 20 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1031782766,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 21 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1444543678,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 22 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1295544497,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 23 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 1046089547,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - 24 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 71591074,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCED01 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCED02 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP01 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP02 (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP02b (BDRip 1920x1080 x264 FLAC).mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "[OZR] Nanatsu no Taizai - Imashime no Fukkatsu - NCOP02c (BDRip 1920x1080 x264 FLAC).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "qvm2k3lzl0e95wy",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "OZR",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-11-04 05:16:11.259Z",
+            "url": "/torrents.php?id=49592&torrentid=941996"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:42:27.643Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 8716912429,
+                "name": "[Holomux] The Seven Deadly Sins - Prisoners of the Sky [BD 1080p x264 FLAC-AC3 Dual][C83050CE].mkv"
+              },
+              {
+                "length": 380492146,
+                "name": "[Holomux] The Seven Deadly Sins - Revival Of The Comandments OAD  [DVDRip 480p x264 FLAC 2.0][E4B3BC08].mkv"
+              },
+              {
+                "length": 1197405769,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 01 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2077E554].mkv"
+              },
+              {
+                "length": 1201240750,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 02 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][93F27AED].mkv"
+              },
+              {
+                "length": 1291433951,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 03 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][985B8EF0].mkv"
+              },
+              {
+                "length": 1332872296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 04 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][558C8792].mkv"
+              },
+              {
+                "length": 1483930130,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 05 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AE724807].mkv"
+              },
+              {
+                "length": 1094250153,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 06 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C348D5ED].mkv"
+              },
+              {
+                "length": 1116651187,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 07 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][1ACFEC5C].mkv"
+              },
+              {
+                "length": 1291361920,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 08 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0FB8B5D7].mkv"
+              },
+              {
+                "length": 1202360717,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 09 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AB180724].mkv"
+              },
+              {
+                "length": 1210975788,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 10 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0A8CFD62].mkv"
+              },
+              {
+                "length": 1094229168,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 11 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][EC18728D].mkv"
+              },
+              {
+                "length": 1151187277,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 12 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][B7F043BD].mkv"
+              },
+              {
+                "length": 1139006296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 13 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][4B400324].mkv"
+              },
+              {
+                "length": 1204001170,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 14 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][D9EB110F].mkv"
+              },
+              {
+                "length": 1087548043,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 15 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][5DF6AC12].mkv"
+              },
+              {
+                "length": 1180049050,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 16 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C440F33D].mkv"
+              },
+              {
+                "length": 1133713624,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 17 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FECF3CC5].mkv"
+              },
+              {
+                "length": 1201289419,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 18 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][7C3F6155].mkv"
+              },
+              {
+                "length": 1289604167,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 19 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FA4FA768].mkv"
+              },
+              {
+                "length": 1129392805,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 20 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FB654922].mkv"
+              },
+              {
+                "length": 1055348812,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 21 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][6912F6D4].mkv"
+              },
+              {
+                "length": 1467892806,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 22 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][DF6957C3].mkv"
+              },
+              {
+                "length": 1318893758,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 23 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2D81F169].mkv"
+              },
+              {
+                "length": 1069651189,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 24 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][A686841F].mkv"
+              },
+              {
+                "length": 71591074,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED01 [BD 1080p x264 10bit FLAC 2.0][FD86C521].mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED02 [BD 1080p x264 10bit FLAC 2.0][115B4AAE].mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP01 [BD 1080p x264 10bit FLAC 2.0][C44CC73C].mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02 [BD 1080p x264 10bit FLAC 2.0][F29C0AB8].mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02b [BD 1080p x264 10bit FLAC 2.0][65CB4721].mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02c [BD 1080p x264 10bit FLAC 2.0][F8D4407F].mkv"
+              },
+              {
+                "length": 1562242638,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 01 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][D562CA6D].mkv"
+              },
+              {
+                "length": 1657645206,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 02 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][9CE658CB].mkv"
+              },
+              {
+                "length": 1596650782,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 03 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][C7782A7B].mkv"
+              },
+              {
+                "length": 1489428601,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 04 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][A435331F].mkv"
+              },
+              {
+                "length": 79835907,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCED [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][E38E9A90].mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCOP [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][6F5621CC].mkv"
+              },
+              {
+                "length": 2563948140,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 01 [BD 1080p FLAC-AAC 2.0 Dual][3CE72A4B].mkv"
+              },
+              {
+                "length": 2473497420,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 02 [BD 1080p FLAC-AAC 2.0 Dual][6AE41C74].mkv"
+              },
+              {
+                "length": 2387812619,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 03 [BD 1080p FLAC-AAC 2.0 Dual][B307FB90].mkv"
+              },
+              {
+                "length": 2668330962,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 04 [BD 1080p FLAC-AAC 2.0 Dual][C9888EAD].mkv"
+              },
+              {
+                "length": 2458665457,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 05 [BD 1080p FLAC-AAC 2.0 Dual][821CED35].mkv"
+              },
+              {
+                "length": 2303748122,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 06 [BD 1080p FLAC-AAC 2.0 Dual][C104C208].mkv"
+              },
+              {
+                "length": 2455956341,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 07 [BD 1080p FLAC-AAC 2.0 Dual][47281BB2].mkv"
+              },
+              {
+                "length": 2324335848,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 08 [BD 1080p FLAC-AAC 2.0 Dual][F98DBC5D].mkv"
+              },
+              {
+                "length": 2461302679,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 09 [BD 1080p FLAC-AAC 2.0 Dual][52E75394].mkv"
+              },
+              {
+                "length": 2646464367,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 10 [BD 1080p FLAC-AAC 2.0 Dual][E5A5D4DA].mkv"
+              },
+              {
+                "length": 2697418285,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 11 [BD 1080p FLAC-AAC 2.0 Dual][37975CEA].mkv"
+              },
+              {
+                "length": 2609711020,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 12 [BD 1080p FLAC-AAC 2.0 Dual][609867F0].mkv"
+              },
+              {
+                "length": 2670030088,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 13 [BD 1080p FLAC-AAC 2.0 Dual][6FBAAD4E].mkv"
+              },
+              {
+                "length": 2308075216,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 14 [BD 1080p FLAC-AAC 2.0 Dual][9A19F2FA].mkv"
+              },
+              {
+                "length": 2567973292,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 15 [BD 1080p FLAC-AAC 2.0 Dual][92F785F5].mkv"
+              },
+              {
+                "length": 2467910613,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 16 [BD 1080p FLAC-AAC 2.0 Dual][36B64878].mkv"
+              },
+              {
+                "length": 2779516802,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 17 [BD 1080p FLAC-AAC 2.0 Dual][5977D269].mkv"
+              },
+              {
+                "length": 2365069134,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 18 [BD 1080p FLAC-AAC 2.0 Dual][50B3FDD4].mkv"
+              },
+              {
+                "length": 2422069005,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 19 [BD 1080p FLAC-AAC 2.0 Dual][EAE93AED].mkv"
+              },
+              {
+                "length": 2338250596,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 20 [BD 1080p FLAC-AAC 2.0 Dual][D6DCB93C].mkv"
+              },
+              {
+                "length": 2282624387,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 21 [BD 1080p FLAC-AAC 2.0 Dual][AC83C7C8].mkv"
+              },
+              {
+                "length": 2486185701,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 22 [BD 1080p FLAC-AAC 2.0 Dual][29DF3CE2].mkv"
+              },
+              {
+                "length": 2623595927,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 23 [BD 1080p FLAC-AAC 2.0 Dual][19681D21].mkv"
+              },
+              {
+                "length": 2648543209,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 24 [BD 1080p FLAC-AAC 2.0 Dual][7E65FB64].mkv"
+              },
+              {
+                "length": 200547931,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 01 [BD 1080p FLAC 2.0][541E0203].mkv"
+              },
+              {
+                "length": 235190744,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 02 [BD 1080p FLAC 2.0][EAB38D88].mkv"
+              },
+              {
+                "length": 215669898,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 01 [BD 1080p FLAC 2.0][8A7A44F3].mkv"
+              },
+              {
+                "length": 263094189,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 02 [BD 1080p FLAC 2.0][3140E309].mkv"
+              },
+              {
+                "length": 1777661551,
+                "name": "[Holomux] The Seven Deadly Sins 01 [BD 1080p x264 10bit FLAC 2.0 Dual][70A01794].mkv"
+              },
+              {
+                "length": 1842795552,
+                "name": "[Holomux] The Seven Deadly Sins 02 [BD 1080p x264 10bit FLAC 2.0 Dual][E3B5788A].mkv"
+              },
+              {
+                "length": 2342295898,
+                "name": "[Holomux] The Seven Deadly Sins 03 [BD 1080p x264 10bit FLAC 2.0 Dual][15C19463].mkv"
+              },
+              {
+                "length": 1762114880,
+                "name": "[Holomux] The Seven Deadly Sins 04 [BD 1080p x264 10bit FLAC 2.0 Dual][18B8461D].mkv"
+              },
+              {
+                "length": 1836576029,
+                "name": "[Holomux] The Seven Deadly Sins 05 [BD 1080p x264 10bit FLAC 2.0 Dual][16B360C0].mkv"
+              },
+              {
+                "length": 1877785536,
+                "name": "[Holomux] The Seven Deadly Sins 06 [BD 1080p x264 10bit FLAC 2.0 Dual][87DCFF80].mkv"
+              },
+              {
+                "length": 1602478466,
+                "name": "[Holomux] The Seven Deadly Sins 07 [BD 1080p x264 10bit FLAC 2.0 Dual][B9851B9E].mkv"
+              },
+              {
+                "length": 1591804714,
+                "name": "[Holomux] The Seven Deadly Sins 08 [BD 1080p x264 10bit FLAC 2.0 Dual][EF39CE74].mkv"
+              },
+              {
+                "length": 1642503006,
+                "name": "[Holomux] The Seven Deadly Sins 09 [BD 1080p x264 10bit FLAC 2.0 Dual][D555A913].mkv"
+              },
+              {
+                "length": 1673613720,
+                "name": "[Holomux] The Seven Deadly Sins 10 [BD 1080p x264 10bit FLAC 2.0 Dual][D62BF52B].mkv"
+              },
+              {
+                "length": 1760605209,
+                "name": "[Holomux] The Seven Deadly Sins 11 [BD 1080p x264 10bit FLAC 2.0 Dual][16877BA6].mkv"
+              },
+              {
+                "length": 1810538285,
+                "name": "[Holomux] The Seven Deadly Sins 12 [BD 1080p x264 10bit FLAC 2.0 Dual][C9F05608].mkv"
+              },
+              {
+                "length": 1902728839,
+                "name": "[Holomux] The Seven Deadly Sins 13 [BD 1080p x264 10bit FLAC 2.0 Dual][AB3EFC24].mkv"
+              },
+              {
+                "length": 1752906342,
+                "name": "[Holomux] The Seven Deadly Sins 14 [BD 1080p x264 10bit FLAC 2.0 Dual][2C8022D1].mkv"
+              },
+              {
+                "length": 2171544869,
+                "name": "[Holomux] The Seven Deadly Sins 15 [BD 1080p x264 10bit FLAC 2.0 Dual][03E83B66].mkv"
+              },
+              {
+                "length": 1754111371,
+                "name": "[Holomux] The Seven Deadly Sins 16 [BD 1080p x264 10bit FLAC 2.0 Dual][01A455B8].mkv"
+              },
+              {
+                "length": 1793506974,
+                "name": "[Holomux] The Seven Deadly Sins 17 [BD 1080p x264 10bit FLAC 2.0 Dual][6027362B].mkv"
+              },
+              {
+                "length": 1773233920,
+                "name": "[Holomux] The Seven Deadly Sins 18 [BD 1080p x264 10bit FLAC 2.0 Dual][92AFCD1C].mkv"
+              },
+              {
+                "length": 1796012402,
+                "name": "[Holomux] The Seven Deadly Sins 19 [BD 1080p x264 10bit FLAC 2.0 Dual][ADA1BB2C].mkv"
+              },
+              {
+                "length": 2018882975,
+                "name": "[Holomux] The Seven Deadly Sins 20 [BD 1080p x264 10bit FLAC 2.0 Dual][7F72B4C3].mkv"
+              },
+              {
+                "length": 1626924213,
+                "name": "[Holomux] The Seven Deadly Sins 21 [BD 1080p x264 10bit FLAC 2.0 Dual][09025980].mkv"
+              },
+              {
+                "length": 1880148301,
+                "name": "[Holomux] The Seven Deadly Sins 22v2 [BD 1080p x264 10bit FLAC 2.0 Dual][04E88EFE].mkv"
+              },
+              {
+                "length": 1901343041,
+                "name": "[Holomux] The Seven Deadly Sins 23 [BD 1080p x264 10bit FLAC 2.0 Dual][C845E405].mkv"
+              },
+              {
+                "length": 1876743384,
+                "name": "[Holomux] The Seven Deadly Sins 24 [BD 1080p x264 10bit FLAC 2.0 Dual][468F72EE].mkv"
+              },
+              {
+                "length": 127215729,
+                "name": "[Holomux] The Seven Deadly Sins NCED 01 [BD 1080p x264 10bit FLAC 2.0][9A990ADB].mkv"
+              },
+              {
+                "length": 161584149,
+                "name": "[Holomux] The Seven Deadly Sins NCED 02 [BD 1080p x264 10bit FLAC 2.0][3768393B].mkv"
+              },
+              {
+                "length": 110987588,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 01 [BD 1080p x264 10bit FLAC 2.0][2212A0BA].mkv"
+              },
+              {
+                "length": 164169207,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 02 [BD 1080p x264 10bit FLAC 2.0][816C4B27].mkv"
+              },
+              {
+                "length": 302883621,
+                "name": "[Holomux] The Seven Deadly Sins OAD 01v2 [DVD x264 480p FLAC 2.0][8E7C707D].mkv"
+              },
+              {
+                "length": 378339094,
+                "name": "[Holomux] The Seven Deadly Sins OAD 02v2 [DVD x264 480p FLAC 2.0][A1A71B36].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "nxxdii0obau83q3",
+            "infoHash": "f8b399cb6d49dcea52e6eb353dc14c4af2144ea5",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-11-04 05:16:11.343Z",
+            "url": "https://nyaa.si/view/1431484"
+          }
+        ]
+      },
+      "id": "hffmpwhqrivu1zm",
+      "incomplete": false,
+      "notes": "Holomux/OZR are neko-raws+Chyuu\nStore requires MPV deband",
+      "theoreticalBest": "JPN BD+Chyuu",
+      "trs": [
+        "ivue1i9mg14sl4i",
+        "p5vk1q99hziccbi",
+        "qvm2k3lzl0e95wy",
+        "nxxdii0obau83q3"
+      ],
+      "updated": "2024-11-04 05:16:11.430Z"
+    },
+    {
+      "alID": 108928,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2023-11-09 23:00:56.835Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-09 22:42:27.643Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 8716912429,
+                "name": "[Holomux] The Seven Deadly Sins - Prisoners of the Sky [BD 1080p x264 FLAC-AC3 Dual][C83050CE].mkv"
+              },
+              {
+                "length": 380492146,
+                "name": "[Holomux] The Seven Deadly Sins - Revival Of The Comandments OAD  [DVDRip 480p x264 FLAC 2.0][E4B3BC08].mkv"
+              },
+              {
+                "length": 1197405769,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 01 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2077E554].mkv"
+              },
+              {
+                "length": 1201240750,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 02 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][93F27AED].mkv"
+              },
+              {
+                "length": 1291433951,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 03 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][985B8EF0].mkv"
+              },
+              {
+                "length": 1332872296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 04 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][558C8792].mkv"
+              },
+              {
+                "length": 1483930130,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 05 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AE724807].mkv"
+              },
+              {
+                "length": 1094250153,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 06 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C348D5ED].mkv"
+              },
+              {
+                "length": 1116651187,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 07 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][1ACFEC5C].mkv"
+              },
+              {
+                "length": 1291361920,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 08 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0FB8B5D7].mkv"
+              },
+              {
+                "length": 1202360717,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 09 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][AB180724].mkv"
+              },
+              {
+                "length": 1210975788,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 10 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][0A8CFD62].mkv"
+              },
+              {
+                "length": 1094229168,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 11 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][EC18728D].mkv"
+              },
+              {
+                "length": 1151187277,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 12 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][B7F043BD].mkv"
+              },
+              {
+                "length": 1139006296,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 13 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][4B400324].mkv"
+              },
+              {
+                "length": 1204001170,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 14 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][D9EB110F].mkv"
+              },
+              {
+                "length": 1087548043,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 15 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][5DF6AC12].mkv"
+              },
+              {
+                "length": 1180049050,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 16 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][C440F33D].mkv"
+              },
+              {
+                "length": 1133713624,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 17 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FECF3CC5].mkv"
+              },
+              {
+                "length": 1201289419,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 18 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][7C3F6155].mkv"
+              },
+              {
+                "length": 1289604167,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 19 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FA4FA768].mkv"
+              },
+              {
+                "length": 1129392805,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 20 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][FB654922].mkv"
+              },
+              {
+                "length": 1055348812,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 21 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][6912F6D4].mkv"
+              },
+              {
+                "length": 1467892806,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 22 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][DF6957C3].mkv"
+              },
+              {
+                "length": 1318893758,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 23 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][2D81F169].mkv"
+              },
+              {
+                "length": 1069651189,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments 24 [BD 1080p x264 10bit FLAC-EAC3 2.0 Dual][A686841F].mkv"
+              },
+              {
+                "length": 71591074,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED01 [BD 1080p x264 10bit FLAC 2.0][FD86C521].mkv"
+              },
+              {
+                "length": 65651019,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCED02 [BD 1080p x264 10bit FLAC 2.0][115B4AAE].mkv"
+              },
+              {
+                "length": 150758403,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP01 [BD 1080p x264 10bit FLAC 2.0][C44CC73C].mkv"
+              },
+              {
+                "length": 121052573,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02 [BD 1080p x264 10bit FLAC 2.0][F29C0AB8].mkv"
+              },
+              {
+                "length": 109106969,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02b [BD 1080p x264 10bit FLAC 2.0][65CB4721].mkv"
+              },
+              {
+                "length": 110786233,
+                "name": "[Holomux] The Seven Deadly Sins - Revival of The Commandments NCOP02c [BD 1080p x264 10bit FLAC 2.0][F8D4407F].mkv"
+              },
+              {
+                "length": 1562242638,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 01 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][D562CA6D].mkv"
+              },
+              {
+                "length": 1657645206,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 02 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][9CE658CB].mkv"
+              },
+              {
+                "length": 1596650782,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 03 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][C7782A7B].mkv"
+              },
+              {
+                "length": 1489428601,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War 04 [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][A435331F].mkv"
+              },
+              {
+                "length": 79835907,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCED [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][E38E9A90].mkv"
+              },
+              {
+                "length": 116793670,
+                "name": "[Holomux] The Seven Deadly Sins - Signs of Holy War NCOP [BD 1080p x264 10bit FLAC-AC3 2.0 Dual][6F5621CC].mkv"
+              },
+              {
+                "length": 2563948140,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 01 [BD 1080p FLAC-AAC 2.0 Dual][3CE72A4B].mkv"
+              },
+              {
+                "length": 2473497420,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 02 [BD 1080p FLAC-AAC 2.0 Dual][6AE41C74].mkv"
+              },
+              {
+                "length": 2387812619,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 03 [BD 1080p FLAC-AAC 2.0 Dual][B307FB90].mkv"
+              },
+              {
+                "length": 2668330962,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 04 [BD 1080p FLAC-AAC 2.0 Dual][C9888EAD].mkv"
+              },
+              {
+                "length": 2458665457,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 05 [BD 1080p FLAC-AAC 2.0 Dual][821CED35].mkv"
+              },
+              {
+                "length": 2303748122,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 06 [BD 1080p FLAC-AAC 2.0 Dual][C104C208].mkv"
+              },
+              {
+                "length": 2455956341,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 07 [BD 1080p FLAC-AAC 2.0 Dual][47281BB2].mkv"
+              },
+              {
+                "length": 2324335848,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 08 [BD 1080p FLAC-AAC 2.0 Dual][F98DBC5D].mkv"
+              },
+              {
+                "length": 2461302679,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 09 [BD 1080p FLAC-AAC 2.0 Dual][52E75394].mkv"
+              },
+              {
+                "length": 2646464367,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 10 [BD 1080p FLAC-AAC 2.0 Dual][E5A5D4DA].mkv"
+              },
+              {
+                "length": 2697418285,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 11 [BD 1080p FLAC-AAC 2.0 Dual][37975CEA].mkv"
+              },
+              {
+                "length": 2609711020,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 12 [BD 1080p FLAC-AAC 2.0 Dual][609867F0].mkv"
+              },
+              {
+                "length": 2670030088,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 13 [BD 1080p FLAC-AAC 2.0 Dual][6FBAAD4E].mkv"
+              },
+              {
+                "length": 2308075216,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 14 [BD 1080p FLAC-AAC 2.0 Dual][9A19F2FA].mkv"
+              },
+              {
+                "length": 2567973292,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 15 [BD 1080p FLAC-AAC 2.0 Dual][92F785F5].mkv"
+              },
+              {
+                "length": 2467910613,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 16 [BD 1080p FLAC-AAC 2.0 Dual][36B64878].mkv"
+              },
+              {
+                "length": 2779516802,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 17 [BD 1080p FLAC-AAC 2.0 Dual][5977D269].mkv"
+              },
+              {
+                "length": 2365069134,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 18 [BD 1080p FLAC-AAC 2.0 Dual][50B3FDD4].mkv"
+              },
+              {
+                "length": 2422069005,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 19 [BD 1080p FLAC-AAC 2.0 Dual][EAE93AED].mkv"
+              },
+              {
+                "length": 2338250596,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 20 [BD 1080p FLAC-AAC 2.0 Dual][D6DCB93C].mkv"
+              },
+              {
+                "length": 2282624387,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 21 [BD 1080p FLAC-AAC 2.0 Dual][AC83C7C8].mkv"
+              },
+              {
+                "length": 2486185701,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 22 [BD 1080p FLAC-AAC 2.0 Dual][29DF3CE2].mkv"
+              },
+              {
+                "length": 2623595927,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 23 [BD 1080p FLAC-AAC 2.0 Dual][19681D21].mkv"
+              },
+              {
+                "length": 2648543209,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 24 [BD 1080p FLAC-AAC 2.0 Dual][7E65FB64].mkv"
+              },
+              {
+                "length": 200547931,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 01 [BD 1080p FLAC 2.0][541E0203].mkv"
+              },
+              {
+                "length": 235190744,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 02 [BD 1080p FLAC 2.0][EAB38D88].mkv"
+              },
+              {
+                "length": 215669898,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 01 [BD 1080p FLAC 2.0][8A7A44F3].mkv"
+              },
+              {
+                "length": 263094189,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 02 [BD 1080p FLAC 2.0][3140E309].mkv"
+              },
+              {
+                "length": 1777661551,
+                "name": "[Holomux] The Seven Deadly Sins 01 [BD 1080p x264 10bit FLAC 2.0 Dual][70A01794].mkv"
+              },
+              {
+                "length": 1842795552,
+                "name": "[Holomux] The Seven Deadly Sins 02 [BD 1080p x264 10bit FLAC 2.0 Dual][E3B5788A].mkv"
+              },
+              {
+                "length": 2342295898,
+                "name": "[Holomux] The Seven Deadly Sins 03 [BD 1080p x264 10bit FLAC 2.0 Dual][15C19463].mkv"
+              },
+              {
+                "length": 1762114880,
+                "name": "[Holomux] The Seven Deadly Sins 04 [BD 1080p x264 10bit FLAC 2.0 Dual][18B8461D].mkv"
+              },
+              {
+                "length": 1836576029,
+                "name": "[Holomux] The Seven Deadly Sins 05 [BD 1080p x264 10bit FLAC 2.0 Dual][16B360C0].mkv"
+              },
+              {
+                "length": 1877785536,
+                "name": "[Holomux] The Seven Deadly Sins 06 [BD 1080p x264 10bit FLAC 2.0 Dual][87DCFF80].mkv"
+              },
+              {
+                "length": 1602478466,
+                "name": "[Holomux] The Seven Deadly Sins 07 [BD 1080p x264 10bit FLAC 2.0 Dual][B9851B9E].mkv"
+              },
+              {
+                "length": 1591804714,
+                "name": "[Holomux] The Seven Deadly Sins 08 [BD 1080p x264 10bit FLAC 2.0 Dual][EF39CE74].mkv"
+              },
+              {
+                "length": 1642503006,
+                "name": "[Holomux] The Seven Deadly Sins 09 [BD 1080p x264 10bit FLAC 2.0 Dual][D555A913].mkv"
+              },
+              {
+                "length": 1673613720,
+                "name": "[Holomux] The Seven Deadly Sins 10 [BD 1080p x264 10bit FLAC 2.0 Dual][D62BF52B].mkv"
+              },
+              {
+                "length": 1760605209,
+                "name": "[Holomux] The Seven Deadly Sins 11 [BD 1080p x264 10bit FLAC 2.0 Dual][16877BA6].mkv"
+              },
+              {
+                "length": 1810538285,
+                "name": "[Holomux] The Seven Deadly Sins 12 [BD 1080p x264 10bit FLAC 2.0 Dual][C9F05608].mkv"
+              },
+              {
+                "length": 1902728839,
+                "name": "[Holomux] The Seven Deadly Sins 13 [BD 1080p x264 10bit FLAC 2.0 Dual][AB3EFC24].mkv"
+              },
+              {
+                "length": 1752906342,
+                "name": "[Holomux] The Seven Deadly Sins 14 [BD 1080p x264 10bit FLAC 2.0 Dual][2C8022D1].mkv"
+              },
+              {
+                "length": 2171544869,
+                "name": "[Holomux] The Seven Deadly Sins 15 [BD 1080p x264 10bit FLAC 2.0 Dual][03E83B66].mkv"
+              },
+              {
+                "length": 1754111371,
+                "name": "[Holomux] The Seven Deadly Sins 16 [BD 1080p x264 10bit FLAC 2.0 Dual][01A455B8].mkv"
+              },
+              {
+                "length": 1793506974,
+                "name": "[Holomux] The Seven Deadly Sins 17 [BD 1080p x264 10bit FLAC 2.0 Dual][6027362B].mkv"
+              },
+              {
+                "length": 1773233920,
+                "name": "[Holomux] The Seven Deadly Sins 18 [BD 1080p x264 10bit FLAC 2.0 Dual][92AFCD1C].mkv"
+              },
+              {
+                "length": 1796012402,
+                "name": "[Holomux] The Seven Deadly Sins 19 [BD 1080p x264 10bit FLAC 2.0 Dual][ADA1BB2C].mkv"
+              },
+              {
+                "length": 2018882975,
+                "name": "[Holomux] The Seven Deadly Sins 20 [BD 1080p x264 10bit FLAC 2.0 Dual][7F72B4C3].mkv"
+              },
+              {
+                "length": 1626924213,
+                "name": "[Holomux] The Seven Deadly Sins 21 [BD 1080p x264 10bit FLAC 2.0 Dual][09025980].mkv"
+              },
+              {
+                "length": 1880148301,
+                "name": "[Holomux] The Seven Deadly Sins 22v2 [BD 1080p x264 10bit FLAC 2.0 Dual][04E88EFE].mkv"
+              },
+              {
+                "length": 1901343041,
+                "name": "[Holomux] The Seven Deadly Sins 23 [BD 1080p x264 10bit FLAC 2.0 Dual][C845E405].mkv"
+              },
+              {
+                "length": 1876743384,
+                "name": "[Holomux] The Seven Deadly Sins 24 [BD 1080p x264 10bit FLAC 2.0 Dual][468F72EE].mkv"
+              },
+              {
+                "length": 127215729,
+                "name": "[Holomux] The Seven Deadly Sins NCED 01 [BD 1080p x264 10bit FLAC 2.0][9A990ADB].mkv"
+              },
+              {
+                "length": 161584149,
+                "name": "[Holomux] The Seven Deadly Sins NCED 02 [BD 1080p x264 10bit FLAC 2.0][3768393B].mkv"
+              },
+              {
+                "length": 110987588,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 01 [BD 1080p x264 10bit FLAC 2.0][2212A0BA].mkv"
+              },
+              {
+                "length": 164169207,
+                "name": "[Holomux] The Seven Deadly Sins NCOP 02 [BD 1080p x264 10bit FLAC 2.0][816C4B27].mkv"
+              },
+              {
+                "length": 302883621,
+                "name": "[Holomux] The Seven Deadly Sins OAD 01v2 [DVD x264 480p FLAC 2.0][8E7C707D].mkv"
+              },
+              {
+                "length": 378339094,
+                "name": "[Holomux] The Seven Deadly Sins OAD 02v2 [DVD x264 480p FLAC 2.0][A1A71B36].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "nxxdii0obau83q3",
+            "infoHash": "f8b399cb6d49dcea52e6eb353dc14c4af2144ea5",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-11-04 05:16:11.343Z",
+            "url": "https://nyaa.si/view/1431484"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-28 19:08:30.058Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 200547931,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 01 [BD 1080p FLAC 2.0][541E0203].mkv"
+              },
+              {
+                "length": 235190744,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Wrath of the Gods NCED 02 [BD 1080p FLAC 2.0][EAB38D88].mkv"
+              },
+              {
+                "length": 215669898,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 01 [BD 1080p FLAC 2.0][8A7A44F3].mkv"
+              },
+              {
+                "length": 263094189,
+                "name": "NC/[Holomux] The Seven Deadly Sins - Wrath of the Gods NCOP 02 [BD 1080p FLAC 2.0][3140E309].mkv"
+              },
+              {
+                "length": 2563948140,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 01 [BD 1080p FLAC-AAC 2.0 Dual][3CE72A4B].mkv"
+              },
+              {
+                "length": 2473497420,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 02 [BD 1080p FLAC-AAC 2.0 Dual][6AE41C74].mkv"
+              },
+              {
+                "length": 2387812619,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 03 [BD 1080p FLAC-AAC 2.0 Dual][B307FB90].mkv"
+              },
+              {
+                "length": 2668330962,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 04 [BD 1080p FLAC-AAC 2.0 Dual][C9888EAD].mkv"
+              },
+              {
+                "length": 2458665457,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 05 [BD 1080p FLAC-AAC 2.0 Dual][821CED35].mkv"
+              },
+              {
+                "length": 2303748122,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 06 [BD 1080p FLAC-AAC 2.0 Dual][C104C208].mkv"
+              },
+              {
+                "length": 2455956341,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 07 [BD 1080p FLAC-AAC 2.0 Dual][47281BB2].mkv"
+              },
+              {
+                "length": 2324335848,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 08 [BD 1080p FLAC-AAC 2.0 Dual][F98DBC5D].mkv"
+              },
+              {
+                "length": 2461302679,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 09 [BD 1080p FLAC-AAC 2.0 Dual][52E75394].mkv"
+              },
+              {
+                "length": 2646464367,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 10 [BD 1080p FLAC-AAC 2.0 Dual][E5A5D4DA].mkv"
+              },
+              {
+                "length": 2697418285,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 11 [BD 1080p FLAC-AAC 2.0 Dual][37975CEA].mkv"
+              },
+              {
+                "length": 2609711020,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 12 [BD 1080p FLAC-AAC 2.0 Dual][609867F0].mkv"
+              },
+              {
+                "length": 2670030088,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 13 [BD 1080p FLAC-AAC 2.0 Dual][6FBAAD4E].mkv"
+              },
+              {
+                "length": 2308075216,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 14 [BD 1080p FLAC-AAC 2.0 Dual][9A19F2FA].mkv"
+              },
+              {
+                "length": 2567973292,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 15 [BD 1080p FLAC-AAC 2.0 Dual][92F785F5].mkv"
+              },
+              {
+                "length": 2467910613,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 16 [BD 1080p FLAC-AAC 2.0 Dual][36B64878].mkv"
+              },
+              {
+                "length": 2779516802,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 17 [BD 1080p FLAC-AAC 2.0 Dual][5977D269].mkv"
+              },
+              {
+                "length": 2365069134,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 18 [BD 1080p FLAC-AAC 2.0 Dual][50B3FDD4].mkv"
+              },
+              {
+                "length": 2422069005,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 19 [BD 1080p FLAC-AAC 2.0 Dual][EAE93AED].mkv"
+              },
+              {
+                "length": 2338250596,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 20 [BD 1080p FLAC-AAC 2.0 Dual][D6DCB93C].mkv"
+              },
+              {
+                "length": 2282624387,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 21 [BD 1080p FLAC-AAC 2.0 Dual][AC83C7C8].mkv"
+              },
+              {
+                "length": 2486185701,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 22 [BD 1080p FLAC-AAC 2.0 Dual][29DF3CE2].mkv"
+              },
+              {
+                "length": 2623595927,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 23 [BD 1080p FLAC-AAC 2.0 Dual][19681D21].mkv"
+              },
+              {
+                "length": 2648543209,
+                "name": "[Holomux] The Seven Deadly Sins - Wrath of the Gods 24 [BD 1080p FLAC-AAC 2.0 Dual][7E65FB64].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "o2v1d2yx7r7kjep",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Holomux",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-01-28 19:08:30.058Z",
+            "url": "/torrents.php?id=61870&torrentid=944650"
+          }
+        ]
+      },
+      "id": "9brdwazwwbo7c7o",
+      "incomplete": true,
+      "notes": "Holomux is ReinForce+Chyuu restyled for consistency",
+      "theoreticalBest": "JPN BD+Chyuu",
+      "trs": [
+        "nxxdii0obau83q3",
+        "o2v1d2yx7r7kjep"
+      ],
+      "updated": "2024-01-28 19:08:30.161Z"
+    },
+    {
+      "alID": 116752,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/1DPdnt5r,https://www.diffchecker.com/5nHH9s7C/",
+      "created": "2024-11-04 22:30:42.516Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-11-04 22:30:42.092Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 339584847,
+                "name": "NCED #01.mkv"
+              },
+              {
+                "length": 311044673,
+                "name": "NCED #02.mkv"
+              },
+              {
+                "length": 341418063,
+                "name": "NCOP #01.mkv"
+              },
+              {
+                "length": 311001116,
+                "name": "NCOP #02.mkv"
+              },
+              {
+                "length": 4993796109,
+                "name": "Seven Deadly Sins S04E01 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5008286351,
+                "name": "Seven Deadly Sins S04E02 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4993983227,
+                "name": "Seven Deadly Sins S04E03 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4994114275,
+                "name": "Seven Deadly Sins S04E04 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4993858080,
+                "name": "Seven Deadly Sins S04E05 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4994165126,
+                "name": "Seven Deadly Sins S04E06 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5175073472,
+                "name": "Seven Deadly Sins S04E07 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5175397000,
+                "name": "Seven Deadly Sins S04E08 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5175137071,
+                "name": "Seven Deadly Sins S04E09 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5175456999,
+                "name": "Seven Deadly Sins S04E10 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5175296198,
+                "name": "Seven Deadly Sins S04E11 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 5175439454,
+                "name": "Seven Deadly Sins S04E12 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976175874,
+                "name": "Seven Deadly Sins S04E13 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4975856812,
+                "name": "Seven Deadly Sins S04E14 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4975718141,
+                "name": "Seven Deadly Sins S04E15 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4975922501,
+                "name": "Seven Deadly Sins S04E16 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976033849,
+                "name": "Seven Deadly Sins S04E17 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4975988651,
+                "name": "Seven Deadly Sins S04E18 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976063015,
+                "name": "Seven Deadly Sins S04E19 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976182171,
+                "name": "Seven Deadly Sins S04E20 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976144696,
+                "name": "Seven Deadly Sins S04E21 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976127554,
+                "name": "Seven Deadly Sins S04E22 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4976146912,
+                "name": "Seven Deadly Sins S04E23 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              },
+              {
+                "length": 4873408185,
+                "name": "Seven Deadly Sins S04E24 2021 1080p Bluray REMUX AVC AAC 2.0 Dual Audio -ZR-.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "lneqy18xls55mqf",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "-ZR-",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-11-04 22:30:42.092Z",
+            "url": "/torrents.php?id=69316&torrentid=1004770"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-11-04 22:30:42.273Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2617,
+                "name": "The Seven Deadly Sins - Dragon's Judgement (S05) (Hi10 1080p NF Dual Audio WEBRip -KS-).sfv"
+              },
+              {
+                "length": 768065143,
+                "name": "The Seven Deadly Sins - S05E01 - From Purgatory (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 784406016,
+                "name": "The Seven Deadly Sins - S05E02 - A Meeting with the Unknown (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 769726467,
+                "name": "The Seven Deadly Sins - S05E03 - A Single-Minded Love (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 726284539,
+                "name": "The Seven Deadly Sins - S05E04 - The Victims of the Holy War (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 685243773,
+                "name": "The Seven Deadly Sins - S05E05 - The Tragic Strike (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 732218468,
+                "name": "The Seven Deadly Sins - S05E06 - Confront Despair!! (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 668380294,
+                "name": "The Seven Deadly Sins - S05E07 - Hope, Conflict, and Despair (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 637351657,
+                "name": "The Seven Deadly Sins - S05E08 - The Doorway to Hope (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 666431832,
+                "name": "The Seven Deadly Sins - S05E09 - That Which Gathers (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 660071357,
+                "name": "The Seven Deadly Sins - S05E10 - The Salvation of the Sun (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 669193659,
+                "name": "The Seven Deadly Sins - S05E11 - The One Who Stands Against a God (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 748622425,
+                "name": "The Seven Deadly Sins - S05E12 - We'll All Be Your Strength (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 514982126,
+                "name": "The Seven Deadly Sins - S05E13 - The End of a Long Journey (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 554383515,
+                "name": "The Seven Deadly Sins - S05E14 - Farewell, Seven Deadly Sins (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 596688076,
+                "name": "The Seven Deadly Sins - S05E15 - Fated Brothers (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 714676279,
+                "name": "The Seven Deadly Sins - S05E16 - The Final Battle (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 619607470,
+                "name": "The Seven Deadly Sins - S05E17 - The Voice Calling Your Name (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 597418990,
+                "name": "The Seven Deadly Sins - S05E18 - The King Sings Alone (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 734940536,
+                "name": "The Seven Deadly Sins - S05E19 - The Struggle (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 734756048,
+                "name": "The Seven Deadly Sins - S05E20 - Mortal Enemies (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 584759323,
+                "name": "The Seven Deadly Sins - S05E21 - What the Witch Had Always Wanted (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 577390441,
+                "name": "The Seven Deadly Sins - S05E22 - A Taste of Chaos (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 673369090,
+                "name": "The Seven Deadly Sins - S05E23 - An Everlasting Kingdom (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 633433329,
+                "name": "The Seven Deadly Sins - S05E24 - Heirs (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "xwid2h7ns3aqobb",
+            "infoHash": "7680acb4baf0945722dc35ce4a25809af42c2e98",
+            "isBest": false,
+            "releaseGroup": "-KS-",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-11-04 22:30:42.273Z",
+            "url": "https://nyaa.si/view/1436122"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-11-04 22:30:42.424Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2617,
+                "name": "The Seven Deadly Sins - Dragon's Judgement (S05) (Hi10 1080p NF Dual Audio WEBRip -KS-).sfv"
+              },
+              {
+                "length": 768065143,
+                "name": "The Seven Deadly Sins - S05E01 - From Purgatory (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 784406016,
+                "name": "The Seven Deadly Sins - S05E02 - A Meeting with the Unknown (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 769726467,
+                "name": "The Seven Deadly Sins - S05E03 - A Single-Minded Love (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 726284539,
+                "name": "The Seven Deadly Sins - S05E04 - The Victims of the Holy War (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 685243773,
+                "name": "The Seven Deadly Sins - S05E05 - The Tragic Strike (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 732218468,
+                "name": "The Seven Deadly Sins - S05E06 - Confront Despair!! (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 668380294,
+                "name": "The Seven Deadly Sins - S05E07 - Hope, Conflict, and Despair (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 637351657,
+                "name": "The Seven Deadly Sins - S05E08 - The Doorway to Hope (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 666431832,
+                "name": "The Seven Deadly Sins - S05E09 - That Which Gathers (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 660071357,
+                "name": "The Seven Deadly Sins - S05E10 - The Salvation of the Sun (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 669193659,
+                "name": "The Seven Deadly Sins - S05E11 - The One Who Stands Against a God (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 748622425,
+                "name": "The Seven Deadly Sins - S05E12 - We'll All Be Your Strength (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 514982126,
+                "name": "The Seven Deadly Sins - S05E13 - The End of a Long Journey (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 554383515,
+                "name": "The Seven Deadly Sins - S05E14 - Farewell, Seven Deadly Sins (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 596688076,
+                "name": "The Seven Deadly Sins - S05E15 - Fated Brothers (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 714676279,
+                "name": "The Seven Deadly Sins - S05E16 - The Final Battle (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 619607470,
+                "name": "The Seven Deadly Sins - S05E17 - The Voice Calling Your Name (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 597418990,
+                "name": "The Seven Deadly Sins - S05E18 - The King Sings Alone (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 734940536,
+                "name": "The Seven Deadly Sins - S05E19 - The Struggle (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 734756048,
+                "name": "The Seven Deadly Sins - S05E20 - Mortal Enemies (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 584759323,
+                "name": "The Seven Deadly Sins - S05E21 - What the Witch Had Always Wanted (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 577390441,
+                "name": "The Seven Deadly Sins - S05E22 - A Taste of Chaos (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 673369090,
+                "name": "The Seven Deadly Sins - S05E23 - An Everlasting Kingdom (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              },
+              {
+                "length": 633433329,
+                "name": "The Seven Deadly Sins - S05E24 - Heirs (Hi10 1080p NF Dual Audio WEBRip -KS-).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "fn51npjbehyab75",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "-KS-",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-11-04 22:30:42.424Z",
+            "url": "/torrents.php?id=69316&torrentid=960319"
+          }
+        ]
+      },
+      "id": "4szjtx2c8yhp1na",
+      "incomplete": false,
+      "notes": "-ZR- is JPN BD Remux+tenshi\n-KS- is tenshi with dub\nThe JPN BD is pretty badly lowpassed, but it's the only watchable video",
+      "theoreticalBest": "",
+      "trs": [
+        "lneqy18xls55mqf",
+        "xwid2h7ns3aqobb",
+        "fn51npjbehyab75"
+      ],
+      "updated": "2024-11-04 22:30:42.516Z"
+    }
+  ]
+}
