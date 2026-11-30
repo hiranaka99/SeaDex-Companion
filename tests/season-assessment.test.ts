@@ -141,7 +141,7 @@ const row = (result: ResultItem, group: string, part?: string): Release => {
 const takes = (listed: Release) =>
   listed.selected_files?.length ? episodeRangeLabel(listed.selected_files) : 'whole torrent'
 
-/** Babylonia's case: a season of 21 labelled `S01E00`–`S01E21`, its episode 0 titled like a special of the series. */
+/** Babylonia's case: a season of 21 labelled `S01E00`–`S01E21`, its file numbered 0 titled like a special of the series. */
 const leadingBatch = () =>
   release('Leading', [
     '[Leading] Anime - S01E00 - Initium Iter.mkv',
@@ -161,7 +161,7 @@ const initiumIter = (seasonEpisodes: number) =>
     },
   )
 
-test('an episode 0 labelled in the season is taken with it when Sonarr numbers a leading special before it, and the finale is kept', () => {
+test('a file labelled 0 in the season is taken with it when Sonarr numbers a leading special before it, and the finale is kept', () => {
   // AniList counts 22 episodes, one more than Sonarr's season, and Initium Iter sits directly before its first.
   const batch = leadingBatch()
   const result = assess({
@@ -180,7 +180,7 @@ test('an episode 0 labelled in the season is taken with it when Sonarr numbers a
   assert.ok(listed.selected_files?.includes('[Leading] Anime - S01E21.mkv'), 'the finale is kept')
 })
 
-test('an episode 0 labelled in the season is left out when AniList counts no more episodes than Sonarr, whatever special shares its title', () => {
+test('a file labelled 0 in the season is left out when AniList counts no more episodes than Sonarr, whatever special shares its title', () => {
   // Babylonia as AniList counts it: 21 episodes, as many as Sonarr's season, so Initium Iter is no leading episode.
   const batch = leadingBatch()
   const result = assess({
@@ -226,7 +226,7 @@ test('High School D×D Hero takes the file of the special directly before its se
   )
 })
 
-test('an episode 0 labelled in the season with no special to be is left out, and the finale is kept', () => {
+test('a file labelled 0 in the season with no special to be is left out, and the finale is kept', () => {
   const batch = leadingBatch()
   const result = assess({
     seasons: { 1: 21 },
@@ -589,7 +589,7 @@ test('a release with one numbered file more than the season competes equally wit
 })
 
 test('a release that numbers the leading episode competes equally with one that does not', () => {
-  // AniList counts 13 episodes where Sonarr has 12 and files episode 0 as a special.
+  // AniList counts 13 episodes where Sonarr has 12 and files the leading episode as a special.
   const numbered = (length: number) =>
     release(
       'Numbered',

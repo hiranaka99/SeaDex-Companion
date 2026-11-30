@@ -66,7 +66,7 @@ test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, whatever i
 test("replaying the real Mushoku Tensei Season 2 catalog gives the first part each release's file of Guardian Fitz", async () => {
   const { result, violations } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
   assert.deepEqual(violations, [])
-  // TVDB's Season 2 has 24 episodes, AniList's first part episode 0 and 1–12. Sonarr numbers its special "Guardian
+  // TVDB's Season 2 has 24 episodes, AniList's first part a leading episode and 1–12. Sonarr numbers its special "Guardian
   // Fitz" absolute 25, directly before the season's first episode at 26, so it leads the season. MTBB numbers it 00
   // and Diddy files it as `S00E02`; the first part takes either file, and the second part starts at episode 13. The
   // target comes first: compared on the first part's own files, Guardian Fitz among them, Diddy's are the larger.

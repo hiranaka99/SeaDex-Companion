@@ -285,7 +285,7 @@ test('a file labelled as the leading special is placed on it, and one labelled a
   assert.deepEqual(result.taken, names.slice(1))
 })
 
-test("an entry's episode 0 neither fills nor misses an episode of the anchor", () => {
+test("an entry's file numbered 0 neither fills nor misses an episode of the anchor", () => {
   const episodes = airedSeason(12, '2021-07-10', [{ title: 'Prologue' }])
   const anchor = { season: 1, episodes: range(1, 12), leading: [{ season: 0, episode: 1 }] }
   const whole = map(unlabelled(range(0, 12)), episodes, anchor)
@@ -296,7 +296,7 @@ test("an entry's episode 0 neither fills nor misses an episode of the anchor", (
   assert.deepEqual(short.missing, [1])
 })
 
-test('an episode 0 or a labelled special is left out when the anchor gives no leading episodes', () => {
+test('a file numbered 0 or labelled as a special is left out when the anchor gives no leading episodes', () => {
   const names = [...unlabelled(range(0, 12))]
   const episodes = airedSeason(12, '2021-07-10', [{ title: 'Prologue', air_date: '2021-07-03' }])
   const anchor = { season: 1, episodes: range(1, 12) }
@@ -308,7 +308,7 @@ test('an episode 0 or a labelled special is left out when the anchor gives no le
   assert.deepEqual(special.taken, labelled(1, range(1, 12)))
 })
 
-test("a number 0 ahead of another season's numbering is no episode 0 of the entry", () => {
+test("a number 0 ahead of another season's numbering is no leading episode of the entry", () => {
   // Numbered absolutely, "00" sits ahead of the first season, not of the second, whose anchor gives a leading special.
   const names = unlabelled(range(0, 24))
   const episodes = [{ season: 0, episode: 1, title: 'Prologue' }, ...series([12, 12])]

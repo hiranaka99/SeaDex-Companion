@@ -1154,8 +1154,8 @@ test('a whole-season batch with re-released episodes is one release with the sam
 })
 
 test('a season batch labelled with Sonarr’s numbers gives each part the episodes it labels, whatever specials it files', async () => {
-  // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and episode 0 as
-  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. This
+  // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and the leading episode as
+  // `S00E02`, while AniList counts the leading episode among the first part's 13 episodes and gives the second part 12. This
   // Sonarr season holds AniList's 25 episodes, so its first part is Sonarr's episodes 1–13: each file is looked up as
   // the Sonarr episode it labels, and the special it files says nothing about where the parts start.
   const name = (label: string) => `[Diddy] Mushoku Tensei - ${label} [1080p].mkv`
@@ -1230,7 +1230,7 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
 
 /**
  * Mushoku Tensei Season 2 in a library whose Sonarr season has `sonarrEpisodes` episodes numbered from 1: AniList
- * counts episode 0 among the first part's 13 and gives the second 12, and Sonarr files episode 0 as a special. MTBB's
+ * counts the leading episode among the first part's 13 and gives the second 12, and Sonarr files it as a special. MTBB's
  * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists the `groups` asked for (both by default) on both
  * parts. The library holds one group on episodes 1–12 and another on the rest. Sonarr's special is TVDB's "Guardian
  * Fitz", `S00E02`, which Sonarr numbers absolute 25, between Season 1's last episode at 24 and Season 2's first at 26;
@@ -1322,7 +1322,7 @@ test('the parts of a season with a leading episode own and take the Sonarr episo
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
 })
 
-test('a leading episode is recognised when no listed release numbers an episode 0', async () => {
+test('a leading episode is recognised when no listed release numbers a file 0', async () => {
   // Only Diddy's batch is listed, and it files Guardian Fitz as `S00E02` rather than numbering it 0.
   const { result, selected, diddy } = await assessLeadingEpisodeSeason(24, { groups: ['Diddy'] })
   assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })

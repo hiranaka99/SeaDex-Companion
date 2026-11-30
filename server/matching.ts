@@ -173,15 +173,15 @@ export function leadingSpecials(episodes: SonarrEpisode[], season: number, anili
  * AniList tells us which entries form a split season, while Sonarr's episode
  * list is sourced from TVDB and is authoritative for the episodes in it.
  *
- * AniList can count an episode 0 at the season's start that Sonarr files as a special, a leading episode. The
- * season has `leading` of them (`leadingSpecials`), up to the episodes Sonarr's season is short of AniList's count.
+ * AniList can count episodes at the season's start that Sonarr files as specials, its leading episodes. The
+ * season has `leadingEpisodes` of them (`leadingSpecials`), up to the episodes Sonarr's season is short of AniList's count.
  * They are noted on the first part, which is that many shorter in Sonarr's numbering; without them, the episodes
  * Sonarr's season is short fall on the last part.
  */
 export function effectiveSeasonParts(
   local: Pick<LocalSeason, 'episode_numbers'>,
   parts: ChainPart[],
-  leading = 0,
+  leadingEpisodes = 0,
 ): ChainPart[] {
   const episodeNumbers = [
     ...new Set<number>(
@@ -190,7 +190,7 @@ export function effectiveSeasonParts(
   ].sort((left, right) => left - right)
   if (!episodeNumbers.length || !parts.length) return parts
   const anilistEpisodes = parts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0)
-  const leadingCount = Math.max(0, Math.min(leading, anilistEpisodes - episodeNumbers.length))
+  const leadingCount = Math.max(0, Math.min(leadingEpisodes, anilistEpisodes - episodeNumbers.length))
   const leadingNote = leadingCount ? { leadingEpisodes: leadingCount } : {}
 
   if (parts.length === 1) {
