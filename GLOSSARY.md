@@ -28,8 +28,12 @@ A library is **connected** when at least one library instance, primary or additi
 One piece of a season that SeaDex lists releases for separately, labelled as SeaDex labels it ("Cour 2", "Part 1"); a season SeaDex does not split has a single unnamed part.
 _Avoid_: cour (except as a part's label)
 
+**Season layout**:
+How one Sonarr season divides into parts: each part's SeaDex entry and the Sonarr episodes it holds, whether the season is a split season and which seasons it is split with, and the leading episodes of its first part. Every season of a title is laid out together, as one AniList entry can span several seasons and several entries can share one (Mushoku Tensei Season 2: two parts, the first holding Sonarr's episodes 1–12 and a leading episode, the second 13–24).
+_Avoid_: season mapping (the user's manual match of a season), part boundaries (only one aspect of it)
+
 **Leading episode**:
-An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised when the Sonarr season is shorter than AniList's count and a release listed on the season's first part numbers an episode 0. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts. The first part takes its file when Sonarr has a special to place it on: the one whose title it names, or else the only special airing in the 14 days up to the entry's first episode. Without one, or with several, the file is left out.
+An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised from AniList and Sonarr alone: the Sonarr season is shorter than AniList's count, and Sonarr's absolute numbering puts as many specials directly before the season's first episode (Guardian Fitz is absolute 25, between Season 1's last episode at 24 and Season 2's first at 26). Most specials there are OVAs or movies AniList does not count, which the count tells apart. A special Sonarr gives no absolute number is never a leading episode. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts, and the first part takes a release's file for it.
 _Avoid_: episode 0 (a release may file it as a special instead), special (it is one only in Sonarr), prologue
 
 **Split season**:
@@ -49,7 +53,7 @@ A release that numbers several seasons of a title in one run, without telling th
 _Avoid_: whole release (a split season's), multi-series release (each series is numbered from 1), season batch (one season's episodes)
 
 **Season scope**:
-The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, and read the same way wherever they are counted, sized or downloaded. A movie, or Sonarr's season of specials, has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
+The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, read the same way wherever they are counted, sized or downloaded. A movie, or Sonarr's season of specials, has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Excluded release**:

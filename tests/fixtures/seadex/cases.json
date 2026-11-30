@@ -207,7 +207,7 @@
   {
     "fixture": "mushoku-tensei-s2.json",
     "fetched": "2026-11-29",
-    "about": "Mushoku Tensei: Jobless Reincarnation Season 2 (AniList 146065 and 166873): MTBB's batch on Nyaa numbered 0–24, and Diddy's numbered S02E01–S02E24 with episode 0 filed as \"S00E02 - Guardian Fitz\", both listed on both parts, beside per-cour copies of both on AB. The Sonarr episodes are TVDB's, saved on 2026-11-30: season 2 is absolute 26–49, and \"Guardian Fitz\" (S00E02) airs on 2023-07-03, a week before its first episode.",
+    "about": "Mushoku Tensei: Jobless Reincarnation Season 2 (AniList 146065 and 166873): MTBB's batch on Nyaa numbered 0–24, and Diddy's numbered S02E01–S02E24 with episode 0 filed as \"S00E02 - Guardian Fitz\", both listed on both parts, beside per-cour copies of both on AB. The Sonarr episodes are TVDB's, saved on 2026-11-30: season 2 is absolute 26–49, and \"Guardian Fitz\" (S00E02) is absolute 25, directly before its first episode, so it leads the season.",
     "cases": [
       {
         "name": "season 2",
@@ -390,7 +390,7 @@
   {
     "fixture": "fate-grand-order-babylonia.json",
     "fetched": "2026-11-30",
-    "about": "Fate/Grand Order: Absolute Demonic Front - Babylonia (AniList 103275): PMR's remux labelled S01E01–S01E21 with \"S00E05 Initium Iter\", best, and hchcsen's batch labelled S01E00–S01E21 on Nyaa and S01E01–S01E21 on AB. TVDB's one season of 21 episodes is absolute 5–25; its episode 0, \"Episode 0 Initium Iter\", is the special S00E05. The Sonarr episodes are TVDB's, saved on the same day.",
+    "about": "Fate/Grand Order: Absolute Demonic Front - Babylonia (AniList 103275): PMR's remux labelled S01E01–S01E21 with \"S00E05 Initium Iter\", best, and hchcsen's batch labelled S01E00–S01E21 on Nyaa and S01E01–S01E21 on AB. TVDB's one season of 21 episodes is absolute 5–25; its episode 0, \"Episode 0 Initium Iter\", is the special S00E05 at absolute 4, which AniList does not count, so it leads no season. The Sonarr episodes are TVDB's, saved on the same day.",
     "cases": [
       {
         "name": "season 1",

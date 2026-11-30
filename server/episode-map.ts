@@ -1,14 +1,7 @@
 // The episode map: which Sonarr episode each file of a release is, and which of its files a SeaDex entry's episodes
 // take. Pure: it reads no network, no clock and no library state.
 
-import {
-  CREDITLESS,
-  VIDEO_FILE,
-  episodeFromFilename,
-  episodeName,
-  episodeTitle,
-  type ParsedEpisode,
-} from '../shared/releases.js'
+import { CREDITLESS, VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { SonarrEpisode } from './types.js'
 
@@ -125,12 +118,15 @@ export interface EpisodeRef {
  * Where a release's SeaDex entry stands in Sonarr, the only thing the caller says about AniList: the Sonarr `season`
  * and the `episodes` of it the entry covers (the whole season, one part of it, or the season's share of a split
  * season). A split season's entry that starts in an earlier Sonarr season gives `entryStart`, the place of the
- * entry's first episode among the series' regular episodes in season and episode order, counted from 1.
+ * entry's first episode among the series' regular episodes in season and episode order, counted from 1. The first
+ * part of a season with leading episodes gives them as `leading`, the specials Sonarr files them as in its absolute
+ * order (see `leadingSpecials`).
  */
 export interface EpisodeAnchor {
   season: number
   episodes: number[]
   entryStart?: number
+  leading?: EpisodeRef[]
 }
 
 export interface EpisodeMapInput {
@@ -197,7 +193,6 @@ export const regularEpisodes = (episodes: SonarrEpisode[]): SonarrEpisode[] =>
 /** Sonarr's regular episodes of one series in season and episode order, ready for lookups. */
 interface EpisodeIndex {
   regular: SonarrEpisode[]
-  specials: SonarrEpisode[]
   /** The place in `regular` of each season's last episode. */
   seasonEnd: Map<number, number>
   /** Each regular episode's place in `regular`, by `season:episode`. */
@@ -209,7 +204,6 @@ function episodeIndex(episodes: SonarrEpisode[]): EpisodeIndex {
   const regular = regularEpisodes(episodes)
   return {
     regular,
-    specials: episodes.filter(episode => episode.season === 0),
     seasonEnd: new Map(regular.map((episode, place) => [episode.season, place])),
     place: new Map(regular.map((episode, place) => [episodeKey(episode), place])),
     byAbsolute: new Map(regular.flatMap(episode => (episode.absolute ? [[episode.absolute, episode] as const] : []))),
@@ -294,30 +288,43 @@ function starts(index: EpisodeIndex, anchor: EpisodeAnchor) {
   }
 }
 
-/** The days up to the air date of an entry's first episode in which its episode 0 may air as a special. */
-const LEADING_DAYS = 14
-const DAY = 86_400_000
-
 /**
- * The special an entry's leading-episode file is: the one whose title matches the episode title the file names after
- * its episode number, one holding every word of the other ("Initium Iter" and "Episode 0 Initium Iter"), or else the
- * only special airing in the `LEADING_DAYS` up to the air date of the entry's first episode. Null when neither picks
- * out one special: a title that matches several specials places the file on none.
+ * The release's file for each of the anchor's leading specials, by the special it is: the file labelled as it, or
+ * for the special directly before the season, the file the release numbers 0 where `numbering` puts its 1 on the
+ * entry's first episode. Of a multi-series release, only the season's own series counts (`seriesFiles`). A special
+ * that more than one file names gets none.
  */
-function leadingSpecial(index: EpisodeIndex, file: ListedFile, first: SonarrEpisode | undefined): SonarrEpisode | null {
-  const named = titleWords(episodeName(file.name) || '')
-  const holds = (outer: Set<string>, inner: Set<string>) => inner.size > 0 && [...inner].every(word => outer.has(word))
-  const byTitle = index.specials.filter(special => {
-    const title = titleWords(special.title || '')
-    return holds(named, title) || holds(title, named)
+function leadingFiles(
+  index: EpisodeIndex,
+  anchor: EpisodeAnchor,
+  files: ListedFile[],
+  numbered: EpisodeFile[],
+  primary: number | null,
+  numbering: Numbering,
+  titles: string[],
+): Map<ListedFile, EpisodeRef> {
+  const leading = anchor.leading || []
+  if (!leading.length) return new Map()
+  const { entryStart } = starts(index, anchor)
+  const first = entryStart === undefined ? undefined : index.regular[entryStart]
+  const numberedZero = numbered.flatMap(item =>
+    item.episode.episode === 0 &&
+    (item.episode.season === null || item.episode.season === primary) &&
+    first !== undefined &&
+    numbering({ ...item, episode: { ...item.episode, episode: 1 } }) === first
+      ? [{ ...item, special: leading[leading.length - 1] }]
+      : [],
+  )
+  const labelled = numberedEpisodes(files).flatMap(item => {
+    const special = leading.find(ref => item.episode.season === 0 && ref.episode === item.episode.episode)
+    return special ? [{ ...item, special }] : []
   })
-  if (byTitle.length) return byTitle.length === 1 ? byTitle[0] : null
-  const aired = Date.parse(first?.air_date || '')
-  const near = index.specials.filter(special => {
-    const ahead = (aired - Date.parse(special.air_date || '')) / DAY
-    return ahead >= 0 && ahead <= LEADING_DAYS
-  })
-  return near.length === 1 ? near[0] : null
+  const named = seriesFiles([...numberedZero, ...labelled], titles, item => episodeKey(item.special))
+  return new Map(
+    named.flatMap(item =>
+      named.filter(other => other.special === item.special).length === 1 ? [[item.file, item.special] as const] : [],
+    ),
+  )
 }
 
 /** The season a release labels most of its regular episodes with, preferring the anchor's own; null for none. */
@@ -341,9 +348,10 @@ const outscores = (left: number[], right: number[]): boolean =>
  * to the way listed first in `numberings`. Where files of several series land on one episode, only the series
  * named like the season's `titles` keeps its files (`seriesFiles`).
  *
- * The file the release numbers 0 in the entry's own numbering, where its 1 is the entry's first episode, is the
- * entry's leading-episode file. It never takes a regular episode's place: it is placed on a special by
- * `leadingSpecial`, or nowhere, and only the entry's first part takes it.
+ * An anchor with leading episodes takes a release's file for each of its leading specials: the file labelled as that
+ * special (`S00E02`), or for the one directly before the season, the file the release numbers 0 in the entry's own
+ * numbering, where its 1 is the entry's first episode. A special two files name takes neither. Without leading
+ * episodes, a file numbered 0 or labelled as a special is placed nowhere: it never takes a regular episode's place.
  */
 export function mapEpisodes({
   files,
@@ -380,32 +388,15 @@ export function mapEpisodes({
     }
   })
   const best = tried.reduce((chosen, numbering) => (outscores(numbering.score, chosen.score) ? numbering : chosen))
-  const { entryStart, partStart } = starts(index, anchor)
-  const first = entryStart === undefined ? undefined : index.regular[entryStart]
-  // The entry's leading-episode file: the one it numbers 0 where its episode 1 is the entry's first episode.
-  const leadingFiles = seriesFiles(
-    numbered.filter(
-      item =>
-        item.episode.episode === 0 &&
-        (item.episode.season === null || item.episode.season === primary) &&
-        first !== undefined &&
-        best.numbering({ ...item, episode: { ...item.episode, episode: 1 } }) === first,
-    ),
-    titles,
-    () => 0,
-  )
-  const leading = leadingFiles.length === 1 ? leadingFiles[0].file : undefined
-  const special = leading && leadingSpecial(index, leading, first)
+  const leading = leadingFiles(index, anchor, files, numbered, primary, best.numbering, titles)
   const placed = files.map(file => {
-    const to = file === leading ? special : best.placed.get(file)
+    const to = leading.get(file) ?? best.placed.get(file)
     return { file, episode: to ? { season: to.season, episode: to.episode } : null }
   })
   const own = ({ episode }: PlacedFile) => episode !== null && target.has(episodeKey(episode))
   // A file whose episode cannot be read may be any episode of the entry.
   const whole = !placed.some(own) && holdsUnreadEpisodes(files)
-  // The leading episode is the first part's.
-  const takesLeading = Boolean(special) && partStart === entryStart
-  const taken = placed.flatMap(item => (own(item) || (takesLeading && item.file === leading) ? [item.file] : []))
+  const taken = placed.flatMap(item => (own(item) || leading.has(item.file) ? [item.file] : []))
   // The fit is judged on the season the release is read in for the anchor, so a batch's other seasons never
   // exclude it here.
   const primaryFiles = numbered.filter(({ episode }) => episode.season === primary)

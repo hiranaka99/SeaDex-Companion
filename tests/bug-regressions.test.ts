@@ -1154,8 +1154,8 @@ test('a whole-season batch with re-released episodes is one release with the sam
 })
 
 test('a season batch labelled with Sonarr’s numbers gives each part the episodes it labels, whatever specials it files', async () => {
-  // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and episode 0 as
-  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. This
+  // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and the leading episode as
+  // `S00E02`, while AniList counts the leading episode among the first part's 13 episodes and gives the second part 12. This
   // Sonarr season holds AniList's 25 episodes, so its first part is Sonarr's episodes 1–13: each file is looked up as
   // the Sonarr episode it labels, and the special it files says nothing about where the parts start.
   const name = (label: string) => `[Diddy] Mushoku Tensei - ${label} [1080p].mkv`
@@ -1230,12 +1230,19 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
 
 /**
  * Mushoku Tensei Season 2 in a library whose Sonarr season has `sonarrEpisodes` episodes numbered from 1: AniList
- * counts episode 0 among the first part's 13 and gives the second 12, and Sonarr files episode 0 as a special. MTBB's
- * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists both on both parts. The library holds one group
- * on episodes 1–12 and another on the rest. Sonarr's specials are TVDB's "Guardian Fitz", `S00E02`, airing a week
- * ahead of the season, unless `specials` is false.
+ * counts the leading episode among the first part's 13 and gives the second 12, and Sonarr files it as a special. MTBB's
+ * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists the `groups` asked for (both by default) on both
+ * parts. The library holds one group on episodes 1–12 and another on the rest. Sonarr's special is TVDB's "Guardian
+ * Fitz", `S00E02`, which Sonarr numbers absolute 25, between Season 1's last episode at 24 and Season 2's first at 26;
+ * `special` 'unnumbered' gives it no absolute number, and 'none' leaves it out.
  */
-async function assessLeadingEpisodeSeason(sonarrEpisodes: number, { specials = true } = {}) {
+async function assessLeadingEpisodeSeason(
+  sonarrEpisodes: number,
+  {
+    special = 'numbered',
+    groups = ['MTBB', 'Diddy'],
+  }: { special?: 'numbered' | 'unnumbered' | 'none'; groups?: string[] } = {},
+) {
   const mtbb = Array.from({ length: 25 }, (_, index) => ({
     name: `[MTBB] Mushoku Tensei S2 - ${String(index).padStart(2, '0')} (BD 1080p).mkv`,
     length: 3_000_000_000 + index,
@@ -1255,10 +1262,11 @@ async function assessLeadingEpisodeSeason(sonarrEpisodes: number, { specials = t
     tags: [],
     files,
   })
+  const torrents = [torrent('MTBB', 'e', mtbb), torrent('Diddy', 'd', diddy)]
   const entry = (alID: number) => ({
     alID,
     notes: '',
-    expand: { trs: [torrent('MTBB', 'e', mtbb), torrent('Diddy', 'd', diddy)] },
+    expand: { trs: torrents.filter(listed => groups.includes(listed.releaseGroup)) },
   })
   const best = await seadexBest({ loadPage: async () => ({ totalPages: 1, items: [entry(146065), entry(166873)] }) })
   const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
@@ -1269,12 +1277,13 @@ async function assessLeadingEpisodeSeason(sonarrEpisodes: number, { specials = t
     episode_numbers: range(1, sonarrEpisodes),
     groups_by_episode: { First: range(1, 12), Second: range(13, sonarrEpisodes) },
   }
+  const guardianFitz = { season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }
   const episodes = [
-    ...(specials ? [{ season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }] : []),
+    ...(special === 'none' ? [] : [special === 'numbered' ? { ...guardianFitz, absolute: 25 } : guardianFitz]),
     ...range(1, sonarrEpisodes).map(episode => ({
       season: 2,
       episode,
-      absolute: 23 + episode,
+      absolute: 25 + episode,
       ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
     })),
   ]
@@ -1306,31 +1315,42 @@ async function assessLeadingEpisodeSeason(sonarrEpisodes: number, { specials = t
 test('the parts of a season with a leading episode own and take the Sonarr episodes after it', async () => {
   const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24)
   assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
-  // MTBB numbers the leading episode with the first part; Diddy's `S00E02` is not among its regular episodes.
+  // The first part takes each batch's file of Guardian Fitz: MTBB's numbered 00 and Diddy's labelled `S00E02`.
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
-  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
 })
 
-test('a leading episode with no special in Sonarr leaves its file out, and the parts still start after it', async () => {
-  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { specials: false })
+test('a leading episode is recognised when no listed release numbers a file 0', async () => {
+  // Only Diddy's batch is listed, and it files Guardian Fitz as `S00E02` rather than numbering it 0.
+  const { result, selected, diddy } = await assessLeadingEpisodeSeason(24, { groups: ['Diddy'] })
   assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
-  // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it.
-  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 13))
-  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
-  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
 })
 
-test('a season with a leading episode that Sonarr holds only part of still cuts each batch at episode 13', async () => {
-  // Sonarr lists 23 of the season's 24 regular episodes, so the season is two short of AniList's 25.
-  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(23)
-  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
-  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
-  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13, 24))
-  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
-  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13, 24))
+test('a season whose special Sonarr gives no absolute number has no leading episode, and its last part takes the shortfall', async () => {
+  for (const special of ['unnumbered', 'none'] as const) {
+    const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
+    // The first part is Sonarr's episodes 1–13, so the group holding 1–12 no longer holds all of it.
+    assert.deepEqual(result.owned_by_part, { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
+    // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it.
+    assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14), special)
+    assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14), special)
+    assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14), special)
+    assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(14), special)
+  }
+})
+
+test('a season more episodes short of AniList than Sonarr numbers specials before it has no leading episode', async () => {
+  // Sonarr lists 23 of the season's 24 regular episodes, so the season is two short of AniList's 25, while only
+  // Guardian Fitz sits directly before its first episode.
+  const { selected, mtbb, diddy } = await assessLeadingEpisodeSeason(23)
+  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14))
+  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14, 24))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14))
+  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(14, 24))
 })
 
 test('a number in the series title is never read as the episode number', () => {

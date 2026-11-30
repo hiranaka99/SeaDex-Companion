@@ -40,24 +40,39 @@ const labelled = (group: string, season: number, episodes: number[]) =>
 const unlabelled = (group: string, episodes: number[]) =>
   episodes.map(episode => `[${group}] Anime - ${pad(episode)}.mkv`)
 
+/** A special as Sonarr lists it, with its absolute number when Sonarr numbers it among the regular episodes. */
+interface Special {
+  episodeNumber: number
+  title: string
+  airDate?: string
+  absoluteEpisodeNumber?: number
+}
+
 /**
- * Sonarr's episode resources of a series of `seasons` (season → episode count), numbered absolutely unless
- * `absolute` is false, with `specials` as season 0.
+ * Sonarr's episode resources of a series of `seasons` (season → episode count), numbered absolutely in order unless
+ * `absolute` is false, with `specials` as season 0. A season listed in `absoluteFrom` numbers its first episode from
+ * there, so a special can sit between it and the season before.
  */
 function sonarrEpisodes(
   seasons: Record<number, number>,
-  { absolute = true, specials = [] as { episodeNumber: number; title: string; airDate?: string }[] } = {},
+  {
+    absolute = true,
+    specials = [],
+    absoluteFrom = {},
+  }: { absolute?: boolean; specials?: Special[]; absoluteFrom?: Record<number, number> } = {},
 ) {
   let place = 0
   return [
     ...specials.map(special => ({ seasonNumber: 0, ...special })),
-    ...Object.entries(seasons).flatMap(([season, count]) =>
-      range(1, count).map(episodeNumber => ({
+    ...Object.entries(seasons).flatMap(([season, count]) => {
+      const from = absoluteFrom[Number(season)]
+      if (from) place = from - 1
+      return range(1, count).map(episodeNumber => ({
         seasonNumber: Number(season),
         episodeNumber,
         ...(absolute ? { absoluteEpisodeNumber: ++place } : {}),
-      })),
-    ),
+      }))
+    }),
   ]
 }
 
@@ -126,7 +141,7 @@ const row = (result: ResultItem, group: string, part?: string): Release => {
 const takes = (listed: Release) =>
   listed.selected_files?.length ? episodeRangeLabel(listed.selected_files) : 'whole torrent'
 
-/** Babylonia's case: a season of 21 labelled `S01E00`–`S01E21`, its episode 0 titled like a special of the series. */
+/** Babylonia's case: a season of 21 labelled `S01E00`–`S01E21`, its file numbered 0 titled like a special of the series. */
 const leadingBatch = () =>
   release('Leading', [
     '[Leading] Anime - S01E00 - Initium Iter.mkv',
@@ -134,17 +149,27 @@ const leadingBatch = () =>
     '[Leading] Anime - NCOP.mkv',
   ])
 
-test("an episode 0 labelled in the season is taken with it when it is a special's title, and the finale is kept", () => {
+/** Babylonia's Sonarr series: Initium Iter is `S00E05` at absolute 4, directly before the season's first at 5. */
+const initiumIter = (seasonEpisodes: number) =>
+  sonarrEpisodes(
+    { 1: seasonEpisodes },
+    {
+      specials: [
+        { episodeNumber: 5, title: 'Episode 0 Initium Iter', airDate: '2019-10-05', absoluteEpisodeNumber: 4 },
+      ],
+      absoluteFrom: { 1: 5 },
+    },
+  )
+
+test('a file labelled 0 in the season is taken with it when Sonarr numbers a leading special before it, and the finale is kept', () => {
+  // AniList counts 22 episodes, one more than Sonarr's season, and Initium Iter sits directly before its first.
   const batch = leadingBatch()
   const result = assess({
     seasons: { 1: 21 },
     season: 1,
-    chain: [entry(1, 100, 21)],
+    chain: [entry(1, 100, 22)],
     best: new Map([[100, seadexEntry([batch])]]),
-    episodes: sonarrEpisodes(
-      { 1: 21 },
-      { specials: [{ episodeNumber: 5, title: 'Episode 0 Initium Iter', airDate: '2019-10-05' }] },
-    ),
+    episodes: initiumIter(21),
   })
   const listed = row(result, 'Leading')
   assert.equal(listed.target, true)
@@ -155,7 +180,53 @@ test("an episode 0 labelled in the season is taken with it when it is a special'
   assert.ok(listed.selected_files?.includes('[Leading] Anime - S01E21.mkv'), 'the finale is kept')
 })
 
-test('an episode 0 labelled in the season with no special to be is left out, and the finale is kept', () => {
+test('a file labelled 0 in the season is left out when AniList counts no more episodes than Sonarr, whatever special shares its title', () => {
+  // Babylonia as AniList counts it: 21 episodes, as many as Sonarr's season, so Initium Iter is no leading episode.
+  const batch = leadingBatch()
+  const result = assess({
+    seasons: { 1: 21 },
+    season: 1,
+    chain: [entry(1, 100, 21)],
+    best: new Map([[100, seadexEntry([batch])]]),
+    episodes: initiumIter(21),
+  })
+  assert.deepEqual(
+    row(result, 'Leading').selected_files,
+    batch.source_files!.slice(1, 22).map(file => file.name),
+  )
+})
+
+test('High School D×D Hero takes the file of the special directly before its season, not the OVA before that', () => {
+  // Sonarr numbers the 2015 OVA absolute 13 and "Holiness Behind the Gym" 14, directly before the season's first
+  // episode at 15. AniList counts one episode more than Sonarr's season, so only the special at 14 leads it.
+  const batch = release('Hero', [
+    '[Hero] Anime - S00E01 - OVA.mkv',
+    '[Hero] Anime - S00E02 - Holiness Behind the Gym.mkv',
+    ...labelled('Hero', 2, range(1, 12)),
+  ])
+  const result = assess({
+    seasons: { 1: 12, 2: 12 },
+    season: 2,
+    chain: [entry(1, 100, 12), entry(2, 200, 13)],
+    best: new Map([[200, seadexEntry([batch])]]),
+    episodes: sonarrEpisodes(
+      { 1: 12, 2: 12 },
+      {
+        specials: [
+          { episodeNumber: 1, title: 'OVA', absoluteEpisodeNumber: 13 },
+          { episodeNumber: 2, title: 'Holiness Behind the Gym', absoluteEpisodeNumber: 14 },
+        ],
+        absoluteFrom: { 2: 15 },
+      },
+    ),
+  })
+  assert.deepEqual(
+    row(result, 'Hero').selected_files,
+    batch.source_files!.slice(1).map(file => file.name),
+  )
+})
+
+test('a file labelled 0 in the season with no special to be is left out, and the finale is kept', () => {
   const batch = leadingBatch()
   const result = assess({
     seasons: { 1: 21 },
@@ -518,7 +589,7 @@ test('a release with one numbered file more than the season competes equally wit
 })
 
 test('a release that numbers the leading episode competes equally with one that does not', () => {
-  // AniList counts 13 episodes where Sonarr has 12 and files episode 0 as a special.
+  // AniList counts 13 episodes where Sonarr has 12 and files the leading episode as a special.
   const numbered = (length: number) =>
     release(
       'Numbered',
@@ -537,7 +608,10 @@ test('a release that numbers the leading episode competes equally with one that 
       season: 1,
       chain: [entry(1, 100, 13)],
       best: new Map([[100, seadexEntry(releases)]]),
-      episodes: sonarrEpisodes({ 1: 12 }, { specials: [{ episodeNumber: 1, title: 'Initium Iter' }] }),
+      episodes: sonarrEpisodes(
+        { 1: 12 },
+        { specials: [{ episodeNumber: 1, title: 'Initium Iter', absoluteEpisodeNumber: 1 }], absoluteFrom: { 1: 2 } },
+      ),
     })
     assert.equal(takes(row(result, 'Numbered')), 'Eps 0–12', 'the leading episode is taken with the season')
     return result.releases.find(listed => listed.target)?.releaseGroup

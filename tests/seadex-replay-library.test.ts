@@ -43,7 +43,8 @@ test("a replay numbers the episodes of each Sonarr season's count in order, with
 })
 
 test('a replay given a saved Sonarr episode list builds its episodes as the library reader does', async () => {
-  // TVDB's Babylonia: its 21 episodes are absolute 5–25, and "Episode 0 Initium Iter" is the special S00E05.
+  // TVDB's Babylonia: its 21 episodes are absolute 5–25, and "Episode 0 Initium Iter" is the special S00E05, absolute
+  // 4, directly before them.
   const { item, assumed } = await replayCatalog([], {
     season: 1,
     seasons: [{ season: 1, parts: [{ alid: 103275, episodes: 21 }] }],
@@ -56,7 +57,7 @@ test('a replay given a saved Sonarr episode list builds its episodes as the libr
   )
   assert.deepEqual(
     episodes.find(episode => episode.season === 0 && episode.episode === 5),
-    { season: 0, episode: 5, title: 'Episode 0 Initium Iter', air_date: '2019-08-04' },
+    { season: 0, episode: 5, absolute: 4, title: 'Episode 0 Initium Iter', air_date: '2019-08-04' },
   )
   assert.equal(item.seasons[1].episode_count, 21)
   assert.deepEqual(assumed, [])
@@ -119,11 +120,16 @@ test('the command-line replay takes the Sonarr seasons as episode counts or a sa
   )
   assert.doesNotMatch(counted, /assumed/)
   assert.match(counted, /FFF \(Nyaa\) · Eps 13–24/)
+  // Babylonia as if AniList counted Initium Iter, one episode more than Sonarr's season of 21.
+  const babylonia = ['--from', 'tests/fixtures/seadex/fate-grand-order-babylonia.json', '--alid', '103275']
   const saved = await replayCommand(
-    ...['--from', 'tests/fixtures/seadex/fate-grand-order-babylonia.json', '--alid', '103275', '--episodes', '21'],
+    ...[...babylonia, '--episodes', '22'],
     ...['--sonarr-episodes', 'tests/fixtures/sonarr/fate-grand-order-babylonia-episodes.json'],
   )
   assert.doesNotMatch(saved, /assumed/)
-  // Only the saved list has the special hchcsen's S01E00 is, so the season takes its every file.
+  // Only the saved list numbers Initium Iter directly before the season, so the season takes hchcsen's S01E00 with
+  // it, its every file; counted, the season has no special before it and leaves that file out.
   assert.match(saved, /hchcsen \(Nyaa\) · whole torrent/)
+  const countedBabylonia = await replayCommand(...[...babylonia, '--episodes', '22', '--sonarr', '21'])
+  assert.match(countedBabylonia, /hchcsen \(Nyaa\) · Eps 1–21 · 21 files/)
 })

@@ -263,91 +263,56 @@ test('a release labelled S01E00-S01E21 for a season of 21 takes episodes 1-21, t
   assert.equal(result.misfit, undefined)
 })
 
-test("an entry's episode 0 comes with the first part when a special has its title", () => {
-  // Babylonia's episode 0 and Sonarr's specials, the one it is airing two months ahead of episode 1.
-  const specials = [
-    { title: 'Fate/Grand Order -First Order-', air_date: '2016-12-31' },
-    { title: 'Episode 0 Initium Iter', air_date: '2019-08-04' },
-    { title: 'Summary I - The Beginning of the Journey', air_date: '2019-12-21' },
-  ]
-  const cases = [
-    { leading: 'Fate Grand Order - Absolute Demonic Front Babylonia S01E00 Initium Iter.mkv', specials },
-    // A file's title can also hold the special's, with the encode named after it.
-    { leading: 'Show.S01E00.Initium.Iter.1080p.BluRay.x264-GRP.mkv', specials: [{ title: 'Initium Iter' }] },
-  ]
-  for (const { leading, specials: listed } of cases) {
-    const names = [leading, ...labelled(1, range(1, 21))]
-    const episodes = airedSeason(21, '2019-10-05', [{ title: 'Recap', air_date: '2019-10-01' }, ...listed])
-    const first = map(names, episodes, { season: 1, episodes: range(1, 11) })
-    assert.equal(first.placed[leading], `S00E0${listed.length === 1 ? 2 : 3}`, leading)
-    assert.deepEqual(first.taken, names.slice(0, 12), leading)
-    // A later part keeps to its own episodes.
-    assert.deepEqual(map(names, episodes, { season: 1, episodes: range(12, 21) }).taken, names.slice(12), leading)
-  }
-  // A title two specials share places it on neither.
-  const shared = map(
-    ['Show.S01E00.Prologue.mkv', ...labelled(1, range(1, 12))],
-    airedSeason(12, '2019-10-05', [{ title: 'Prologue Part 1' }, { title: 'Prologue Part 2' }]),
-    { season: 1, episodes: range(1, 12) },
-  )
-  assert.equal(shared.placed['Show.S01E00.Prologue.mkv'], null)
+test("the file an entry numbers 0 is placed on the leading special directly before the season, which the first part's anchor gives", () => {
+  // High School D×D Hero: Sonarr's 2015 OVA is `S00E01` and "Holiness Behind the Gym" `S00E02`, and only the latter
+  // leads the season.
+  const leading = 'Show.S01E00.Holiness.Behind.the.Gym.1080p.mkv'
+  const names = [leading, ...labelled(1, range(1, 21))]
+  const episodes = airedSeason(21, '2018-04-10', [{ title: 'OVA' }, { title: 'Holiness Behind the Gym' }])
+  const first = map(names, episodes, { season: 1, episodes: range(1, 11), leading: [{ season: 0, episode: 2 }] })
+  assert.equal(first.placed[leading], 'S00E02')
+  assert.deepEqual(first.taken, names.slice(0, 12))
+  // A later part keeps to its own episodes.
+  assert.deepEqual(map(names, episodes, { season: 1, episodes: range(12, 21) }).taken, names.slice(12))
 })
 
-test("an entry's episode 0 comes with it when it is the only special airing in the 14 days up to episode 1", () => {
-  const names = unlabelled(range(0, 12))
-  const anchor = { season: 1, episodes: range(1, 12) }
-  const only = map(
-    names,
-    airedSeason(12, '2021-07-10', [
-      { title: 'Prologue', air_date: '2021-06-26' },
-      { title: 'Recap', air_date: '2021-12-01' },
-    ]),
-    anchor,
-  )
-  assert.equal(only.placed['[Group] Show - 00 [1080p].mkv'], 'S00E01')
-  assert.deepEqual(only.taken, names)
+test('a file labelled as the leading special is placed on it, and one labelled as another special is not', () => {
+  const names = ['Show.S00E01.OVA.mkv', 'Show.S00E02.Holiness.Behind.the.Gym.mkv', ...labelled(1, range(1, 12))]
+  const episodes = airedSeason(12, '2018-04-10', [{ title: 'OVA' }, { title: 'Holiness Behind the Gym' }])
+  const result = map(names, episodes, { season: 1, episodes: range(1, 12), leading: [{ season: 0, episode: 2 }] })
+  assert.equal(result.placed['Show.S00E01.OVA.mkv'], null)
+  assert.equal(result.placed['Show.S00E02.Holiness.Behind.the.Gym.mkv'], 'S00E02')
+  assert.deepEqual(result.taken, names.slice(1))
 })
 
-test("an entry's episode 0 neither fills nor misses an episode of the anchor", () => {
-  const specials = [{ title: 'Prologue', air_date: '2021-06-26' }]
-  const anchor = { season: 1, episodes: range(1, 12) }
-  const whole = map(unlabelled(range(0, 12)), airedSeason(12, '2021-07-10', specials), anchor)
+test("an entry's file numbered 0 neither fills nor misses an episode of the anchor", () => {
+  const episodes = airedSeason(12, '2021-07-10', [{ title: 'Prologue' }])
+  const anchor = { season: 1, episodes: range(1, 12), leading: [{ season: 0, episode: 1 }] }
+  const whole = map(unlabelled(range(0, 12)), episodes, anchor)
   assert.equal(whole.placed['[Group] Show - 00 [1080p].mkv'], 'S00E01')
   assert.deepEqual(whole.missing, [])
-  const short = map(unlabelled([0, ...range(2, 12)]), airedSeason(12, '2021-07-10', specials), anchor)
+  const short = map(unlabelled([0, ...range(2, 12)]), episodes, anchor)
   assert.equal(short.placed['[Group] Show - 00 [1080p].mkv'], 'S00E01')
   assert.deepEqual(short.missing, [1])
 })
 
-test('an episode 0 with no special to place it on, or with several, is left out', () => {
-  const names = unlabelled(range(0, 12))
+test('a file numbered 0 or labelled as a special is left out when the anchor gives no leading episodes', () => {
+  const names = [...unlabelled(range(0, 12))]
+  const episodes = airedSeason(12, '2021-07-10', [{ title: 'Prologue', air_date: '2021-07-03' }])
   const anchor = { season: 1, episodes: range(1, 12) }
-  const cases = {
-    'no special': [],
-    'none in the 14 days': [{ title: 'Prologue', air_date: '2021-06-25' }],
-    'two in the 14 days': [
-      { title: 'Prologue', air_date: '2021-06-26' },
-      { title: 'Recap', air_date: '2021-07-10' },
-    ],
-    'no air date': [{ title: 'Prologue' }],
-  }
-  for (const [name, specials] of Object.entries(cases)) {
-    const result = map(names, airedSeason(12, '2021-07-10', specials), anchor)
-    assert.equal(result.placed['[Group] Show - 00 [1080p].mkv'], null, name)
-    assert.deepEqual(result.taken, names.slice(1), name)
-  }
+  const numbered = map(names, episodes, anchor)
+  assert.equal(numbered.placed['[Group] Show - 00 [1080p].mkv'], null)
+  assert.deepEqual(numbered.taken, names.slice(1))
+  const special = map(['Show.S00E01.Prologue.mkv', ...labelled(1, range(1, 12))], episodes, anchor)
+  assert.equal(special.placed['Show.S00E01.Prologue.mkv'], null)
+  assert.deepEqual(special.taken, labelled(1, range(1, 12)))
 })
 
-test("a number 0 ahead of another season's numbering is no episode 0 of the entry", () => {
-  // Numbered absolutely, "00" sits ahead of the first season, not of the second.
+test("a number 0 ahead of another season's numbering is no leading episode of the entry", () => {
+  // Numbered absolutely, "00" sits ahead of the first season, not of the second, whose anchor gives a leading special.
   const names = unlabelled(range(0, 24))
-  const episodes = [
-    { season: 0, episode: 1, title: 'Prologue', air_date: '2021-07-01' },
-    ...series([12, 12]).map(episode =>
-      episode.season === 2 && episode.episode === 1 ? { ...episode, air_date: '2021-07-10' } : episode,
-    ),
-  ]
-  const result = map(names, episodes, { season: 2, episodes: range(1, 12) })
+  const episodes = [{ season: 0, episode: 1, title: 'Prologue' }, ...series([12, 12])]
+  const result = map(names, episodes, { season: 2, episodes: range(1, 12), leading: [{ season: 0, episode: 1 }] })
   assert.equal(result.placed['[Group] Show - 00 [1080p].mkv'], null)
   assert.deepEqual(result.taken, names.slice(13))
 })

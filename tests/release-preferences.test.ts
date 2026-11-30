@@ -12,6 +12,7 @@ import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.
 import { normalizeResults } from '../server/result-model.js'
 import { saveLastResults } from '../server/results.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
+import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, releaseOwned, releaseSatisfies, wantedParts } from '../shared/download-plan.js'
@@ -680,7 +681,7 @@ test('every tracker mode signs its results with its settings and then the season
   // comes last, so results signed under the season scope that counted episodes, without it, make a baseline.
   const preferences =
     '{"size":"largest","dual_audio":false,"max_episode_gb":0,"ignored_groups":[],"ignored_trackers":[],"accept_alternatives":false,"strict":false}'
-  const scope = '{"season_scope":4}'
+  const scope = `{"season_scope":${SEASON_SCOPE_VERSION}}`
   assert.equal(assessmentSignature(settings), `[${preferences},true,${scope}]`)
   assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }), `[${preferences},true,${scope}]`)
   assert.equal(assessmentSignature({ ...settings, tracker_mode: 'public' }), `[${preferences},true,"public",${scope}]`)
@@ -732,9 +733,9 @@ test('results saved under an earlier season scope make the next scan a baseline'
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
-    // Version 3 picked a part's target among its releases as SeaDex lists them.
+    // The version before the current one listed, selected or picked other releases.
     saveLastResults(getState().results, new Date().toISOString(), {
-      settings: { assessment: `[${preferences},true,{"season_scope":3}]` },
+      settings: { assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]` },
     })
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)

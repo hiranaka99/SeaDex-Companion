@@ -84,8 +84,17 @@ for (const version of [4, 5]) {
             airDate: '2024-01-01',
           },
           { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, episodeFileId: 0, airDate: '2024-01-08' },
+          // A special Sonarr numbers between the seasons keeps its absolute number.
+          {
+            seasonNumber: 0,
+            episodeNumber: 2,
+            absoluteEpisodeNumber: 3,
+            title: 'Interlude',
+            episodeFileId: 0,
+            airDate: '2024-06-01',
+          },
           // An announced season with no air date and no file: the library does not show it.
-          { seasonNumber: 2, episodeNumber: 1, absoluteEpisodeNumber: 3, episodeFileId: 0 },
+          { seasonNumber: 2, episodeNumber: 1, absoluteEpisodeNumber: 4, episodeFileId: 0 },
         ]
       else if (url.pathname === `${prefix}/episodefile` && url.searchParams.get('seriesId') === '10')
         data = [{ id: 20, releaseGroup: 'IK', size: 300 }]
@@ -114,9 +123,10 @@ for (const version of [4, 5]) {
           ...(version === 5 ? { episode_order: 'dvd' } : {}),
           episodes: [
             { season: 0, episode: 1, title: 'Recap', air_date: '2023-12-25' },
+            { season: 0, episode: 2, absolute: 3, title: 'Interlude', air_date: '2024-06-01' },
             { season: 1, episode: 1, absolute: 1, air_date: '2024-01-01' },
             { season: 1, episode: 2, absolute: 2, air_date: '2024-01-08' },
-            { season: 2, episode: 1, absolute: 3 },
+            { season: 2, episode: 1, absolute: 4 },
           ],
           seasons: {
             1: {
@@ -235,7 +245,7 @@ test('the episode order is read from a real Sonarr v5 series resource', async ()
   }
 })
 
-test('a series where some regular episodes lack an absolute number has them all counted in order', async () => {
+test('a series where some regular episodes lack an absolute number has them counted in order and its specials not numbered', async () => {
   const fixture = await serve((request, response) => {
     const url = new URL(request.url!, 'http://fixture')
     const json = (data: unknown) => {
@@ -259,13 +269,15 @@ test('a series where some regular episodes lack an absolute number has them all 
         { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, airDate: '2020-01-08' },
         { seasonNumber: 2, episodeNumber: 1, airDate: '2021-01-01' },
         { seasonNumber: 2, episodeNumber: 2, absoluteEpisodeNumber: 25, airDate: '2021-01-08' },
-        { seasonNumber: 0, episodeNumber: 1, title: 'OVA', airDate: '2020-06-01' },
+        { seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: 3, title: 'OVA', airDate: '2020-06-01' },
       ])
     if (url.pathname === '/api/v3/episodefile') return json([])
     response.writeHead(404).end()
   })
   try {
     const [item] = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
+    // The special's absolute number is Sonarr's, but the regular episodes' are their places: the special keeps none,
+    // so it cannot be read against them (the second season's first episode is counted 3).
     assert.deepEqual(item.episodes, [
       { season: 0, episode: 1, title: 'OVA', air_date: '2020-06-01' },
       { season: 1, episode: 1, absolute: 1, air_date: '2020-01-01' },

@@ -63,20 +63,26 @@ test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, whatever i
   ])
 })
 
-test('replaying the real Mushoku Tensei Season 2 catalog starts Diddy one episode early, as it files episode 0 as a special', async () => {
+test("replaying the real Mushoku Tensei Season 2 catalog gives the first part each release's file of Guardian Fitz", async () => {
   const { result, violations } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
   assert.deepEqual(violations, [])
-  // TVDB's Season 2 has 24 episodes, AniList's first part episode 0 and 1–12. MTBB numbers episode 0, Diddy files it
-  // as `S00E02`, Sonarr's special "Guardian Fitz"; the second part starts at episode 13 either way. The target comes
-  // first: compared on the first part's own files, MTBB's, its episode 0 among them, are the larger.
+  // TVDB's Season 2 has 24 episodes, AniList's first part a leading episode and 1–12. Sonarr numbers its special "Guardian
+  // Fitz" absolute 25, directly before the season's first episode at 26, so it leads the season. MTBB numbers it 00
+  // and Diddy files it as `S00E02`; the first part takes either file, and the second part starts at episode 13. The
+  // target comes first: compared on the first part's own files, Guardian Fitz among them, Diddy's are the larger.
   assert.deepEqual(
     listedReleases(result).filter(([, group]) => group?.endsWith('(Nyaa)')),
     [
-      ['Cour 1', 'MTBB (Nyaa)', 'Eps 0–12'],
       ['Cour 1', 'Diddy (Nyaa)', 'Eps 1–12'],
+      ['Cour 1', 'MTBB (Nyaa)', 'Eps 0–12'],
       ['Cour 2', 'Diddy (Nyaa)', 'Eps 13–24'],
       ['Cour 2', 'MTBB (Nyaa)', 'Eps 13–24'],
     ],
+  )
+  const diddy = result.releases.find(release => release.part === 'Cour 1' && release.releaseGroup === 'Diddy')
+  assert.ok(
+    diddy?.selected_files?.some(name => name.includes('S00E02 - Guardian Fitz')),
+    "Diddy's Guardian Fitz is the first part's",
   )
 })
 
