@@ -30,7 +30,6 @@ import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
 import { loadLocalLibrary } from '../server/library.js'
 import type { SeaDexEntry } from '../server/types.js'
-import { partScope } from './support/season-scope.js'
 import {
   processAutocheck,
   processWebhookScans,
@@ -40,7 +39,7 @@ import {
   startScheduler,
 } from '../server/scheduler.js'
 import { join } from 'node:path'
-import { assessSeason } from './support/assessment.js'
+import { assessSeason, listedScope } from './support/assessment.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
 
@@ -190,7 +189,7 @@ test('multi-season catalog torrents select only the requested season files', asy
   try {
     const catalog = await seadexBest()
     const candidate = catalog.get(42)!.seasons[1].candidates[0]
-    assert.deepEqual(partScope(candidate, { episodes: 1 }).selected_files, ['Show S01E01.mkv'])
+    assert.deepEqual(listedScope(candidate, { seasons: { 1: 1, 2: 1 } })?.selected_files, ['Show S01E01.mkv'])
   } finally {
     globalThis.fetch = original
   }
@@ -328,50 +327,17 @@ test('part-sized catalog uploads still scope other seasons out of their torrent'
       source_files: sourceFiles,
       torrent_files: [{ hash: 'a'.repeat(40), files: [...otherSeason, ...sourceFiles] }],
     }
-    const scoped = partScope(candidate, { episodes: 2, part: partIndex, parts: 2, season: 2 })
+    const cour = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
+    const scoped = listedScope(candidate, cour)
     assert.deepEqual(
-      scoped.selected_files,
+      scoped?.selected_files,
       sourceFiles.map(file => file.name),
     )
-    assert.equal(scoped.size, 200)
-    assert.equal(scoped.file_count, 2)
-    assert.deepEqual(scoped.torrent_files, candidate.torrent_files)
+    assert.equal(scoped?.size, 200)
+    assert.deepEqual(scoped?.torrent_files, candidate.torrent_files)
     const standalone = { ...candidate, torrent_files: [{ hash: 'a'.repeat(40), files: sourceFiles }] }
-    assert.equal(partScope(standalone, { episodes: 2, part: partIndex, parts: 2, season: 2 }).selected_files, undefined)
+    assert.equal(listedScope(standalone, cour)?.selected_files, undefined)
   }
-})
-
-test('incomplete cour coverage does not silently discard unrecognized episodes', () => {
-  const candidate = {
-    releaseGroup: 'Best group',
-    tracker: 'Nyaa',
-    quality: '1080p',
-    tags: [],
-    size: 400,
-    file_count: 4,
-    is_best: true,
-    info_hashes: ['a'.repeat(40)],
-    source_files: [
-      { name: 'Show S01E01.mkv', length: 100 },
-      { name: 'Show S01E02.mkv', length: 100 },
-      { name: 'Show S01E03.mkv', length: 100 },
-      { name: 'Unrecognized episode.mkv', length: 100 },
-    ],
-  }
-  const uncertain = partScope(candidate, { episodes: 2, part: 1, parts: 2 })
-  assert.equal(uncertain.selected_files, undefined)
-  assert.equal(uncertain.size, 400)
-  assert.equal(uncertain.file_count, 4)
-  const complete = {
-    ...candidate,
-    source_files: candidate.source_files.map((file, index) =>
-      index === 3 ? { ...file, name: 'Show S01E04.mkv' } : file,
-    ),
-  }
-  const scoped = partScope(complete, { episodes: 2, part: 1, parts: 2 })
-  assert.deepEqual(scoped.selected_files, ['Show S01E03.mkv', 'Show S01E04.mkv'])
-  assert.equal(scoped.size, 200)
-  assert.equal(scoped.file_count, 2)
 })
 
 test('log tails retain the first line and complete lines on a byte boundary', async () => {
@@ -1090,12 +1056,12 @@ test('dot-separated SxxExx tags such as ".1080p" are not read as fractional epis
     source_files: files,
     torrent_files: [{ hash: 'b'.repeat(40), files }],
   }
-  const part1 = partScope(candidate, { episodes: 13, parts: 2 })
-  const part2 = partScope(candidate, { episodes: 12, part: 1, parts: 2, offset: 13 })
-  assert.equal(part1.selected_files?.length, 13)
-  assert.equal(episodeRangeLabel(part1.selected_files || []), 'Eps 1–13')
-  assert.equal(part2.selected_files?.length, 12)
-  assert.equal(episodeRangeLabel(part2.selected_files || []), 'Eps 14–25')
+  const part1 = listedScope(candidate, { seasons: { 1: 25 }, cours: [13, 12] })
+  const part2 = listedScope(candidate, { seasons: { 1: 25 }, cours: [13, 12], part: 1 })
+  assert.equal(part1?.selected_files?.length, 13)
+  assert.equal(episodeRangeLabel(part1?.selected_files || []), 'Eps 1–13')
+  assert.equal(part2?.selected_files?.length, 12)
+  assert.equal(episodeRangeLabel(part2?.selected_files || []), 'Eps 14–25')
 })
 
 test('an episode title that starts with a digit is not read as a fractional episode', () => {

@@ -264,3 +264,48 @@ test('a cour-sized upload both cours list is listed only for the cour whose epis
   )
   assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'No release candidates available' }])
 })
+
+test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
+  const movies = release('Movies', ['Movie.S01E01.mkv', 'Movie.S01E02.mkv', 'Movie.S01E03.mkv'])
+  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
+  const result = assessSeason({
+    item,
+    season: 0,
+    local: item.seasons[0],
+    chain: [entry(0, 100, 1)],
+    best: new Map([[100, listing([movies])]]),
+    libraryKey: 'Radarr:item1',
+    arrUrl: null,
+  })
+  const listed = row(result, 'Movies')
+  assert.equal(listed.excluded_by, undefined)
+  assert.deepEqual(listed.selected_files, ['Movie.S01E01.mkv'])
+  assert.equal(listed.size, 1_000_000)
+})
+
+test("Sonarr's specials season takes a specials batch whole, however many specials it holds", () => {
+  const specials = release('Specials', labelled('Specials', 0, range(1, 5)))
+  const result = assess({
+    seasons: { 0: 2, 1: 12 },
+    season: 0,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, listing([specials])]]),
+  })
+  const listed = row(result, 'Specials')
+  assert.equal(listed.excluded_by, undefined)
+  assert.equal(takes(listed), 'whole torrent')
+})
+
+test("Sonarr's specials season takes as many episodes as it has of a release that numbers more", () => {
+  const ovas = release('Ovas', unlabelled('Ovas', range(1, 3)))
+  const result = assess({
+    seasons: { 0: 2, 1: 12 },
+    season: 0,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, listing([ovas])]]),
+  })
+  assert.deepEqual(
+    row(result, 'Ovas').selected_files,
+    ovas.source_files!.slice(0, 2).map(file => file.name),
+  )
+})

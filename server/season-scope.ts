@@ -3,7 +3,6 @@
 
 import { normalizeTorrentPath, planTorrents, torrentHashes } from '../shared/download-plan.js'
 import { episodeFromFilename } from '../shared/releases.js'
-import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { ReleaseCandidate, SonarrEpisode } from './types.js'
 import {
   holdsUnreadEpisodes,
@@ -94,76 +93,6 @@ function seasonEpisodes(release: ReleaseCandidate, season: number, titles: strin
 
 const distinctEpisodes = (files: EpisodeFile[]): number => new Set(files.map(item => item.episode.episode)).size
 
-/** What a release's numbering is measured against in one Sonarr season or part. */
-export interface EpisodeFit {
-  /** Episodes the release's SeaDex entry covers in Sonarr, across every season and part it spans. */
-  covered: number
-  /** Episodes of the whole Sonarr season, or seasons, those episodes sit in. */
-  seasonEpisodes: number
-  /** AniList's episode count for the release's entry, summed across the parts that list the release. */
-  anilistEpisodes: number
-  /**
-   * AniList's episode count of the title's other seasons that list the release too. A release that numbers its
-   * episodes in one run may number theirs with this season's.
-   */
-  otherSeasons?: number
-  /** The series' episode order, when Sonarr reports one. */
-  episodeOrder?: string
-}
-
-/** Regular episodes a release may number beyond or short of the series and still fit: a special or a skipped recap. */
-const FIT_ALLOWANCE = 2
-
-/**
- * Whether a release numbers its regular episodes in one run: all under one season label, or under none. Such a
- * release can hold several of a title's seasons ("01"–"24", or `S01E01`–`S01E24`, for two seasons of 12), which one
- * that labels each season does not.
- */
-function numbersOneRun(release: ReleaseCandidate): boolean {
-  const files = [...everyFile(release), ...(release.private_sources || []).flatMap(source => source.files)]
-  const seasons = numberedEpisodes(files)
-    .map(({ episode }) => episode.season)
-    // An `S00` special says nothing about how the regular episodes are numbered.
-    .filter(season => season !== 0)
-  return new Set(seasons).size <= 1
-}
-
-/**
- * Whether a release's episode numbering cannot fit the series' episode order, judged on structure alone and on the
- * release as listed, never on the episodes one part takes of it. It fits within two episodes of what its entry covers
- * or of the whole season, or of either with the title's other seasons that list it too when it numbers its episodes
- * in one run. A longer release is flagged only when it numbers the extra episodes in the target season itself; a
- * shorter one only when it has exactly AniList's count, which marks combined episodes rather than an incomplete
- * batch. Returns the counts that disagree.
- */
-function episodeMisfit(
-  release: ReleaseCandidate,
-  season: number,
-  titles: string[],
-  fit: EpisodeFit,
-): EpisodeMisfit | undefined {
-  const episodes = seasonEpisodes(release, season, titles)
-  const count = distinctEpisodes(episodes)
-  const sizes = [fit.covered, fit.seasonEpisodes].filter(size => size > 0)
-  const others = fit.otherSeasons && numbersOneRun(release) ? fit.otherSeasons : 0
-  const spans = others ? sizes.map(size => size + others) : []
-  if (!count || !sizes.length || [...sizes, ...spans].some(size => Math.abs(count - size) <= FIT_ALLOWANCE))
-    return undefined
-  const misfit = (counted: number): EpisodeMisfit => ({
-    release_episodes: counted,
-    series_episodes: fit.seasonEpisodes,
-    ...(fit.episodeOrder ? { episode_order: fit.episodeOrder } : {}),
-  })
-  const most = Math.max(...sizes)
-  if (count > most) {
-    // Episodes labelled with the target season itself, which only a release labelled by season has.
-    const inSeason = episodes[0]?.episode.season === season ? count : 0
-    return inSeason > most + FIT_ALLOWANCE ? misfit(inSeason) : undefined
-  }
-  if (count < Math.min(...sizes) && count === fit.anilistEpisodes) return misfit(count)
-  return undefined
-}
-
 /**
  * Average size of one regular episode file of a season, so a season batch and a single cour compare on the same
  * scale; without numbered episodes, the release's size over its episode or file count.
@@ -183,81 +112,6 @@ export function episodeBytes(
   )
 }
 
-/**
- * What a part takes of a season SeaDex lists in `parts` parts of `total` episodes together: `episodes` of them. Both
- * counts, like the shape's offset, include the season's `leading` episodes (see the glossary's "Leading episode"),
- * which are the first part's. The total of a season with leading episodes is AniList's count, which a release that
- * numbers them all reaches.
- */
-export interface PartTake {
-  parts: number
-  episodes: number | null
-  total: number
-  leading: number
-}
-
-/** One season, part or split season, as its season scope is taken of a listed release. */
-export interface SeasonShape {
-  /** The Sonarr season. */
-  season: number
-  /**
-   * Episodes ahead of this part or split season in the absolute numbering a whole-series release uses, the season's
-   * leading episodes among them.
-   */
-  offset: number
-  /** Titles of the season's own series, which pick its files from a multi-series release. */
-  titles: string[]
-  /**
-   * What the season takes: a part's episodes (a season SeaDex does not split is its only part), or a split season's
-   * own Sonarr episode numbers.
-   */
-  take: PartTake | { split: number[] }
-}
-
-const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: number): ReleaseCandidate => ({
-  ...release,
-  file_count: episodes,
-  size: files.reduce((sum, file) => sum + file.length, 0),
-  selected_files: files.map(file => file.name),
-})
-
-const uniqueFiles = (files: EpisodeFile[]): ListedFile[] => [
-  ...new Map(files.map(({ file }) => [normalizeTorrentPath(file.name), file])).values(),
-]
-
-/**
- * A split season's own episodes: those labelled with the season, else its range of an absolutely numbered release,
- * which some whole-series encodes label `S01E`. Another explicitly labelled season never stands in for it. Null when
- * the release lacks any of the season's episodes.
- */
-function splitScope(release: ReleaseCandidate, shape: SeasonShape, episodes: number[]): ReleaseCandidate | null {
-  const expected = [...new Set(episodes)]
-  if (!expected.length) return null
-  const numbered = numberedEpisodes(listedFiles(release))
-  const inSeason = (target: number | null) =>
-    seriesFiles(
-      numbered.filter(({ episode }) => episode.season === target),
-      shape.titles,
-    )
-  const shifted = expected.map(number => number + shape.offset)
-  const ranges = [
-    { files: inSeason(shape.season), numbers: expected },
-    { files: inSeason(null), numbers: shifted },
-    { files: inSeason(1), numbers: shifted },
-  ]
-  for (const range of ranges) {
-    const available = new Set(range.files.map(({ episode }) => episode.episode))
-    if (!range.numbers.every(number => available.has(number))) continue
-    const selected = new Set(range.numbers)
-    return withFiles(
-      release,
-      uniqueFiles(range.files.filter(({ episode }) => selected.has(episode.episode))),
-      expected.length,
-    )
-  }
-  return null
-}
-
 /** How many episodes a release numbers ahead of episode 1 in a season: an episode 0. */
 export function episodesNumberedAhead(release: ReleaseCandidate, season: number, titles: string[]): number {
   return new Set(
@@ -267,109 +121,57 @@ export function episodesNumberedAhead(release: ReleaseCandidate, season: number,
   ).size
 }
 
-/**
- * Episodes of the season's start that a release does not number among its regular episodes. A release that numbers
- * fewer episodes than the season's parts add up to, and none of them 0, lacks the season's leading episodes where the
- * season has any. In a season without them, a batch whose torrents file at least as many `S00` specials as it lacks
- * files AniList's episode 0 as a special. None otherwise, as a batch short of its last episodes lacks them at the end.
- */
-function episodesLackedAtStart(release: ReleaseCandidate, numbers: number[], take: PartTake): number {
-  const missing = take.total - numbers.length
-  if (missing <= 0 || numbers[0] <= 0) return 0
-  if (take.leading > 0) return Math.min(missing, take.leading)
-  const specials = new Set(
-    // The catalog may list only the season's own files, without the specials its torrents hold.
-    numberedEpisodes(everyFile(release))
-      .filter(({ episode }) => episode.explicit && episode.season === 0)
-      .map(({ episode }) => episode.episode),
-  )
-  return specials.size >= missing ? missing : 0
+const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: number): ReleaseCandidate => ({
+  ...release,
+  file_count: episodes,
+  size: files.reduce((sum, file) => sum + file.length, 0),
+  selected_files: files.map(file => file.name),
+})
+
+/** A Radarr movie's or a Sonarr season 0's part, as it takes the files of a release. */
+export interface MovieOrSpecialsPart {
+  /** The Sonarr season, 0, or the season a Radarr movie is read as. */
+  season: number
+  /** Titles of the part's own series, which pick its files of a multi-series release. */
+  titles: string[]
+  /** The episodes the part takes: a movie's one, or its share of the specials. */
+  episodes: number | null
+  /** The episodes the part's earlier parts take. */
+  start: number
 }
 
 /**
- * Episodes a release numbers ahead of a season's own because it numbers several seasons in one run, as "01"–"24"
- * does for two seasons of 12: `earlier`, the episodes of the title's earlier seasons that list the release too. None
- * unless the release numbers its episodes in one run, each once, and reaches the season's last episode after them,
- * which a release that labels each season, or holds several series numbered from 1, does not.
+ * The season scope of a Radarr movie or a Sonarr season 0, which the episode map does not read, as Sonarr has no
+ * regular episodes there to look files up in: a part takes as many episodes as it has of the first the release
+ * numbers, in its most-labelled season, so a torrent of several movies listed for one gives it the first movie's file.
+ * A release with more episodes than the part is read after the earlier parts' episodes; a part-sized one is taken as
+ * uploaded. A release with fewer episodes than the part, or whose episodes cannot be read, is taken whole, as is one
+ * whose taken files are all its files.
  */
-function episodesAheadOfSeason(release: ReleaseCandidate, shape: SeasonShape, take: PartTake, earlier: number): number {
-  if (earlier <= 0 || !numbersOneRun(release)) return 0
-  const episodes = seasonEpisodes(release, shape.season, shape.titles)
-  const numbered = distinctEpisodes(episodes)
-  return numbered === uniqueFiles(episodes).length && numbered >= earlier + take.total ? earlier : 0
-}
-
-/**
- * The part's own episodes of a release: all of a part-sized upload, or the part's stretch of a larger batch. A batch's
- * stretch starts after the episodes it numbers ahead of the part, those of the season's earlier parts and of the
- * title's earlier seasons, and earlier by the episodes it lacks at the season's start. It holds only the episodes the
- * batch has, so two parts never take the same files. A release whose episodes cannot be told apart is taken whole, as
- * is a batch with none in the part's stretch, or one short of it that holds files of unread episodes.
- */
-function partScope(release: ReleaseCandidate, shape: SeasonShape, take: PartTake): ReleaseCandidate {
+export function movieOrSpecialsScope(
+  release: ReleaseCandidate,
+  { season, titles, episodes, start }: MovieOrSpecialsPart,
+): ReleaseCandidate {
   const listed = listedFiles(release)
-  if (!take.episodes || take.episodes <= 0 || !listed.length) return release
-  const episodes = seasonEpisodes(release, shape.season, shape.titles)
-  const numbers = [...new Set(episodes.map(({ episode }) => episode.episode))].sort((left, right) => left - right)
-  const lacked = episodesLackedAtStart(release, numbers, take)
-  // The season's leading episodes are the first part's, so an upload that numbers none of them has the part without
-  // them.
-  const fewest = take.episodes - (shape.offset === 0 ? Math.min(lacked, take.leading) : 0)
-  if (numbers.length < fewest) return release
-  const offset = shape.offset + (release.episodes_ahead || 0)
-  // A part-sized upload is already scoped to its cour, even when its episode numbering starts at one. Only a larger
-  // batch is cut at the part's offset.
-  const cut = (take.parts > 1 || offset > 0) && numbers.length > take.episodes
-  const start = cut ? offset - lacked : 0
-  const chosen = numbers.slice(Math.max(0, start), start + take.episodes)
-  // A batch's first stretch is shorter by the episodes it lacks at the season's start.
-  const stretch = start + take.episodes - Math.max(0, start)
-  if (!chosen.length || (cut && chosen.length < stretch && holdsUnreadEpisodes(listed))) return release
+  if (!episodes || episodes <= 0 || !listed.length) return release
+  const numbered = seasonEpisodes(release, season, titles)
+  const numbers = [...new Set(numbered.map(({ episode }) => episode.episode))].sort((left, right) => left - right)
+  if (numbers.length < episodes) return release
+  const from = numbers.length > episodes ? start : 0
+  const chosen = numbers.slice(from, from + episodes)
+  if (!chosen.length || (chosen.length < episodes && holdsUnreadEpisodes(listed))) return release
   const selected = new Set(chosen)
-  const files = uniqueFiles(episodes.filter(({ episode }) => selected.has(episode.episode)))
+  const files = [
+    ...new Map(
+      numbered
+        .filter(({ episode }) => selected.has(episode.episode))
+        .map(({ file }) => [normalizeTorrentPath(file.name), file]),
+    ).values(),
+  ]
   // The catalog may already list only one season's files while the torrent holds other seasons or extras.
   const paths = new Set(files.map(file => normalizeTorrentPath(file.name)))
   if (everyFile(release).every(file => paths.has(normalizeTorrentPath(file.name)))) return release
   return withFiles(release, files, chosen.length)
-}
-
-/**
- * A listed release as the season compares it before a target is picked: a split season's release is already its
- * own episodes, a season's or part's release is its season files. It carries the size of one of its episodes and,
- * where `fit` is given, the episode order it does not fit, judged on the release as listed. `earlier` is the episodes
- * of the title's earlier seasons that list the release too; a release that numbers them and the season in one run
- * carries them as the episodes it numbers ahead. Null when a split season's episodes are not all in the release, which
- * then is not listed for that season.
- */
-export function listForSeason(
-  release: ReleaseCandidate,
-  shape: SeasonShape,
-  fit?: EpisodeFit,
-  earlier = 0,
-): ReleaseCandidate | null {
-  const misfit = fit ? episodeMisfit(release, shape.season, shape.titles, fit) : undefined
-  const listed = 'split' in shape.take ? splitScope(release, shape, shape.take.split) : release
-  if (!listed) return null
-  const count = 'split' in shape.take ? shape.take.split.length : shape.take.episodes
-  const ahead = 'split' in shape.take ? 0 : episodesAheadOfSeason(release, shape, shape.take, earlier)
-  return {
-    ...listed,
-    episode_bytes: episodeBytes(release, count, shape.season, shape.titles),
-    ...(ahead ? { episodes_ahead: ahead } : {}),
-    ...(misfit ? { episode_misfit: misfit } : {}),
-  }
-}
-
-/**
- * The season scope of a release `listForSeason` listed: the files the season takes of it, and their size and episode
- * count. A release whose numbering does not fit the episode order takes no files, as it is never downloaded.
- */
-export function seasonScope(release: ReleaseCandidate, shape: SeasonShape): ReleaseCandidate {
-  if (release.episode_misfit) {
-    const { selected_files: _selected, ...unscoped } = release
-    return unscoped
-  }
-  return 'split' in shape.take ? release : partScope(release, shape, shape.take)
 }
 
 /** Whether two listings are of one source: they share a torrent, or a private-tracker torrent's file list. */
