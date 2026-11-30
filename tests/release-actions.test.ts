@@ -9,6 +9,7 @@ import { sendRouteWording } from '../shared/send-routes.js'
 import type { DiskSpaceCheck, DownloadMode, DownloadPreflight } from '../shared/download-contracts.js'
 import type { SendOutcome } from '../frontend/src/api.js'
 import {
+  bundledSpecialsNote,
   createReleaseSends,
   currentAvailability,
   exclusionNote,
@@ -229,6 +230,19 @@ test('selected files and a preferred target shape the verdict', () => {
   assert.equal(verdict.recommended, true, 'The target leads over the best release')
   const best = verdictFor(config('torrent_only'), season([publicRelease, selected]))
   assert.equal(best.recommended, false, 'A best release steps aside for a target')
+})
+
+test("a release names the bundled specials it downloads by Sonarr's titles", () => {
+  assert.equal(bundledSpecialsNote(publicRelease), null)
+  const eris = { episode: 1, title: 'Eris the Goblin Slayer', file: 'Show - 17.5 (S00E01).mkv' }
+  assert.equal(
+    bundledSpecialsNote({ ...publicRelease, bundled_specials: [eris] }),
+    'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.',
+  )
+  assert.equal(
+    bundledSpecialsNote({ ...publicRelease, bundled_specials: [eris, { episode: 12, file: 'Show - S00E12.mkv' }] }),
+    'Includes the specials S00E01 Eris the Goblin Slayer and S00E12, counted in the download size.',
+  )
 })
 
 test('one release leads each season or cour, even when SeaDex lists several best releases', () => {
