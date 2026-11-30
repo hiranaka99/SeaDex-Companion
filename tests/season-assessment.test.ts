@@ -1,4 +1,4 @@
-// The season scope at the season assessment: what a Sonarr season, part or split season lists and takes of the
+// The season scope at the title assessment: what a Sonarr season, part or split season lists and takes of the
 // releases SeaDex lists, now that each file is looked up among Sonarr's episodes. The test wrapper holds every result
 // to the listing rules.
 import assert from 'node:assert/strict'
@@ -9,7 +9,7 @@ import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry 
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import { assessSeason } from './support/assessment.js'
+import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 let created = 0
@@ -113,20 +113,21 @@ function assess(options: {
     ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
     seasons,
   }
-  return assessSeason({
-    item,
-    season: options.season,
-    local: seasons[options.season],
-    chain: options.chain,
-    best: options.best,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: {
-      ...DEFAULT_ASSESSMENT,
-      preferences: { ...DEFAULT_RELEASE_PREFERENCES, ...options.preferences },
-      ...(options.trackers ? { trackers: options.trackers } : {}),
-    },
-  })
+  return seasonResult(
+    assessTitle({
+      item,
+      chain: options.chain,
+      catalog: options.best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: {
+        ...DEFAULT_ASSESSMENT,
+        preferences: { ...DEFAULT_RELEASE_PREFERENCES, ...options.preferences },
+        ...(options.trackers ? { trackers: options.trackers } : {}),
+      },
+    }),
+    options.season,
+  )
 }
 
 const row = (result: ResultItem, group: string, part?: string): Release => {
@@ -440,15 +441,16 @@ test('a torrent of only specials, extras and creditless videos beside the season
 test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
   const movies = release('Movies', ['Movie.S01E01.mkv', 'Movie.S01E02.mkv', 'Movie.S01E03.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = assessSeason({
-    item,
-    season: 0,
-    local: item.seasons[0],
-    chain: [entry(0, 100, 1)],
-    best: new Map([[100, seadexEntry([movies])]]),
-    libraryKey: 'Radarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: [entry(0, 100, 1)],
+      catalog: new Map([[100, seadexEntry([movies])]]),
+      libraryKey: 'Radarr:item1',
+      arrUrl: null,
+    }),
+    0,
+  )
   const listed = row(result, 'Movies')
   assert.equal(listed.excluded_by, undefined)
   assert.deepEqual(listed.selected_files, ['Movie.S01E01.mkv'])
@@ -459,15 +461,16 @@ test('a Radarr movie lists every release of its entry, whatever seasons their fi
   const first = release('First', ['[First] Movie - S01E01.mkv'])
   const second = release('Second', ['[Second] Movie - S02E01.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = assessSeason({
-    item,
-    season: 0,
-    local: item.seasons[0],
-    chain: [entry(0, 100, 1)],
-    best: new Map([[100, seadexEntry([first, second])]]),
-    libraryKey: 'Radarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: [entry(0, 100, 1)],
+      catalog: new Map([[100, seadexEntry([first, second])]]),
+      libraryKey: 'Radarr:item1',
+      arrUrl: null,
+    }),
+    0,
+  )
   assert.deepEqual(result.unavailable_parts, [])
   assert.deepEqual(result.releases.map(listed => [listed.releaseGroup, takes(listed)]).sort(), [
     ['First', 'whole torrent'],
@@ -513,15 +516,16 @@ test("a Radarr movie's pick compares a release that labels one season by its lab
   )
   const plain = release('Plain', ['[Plain] Movie.mkv'], 3 * GB)
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = assessSeason({
-    item,
-    season: 0,
-    local: item.seasons[0],
-    chain: [entry(0, 100, 1)],
-    best: new Map([[100, seadexEntry([plain, labelledRelease])]]),
-    libraryKey: 'Radarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: [entry(0, 100, 1)],
+      catalog: new Map([[100, seadexEntry([plain, labelledRelease])]]),
+      libraryKey: 'Radarr:item1',
+      arrUrl: null,
+    }),
+    0,
+  )
   assert.equal(row(result, 'Labelled').target, true)
   assert.deepEqual(row(result, 'Labelled').selected_files, ['[Labelled] Movie - S01E01.mkv'])
 })

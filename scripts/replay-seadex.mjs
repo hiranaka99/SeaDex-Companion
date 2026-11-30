@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Replays SeaDex catalog entries through the scan's season assessment and prints each part's listing.
+// Replays SeaDex catalog entries through the scan's title assessment and prints each part's listing.
 // It runs the compiled code in dist/, so start it with `npm run replay:seadex -- …`, which builds first.
 // See docs/development.md ("Replaying SeaDex entries").
 import { readFileSync, writeFileSync } from 'node:fs'

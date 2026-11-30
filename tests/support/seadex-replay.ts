@@ -145,7 +145,7 @@ export interface ReplayOptions {
 
 /**
  * Runs SeaDex catalog entries, as its API returns them (`items` with `expand.trs`), through the scan's catalog
- * reading and season assessment, for a one-title Sonarr library whose season holds every episode. The library item
+ * reading and title assessment, for a one-title Sonarr library whose season holds every episode. The library item
  * has the series' Sonarr episodes, of every season given, and shows the replayed season.
  * Returns the season's result as saved results serve it, the listing rules it breaks, the library item, and the
  * seasons whose episode count was assumed from AniList's.

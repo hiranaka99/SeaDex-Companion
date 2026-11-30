@@ -1,53 +1,31 @@
 import assert from 'node:assert/strict'
-import { assessTitle, type AssessmentSettings } from '../../server/assessment.js'
-import type {
-  ChainEntry,
-  LocalItem,
-  LocalSeason,
-  ReleaseCandidate,
-  ResultItem,
-  SeaDexEntry,
-} from '../../server/types.js'
+import { assessTitle as assess, type TitleAssessment } from '../../server/assessment.js'
+import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, ResultItem } from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
 import { listingViolations } from './listing-invariants.js'
 import { seadexEntry } from './seadex-entry.js'
 
-/** TEMPORARY: the old per-season call, through the title assessment. */
-export function assessSeason(args: {
-  item: LocalItem
-  season: number
-  local?: LocalSeason
-  chain: ChainEntry[]
-  best: Map<number, SeaDexEntry>
-  libraryKey: string
-  mappingId?: number
-  arrUrl: string | null
-  override?: { entry: ChainEntry | null; groupId: number | null; ids: number[] }
-  settings?: AssessmentSettings
-}): ResultItem {
-  const results = assessTitle({
-    item: args.item,
-    chain: args.chain,
-    ...(args.override
-      ? { matches: new Map([[args.season, { entry: args.override.entry, ids: args.override.ids }]]) }
-      : {}),
-    catalog: args.best,
-    libraryKey: args.libraryKey,
-    ...(args.mappingId ? { mappingId: args.mappingId } : {}),
-    arrUrl: args.arrUrl,
-    ...(args.override ? { groupId: args.override.groupId } : {}),
-    ...(args.settings ? { settings: args.settings } : {}),
-  })
+/**
+ * `assessTitle` for tests: every season's result of the title, each of which must keep the listing rules of
+ * `listingViolations`.
+ */
+export function assessTitle(input: TitleAssessment): ResultItem[] {
+  const results = assess(input)
   for (const result of results)
     assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
-  const result = results.find(found => found.season === args.season)
-  assert.ok(result, `season ${args.season} is shown`)
+  return results
+}
+
+/** The result of one season the library shows, among a title assessment's. */
+export function seasonResult(results: ResultItem[], season: number): ResultItem {
+  const result = results.find(found => found.season === season)
+  assert.ok(result, `season ${season} is assessed`)
   return result
 }
 
 /**
  * The season scope a Sonarr season, or one of its cours, takes of a release SeaDex lists for it, read through the
- * season assessment: season `season` (default 1) of a series whose seasons hold `seasons` episodes, the season split
+ * title assessment: season `season` (default 1) of a series whose seasons hold `seasons` episodes, the season split
  * into cours of `cours` episodes (default: one part), the release listed for cour `part` (from 0) alone. Undefined
  * where the part does not list the release.
  */
@@ -76,15 +54,16 @@ export function listedScope(
     }
   })
   const listed = season * 100 + part
-  const result = assessSeason({
-    item,
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain,
+      catalog: new Map([[listed, seadexEntry([release])]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
     season,
-    local: seasons[season],
-    chain,
-    best: new Map([[listed, seadexEntry([release])]]),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  )
   const label = options.cours && options.cours.length > 1 ? `Cour ${part + 1}` : undefined
   return result.releases.find(row => row.releaseGroup === release.releaseGroup && (!label || row.part === label))
 }

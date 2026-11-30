@@ -39,7 +39,7 @@ import {
   startScheduler,
 } from '../server/scheduler.js'
 import { join } from 'node:path'
-import { assessSeason, listedScope } from './support/assessment.js'
+import { assessTitle, listedScope, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
@@ -122,34 +122,35 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
       size: 123,
       files: [{ size: 123, episodes: [], group: 'Best group' }],
     })
-    const result = assessSeason({
-      item: items[0],
-      season: 0,
-      local: items[0].seasons[0],
-      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-      best: new Map([
-        [
-          42,
-          seadexEntry(
-            [
-              {
-                releaseGroup: 'Best group',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                tags: [],
-                size: 123,
-                file_count: 1,
-                info_hashes: ['a'.repeat(40)],
-                is_best: true,
-              },
-            ],
-            { url: 'https://seadex.moe/42/', notes: '' },
-          ),
-        ],
-      ]),
-      libraryKey: 'Radarr:item1',
-      arrUrl: null,
-    })
+    const result = seasonResult(
+      assessTitle({
+        item: items[0],
+        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
+        catalog: new Map([
+          [
+            42,
+            seadexEntry(
+              [
+                {
+                  releaseGroup: 'Best group',
+                  tracker: 'Nyaa',
+                  quality: '1080p',
+                  tags: [],
+                  size: 123,
+                  file_count: 1,
+                  info_hashes: ['a'.repeat(40)],
+                  is_best: true,
+                },
+              ],
+              { url: 'https://seadex.moe/42/', notes: '' },
+            ),
+          ],
+        ]),
+        libraryKey: 'Radarr:item1',
+        arrUrl: null,
+      }),
+      0,
+    )
     assert.equal(result.status, 'best')
     assert.equal(result.local_size, 123)
   } finally {
@@ -193,34 +194,35 @@ test('multi-season catalog torrents select only the requested season files', asy
 
 test('an unmapped later season cannot inherit the first season recommendation', () => {
   const local = { groups: ['Old group'], size: 100, episode_numbers: [1] }
-  const result = assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 2: local } },
-    season: 2,
-    local,
-    chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }], episodeCount: 1 }],
-    best: new Map([
-      [
-        42,
-        seadexEntry(
-          [
-            {
-              releaseGroup: 'Best group',
-              tracker: 'Nyaa',
-              quality: '1080p',
-              size: 200,
-              file_count: 1,
-              info_hashes: ['a'.repeat(40)],
-              is_best: true,
-              tags: [],
-            },
-          ],
-          { url: 'https://seadex.moe/42/', notes: '' },
-        ),
-      ],
-    ]),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 2: local } },
+      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }], episodeCount: 1 }],
+      catalog: new Map([
+        [
+          42,
+          seadexEntry(
+            [
+              {
+                releaseGroup: 'Best group',
+                tracker: 'Nyaa',
+                quality: '1080p',
+                size: 200,
+                file_count: 1,
+                info_hashes: ['a'.repeat(40)],
+                is_best: true,
+                tags: [],
+              },
+            ],
+            { url: 'https://seadex.moe/42/', notes: '' },
+          ),
+        ],
+      ]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   assert.equal(result.match_status, 'unmatched')
   assert.equal(result.status, 'missing')
   assert.deepEqual(result.releases, [])
@@ -258,15 +260,16 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   const fields = { url: 'https://seadex.moe/43/', notes: '' }
   const source = seadexEntry([...first, ...second], fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
-  const result = assessSeason({
-    item,
-    season: 3,
-    local,
-    chain,
-    best: new Map([[43, source]]),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain,
+      catalog: new Map([[43, source]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    3,
+  )
   // Each release numbers the season's one episode as the first of its own season, which the episode map reads as
   // Sonarr's third season counted from its start. The catalog's seasons 1 and 2 never hide them from season 3.
   assert.equal(result.match_status, 'matched')
@@ -280,27 +283,29 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
 
   // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
   for (const filed of [[candidate], first]) {
-    const single = assessSeason({
-      item,
-      season: 3,
-      local,
-      chain,
-      best: new Map([[43, seadexEntry(filed, fields)]]),
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-    })
+    const single = seasonResult(
+      assessTitle({
+        item,
+        chain,
+        catalog: new Map([[43, seadexEntry(filed, fields)]]),
+        libraryKey: 'Sonarr:item1',
+        arrUrl: null,
+      }),
+      3,
+    )
     assert.equal(single.status, 'upgrade')
     assert.equal(single.releases.length, 1)
   }
-  const direct = assessSeason({
-    item: { ...item, seasons: { 2: local } },
-    season: 2,
-    local,
-    chain,
-    best: new Map([[42, source]]),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const direct = seasonResult(
+    assessTitle({
+      item: { ...item, seasons: { 2: local } },
+      chain,
+      catalog: new Map([[42, source]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   // Season 2 lists every release of its entry the map places on its episode, not only the one labelled S02.
   assert.equal(direct.status, 'upgrade')
   assert.equal(direct.releases.length, 2)
@@ -801,7 +806,7 @@ test('AniList title lookup strips trailing TVDB year disambiguation and prefers 
   assert.equal(pickAniListSearchResult(yuukiCandidates, 'Yuuki Yuuna Is a Hero')?.id, 20800)
 })
 
-test('assessSeason aligns continuous multi-season TVDB splits and multi-cour sequel seasons by episode count', () => {
+test('the title assessment aligns continuous multi-season TVDB splits and multi-cour sequel seasons by episode count', () => {
   const item = {
     arr: 'Sonarr' as const,
     id: 30,
@@ -895,42 +900,8 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
     ],
   ])
 
-  const s1 = assessSeason({
-    item,
-    season: 1,
-    local: item.seasons[1],
-    chain,
-    best,
-    libraryKey: 'Sonarr:item30',
-    arrUrl: null,
-  })
-  const s2 = assessSeason({
-    item,
-    season: 2,
-    local: item.seasons[2],
-    chain,
-    best,
-    libraryKey: 'Sonarr:item30',
-    arrUrl: null,
-  })
-  const s3 = assessSeason({
-    item,
-    season: 3,
-    local: item.seasons[3],
-    chain,
-    best,
-    libraryKey: 'Sonarr:item30',
-    arrUrl: null,
-  })
-  const s4 = assessSeason({
-    item,
-    season: 4,
-    local: item.seasons[4],
-    chain,
-    best,
-    libraryKey: 'Sonarr:item30',
-    arrUrl: null,
-  })
+  const results = assessTitle({ item, chain, catalog: best, libraryKey: 'Sonarr:item30', arrUrl: null })
+  const [s1, s2, s3, s4] = [1, 2, 3, 4].map(season => seasonResult(results, season))
 
   assert.equal(s1.anilist_id, 269)
   assert.equal(s1.status, 'upgrade')
@@ -1114,26 +1085,27 @@ test('a whole-season batch with re-released episodes is one release with the sam
   })
   // Holding sam for both cours lists the shared batch as each cour's release.
   const local = { groups: ['sam'], size: 1, episode_count: 22, episode_numbers: episodes(1, 22) }
-  const result = assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Dr. STONE', seasons: { 1: local } },
-    season: 1,
-    local,
-    chain: [
-      {
-        season: 1,
-        id: 1,
-        ids: [1, 2],
-        episodeCount: 22,
-        parts: [
-          { id: 1, episodeCount: 11 },
-          { id: 2, episodeCount: 11 },
-        ],
-      },
-    ],
-    best,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Dr. STONE', seasons: { 1: local } },
+      chain: [
+        {
+          season: 1,
+          id: 1,
+          ids: [1, 2],
+          episodeCount: 22,
+          parts: [
+            { id: 1, episodeCount: 11 },
+            { id: 2, episodeCount: 11 },
+          ],
+        },
+      ],
+      catalog: best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    1,
+  )
   const listed = (part: string) => result.releases.filter(release => release.part === part)
   assert.deepEqual(
     listed('Cour 1').map(release => release.tracker),
@@ -1196,27 +1168,28 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
     episode_count: 23,
     episode_numbers: Array.from({ length: 23 }, (_, index) => index + 1),
   }
-  const result = assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 1: seasonOne, 2: local } },
-    season: 2,
-    local,
-    chain: [
-      { season: 1, id: 108465, ids: [108465], episodeCount: 23, parts: [{ id: 108465, episodeCount: 23 }] },
-      {
-        season: 2,
-        id: 146065,
-        ids: [146065, 166873],
-        episodeCount: 25,
-        parts: [
-          { id: 146065, episodeCount: 13 },
-          { id: 166873, episodeCount: 12 },
-        ],
-      },
-    ],
-    best,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 1: seasonOne, 2: local } },
+      chain: [
+        { season: 1, id: 108465, ids: [108465], episodeCount: 23, parts: [{ id: 108465, episodeCount: 23 }] },
+        {
+          season: 2,
+          id: 146065,
+          ids: [146065, 166873],
+          episodeCount: 25,
+          parts: [
+            { id: 146065, episodeCount: 13 },
+            { id: 166873, episodeCount: 12 },
+          ],
+        },
+      ],
+      catalog: best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   const selected = (part: string) => result.releases.find(release => release.part === part)?.selected_files
   assert.deepEqual(
     selected('Cour 1'),
@@ -1287,26 +1260,27 @@ async function assessLeadingEpisodeSeason(
       ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
     })),
   ]
-  const result = assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
-    season: 2,
-    local,
-    chain: [
-      {
-        season: 2,
-        id: 146065,
-        ids: [146065, 166873],
-        episodeCount: 25,
-        parts: [
-          { id: 146065, episodeCount: 13 },
-          { id: 166873, episodeCount: 12 },
-        ],
-      },
-    ],
-    best,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-  })
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
+      chain: [
+        {
+          season: 2,
+          id: 146065,
+          ids: [146065, 166873],
+          episodeCount: 25,
+          parts: [
+            { id: 146065, episodeCount: 13 },
+            { id: 166873, episodeCount: 12 },
+          ],
+        },
+      ],
+      catalog: best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    2,
+  )
   const selected = (part: string, group: string) =>
     result.releases.find(release => release.part === part && release.releaseGroup === group)?.selected_files
   return { result, selected, mtbb: mtbb.map(file => file.name), diddy: diddy.map(file => file.name) }
