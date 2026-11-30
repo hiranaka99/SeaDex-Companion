@@ -23,11 +23,14 @@ const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [
   --other      Another season of the title on AniList, as <season>:<id>=<episodes>[,<id>=<episodes>…], once per
                season (repeat the option). A release that numbers several seasons in one run is read against the
                seasons that list it too; --series passes them all. Not used with --split
+  --sonarr     The title's Sonarr seasons: each one's episode count under the series' episode order, from season 1
+               on, as TVDB has them. Episodes and absolute numbers are numbered in order. A season left out is
+               assumed to have AniList's count, and the output says so. Not used with --split
+  --sonarr-episodes
+               A saved Sonarr episode list (the JSON answer of /api/v3/episode?seriesId=<id>) in place of --sonarr,
+               with the series' specials. Not used with --split
   --split      Episode count of each Sonarr season one entry is split into (split seasons), from season 1 on;
                prints every split season with its whole-release scope instead of --episodes and --season
-  --season-episodes
-               Episodes the Sonarr season has under the series' episode order (default: the parts' total);
-               with --series, only together with --season
   --order      The series' episode order as Sonarr v5 names it: official, dvd… (default: none, as with Sonarr v3)
   --own        Release groups the library holds for the whole season, comma separated
   --own-files  Release groups whose listed files the library holds byte for byte, comma separated
@@ -46,7 +49,8 @@ const { values } = parseArgs({
     split: { type: 'string' },
     other: { type: 'string', multiple: true },
     season: { type: 'string' },
-    'season-episodes': { type: 'string' },
+    sonarr: { type: 'string' },
+    'sonarr-episodes': { type: 'string' },
     order: { type: 'string' },
     own: { type: 'string' },
     'own-files': { type: 'string' },
@@ -63,7 +67,7 @@ const episodes = numbers(values.episodes)
 const season = values.season === undefined ? undefined : Number(values.season)
 const split = numbers(values.split)
 const titles = values.title || []
-const seasonEpisodes = values['season-episodes'] === undefined ? undefined : Number(values['season-episodes'])
+const sonarrCounts = numbers(values.sonarr)
 // "1:889=12" is season 1 with AniList 889 of 12 episodes; a season of several parts lists them with commas.
 const otherSeasons = (values.other || []).map(text => {
   const [number, parts = ''] = text.split(':')
@@ -91,13 +95,13 @@ const valid = caseMode
         !episodes.length &&
         !titles.length &&
         !split.length &&
-        !otherSeasons.length &&
-        (seasonEpisodes === undefined || season !== undefined)
+        !otherSeasons.length
       : alids.length > 0 &&
         (split.length
           ? alids.length === 1 &&
             split.length > 1 &&
-            seasonEpisodes === undefined &&
+            !sonarrCounts.length &&
+            !values['sonarr-episodes'] &&
             !values.order &&
             !values['own-files'] &&
             !titles.length &&
@@ -105,7 +109,8 @@ const valid = caseMode
           : alids.length === episodes.length && (!titles.length || titles.length === alids.length))) &&
     [...alids, ...episodes, ...split, season ?? 1].every(Number.isSafeInteger) &&
     otherNumbers.every(number => Number.isSafeInteger(number) && number > 0) &&
-    (seasonEpisodes === undefined || (Number.isSafeInteger(seasonEpisodes) && seasonEpisodes > 0)) &&
+    sonarrCounts.every(count => Number.isSafeInteger(count) && count > 0) &&
+    !(sonarrCounts.length && values['sonarr-episodes']) &&
     (!values.trackers || TRACKER_MODES.includes(values.trackers))
 if (values.help || !valid) {
   console.log(usage)
@@ -175,6 +180,30 @@ async function seasonsToReplay() {
   })
 }
 
+// A saved Sonarr episode list is the JSON array Sonarr answers for a series' episodes.
+const sonarrEpisodes = values['sonarr-episodes'] ? JSON.parse(readFileSync(values['sonarr-episodes'], 'utf8')) : null
+if (sonarrEpisodes && !Array.isArray(sonarrEpisodes)) {
+  console.error(`${values['sonarr-episodes']} holds no list of Sonarr episodes`)
+  process.exit(2)
+}
+
+/**
+ * The title's Sonarr seasons for a replay: the seasons with SeaDex entries, each with its count from --sonarr, and the
+ * other seasons --sonarr counts. A season --sonarr does not count is left to the replay to assume from AniList.
+ */
+function sonarrSeasons(described) {
+  const seasons = new Map(described.map(entry => [entry.season, { season: entry.season, parts: entry.parts }]))
+  sonarrCounts.forEach((count, index) => {
+    const entry = seasons.get(index + 1) || { season: index + 1 }
+    seasons.set(index + 1, { ...entry, episodes: count })
+  })
+  return [...seasons.values()].sort((left, right) => left.season - right.season)
+}
+
+/** AniList's episode count of a season, as the replay assumes it for a Sonarr season. */
+const assumedCount = (described, number) =>
+  (described.find(entry => entry.season === number)?.parts || []).reduce((sum, part) => sum + part.episodes, 0)
+
 const violations = []
 if (caseMode) await replayCases(values.case)
 else await replayOptions()
@@ -241,16 +270,24 @@ async function replayOptions() {
         console.log(
           `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.title || '?'}" · ${part.episodes} episodes`).join(', ')}`,
         )
-      const { result, violations: broken } = await replayCatalog(items, {
+      const described = [{ season: number, parts }, ...others]
+      const {
+        result,
+        violations: broken,
+        assumed,
+      } = await replayCatalog(items, {
         season: number,
-        parts,
-        otherSeasons: others,
-        ...(seasonEpisodes !== undefined ? { seasonEpisodes } : {}),
+        seasons: sonarrSeasons(described),
+        ...(sonarrEpisodes ? { sonarrEpisodes } : {}),
         ...(values.order ? { episodeOrder: values.order } : {}),
         own,
         ownFiles: (values['own-files'] || '').split(',').filter(Boolean),
         ...trackers,
       })
+      if (assumed.length) {
+        const counts = assumed.map(other => `${other} of ${assumedCount(described, other)} episodes`)
+        console.log(`Sonarr seasons assumed from AniList: ${counts.join(', ')} (give --sonarr or --sonarr-episodes)`)
+      }
       printSeason(result)
       violations.push(...broken.map(violation => (seasons.length > 1 ? `Season ${number}: ${violation}` : violation)))
     }

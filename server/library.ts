@@ -276,9 +276,11 @@ const count = (value: unknown): number => {
 
 /**
  * Every episode of a series as Sonarr lists it under the series' episode order, sorted by season and episode.
- * Every episode keeps its air date, regular episodes their absolute number, and specials their title.
+ * Every episode keeps its air date, regular episodes their absolute number, and specials their title. Takes the
+ * episode resources of Sonarr's `/episode` answer; replays of saved SeaDex entries build their library item through
+ * it too.
  */
-function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
+export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
     const season = Number(episode.seasonNumber ?? -1)
     const number = count(episode.episodeNumber)
