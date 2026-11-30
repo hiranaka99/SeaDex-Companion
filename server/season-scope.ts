@@ -73,6 +73,25 @@ export function listedEpisodes(release: ReleaseCandidate): number[] {
   )
 }
 
+/** An episode as a file name gives it: its number with its season label, or with none when the name has no label. */
+export interface LabelledEpisode {
+  season: number | null
+  episode: number
+}
+
+/**
+ * A release's episodes as its file names give them, each with its season label, so `S01E01` and `S02E01` are two
+ * episodes. They tell the complementary uploads of a whole SeaDex entry from overlapping ones.
+ */
+export function labelledEpisodes(release: ReleaseCandidate): LabelledEpisode[] {
+  const episodes = new Map<string, LabelledEpisode>()
+  for (const { episode } of numberedEpisodes(listedFiles(release)))
+    episodes.set(`${episode.season}:${episode.episode}`, { season: episode.season, episode: episode.episode })
+  return [...episodes.values()].sort(
+    (left, right) => (left.season ?? -1) - (right.season ?? -1) || left.episode - right.episode,
+  )
+}
+
 /**
  * The regular episodes a release numbers a season with: a release labelled by season is read in the target season,
  * else in its most frequent one, and a release numbered absolutely is read whole. `S00` specials never count. Of a
