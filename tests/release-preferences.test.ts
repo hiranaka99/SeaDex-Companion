@@ -673,29 +673,74 @@ test('reachable-tracker mode lets Prowlarr look for private-tracker releases, as
   assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode: 'public' })).privateSearch, false)
 })
 
-test('private and public tracker modes sign their results as before, and reachable-tracker mode adds what Prowlarr covers', () => {
+test('every tracker mode signs its results with its settings and then the season scope’s version, and reachable-tracker mode adds what Prowlarr covers', () => {
   const settings = { release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }
-  // The strings results were saved with before reachable-tracker mode existed. A different string would turn
-  // everyone's next scan into a baseline.
+  // The settings keep the positions results were signed with before the season scope had a version; the version
+  // comes last, so results signed under the season scope that counted episodes, without it, make a baseline.
   const preferences =
     '{"size":"largest","dual_audio":false,"max_episode_gb":0,"ignored_groups":[],"ignored_trackers":[],"accept_alternatives":false,"strict":false}'
-  assert.equal(assessmentSignature(settings), `[${preferences},true]`)
-  assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }), `[${preferences},true]`)
-  assert.equal(assessmentSignature({ ...settings, tracker_mode: 'public' }), `[${preferences},true,"public"]`)
+  const scope = '{"season_scope":2}'
+  assert.equal(assessmentSignature(settings), `[${preferences},true,${scope}]`)
+  assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }), `[${preferences},true,${scope}]`)
+  assert.equal(assessmentSignature({ ...settings, tracker_mode: 'public' }), `[${preferences},true,"public",${scope}]`)
   assert.equal(
     assessmentSignature({ ...settings, verify_release_files: false, tracker_mode: 'public' }, ['ab']),
-    `[${preferences},false,"public"]`,
+    `[${preferences},false,"public",${scope}]`,
     'What Prowlarr covers is no part of the other modes',
   )
-  assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }, ['ab']), `[${preferences},true]`)
+  assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }, ['ab']), `[${preferences},true,${scope}]`)
 
   const reachable = { ...settings, tracker_mode: 'reachable' as const }
-  assert.equal(assessmentSignature(reachable), `[${preferences},true,"reachable",[]]`)
+  assert.equal(assessmentSignature(reachable), `[${preferences},true,"reachable",[],${scope}]`)
   assert.equal(
     assessmentSignature(reachable, ['BeyondHD', ' ab', 'AB']),
-    `[${preferences},true,"reachable",["ab","beyondhd"]]`,
+    `[${preferences},true,"reachable",["ab","beyondhd"],${scope}]`,
     'Covered trackers are sorted and named once, so their order never changes the signature',
   )
+})
+
+test('results saved under the season scope that counted episodes make the next scan a baseline', async () => {
+  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
+    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
+  )
+  const baselines: boolean[] = []
+  const local = season()
+  const service = createScanService({
+    seadexBest: async () =>
+      new Map([
+        [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: publicAlternatives() } } }],
+      ]),
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
+    anilistChain: async () => chain,
+    loadCache: () => ({}),
+    loadUserRules: () => ({ mappings: {}, exclusions: [] }),
+    autoNotifyNew: async () => 0,
+    onScanFinished: () => {},
+    recordScanHistory: () => ({}) as never,
+    recordReleaseChanges: comparison => {
+      baselines.push(comparison.baseline && !comparison.firstScan)
+    },
+  })
+  const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
+  try {
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    const { results } = getState()
+    assert.ok(results.length)
+    // The private-mode signature results were saved with before the season scope had a version.
+    saveLastResults(results, new Date().toISOString(), { settings: { assessment: `[${preferences},true]` } })
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    assert.deepEqual(baselines, [false, true, false])
+  } finally {
+    for (const [file, content] of files) {
+      if (content) writeFileSync(file, content)
+      else rmSync(file, { force: true })
+    }
+    resetRuntimeForTests()
+  }
 })
 
 test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async () => {

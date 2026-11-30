@@ -103,8 +103,10 @@ function locateUnlabelled(stem: string): { index: number; digits: string } | nul
   return bracket && !isYear(bracket[1]) ? { index: bracket.index!, digits: bracket[1] } : null
 }
 
-/** A file's episode number, and where in the file's own name the number sits. */
-function locateEpisode(name: string): { episode: ParsedEpisode; filename: string; index: number } | null {
+/** A file's episode number, and where in the file's own name the number sits and how long it is. */
+function locateEpisode(
+  name: string,
+): { episode: ParsedEpisode; filename: string; index: number; length: number } | null {
   const filename = name.split(/[\\/]/).pop() || ''
   if (!VIDEO_FILE.test(filename) || CREDITLESS.test(filename)) return null
   // Fractional episodes are a single decimal digit (e.g. "S01E11.5") followed by a delimiter or version tag,
@@ -120,6 +122,7 @@ function locateEpisode(name: string): { episode: ParsedEpisode; filename: string
       episode: { season: Number(standard[1]), episode: Number(standard[2]), explicit: true },
       filename,
       index: standard.index!,
+      length: standard[0].length,
     }
   const stem = filename.replace(VIDEO_FILE, '')
   // Blanked to its own length, so what is left keeps its place in the name.
@@ -132,6 +135,7 @@ function locateEpisode(name: string): { episode: ParsedEpisode; filename: string
       episode: { season: Number(crossed[1]), episode: Number(crossed[2]), explicit: true },
       filename,
       index: crossed.index!,
+      length: crossed[0].length,
     }
   // "Episode 5", "Ep05" and, outside brackets, a bare "E05". An underscore is part of a word to `\b`, so "_Ep10_"
   // is told from a word ending in "ep" by the letter before it.
@@ -139,7 +143,12 @@ function locateEpisode(name: string): { episode: ParsedEpisode; filename: string
     filename.match(/(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i) ||
     untagged.match(/(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/)
   if (named)
-    return { episode: { season: null, episode: Number(named[1]), explicit: true }, filename, index: named.index! }
+    return {
+      episode: { season: null, episode: Number(named[1]), explicit: true },
+      filename,
+      index: named.index!,
+      length: named[0].length,
+    }
   // Unlabelled absolute episode numbers are common in whole-season encodes.
   // Only use these when no explicitly numbered episodes exist in the torrent.
   const unlabelled = locateUnlabelled(stem)
@@ -148,6 +157,7 @@ function locateEpisode(name: string): { episode: ParsedEpisode; filename: string
         episode: { season: null, episode: Number(unlabelled.digits), explicit: false },
         filename,
         index: unlabelled.index,
+        length: unlabelled.digits.length,
       }
     : null
 }
@@ -169,6 +179,21 @@ export function episodeTitle(name: string): string | null {
     .replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+/, '')
     .replace(/[\s._-]+$/, '')
     .trim()
+}
+
+/**
+ * The episode's own title a file names after its episode number, without bracketed tags and the extension:
+ * "Initium Iter" for "[Group] Show - S01E00 - Initium Iter [BD 1080p].mkv". Empty when nothing follows the number;
+ * null when the file names no episode.
+ */
+export function episodeName(name: string): string | null {
+  const located = locateEpisode(name)
+  if (!located) return null
+  return located.filename
+    .slice(located.index + located.length)
+    .replace(VIDEO_FILE, '')
+    .replace(BRACKETED, ' ')
+    .replace(/^[\s._-]+|[\s._-]+$/g, '')
 }
 
 /**

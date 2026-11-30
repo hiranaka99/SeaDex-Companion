@@ -10,7 +10,7 @@ import {
   type InstanceSettings,
 } from '../shared/arr-instances.js'
 import { scopeIsEmpty } from '../shared/settings.js'
-import type { Config, JsonObject, ScanScope, LocalFile, LocalItem, LocalSeason } from './types.js'
+import type { Config, JsonObject, ScanScope, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
 
 /** A title the library scope leaves out, kept so its status tags can still be cleared. */
 export interface OutOfScopeItem {
@@ -259,12 +259,46 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
       ...(Array.isArray(show.tags) ? { tags: tagIds(show) } : {}),
       ...(alternateTitles(show).length ? { alternate_titles: alternateTitles(show) } : {}),
       ...(episodeOrder(base, show) ? { episode_order: episodeOrder(base, show) } : {}),
+      episodes: seriesEpisodes(episodes),
       seasons,
     }
   })
   for (const item of loaded) if (item) items.push(item)
   logScope(instance, series.length, kept)
   return { items, outOfScope }
+}
+
+/** A positive whole number read from Sonarr, or 0. */
+const count = (value: unknown): number => {
+  const number = Number(value)
+  return Number.isSafeInteger(number) && number > 0 ? number : 0
+}
+
+/**
+ * Every episode of a series as Sonarr lists it under the series' episode order, sorted by season and episode.
+ * Every episode keeps its air date, regular episodes their absolute number, and specials their title. Takes the
+ * episode resources of Sonarr's `/episode` answer; replays of saved SeaDex entries build their library item through
+ * it too.
+ */
+export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
+  const read = episodes.flatMap((episode): SonarrEpisode[] => {
+    const season = Number(episode.seasonNumber ?? -1)
+    const number = count(episode.episodeNumber)
+    if (!Number.isSafeInteger(season) || season < 0 || !number) return []
+    const airDate = typeof episode.airDate === 'string' ? episode.airDate.trim().slice(0, 40) : ''
+    const aired = airDate ? { air_date: airDate } : {}
+    if (season > 0) {
+      const absolute = count(episode.absoluteEpisodeNumber)
+      return [{ season, episode: number, ...(absolute ? { absolute } : {}), ...aired }]
+    }
+    const title = typeof episode.title === 'string' ? episode.title.trim().slice(0, 200) : ''
+    return [{ season, episode: number, ...(title ? { title } : {}), ...aired }]
+  })
+  read.sort((left, right) => left.season - right.season || left.episode - right.episode)
+  // A series Sonarr does not number throughout, as under an episode order without absolute numbers, is counted in order.
+  const regular = read.filter(episode => episode.season > 0)
+  if (regular.some(episode => !episode.absolute)) regular.forEach((episode, index) => (episode.absolute = index + 1))
+  return read
 }
 
 /** Sonarr's scene titles for a series, as its own indexer searches use them. */

@@ -29,7 +29,7 @@ One piece of a season that SeaDex lists releases for separately, labelled as Sea
 _Avoid_: cour (except as a part's label)
 
 **Leading episode**:
-An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised when the Sonarr season is shorter than AniList's count and a release listed on the season's first part numbers an episode 0. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts.
+An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised when the Sonarr season is shorter than AniList's count and a release listed on the season's first part numbers an episode 0. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts. The first part takes its file when Sonarr has a special to place it on: the one whose title it names, or else the only special airing in the 14 days up to the entry's first episode. Without one, or with several, the file is left out.
 _Avoid_: episode 0 (a release may file it as a special instead), special (it is one only in Sonarr), prologue
 
 **Split season**:
@@ -49,7 +49,7 @@ A release that numbers several seasons of a title in one run, without telling th
 _Avoid_: whole release (a split season's), multi-series release (each series is numbered from 1), season batch (one season's episodes)
 
 **Season scope**:
-The files of a listed release that one season, part or split season takes: its own episodes, read the same way wherever they are counted, sized or downloaded. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
+The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, and read the same way wherever they are counted, sized or downloaded. A movie, or Sonarr's season of specials, has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Excluded release**:
@@ -69,7 +69,7 @@ A part of a season with an upgrade available that is not ignored, not already se
 _Avoid_: upgrade part, upgradable part
 
 **Baseline scan**:
-A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under. It records no release changes or regressions; scan history still shows how statuses moved.
+A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. It records no release changes or regressions; scan history still shows how statuses moved.
 _Avoid_: reset scan, fresh scan
 
 ## Downloads

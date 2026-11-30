@@ -555,8 +555,16 @@ test('saved results are stale once scope, instances, or release preferences chan
   const publicOnly = { ...config, tracker_mode: 'public' as const }
   assert.equal(
     resultSettingsChanged(config, { count: 3 }),
-    false,
-    'Results from before these settings existed are current under the defaults, which list every tracker',
+    true,
+    'Results from before these settings existed were judged by the season scope that counted episodes',
+  )
+  assert.equal(
+    resultSettingsChanged(config, {
+      count: 3,
+      settings: { ...saved.settings, assessment: JSON.stringify(JSON.parse(saved.settings.assessment).slice(0, -1)) },
+    }),
+    true,
+    'Results signed before the season scope had a version are stale',
   )
   assert.equal(
     resultSettingsChanged(publicOnly, { count: 3 }),

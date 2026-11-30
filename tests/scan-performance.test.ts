@@ -498,10 +498,16 @@ test('unrelated fully manual matches are batched without inferring a continuous 
       getState().results.map(result => result.anilist_id),
       [1, 2],
     )
-    assert.equal(
-      getState().results[0].best_size,
-      400,
-      'The first entry must not be sliced using an unrelated next season',
+    assert.deepEqual(
+      getState().results.map(result => result.split_seasons),
+      [undefined, undefined],
+      'Unrelated manual matches are not read as one entry split across seasons',
+    )
+    // The release numbers its files 01–04 without seasons, which are Sonarr's absolute numbers: 03 and 04 are the
+    // second season's episodes, whatever AniList counts for the first entry.
+    assert.deepEqual(
+      getState().results[0].releases[0].selected_files,
+      files.slice(0, 2).map(file => file.name),
     )
   } finally {
     setState(before)

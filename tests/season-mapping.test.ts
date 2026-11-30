@@ -12,11 +12,10 @@ import {
   localPartOwnership,
   orderedPartReleases,
   pickBest,
-  releaseDict,
 } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { partScope } from './support/season-scope.js'
+import { listedScope } from './support/assessment.js'
 import { createScanService } from '../server/scan.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
 import { wantedParts } from '../shared/download-plan.js'
@@ -329,22 +328,10 @@ describe('release selection and combined cours', () => {
       { name: 'Scans/Booklet.png', length: 2 },
     ]
     const candidate = { ...release('Group', 5, true), size: 45, source_files: sourceFiles }
-    const season = partScope(candidate, { episodes: 2 })
+    const season = listedScope(candidate, { seasons: { 1: 2 } })
 
-    assert.equal(season.size, 20)
-    assert.equal(season.file_count, 2)
-    assert.deepEqual(season.selected_files, ['Show.S01E01.mkv', 'Show.S01E02.mkv'])
-  })
-
-  test('does not filter a normal season when all expected episodes cannot be identified', () => {
-    const candidate = {
-      ...release('Group', 2, true),
-      source_files: [
-        { name: 'Show.S01E01.mkv', length: 10 },
-        { name: 'Unrecognized episode.mkv', length: 10 },
-      ],
-    }
-    assert.equal(partScope(candidate, { episodes: 2 }), candidate)
+    assert.equal(season?.size, 20)
+    assert.deepEqual(season?.selected_files, ['Show.S01E01.mkv', 'Show.S01E02.mkv'])
   })
 
   test('shows selected SEV episode size without counting numbered extras', () => {
@@ -362,12 +349,12 @@ describe('release selection and combined cours', () => {
         { name: 'Extras/01. soundtrack.flac', length: 27_915_587_330 },
       ],
     }
-    const season = partScope(candidate, { episodes: 11 })
+    // Swordsmith Village is Sonarr's season 3, numbered absolutely after the 26 and 18 episodes before it.
+    const season = listedScope(candidate, { seasons: { 1: 26, 2: 18, 3: 11 }, season: 3 })
 
-    assert.equal(releaseDict('alt', season).size, 33_000_000_000)
-    assert.equal(season.file_count, 11)
+    assert.equal(season?.size, 33_000_000_000)
     assert.deepEqual(
-      season.selected_files,
+      season?.selected_files,
       episodeFiles.map(file => file.name),
     )
   })
@@ -383,15 +370,13 @@ describe('release selection and combined cours', () => {
       { name: 'Show.S02P02.NCOP.mkv', length: 5 },
     ]
     const candidate = { ...release('Group', 24, true), size: 348, source_files: sourceFiles }
-    const courTwo = partScope(candidate, { episodes: 12, part: 1, parts: 2 })
-    assert.equal(courTwo.size, 120)
-    assert.equal(courTwo.file_count, 12)
-    assert.deepEqual(courTwo.info_hashes, candidate.info_hashes)
+    const courTwo = listedScope(candidate, { seasons: { 1: 12, 2: 24 }, season: 2, cours: [12, 12], part: 1 })
+    assert.equal(courTwo?.size, 120)
+    assert.deepEqual(courTwo?.info_hashes, candidate.info_hashes)
     assert.deepEqual(
-      courTwo.selected_files,
+      courTwo?.selected_files,
       sourceFiles.slice(12, 24).map(file => file.name),
     )
-    assert.deepEqual(releaseDict('best', courTwo).selected_files, courTwo.selected_files)
   })
 
   test('scopes torrents that use absolute episode numbers without SxxExx names', () => {
@@ -404,7 +389,7 @@ describe('release selection and combined cours', () => {
       { name: '[Group] Show 2nd Season NCOP 02.mkv', length: 5 },
     ]
     const candidate = { ...release('Group', 24, true), size: 248, source_files: sourceFiles }
-    assert.equal(partScope(candidate, { episodes: 12, part: 1, parts: 2 }).size, 120)
+    assert.equal(listedScope(candidate, { seasons: { 1: 24, 2: 24 }, season: 2, cours: [12, 12], part: 1 })?.size, 120)
   })
 
   test('scopes a multi-season torrent to the requested season', () => {
@@ -415,9 +400,9 @@ describe('release selection and combined cours', () => {
       { name: 'Show.S02E01.mkv', length: 200 },
       { name: 'Show.S02E02.mkv', length: 200 },
     ]
-    const seasonTwo = partScope(candidate, { episodes: 2, season: 2 })
-    assert.deepEqual(seasonTwo.selected_files, ['Show.S02E01.mkv', 'Show.S02E02.mkv'])
-    assert.equal(seasonTwo.size, 400)
+    const seasonTwo = listedScope(candidate, { seasons: { 1: 2, 2: 2 }, season: 2 })
+    assert.deepEqual(seasonTwo?.selected_files, ['Show.S02E01.mkv', 'Show.S02E02.mkv'])
+    assert.equal(seasonTwo?.size, 400)
   })
 
   test('publishes completed anime while the scan is still running', async () => {

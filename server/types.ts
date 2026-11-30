@@ -59,13 +59,13 @@ export interface ReleaseCandidate {
   excluded_by?: string
   excluded_kind?: ExclusionKind
   episode_misfit?: EpisodeMisfit
-  /** Average size of one of its episode files in the season it is listed for (`listForSeason`); never saved. */
+  /** Average size of one of its episode files in the season it is listed for (`episodeBytes`); never saved. */
   episode_bytes?: number
   /**
-   * Episodes it numbers ahead of the season it is listed for (`listForSeason`): those of the title's earlier
-   * seasons, when it numbers several seasons in one run. Never saved.
+   * The files a Sonarr season's part takes of a release it lists, which the listed release carries until its target
+   * is picked and then takes on; never saved.
    */
-  episodes_ahead?: number
+  season_scope?: Pick<ReleaseCandidate, 'file_count' | 'size' | 'selected_files'>
 }
 
 export interface ChainPart {
@@ -109,6 +109,24 @@ export interface LocalSeason {
   sizes_by_episode?: Record<string, number>
   files?: LocalFile[]
 }
+/**
+ * One of Sonarr's episodes of a series, in the series' episode order. A regular episode (season and episode above 0)
+ * carries its absolute number; a special (season 0) carries its title instead, when Sonarr has it. Either carries its
+ * air date when Sonarr has one.
+ */
+export interface SonarrEpisode {
+  season: number
+  episode: number
+  /**
+   * Regular episodes only, and always set on them: Sonarr's own absolute number, or the episode's place among the
+   * series' regular episodes in season and episode order when Sonarr does not number every regular episode.
+   */
+  absolute?: number
+  /** Specials only. */
+  title?: string
+  /** The air date as Sonarr reports it (`YYYY-MM-DD`). */
+  air_date?: string
+}
 export interface LocalItem {
   arr: 'Sonarr' | 'Radarr'
   /** Identifier and name of an additional instance; absent for the first instance of each kind. */
@@ -123,6 +141,11 @@ export interface LocalItem {
   alternate_titles?: { title: string; season: number | null }[]
   /** Sonarr v5 only: the series' episode order (`official` for aired order, `dvd`…); absent when unknown. */
   episode_order?: string
+  /**
+   * Sonarr only: every episode of the series, sorted by season and episode, also of seasons `seasons` leaves out (not
+   * aired, no files), since a release can hold episodes of any season.
+   */
+  episodes?: SonarrEpisode[]
   seasons: Record<number, LocalSeason>
 }
 export interface SeaDexSlot {

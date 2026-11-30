@@ -30,7 +30,6 @@ import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
 import { loadLocalLibrary } from '../server/library.js'
 import type { SeaDexEntry } from '../server/types.js'
-import { partScope } from './support/season-scope.js'
 import {
   processAutocheck,
   processWebhookScans,
@@ -40,7 +39,7 @@ import {
   startScheduler,
 } from '../server/scheduler.js'
 import { join } from 'node:path'
-import { assessSeason } from './support/assessment.js'
+import { assessSeason, listedScope } from './support/assessment.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
 
@@ -190,7 +189,7 @@ test('multi-season catalog torrents select only the requested season files', asy
   try {
     const catalog = await seadexBest()
     const candidate = catalog.get(42)!.seasons[1].candidates[0]
-    assert.deepEqual(partScope(candidate, { episodes: 1 }).selected_files, ['Show S01E01.mkv'])
+    assert.deepEqual(listedScope(candidate, { seasons: { 1: 1, 2: 1 } })?.selected_files, ['Show S01E01.mkv'])
   } finally {
     globalThis.fetch = original
   }
@@ -328,50 +327,17 @@ test('part-sized catalog uploads still scope other seasons out of their torrent'
       source_files: sourceFiles,
       torrent_files: [{ hash: 'a'.repeat(40), files: [...otherSeason, ...sourceFiles] }],
     }
-    const scoped = partScope(candidate, { episodes: 2, part: partIndex, parts: 2, season: 2 })
+    const cour = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
+    const scoped = listedScope(candidate, cour)
     assert.deepEqual(
-      scoped.selected_files,
+      scoped?.selected_files,
       sourceFiles.map(file => file.name),
     )
-    assert.equal(scoped.size, 200)
-    assert.equal(scoped.file_count, 2)
-    assert.deepEqual(scoped.torrent_files, candidate.torrent_files)
+    assert.equal(scoped?.size, 200)
+    assert.deepEqual(scoped?.torrent_files, candidate.torrent_files)
     const standalone = { ...candidate, torrent_files: [{ hash: 'a'.repeat(40), files: sourceFiles }] }
-    assert.equal(partScope(standalone, { episodes: 2, part: partIndex, parts: 2, season: 2 }).selected_files, undefined)
+    assert.equal(listedScope(standalone, cour)?.selected_files, undefined)
   }
-})
-
-test('incomplete cour coverage does not silently discard unrecognized episodes', () => {
-  const candidate = {
-    releaseGroup: 'Best group',
-    tracker: 'Nyaa',
-    quality: '1080p',
-    tags: [],
-    size: 400,
-    file_count: 4,
-    is_best: true,
-    info_hashes: ['a'.repeat(40)],
-    source_files: [
-      { name: 'Show S01E01.mkv', length: 100 },
-      { name: 'Show S01E02.mkv', length: 100 },
-      { name: 'Show S01E03.mkv', length: 100 },
-      { name: 'Unrecognized episode.mkv', length: 100 },
-    ],
-  }
-  const uncertain = partScope(candidate, { episodes: 2, part: 1, parts: 2 })
-  assert.equal(uncertain.selected_files, undefined)
-  assert.equal(uncertain.size, 400)
-  assert.equal(uncertain.file_count, 4)
-  const complete = {
-    ...candidate,
-    source_files: candidate.source_files.map((file, index) =>
-      index === 3 ? { ...file, name: 'Show S01E04.mkv' } : file,
-    ),
-  }
-  const scoped = partScope(complete, { episodes: 2, part: 1, parts: 2 })
-  assert.deepEqual(scoped.selected_files, ['Show S01E03.mkv', 'Show S01E04.mkv'])
-  assert.equal(scoped.size, 200)
-  assert.equal(scoped.file_count, 2)
 })
 
 test('log tails retain the first line and complete lines on a byte boundary', async () => {
@@ -1090,12 +1056,12 @@ test('dot-separated SxxExx tags such as ".1080p" are not read as fractional epis
     source_files: files,
     torrent_files: [{ hash: 'b'.repeat(40), files }],
   }
-  const part1 = partScope(candidate, { episodes: 13, parts: 2 })
-  const part2 = partScope(candidate, { episodes: 12, part: 1, parts: 2, offset: 13 })
-  assert.equal(part1.selected_files?.length, 13)
-  assert.equal(episodeRangeLabel(part1.selected_files || []), 'Eps 1–13')
-  assert.equal(part2.selected_files?.length, 12)
-  assert.equal(episodeRangeLabel(part2.selected_files || []), 'Eps 14–25')
+  const part1 = listedScope(candidate, { seasons: { 1: 25 }, cours: [13, 12] })
+  const part2 = listedScope(candidate, { seasons: { 1: 25 }, cours: [13, 12], part: 1 })
+  assert.equal(part1?.selected_files?.length, 13)
+  assert.equal(episodeRangeLabel(part1?.selected_files || []), 'Eps 1–13')
+  assert.equal(part2?.selected_files?.length, 12)
+  assert.equal(episodeRangeLabel(part2?.selected_files || []), 'Eps 14–25')
 })
 
 test('an episode title that starts with a digit is not read as a fractional episode', () => {
@@ -1204,10 +1170,11 @@ test('a whole-season batch with re-released episodes is one release with the sam
   )
 })
 
-test('a season batch that files episode 0 as a special is cut so each part takes its own episodes', async () => {
+test('a season batch labelled with Sonarr’s numbers gives each part the episodes it labels, whatever specials it files', async () => {
   // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and episode 0 as
-  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. The Sonarr
-  // season holds AniList's 25 episodes, as a replay of the entries assumes.
+  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. This
+  // Sonarr season holds AniList's 25 episodes, so its first part is Sonarr's episodes 1–13: each file is looked up as
+  // the Sonarr episode it labels, and the special it files says nothing about where the parts start.
   const name = (label: string) => `[Diddy] Mushoku Tensei - ${label} [1080p].mkv`
   const batch = [
     { name: name('S00E02 - Guardian Fitz'), length: 3_000_000_000 },
@@ -1270,11 +1237,11 @@ test('a season batch that files episode 0 as a special is cut so each part takes
   const selected = (part: string) => result.releases.find(release => release.part === part)?.selected_files
   assert.deepEqual(
     selected('Cour 1'),
-    batch.slice(1, 13).map(file => file.name),
+    batch.slice(1, 14).map(file => file.name),
   )
   assert.deepEqual(
     selected('Cour 2'),
-    batch.slice(13).map(file => file.name),
+    batch.slice(14).map(file => file.name),
   )
 })
 
@@ -1282,9 +1249,10 @@ test('a season batch that files episode 0 as a special is cut so each part takes
  * Mushoku Tensei Season 2 in a library whose Sonarr season has `sonarrEpisodes` episodes numbered from 1: AniList
  * counts episode 0 among the first part's 13 and gives the second 12, and Sonarr files episode 0 as a special. MTBB's
  * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists both on both parts. The library holds one group
- * on episodes 1–12 and another on the rest.
+ * on episodes 1–12 and another on the rest. Sonarr's specials are TVDB's "Guardian Fitz", `S00E02`, airing a week
+ * ahead of the season, unless `specials` is false.
  */
-async function assessLeadingEpisodeSeason(sonarrEpisodes: number) {
+async function assessLeadingEpisodeSeason(sonarrEpisodes: number, { specials = true } = {}) {
   const mtbb = Array.from({ length: 25 }, (_, index) => ({
     name: `[MTBB] Mushoku Tensei S2 - ${String(index).padStart(2, '0')} (BD 1080p).mkv`,
     length: 3_000_000_000 + index,
@@ -1318,8 +1286,17 @@ async function assessLeadingEpisodeSeason(sonarrEpisodes: number) {
     episode_numbers: range(1, sonarrEpisodes),
     groups_by_episode: { First: range(1, 12), Second: range(13, sonarrEpisodes) },
   }
+  const episodes = [
+    ...(specials ? [{ season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }] : []),
+    ...range(1, sonarrEpisodes).map(episode => ({
+      season: 2,
+      episode,
+      absolute: 23 + episode,
+      ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
+    })),
+  ]
   const result = assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 2: local } },
+    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
     season: 2,
     local,
     chain: [
@@ -1348,6 +1325,16 @@ test('the parts of a season with a leading episode own and take the Sonarr episo
   assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
   // MTBB numbers the leading episode with the first part; Diddy's `S00E02` is not among its regular episodes.
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
+  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
+  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
+})
+
+test('a leading episode with no special in Sonarr leaves its file out, and the parts still start after it', async () => {
+  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { specials: false })
+  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
+  // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it.
+  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 13))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))

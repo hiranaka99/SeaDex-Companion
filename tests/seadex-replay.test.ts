@@ -66,6 +66,8 @@ test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, whatever i
 test('replaying the real Mushoku Tensei Season 2 catalog starts Diddy one episode early, as it files episode 0 as a special', async () => {
   const { result, violations } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
   assert.deepEqual(violations, [])
+  // TVDB's Season 2 has 24 episodes, AniList's first part episode 0 and 1–12. MTBB numbers episode 0, Diddy files it
+  // as `S00E02`, Sonarr's special "Guardian Fitz"; the second part starts at episode 13 either way.
   assert.deepEqual(
     listedReleases(result).filter(([, group]) => group?.endsWith('(Nyaa)')),
     [
@@ -75,24 +77,6 @@ test('replaying the real Mushoku Tensei Season 2 catalog starts Diddy one episod
       ['Cour 2', 'MTBB (Nyaa)', 'Eps 13–24'],
     ],
   )
-})
-
-test("replaying the real Mushoku Tensei Season 2 catalog with Sonarr's 24 episodes starts the second part at episode 13, after a leading episode", async () => {
-  const { result, violations } = await replaySeason('mushoku-tensei-s2.json', "season 2, Sonarr's 24 episodes")
-  assert.deepEqual(violations, [])
-  const scopes = (part: string) =>
-    listedReleases(result)
-      .filter(([label, group]) => label === part && group?.endsWith('(Nyaa)'))
-      .map(([, group, episodes]) => `${group} ${episodes}`)
-      .sort()
-  // AniList's first part is episode 0 and 1–12; MTBB numbers episode 0, Diddy files it as `S00E02`.
-  assert.deepEqual(scopes('Cour 1'), ['Diddy (Nyaa) Eps 1–12', 'MTBB (Nyaa) Eps 0–12'])
-  assert.deepEqual(scopes('Cour 2'), ['Diddy (Nyaa) Eps 13–24', 'MTBB (Nyaa) Eps 13–24'])
-  // The targets are those of a Sonarr season that numbers all of AniList's 25 episodes.
-  const { result: numbered } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
-  const targets = (season: ResultItem) =>
-    season.releases.filter(release => release.target).map(release => [release.part, release.releaseGroup])
-  assert.deepEqual(targets(result), targets(numbered))
 })
 
 test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 3 - 14" as episode 14', async () => {
@@ -108,7 +92,7 @@ test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 
 })
 
 test('replaying the real Stone Ocean catalog cuts RUDY\'s "S05.E01" remux per cour', async () => {
-  const { result, violations } = await replaySeason('jojo-stone-ocean.json', 'season 6')
+  const { result, violations } = await replaySeason('jojo-stone-ocean.json', 'season 5')
   assert.deepEqual(violations, [])
   assert.deepEqual(
     listedReleases(result).filter(([, group]) => group === 'RUDY (Nyaa)'),
@@ -211,7 +195,7 @@ test('replaying the real To LOVE-Ru catalog selects only the files of the season
 })
 
 test('replaying the real Bleach catalog gives each split season its own episodes of one whole release', async () => {
-  const seasons = [20, 21, 22, 28, 21, 24, 16]
+  const seasons = [20, 21, 22, 28, 18, 22, 20, 16]
   const { results, violations } = await replayCase('bleach.json', "TVDB's split seasons, private trackers")
   assert.deepEqual(violations, [])
   let first = 1
@@ -226,12 +210,12 @@ test('replaying the real Bleach catalog gives each split season its own episodes
     assert.equal(asc.target, true)
     assert.equal(asc.selected_files?.length, count)
     assert.equal(episodeRangeLabel(asc.selected_files || []), `Eps ${first}–${first + count - 1}`)
-    assert.deepEqual(asc.whole_release, { seasons: [1, 2, 3, 4, 5, 6, 7], held: [] })
+    assert.deepEqual(asc.whole_release, { seasons: [1, 2, 3, 4, 5, 6, 7, 8], held: [] })
     first += count
   }
-  // Season 8 needs episodes 168–170, which no release holds, so it lists none rather than a part of its episodes.
+  // The later seasons hold episodes 168–366, which no release of the fixture has.
   assert.equal(results.length, 16)
-  for (const result of results.slice(7)) assert.equal(result.status, 'uncovered')
+  for (const result of results.slice(8)) assert.equal(result.status, 'uncovered')
 })
 
 test('replaying the real D.Gray-man catalog reads episode numbers written between underscores', async () => {
@@ -283,15 +267,16 @@ test('replaying the real Valvrave catalog gives each season its own stretch of a
   assert.deepEqual(fff(second.result), [[undefined, 'FFF (Nyaa)', 'Eps 13–24']])
 })
 
-test('replaying the real Fairy gone catalog reads a batch labelled S01E01–S01E24 as both seasons of 12', async () => {
-  // The batch fits a season of 12: it numbers 24 episodes because Season 2's entry lists it too.
-  const first = await replaySeason('fairy-gone.json', 'season 1')
-  assert.deepEqual(first.violations, [])
-  assert.deepEqual(listedReleases(first.result), [[undefined, 'hchcsen (Nyaa)', 'Eps 1–12']])
-  assert.equal(releaseRow(first.result, 'hchcsen').excluded_by, undefined)
-  assert.equal(releaseRow(first.result, 'hchcsen').target, true)
-  const second = await replaySeason('fairy-gone.json', 'season 2')
-  assert.deepEqual(second.violations, [])
-  assert.deepEqual(listedReleases(second.result), [[undefined, 'hchcsen (Nyaa)', 'Eps 13–24']])
-  assert.equal(releaseRow(second.result, 'hchcsen').target, true)
+test("replaying the real Fairy gone catalog cuts a batch labelled S01E01–S01E24 per cour of TVDB's one season", async () => {
+  // Both AniList entries list hchcsen's batch, and TVDB keeps them as one season of 24.
+  const { result, violations } = await replaySeason('fairy-gone.json', 'season 1')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(listedReleases(result), [
+    ['Cour 1', 'hchcsen (Nyaa)', 'Eps 1–12'],
+    ['Cour 2', 'hchcsen (Nyaa)', 'Eps 13–24'],
+  ])
+  assert.deepEqual(
+    result.releases.map(release => release.target),
+    [true, true],
+  )
 })

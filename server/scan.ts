@@ -29,16 +29,20 @@ import type { Config, ScanScope, ScanTrigger, LocalItem, ResultItem, SeaDexEntry
 const trackerKeys = (trackers: readonly string[]): string[] =>
   [...new Set(trackers.map(trackerKey).filter(Boolean))].sort()
 
+type SignedSettings = Pick<Config, 'release_preferences' | 'verify_release_files'> &
+  Partial<Pick<Config, 'tracker_mode'>>
+
 /**
- * Identifies the settings a season is judged under; results computed under another signature are not comparable.
- * Reachable-tracker mode is also judged by the private trackers Prowlarr covers, so they are part of its signature.
+ * The version of the season scope, the rules that decide which files of a release a season takes. Results judged
+ * under an earlier version selected other files, so they are not comparable: version 2 looks each file up among
+ * Sonarr's episodes, where the results signed without a version counted episodes.
  */
-export function assessmentSignature(
-  config: Pick<Config, 'release_preferences' | 'verify_release_files'> & Partial<Pick<Config, 'tracker_mode'>>,
-  coveredTrackers: readonly string[] = [],
-): string {
+const SEASON_SCOPE_VERSION = 2
+
+/** The settings of a signature, in the positions results were signed with before the season scope's version. */
+function signedSettings(config: SignedSettings, coveredTrackers: readonly string[]): unknown[] {
   const trackers = normalizeTrackerMode(config.tracker_mode)
-  return JSON.stringify([
+  return [
     normalizeReleasePreferences(config.release_preferences),
     config.verify_release_files !== false,
     // Results from before tracker modes listed every tracker, so private mode adds nothing to the signature.
@@ -47,7 +51,16 @@ export function assessmentSignature(
       : trackers === 'reachable'
         ? ['reachable', trackerKeys(coveredTrackers)]
         : []),
-  ])
+  ]
+}
+
+/**
+ * Identifies the settings a season is judged under; results computed under another signature are not comparable.
+ * Reachable-tracker mode is also judged by the private trackers Prowlarr covers, so they are part of its signature.
+ * The season scope's version comes last, so the settings keep the positions `signatureCoverage` reads.
+ */
+export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
+  return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
 }
 
 /** The covered trackers a reachable-mode signature was computed with; none for any other signature. */
@@ -61,12 +74,13 @@ function signatureCoverage(signature: string | undefined): string[] {
   }
   return []
 }
-/** What results saved without a signature were judged under: default preferences across every tracker. */
-const DEFAULT_ASSESSMENT_SIGNATURE = assessmentSignature({
-  release_preferences: DEFAULT_RELEASE_PREFERENCES,
-  verify_release_files: true,
-  tracker_mode: 'private',
-})
+/**
+ * What results saved without a signature were judged under: default preferences across every tracker, under the
+ * season scope that counted episodes.
+ */
+const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
+  signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
+)
 
 /** Identifies which libraries, and which part of each, a scan covers. */
 export function librarySignature(config: Config): string {

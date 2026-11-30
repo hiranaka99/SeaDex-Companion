@@ -72,12 +72,9 @@ test('continuous seasons exhaust the original entry before mapping all four sequ
   )
   const item = show(Object.fromEntries([...counts, 52].map((count, index) => [index + 1, local(count)])))
   const entries = chain(366, 13, 13, 13, 13)
-  let offset = 0
   for (let season = 1; season <= 16; season++) {
     const resolved = resolveSeasonChainEntry(item, season, entries)
     assert.equal(resolved.entry?.id, 100)
-    assert.equal(resolved.seasonEpisodeOffset, offset)
-    offset += counts[season - 1]
   }
   assert.deepEqual(resolveSeasonChainEntry(item, 17, entries).entry?.ids, [101, 102, 103, 104])
 })
@@ -128,10 +125,9 @@ test('continuous mappings accept a verified season-specific torrent without requ
     arrUrl: null,
   })
   assert.equal(result.status, 'upgrade')
-  assert.deepEqual(
-    result.releases[0].selected_files,
-    candidate.source_files?.map(file => file.name),
-  )
+  // Its files are the split season's 21 episodes and nothing else, so the season takes the torrent whole.
+  assert.equal(result.releases[0].selected_files, undefined)
+  assert.equal(result.releases[0].target, true)
 })
 
 test('file counts do not prove absolute episode coverage when there are gaps', () => {

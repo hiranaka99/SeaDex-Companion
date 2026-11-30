@@ -22,7 +22,9 @@ async function serve(handler: RequestListener) {
 for (const version of [4, 5]) {
   test(`scans Sonarr ${version} with its advertised API and URL base`, async () => {
     const apiVersion = version === 5 ? 'v5' : 'v3'
+    const requests: string[] = []
     const fixture = await serve((request, response) => {
+      requests.push(new URL(request.url!, 'http://fixture').pathname)
       if (request.headers['x-api-key'] !== 'fixture-key') {
         response.writeHead(401).end()
         return
@@ -56,13 +58,34 @@ for (const version of [4, 5]) {
             title: 'Example',
             titleSlug: 'example',
             seasonType: 'dvd',
-            seasons: [{ seasonNumber: 1, statistics: { sizeOnDisk: 300 } }],
+            seasons: [
+              { seasonNumber: 0, statistics: { sizeOnDisk: 0 } },
+              { seasonNumber: 1, statistics: { sizeOnDisk: 300 } },
+              { seasonNumber: 2, statistics: { sizeOnDisk: 0 } },
+            ],
           },
         ]
       else if (url.pathname === `${prefix}/episode/` && url.searchParams.get('seriesId') === '10')
         data = [
-          { seasonNumber: 1, episodeNumber: 1, episodeFileId: 20, airDate: '2024-01-01' },
-          { seasonNumber: 1, episodeNumber: 2, episodeFileId: 0, airDate: '2024-01-08' },
+          {
+            seasonNumber: 0,
+            episodeNumber: 1,
+            absoluteEpisodeNumber: 0,
+            title: 'Recap',
+            episodeFileId: 0,
+            airDate: '2023-12-25',
+          },
+          {
+            seasonNumber: 1,
+            episodeNumber: 1,
+            absoluteEpisodeNumber: 1,
+            title: 'Start',
+            episodeFileId: 20,
+            airDate: '2024-01-01',
+          },
+          { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, episodeFileId: 0, airDate: '2024-01-08' },
+          // An announced season with no air date and no file: the library does not show it.
+          { seasonNumber: 2, episodeNumber: 1, absoluteEpisodeNumber: 3, episodeFileId: 0 },
         ]
       else if (url.pathname === `${prefix}/episodefile` && url.searchParams.get('seriesId') === '10')
         data = [{ id: 20, releaseGroup: 'IK', size: 300 }]
@@ -89,6 +112,12 @@ for (const version of [4, 5]) {
           slug: 'example',
           // Only the v5 API reports the series' episode order; v3 leaves it unknown.
           ...(version === 5 ? { episode_order: 'dvd' } : {}),
+          episodes: [
+            { season: 0, episode: 1, title: 'Recap', air_date: '2023-12-25' },
+            { season: 1, episode: 1, absolute: 1, air_date: '2024-01-01' },
+            { season: 1, episode: 2, absolute: 2, air_date: '2024-01-08' },
+            { season: 2, episode: 1, absolute: 3 },
+          ],
           seasons: {
             1: {
               groups: [],
@@ -103,6 +132,12 @@ for (const version of [4, 5]) {
           },
         },
       ])
+      // The episodes come from the requests the scan already makes: none is added per series.
+      const prefix = `/sonarr/api/${apiVersion}`
+      assert.deepEqual(
+        requests.filter(path => path.startsWith(`${prefix}/episode`)).sort(),
+        [`${prefix}/episode`, `${prefix}/episodefile`, `${prefix}/episode/`].sort(),
+      )
     } finally {
       await fixture.close()
     }
@@ -175,8 +210,13 @@ test('the episode order is read from a real Sonarr v5 series resource', async ()
     }
     if (url.pathname === '/api') return json({ current: 'v5', deprecated: ['v3'] })
     if (url.pathname === '/api/v5/series') return json([series])
+    // Under DVD order Sonarr numbers no absolute episodes, and lists them out of order.
     if (url.pathname === '/api/v5/episode')
-      return json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2010-10-02' }])
+      return json([
+        { seasonNumber: 2, episodeNumber: 1, episodeFileId: 0 },
+        { seasonNumber: 1, episodeNumber: 2, episodeFileId: 0, airDate: '2010-10-09' },
+        { seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2010-10-02' },
+      ])
     if (url.pathname === '/api/v5/episodefile') return json([])
     response.writeHead(404).end()
   })
@@ -184,6 +224,55 @@ test('the episode order is read from a real Sonarr v5 series resource', async ()
     const [item] = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
     assert.equal(item.title, 'Panty & Stocking with Garterbelt')
     assert.equal(item.episode_order, 'dvd')
+    // Its regular episodes are counted in season and episode order, the unaired season among them.
+    assert.deepEqual(item.episodes, [
+      { season: 1, episode: 1, absolute: 1, air_date: '2010-10-02' },
+      { season: 1, episode: 2, absolute: 2, air_date: '2010-10-09' },
+      { season: 2, episode: 1, absolute: 3 },
+    ])
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('a series where some regular episodes lack an absolute number has them all counted in order', async () => {
+  const fixture = await serve((request, response) => {
+    const url = new URL(request.url!, 'http://fixture')
+    const json = (data: unknown) => {
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify(data))
+    }
+    if (url.pathname === '/api') return json({ current: 'v3', deprecated: [] })
+    if (url.pathname === '/api/v3/series')
+      return json([
+        {
+          id: 10,
+          title: 'Example',
+          titleSlug: 'example',
+          seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }],
+        },
+      ])
+    // Sonarr numbers the first season from 1 and the second's later episodes 25 on, leaving its first one out.
+    if (url.pathname === '/api/v3/episode')
+      return json([
+        { seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: 1, airDate: '2020-01-01' },
+        { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, airDate: '2020-01-08' },
+        { seasonNumber: 2, episodeNumber: 1, airDate: '2021-01-01' },
+        { seasonNumber: 2, episodeNumber: 2, absoluteEpisodeNumber: 25, airDate: '2021-01-08' },
+        { seasonNumber: 0, episodeNumber: 1, title: 'OVA', airDate: '2020-06-01' },
+      ])
+    if (url.pathname === '/api/v3/episodefile') return json([])
+    response.writeHead(404).end()
+  })
+  try {
+    const [item] = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
+    assert.deepEqual(item.episodes, [
+      { season: 0, episode: 1, title: 'OVA', air_date: '2020-06-01' },
+      { season: 1, episode: 1, absolute: 1, air_date: '2020-01-01' },
+      { season: 1, episode: 2, absolute: 2, air_date: '2020-01-08' },
+      { season: 2, episode: 1, absolute: 3, air_date: '2021-01-01' },
+      { season: 2, episode: 2, absolute: 4, air_date: '2021-01-08' },
+    ])
   } finally {
     await fixture.close()
   }
