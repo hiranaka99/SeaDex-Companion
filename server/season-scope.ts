@@ -17,6 +17,22 @@ import {
   type PlacedFile,
 } from './episode-map.js'
 
+/**
+ * The version of the season scope, the rules that decide which releases a season lists and which of their files it
+ * takes, and which of them is a part's target. Raise it with every change to those rules: the scan signs its results
+ * with it, and results judged under an earlier version listed, selected or picked others, so they are not comparable
+ * and the next full scan is a baseline.
+ * - Version 5 recognises a season's leading episodes from Sonarr's absolute numbers, where version 4 counted the
+ *   episodes a listed release numbers ahead of episode 1 and guessed the special by title or air date.
+ * - Version 4 picks a part's target by the episodes its releases hold of the part and the size of the part's files,
+ *   where version 3 compared them as SeaDex lists them.
+ * - Version 3 lists a Sonarr season's releases from its entry's release list through the episode map, where version
+ *   2 listed those the catalog filed under the season.
+ * - Version 2 looks each file up among Sonarr's episodes, where the results signed without a version counted
+ *   episodes.
+ */
+export const SEASON_SCOPE_VERSION = 5
+
 /** Every file a release lists, or every file of its torrents when it lists none. */
 const listedFiles = (release: ReleaseCandidate): ListedFile[] =>
   release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
@@ -83,15 +99,6 @@ export function episodeBytes(
     (release.size || 0) /
     (episodeCount && episodeCount > 0 ? episodeCount : release.file_count > 0 ? release.file_count : 1)
   )
-}
-
-/** How many episodes a release numbers ahead of episode 1 in a season: an episode 0. */
-export function episodesNumberedAhead(release: ReleaseCandidate, season: number, titles: string[]): number {
-  return new Set(
-    seasonEpisodes(release, season, titles)
-      .map(({ episode }) => episode.episode)
-      .filter(number => number <= 0),
-  ).size
 }
 
 /** Each file once, by its torrent path: of several items holding one file, the last. */
@@ -226,7 +233,7 @@ export type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
  *
  * A release listed for several parts of the season is mapped once, against the episodes of every part that lists it:
  * it numbers its episodes one way for all of them, and each part takes the files placed on its own episodes, the
- * entry's leading-episode file with the part holding the season's first episode.
+ * files of the season's leading episodes with the first part, whose anchor gives them.
  */
 export function mappedSeasonScopes({
   episodes,
@@ -250,10 +257,12 @@ export function mappedSeasonScopes({
   for (const members of sources) {
     const listing = [...new Set(members.map(member => member.index))].map(index => parts[index])
     const season = listing[0].anchor.season
+    const leading = listing.find(part => part.anchor.leading?.length)?.anchor.leading
     const anchor: EpisodeAnchor = {
       season,
       episodes: [...new Set(listing.flatMap(part => part.anchor.episodes))].sort((left, right) => left - right),
       ...(listing[0].anchor.entryStart === undefined ? {} : { entryStart: listing[0].anchor.entryStart }),
+      ...(leading ? { leading } : {}),
     }
     const map = mapEpisodes({
       files: uniqueFiles(
@@ -267,7 +276,7 @@ export function mappedSeasonScopes({
       anilistEpisodes: listing.reduce((sum, part) => sum + part.anilistEpisodes, 0),
       ...(episodeOrder ? { episodeOrder } : {}),
     })
-    const leading = new Set(map.files.filter(item => item.episode?.season === 0).map(item => item.file))
+    const leadingFiles = new Set(map.files.filter(item => item.episode?.season === 0).map(item => item.file))
     for (const { index, at, candidate } of members) {
       const own = parts[index].anchor
       const onOwn = (item: PlacedFile) =>
@@ -283,9 +292,10 @@ export function mappedSeasonScopes({
         }
         continue
       }
-      const firstPart = own.episodes[0] === anchor.episodes[0]
+      // The leading episodes are the first part's, the one whose anchor gives them.
+      const takesLeading = Boolean(own.leading?.length)
       const taken = map.files.filter(
-        item => map.taken.includes(item.file) && (onOwn(item) || (firstPart && leading.has(item.file))),
+        item => map.taken.includes(item.file) && (onOwn(item) || (takesLeading && leadingFiles.has(item.file))),
       )
       const names = new Set(listedFiles(candidate).map(file => normalizeTorrentPath(file.name)))
       const files = uniqueFiles(

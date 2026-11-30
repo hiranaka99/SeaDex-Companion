@@ -246,7 +246,7 @@ describe('release selection and combined cours', () => {
   })
 
   test('starts the second part one episode earlier in a season with a leading episode', () => {
-    // Mushoku Tensei Season 2: AniList's 13 + 12 episodes, Sonarr's 24, and a listed release that numbers episode 0.
+    // Mushoku Tensei Season 2: AniList's 13 + 12 episodes, Sonarr's 24, and Guardian Fitz directly before the season.
     const sonarr = { episode_numbers: Array.from({ length: 24 }, (_, index) => index + 1) }
     const anilist = [
       { id: 1, episodeCount: 13 },
@@ -263,7 +263,7 @@ describe('release selection and combined cours', () => {
     // A season SeaDex does not split notes its leading episode too, which the season scope takes with it.
     const [whole] = effectiveSeasonParts(sonarr, [{ id: 1, episodeCount: 25 }], 1)
     assert.deepEqual([whole.episodeCount, whole.leadingEpisodes], [24, 1])
-    // Without a release numbered from 0, nothing says which part the missing episode belongs to.
+    // Without a leading special, nothing says which part the missing episode belongs to, so the last part is short.
     assert.deepEqual(
       effectiveSeasonParts(sonarr, anilist).map(part => [part.episodeCount, part.leadingEpisodes]),
       [
@@ -273,8 +273,8 @@ describe('release selection and combined cours', () => {
     )
   })
 
-  test('keeps the part boundaries for a release numbered from 0 when the Sonarr season is not short', () => {
-    // Sonarr numbers the episode a release calls 0 as a regular episode, so the season has no leading episode.
+  test('keeps the part boundaries when the Sonarr season is not short of AniList', () => {
+    // Sonarr numbers as many episodes as AniList counts, so the season has no leading episode to note.
     const parts = effectiveSeasonParts(
       { episode_numbers: Array.from({ length: 25 }, (_, index) => index + 1) },
       [

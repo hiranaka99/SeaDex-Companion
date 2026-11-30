@@ -3,6 +3,7 @@ import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
 import { episodeBytes, scopeHashes } from './season-scope.js'
+import { regularEpisodes, type EpisodeRef } from './episode-map.js'
 import type {
   ReleaseCandidate,
   Release,
@@ -11,6 +12,7 @@ import type {
   ChainEntry,
   LocalSeason,
   ResolvedPart,
+  SonarrEpisode,
 } from './types.js'
 
 export function isDownloadable(release: Pick<ReleaseCandidate, 'info_hashes'>): boolean {
@@ -147,18 +149,39 @@ export function entryParts(entry: ChainEntry): ChainPart[] {
 }
 
 /**
+ * The leading episodes (see `GLOSSARY.md`) of a Sonarr season, as the specials Sonarr files them as, in Sonarr's
+ * absolute order: AniList counts `anilistEpisodes` for the season, k more than the season's regular episodes, and
+ * Sonarr's absolute numbering puts k specials directly before the season's first episode. None when either does not
+ * hold. A special without an absolute number is never a leading episode, and the library reader gives a special none
+ * when the series' regular episodes do not carry Sonarr's own absolute numbers (`seriesEpisodes`).
+ */
+export function leadingSpecials(episodes: SonarrEpisode[], season: number, anilistEpisodes: number): EpisodeRef[] {
+  const own = regularEpisodes(episodes).filter(episode => episode.season === season)
+  const leading = anilistEpisodes - own.length
+  const start = own[0]?.absolute
+  if (!own.length || leading <= 0 || !start) return []
+  const byAbsolute = new Map(
+    episodes.flatMap(episode => (episode.season === 0 && episode.absolute ? [[episode.absolute, episode]] : [])),
+  )
+  const before = Array.from({ length: leading }, (_, index) => byAbsolute.get(start - leading + index))
+  return before.every(special => special !== undefined)
+    ? before.map(special => ({ season: special.season, episode: special.episode }))
+    : []
+}
+
+/**
  * AniList tells us which entries form a split season, while Sonarr's episode
  * list is sourced from TVDB and is authoritative for the episodes in it.
  *
  * AniList can count an episode 0 at the season's start that Sonarr files as a special, a leading episode. The
- * season has as many as a listed release numbers ahead of episode 1 (`numberedAhead`), up to the episodes Sonarr's
- * season is short of AniList's count. They are noted on the first part, which is that many shorter in Sonarr's
- * numbering.
+ * season has `leading` of them (`leadingSpecials`), up to the episodes Sonarr's season is short of AniList's count.
+ * They are noted on the first part, which is that many shorter in Sonarr's numbering; without them, the episodes
+ * Sonarr's season is short fall on the last part.
  */
 export function effectiveSeasonParts(
   local: Pick<LocalSeason, 'episode_numbers'>,
   parts: ChainPart[],
-  numberedAhead = 0,
+  leading = 0,
 ): ChainPart[] {
   const episodeNumbers = [
     ...new Set<number>(
@@ -167,8 +190,8 @@ export function effectiveSeasonParts(
   ].sort((left, right) => left - right)
   if (!episodeNumbers.length || !parts.length) return parts
   const anilistEpisodes = parts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0)
-  const leading = Math.max(0, Math.min(numberedAhead, anilistEpisodes - episodeNumbers.length))
-  const leadingNote = leading ? { leadingEpisodes: leading } : {}
+  const leadingCount = Math.max(0, Math.min(leading, anilistEpisodes - episodeNumbers.length))
+  const leadingNote = leadingCount ? { leadingEpisodes: leadingCount } : {}
 
   if (parts.length === 1) {
     return [{ ...parts[0], episodeCount: episodeNumbers.length, episodeNumbers, ...leadingNote }]
@@ -179,7 +202,7 @@ export function effectiveSeasonParts(
   let offset = 0
   return parts.map((part, index) => {
     const isLast = index === parts.length - 1
-    const boundaryCount = Math.max(0, Number(part.episodeCount || 0) - (index === 0 ? leading : 0))
+    const boundaryCount = Math.max(0, Number(part.episodeCount || 0) - (index === 0 ? leadingCount : 0))
     const partEpisodes = isLast ? episodeNumbers.slice(offset) : episodeNumbers.slice(offset, offset + boundaryCount)
     offset += partEpisodes.length
     return {

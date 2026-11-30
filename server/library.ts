@@ -276,9 +276,8 @@ const count = (value: unknown): number => {
 
 /**
  * Every episode of a series as Sonarr lists it under the series' episode order, sorted by season and episode.
- * Every episode keeps its air date, regular episodes their absolute number, and specials their title. Takes the
- * episode resources of Sonarr's `/episode` answer; replays of saved SeaDex entries build their library item through
- * it too.
+ * Every episode keeps its air date and Sonarr's absolute number, and specials their title. Takes the episode resources
+ * of Sonarr's `/episode` answer; replays of saved SeaDex entries build their library item through it too.
  */
 export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
@@ -287,17 +286,20 @@ export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
     if (!Number.isSafeInteger(season) || season < 0 || !number) return []
     const airDate = typeof episode.airDate === 'string' ? episode.airDate.trim().slice(0, 40) : ''
     const aired = airDate ? { air_date: airDate } : {}
-    if (season > 0) {
-      const absolute = count(episode.absoluteEpisodeNumber)
-      return [{ season, episode: number, ...(absolute ? { absolute } : {}), ...aired }]
-    }
+    const absolute = count(episode.absoluteEpisodeNumber)
+    const numbered = absolute ? { absolute } : {}
+    if (season > 0) return [{ season, episode: number, ...numbered, ...aired }]
     const title = typeof episode.title === 'string' ? episode.title.trim().slice(0, 200) : ''
-    return [{ season, episode: number, ...(title ? { title } : {}), ...aired }]
+    return [{ season, episode: number, ...numbered, ...(title ? { title } : {}), ...aired }]
   })
   read.sort((left, right) => left.season - right.season || left.episode - right.episode)
-  // A series Sonarr does not number throughout, as under an episode order without absolute numbers, is counted in order.
+  // A series Sonarr does not number throughout, as under an episode order without absolute numbers, is counted in
+  // order. Its specials then keep no absolute number: Sonarr's would not be read against the regular episodes' places.
   const regular = read.filter(episode => episode.season > 0)
-  if (regular.some(episode => !episode.absolute)) regular.forEach((episode, index) => (episode.absolute = index + 1))
+  if (regular.some(episode => !episode.absolute)) {
+    regular.forEach((episode, index) => (episode.absolute = index + 1))
+    for (const special of read) if (special.season === 0) delete special.absolute
+  }
   return read
 }
 

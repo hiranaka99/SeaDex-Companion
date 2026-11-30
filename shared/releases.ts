@@ -182,21 +182,6 @@ export function episodeTitle(name: string): string | null {
 }
 
 /**
- * The episode's own title a file names after its episode number, without bracketed tags and the extension:
- * "Initium Iter" for "[Group] Show - S01E00 - Initium Iter [BD 1080p].mkv". Empty when nothing follows the number;
- * null when the file names no episode.
- */
-export function episodeName(name: string): string | null {
-  const located = locateEpisode(name)
-  if (!located) return null
-  return located.filename
-    .slice(located.index + located.length)
-    .replace(VIDEO_FILE, '')
-    .replace(BRACKETED, ' ')
-    .replace(/^[\s._-]+|[\s._-]+$/g, '')
-}
-
-/**
  * Episode ranges a file list covers, such as "Eps 13–24" or "Ep 5". Null unless every video file names its
  * episode, so a partial parse never understates what a download contains.
  */
