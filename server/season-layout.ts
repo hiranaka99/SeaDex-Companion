@@ -389,8 +389,9 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     if (!entry) return { season, ...matched, entry: null, parts: [], preciseOwnership: false, otherSeasons: [] }
 
     const anilistParts = entryParts(entry)
-    // A movie or the specials of season 0 have no regular episodes to look files up in.
-    const own = item.arr === 'Sonarr' && season > 0 ? ownEpisodes(season) : []
+    const seasonEpisodes = ownEpisodes(season)
+    // Only a regular Sonarr season has leading episodes: a movie or the specials of season 0 have no regular episodes.
+    const own = item.arr === 'Sonarr' && season > 0 ? seasonEpisodes : []
     const leading = split
       ? []
       : leadingSpecials(
@@ -398,14 +399,17 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
           own,
           anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
         )
-    const ownNumbers = ownEpisodes(season).map(episode => episode.episode)
-    const numbers = partEpisodes(ownNumbers, anilistParts, leading.length)
+    const numbers = partEpisodes(
+      seasonEpisodes.map(episode => episode.episode),
+      anilistParts,
+      leading.length,
+    )
     const counted = anilistParts.map((part, index) => ({
       episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
     }))
     const { ownership, precise } = partOwnership(local, counted)
-    const absoluteOf = new Map(ownEpisodes(season).map(episode => [episode.episode, episode.absolute]))
+    const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
     const specialAbsolute = new Map(
       episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
     )
@@ -432,7 +436,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
           : {}),
         anchor: {
           season,
-          episodes: episodeNumbers || (anilistParts.length === 1 ? own.map(episode => episode.episode) : []),
+          episodes: episodeNumbers || [],
           ...(entryStart > 0 ? { entryStart } : {}),
           ...(partLeading.length ? { leading: partLeading } : {}),
         },
