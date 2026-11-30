@@ -1098,6 +1098,28 @@ test('dot-separated SxxExx tags such as ".1080p" are not read as fractional epis
   assert.equal(episodeRangeLabel(part2.selected_files || []), 'Eps 14–25')
 })
 
+test('an episode title that starts with a digit is not read as a fractional episode', () => {
+  // Real names: Scott Pilgrim's "2 Scott 2 Pilgrim" and Space Brothers' "3-D Ant".
+  const scott = (episode: string) =>
+    `Scott.Pilgrim.Takes.Off.S01E${episode}.1080p.BluRay.REMUX.AVC.DTS-HD.MA5.1-NAN0.mkv`
+  assert.equal(episodeFromFilename(scott('07.2.Scott.2.Pilgrim'))?.episode, 7)
+  assert.equal(episodeFromFilename('Space.Brothers.S01EP13.3-D Ant.1080p.Remux.AVC.FLAC2.0.mkv')?.episode, 13)
+  assert.equal(
+    episodeRangeLabel(
+      [
+        ...['01.Scott.Pilgrims.Precious.Little.Life', '02.A.League.of.Their.Own', '03.Ramona.Rents.a.Video'],
+        ...['04.Whatever', '05.Lights.Camera.Sparks', '06.WHODIDIT', '07.2.Scott.2.Pilgrim'],
+        '08.The.World.vs.Scott.Pilgrim',
+      ].map(scott),
+    ),
+    'Eps 1–8',
+  )
+  // A half episode is still one where the name is written with dots, and any decimal where it stands alone.
+  assert.equal(episodeFromFilename('Show.S01E11.5.1080p.BluRay.mkv')?.episode, 11.5)
+  assert.equal(episodeFromFilename("Kuroko's Basketball - S01E22.5 - Tip Off (Hi10 1080p BD).mkv")?.episode, 22.5)
+  assert.equal(episodeFromFilename('Show - S01E13.1 [1080p].mkv')?.episode, 13.1)
+})
+
 test('a whole-season batch with re-released episodes is one release with the same cour on a private tracker', async () => {
   // Dr. STONE: NEW WORLD as SeaDex lists it: sam's 22-episode batch on Nyaa, where the first cour's episodes are
   // "v2" re-releases, beside the same encode on AB split per cour.
@@ -1401,6 +1423,24 @@ test('years, resolutions, codecs and bit depths outside brackets are not episode
     'Sailor Moon R The Movie [1080p_Hi10P_Blu-Ray_FLAC] [Hark0n] [361490E1].mkv',
     '[Group] Some Movie [BD 1080p HEVC Main 10].mkv',
     'Some.Movie.1080p.BluRay.10-bit.x265.DTS-HD.MA.5.1-GROUP.mkv',
+  ])
+    assert.equal(episodeFromFilename(name), null, name)
+})
+
+test('a title that merely contains "nced" or "ncop" is not taken for a creditless ending or opening', () => {
+  // "Sentenced to Be a Hero": every episode was read as an NCED, so the release was taken whole and unlabelled.
+  const sentenced = (episode: number) =>
+    `Sentenced.to.Be.a.Hero.S01E${String(episode).padStart(2, '0')}.1080p.BluRay.HEVC.Dual-Audio.Opus.2.0-Sylvar.mkv`
+  assert.deepEqual(episodeFromFilename(sentenced(1)), { season: 1, episode: 1, explicit: true })
+  assert.equal(episodeRangeLabel(Array.from({ length: 12 }, (_, index) => sentenced(index + 1))), 'Eps 1–12')
+  assert.equal(episodeFromFilename('[Group] Advanced Syncopation - 05 [1080p].mkv')?.episode, 5)
+  // Creditless openings and endings are still set aside, however they are delimited.
+  for (const name of [
+    '[WAP] Tomo-chan Is a Girl! - NCED (BD Remux 1080p AVC FLAC).mkv',
+    '[YURI] White Album [NCOP02](BD 720p x264 10bit FLAC).mkv',
+    'Bonus.NCOP.S01E40.mkv',
+    '[Group]_Show_NCED_01_(1080p).mkv',
+    '[Group] Show - ncop1 [BD].mkv',
   ])
     assert.equal(episodeFromFilename(name), null, name)
 })

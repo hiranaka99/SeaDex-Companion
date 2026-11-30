@@ -19,6 +19,12 @@ export function releaseIdentity(release: {
 
 export const VIDEO_FILE = /\.(?:mkv|mp4|avi|m4v|ts|webm)$/i
 
+/**
+ * A creditless opening or ending, named "NCOP" or "NCED" ("NCED01", "NCOPv2"). The letters are no part of a longer
+ * word: "Sentenced to Be a Hero" names none.
+ */
+export const CREDITLESS = /(?<![A-Za-z])NC(?:OP|ED)/i
+
 export interface ParsedEpisode {
   episode: number
   season: number | null
@@ -100,11 +106,15 @@ function locateUnlabelled(stem: string): { index: number; digits: string } | nul
 /** A file's episode number, and where in the file's own name the number sits. */
 function locateEpisode(name: string): { episode: ParsedEpisode; filename: string; index: number } | null {
   const filename = name.split(/[\\/]/).pop() || ''
-  if (!VIDEO_FILE.test(filename) || /NCOP|NCED/i.test(filename)) return null
+  if (!VIDEO_FILE.test(filename) || CREDITLESS.test(filename)) return null
   // Fractional episodes are a single decimal digit (e.g. "S01E11.5") followed by a delimiter or version tag,
-  // so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay whole episode numbers. Some scene
-  // releases put a dot between the two, as "S05.E01", or write "S01EP01".
-  const standard = filename.match(/S(\d{1,3})[._]?EP?(\d{1,3}(?:\.\d(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$)))?)/i)
+  // so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay whole episode numbers. Where a dot,
+  // dash or underscore follows the digit, the name goes on with the episode's title, which can start with a digit
+  // of its own ("S01E07.2.Scott.2.Pilgrim", "S01EP13.3-D Ant"): only a half episode is read there. Some scene
+  // releases put a dot between season and episode, as "S05.E01", or write "S01EP01".
+  const standard = filename.match(
+    /S(\d{1,3})[._]?EP?(\d{1,3}(?:\.5(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$))|\.\d(?=(?:v\d{1,2})?(?:[ [\]()]|$)))?)/i,
+  )
   if (standard)
     return {
       episode: { season: Number(standard[1]), episode: Number(standard[2]), explicit: true },
@@ -167,7 +177,7 @@ export function episodeTitle(name: string): string | null {
  */
 export function episodeRangeLabel(names: string[]): string | null {
   // Creditless openings and endings are extras, not episodes.
-  const parsed = names.filter(name => VIDEO_FILE.test(name) && !/NCOP|NCED/i.test(name)).map(episodeFromFilename)
+  const parsed = names.filter(name => VIDEO_FILE.test(name) && !CREDITLESS.test(name)).map(episodeFromFilename)
   if (!parsed.length || parsed.some(episode => !episode)) return null
   // An `S00` special is not one of the regular episodes, nor a sign of how they are numbered.
   const regular = parsed.filter(episode => episode!.season !== 0)

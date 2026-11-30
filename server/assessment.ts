@@ -26,7 +26,7 @@ import {
 import { verifyPart, type PartVerification } from './verification.js'
 import { episodesNumberedAhead, listForSeason, seasonScope, type EpisodeFit, type SeasonShape } from './season-scope.js'
 import { sameRelease } from '../shared/releases.js'
-import { releaseForbidden } from '../shared/download-plan.js'
+import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import { trackerCoverage } from '../shared/send-routes.js'
@@ -196,6 +196,16 @@ export { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON }
 
 const groupKey = (group: string) => group.trim().toLowerCase()
 
+/** Whether two listings are of one source: they share a torrent, or a private-tracker torrent's file list. */
+function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
+  const sources = (release: ReleaseCandidate) => [
+    ...torrentHashes(release),
+    ...(release.private_sources || []).map(source => source.id),
+  ]
+  const own = new Set(sources(left))
+  return sources(right).some(source => own.has(source))
+}
+
 /** Everything one season's recommendation is computed from. */
 export interface SeasonAssessment {
   item: LocalItem
@@ -356,8 +366,29 @@ export function assessSeason({
     : localSeasonEpisodeCount(local) || parts.reduce((sum, part) => sum + Number(part.episodeCount || 0), 0)
   const anilistEpisodes = (index: number) =>
     multiSeasonSplit ? Number(spanEpisodes || 0) : Number(anilistParts[index]?.episodeCount || 0)
+  // A batch can number several of the title's seasons in one run ("01"–"24" for two seasons of 12). The seasons it
+  // holds are those whose SeaDex entries list it too: it may number their episodes with this season's, and those of
+  // the earlier ones ahead of this season's own.
+  const chainIndex = chain.findIndex(other => other.ids.includes(entry.id))
+  const spansSeasons = item.arr === 'Sonarr' && season > 0 && !multiSeasonSplit && chainIndex >= 0
+  const ownIds = new Set(anilistParts.map(part => part.id))
+  const episodesListedBy = (seasons: ChainEntry[], candidate: ReleaseCandidate) =>
+    seasons
+      .flatMap(other => entryParts(other))
+      .filter(
+        part =>
+          !ownIds.has(part.id) &&
+          Object.values(best.get(part.id)?.seasons || {}).some(slot =>
+            slot.candidates.some(other => sameSource(other, candidate)),
+          ),
+      )
+      .reduce((sum, part) => sum + Number(part.episodeCount || 0), 0)
+  const earlierEpisodes = (candidate: ReleaseCandidate) =>
+    spansSeasons ? episodesListedBy(chain.slice(0, chainIndex), candidate) : 0
+  const otherSeasonEpisodes = (candidate: ReleaseCandidate) => (spansSeasons ? episodesListedBy(chain, candidate) : 0)
   const fitOf = (candidate: ReleaseCandidate, partIndex: number): EpisodeFit => ({
     covered: multiSeasonSplit ? Number(spanEpisodes || 0) : Number(parts[partIndex].episodeCount || 0),
+    otherSeasons: otherSeasonEpisodes(candidate),
     seasonEpisodes,
     // A release several parts list holds the AniList episodes of each of them.
     anilistEpisodes: parts.reduce(
@@ -414,7 +445,12 @@ export function assessSeason({
     // episode order it does not fit judged on the release as listed. A split season lists only the releases holding
     // its own episodes.
     const slotCandidates = slot.candidates.flatMap(candidate => {
-      const listed = listForSeason(candidate, shape, checksFit ? fitOf(candidate, partIndex) : undefined)
+      const listed = listForSeason(
+        candidate,
+        shape,
+        checksFit ? fitOf(candidate, partIndex) : undefined,
+        earlierEpisodes(candidate),
+      )
       return listed ? [listed] : []
     })
     // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,

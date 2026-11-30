@@ -2,7 +2,7 @@
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
 import { normalizeTorrentPath, planTorrents } from '../shared/download-plan.js'
-import { VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
+import { CREDITLESS, VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { ReleaseCandidate } from './types.js'
 
@@ -26,7 +26,7 @@ const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
   files.some(
     file =>
       VIDEO_FILE.test(file.name) &&
-      !/NCOP|NCED/i.test(file.name) &&
+      !CREDITLESS.test(file.name) &&
       !inExtrasFolder(file.name) &&
       !episodeFromFilename(file.name),
   )
@@ -177,6 +177,11 @@ export interface EpisodeFit {
   seasonEpisodes: number
   /** AniList's episode count for the release's entry, summed across the parts that list the release. */
   anilistEpisodes: number
+  /**
+   * AniList's episode count of the title's other seasons that list the release too. A release that numbers its
+   * episodes in one run may number theirs with this season's.
+   */
+  otherSeasons?: number
   /** The series' episode order, when Sonarr reports one. */
   episodeOrder?: string
 }
@@ -185,11 +190,26 @@ export interface EpisodeFit {
 const FIT_ALLOWANCE = 2
 
 /**
+ * Whether a release numbers its regular episodes in one run: all under one season label, or under none. Such a
+ * release can hold several of a title's seasons ("01"–"24", or `S01E01`–`S01E24`, for two seasons of 12), which one
+ * that labels each season does not.
+ */
+function numbersOneRun(release: ReleaseCandidate): boolean {
+  const files = [...everyFile(release), ...(release.private_sources || []).flatMap(source => source.files)]
+  const seasons = numberedEpisodes(files)
+    .map(({ episode }) => episode.season)
+    // An `S00` special says nothing about how the regular episodes are numbered.
+    .filter(season => season !== 0)
+  return new Set(seasons).size <= 1
+}
+
+/**
  * Whether a release's episode numbering cannot fit the series' episode order, judged on structure alone and on the
  * release as listed, never on the episodes one part takes of it. It fits within two episodes of what its entry covers
- * or of the whole season. A longer release is flagged only when it numbers the extra episodes in the target season
- * itself; a shorter one only when it has exactly AniList's count, which marks combined episodes rather than an
- * incomplete batch. Returns the counts that disagree.
+ * or of the whole season, or of either with the title's other seasons that list it too when it numbers its episodes
+ * in one run. A longer release is flagged only when it numbers the extra episodes in the target season itself; a
+ * shorter one only when it has exactly AniList's count, which marks combined episodes rather than an incomplete
+ * batch. Returns the counts that disagree.
  */
 function episodeMisfit(
   release: ReleaseCandidate,
@@ -200,7 +220,10 @@ function episodeMisfit(
   const episodes = seasonEpisodes(release, season, titles)
   const count = distinctEpisodes(episodes)
   const sizes = [fit.covered, fit.seasonEpisodes].filter(size => size > 0)
-  if (!count || !sizes.length || sizes.some(size => Math.abs(count - size) <= FIT_ALLOWANCE)) return undefined
+  const others = fit.otherSeasons && numbersOneRun(release) ? fit.otherSeasons : 0
+  const spans = others ? sizes.map(size => size + others) : []
+  if (!count || !sizes.length || [...sizes, ...spans].some(size => Math.abs(count - size) <= FIT_ALLOWANCE))
+    return undefined
   const misfit = (counted: number): EpisodeMisfit => ({
     release_episodes: counted,
     series_episodes: fit.seasonEpisodes,
@@ -339,8 +362,22 @@ function episodesLackedAtStart(release: ReleaseCandidate, numbers: number[], tak
 }
 
 /**
- * The part's own episodes of a release: all of a part-sized upload, or the part's stretch of a larger season batch.
- * A batch's stretch starts earlier by the episodes it lacks at the season's start, and holds only the episodes the
+ * Episodes a release numbers ahead of a season's own because it numbers several seasons in one run, as "01"–"24"
+ * does for two seasons of 12: `earlier`, the episodes of the title's earlier seasons that list the release too. None
+ * unless the release numbers its episodes in one run, each once, and reaches the season's last episode after them,
+ * which a release that labels each season, or holds several series numbered from 1, does not.
+ */
+function episodesAheadOfSeason(release: ReleaseCandidate, shape: SeasonShape, take: PartTake, earlier: number): number {
+  if (earlier <= 0 || !numbersOneRun(release)) return 0
+  const episodes = seasonEpisodes(release, shape.season, shape.titles)
+  const numbered = distinctEpisodes(episodes)
+  return numbered === uniqueFiles(episodes).length && numbered >= earlier + take.total ? earlier : 0
+}
+
+/**
+ * The part's own episodes of a release: all of a part-sized upload, or the part's stretch of a larger batch. A batch's
+ * stretch starts after the episodes it numbers ahead of the part, those of the season's earlier parts and of the
+ * title's earlier seasons, and earlier by the episodes it lacks at the season's start. It holds only the episodes the
  * batch has, so two parts never take the same files. A release whose episodes cannot be told apart is taken whole, as
  * is a batch with none in the part's stretch, or one short of it that holds files of unread episodes.
  */
@@ -354,10 +391,11 @@ function partScope(release: ReleaseCandidate, shape: SeasonShape, take: PartTake
   // them.
   const fewest = take.episodes - (shape.offset === 0 ? Math.min(lacked, take.leading) : 0)
   if (numbers.length < fewest) return release
+  const offset = shape.offset + (release.episodes_ahead || 0)
   // A part-sized upload is already scoped to its cour, even when its episode numbering starts at one. Only a larger
-  // season batch is cut at the part's offset.
-  const cut = (take.parts > 1 || shape.offset > 0) && numbers.length > take.episodes
-  const start = cut ? shape.offset - lacked : 0
+  // batch is cut at the part's offset.
+  const cut = (take.parts > 1 || offset > 0) && numbers.length > take.episodes
+  const start = cut ? offset - lacked : 0
   const chosen = numbers.slice(Math.max(0, start), start + take.episodes)
   // A batch's first stretch is shorter by the episodes it lacks at the season's start.
   const stretch = start + take.episodes - Math.max(0, start)
@@ -373,21 +411,26 @@ function partScope(release: ReleaseCandidate, shape: SeasonShape, take: PartTake
 /**
  * A listed release as the season compares it before a target is picked: a split season's release is already its
  * own episodes, a season's or part's release is its season files. It carries the size of one of its episodes and,
- * where `fit` is given, the episode order it does not fit, judged on the release as listed. Null when a split season's
- * episodes are not all in the release, which then is not listed for that season.
+ * where `fit` is given, the episode order it does not fit, judged on the release as listed. `earlier` is the episodes
+ * of the title's earlier seasons that list the release too; a release that numbers them and the season in one run
+ * carries them as the episodes it numbers ahead. Null when a split season's episodes are not all in the release, which
+ * then is not listed for that season.
  */
 export function listForSeason(
   release: ReleaseCandidate,
   shape: SeasonShape,
   fit?: EpisodeFit,
+  earlier = 0,
 ): ReleaseCandidate | null {
   const misfit = fit ? episodeMisfit(release, shape.season, shape.titles, fit) : undefined
   const listed = 'split' in shape.take ? splitScope(release, shape, shape.take.split) : release
   if (!listed) return null
   const count = 'split' in shape.take ? shape.take.split.length : shape.take.episodes
+  const ahead = 'split' in shape.take ? 0 : episodesAheadOfSeason(release, shape, shape.take, earlier)
   return {
     ...listed,
     episode_bytes: episodeBytes(release, count, shape.season, shape.titles),
+    ...(ahead ? { episodes_ahead: ahead } : {}),
     ...(misfit ? { episode_misfit: misfit } : {}),
   }
 }

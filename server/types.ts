@@ -61,6 +61,11 @@ export interface ReleaseCandidate {
   episode_misfit?: EpisodeMisfit
   /** Average size of one of its episode files in the season it is listed for (`listForSeason`); never saved. */
   episode_bytes?: number
+  /**
+   * Episodes it numbers ahead of the season it is listed for (`listForSeason`): those of the title's earlier
+   * seasons, when it numbers several seasons in one run. Never saved.
+   */
+  episodes_ahead?: number
 }
 
 export interface ChainPart {

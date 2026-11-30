@@ -90,9 +90,17 @@ A multi-series release (see `GLOSSARY.md`) needs each part's AniList title, whic
 npm run replay:seadex -- --alid 3455 --episodes 26 --title "To LOVE-Ru"
 ```
 
+A multi-season batch (see `GLOSSARY.md`) is read against the title's other seasons, which a scan has in the title's AniList chain. `--series` passes them all; with `--alid`, give each one with `--other <season>:<id>=<episodes>` (repeat the option, and list a season's parts with commas). Without it, the replay reads the batch as the season's own and takes its first episodes. For example, Valvrave the Liberator's Season 2 from FFF's batch numbered 01–24:
+
+```sh
+npm run replay:seadex -- --alid 18295 --episodes 12 --season 2 --other 1:16668=12
+```
+
+`--series` makes one Sonarr season of each of AniList's seasons, which is not always how TVDB cuts the title: it keeps Black Lagoon's two AniList seasons as one season of 24. Where they differ, replay the season by hand with `--alid`, the parts TVDB puts in it and `--season-episodes`.
+
 For an entry that TVDB splits into several Sonarr seasons (split seasons), pass `--split` with each season's episode count instead of `--episodes` and `--season`, for example `npm run replay:seadex -- --alid 269 --split 20,21,22,28,21,24,16,18,22,35,6,21,40,28,22,22` for Bleach. It prints every split season's releases and, for each release that covers more than its season, the seasons and files of its whole release. `replaySplitCatalog` does the same from a test, as `tests/seadex-replay.test.ts` does with Bleach. Both replays pass their results through `normalizeResults`, so they check the results as the app serves them.
 
-Saved entries live in `tests/fixtures/seadex/`. `tests/fixtures/seadex/cases.json` says for each fixture what it holds, when it was fetched, and the cases it is replayed in (a season with its parts and options, or a `split`, with the same options as the command line). `npm run replay:seadex -- --case bleach` replays every case of one fixture.
+Saved entries live in `tests/fixtures/seadex/`. `tests/fixtures/seadex/cases.json` says for each fixture what it holds, when it was fetched, and the cases it is replayed in (a season with its parts and options, or a `split`, with the same options as the command line; `otherSeasons` lists the title's other seasons as `--other` does). `npm run replay:seadex -- --case bleach` replays every case of one fixture.
 
 Each fixture's replayed listing is recorded beside it in `<fixture>.listing.txt`, and `npm test -- seadex-listings` fails when a replay lists anything else. After a change to the catalog, season assessment or the season scope that moves a listing on purpose, run `UPDATE_LISTINGS=1 npm test -- seadex-listings` and read the diff of the listing files: every line it changes is a listing the change moved.
 

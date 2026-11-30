@@ -4,16 +4,43 @@ import { seadexBest } from '../../server/catalog.js'
 import { normalizeResults } from '../../server/result-model.js'
 import { seadexSlot, VIDEO_FILE } from '../../server/matching.js'
 import type { ResultItem, TrackerMode } from '../../shared/contracts.js'
-import type { JsonObject, LocalFile, LocalItem, LocalSeason } from '../../server/types.js'
+import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason } from '../../server/types.js'
 import { episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { listingViolations } from './listing-invariants.js'
+
+/** One SeaDex entry of a season: its AniList ID, AniList's episode count and, for a multi-series release, its title. */
+export interface ReplayPart {
+  alid: number
+  episodes: number
+  title?: string
+}
+
+/** A season of the title's chain, as AniList's entries make it. */
+function chainSeason(season: number, parts: ReplayPart[]): ChainEntry {
+  return {
+    season,
+    id: parts[0].alid,
+    ids: parts.map(part => part.alid),
+    episodeCount: parts.reduce((sum, part) => sum + part.episodes, 0),
+    parts: parts.map(part => ({
+      id: part.alid,
+      episodeCount: part.episodes,
+      ...(part.title ? { title: part.title } : {}),
+    })),
+  }
+}
 
 export interface ReplayOptions {
   /** The Sonarr season the entries map to. */
   season: number
   /** The season's parts in order: each SeaDex entry by AniList ID, with its AniList episode count and title. */
-  parts: { alid: number; episodes: number; title?: string }[]
+  parts: ReplayPart[]
+  /**
+   * The title's other seasons on AniList, as a scan has them in the title's chain. A release that numbers several
+   * seasons in one run is read against the seasons that list it too.
+   */
+  otherSeasons?: { season: number; parts: ReplayPart[] }[]
   /**
    * Episodes the Sonarr season has under the series' episode order. Defaults to the parts' AniList counts,
    * which is what a series whose episode order agrees with AniList has.
@@ -72,25 +99,15 @@ export async function replayCatalog(
     ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
     seasons: { [options.season]: local },
   }
-  const ids = options.parts.map(part => part.alid)
   const [result] = normalizeResults([
     assessSeason({
       item,
       season: options.season,
       local,
       chain: [
-        {
-          season: options.season,
-          id: ids[0],
-          ids,
-          episodeCount: anilistTotal,
-          parts: options.parts.map(part => ({
-            id: part.alid,
-            episodeCount: part.episodes,
-            ...(part.title ? { title: part.title } : {}),
-          })),
-        },
-      ],
+        ...(options.otherSeasons || []).map(other => chainSeason(other.season, other.parts)),
+        chainSeason(options.season, options.parts),
+      ].sort((left, right) => left.season - right.season),
       best,
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
