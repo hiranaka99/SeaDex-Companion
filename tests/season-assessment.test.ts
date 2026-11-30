@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
+import { normalizeResults } from '../server/result-model.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
@@ -221,10 +222,11 @@ test('High School D×D Hero takes the file of the special directly before its se
       },
     ),
   })
-  assert.deepEqual(
-    row(result, 'Hero').selected_files,
-    batch.source_files!.slice(1).map(file => file.name),
-  )
+  // The OVA, which no season counts, comes with the only season listing the release as a bundled special, so the
+  // whole torrent is taken: Holiness as the season's leading episode, never as a bundled special.
+  const listed = row(result, 'Hero')
+  assert.deepEqual(listed.bundled_specials, [{ episode: 1, title: 'OVA', file: '[Hero] Anime - S00E01 - OVA.mkv' }])
+  assert.equal(takes(listed), 'whole torrent')
 })
 
 test('a file labelled 0 in the season with no special to be is left out, and the finale is kept', () => {
@@ -662,4 +664,227 @@ test("in reachable-tracker mode, the release replacing a target Prowlarr cannot 
   const options = { trackers: 'reachable' as const, beside: [unreachable] }
   assert.equal(batchOrUpload(2 * GB, 1.5 * GB, {}, options), 'Batch')
   assert.equal(batchOrUpload(1 * GB, 1.5 * GB, {}, options), 'Upload')
+})
+
+/**
+ * Mushoku Tensei Season 1 in Sonarr: 23 episodes in two parts of 11 and 12, numbered absolutely 1–16 and 18–24, with
+ * Eris the Goblin Slayer, `S00E01`, at absolute 17 between its 16th and 17th episodes.
+ */
+const erisSeries = () =>
+  sonarrEpisodes(
+    { 1: 23 },
+    { specials: [{ episodeNumber: 1, title: 'Eris the Goblin Slayer', absoluteEpisodeNumber: 17 }] },
+  ).map(episode =>
+    episode.seasonNumber === 1 && Number(episode.absoluteEpisodeNumber) >= 17
+      ? { ...episode, absoluteEpisodeNumber: Number(episode.absoluteEpisodeNumber) + 1 }
+      : episode,
+  )
+
+const ERIS = '[Thighs] Anime - 17.5 (S00E01).mkv'
+
+/** Thighs's Mushoku Tensei Season 1 batch: episodes 01–23 without season labels, and Eris labelled `17.5 (S00E01)`. */
+const thighs = (length = 1_000_000) =>
+  release('Thighs', [...unlabelled('Thighs', range(1, 17)), ERIS, ...unlabelled('Thighs', range(18, 23))], length)
+
+/** Mushoku Tensei Season 1, both of whose parts list `releases`. */
+const erisSeason = (releases: ReleaseCandidate[], preferences: Partial<ReleasePreferences> = {}) =>
+  assess({
+    seasons: { 1: 23 },
+    season: 1,
+    chain: [entry(1, 100, 11, 12)],
+    best: new Map([
+      [100, seadexEntry(releases)],
+      [101, seadexEntry(releases)],
+    ]),
+    episodes: erisSeries(),
+    preferences,
+  })
+
+/** The size of a release's files of the given names. */
+const sizeOf = (listed: ReleaseCandidate, names: string[]) =>
+  listed.source_files!.filter(file => names.includes(file.name)).reduce((sum, file) => sum + file.length, 0)
+
+test("a special a release labels S00E01 goes with the part whose stretch of Sonarr's absolute numbering holds it", () => {
+  const batch = thighs()
+  const result = erisSeason([batch])
+  const first = row(result, 'Thighs', 'Cour 1')
+  const second = row(result, 'Thighs', 'Cour 2')
+  assert.equal(first.selected_files?.includes(ERIS), false, 'the first part leaves Eris out')
+  assert.equal(first.bundled_specials, undefined)
+  assert.equal(second.selected_files?.includes(ERIS), true, 'the second part takes Eris')
+  assert.deepEqual(second.bundled_specials, [{ episode: 1, title: 'Eris the Goblin Slayer', file: ERIS }])
+  assert.equal(second.size, sizeOf(batch, [...unlabelled('Thighs', range(12, 23)), ERIS]), 'its size counts Eris')
+})
+
+/** A release whose file `name` is `length` bytes, its size following. */
+function resized(listed: ReleaseCandidate, name: string, length: number): ReleaseCandidate {
+  const files = listed.source_files!.map(file => (file.name === name ? { ...file, length } : file))
+  return {
+    ...listed,
+    size: files.reduce((sum, file) => sum + file.length, 0),
+    source_files: files,
+    torrent_files: listed.torrent_files!.map(torrent => ({ ...torrent, files })),
+  }
+}
+
+test('saved results keep the bundled specials each release is downloaded with', () => {
+  const [saved] = normalizeResults(JSON.parse(JSON.stringify([erisSeason([thighs()])])))
+  assert.deepEqual(row(saved, 'Thighs', 'Cour 2').bundled_specials, [
+    { episode: 1, title: 'Eris the Goblin Slayer', file: ERIS },
+  ])
+  assert.equal(row(saved, 'Thighs', 'Cour 1').bundled_specials, undefined)
+})
+
+test('a bundled special plays no part in the pick, the per-episode limit or missing episodes', () => {
+  // Thighs's episodes are 1 GB and Eris 20 GB; Plain's episodes are 1.5 GB, with no special.
+  const batch = resized(thighs(GB), ERIS, 20 * GB)
+  const plain = release('Plain', unlabelled('Plain', range(1, 23)), 1.5 * GB)
+  const result = erisSeason([batch, plain], { max_episode_gb: 2 })
+  const second = row(result, 'Thighs', 'Cour 2')
+  assert.equal(row(result, 'Plain', 'Cour 2').target, true, 'the larger episodes win the part')
+  assert.equal(second.excluded_by, undefined, 'Eris does not tip Thighs over the limit')
+  assert.ok(second.bundled_specials?.length, 'Thighs still takes Eris')
+  assert.ok(second.size > 20 * GB, "Thighs's size counts Eris")
+  assert.equal(result.status, 'upgrade')
+})
+
+test('a library holding the season but not its bundled special holds the season', () => {
+  const batch = thighs()
+  const episodes = batch.source_files!.filter(file => file.name !== ERIS)
+  const local: LocalSeason = {
+    ...localSeason(23),
+    groups: ['Thighs'],
+    groups_by_episode: { Thighs: range(1, 23) },
+    files: episodes.map((file, index) => ({ size: file.length, episodes: [index + 1], group: 'Thighs' })),
+  }
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Anime', episodes: seriesEpisodes(erisSeries()), seasons: { 1: local } },
+      chain: [entry(1, 100, 11, 12)],
+      catalog: new Map([
+        [100, seadexEntry([batch])],
+        [101, seadexEntry([batch])],
+      ]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    }),
+    1,
+  )
+  assert.equal(result.status, 'best')
+  assert.deepEqual(result.verified_by_part, { 'Cour 1': ['Thighs'], 'Cour 2': ['Thighs'] })
+  assert.equal(row(result, 'Thighs', 'Cour 2').files_match, true)
+})
+
+/**
+ * Two seasons of 12 in Sonarr: Season 1 numbered absolutely 1–5 and 7–13 around the special `S00E01` at 6, then the
+ * special `S00E02` at 14, then Season 2 at 15–26, and `S00E03` with no absolute number.
+ */
+const twoSeasonsWithSpecials = () => {
+  const firstSeason = [...range(1, 5), ...range(7, 13)]
+  return [
+    { seasonNumber: 0, episodeNumber: 1, title: 'Inside', absoluteEpisodeNumber: 6 },
+    { seasonNumber: 0, episodeNumber: 2, title: 'Between', absoluteEpisodeNumber: 14 },
+    { seasonNumber: 0, episodeNumber: 3, title: 'Unnumbered' },
+    ...range(1, 12).map(episodeNumber => ({
+      seasonNumber: 1,
+      episodeNumber,
+      absoluteEpisodeNumber: firstSeason[episodeNumber - 1],
+    })),
+    ...range(1, 12).map(episodeNumber => ({
+      seasonNumber: 2,
+      episodeNumber,
+      absoluteEpisodeNumber: 14 + episodeNumber,
+    })),
+  ]
+}
+
+const SPECIALS = [1, 2, 3].map(episode => `[Batch] Anime - S00E0${episode}.mkv`)
+
+/** Each season's bundled specials, by number, of a release of both seasons and `SPECIALS` that `listedBy` list. */
+function bundledBySeason(listedBy: number[]) {
+  const batch = release('Batch', [
+    ...labelled('Batch', 1, range(1, 12)),
+    ...SPECIALS,
+    ...labelled('Batch', 2, range(1, 12)),
+  ])
+  return [1, 2].map(season => {
+    const result = assess({
+      seasons: { 1: 12, 2: 12 },
+      season,
+      chain: [entry(1, 100, 12), entry(2, 200, 12)],
+      best: new Map(listedBy.map(listing => [listing * 100, seadexEntry([batch])])),
+      episodes: twoSeasonsWithSpecials(),
+    })
+    const listed = result.releases.find(found => found.releaseGroup === 'Batch')
+    return listed ? (listed.bundled_specials || []).map(special => special.episode) : null
+  })
+}
+
+test("a multi-season batch's specials go with the season whose stretch holds them, else the last, never twice", () => {
+  // S00E01 sits inside Season 1; S00E02 between the seasons and S00E03 without a number go with Season 2, the last.
+  assert.deepEqual(bundledBySeason([1, 2]), [[1], [2, 3]])
+})
+
+test('a special without an absolute number goes with the last part listing the release', () => {
+  const batch = thighs()
+  const result = assess({
+    seasons: { 1: 23 },
+    season: 1,
+    chain: [entry(1, 100, 11, 12)],
+    best: new Map([
+      [100, seadexEntry([batch])],
+      [101, seadexEntry([batch])],
+    ]),
+    episodes: sonarrEpisodes({ 1: 23 }, { specials: [{ episodeNumber: 1, title: 'Eris the Goblin Slayer' }] }),
+  })
+  assert.equal(row(result, 'Thighs', 'Cour 1').bundled_specials, undefined)
+  assert.deepEqual(
+    row(result, 'Thighs', 'Cour 2').bundled_specials?.map(special => special.file),
+    [ERIS],
+  )
+})
+
+test('a file named only by number or by title is never a bundled special', () => {
+  const named = ['[Thighs] Anime - 17.5.mkv', '[Thighs] Anime - Eris the Goblin Slayer.mkv']
+  const batch = release('Thighs', [...unlabelled('Thighs', range(1, 23)), ...named])
+  const result = erisSeason([batch])
+  for (const part of ['Cour 1', 'Cour 2']) {
+    const listed = row(result, 'Thighs', part)
+    assert.equal(listed.bundled_specials, undefined, `${part} bundles no special`)
+    assert.deepEqual(
+      listed.selected_files?.filter(file => named.includes(file)),
+      [],
+      `${part} selects neither file`,
+    )
+  }
+})
+
+test("a split season's special goes with the split season whose stretch holds it, else the last", () => {
+  const batch = release('Batch', [
+    ...labelled('Batch', 1, range(1, 12)),
+    ...SPECIALS,
+    ...labelled('Batch', 2, range(1, 12)),
+  ])
+  const results = assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 1,
+      title: 'Anime',
+      episodes: seriesEpisodes(twoSeasonsWithSpecials()),
+      seasons: { 1: localSeason(12), 2: localSeason(12) },
+    },
+    chain: [entry(1, 100, 24)],
+    catalog: new Map([[100, seadexEntry([batch])]]),
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+  })
+  const bundled = (season: number) =>
+    (row(seasonResult(results, season), 'Batch').bundled_specials || []).map(special => special.episode)
+  assert.deepEqual(seasonResult(results, 2).split_seasons, [1, 2])
+  assert.deepEqual([bundled(1), bundled(2)], [[1], [2, 3]])
+})
+
+test('a special Sonarr numbers among a season that does not list the release goes with the season that does', () => {
+  assert.deepEqual(bundledBySeason([1]), [[1, 2, 3], null])
+  assert.deepEqual(bundledBySeason([2]), [null, [1, 2, 3]])
 })

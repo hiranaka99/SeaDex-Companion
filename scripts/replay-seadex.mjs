@@ -118,7 +118,7 @@ if (values.help || !valid) {
 }
 
 const { replayCatalog, replaySplitCatalog } = await import('../dist/tests/support/seadex-replay.js')
-const { episodeRangeLabel } = await import('../dist/shared/releases.js')
+const { bundledSpecialLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
 
 /** The seasons to replay, each with its parts: from AniList as a scan builds them, or from the options. */
@@ -322,6 +322,8 @@ function printSeason(result) {
         `       whole release: seasons ${release.whole_release.seasons.join(', ')} · ${episodeRangeLabel(files) || 'unlabelled episodes'} · ${files.length} files${held}`,
       )
     }
+    for (const special of release.bundled_specials || [])
+      console.log(`       bundled special: ${bundledSpecialLabel(special)}`)
     if (values.files) printFiles(release, forbidden ? [] : selected)
   }
 }

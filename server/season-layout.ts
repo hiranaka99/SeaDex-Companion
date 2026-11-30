@@ -23,6 +23,12 @@ export interface PartOwnership {
   size: number
 }
 
+/** A stretch of Sonarr's absolute numbering, from its first number to its last. */
+export interface AbsoluteStretch {
+  first: number
+  last: number
+}
+
 /** One part of a Sonarr season: its SeaDex entry and the Sonarr episodes it holds. */
 export interface LayoutPart {
   /** "Cour n" when the season has several parts, none otherwise. */
@@ -35,8 +41,11 @@ export interface LayoutPart {
   episodeCount: number
   /** The part's Sonarr episode numbers in the season, when Sonarr's episodes of the season are known. */
   episodeNumbers?: number[]
-  /** The stretch of Sonarr's absolute numbering the part holds, its leading episodes included, when it is known. */
-  absoluteStretch?: { first: number; last: number }
+  /**
+   * The stretch of Sonarr's absolute numbering the part holds, its leading episodes included, when it is known: the
+   * bundled specials it takes are those inside it.
+   */
+  absoluteStretch?: AbsoluteStretch
   /**
    * Where the part stands in Sonarr, the episode map's anchor. The first part's carries the season's leading episodes,
    * as the specials Sonarr files them as.
@@ -74,9 +83,17 @@ export interface SeasonLayout {
   split?: SeasonSplit
   /**
    * The title's other Sonarr seasons with an entry, each with the AniList IDs of its parts, leaving out this season's
-   * own: the SeaDex entries a multi-season batch's other seasons list it in.
+   * own: the SeaDex entries a multi-season batch's other seasons list it in. Each also gives every one of its parts
+   * with the stretch of Sonarr's absolute numbering it holds, which says whether it takes a bundled special.
    */
-  otherSeasons: { season: number; ids: number[] }[]
+  otherSeasons: OtherSeason[]
+}
+
+/** Another Sonarr season of the title, as a season's layout knows it. */
+export interface OtherSeason {
+  season: number
+  ids: number[]
+  parts: { id: number; absoluteStretch?: AbsoluteStretch }[]
 }
 
 /** Every season of a title laid out, and the Sonarr episodes they were laid out against. */
@@ -379,9 +396,58 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const automatic = shownSeasons.every(season => matches.has(season))
     ? matchedChain(shownSeasons, resolve, matches)
     : chain
+  const specialAbsolute = new Map(
+    episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
+  )
+  // Where each part of a season's entry stands among the season's episodes: its Sonarr episode numbers, the first's
+  // leading episodes, and the stretch of Sonarr's absolute numbering they hold.
+  const shape = (season: number, anilistParts: ChainPart[], split: SeasonSplit | undefined) => {
+    const seasonEpisodes = ownEpisodes(season)
+    // Only a regular Sonarr season has leading episodes: a movie or the specials of season 0 have no regular episodes.
+    const own = item.arr === 'Sonarr' && season > 0 ? seasonEpisodes : []
+    const leading = split
+      ? []
+      : leadingSpecials(
+          episodes,
+          own,
+          anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
+        )
+    const numbers = partEpisodes(
+      seasonEpisodes.map(episode => episode.episode),
+      anilistParts,
+      leading.length,
+    )
+    const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
+    return anilistParts.map((_, index) => {
+      const partLeading = index === 0 ? leading : []
+      const episodeNumbers = numbers[index]
+      const absolutes = [
+        ...partLeading.map(special => specialAbsolute.get(special.episode)),
+        ...(episodeNumbers || []).map(episode => absoluteOf.get(episode)),
+      ]
+      const known = absolutes.filter((absolute): absolute is number => absolute !== undefined)
+      const absoluteStretch: AbsoluteStretch | undefined =
+        episodeNumbers?.length && known.length === absolutes.length
+          ? { first: Math.min(...known), last: Math.max(...known) }
+          : undefined
+      return { leading: partLeading, episodeNumbers, ...(absoluteStretch ? { absoluteStretch } : {}) }
+    })
+  }
   const otherSeasons = [...new Set(regular.map(episode => episode.season))].flatMap(other => {
-    const { entry } = resolve(other, automatic)
-    return entry ? [{ season: other, entry }] : []
+    const { entry, split } = resolve(other, automatic)
+    if (!entry) return []
+    const parts = entryParts(entry)
+    const shapes = shape(other, parts, split)
+    return [
+      {
+        season: other,
+        entry,
+        parts: parts.map((part, index) => {
+          const { absoluteStretch } = shapes[index]
+          return { id: part.id, ...(absoluteStretch ? { absoluteStretch } : {}) }
+        }),
+      },
+    ]
   })
 
   const layOut = (season: number): SeasonLayout => {
@@ -399,51 +465,25 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     if (!entry) return { season, ...matched, entry: null, parts: [], preciseOwnership: false, otherSeasons: [] }
 
     const anilistParts = entryParts(entry)
-    const seasonEpisodes = ownEpisodes(season)
-    // Only a regular Sonarr season has leading episodes: a movie or the specials of season 0 have no regular episodes.
-    const own = item.arr === 'Sonarr' && season > 0 ? seasonEpisodes : []
-    const leading = split
-      ? []
-      : leadingSpecials(
-          episodes,
-          own,
-          anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
-        )
-    const numbers = partEpisodes(
-      seasonEpisodes.map(episode => episode.episode),
-      anilistParts,
-      leading.length,
-    )
+    const shapes = shape(season, anilistParts, split)
     const counted = anilistParts.map((part, index) => ({
-      episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
-      ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
+      episodeCount: shapes[index].episodeNumbers?.length ?? Number(part.episodeCount || 0),
+      ...(shapes[index].episodeNumbers ? { episodeNumbers: shapes[index].episodeNumbers } : {}),
     }))
     const { ownership, precise } = partOwnership(local, counted)
-    const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
-    const specialAbsolute = new Map(
-      episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
-    )
     const seasonTitles = (item.alternate_titles || [])
       .filter(alternate => alternate.season === season)
       .map(alternate => alternate.title)
     // A share of a split season is anchored where its entry starts, at the first split season's first episode.
     const entryStart = split ? regular.findIndex(episode => episode.season === split.seasons[0]) + 1 : 0
     const parts = anilistParts.map((part, index): LayoutPart => {
-      const partLeading = index === 0 ? leading : []
-      const episodeNumbers = numbers[index]
-      const absolutes = [
-        ...partLeading.map(special => specialAbsolute.get(special.episode)),
-        ...(episodeNumbers || []).map(episode => absoluteOf.get(episode)),
-      ]
-      const known = absolutes.filter((absolute): absolute is number => absolute !== undefined)
+      const { leading: partLeading, episodeNumbers, absoluteStretch } = shapes[index]
       return {
         label: anilistParts.length > 1 ? `Cour ${index + 1}` : null,
         id: part.id,
         anilistEpisodes: split ? split.spanEpisodes : Number(part.episodeCount || 0),
         ...counted[index],
-        ...(episodeNumbers?.length && known.length === absolutes.length
-          ? { absoluteStretch: { first: Math.min(...known), last: Math.max(...known) } }
-          : {}),
+        ...(absoluteStretch ? { absoluteStretch } : {}),
         anchor: {
           season,
           episodes: episodeNumbers || [],
@@ -469,6 +509,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
               {
                 season: other.season,
                 ids: entryParts(other.entry).flatMap(part => (ownIds.has(part.id) ? [] : [part.id])),
+                parts: other.parts,
               },
             ],
       ),

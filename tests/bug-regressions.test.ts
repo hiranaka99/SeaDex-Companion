@@ -1309,22 +1309,28 @@ test('a season whose special Sonarr gives no absolute number has no leading epis
     const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
     // The first part is Sonarr's episodes 1–13, so the group holding 1–12 no longer holds all of it.
     assert.deepEqual(result.owned_by_part, { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
-    // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it.
+    // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it. Diddy's `S00E02` is a bundled special
+    // where Sonarr lists Guardian Fitz, and without an absolute number it goes with the last part.
     assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14), special)
     assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14), special)
     assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14), special)
-    assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(14), special)
+    assert.deepEqual(
+      selected('Cour 2', 'Diddy'),
+      special === 'none' ? diddy.slice(14) : [...diddy.slice(14), diddy[0]],
+      special,
+    )
   }
 })
 
 test('a season more episodes short of AniList than Sonarr numbers specials before it has no leading episode', async () => {
   // Sonarr lists 23 of the season's 24 regular episodes, so the season is two short of AniList's 25, while only
-  // Guardian Fitz sits directly before its first episode.
+  // Guardian Fitz sits directly before its first episode. Diddy's `S00E02` is then a bundled special, which goes with
+  // the last part, as no part's stretch of Sonarr's absolute numbering holds absolute 25.
   const { selected, mtbb, diddy } = await assessLeadingEpisodeSeason(23)
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14, 24))
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14))
-  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(14, 24))
+  assert.deepEqual(selected('Cour 2', 'Diddy'), [...diddy.slice(14, 24), diddy[0]])
 })
 
 test('a number in the series title is never read as the episode number', () => {

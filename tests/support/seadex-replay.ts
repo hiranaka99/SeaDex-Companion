@@ -6,7 +6,7 @@ import { normalizeResults } from '../../server/result-model.js'
 import { VIDEO_FILE } from '../../server/matching.js'
 import type { ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
-import { episodeRangeLabel } from '../../shared/releases.js'
+import { bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { listingViolations } from './listing-invariants.js'
 
@@ -348,7 +348,7 @@ export async function replayCase(
 /**
  * The listing of replayed results, one line per season and per release, as `<fixture>.listing.txt` records it:
  * status and best group, unavailable parts, and each release's kind, files, size, torrents, target, exclusion,
- * proven files and whole release.
+ * proven files, whole release and bundled specials.
  */
 export function listingText(results: ResultItem[]): string {
   const lines: string[] = []
@@ -372,6 +372,7 @@ export function listingText(results: ResultItem[]): string {
         release.files_match && 'files match',
         release.excluded_by && `excluded (${release.excluded_kind || 'preferences'}): ${release.excluded_by}`,
         release.whole_release && `whole release: seasons ${release.whole_release.seasons.join(', ')}`,
+        ...(release.bundled_specials || []).map(special => `bundled special: ${bundledSpecialLabel(special)}`),
       ].filter(Boolean)
       lines.push(
         `  ${release.part || 'Season'} · ${release.kind} ${release.releaseGroup} (${release.tracker}) · ${files} · ${release.size} bytes · ${torrents}`,

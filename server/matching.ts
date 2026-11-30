@@ -123,6 +123,8 @@ export function releaseDict(
   if (url) result.url = url
   if (release.tracker_url) result.tracker_url = release.tracker_url
   if (release.selected_files?.length) result.selected_files = [...release.selected_files]
+  if (release.bundled_specials?.length)
+    result.bundled_specials = release.bundled_specials.map(special => ({ ...special }))
   if (release.torrent_files?.length) result.torrent_files = release.torrent_files
   if (!result.torrent_available && release.private_sources?.length) result.private_sources = release.private_sources
   if (flags.target) result.target = true

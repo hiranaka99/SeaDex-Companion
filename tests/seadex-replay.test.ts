@@ -54,13 +54,18 @@ test('replaying the real Fate/Zero catalog scopes both Okay-Subs and LYS1TH3A pe
   ])
 })
 
-test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, whatever its S00E01 special says', async () => {
+test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, and its second part takes Eris the Goblin Slayer', async () => {
   const { result, violations } = await replaySeason('mushoku-tensei-s1.json', 'season 1')
   assert.deepEqual(violations, [])
   assert.deepEqual(listedReleases(result), [
     ['Cour 1', 'Thighs (Nyaa)', 'Eps 1–11'],
     ['Cour 2', 'Thighs (Nyaa)', 'Eps 12–23'],
   ])
+  // Sonarr numbers Eris, `S00E01`, absolute 17, inside the second part's stretch of 12–24.
+  assert.deepEqual(
+    result.releases.map(release => release.bundled_specials?.map(special => special.title)),
+    [undefined, ['Eris the Goblin Slayer']],
+  )
 })
 
 test("replaying the real Mushoku Tensei Season 2 catalog gives the first part each release's file of Guardian Fitz", async () => {
@@ -249,16 +254,18 @@ test('replaying the real Mob Psycho 100 II catalog lists the public batch whose 
   const { result, violations } = await replaySeason('mob-psycho-100.json', 'season 2')
   assert.deepEqual(violations, [])
   // The Nyaa torrent holds episodes 01–13 without season labels and one special labelled S00E08. It is the season's
-  // release, which can be fetched, and the AB copy of the same encode is listed once with it.
+  // release, which can be fetched, and the AB copy of the same encode is listed once with it. Sonarr lists the special
+  // without an absolute number, so it goes with the season as a bundled special, and the whole torrent is taken.
   const mtbb = releaseRow(result, 'MTBB')
   assert.equal(mtbb.tracker, 'Nyaa')
   assert.equal(mtbb.torrent_available, true)
   assert.equal(result.releases.filter(release => release.releaseGroup === 'MTBB').length, 1)
-  const selected = mtbb.selected_files || []
-  assert.equal(episodeRangeLabel(selected), 'Eps 1–13')
+  assert.equal(mtbb.selected_files, undefined)
+  const names = (mtbb.torrent_files || []).flatMap(torrent => torrent.files.map(file => file.name))
+  assert.equal(episodeRangeLabel(names), 'Eps 1–13')
   assert.deepEqual(
-    selected.filter(name => name.includes('S00E')),
-    [],
+    mtbb.bundled_specials?.map(special => special.episode),
+    [8],
   )
 })
 

@@ -170,7 +170,7 @@
   {
     "fixture": "mushoku-tensei-s1.json",
     "fetched": "2026-11-29",
-    "about": "Mushoku Tensei: Jobless Reincarnation (AniList 108465 and 127720): Thighs's 23-episode batch on Nyaa, numbered 01–23 without season labels, with one special labelled \"17.5 (S00E01)\" and two NCEDs.",
+    "about": "Mushoku Tensei: Jobless Reincarnation (AniList 108465 and 127720): Thighs's 23-episode batch on Nyaa, numbered 01–23 without season labels, with one special labelled \"17.5 (S00E01)\" and two NCEDs. The Sonarr episodes are TVDB's, saved on 2026-11-30: season 1 is absolute 1–16 and 18–24, and \"Eris the Goblin Slayer\" (S00E01) is absolute 17, inside the second part's stretch, which takes it as a bundled special.",
     "cases": [
       {
         "name": "season 1",
@@ -179,28 +179,12 @@
           {
             "season": 1,
             "episodes": 23,
-            "specials": [{ "episode": 1, "title": "Eris the Goblin Slayer", "air_date": "2022-03-16" }],
             "parts": [{ "alid": 108465, "episodes": 11 }, { "alid": 127720, "episodes": 12 }]
           },
-          {
-            "season": 2,
-            "episodes": 24,
-            "specials": [
-              { "episode": 2, "title": "Guardian Fitz", "air_date": "2023-07-03" },
-              {
-                "episode": 3,
-                "title": "Mushoku Tensei II ~I'll be serious when I go to another world~ [Transfer Labyrinth Edition] Last Minute Special",
-                "air_date": "2024-05-19"
-              },
-              {
-                "episode": 4,
-                "title": "Mushoku Tensei II: Jobless Reincarnation II ~I Will Seriously Try If I Go to Another World~ Special Program",
-                "air_date": "2024-05-20"
-              }
-            ]
-          },
+          { "season": 2, "episodes": 24 },
           { "season": 3, "episodes": 14 }
-        ]
+        ],
+        "sonarrEpisodes": "mushoku-tensei-episodes.json"
       }
     ]
   },

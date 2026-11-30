@@ -102,6 +102,11 @@ export interface Release {
   /** Static availability of usable torrent hashes. Usenet availability is a separate lookup. */
   torrent_available: boolean
   selected_files?: string[]
+  /**
+   * The bundled specials (see `GLOSSARY.md`) the release is downloaded with for its season or part, which its
+   * selected files and size include.
+   */
+  bundled_specials?: BundledSpecial[]
   torrent_files?: TorrentFiles[]
   /** Private-tracker torrents behind this release, which only Prowlarr can find. Empty for public releases. */
   private_sources?: PrivateSource[]
@@ -126,6 +131,14 @@ export interface Release {
   excluded_kind?: ExclusionKind
   /** For an episode-order exclusion: the episode counts that disagree. */
   episode_misfit?: EpisodeMisfit
+}
+
+/** A bundled special: Sonarr's special, by its episode number in season 0 and its title, and the release's file of it. */
+export interface BundledSpecial {
+  episode: number
+  /** Sonarr's title of the special, when Sonarr has one. */
+  title?: string
+  file: string
 }
 
 /** The split seasons a release covers as a whole, and those of them that already hold it. */
