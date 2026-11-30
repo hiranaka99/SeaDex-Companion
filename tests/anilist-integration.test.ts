@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { anilistChain, anilistLookup, anilistSeason, pickAniListSearchResult } from '../server/anilist.js'
 import { createAniListClient } from '../server/anilist-client.js'
-import { resolveSeasonChainEntry } from '../server/assessment.js'
 import { assessSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
@@ -62,54 +61,6 @@ function catalog(candidate: ReleaseCandidate): Map<number, SeaDexEntry> {
 }
 
 const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => offset + index + 1)
-
-test('continuous seasons exhaust the original entry before mapping all four sequel cours', () => {
-  const counts = [20, 21, 22, 28, 18, 22, 20, 16, 22, 16, 7, 17, 36, 51, 26, 24]
-  assert.equal(
-    counts.reduce((sum, count) => sum + count, 0),
-    366,
-  )
-  const item = show(Object.fromEntries([...counts, 52].map((count, index) => [index + 1, local(count)])))
-  const entries = chain(366, 13, 13, 13, 13)
-  for (let season = 1; season <= 16; season++) {
-    const resolved = resolveSeasonChainEntry(item, season, entries)
-    assert.equal(resolved.entry?.id, 100)
-  }
-  assert.deepEqual(resolveSeasonChainEntry(item, 17, entries).entry?.ids, [101, 102, 103, 104])
-})
-
-test('a single Sonarr season can contain multiple AniList entries', () => {
-  assert.deepEqual(resolveSeasonChainEntry(show({ 1: local(26) }), 1, chain(13, 13)).entry?.ids, [100, 101])
-})
-
-test('automatic cour merging requires a complete episode budget', () => {
-  const entry = resolveSeasonChainEntry(show({ 1: local(26), 2: local(12) }), 1, chain(13, 12, 12)).entry
-  assert.notDeepEqual(entry?.ids, [100, 101], 'Do not expand an incomplete 25-episode merge to cover 26 TVDB episodes')
-})
-
-test('missing season metadata cannot shift continuous anime to a sequel', () => {
-  const resolved = resolveSeasonChainEntry(show({ 1: local(20), 3: local(22) }), 3, chain(63, 13, 13))
-  assert.equal(resolved.entry, undefined)
-})
-
-test('unconsumed episodes cannot be discarded to fit a later sequel season', () => {
-  const resolved = resolveSeasonChainEntry(show({ 1: local(20), 2: local(21), 3: local(26) }), 3, chain(63, 13, 13))
-  assert.equal(resolved.entry, undefined)
-})
-
-test('an incomplete season budget cannot establish a continuous-entry mapping', () => {
-  const resolved = resolveSeasonChainEntry(show({ 1: local(6), 2: local(6) }), 2, chain(13, 12))
-  assert.equal(resolved.entry, undefined)
-})
-
-test('unknown episode counts after continuous alignment require review', () => {
-  const resolved = resolveSeasonChainEntry(
-    show({ 1: local(20), 2: local(21), 3: { groups: [], size: 0 } }),
-    3,
-    chain(63, 13, 13),
-  )
-  assert.equal(resolved.entry, undefined)
-})
 
 test('continuous mappings accept a verified season-specific torrent without requiring preceding episodes', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })

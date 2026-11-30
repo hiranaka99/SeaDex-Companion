@@ -293,7 +293,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     assert.equal(single.releases.length, 1)
   }
   const direct = assessSeason({
-    item,
+    item: { ...item, seasons: { 2: local } },
     season: 2,
     local,
     chain,

@@ -1,6 +1,5 @@
-import { seasonTag } from '../shared/ids.js'
 import { errorMessage } from '../shared/errors.js'
-import { assessSeason, resolveSeasonChainEntry, type AssessmentSettings } from './assessment.js'
+import { assessTitle, type AssessmentSettings } from './assessment.js'
 import { beginScan, endScan, getState, setNormalizedResults, setState } from './scan-state.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
@@ -14,6 +13,7 @@ import { compareScans } from './scan-comparison.js'
 import { seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistChain, anilistSeason } from './anilist.js'
+import type { SeasonMatch } from './season-layout.js'
 
 import { autoNotifyNew } from './notifications.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
@@ -336,60 +336,21 @@ async function performScan(
           `${mappingId ? `Manual AniList override ${mappingId} produced no match for` : 'No AniList match for'}: ${item.title}`,
         )
       }
-      const overrides = new Map<number, Awaited<ReturnType<typeof anilistSeason>>>()
+      // The user's season matches, each resolved to its AniList entry.
+      const matches = new Map<number, SeasonMatch>()
       for (const [season] of seasonEntries) {
         const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) overrides.set(season, await dependencies.anilistSeason(ids, cache, { prefetchIds }))
-      }
-      // Full manual coverage needs no title search or sequel traversal. Preserve
-      // continuous-entry episode offsets using the selected entries themselves.
-      if (!requiredSeasons.length && [...overrides.values()].every(entry => entry)) {
-        const selected: typeof chain = []
-        for (const entry of overrides.values()) {
-          if (entry && entry.ids.join(',') !== selected.at(-1)?.ids.join(','))
-            selected.push({ ...entry, season: selected.length + 1 })
-        }
-        // Apply inferred offsets only when every inferred match agrees with the
-        // explicit choices. Unrelated manual entries must never form a split.
-        if (
-          seasonEntries.every(
-            ([season]) =>
-              resolveSeasonChainEntry(item, season, selected).entry?.ids.join(',') ===
-              overrides.get(season)?.ids.join(','),
-          )
-        )
-          chain.push(...selected)
+        if (ids) matches.set(season, { entry: await dependencies.anilistSeason(ids, cache, { prefetchIds }), ids })
       }
       const groupId =
         automaticGroupId ??
         mappingId ??
         cache[`lookup:v3:${item.title}`]?.id ??
-        [...overrides.values()].find(entry => entry)?.id ??
+        [...matches.values()].find(match => match.entry)?.entry?.id ??
         null
-      for (const [season, local] of seasonEntries) {
-        setState({ message: `Resolving: ${item.title} (${season ? seasonTag(season) : 'Movie'})` })
-        const override = overrides.has(season)
-          ? {
-              entry: overrides.get(season)!,
-              groupId,
-              ids: rules.season_mappings![seasonMappingKey(libraryKey, season)],
-            }
-          : undefined
-        const result = assessSeason({
-          item,
-          season,
-          local,
-          chain,
-          best,
-          libraryKey,
-          mappingId,
-          arrUrl,
-          override,
-          settings,
-        })
-        result.group_id = groupId
-        results.push(result)
-      }
+      results.push(
+        ...assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
+      )
       // A new array each time, so a snapshot already handed to scan state never changes under its readers.
       published = published.concat(normalizeResults(results.slice(firstResult)))
       setNormalizedResults(published, { progress: itemIndex + 1 })

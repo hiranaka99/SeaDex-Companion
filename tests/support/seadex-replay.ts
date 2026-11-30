@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { assessSeason, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
+import { assessTitle, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
 import { normalizeResults } from '../../server/result-model.js'
@@ -175,18 +175,16 @@ export async function replayCatalog(
       episodes,
       seasons: { [options.season]: local },
     }
-    const [result] = normalizeResults([
-      assessSeason({
+    const [result] = normalizeResults(
+      assessTitle({
         item,
-        season: options.season,
-        local,
         chain,
-        best,
+        catalog: best,
         libraryKey: 'Sonarr:item1',
         arrUrl: null,
         settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
       }),
-    ])
+    )
     return { result, item }
   }
   // The files the season lists of each group's release are read from the season's listing, held by name alone.
@@ -244,18 +242,14 @@ export async function replaySplitCatalog(
     },
   ]
   const results = normalizeResults(
-    options.seasons.map((_, index) =>
-      assessSeason({
-        item,
-        season: index + 1,
-        local: seasons[index + 1],
-        chain,
-        best,
-        libraryKey: 'Sonarr:item1',
-        arrUrl: null,
-        settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
-      }),
-    ),
+    assessTitle({
+      item,
+      chain,
+      catalog: best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+    }),
   )
   return {
     results,

@@ -120,7 +120,7 @@ export interface EpisodeRef {
  * season). A split season's entry that starts in an earlier Sonarr season gives `entryStart`, the place of the
  * entry's first episode among the series' regular episodes in season and episode order, counted from 1. The first
  * part of a season with leading episodes gives them as `leading`, the specials Sonarr files them as in its absolute
- * order (see `leadingSpecials`).
+ * order (see `leadingSpecials` in `server/season-layout.ts`).
  */
 export interface EpisodeAnchor {
   season: number
