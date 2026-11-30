@@ -109,6 +109,23 @@ export interface LocalSeason {
   sizes_by_episode?: Record<string, number>
   files?: LocalFile[]
 }
+/**
+ * One of Sonarr's episodes of a series, in the series' episode order. A regular episode (season and episode above 0)
+ * carries its absolute number; a special (season 0) carries its title and air date instead, when Sonarr has them.
+ */
+export interface SonarrEpisode {
+  season: number
+  episode: number
+  /**
+   * Regular episodes only, and always set on them: Sonarr's own absolute number, or the episode's place among the
+   * series' regular episodes in season and episode order when Sonarr does not number every regular episode.
+   */
+  absolute?: number
+  /** Specials only. */
+  title?: string
+  /** Specials only: the air date as Sonarr reports it (`YYYY-MM-DD`). */
+  air_date?: string
+}
 export interface LocalItem {
   arr: 'Sonarr' | 'Radarr'
   /** Identifier and name of an additional instance; absent for the first instance of each kind. */
@@ -123,6 +140,11 @@ export interface LocalItem {
   alternate_titles?: { title: string; season: number | null }[]
   /** Sonarr v5 only: the series' episode order (`official` for aired order, `dvd`…); absent when unknown. */
   episode_order?: string
+  /**
+   * Sonarr only: every episode of the series, sorted by season and episode, also of seasons `seasons` leaves out (not
+   * aired, no files), since a release can hold episodes of any season.
+   */
+  episodes?: SonarrEpisode[]
   seasons: Record<number, LocalSeason>
 }
 export interface SeaDexSlot {
