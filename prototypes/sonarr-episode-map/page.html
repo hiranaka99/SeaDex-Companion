@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prototype: Sonarr episode map</title>
+    <style>
+      :root {
+        --bg: #f6f5f2;
+        --panel: #ffffff;
+        --ink: #1d1c1a;
+        --muted: #6b6860;
+        --line: #e2dfd8;
+        --accent: #1f6feb;
+        --good: #1a7f4b;
+        --warn: #b25c00;
+        --bad: #b3261e;
+        --chip: #efede7;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #151513;
+          --panel: #1e1e1b;
+          --ink: #ecebe6;
+          --muted: #a09d94;
+          --line: #33322e;
+          --accent: #6ea8ff;
+          --good: #5fca93;
+          --warn: #e7a650;
+          --bad: #f08a82;
+          --chip: #2a2a26;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.5 system-ui, 'Segoe UI', sans-serif;
+      }
+      main {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 32px 16px 80px;
+      }
+      h1 {
+        font-size: 26px;
+        margin: 0 0 4px;
+        text-wrap: balance;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 40px 0 8px;
+      }
+      p {
+        margin: 8px 0;
+        max-width: 78ch;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 12px;
+        margin: 16px 0;
+      }
+      .tile {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px 14px;
+      }
+      .tile b {
+        display: block;
+        font-size: 26px;
+        font-variant-numeric: tabular-nums;
+      }
+      .tile span {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 16px 0 0;
+      }
+      button {
+        font: inherit;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--accent);
+      }
+      button[aria-selected='true'] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px 16px;
+        margin-top: 10px;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 10px 6px 0;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      tr.row {
+        cursor: pointer;
+      }
+      tr.row:hover td {
+        background: var(--chip);
+      }
+      .chip {
+        display: inline-block;
+        background: var(--chip);
+        border-radius: 999px;
+        padding: 0 8px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .same {
+        color: var(--good);
+      }
+      .different,
+      .unmapped {
+        color: var(--bad);
+      }
+      .collision,
+      .narrower,
+      .excluded {
+        color: var(--warn);
+      }
+      .files td {
+        font-family: ui-monospace, monospace;
+        font-size: 12.5px;
+        padding: 3px 10px 3px 0;
+        border-bottom: 0;
+      }
+      .files td.name {
+        overflow-wrap: anywhere;
+      }
+      .yes {
+        color: var(--good);
+      }
+      .no {
+        color: var(--muted);
+      }
+      .disagree td {
+        background: color-mix(in srgb, var(--bad) 12%, transparent);
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        color: var(--muted);
+        margin: 10px 0 4px;
+      }
+      select,
+      textarea,
+      input {
+        font: inherit;
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 8px;
+        width: 100%;
+      }
+      textarea {
+        min-height: 150px;
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Can Sonarr's own episode list decide which files a season takes?</h1>
+      <p class="muted">A throwaway prototype, not part of the app.</p>
+      <p>
+        Today the app cuts a release into seasons and cours by <em>counting</em>: AniList says a season has 12
+        episodes, so the second one starts at file 13. This prototype looks each file up instead. Sonarr already
+        knows every episode's season, number and absolute number, so a file that says <code>13</code> or
+        <code>S02E01</code> is placed on the episode it names.
+      </p>
+      <p class="muted">
+        AniList is still asked one thing: which SeaDex entry belongs to which Sonarr season. Everything below is
+        your real library, read from Sonarr, against today's SeaDex catalog, beside what the app does today.
+      </p>
+
+      <div class="tiles" id="tiles"></div>
+
+      <h2>What happened on your library</h2>
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="panel">
+        <p id="about"></p>
+        <div class="scroll"><table id="table"></table></div>
+      </div>
+
+      <h2>Try it yourself</h2>
+      <p>
+        Pick one of your series and the season a release is listed for, then type or paste file names. Each name is
+        placed on a Sonarr episode as you type. The buttons fill in the cases that are awkward to reason about.
+      </p>
+      <div class="panel">
+        <div class="grid">
+          <div>
+            <label for="series">Series in your Sonarr</label>
+            <select id="series"></select>
+          </div>
+          <div>
+            <label for="season">The entry's season</label>
+            <select id="season"></select>
+          </div>
+          <div>
+            <label for="first">The entry's first episode in that season</label>
+            <input id="first" type="number" min="1" value="1" />
+          </div>
+        </div>
+        <div class="tabs" id="scenarios"></div>
+        <label for="names">File names, one per line</label>
+        <textarea id="names" spellcheck="false"></textarea>
+        <p id="verdict"></p>
+        <div class="scroll"><table id="play" class="files"></table></div>
+      </div>
+    </main>
+
+    <script>
+      /*__DATA__*/
+    </script>
+    <script>
+      /*__READER__*/
+    </script>
+    <script>
+      /*__MODULE__*/
+    </script>
+    <script>
+      ;(() => {
+        const { summary, rows, anchors, titles } = DATA
+        const $ = id => document.getElementById(id)
+        const text = value => String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
+        const listed = rows.filter(row => row.verdict !== 'unlisted')
+        const verdictText = {
+          same: 'same files',
+          collision: 'same episodes, extra files',
+          different: 'different files',
+          narrower: 'fewer files',
+          excluded: 'excluded today',
+          unmapped: 'nothing lands',
+        }
+        const schemeText = {
+          sonarr: "Sonarr's own numbering",
+          season: "counted from the season's first episode",
+          part: "counted from the cour's first episode",
+        }
+
+        const tile = (number, label) => `<div class="tile"><b>${number}</b><span>${text(label)}</span></div>`
+        $('tiles').innerHTML = [
+          tile(summary.series, 'series read from Sonarr'),
+          tile(summary.releases, 'listed releases compared'),
+          tile(summary.verdicts.same || 0, 'take exactly the same files as today'),
+          tile(summary.releases - (summary.verdicts.same || 0), 'differ from today'),
+          tile(summary.schemes.sonarr || 0, "placed by Sonarr's numbering alone"),
+          tile((summary.schemes.season || 0) + (summary.schemes.part || 0), "needed the entry's position"),
+          tile(summary.anchors.same || 0, `of ${summary.seasons} seasons: the public ID list names the same entries`),
+        ].join('')
+
+        const views = [
+          {
+            name: 'Disagrees with today',
+            about:
+              'Releases where the lookup takes other files than the app does today. Open one to see every file. Read these first: each is either a bug in today\'s counting or a rule the lookup does not know.',
+            rows: () => listed.filter(row => ['different', 'narrower', 'excluded', 'unmapped'].includes(row.verdict)),
+          },
+          {
+            name: 'Same episodes, extra files',
+            about:
+              'The lookup finds the right episodes, but two or more files claim one of them: extras numbered like episodes, or several series in one torrent. Today the app keeps the files named like the series. Sonarr\'s numbers cannot tell them apart, so that title rule is still needed.',
+            rows: () => listed.filter(row => row.verdict === 'collision'),
+          },
+          {
+            name: "Needed the entry's position",
+            about:
+              'Releases numbered from 1 inside a later season ("Show S2 - 01"). Sonarr\'s absolute numbers would put them in season 1, so the lookup has to be told where the entry starts. This is the one thing AniList, or an ID list, is still needed for.',
+            rows: () => listed.filter(row => row.scheme !== 'sonarr'),
+          },
+          { name: 'Every release', about: 'All compared releases.', rows: () => listed },
+          {
+            name: 'Which entry is which season',
+            about:
+              'A second question, checked on the side: could a public ID list (anime-lists, which maps AniList IDs to TVDB seasons and episode offsets) replace the AniList title search and sequel walk? Each row is a season where the list and the app disagree.',
+            anchors: true,
+          },
+        ]
+        let open = null
+        function render(view) {
+          $('about').textContent = view.about
+          if (view.anchors) {
+            const odd = anchors.filter(anchor => anchor.verdict !== 'same')
+            $('table').innerHTML =
+              `<tr><th>Series</th><th>Season</th><th>The app's AniList chain</th><th>The ID list</th><th></th></tr>` +
+              odd
+                .map(
+                  anchor =>
+                    `<tr><td>${text(anchor.title)}</td><td>${anchor.season}</td><td>${anchor.app.join(', ') || '—'}</td><td>${anchor.list.map((id, at) => `${id}${anchor.offsets[at] ? ` (from episode ${anchor.offsets[at] + 1})` : ''}`).join(', ') || '—'}</td><td><span class="chip">${text(anchor.verdict)}</span></td></tr>`,
+                )
+                .join('') +
+              `<tr><td colspan="5" class="muted">${anchors.length - odd.length} other seasons: both name the same entries.</td></tr>`
+            return
+          }
+          const shown = view.rows()
+          $('table').innerHTML =
+            `<tr><th>Series</th><th>Season</th><th>Release</th><th>Today</th><th>Looked up in Sonarr</th><th>Numbering</th><th></th></tr>` +
+            (shown.length ? '' : '<tr><td colspan="7" class="muted">None.</td></tr>') +
+            shown
+              .map(row => {
+                const at = rows.indexOf(row)
+                const head = `<tr class="row" data-row="${at}"><td>${text(row.title)}</td><td>${row.season}${row.part ? ` · ${text(row.part)}` : ''}</td><td>${text(row.group)} <span class="muted">${text(row.tracker)}</span>${row.target ? ' <span class="chip">target</span>' : ''}</td><td>${text(row.today)}</td><td>${text(row.mapped)}</td><td class="muted">${text(schemeText[row.scheme])}</td><td class="${row.verdict}">${text(verdictText[row.verdict])}</td></tr>`
+                return open === at ? head + `<tr><td colspan="7">${filesTable(row)}</td></tr>` : head
+              })
+              .join('')
+        }
+        const tick = on => (on ? '<span class="yes">✓</span>' : '<span class="no">·</span>')
+        function filesTable(row) {
+          return (
+            `<table class="files"><tr><th>File</th><th>Read as</th><th>Sonarr episode</th><th>Today</th><th>Lookup</th></tr>` +
+            row.files
+              .map(
+                ([name, kind, read, to, taken, today, inexact]) =>
+                  `<tr class="${taken !== today ? 'disagree' : ''}"><td class="name">${text(name)}</td><td>${text(kind === 'episode' ? read : kind + (read ? ` ${read}` : ''))}</td><td>${text(to)}${inexact ? ' <span class="muted">(not as labelled)</span>' : ''}</td><td>${tick(today)}</td><td>${tick(taken)}</td></tr>`,
+              )
+              .join('') +
+            '</table>'
+          )
+        }
+        let current = views[0]
+        $('tabs').innerHTML = views
+          .map((view, at) => `<button role="tab" data-view="${at}">${text(view.name)}${view.anchors ? '' : ` · ${view.rows().length}`}</button>`)
+          .join('')
+        const select = view => {
+          current = view
+          open = null
+          for (const button of $('tabs').children) button.setAttribute('aria-selected', String(views[button.dataset.view] === view))
+          render(view)
+        }
+        $('tabs').addEventListener('click', event => {
+          const button = event.target.closest('button')
+          if (button) select(views[button.dataset.view])
+        })
+        $('table').addEventListener('click', event => {
+          const row = event.target.closest('tr.row')
+          if (!row) return
+          open = open === Number(row.dataset.row) ? null : Number(row.dataset.row)
+          render(current)
+        })
+        select(views[0])
+
+        // Free play: the same mapping module, on any names, against one of the library's series.
+        const sorted = [...titles].sort((left, right) => left.title.localeCompare(right.title))
+        $('series').innerHTML = sorted.map(title => `<option value="${title.id}">${text(title.title)}</option>`).join('')
+        const chosen = () => titles.find(title => title.id === Number($('series').value))
+        const seasonsOf = title => [...new Set(title.episodes.map(([season]) => season).filter(season => season > 0))]
+        const countOf = (title, season) => title.episodes.filter(([own, episode]) => own === season && episode > 0).length
+        function fillSeasons() {
+          const title = chosen()
+          $('season').innerHTML = seasonsOf(title)
+            .map(season => `<option value="${season}">Season ${season} · ${countOf(title, season)} episodes</option>`)
+            .join('')
+          $('first').value = 1
+        }
+        const pad = number => String(number).padStart(2, '0')
+        const scenarios = [
+          {
+            name: 'One batch numbered through every season',
+            names: title => {
+              const total = seasonsOf(title).reduce((sum, season) => sum + countOf(title, season), 0)
+              return Array.from({ length: Math.min(total, 60) }, (_, at) => `[Group] ${title.title} - ${pad(at + 1)} [BD 1080p].mkv`)
+            },
+          },
+          {
+            name: 'This season numbered from 01',
+            names: (title, season) =>
+              Array.from({ length: countOf(title, season) }, (_, at) => `[Group] ${title.title} S${season} - ${pad(at + 1)} [BD 1080p].mkv`),
+          },
+          {
+            name: 'Labelled S01 across two seasons',
+            names: title => {
+              const [first, second] = seasonsOf(title)
+              const total = countOf(title, first) + (second ? countOf(title, second) : 0)
+              return Array.from({ length: total }, (_, at) => `${title.title.replace(/\s+/g, '.')}.S${pad(first)}E${pad(at + 1)}.1080p.BluRay-Group.mkv`)
+            },
+          },
+          {
+            name: 'With an episode 0 and a special',
+            names: (title, season) => [
+              `[Group] ${title.title} - 00 [BD 1080p].mkv`,
+              ...Array.from({ length: countOf(title, season) }, (_, at) => `[Group] ${title.title} - ${pad(at + 1)} [BD 1080p].mkv`),
+              `[Group] ${title.title} - 06.5 [BD 1080p].mkv`,
+              `[Group] ${title.title} - NCOP [BD 1080p].mkv`,
+            ],
+          },
+        ]
+        $('scenarios').innerHTML = scenarios.map((scenario, at) => `<button data-scenario="${at}">${text(scenario.name)}</button>`).join('')
+        function play() {
+          const title = chosen()
+          const season = Number($('season').value)
+          const first = Math.max(1, Number($('first').value) || 1)
+          const own = title.episodes.filter(([seasonOf, episode]) => seasonOf === season && episode >= first).map(([, episode]) => episode)
+          const index = episodeIndex(title.episodes.map(([seasonOf, episode, absolute]) => ({ season: seasonOf, episode, absolute })))
+          const files = $('names').value.split('\n').map(name => name.trim()).filter(Boolean).map(name => ({ name }))
+          if (!files.length || !own.length) {
+            $('verdict').textContent = 'Type a file name to see where it lands.'
+            $('play').innerHTML = ''
+            return
+          }
+          const mapping = mapRelease(files, index, { season, episodes: own }, episodeFromFilename)
+          $('verdict').innerHTML = `<b>${mapping.covered} of ${mapping.target}</b> episodes of Season ${season} covered, read as <b>${text(schemeText[mapping.scheme])}</b>.${mapping.ambiguous ? ' Another numbering fits equally well.' : ''}${mapping.collisions.length ? ` ${mapping.collisions.length} episodes are claimed by more than one file.` : ''}${mapping.beyond ? ` ${mapping.beyond} labelled files have no episode in Sonarr.` : ''}${index.countsInOrder ? ' Sonarr has no absolute numbers for every episode here, so episodes are counted in order.' : ''}`
+          $('play').innerHTML =
+            `<tr><th>File</th><th>Read as</th><th>Sonarr episode</th><th>This season takes it</th></tr>` +
+            mapping.files
+              .map(file => `<tr><td class="name">${text(file.name)}</td><td>${text(file.kind === 'episode' ? file.read : file.kind + (file.read ? ` ${file.read}` : ''))}</td><td>${text(episodeTag(file.to))}${file.exact === false ? ' <span class="muted">(not as labelled)</span>' : ''}</td><td>${tick(file.taken)}</td></tr>`)
+              .join('')
+        }
+        $('scenarios').addEventListener('click', event => {
+          const button = event.target.closest('button')
+          if (!button) return
+          $('names').value = scenarios[button.dataset.scenario].names(chosen(), Number($('season').value)).join('\n')
+          play()
+        })
+        $('series').addEventListener('change', () => {
+          fillSeasons()
+          play()
+        })
+        for (const id of ['season', 'first', 'names']) $(id).addEventListener('input', play)
+        // Start on a series with more than one season, where the cases differ.
+        const multi = sorted.find(title => seasonsOf(title).length > 1) || sorted[0]
+        $('series').value = multi.id
+        fillSeasons()
+        $('season').value = seasonsOf(multi)[1] || seasonsOf(multi)[0]
+        $('names').value = scenarios[0].names(multi, Number($('season').value)).join('\n')
+        play()
+      })()
+    </script>
+  </body>
+</html>
