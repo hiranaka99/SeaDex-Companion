@@ -8,7 +8,7 @@ Rules a reviewer applies to a diff. Formatting, lint and types are enforced by `
 
 ## Listing changes are meant
 
-A change to a `tests/fixtures/seadex/*.listing.txt` file records that a replayed release listing moved. Every changed line follows from what the change sets out to do, as its description or commit message states; a moved target, size, file count or exclusion the change does not account for is a regression.
+A change to a `tests/fixtures/seadex/*.listing.txt` file records that a replayed release listing moved, and a change to `tests/fixtures/file-names.txt` that a file name reads differently. Every changed line follows from what the change sets out to do, as its description or commit message states; a moved target, size, file count or exclusion the change does not account for is a regression.
 
 ## One eligibility policy
 

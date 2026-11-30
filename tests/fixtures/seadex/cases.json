@@ -383,5 +383,215 @@
         "sonarrEpisodes": "fate-grand-order-babylonia-episodes.json"
       }
     ]
+  },
+  {
+    "fixture": "full-metal-panic.json",
+    "fetched": "2026-11-30",
+    "about": "Full Metal Panic! (AniList 71, 73 and 21451): TVDB's season 2 is Fumoffu, a side story outside AniList's chain of sequels, so the chain holds no entry for it, and its seasons 3 and 4 are The Second Raid and Invisible Victory. SeaDex lists only Invisible Victory. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 71,
+              "episodes": 24,
+              "titles": [
+                "Full Metal Panic!"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 73,
+              "episodes": 13,
+              "titles": [
+                "Full Metal Panic! The Second Raid"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 21451,
+              "episodes": 12,
+              "titles": [
+                "Full Metal Panic! Invisible Victory"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "full-metal-panic-episodes.json",
+        "now": "2026-11-30"
+      }
+    ]
+  },
+  {
+    "fixture": "seven-deadly-sins.json",
+    "fetched": "2026-11-30",
+    "about": "The Seven Deadly Sins (AniList 20789 and its sequels), TVDB seasons 1–4 of 24: AniList puts the four-episode \"Signs of a Holy War\" (AniList 21385) between the first and second seasons, where TVDB files it among the specials. Holomux lists one multi-series release on every season. The Sonarr episodes are TVDB's through Sonarr's metadata service, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 20789,
+              "episodes": 24,
+              "titles": [
+                "The Seven Deadly Sins",
+                "Nanatsu no Taizai"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 21385,
+              "episodes": 4,
+              "titles": [
+                "The Seven Deadly Sins: Signs of A Holy War",
+                "Nanatsu no Taizai: Seisen no Shirushi"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 99539,
+              "episodes": 24,
+              "titles": [
+                "The Seven Deadly Sins: Revival of the Commandments",
+                "Nanatsu no Taizai: Imashime no Fukkatsu"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 108928,
+              "episodes": 24,
+              "titles": [
+                "The Seven Deadly Sins: Imperial Wrath of the Gods",
+                "Nanatsu no Taizai: Kamigami no Gekirin"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 116752,
+              "episodes": 24,
+              "titles": [
+                "The Seven Deadly Sins: Dragon's Judgement",
+                "Nanatsu no Taizai: Funnu no Shinpan"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 148862,
+              "episodes": 24,
+              "titles": [
+                "The Seven Deadly Sins: Four Knights of the Apocalypse",
+                "Nanatsu no Taizai: Mokushiroku no Yonkishi"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 176292,
+              "episodes": 12,
+              "titles": [
+                "The Seven Deadly Sins: Four Knights of the Apocalypse Season 2",
+                "Nanatsu no Taizai: Mokushiroku no Yonkishi 2nd Season"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "seven-deadly-sins-episodes.json",
+        "now": "2026-11-30"
+      }
+    ]
+  },
+  {
+    "fixture": "tales-of-zestiria.json",
+    "fetched": "2026-11-30",
+    "about": "Tales of Zestiria the X (AniList 21221 and 97645), 13 + 13 episodes on AniList and one TVDB season of 25: TVDB files the prologue as the special S00E02 at absolute 1, directly before the season, so the season holds both entries and its first part the prologue. SeaDex lists only the first, where Datte13 labels a special S00E01, TVDB’s number for \"Dawn of the Shepherd\". The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 21221,
+              "episodes": 13,
+              "titles": [
+                "Tales of Zestiria the X",
+                "Tales of Zestiria the Cross"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 97645,
+              "episodes": 13,
+              "titles": [
+                "Tales of Zestiria the X Season 2",
+                "Tales of Zestiria the Cross 2"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "tales-of-zestiria-episodes.json",
+        "now": "2026-11-30"
+      }
+    ]
+  },
+  {
+    "fixture": "tokyo-revengers.json",
+    "fetched": "2026-11-30",
+    "about": "Tokyo Revengers (AniList 120120, 142853, 163329 and 178083): AniList's English titles call 163329 \"Season 2 Part 2\", so the chain groups it with 142853 as one season, while TVDB gives each a season of 13. CRUCiBLE and SEV list one release per season. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 120120,
+              "episodes": 24,
+              "titles": [
+                "Tokyo Revengers"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 142853,
+              "episodes": 13,
+              "titles": [
+                "Tokyo Revengers Season 2",
+                "Tokyo Revengers: Seiya Kessen-hen"
+              ]
+            },
+            {
+              "alid": 163329,
+              "episodes": 13,
+              "titles": [
+                "Tokyo Revengers Season 2 Part 2",
+                "Tokyo Revengers: Tenjiku-hen"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 178083,
+              "episodes": 13,
+              "titles": [
+                "Tokyo Revengers: War of the Three Titans Arc",
+                "Tokyo Revengers: Santen Sensou-hen"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "tokyo-revengers-episodes.json",
+        "now": "2026-11-30"
+      }
+    ]
   }
 ]

@@ -106,8 +106,8 @@ test('derived caches retain raw metadata age and refresh at the 24-hour boundary
   await anilistSeason([1], cache, dependencies)
   await anilistChain('Anime', cache, dependencies, 1)
   assert.equal(requests, 1)
-  assert.equal(cache['season:v1:1'].fetched_at, 1_000_000)
-  assert.equal(cache['chain:v8:1'].fetched_at, 1_000_000)
+  assert.equal(cache['season:v2:1'].fetched_at, 1_000_000)
+  assert.equal(cache['chain:v9:1'].fetched_at, 1_000_000)
   clock++
   await anilistChain('Anime', cache, dependencies, 1)
   await anilistSeason([1], cache, dependencies)
@@ -142,7 +142,7 @@ test('new seasons recheck fresh relations and discover newly linked sequels only
 })
 
 test('saved sequel chains refresh together and still discover additional sequels', async () => {
-  const cache: JsonObject = { 'chain:v8:1': { chain: [1, 2, 3].map(id => ({ id, ids: [id] })), fetched_at: 0 } }
+  const cache: JsonObject = { 'chain:v9:1': { chain: [1, 2, 3].map(id => ({ id, ids: [id] })), fetched_at: 0 } }
   const batches: number[][] = []
   const chain = await anilistChain(
     'Anime',
@@ -647,7 +647,7 @@ test('AniList metadata is written when a scan ends instead of after every title'
     setState({ results: [], error: null })
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
-    assert.ok(loadCache()['chain:v8:1'], 'The finished scan left its metadata on disk')
+    assert.ok(loadCache()['chain:v9:1'], 'The finished scan left its metadata on disk')
   } finally {
     flushCache()
     if (saved) writeFileSync(CACHE_FILE, saved)

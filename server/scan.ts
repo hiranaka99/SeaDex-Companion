@@ -295,7 +295,7 @@ async function performScan(
       const id = rules.mappings[libraryKey] || cache[`lookup:v3:${item.title}`]?.id
       if (!id) continue
       prefetchIds.push(id)
-      const chain = cache[`chain:v8:${id}`]?.chain
+      const chain = cache[`chain:v9:${id}`]?.chain
       if (Array.isArray(chain)) for (const entry of chain) prefetchIds.push(...(entry.ids || [entry.id]))
     }
     // Scope IDs name an instance whether or not it is configured in this process.

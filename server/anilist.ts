@@ -193,6 +193,7 @@ function mediaPart(id: number, data: JsonObject, fallback: JsonObject = {}): Cha
     banner: data.bannerImage || fallback.banner,
     episodeCount: data.episodes ?? null,
     title: titles.english || titles.romaji,
+    titles: [...new Set([titles.english, titles.romaji].filter((title): title is string => Boolean(title)))],
   }
 }
 
@@ -222,7 +223,7 @@ export async function anilistSeason(
   dependencies: AniListDependencies = {},
 ): Promise<ChainEntry | null> {
   const now = (dependencies.now || Date.now)()
-  const key = `season:v1:${ids.join(',')}`
+  const key = `season:v2:${ids.join(',')}`
   if (freshCache(cache[key], now)) return cache[key].entry
   const records = await loadAniListMedia([...ids, ...(dependencies.prefetchIds || [])], cache, dependencies)
   const parts: ChainPart[] = []
@@ -249,7 +250,7 @@ export async function anilistChain(
   const persist = dependencies.persist || saveCache
   const base = overrideId ? { id: overrideId } : await lookup(title, cache)
   if (!base) return []
-  const chainKey = `chain:v8:${base.id}`
+  const chainKey = `chain:v9:${base.id}`
   const now = (dependencies.now || Date.now)()
   const cached = cache[chainKey]
   const requiredSeason = Math.max(0, ...(options.requiredSeasons || []))

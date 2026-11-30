@@ -10,11 +10,16 @@ import { bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { listingViolations } from './listing-invariants.js'
 
-/** One SeaDex entry of a season: its AniList ID, AniList's episode count and, for a multi-series release, its title. */
+/**
+ * One SeaDex entry of a season: its AniList ID, AniList's episode count and, for a multi-series release, its title, or
+ * every title AniList gives it (English and romaji) as a scan reads them.
+ */
 export interface ReplayPart {
   alid: number
-  episodes: number
+  /** Null while AniList gives no count, as for an entry still airing. */
+  episodes: number | null
   title?: string
+  titles?: string[]
 }
 
 /** A special of the title, which Sonarr files under season 0. */
@@ -51,11 +56,14 @@ function chainSeason(season: number, parts: ReplayPart[]): ChainEntry {
     season,
     id: parts[0].alid,
     ids: parts.map(part => part.alid),
-    episodeCount: parts.reduce((sum, part) => sum + part.episodes, 0),
+    episodeCount: parts.every(part => part.episodes !== null)
+      ? parts.reduce((sum, part) => sum + (part.episodes ?? 0), 0)
+      : null,
     parts: parts.map(part => ({
       id: part.alid,
       episodeCount: part.episodes,
       ...(part.title ? { title: part.title } : {}),
+      ...(part.titles?.length ? { titles: part.titles } : {}),
     })),
   }
 }
@@ -88,7 +96,7 @@ function replayEpisodes(seasons: ReplaySeason[], saved?: JsonObject[]): ReplayLi
   for (const season of [...seasons].sort((left, right) => left.season - right.season)) {
     let count = season.episodes
     if (count === undefined) {
-      count = (season.parts || []).reduce((sum, part) => sum + part.episodes, 0)
+      count = (season.parts || []).reduce((sum, part) => sum + (part.episodes ?? 0), 0)
       assumed.push(season.season)
     }
     for (let episode = 1; episode <= count; episode++)
@@ -204,6 +212,77 @@ export async function replayCatalog(
   return { result, violations: listingViolations(result), item, assumed }
 }
 
+export interface TitleReplayOptions {
+  /**
+   * AniList's chain for the title, as a scan fetches it: its seasons in order, each with its parts. Neither is tied to a
+   * Sonarr season; the season layout aligns them with the library's seasons, as a scan does.
+   */
+  chain: ReplayPart[][]
+  /** The series' Sonarr episode list: the episode resources of Sonarr's `/episode` answer, or TVDB's through Sonarr. */
+  sonarrEpisodes: JsonObject[]
+  /** The Sonarr seasons the library shows; by default every regular season with an episode aired by `now`. */
+  shown?: number[]
+  /** The day the library is read on, which decides the seasons shown by default (`YYYY-MM-DD`; default today). */
+  now?: string
+  /** The series' episode order as Sonarr v5 names it; absent is Sonarr v3, which reports none. */
+  episodeOrder?: string
+  /** Release groups the library holds for every episode of every season shown. */
+  own?: string[]
+  trackers?: TrackerMode
+  title?: string
+}
+
+/**
+ * Runs SeaDex catalog entries through the scan's title assessment for a Sonarr title as the library reads it: every
+ * season it shows, from its Sonarr episode list, against AniList's chain as a scan fetches it. Which AniList entries
+ * each season takes is the season layout's to decide, so a replay of the whole title checks the alignment too.
+ * Returns every season's result as saved results serve it, the listing rules they break, the library item and the
+ * chain.
+ */
+export async function replayTitle(
+  items: JsonObject[],
+  options: TitleReplayOptions,
+): Promise<{ results: ResultItem[]; violations: string[]; item: LocalItem; chain: ChainEntry[] }> {
+  const best = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const episodes = seriesEpisodes(options.sonarrEpisodes)
+  const day = Date.parse(options.now ?? new Date().toISOString().slice(0, 10))
+  const aired = (season: number) =>
+    options.sonarrEpisodes.some(
+      episode => Number(episode.seasonNumber) === season && Date.parse(String(episode.airDate || '')) <= day,
+    )
+  const shown =
+    options.shown ??
+    [...new Set(episodes.filter(episode => episode.season > 0).map(episode => episode.season))].filter(aired)
+  const own = options.own || []
+  const item: LocalItem = {
+    arr: 'Sonarr',
+    id: 1,
+    title: options.title || 'Replay',
+    ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
+    episodes,
+    seasons: Object.fromEntries(shown.map(season => [season, heldSeason(episodes, season, own)])),
+  }
+  const chain = options.chain.map((parts, index) => chainSeason(index + 1, parts))
+  const results = normalizeResults(
+    assessTitle({
+      item,
+      chain,
+      catalog: best,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+    }),
+  )
+  return {
+    results,
+    violations: results.flatMap(result =>
+      listingViolations(result).map(violation => `Season ${result.season}: ${violation}`),
+    ),
+    item,
+    chain,
+  }
+}
+
 export interface SplitReplayOptions {
   /** The one SeaDex entry TVDB splits into several Sonarr seasons. */
   alid: number
@@ -261,12 +340,14 @@ export async function replaySplitCatalog(
 }
 
 /**
- * One way to replay a fixture: a season and the title's Sonarr seasons, or the seasons TVDB splits one entry into.
- * `sonarrEpisodes` names a saved Sonarr episode list under `tests/fixtures/sonarr/`.
+ * One way to replay a fixture: a season and the title's Sonarr seasons, the seasons TVDB splits one entry into, or a
+ * whole title, AniList's chain against a saved Sonarr episode list. `sonarrEpisodes` names a saved Sonarr episode list
+ * under `tests/fixtures/sonarr/`.
  */
 export type ReplayCase = { name: string } & (
   | (Omit<ReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes?: string })
   | { split: Pick<SplitReplayOptions, 'alid' | 'seasons'>; own?: string[]; trackers?: TrackerMode; title?: string }
+  | (Omit<TitleReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes: string })
 )
 
 /** A saved SeaDex fixture under `tests/fixtures/seadex/`, what it holds, and the cases it is replayed in. */
@@ -323,6 +404,14 @@ export async function replayFixtureCase(
       ...(replay.own ? { own: replay.own } : {}),
       ...(replay.trackers ? { trackers: replay.trackers } : {}),
       ...(replay.title ? { title: replay.title } : {}),
+    })
+    return { results, violations, assumed: [] }
+  }
+  if ('chain' in replay) {
+    const { sonarrEpisodes, name: _name, ...options } = replay
+    const { results, violations } = await replayTitle(items, {
+      ...options,
+      sonarrEpisodes: sonarrEpisodeList(sonarrEpisodes),
     })
     return { results, violations, assumed: [] }
   }

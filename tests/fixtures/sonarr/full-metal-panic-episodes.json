@@ -1,0 +1,475 @@
+[
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 51,
+    "title": "A Relatively Leisurely Day in the Life of a Fleet Captain",
+    "airDate": "2006-05-26"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 36,
+    "title": "Episode 000",
+    "airDate": "2003-06-26"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 56,
+    "title": "Intermission",
+    "airDate": "2018-05-11"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 61,
+    "title": "Intermission 2",
+    "airDate": "2018-06-15"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 6,
+    "title": "Director's Cut Part 1: \"Boy Meets Girl\"",
+    "airDate": "2017-11-25"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 7,
+    "title": "Director's Cut Part 2: \"One Night Stand\" Edition",
+    "airDate": "2018-01-13"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 8,
+    "title": "Director's Cut Part 3: \"Into the Blue\"",
+    "airDate": "2018-01-20"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 1,
+    "title": "The Guy I Kinda Like Is a Sergeant",
+    "airDate": "2002-01-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 2,
+    "title": "I Want to Protect You",
+    "airDate": "2002-01-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 3,
+    "title": "Lingerie Panic",
+    "airDate": "2002-01-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 4,
+    "title": "Kidnap",
+    "airDate": "2002-01-29"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 5,
+    "title": "Whispered - The Ones to Be Whispered",
+    "airDate": "2002-02-05"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 6,
+    "title": "Still Alive",
+    "airDate": "2002-02-19"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 7,
+    "title": "Boy Meets Girl",
+    "airDate": "2002-02-12"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 8,
+    "title": "Part Time Steady",
+    "airDate": "2002-02-26"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 9,
+    "title": "Dangerous Safe House",
+    "airDate": "2002-03-05"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 10,
+    "title": "Run, Run, Run",
+    "airDate": "2002-03-12"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 11,
+    "title": "Behemoth Awakening",
+    "airDate": "2002-03-19"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 12,
+    "title": "One Night Stand",
+    "airDate": "2002-03-26"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 13,
+    "title": "A Cat and a Kitten's Rock & Roll",
+    "airDate": "2002-04-02"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 14,
+    "title": "Is Narashino Burning?",
+    "airDate": "2002-04-09"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 15,
+    "title": "The Wind Blows at Home, Part 1",
+    "airDate": "2002-04-16"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 16,
+    "title": "The Wind Blows at Home, Part 2",
+    "airDate": "2002-04-23"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 17,
+    "title": "The Wind Blows at Home, Part 3",
+    "airDate": "2002-04-30"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 18,
+    "title": "Deep Sea Party",
+    "airDate": "2002-05-07"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 19,
+    "title": "Engaging Six and Seven",
+    "airDate": "2002-05-14"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 20,
+    "title": "Venom's Flame",
+    "airDate": "2002-05-21"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 21,
+    "title": "Deep Trap",
+    "airDate": "2002-05-28"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 22,
+    "title": "Jack-in-the-Box",
+    "airDate": "2002-06-04"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 23,
+    "title": "Field of Giants",
+    "airDate": "2002-06-11"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 24,
+    "title": "Into the Blue",
+    "airDate": "2002-06-18"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 25,
+    "title": "The Man From The South / A Hostage With No Compromises",
+    "airDate": "2003-08-26"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 26,
+    "title": "Hostility Passing-By / A Fruitless Lunchtime",
+    "airDate": "2003-08-26"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 27,
+    "title": "Summer Illusion of Steel",
+    "airDate": "2003-09-02"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 28,
+    "title": "The Hamburger Hill of Art / Single-Minded Stakeout!",
+    "airDate": "2003-09-09"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 29,
+    "title": "The Pure Yet Impure Grappler / Trespassing on Good Faith",
+    "airDate": "2003-10-07"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 30,
+    "title": "The Hard Sell Fetish / The Patient of Darkness",
+    "airDate": "2003-09-16"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 31,
+    "title": "The War Cry of Excessiveness",
+    "airDate": "2003-10-14"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 32,
+    "title": "A Goddess Comes to Japan (Part 1: The Suffering)",
+    "airDate": "2003-10-21"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 33,
+    "title": "A Goddess Comes to Japan (Part 2: The Hot Spring)",
+    "airDate": "2003-10-28"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 34,
+    "title": "A Fancy Without Honor or Humanity",
+    "airDate": "2003-11-04"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 35,
+    "title": "Uncontrollable Bluebird",
+    "airDate": "2003-11-11"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 37,
+    "title": "5th Period Hot Spot",
+    "airDate": "2003-11-18"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 38,
+    "title": "The Ending Day By Day",
+    "airDate": "2005-07-13"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 39,
+    "title": "The Situation Beneath the Surface",
+    "airDate": "2005-07-20"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 40,
+    "title": "The Labyrinth and the Dragon",
+    "airDate": "2005-07-27"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 41,
+    "title": "Daylight",
+    "airDate": "2005-08-03"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 42,
+    "title": "Beautiful Sicily",
+    "airDate": "2005-08-10"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 43,
+    "title": "Edge of Heaven",
+    "airDate": "2005-08-17"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 44,
+    "title": "Left Behind",
+    "airDate": "2005-08-24"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 45,
+    "title": "Jungle Groove",
+    "airDate": "2005-09-14"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 46,
+    "title": "Her Problem",
+    "airDate": "2005-09-21"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 47,
+    "title": "Two Hong Kongs",
+    "airDate": "2005-09-28"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 48,
+    "title": "His Problem",
+    "airDate": "2005-10-05"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 49,
+    "title": "Burning Hong Kong",
+    "airDate": "2005-10-12"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 50,
+    "title": "The Continuing Day by Day",
+    "airDate": "2005-10-19"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 52,
+    "title": "Zero Hour",
+    "airDate": "2018-04-14"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 53,
+    "title": "Damage Control",
+    "airDate": "2018-04-21"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 54,
+    "title": "Big One Percent",
+    "airDate": "2018-04-28"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 55,
+    "title": "On My Own",
+    "airDate": "2018-05-05"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 57,
+    "title": "Welcome to the Jungle",
+    "airDate": "2018-05-19"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 58,
+    "title": "Rotten Repose",
+    "airDate": "2018-05-26"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 59,
+    "title": "Giant Killing",
+    "airDate": "2018-06-02"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 60,
+    "title": "One-Man Force",
+    "airDate": "2018-06-09"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 62,
+    "title": "The Fallen Witch",
+    "airDate": "2018-06-23"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 63,
+    "title": "Onward, Onward",
+    "airDate": "2018-06-30"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 64,
+    "title": "Stormy Night",
+    "airDate": "2018-07-19"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 65,
+    "title": "Make My Day",
+    "airDate": "2018-07-19"
+  }
+]

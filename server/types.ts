@@ -114,7 +114,13 @@ export interface BundledSpecialFile {
 export interface ChainPart {
   id: number
   episodeCount: number | null
+  /** The entry's title as shown: AniList's English one, else its romaji one. */
   title?: string
+  /**
+   * Every title AniList gives the entry, English and romaji, which pick its files of a multi-series release: file
+   * names carry either.
+   */
+  titles?: string[]
   cover?: string
   banner?: string
 }

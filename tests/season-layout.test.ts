@@ -306,3 +306,86 @@ test("a part's size is its share of the season's when the library gives no size 
     ],
   )
 })
+
+/** The AniList IDs each season of a layout is aligned with. */
+const aligned = (layout: SeasonLayout[]) => layout.map(laid => laid.parts.map(part => part.id))
+
+/** The layout of a title whose regular seasons hold `counts` episodes, aligned with `chain`. */
+const alignedWith = (counts: number[], ...chain: ChainEntry[]) =>
+  layoutSeasons({ item: title(series(...counts.map((episodes, index) => ({ season: index + 1, episodes })))), chain })
+    .seasons
+
+test('a short entry TVDB files as specials takes no season, so the seasons after it keep their own entries', () => {
+  // The Seven Deadly Sins: "Signs of Holy War", 4 episodes, sits between the first and second seasons on AniList and
+  // among the specials on TVDB. It took season 2, and every later season the entry before its own.
+  const sins = alignedWith(
+    [24, 24, 24, 24],
+    entry(1, 100, 24),
+    entry(2, 200, 4),
+    entry(3, 300, 24),
+    entry(4, 400, 24),
+    entry(5, 500, 24),
+  )
+  assert.deepEqual(aligned(sins), [[100], [300], [400], [500]])
+  // An entry near the season's length is the season, however the next one counts.
+  assert.deepEqual(aligned(alignedWith([12, 12], entry(1, 100, 12), entry(2, 200, 11), entry(3, 300, 12))), [
+    [100],
+    [200],
+  ])
+})
+
+test('entries the chain groups as parts of one season are separate seasons where TVDB counts them so', () => {
+  // Tokyo Revengers: AniList's English titles call the third entry "Season 2 Part 2", so the chain groups it with
+  // the second, while TVDB gives each a season of 13.
+  const revengers = alignedWith([24, 13, 13], entry(1, 100, 24), entry(2, 200, 13, 13))
+  assert.deepEqual(aligned(revengers), [[100], [200], [201]])
+  assert.deepEqual(
+    revengers.map(laid => laid.parts.map(part => part.label)),
+    [[null], [null], [null]],
+  )
+  // Where TVDB keeps them in one season, they stay its parts.
+  assert.deepEqual(aligned(alignedWith([24, 26], entry(1, 100, 24), entry(2, 200, 13, 13))), [[100], [200, 201]])
+  // A second part AniList has no episode count for yet leaves the season to the first.
+  const airing: ChainEntry = {
+    ...entry(1, 100, 293),
+    ids: [100, 101],
+    parts: [
+      { id: 100, episodeCount: 293 },
+      { id: 101, episodeCount: null },
+    ],
+  }
+  assert.deepEqual(aligned(alignedWith([293], { ...airing, episodeCount: null })), [[100]])
+})
+
+test('a season the chain has no entry for is left without one, and the seasons after it keep theirs', () => {
+  // Full Metal Panic!: TVDB's season 2 is Fumoffu, a side story the chain of sequels does not hold. Season 3 took
+  // Invisible Victory, and season 4 nothing.
+  const panic = alignedWith([24, 12, 13, 12], entry(1, 100, 24), entry(2, 200, 13), entry(3, 300, 12))
+  assert.deepEqual(aligned(panic), [[100], [], [200], [300]])
+  assert.equal(season(panic, 2).entry, null)
+  // With entries to spare, no season is skipped: Lupin III's seasons take Part IV to Part 6 in turn, though the
+  // counts of two differ by an episode or two.
+  const lupin = alignedWith(
+    [23, 26, 24, 24],
+    entry(1, 100, 23),
+    entry(2, 200, 24),
+    entry(3, 300, 24),
+    entry(4, 400, 25),
+  )
+  assert.deepEqual(aligned(lupin), [[100], [200], [300], [400]])
+})
+
+test('entries that add up to a season and its leading episode share the season', () => {
+  // Tales of Zestiria the X: AniList counts 13 + 13, TVDB one season of 25 with the prologue as a special directly
+  // before it. The season took the first entry alone, and the second was never listed.
+  const zestiria = series({ special: 2, title: 'Prologue: The Age of Chaos' }, { season: 1, episodes: 25 })
+  const { seasons } = layoutSeasons({ item: title(zestiria), chain: [entry(1, 100, 13), entry(2, 200, 13)] })
+  assert.deepEqual(parts(season(seasons, 1)), [
+    ['Cour 1', 100, '1–12', ['S00E2']],
+    ['Cour 2', 200, '13–25', []],
+  ])
+  // Without the special's absolute number nothing shows the season is one episode short of both.
+  const unnumbered = series({ special: 2, title: 'Prologue', numbered: false }, { season: 1, episodes: 25 })
+  const alone = layoutSeasons({ item: title(unnumbered), chain: [entry(1, 100, 13), entry(2, 200, 13)] })
+  assert.deepEqual(aligned(alone.seasons), [[100]])
+})

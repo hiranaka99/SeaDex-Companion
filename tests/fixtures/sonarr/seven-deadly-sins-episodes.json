@@ -1,0 +1,842 @@
+[
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 1,
+    "title": "SP 12.5 (New Years Special)",
+    "airDate": "2015-01-04"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "title": "Side Story: Bandit Ban",
+    "airDate": "2015-06-17"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "title": "The Jest of the Heroes ~Compilation Extra~",
+    "airDate": "2015-08-12"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "title": "Signs of Holy War - The Dark Dream Begins",
+    "airDate": "2016-08-28"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 5,
+    "title": "Signs of Holy War - Our Fighting Festival",
+    "airDate": "2016-09-04"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 6,
+    "title": "Signs of Holy War - Chasing The First Love",
+    "airDate": "2016-09-11"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 7,
+    "title": "Signs of Holy War - Form of Love",
+    "airDate": "2016-09-18"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 8,
+    "title": "Revival of the Commandments -Prologue-",
+    "airDate": "2018-01-06"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 9,
+    "title": "The Seven Deadly Sins Movie: Prisoners of the Sky",
+    "airDate": "2018-08-18"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 10,
+    "title": "Heroes' Frolic",
+    "airDate": "2018-11-16"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 11,
+    "title": "Great Charming Emission Special",
+    "airDate": "2021-01-06"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 12,
+    "title": "The Seven Deadly Sins: Cursed by Light",
+    "airDate": "2021-07-02"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 13,
+    "title": "\"The Girl Selling Pork\" Part 1",
+    "airDate": "2020-12-24"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 14,
+    "title": "\"The Girl Selling Pork\" Part 2",
+    "airDate": "2020-12-25"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 15,
+    "title": "\"Urashima Ban\" Part 1",
+    "airDate": "2020-12-26"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 16,
+    "title": "\"Urashima Ban\" Part 2",
+    "airDate": "2020-12-27"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 17,
+    "title": "\"The Fairy's Revenge\"",
+    "airDate": "2020-12-28"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 18,
+    "title": "\"Princess Elizabeth and the Seven Dwarfs\" Part 1",
+    "airDate": "2020-12-29"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 19,
+    "title": "\"Princess Elizabeth and the Seven Dwarfs\" Part 2",
+    "airDate": "2020-12-30"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 20,
+    "title": "\"Princess Elizabeth and the Seven Dwarfs\" Part 3",
+    "airDate": "2020-12-31"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 21,
+    "title": "\"The Arrogant Woodcutter and the Golden Axe\" Part 1",
+    "airDate": "2021-01-01"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 22,
+    "title": "\"The Arrogant Woodcutter and the Golden Axe\" Part 2",
+    "airDate": "2021-01-02"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 23,
+    "title": "\"Butataro\" Part 1",
+    "airDate": "2021-01-03"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 24,
+    "title": "\"Butataro\" Part 2",
+    "airDate": "2021-01-04"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 25,
+    "title": "\"Butataro\" Part 3",
+    "airDate": "2021-01-05"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 26,
+    "title": "The Seven Deadly Sins: Cursed by Light - Special finale with the gathering of the deadly sinners",
+    "airDate": "2021-06-30"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 27,
+    "title": "The Seven Deadly Sins: Grudge of Edinburgh (Part 1)",
+    "airDate": "2022-12-20"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 28,
+    "title": "The Seven Deadly Sins: Grudge of Edinburgh (Part 2)",
+    "airDate": "2023-08-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 1,
+    "title": "The Seven Deadly Sins",
+    "airDate": "2014-10-05"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 2,
+    "title": "The Sword of the Holy Knight",
+    "airDate": "2014-10-12"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 3,
+    "title": "Sin of the Sleeping Forest",
+    "airDate": "2014-10-19"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 4,
+    "title": "A Little Girl's Dream",
+    "airDate": "2014-10-26"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 5,
+    "title": "Even If You Should Die",
+    "airDate": "2014-11-02"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 6,
+    "title": "The Poem of Beginnings",
+    "airDate": "2014-11-09"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 7,
+    "title": "A Touching Reunion",
+    "airDate": "2014-11-16"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 8,
+    "title": "The Fearsome Pursuer",
+    "airDate": "2014-11-23"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 9,
+    "title": "Dark Pulse",
+    "airDate": "2014-11-30"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 10,
+    "title": "The Vaizel Fighting Festival",
+    "airDate": "2014-12-07"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 11,
+    "title": "Pent-up Feelings",
+    "airDate": "2014-12-14"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 12,
+    "title": "Bloodcurdling Canon",
+    "airDate": "2014-12-21"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 13,
+    "title": "The Angel of Destruction",
+    "airDate": "2014-12-28"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 14,
+    "title": "A Reader of Books",
+    "airDate": "2015-01-18"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 15,
+    "title": "Unholy Knight",
+    "airDate": "2015-01-25"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 16,
+    "title": "The Legends, Provoked",
+    "airDate": "2015-02-01"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 17,
+    "title": "The First Sacrifice",
+    "airDate": "2015-02-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 18,
+    "title": "Even If It Costs Me My Life",
+    "airDate": "2015-02-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 19,
+    "title": "The Fairy King Waits in Vain",
+    "airDate": "2015-02-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 20,
+    "title": "The Courage Charm",
+    "airDate": "2015-03-01"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 21,
+    "title": "The Looming Threat",
+    "airDate": "2015-03-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 22,
+    "title": "What I Can Do For You",
+    "airDate": "2015-03-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 23,
+    "title": "Despair Descends",
+    "airDate": "2015-03-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 24,
+    "title": "The Heroes",
+    "airDate": "2015-03-29"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 25,
+    "title": "Revival of the Demon Clan",
+    "airDate": "2018-01-13"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 26,
+    "title": "Existence and Proof",
+    "airDate": "2018-01-20"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 27,
+    "title": "Sacred Treasure Lostvayne",
+    "airDate": "2018-01-27"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 28,
+    "title": "The Ten Commandments on the Move",
+    "airDate": "2018-02-03"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 29,
+    "title": "Overwhelming Violence",
+    "airDate": "2018-02-10"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 30,
+    "title": "The Great Holy Knight Atones For His Sins",
+    "airDate": "2018-02-17"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 31,
+    "title": "Where Memories Lead",
+    "airDate": "2018-02-24"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 32,
+    "title": "The Druids' Holy Land",
+    "airDate": "2018-03-03"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 33,
+    "title": "The Promise with the Loved One",
+    "airDate": "2018-03-10"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 34,
+    "title": "What We Lacked",
+    "airDate": "2018-03-17"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 35,
+    "title": "Father and Son",
+    "airDate": "2018-03-24"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 36,
+    "title": "Where Love is Found",
+    "airDate": "2018-03-31"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 37,
+    "title": "Farewell, My Beloved Thief",
+    "airDate": "2018-04-14"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 38,
+    "title": "Master of the Sun",
+    "airDate": "2018-04-21"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 39,
+    "title": "A Horrifying Confession",
+    "airDate": "2018-04-28"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 40,
+    "title": "Death Trap Labyrinth",
+    "airDate": "2018-05-05"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 41,
+    "title": "Legendary Figures",
+    "airDate": "2018-05-12"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 42,
+    "title": "For Whom Does That Light Shine",
+    "airDate": "2018-05-19"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 43,
+    "title": "Meliodas vs. The Ten Commandments",
+    "airDate": "2018-05-26"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 44,
+    "title": "In Search of Hope",
+    "airDate": "2018-06-02"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 45,
+    "title": "Certain Warmth",
+    "airDate": "2018-06-09"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 46,
+    "title": "Return of the Sins",
+    "airDate": "2018-06-16"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 47,
+    "title": "The Hero Rises!",
+    "airDate": "2018-06-23"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 48,
+    "title": "As Long As You Are Here",
+    "airDate": "2018-06-30"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 49,
+    "title": "The Light That Disperses Darkness",
+    "airDate": "2019-10-09"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 50,
+    "title": "Memories of the Holy War",
+    "airDate": "2019-10-16"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 51,
+    "title": "Those Without Light",
+    "airDate": "2019-10-23"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 52,
+    "title": "The Ten Commandments vs. The Four Archangels",
+    "airDate": "2019-10-30"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 53,
+    "title": "Emotional Maelstrom",
+    "airDate": "2019-11-06"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 54,
+    "title": "We Call That Love",
+    "airDate": "2019-11-13"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 55,
+    "title": "Deadly Sins Unite",
+    "airDate": "2019-11-20"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 56,
+    "title": "The Doll Seeks Love",
+    "airDate": "2019-11-27"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 57,
+    "title": "The Cursed Lovers",
+    "airDate": "2019-12-04"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 58,
+    "title": "That Is Our Way of Life",
+    "airDate": "2019-12-11"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 59,
+    "title": "The Hateful Cannot Rest",
+    "airDate": "2019-12-18"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 60,
+    "title": "Love is a Maiden's Power",
+    "airDate": "2019-12-25"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 61,
+    "title": "The Almighty vs. the Greatest Evil",
+    "airDate": "2020-01-08"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 62,
+    "title": "A New Threat",
+    "airDate": "2020-01-15"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 63,
+    "title": "To Our Captain",
+    "airDate": "2020-01-22"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 64,
+    "title": "Seven Deadly Sins End",
+    "airDate": "2020-01-29"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 65,
+    "title": "Our Choices",
+    "airDate": "2020-02-05"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 66,
+    "title": "March of the Saints",
+    "airDate": "2020-02-12"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 67,
+    "title": "The Holy War Accord",
+    "airDate": "2020-02-19"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 68,
+    "title": "Child of Hope",
+    "airDate": "2020-02-26"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 69,
+    "title": "Beginning of the Holy War",
+    "airDate": "2020-03-04"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 70,
+    "title": "War-torn Britannia",
+    "airDate": "2020-03-11"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 71,
+    "title": "The One Twisted by Darkness",
+    "airDate": "2020-03-18"
+  },
+  {
+    "seasonNumber": 3,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 72,
+    "title": "Rampaging Love",
+    "airDate": "2020-03-25"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 73,
+    "title": "From Purgatory",
+    "airDate": "2021-01-13"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 74,
+    "title": "Encounter with the Unknown",
+    "airDate": "2021-01-20"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 75,
+    "title": "Wholehearted Feelings",
+    "airDate": "2021-01-27"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 76,
+    "title": "Victims of Holy War",
+    "airDate": "2021-02-03"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 77,
+    "title": "A Sorrowful Blow",
+    "airDate": "2021-02-10"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 78,
+    "title": "Rise Up Against Despair",
+    "airDate": "2021-02-17"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 79,
+    "title": "Hope, Conflict, and Despair",
+    "airDate": "2021-02-24"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 80,
+    "title": "The Door to Hope",
+    "airDate": "2021-03-03"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 81,
+    "title": "The Gathered",
+    "airDate": "2021-03-10"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 82,
+    "title": "The Salvation of the Sun",
+    "airDate": "2021-03-17"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 83,
+    "title": "The One Who Stands Against a God",
+    "airDate": "2021-03-24"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 84,
+    "title": "We'll All Be Your Strength",
+    "airDate": "2021-03-31"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 85,
+    "title": "The End of a Long Journey",
+    "airDate": "2021-04-07"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 86,
+    "title": "Farewell, Seven Deadly Sins",
+    "airDate": "2021-04-14"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 87,
+    "title": "Fated Brothers",
+    "airDate": "2021-04-21"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 88,
+    "title": "The Final Battle",
+    "airDate": "2021-04-28"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 89,
+    "title": "The Voice Calling Your Name",
+    "airDate": "2021-05-05"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 90,
+    "title": "The King Sings Alone",
+    "airDate": "2021-05-12"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 91,
+    "title": "The Struggle",
+    "airDate": "2021-05-19"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 92,
+    "title": "Mortal Enemies",
+    "airDate": "2021-05-26"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 93,
+    "title": "What the Witch Had Always Wanted",
+    "airDate": "2021-06-02"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 94,
+    "title": "A Taste of Chaos",
+    "airDate": "2021-06-09"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 95,
+    "title": "An Everlasting Kingdom",
+    "airDate": "2021-06-16"
+  },
+  {
+    "seasonNumber": 4,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 96,
+    "title": "Heirs",
+    "airDate": "2021-06-23"
+  }
+]

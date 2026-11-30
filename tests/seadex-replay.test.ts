@@ -294,3 +294,34 @@ test("replaying the real Fairy gone catalog cuts a batch labelled S01E01–S01E2
     [true, true],
   )
 })
+
+test('replaying a whole title aligns each of its TVDB seasons with its own AniList entries', async () => {
+  const seasons = async (file: string) => {
+    const { results, violations } = await replayCase(file, 'every season')
+    assert.deepEqual(violations, [], file)
+    return results.map(result => [result.season, result.match_status === 'unmatched' ? [] : result.anilist_ids])
+  }
+  // The four-episode "Signs of a Holy War" takes no season, as TVDB files it among the specials.
+  assert.deepEqual(await seasons('seven-deadly-sins.json'), [
+    [1, [20789]],
+    [2, [99539]],
+    [3, [108928]],
+    [4, [116752]],
+  ])
+  // "Season 2 Part 2" is a season of its own on TVDB, though the chain groups it with season 2.
+  assert.deepEqual(await seasons('tokyo-revengers.json'), [
+    [1, [120120]],
+    [2, [142853]],
+    [3, [163329]],
+    [4, [178083]],
+  ])
+  // Fumoffu, TVDB's season 2, is outside the chain: it asks for a match, and the seasons after it keep theirs.
+  assert.deepEqual(await seasons('full-metal-panic.json'), [
+    [1, [71]],
+    [2, []],
+    [3, [73]],
+    [4, [21451]],
+  ])
+  // 13 + 13 episodes for a season of 25 with the prologue directly before it: both entries share the season.
+  assert.deepEqual(await seasons('tales-of-zestiria.json'), [[1, [21221, 97645]]])
+})

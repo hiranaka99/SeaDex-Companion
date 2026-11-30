@@ -1,0 +1,182 @@
+{
+  "items": [
+    {
+      "alID": 21221,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/2O6uIBwK,https://www.diffchecker.com/DJCk6LWv/,https://www.diffchecker.com/nHpBnFgA/",
+      "created": "2026-08-27 21:41:35.716Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-08-27 21:41:35.574Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 3077959087,
+                "name": "[Datte13] Tales of Zestiria the X - S00E01 [BD 1080p Hi10] [Dual-Audio FLAC] [4891684D].mkv"
+              },
+              {
+                "length": 2357666837,
+                "name": "[Datte13] Tales of Zestiria the X - S01E01 [BD 1080p Hi10] [Dual-Audio FLAC] [BF850441].mkv"
+              },
+              {
+                "length": 3022626065,
+                "name": "[Datte13] Tales of Zestiria the X - S01E02 [BD 1080p Hi10] [Dual-Audio FLAC] [155F09DA].mkv"
+              },
+              {
+                "length": 2565452740,
+                "name": "[Datte13] Tales of Zestiria the X - S01E03 [BD 1080p Hi10] [Dual-Audio FLAC] [970A07AA].mkv"
+              },
+              {
+                "length": 2188803081,
+                "name": "[Datte13] Tales of Zestiria the X - S01E04 [BD 1080p Hi10] [Dual-Audio FLAC] [BC3B0882].mkv"
+              },
+              {
+                "length": 2629615014,
+                "name": "[Datte13] Tales of Zestiria the X - S01E05 [BD 1080p Hi10] [Dual-Audio FLAC] [33DA6306].mkv"
+              },
+              {
+                "length": 3041035743,
+                "name": "[Datte13] Tales of Zestiria the X - S01E06 [BD 1080p Hi10] [Dual-Audio FLAC] [96BBF69D].mkv"
+              },
+              {
+                "length": 2107328424,
+                "name": "[Datte13] Tales of Zestiria the X - S01E07 [BD 1080p Hi10] [Dual-Audio FLAC] [A94E6B5F].mkv"
+              },
+              {
+                "length": 2474531598,
+                "name": "[Datte13] Tales of Zestiria the X - S01E08 [BD 1080p Hi10] [Dual-Audio FLAC] [F2DF1DF2].mkv"
+              },
+              {
+                "length": 2614057306,
+                "name": "[Datte13] Tales of Zestiria the X - S01E09 [BD 1080p Hi10] [Dual-Audio FLAC] [30D82CC3].mkv"
+              },
+              {
+                "length": 1855052695,
+                "name": "[Datte13] Tales of Zestiria the X - S01E10 [BD 1080p Hi10] [Dual-Audio FLAC] [99E5FDB4].mkv"
+              },
+              {
+                "length": 2278469408,
+                "name": "[Datte13] Tales of Zestiria the X - S01E11 [BD 1080p Hi10] [Dual-Audio FLAC] [57F2B729].mkv"
+              },
+              {
+                "length": 2134338225,
+                "name": "[Datte13] Tales of Zestiria the X - S01E12 [BD 1080p Hi10] [Dual-Audio FLAC] [01AC2982].mkv"
+              },
+              {
+                "length": 74651451,
+                "name": "[Datte13] Tales of Zestiria the X S1 - NCED [BD 1080p Hi10] [Dual-Audio FLAC] [62499AE7].mkv"
+              },
+              {
+                "length": 294819287,
+                "name": "[Datte13] Tales of Zestiria the X S1 - NCOP [BD 1080p Hi10] [Dual-Audio FLAC] [1633DD6F].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ozywgi559fil3ia",
+            "infoHash": "b283ecf64a1af0ffcdf0ea48a2f5fa07bbd44d91",
+            "isBest": false,
+            "releaseGroup": "Datte13",
+            "tags": [
+              "Broken"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2026-08-27 21:41:35.574Z",
+            "url": "https://nyaa.si/view/1484496"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-08-27 21:41:35.669Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 74651451,
+                "name": "NC/[Datte13] Tales of Zestiria the X S1 - NCED [BD 1080p Hi10] [Dual-Audio FLAC] [62499AE7].mkv"
+              },
+              {
+                "length": 294819287,
+                "name": "NC/[Datte13] Tales of Zestiria the X S1 - NCOP [BD 1080p Hi10] [Dual-Audio FLAC] [1633DD6F].mkv"
+              },
+              {
+                "length": 3077959087,
+                "name": "[Datte13] Tales of Zestiria the X - S00E01 [BD 1080p Hi10] [Dual-Audio FLAC] [4891684D].mkv"
+              },
+              {
+                "length": 2357666837,
+                "name": "[Datte13] Tales of Zestiria the X - S01E01 [BD 1080p Hi10] [Dual-Audio FLAC] [BF850441].mkv"
+              },
+              {
+                "length": 3022626065,
+                "name": "[Datte13] Tales of Zestiria the X - S01E02 [BD 1080p Hi10] [Dual-Audio FLAC] [155F09DA].mkv"
+              },
+              {
+                "length": 2565452740,
+                "name": "[Datte13] Tales of Zestiria the X - S01E03 [BD 1080p Hi10] [Dual-Audio FLAC] [970A07AA].mkv"
+              },
+              {
+                "length": 2188803081,
+                "name": "[Datte13] Tales of Zestiria the X - S01E04 [BD 1080p Hi10] [Dual-Audio FLAC] [BC3B0882].mkv"
+              },
+              {
+                "length": 2629615014,
+                "name": "[Datte13] Tales of Zestiria the X - S01E05 [BD 1080p Hi10] [Dual-Audio FLAC] [33DA6306].mkv"
+              },
+              {
+                "length": 3041035743,
+                "name": "[Datte13] Tales of Zestiria the X - S01E06 [BD 1080p Hi10] [Dual-Audio FLAC] [96BBF69D].mkv"
+              },
+              {
+                "length": 2107328424,
+                "name": "[Datte13] Tales of Zestiria the X - S01E07 [BD 1080p Hi10] [Dual-Audio FLAC] [A94E6B5F].mkv"
+              },
+              {
+                "length": 2474531598,
+                "name": "[Datte13] Tales of Zestiria the X - S01E08 [BD 1080p Hi10] [Dual-Audio FLAC] [F2DF1DF2].mkv"
+              },
+              {
+                "length": 2614057306,
+                "name": "[Datte13] Tales of Zestiria the X - S01E09 [BD 1080p Hi10] [Dual-Audio FLAC] [30D82CC3].mkv"
+              },
+              {
+                "length": 1855052695,
+                "name": "[Datte13] Tales of Zestiria the X - S01E10 [BD 1080p Hi10] [Dual-Audio FLAC] [99E5FDB4].mkv"
+              },
+              {
+                "length": 2278469408,
+                "name": "[Datte13] Tales of Zestiria the X - S01E11 [BD 1080p Hi10] [Dual-Audio FLAC] [57F2B729].mkv"
+              },
+              {
+                "length": 2134338225,
+                "name": "[Datte13] Tales of Zestiria the X - S01E12 [BD 1080p Hi10] [Dual-Audio FLAC] [01AC2982].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "45z1oefpeptbamr",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Datte13",
+            "tags": [
+              "Broken"
+            ],
+            "tracker": "AB",
+            "updated": "2026-08-27 21:41:35.669Z",
+            "url": "/torrents.php?id=29475&torrentid=977779"
+          }
+        ]
+      },
+      "id": "e7ggmdwwhj30jkl",
+      "incomplete": false,
+      "notes": "Datte13 is neko-raws+Restyled AC (Modified LR (Modified Commie (Fansub based on official))). Ending segments have ESL dub transcriptions on the signs track\nAll the BDs are poor, the JPN BD is lowpassed and spammed with grain and the USA and FRA BDs are full of banding and chroma shifted. None of the encodes are helping matters either. With MPV Deband however, the USA BD becomes a viable option and the least evil way to watch\nNot sure what these groups have actually changed over Commie, OP/ED styling looks to be a downgrade, apparently some typesetting? Might as well check before muxing",
+      "theoreticalBest": "USA BD+?",
+      "trs": [
+        "ozywgi559fil3ia",
+        "45z1oefpeptbamr"
+      ],
+      "updated": "2026-08-27 21:41:35.716Z"
+    }
+  ]
+}
