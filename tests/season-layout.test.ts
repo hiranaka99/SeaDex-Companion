@@ -82,7 +82,7 @@ const parts = (laid: SeasonLayout) =>
     part.label,
     part.id,
     part.episodeNumbers ? `${part.episodeNumbers[0]}–${part.episodeNumbers.at(-1)}` : null,
-    part.leading.map(special => `S00E${special.episode}`),
+    (part.anchor.leading || []).map(special => `S00E${special.episode}`),
   ])
 
 test('Mushoku Tensei Season 2 holds its leading episode on the first of its two parts', () => {

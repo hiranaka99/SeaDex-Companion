@@ -139,10 +139,9 @@ const byLabel = <Value>(parts: LayoutPart[], value: (part: LayoutPart) => Value)
 
 function assessSeason(
   laid: SeasonLayout,
-  { item, episodes, chain, catalog: best, libraryKey, mappingId, arrUrl, groupId, settings }: TitleContext,
+  { item, episodes, chain, catalog, libraryKey, mappingId, arrUrl, groupId, settings }: TitleContext,
 ): ResultItem {
-  const { season, entry, match: override, split } = laid
-  const multiSeasonSplit = Boolean(split)
+  const { season, entry, match, split } = laid
   const local = item.seasons[season]
   const localGroups: string[] = local.groups
   // Results of an additional instance carry its key prefix, so the same anime in two libraries stays two results.
@@ -171,8 +170,8 @@ function assessSeason(
       season,
       library_key: libraryKey,
       mapping_override: Boolean(mappingId),
-      season_mapping_override: Boolean(override),
-      ...(override ? { anilist_ids: override.ids } : {}),
+      season_mapping_override: Boolean(match),
+      ...(match ? { anilist_ids: match.ids } : {}),
       status: 'missing',
       match_status: 'unmatched',
       have: [...localGroups].sort(),
@@ -199,7 +198,7 @@ function assessSeason(
   // A part's candidates are every release of its SeaDex entry. The episode map says which of them a Sonarr season's
   // part lists; a movie or season 0 lists them all. Null where the entry lists none.
   const partCandidates = (part: LayoutPart): ReleaseCandidate[] | null => {
-    const releases = best.get(part.id)?.releases
+    const releases = catalog.get(part.id)?.releases
     return releases?.length ? releases : null
   }
   // The release groups holding every episode of each part, by its label.
@@ -217,7 +216,7 @@ function assessSeason(
     missing_episode_count: local.missing_episode_count,
     library_key: libraryKey,
     mapping_override: Boolean(mappingId),
-    season_mapping_override: Boolean(override),
+    season_mapping_override: Boolean(match),
     have_by_part: byLabel(parts, part => part.ownership.have),
     owned_by_part: ownedByLabel,
     precise_part_ownership: laid.preciseOwnership,
@@ -252,7 +251,7 @@ function assessSeason(
           anilistEpisodes: part.anilistEpisodes,
           candidates: partCandidates(part) || [],
         })),
-        alsoListedFor: seasonsAlsoListing(laid, best),
+        alsoListedFor: seasonsAlsoListing(laid, catalog),
         ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
       })
     : undefined
@@ -262,7 +261,7 @@ function assessSeason(
     const start = partStart
     partStart += part.episodeCount
     const { label } = part
-    const source = best.get(part.id)
+    const source = catalog.get(part.id)
     if (!source) {
       outcomes.push('missing')
       unavailableParts.push({ label: partName(label), reason: 'Not listed on SeaDex' })
@@ -287,7 +286,7 @@ function assessSeason(
       const countedBytes = () =>
         episodeBytes(
           candidate,
-          multiSeasonSplit ? part.episodeNumbers?.length || part.episodeCount : part.episodeCount,
+          split ? part.episodeNumbers?.length || part.episodeCount : part.episodeCount,
           season,
           part.titles,
         )
@@ -299,7 +298,7 @@ function assessSeason(
       if (!scoped) return null
       const { season_scope } = scoped
       return {
-        ...(multiSeasonSplit ? scoped : unscoped(candidate)),
+        ...(split ? scoped : unscoped(candidate)),
         ...(scoped.episode_misfit ? { episode_misfit: scoped.episode_misfit } : {}),
         episode_bytes: season_scope.missing_episodes
           ? season_scope.size / Math.max(1, season_scope.file_count)
@@ -312,7 +311,7 @@ function assessSeason(
     // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
     // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
     const publicOnly = settings.trackers === 'public'
-    const ownedGroups = new Set((ownedByLabel[label || ''] || []).map(groupKey))
+    const ownedGroups = new Set(part.ownership.owned.map(groupKey))
     const publicCandidates = publicOnly ? listedReleases.filter(isDownloadable) : listedReleases
     const ownedPrivate = publicOnly
       ? listedReleases.filter(
@@ -377,7 +376,7 @@ function assessSeason(
       outcomes.push('uncovered')
       unavailableParts.push({
         label: partName(label),
-        reason: multiSeasonSplit ? 'No releases available on SeaDex' : 'No release candidates available',
+        reason: split ? 'No releases available on SeaDex' : 'No release candidates available',
       })
       continue
     }
@@ -525,7 +524,7 @@ function assessSeason(
           (settings.trackers !== 'public' || isDownloadable(release)),
         // Stored only where it departs from the kind, which is what older results imply.
         ...(satisfies !== (kind === 'best') ? { satisfies } : {}),
-        ...(matches.some(match => sameRelease(match, release)) ? { files_match: true } : {}),
+        ...(matches.some(matched => sameRelease(matched, release)) ? { files_match: true } : {}),
       })
     })
   }
