@@ -2,34 +2,10 @@
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
 import { normalizeTorrentPath, planTorrents } from '../shared/download-plan.js'
-import { CREDITLESS, VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
+import { episodeFromFilename, episodeTitle } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { ReleaseCandidate } from './types.js'
-
-type ListedFile = { name: string; length: number }
-interface EpisodeFile {
-  file: ListedFile
-  episode: ParsedEpisode
-}
-
-/** Folders of bonus content; their files are never regular episodes, whatever numbers their names carry. */
-const EXTRAS_FOLDER = /^(?:extras?|specials?|bonus(?:es)?|nc(?:op|ed)?s?|menus?)$/i
-
-const inExtrasFolder = (name: string): boolean =>
-  name
-    .split(/[\\/]/)
-    .slice(0, -1)
-    .some(folder => EXTRAS_FOLDER.test(folder.trim()))
-
-/** Whether a release holds a video file whose episode cannot be read, which may be any episode of the season. */
-const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
-  files.some(
-    file =>
-      VIDEO_FILE.test(file.name) &&
-      !CREDITLESS.test(file.name) &&
-      !inExtrasFolder(file.name) &&
-      !episodeFromFilename(file.name),
-  )
+import { holdsUnreadEpisodes, numberedEpisodes, type EpisodeFile, type ListedFile } from './episode-map.js'
 
 /** The season a file's own `SxxEyy` label names; null for a file with none. */
 function fileSeason(name: string): number | null {
@@ -72,22 +48,6 @@ const everyFile = (release: ReleaseCandidate): ListedFile[] => [
   ...listedFiles(release),
   ...(release.torrent_files || []).flatMap(torrent => torrent.files),
 ]
-
-/**
- * The regular episode files of a release: files in extras folders, creditless openings and endings, and files with
- * no whole episode number are set aside, and explicitly labelled episodes win over unlabelled numbers.
- */
-function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
-  const parsed = files.flatMap(file => {
-    if (inExtrasFolder(file.name)) return []
-    const episode = episodeFromFilename(file.name)
-    return episode && Number.isInteger(episode.episode) ? [{ file, episode }] : []
-  })
-  // An `S00` special says nothing about how the regular episodes are numbered.
-  return parsed.some(item => item.episode.explicit && item.episode.season !== 0)
-    ? parsed.filter(item => item.episode.explicit)
-    : parsed
-}
 
 /**
  * Whether a torrent numbers regular episodes without a season label. A batch can do so and still label a special
