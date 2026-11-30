@@ -409,7 +409,7 @@ export interface MappedSeason {
 /**
  * The season scope of every release SeaDex lists for a season, through the episode map: for each part, each of its
  * candidates as the part lists and scopes it. Null where the part does not list the release: a split season lacking
- * any of its episodes. A release whose numbering does not fit the series' episode order selects no files and carries
+ * any of its episodes, or a part none of whose own episodes the release has files of, where it has files of others. A release whose numbering does not fit the series' episode order selects no files and carries
  * the misfit; one taken whole, or whose own episodes are every file it has, selects none either.
  *
  * A release listed for several parts of the season is mapped once, against the episodes of every part that lists it:
@@ -477,6 +477,8 @@ export function mappedSeasonScopes({
             .map(item => [normalizeTorrentPath(item.file.name), item]),
         ).values(),
       ]
+      // A release the map places files of, none on this part's own episodes, is another part's.
+      if (!map.whole && !files.length && map.files.some(item => item.episode)) continue
       const paths = new Set(files.map(item => normalizeTorrentPath(item.file.name)))
       const every = everyFile(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
       scopes[index][at] =

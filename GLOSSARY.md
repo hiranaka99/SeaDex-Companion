@@ -69,7 +69,7 @@ A part of a season with an upgrade available that is not ignored, not already se
 _Avoid_: upgrade part, upgradable part
 
 **Baseline scan**:
-A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under. It records no release changes or regressions; scan history still shows how statuses moved.
+A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. It records no release changes or regressions; scan history still shows how statuses moved.
 _Avoid_: reset scan, fresh scan
 
 ## Downloads

@@ -4,8 +4,7 @@
 // selection is right. Deleted with the count-based rules.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assessSeason as assessSeasonAsToday, type SeasonScopeComparison } from '../server/assessment.js'
-import { seriesEpisodes } from '../server/library.js'
+import type { SeasonScopeComparison } from '../server/assessment.js'
 import type { ReleaseCandidate } from '../server/types.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
 import { episodeRangeLabel } from '../shared/releases.js'
@@ -122,62 +121,6 @@ test('every fixture lists the same files through the episode map, apart from the
     { unlisted: [], moved: [], stale: [] },
     'The episode map selects other files than today for a release not on the intended-corrections list, or a listed correction no longer happens.',
   )
-})
-
-test('a release listed for both cours of a season is mapped once, so a cour-sized upload gives the other cour no file', () => {
-  const files = Array.from({ length: 12 }, (_, index) => ({
-    name: `[Group] Anime - ${String(index + 1).padStart(2, '0')}.mkv`,
-    length: 1000 + index,
-  }))
-  const hash = 'a'.repeat(40)
-  const upload: ReleaseCandidate = {
-    releaseGroup: 'Group',
-    tracker: 'Nyaa',
-    quality: '1080p',
-    tags: [],
-    size: 12_066,
-    file_count: 12,
-    info_hashes: [hash],
-    is_best: true,
-    source_files: files,
-    torrent_files: [{ hash, files }],
-  }
-  const episodes = Array.from({ length: 24 }, (_, index) => ({ seasonNumber: 1, episodeNumber: index + 1 }))
-  const local = {
-    groups: [],
-    size: 0,
-    episode_count: 24,
-    episode_numbers: episodes.map(episode => episode.episodeNumber),
-  }
-  const listing = { url: 'https://seadex.moe/x/', notes: '-', seasons: { 0: { candidates: [upload] } } }
-  const mapped = new Map<string | null, ReleaseCandidate | null>()
-  // Not the test wrapper: today's count-based rules give both cours all 12 files, which breaks a listing rule.
-  assessSeasonAsToday({
-    item: { arr: 'Sonarr', id: 1, title: 'Anime', episodes: seriesEpisodes(episodes), seasons: { 1: local } },
-    season: 1,
-    local,
-    chain: [
-      {
-        season: 1,
-        id: 10,
-        ids: [10, 11],
-        episodeCount: 24,
-        parts: [
-          { id: 10, episodeCount: 12 },
-          { id: 11, episodeCount: 12 },
-        ],
-      },
-    ],
-    best: new Map([
-      [10, listing],
-      [11, listing],
-    ]),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    compareScopes: comparison => mapped.set(comparison.part, comparison.mapped),
-  })
-  assert.equal(mapped.get('Cour 1')?.selected_files, undefined, 'Cour 1 takes the whole upload')
-  assert.deepEqual(mapped.get('Cour 2')?.selected_files, [])
 })
 
 test('every season, part and split season of every fixture stands on Sonarr episodes of its season', async () => {

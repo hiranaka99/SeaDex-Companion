@@ -1204,10 +1204,11 @@ test('a whole-season batch with re-released episodes is one release with the sam
   )
 })
 
-test('a season batch that files episode 0 as a special is cut so each part takes its own episodes', async () => {
+test('a season batch labelled with Sonarr’s numbers gives each part the episodes it labels, whatever specials it files', async () => {
   // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and episode 0 as
-  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. The Sonarr
-  // season holds AniList's 25 episodes, as a replay of the entries assumes.
+  // `S00E02`, while AniList counts episode 0 among the first part's 13 episodes and gives the second part 12. This
+  // Sonarr season holds AniList's 25 episodes, so its first part is Sonarr's episodes 1–13: each file is looked up as
+  // the Sonarr episode it labels, and the special it files says nothing about where the parts start.
   const name = (label: string) => `[Diddy] Mushoku Tensei - ${label} [1080p].mkv`
   const batch = [
     { name: name('S00E02 - Guardian Fitz'), length: 3_000_000_000 },
@@ -1270,11 +1271,11 @@ test('a season batch that files episode 0 as a special is cut so each part takes
   const selected = (part: string) => result.releases.find(release => release.part === part)?.selected_files
   assert.deepEqual(
     selected('Cour 1'),
-    batch.slice(1, 13).map(file => file.name),
+    batch.slice(1, 14).map(file => file.name),
   )
   assert.deepEqual(
     selected('Cour 2'),
-    batch.slice(13).map(file => file.name),
+    batch.slice(14).map(file => file.name),
   )
 })
 
@@ -1282,9 +1283,10 @@ test('a season batch that files episode 0 as a special is cut so each part takes
  * Mushoku Tensei Season 2 in a library whose Sonarr season has `sonarrEpisodes` episodes numbered from 1: AniList
  * counts episode 0 among the first part's 13 and gives the second 12, and Sonarr files episode 0 as a special. MTBB's
  * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists both on both parts. The library holds one group
- * on episodes 1–12 and another on the rest.
+ * on episodes 1–12 and another on the rest. Sonarr's specials are TVDB's "Guardian Fitz", `S00E02`, airing a week
+ * ahead of the season, unless `specials` is false.
  */
-async function assessLeadingEpisodeSeason(sonarrEpisodes: number) {
+async function assessLeadingEpisodeSeason(sonarrEpisodes: number, { specials = true } = {}) {
   const mtbb = Array.from({ length: 25 }, (_, index) => ({
     name: `[MTBB] Mushoku Tensei S2 - ${String(index).padStart(2, '0')} (BD 1080p).mkv`,
     length: 3_000_000_000 + index,
@@ -1318,8 +1320,17 @@ async function assessLeadingEpisodeSeason(sonarrEpisodes: number) {
     episode_numbers: range(1, sonarrEpisodes),
     groups_by_episode: { First: range(1, 12), Second: range(13, sonarrEpisodes) },
   }
+  const episodes = [
+    ...(specials ? [{ season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }] : []),
+    ...range(1, sonarrEpisodes).map(episode => ({
+      season: 2,
+      episode,
+      absolute: 23 + episode,
+      ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
+    })),
+  ]
   const result = assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 2: local } },
+    item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
     season: 2,
     local,
     chain: [
@@ -1348,6 +1359,16 @@ test('the parts of a season with a leading episode own and take the Sonarr episo
   assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
   // MTBB numbers the leading episode with the first part; Diddy's `S00E02` is not among its regular episodes.
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
+  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
+  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
+  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
+})
+
+test('a leading episode with no special in Sonarr leaves its file out, and the parts still start after it', async () => {
+  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { specials: false })
+  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
+  // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it.
+  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 13))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 13))
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))

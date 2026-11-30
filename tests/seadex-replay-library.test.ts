@@ -124,5 +124,6 @@ test('the command-line replay takes the Sonarr seasons as episode counts or a sa
     ...['--sonarr-episodes', 'tests/fixtures/sonarr/fate-grand-order-babylonia-episodes.json'],
   )
   assert.doesNotMatch(saved, /assumed/)
-  assert.match(saved, /hchcsen \(Nyaa\) · Eps 0–20/)
+  // Only the saved list has the special hchcsen's S01E00 is, so the season takes its every file.
+  assert.match(saved, /hchcsen \(Nyaa\) · whole torrent/)
 })

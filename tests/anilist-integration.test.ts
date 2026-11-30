@@ -128,10 +128,9 @@ test('continuous mappings accept a verified season-specific torrent without requ
     arrUrl: null,
   })
   assert.equal(result.status, 'upgrade')
-  assert.deepEqual(
-    result.releases[0].selected_files,
-    candidate.source_files?.map(file => file.name),
-  )
+  // Its files are the split season's 21 episodes and nothing else, so the season takes the torrent whole.
+  assert.equal(result.releases[0].selected_files, undefined)
+  assert.equal(result.releases[0].target, true)
 })
 
 test('file counts do not prove absolute episode coverage when there are gaps', () => {

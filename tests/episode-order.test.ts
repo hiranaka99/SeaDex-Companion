@@ -187,7 +187,7 @@ test('a batch numbered across two seasons that both list it gives each season it
   }
 })
 
-test('a longer batch that only its own season lists is not read as holding the earlier season', () => {
+test('a longer batch numbered without seasons that only its own season lists gives it the absolute numbers of its episodes', () => {
   const seasons = { 1: local(12), 2: local(12) }
   const chain = [entry(100, 12), { ...entry(200, 12), season: 2 }]
   const best = new Map([
@@ -195,7 +195,10 @@ test('a longer batch that only its own season lists is not read as holding the e
     [200, listing([release('Series', numbers(24))])],
   ])
   const listed = row(assess({ seasons, season: 2, chain, best }), 'Series')
-  assert.equal(episodeRangeLabel(listed.selected_files || []), 'Eps 1–12')
+  // Unlabelled numbers are Sonarr's absolute numbers, which need no other season to list the batch: 13–24 are the
+  // season's episodes 1–12.
+  assert.equal(listed.excluded_by, undefined)
+  assert.equal(episodeRangeLabel(listed.selected_files || []), 'Eps 13–24')
 })
 
 test('a batch that labels each season keeps the season’s own files, whichever seasons list it', () => {
