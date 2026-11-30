@@ -54,7 +54,7 @@ test('replaying the real Fate/Zero catalog scopes both Okay-Subs and LYS1TH3A pe
   ])
 })
 
-test('replaying the real Mushoku Tensei catalog cuts Thighs per cour, and its second part takes Eris the Goblin Slayer', async () => {
+test('replaying the real Mushoku Tensei catalog cuts Thighs per part, and its second part takes Eris the Goblin Slayer', async () => {
   const { result, violations } = await replaySeason('mushoku-tensei-s1.json', 'season 1')
   assert.deepEqual(violations, [])
   assert.deepEqual(listedReleases(result), [
