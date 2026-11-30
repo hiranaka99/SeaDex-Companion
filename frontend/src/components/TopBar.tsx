@@ -394,7 +394,7 @@ function TopBar({
 
       <nav
         ref={mobileNavRef}
-        className="mobile-navigation app-scrollbar fixed inset-x-3 bottom-3 z-50 hidden min-h-16 items-center rounded-2xl border border-line-strong bg-panel-raised/95 px-2 py-1 shadow-card backdrop-blur-xl max-[900px]:flex"
+        className="mobile-navigation app-scrollbar fixed inset-x-0 bottom-0 z-50 hidden items-center border-t border-line bg-canvas-soft/95 px-2 pt-1 backdrop-blur-xl max-[900px]:flex"
         aria-label="Mobile navigation"
       >
         {NAV.map(item => (
@@ -402,13 +402,13 @@ function TopBar({
             key={item.id}
             type="button"
             className={cx(
-              'touch-target flex min-w-max flex-1 cursor-pointer flex-col items-center gap-1 rounded-xl px-1 py-2 text-xs font-semibold transition-colors',
+              'touch-target flex min-w-max flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs/tight font-semibold transition-colors',
               tab === item.id ? 'bg-accent/12 text-ink' : 'text-muted',
             )}
             aria-current={tab === item.id ? 'page' : undefined}
             onClick={() => onTabChange(item.id)}
           >
-            <Icon name={item.icon} size={19} />
+            <Icon name={item.icon} size={18} />
             {item.label
               .replace('Configuration', 'Config')
               .replace('Server log', 'Log')
