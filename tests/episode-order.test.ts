@@ -166,6 +166,112 @@ test('a longer batch numbered without seasons keeps today’s scoping', () => {
   assert.equal(episodeRangeLabel(listed.selected_files || []), 'Eps 1–13')
 })
 
+test('a batch numbered across two seasons that both list it gives each season its own stretch', () => {
+  const seasons = { 1: local(12), 2: local(12) }
+  const chain = [entry(100, 12), { ...entry(200, 12), season: 2 }]
+  for (const batch of [release('Run', numbers(24)), release('Labelled', numbers(24), 1)]) {
+    const best = new Map([
+      [100, listing([batch])],
+      [200, listing([batch])],
+    ])
+    for (const [season, range] of [
+      [1, 'Eps 1–12'],
+      [2, 'Eps 13–24'],
+    ] as const) {
+      const listed = row(assess({ seasons, season, chain, best }), batch.releaseGroup)
+      // Labelled `S01E01`–`S01E24`, it numbers 24 episodes because it holds both seasons, not another episode order.
+      assert.equal(listed.excluded_by, undefined, `${batch.releaseGroup}, Season ${season}`)
+      assert.equal(listed.target, true)
+      assert.equal(episodeRangeLabel(listed.selected_files || []), range, `${batch.releaseGroup}, Season ${season}`)
+    }
+  }
+})
+
+test('a longer batch that only its own season lists is not read as holding the earlier season', () => {
+  const seasons = { 1: local(12), 2: local(12) }
+  const chain = [entry(100, 12), { ...entry(200, 12), season: 2 }]
+  const best = new Map([
+    [100, listing([release('First', numbers(12))])],
+    [200, listing([release('Series', numbers(24))])],
+  ])
+  const listed = row(assess({ seasons, season: 2, chain, best }), 'Series')
+  assert.equal(episodeRangeLabel(listed.selected_files || []), 'Eps 1–12')
+})
+
+test('a batch that labels each season keeps the season’s own files, whichever seasons list it', () => {
+  const seasons = { 1: local(12), 2: local(12) }
+  const chain = [entry(100, 12), { ...entry(200, 12), season: 2 }]
+  const first = release('Both', numbers(12), 1)
+  const second = release('Both', numbers(12), 2)
+  const files = [...first.source_files, ...second.source_files]
+  const batch = { ...first, source_files: files, torrent_files: [{ hash: first.info_hashes[0], files }] }
+  const best = new Map([
+    [100, listing([batch])],
+    [200, listing([batch])],
+  ])
+  const listed = row(assess({ seasons, season: 2, chain, best }), 'Both')
+  assert.deepEqual(
+    listed.selected_files,
+    second.source_files.map(file => file.name),
+  )
+  // Its 12 episodes labelled `S02` are measured against the season alone: they do not fit one of 4 episodes, however
+  // many episodes the seasons that list it add up to.
+  const short = assess({
+    seasons: { 1: local(12), 2: local(4) },
+    season: 2,
+    chain: [entry(100, 12), { ...entry(200, 4), season: 2 }],
+    best,
+  })
+  assert.equal(row(short, 'Both').excluded_kind, 'episode_order')
+  assert.deepEqual(row(short, 'Both').episode_misfit, { release_episodes: 12, series_episodes: 4 })
+})
+
+test('a release that does not fit never takes the place of its fitting copy on a private tracker', () => {
+  // The public torrent labels 26 episodes in a season of 13; the private copy holds the season's 13, byte for byte.
+  const segments = release('Group', numbers(26), 1)
+  const fitting = release('Group', numbers(13), 1)
+  const copy: ReleaseCandidate = {
+    ...fitting,
+    tracker: 'AB',
+    info_hashes: [],
+    torrent_files: [],
+    private_sources: [{ id: `files:${'a'.repeat(40)}`, files: fitting.source_files }],
+  }
+  const result = assess({
+    seasons: { 1: local(13) },
+    season: 1,
+    chain: [entry(100, 13)],
+    best: new Map([[100, listing([segments, copy])]]),
+  })
+  assert.deepEqual(
+    result.releases.map(listed => [listed.tracker, listed.target, listed.excluded_kind]),
+    [['AB', true, undefined]],
+  )
+  assert.equal(result.status, 'upgrade')
+  // Saved results are read the same way: the fitting copy stays, whichever was saved first.
+  const saved = (releases: Release[]) => normalizeResults([{ ...result, releases }])[0].releases
+  const misfit: Release = {
+    ...result.releases[0],
+    tracker: 'Nyaa',
+    info_hashes: segments.info_hashes,
+    torrent_available: true,
+    torrent_files: segments.torrent_files,
+    private_sources: undefined,
+    target: undefined,
+    excluded_by: 'Does not fit',
+    excluded_kind: 'episode_order',
+    episode_misfit: { release_episodes: 26, series_episodes: 13 },
+  }
+  for (const order of [
+    [result.releases[0], misfit],
+    [misfit, result.releases[0]],
+  ])
+    assert.deepEqual(
+      saved(order).map(listed => [listed.tracker, listed.excluded_kind]),
+      [['AB', undefined]],
+    )
+})
+
 test('specials, extras and NC files are not counted as episodes of the season', () => {
   const bonus = release('Bonus', numbers(13), 1)
   bonus.source_files = [

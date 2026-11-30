@@ -198,5 +198,43 @@
       { "name": "season 1", "season": 1, "parts": [{ "alid": 21507, "episodes": 12 }] },
       { "name": "season 2", "season": 2, "parts": [{ "alid": 101338, "episodes": 13 }] }
     ]
+  },
+  {
+    "fixture": "valvrave.json",
+    "fetched": "2026-11-29",
+    "about": "Valvrave the Liberator (AniList 16668) and its second season (AniList 18295), two TVDB seasons of 12 episodes: both list FFF's one torrent on Nyaa, numbered 01–24 without season labels, both seasons in one run. On AB the first lists a copy of 01–12 and the second a copy of 13–24. Headpatter's releases are one torrent per season, labelled S01 and S02.",
+    "cases": [
+      {
+        "name": "season 1",
+        "season": 1,
+        "parts": [{ "alid": 16668, "episodes": 12 }],
+        "otherSeasons": [{ "season": 2, "parts": [{ "alid": 18295, "episodes": 12 }] }]
+      },
+      {
+        "name": "season 2",
+        "season": 2,
+        "parts": [{ "alid": 18295, "episodes": 12 }],
+        "otherSeasons": [{ "season": 1, "parts": [{ "alid": 16668, "episodes": 12 }] }]
+      }
+    ]
+  },
+  {
+    "fixture": "fairy-gone.json",
+    "fetched": "2026-11-29",
+    "about": "Fairy gone (AniList 107418) and its Season 2 (AniList 109562), two TVDB seasons of 12 episodes: both list hchcsen's one torrent on Nyaa, labelled S01E01–S01E24 across both seasons. On AB the first lists a copy of S01E01–S01E12 and the second a copy of S01E13–S01E24.",
+    "cases": [
+      {
+        "name": "season 1",
+        "season": 1,
+        "parts": [{ "alid": 107418, "episodes": 12 }],
+        "otherSeasons": [{ "season": 2, "parts": [{ "alid": 109562, "episodes": 12 }] }]
+      },
+      {
+        "name": "season 2",
+        "season": 2,
+        "parts": [{ "alid": 109562, "episodes": 12 }],
+        "otherSeasons": [{ "season": 1, "parts": [{ "alid": 107418, "episodes": 12 }] }]
+      }
+    ]
   }
 ]

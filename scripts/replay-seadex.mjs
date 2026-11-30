@@ -20,6 +20,9 @@ const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [
                own files from a multi-series release; without it every series' files are selected. Not used with
                --split
   --season     Sonarr season number (default 1, or every season with --series)
+  --other      Another season of the title on AniList, as <season>:<id>=<episodes>[,<id>=<episodes>…], once per
+               season (repeat the option). A release that numbers several seasons in one run is read against the
+               seasons that list it too; --series passes them all. Not used with --split
   --split      Episode count of each Sonarr season one entry is split into (split seasons), from season 1 on;
                prints every split season with its whole-release scope instead of --episodes and --season
   --season-episodes
@@ -41,6 +44,7 @@ const { values } = parseArgs({
     episodes: { type: 'string' },
     title: { type: 'string', multiple: true },
     split: { type: 'string' },
+    other: { type: 'string', multiple: true },
     season: { type: 'string' },
     'season-episodes': { type: 'string' },
     order: { type: 'string' },
@@ -60,6 +64,21 @@ const season = values.season === undefined ? undefined : Number(values.season)
 const split = numbers(values.split)
 const titles = values.title || []
 const seasonEpisodes = values['season-episodes'] === undefined ? undefined : Number(values['season-episodes'])
+// "1:889=12" is season 1 with AniList 889 of 12 episodes; a season of several parts lists them with commas.
+const otherSeasons = (values.other || []).map(text => {
+  const [number, parts = ''] = text.split(':')
+  return {
+    season: Number(number),
+    parts: parts.split(',').map(part => {
+      const [alid, count] = part.split('=')
+      return { alid: Number(alid), episodes: Number(count) }
+    }),
+  }
+})
+const otherNumbers = otherSeasons.flatMap(other => [
+  other.season,
+  ...other.parts.flatMap(part => [part.alid, part.episodes]),
+])
 const TRACKER_MODES = ['public', 'private', 'reachable']
 const seriesMode = values.series !== undefined
 const caseMode = values.case !== undefined
@@ -72,6 +91,7 @@ const valid = caseMode
         !episodes.length &&
         !titles.length &&
         !split.length &&
+        !otherSeasons.length &&
         (seasonEpisodes === undefined || season !== undefined)
       : alids.length > 0 &&
         (split.length
@@ -80,9 +100,11 @@ const valid = caseMode
             seasonEpisodes === undefined &&
             !values.order &&
             !values['own-files'] &&
-            !titles.length
+            !titles.length &&
+            !otherSeasons.length
           : alids.length === episodes.length && (!titles.length || titles.length === alids.length))) &&
     [...alids, ...episodes, ...split, season ?? 1].every(Number.isSafeInteger) &&
+    otherNumbers.every(number => Number.isSafeInteger(number) && number > 0) &&
     (seasonEpisodes === undefined || (Number.isSafeInteger(seasonEpisodes) && seasonEpisodes > 0)) &&
     (!values.trackers || TRACKER_MODES.includes(values.trackers))
 if (values.help || !valid) {
@@ -105,6 +127,7 @@ async function seasonsToReplay() {
           episodes: episodes[index],
           ...(titles[index] ? { title: titles[index] } : {}),
         })),
+        otherSeasons,
       },
     ]
   const { anilistChain, anilistLookup } = await import('../dist/server/anilist.js')
@@ -124,6 +147,13 @@ async function seasonsToReplay() {
     console.error(`AniList's match for "${values.series}" has ${chain.length} seasons`)
     process.exit(2)
   }
+  const partsOf = entry =>
+    entry.parts.map(part => ({
+      alid: part.id,
+      episodes: part.episodeCount,
+      ...(part.title ? { title: part.title } : {}),
+    }))
+  const counted = entry => entry.parts.every(part => part.episodeCount)
   return chosen.flatMap(entry => {
     const unknown = entry.parts.filter(part => !part.episodeCount)
     if (unknown.length) {
@@ -135,11 +165,11 @@ async function seasonsToReplay() {
     return [
       {
         season: entry.season,
-        parts: entry.parts.map(part => ({
-          alid: part.id,
-          episodes: part.episodeCount,
-          ...(part.title ? { title: part.title } : {}),
-        })),
+        parts: partsOf(entry),
+        // A scan reads each season against the title's whole chain.
+        otherSeasons: chain
+          .filter(other => other !== entry && counted(other))
+          .map(other => ({ season: other.season, parts: partsOf(other) })),
       },
     ]
   })
@@ -171,7 +201,13 @@ async function replayCases(name) {
 /** Replays the seasons the options describe, from seadex.moe or a saved file. */
 async function replayOptions() {
   const seasons = await seasonsToReplay()
-  const ids = seasons.flatMap(entry => entry.parts.map(part => part.alid))
+  const ids = [
+    ...new Set(
+      seasons.flatMap(entry =>
+        [entry, ...entry.otherSeasons].flatMap(replayed => replayed.parts.map(part => part.alid)),
+      ),
+    ),
+  ]
 
   async function fetchEntries(ids) {
     const { SEADEX, fetchWithTimeout } = await import('../dist/server/http.js')
@@ -200,7 +236,7 @@ async function replayOptions() {
     for (const result of replay.results) printSeason(result)
     violations.push(...replay.violations)
   } else {
-    for (const { season: number, parts } of seasons) {
+    for (const { season: number, parts, otherSeasons: others } of seasons) {
       if (seriesMode)
         console.log(
           `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.title || '?'}" · ${part.episodes} episodes`).join(', ')}`,
@@ -208,6 +244,7 @@ async function replayOptions() {
       const { result, violations: broken } = await replayCatalog(items, {
         season: number,
         parts,
+        otherSeasons: others,
         ...(seasonEpisodes !== undefined ? { seasonEpisodes } : {}),
         ...(values.order ? { episodeOrder: values.order } : {}),
         own,

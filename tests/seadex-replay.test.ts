@@ -270,3 +270,28 @@ test('replaying the real Mob Psycho 100 II catalog lists the public batch whose 
     [],
   )
 })
+
+test('replaying the real Valvrave catalog gives each season its own stretch of a batch numbered 01–24', async () => {
+  // FFF's one torrent holds both seasons in one run, and both seasons' entries list it.
+  const fff = (result: ResultItem) => listedReleases(result).filter(([, group]) => group?.startsWith('FFF'))
+  const first = await replaySeason('valvrave.json', 'season 1')
+  assert.deepEqual(first.violations, [])
+  assert.deepEqual(fff(first.result), [[undefined, 'FFF (Nyaa)', 'Eps 1–12']])
+  // The second season takes the episodes its AB copy holds, so both are listed as the one release they are.
+  const second = await replaySeason('valvrave.json', 'season 2')
+  assert.deepEqual(second.violations, [])
+  assert.deepEqual(fff(second.result), [[undefined, 'FFF (Nyaa)', 'Eps 13–24']])
+})
+
+test('replaying the real Fairy gone catalog reads a batch labelled S01E01–S01E24 as both seasons of 12', async () => {
+  // The batch fits a season of 12: it numbers 24 episodes because Season 2's entry lists it too.
+  const first = await replaySeason('fairy-gone.json', 'season 1')
+  assert.deepEqual(first.violations, [])
+  assert.deepEqual(listedReleases(first.result), [[undefined, 'hchcsen (Nyaa)', 'Eps 1–12']])
+  assert.equal(releaseRow(first.result, 'hchcsen').excluded_by, undefined)
+  assert.equal(releaseRow(first.result, 'hchcsen').target, true)
+  const second = await replaySeason('fairy-gone.json', 'season 2')
+  assert.deepEqual(second.violations, [])
+  assert.deepEqual(listedReleases(second.result), [[undefined, 'hchcsen (Nyaa)', 'Eps 13–24']])
+  assert.equal(releaseRow(second.result, 'hchcsen').target, true)
+})

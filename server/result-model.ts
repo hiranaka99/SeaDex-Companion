@@ -5,6 +5,7 @@ import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
 import { scopeHashes } from './season-scope.js'
+import { replacesCopy } from './matching.js'
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
@@ -130,7 +131,13 @@ function readResults(value: unknown[]): ResultItem[] {
           previous => (previous.part || '') === (release.part || '') && sameRelease(previous, release, true),
         )
         if (index < 0) releases.push(release)
-        else if (!releases[index].torrent_available && release.torrent_available) releases[index] = release
+        else if (
+          replacesCopy(release, releases[index], {
+            copy: release.torrent_available,
+            listed: releases[index].torrent_available,
+          })
+        )
+          releases[index] = release
       }
       const status =
         item.status === 'best' || item.status === 'partial' || item.status === 'upgrade' || item.status === 'uncovered'

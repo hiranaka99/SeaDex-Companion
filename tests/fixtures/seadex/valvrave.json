@@ -1,0 +1,756 @@
+{
+  "items": [
+    {
+      "alID": 16668,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/6EpCyXmD",
+      "created": "2023-11-09 05:14:32.728Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-20 10:58:23.580Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2933547611,
+                "name": "Valvrave.the.Liberator.S01E01v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2741814187,
+                "name": "Valvrave.the.Liberator.S01E02v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2398096680,
+                "name": "Valvrave.the.Liberator.S01E03v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2485596419,
+                "name": "Valvrave.the.Liberator.S01E04v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2509244267,
+                "name": "Valvrave.the.Liberator.S01E05.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2533927437,
+                "name": "Valvrave.the.Liberator.S01E06.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2323938630,
+                "name": "Valvrave.the.Liberator.S01E07.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2564414076,
+                "name": "Valvrave.the.Liberator.S01E08.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2541359243,
+                "name": "Valvrave.the.Liberator.S01E09.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2118431911,
+                "name": "Valvrave.the.Liberator.S01E10.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2465072229,
+                "name": "Valvrave.the.Liberator.S01E11.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2665696949,
+                "name": "Valvrave.the.Liberator.S01E12.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "hng05m89871ycmz",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Headpatter",
+            "tags": [
+              "YUV444P"
+            ],
+            "tracker": "AB",
+            "updated": "2025-08-02 01:14:52.412Z",
+            "url": "/torrents.php?id=13852&torrentid=1180691"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-25 14:00:06.579Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2933547611,
+                "name": "Valvrave.the.Liberator.S01E01v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2741814187,
+                "name": "Valvrave.the.Liberator.S01E02v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2398096680,
+                "name": "Valvrave.the.Liberator.S01E03v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2485596419,
+                "name": "Valvrave.the.Liberator.S01E04v2.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2509244267,
+                "name": "Valvrave.the.Liberator.S01E05.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2533927437,
+                "name": "Valvrave.the.Liberator.S01E06.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2323938630,
+                "name": "Valvrave.the.Liberator.S01E07.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2564414076,
+                "name": "Valvrave.the.Liberator.S01E08.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2541359243,
+                "name": "Valvrave.the.Liberator.S01E09.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2118431911,
+                "name": "Valvrave.the.Liberator.S01E10.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2465072229,
+                "name": "Valvrave.the.Liberator.S01E11.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2665696949,
+                "name": "Valvrave.the.Liberator.S01E12.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "gdxa286gmyhtwln",
+            "infoHash": "1f64ed9a7e1bddc9c1f215ac14c1c2d601f1911f",
+            "isBest": true,
+            "releaseGroup": "Headpatter",
+            "tags": [
+              "YUV444P"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2025-08-02 01:14:52.488Z",
+            "url": "https://nyaa.si/view/1997723"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-20 10:23:34.937Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2058115127,
+                "name": "[FFF] Kakumeiki Valvrave - 01 [BD][1080p-FLAC][00A8B3FC].mkv"
+              },
+              {
+                "length": 2051191946,
+                "name": "[FFF] Kakumeiki Valvrave - 02 [BD][1080p-FLAC][3415E515].mkv"
+              },
+              {
+                "length": 1547708389,
+                "name": "[FFF] Kakumeiki Valvrave - 03 [BD][1080p-FLAC][EBE444C8].mkv"
+              },
+              {
+                "length": 1679285388,
+                "name": "[FFF] Kakumeiki Valvrave - 04 [BD][1080p-FLAC][C53EF287].mkv"
+              },
+              {
+                "length": 1697952448,
+                "name": "[FFF] Kakumeiki Valvrave - 05 [BD][1080p-FLAC][4B7F1D71].mkv"
+              },
+              {
+                "length": 2005422138,
+                "name": "[FFF] Kakumeiki Valvrave - 06 [BD][1080p-FLAC][DC094DEE].mkv"
+              },
+              {
+                "length": 1779333791,
+                "name": "[FFF] Kakumeiki Valvrave - 07 [BD][1080p-FLAC][527430BC].mkv"
+              },
+              {
+                "length": 1954863032,
+                "name": "[FFF] Kakumeiki Valvrave - 08 [BD][1080p-FLAC][5F1FF52F].mkv"
+              },
+              {
+                "length": 1947708134,
+                "name": "[FFF] Kakumeiki Valvrave - 09 [BD][1080p-FLAC][4BA76AA2].mkv"
+              },
+              {
+                "length": 1356842148,
+                "name": "[FFF] Kakumeiki Valvrave - 10 [BD][1080p-FLAC][5FBB1152].mkv"
+              },
+              {
+                "length": 1890578874,
+                "name": "[FFF] Kakumeiki Valvrave - 11 [BD][1080p-FLAC][9EA7C137].mkv"
+              },
+              {
+                "length": 2011267445,
+                "name": "[FFF] Kakumeiki Valvrave - 12 [BD][1080p-FLAC][12D31FB3].mkv"
+              },
+              {
+                "length": 1947961926,
+                "name": "[FFF] Kakumeiki Valvrave - 13 [BD][1080p-FLAC][385BC493].mkv"
+              },
+              {
+                "length": 1932719942,
+                "name": "[FFF] Kakumeiki Valvrave - 14 [BD][1080p-FLAC][41127EB8].mkv"
+              },
+              {
+                "length": 1628948398,
+                "name": "[FFF] Kakumeiki Valvrave - 15 [BD][1080p-FLAC][533C7E95].mkv"
+              },
+              {
+                "length": 1742824011,
+                "name": "[FFF] Kakumeiki Valvrave - 16 [BD][1080p-FLAC][B293D642].mkv"
+              },
+              {
+                "length": 1495843755,
+                "name": "[FFF] Kakumeiki Valvrave - 17 [BD][1080p-FLAC][51300D1F].mkv"
+              },
+              {
+                "length": 1247742236,
+                "name": "[FFF] Kakumeiki Valvrave - 18 [BD][1080p-FLAC][FA8406AB].mkv"
+              },
+              {
+                "length": 1734055546,
+                "name": "[FFF] Kakumeiki Valvrave - 19 [BD][1080p-FLAC][5503B690].mkv"
+              },
+              {
+                "length": 1398208546,
+                "name": "[FFF] Kakumeiki Valvrave - 20 [BD][1080p-FLAC][83A316EA].mkv"
+              },
+              {
+                "length": 1993205987,
+                "name": "[FFF] Kakumeiki Valvrave - 21 [BD][1080p-FLAC][532376E2].mkv"
+              },
+              {
+                "length": 1442725638,
+                "name": "[FFF] Kakumeiki Valvrave - 22 [BD][1080p-FLAC][3D97BACE].mkv"
+              },
+              {
+                "length": 2218756952,
+                "name": "[FFF] Kakumeiki Valvrave - 23 [BD][1080p-FLAC][75E7449C].mkv"
+              },
+              {
+                "length": 2406577427,
+                "name": "[FFF] Kakumeiki Valvrave - 24 [BD][1080p-FLAC][0F5086A5].mkv"
+              },
+              {
+                "length": 221493856,
+                "name": "[FFF] Kakumeiki Valvrave - ED01 [BD][1080p-FLAC][8C80CD1A].mkv"
+              },
+              {
+                "length": 147665339,
+                "name": "[FFF] Kakumeiki Valvrave - ED02 [BD][1080p-FLAC][5C0419E7].mkv"
+              },
+              {
+                "length": 153100921,
+                "name": "[FFF] Kakumeiki Valvrave - ED03 [BD][1080p-FLAC][AE623D74].mkv"
+              },
+              {
+                "length": 158995239,
+                "name": "[FFF] Kakumeiki Valvrave - ED04 [BD][1080p-FLAC][C735A4B4].mkv"
+              },
+              {
+                "length": 228905921,
+                "name": "[FFF] Kakumeiki Valvrave - OP01 [BD][1080p-FLAC][ACBFFD55].mkv"
+              },
+              {
+                "length": 222895553,
+                "name": "[FFF] Kakumeiki Valvrave - OP02 [BD][1080p-FLAC][F5452858].mkv"
+              },
+              {
+                "length": 223429400,
+                "name": "[FFF] Kakumeiki Valvrave - OP03 [BD][1080p-FLAC][D33CF2C9].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "4hczxgpk8oo1tla",
+            "infoHash": "a509c25b6dbad5eef2b2e39d5523c35bb4833172",
+            "isBest": false,
+            "releaseGroup": "FFF",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-02 01:15:07.323Z",
+            "url": "https://nyaa.si/view/777281"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-20 10:23:35.215Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2058115127,
+                "name": "[FFF] Kakumeiki Valvrave - 01 [BD][1080p-FLAC][00A8B3FC].mkv"
+              },
+              {
+                "length": 2051191946,
+                "name": "[FFF] Kakumeiki Valvrave - 02 [BD][1080p-FLAC][3415E515].mkv"
+              },
+              {
+                "length": 1547708389,
+                "name": "[FFF] Kakumeiki Valvrave - 03 [BD][1080p-FLAC][EBE444C8].mkv"
+              },
+              {
+                "length": 1679285388,
+                "name": "[FFF] Kakumeiki Valvrave - 04 [BD][1080p-FLAC][C53EF287].mkv"
+              },
+              {
+                "length": 1697952448,
+                "name": "[FFF] Kakumeiki Valvrave - 05 [BD][1080p-FLAC][4B7F1D71].mkv"
+              },
+              {
+                "length": 2005422138,
+                "name": "[FFF] Kakumeiki Valvrave - 06 [BD][1080p-FLAC][DC094DEE].mkv"
+              },
+              {
+                "length": 1779333791,
+                "name": "[FFF] Kakumeiki Valvrave - 07 [BD][1080p-FLAC][527430BC].mkv"
+              },
+              {
+                "length": 1954863032,
+                "name": "[FFF] Kakumeiki Valvrave - 08 [BD][1080p-FLAC][5F1FF52F].mkv"
+              },
+              {
+                "length": 1947708134,
+                "name": "[FFF] Kakumeiki Valvrave - 09 [BD][1080p-FLAC][4BA76AA2].mkv"
+              },
+              {
+                "length": 1356842148,
+                "name": "[FFF] Kakumeiki Valvrave - 10 [BD][1080p-FLAC][5FBB1152].mkv"
+              },
+              {
+                "length": 1890578874,
+                "name": "[FFF] Kakumeiki Valvrave - 11 [BD][1080p-FLAC][9EA7C137].mkv"
+              },
+              {
+                "length": 2011267445,
+                "name": "[FFF] Kakumeiki Valvrave - 12 [BD][1080p-FLAC][12D31FB3].mkv"
+              },
+              {
+                "length": 221493856,
+                "name": "[FFF] Kakumeiki Valvrave - ED01 [BD][1080p-FLAC][8C80CD1A].mkv"
+              },
+              {
+                "length": 228905921,
+                "name": "[FFF] Kakumeiki Valvrave - OP01 [BD][1080p-FLAC][ACBFFD55].mkv"
+              },
+              {
+                "length": 222895553,
+                "name": "[FFF] Kakumeiki Valvrave - OP02 [BD][1080p-FLAC][F5452858].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "uheiltoz24epi2m",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "FFF",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-02 01:14:52.664Z",
+            "url": "/torrents.php?id=13852&torrentid=209736"
+          }
+        ]
+      },
+      "id": "yskljbl0o2e3r25",
+      "incomplete": false,
+      "notes": "Headpatter is UQW+FFF (gg)\n",
+      "theoreticalBest": "",
+      "trs": [
+        "hng05m89871ycmz",
+        "gdxa286gmyhtwln",
+        "4hczxgpk8oo1tla",
+        "uheiltoz24epi2m"
+      ],
+      "updated": "2025-08-02 01:14:52.811Z"
+    },
+    {
+      "alID": 18295,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2023-11-09 05:15:43.687Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-20 10:11:49.280Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2585767219,
+                "name": "Valvrave.the.Liberator.S02E01.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2524669776,
+                "name": "Valvrave.the.Liberator.S02E02.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2355656540,
+                "name": "Valvrave.the.Liberator.S02E03.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2388798360,
+                "name": "Valvrave.the.Liberator.S02E04.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2434006002,
+                "name": "Valvrave.the.Liberator.S02E05.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2257127877,
+                "name": "Valvrave.the.Liberator.S02E06.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2704342156,
+                "name": "Valvrave.the.Liberator.S02E07.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2211508455,
+                "name": "Valvrave.the.Liberator.S02E08.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2629399229,
+                "name": "Valvrave.the.Liberator.S02E09.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2146671000,
+                "name": "Valvrave.the.Liberator.S02E10.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2793163993,
+                "name": "Valvrave.the.Liberator.S02E11.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2840238346,
+                "name": "Valvrave.the.Liberator.S02E12.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ud6hxihaeq81nkq",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Headpatter",
+            "tags": [
+              "YUV444P"
+            ],
+            "tracker": "AB",
+            "updated": "2025-08-02 01:15:07.173Z",
+            "url": "/torrents.php?id=16612&torrentid=1180660"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-25 14:00:21.934Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2585767219,
+                "name": "Valvrave.the.Liberator.S02E01.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2524669776,
+                "name": "Valvrave.the.Liberator.S02E02.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2355656540,
+                "name": "Valvrave.the.Liberator.S02E03.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2388798360,
+                "name": "Valvrave.the.Liberator.S02E04.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2434006002,
+                "name": "Valvrave.the.Liberator.S02E05.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2257127877,
+                "name": "Valvrave.the.Liberator.S02E06.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2704342156,
+                "name": "Valvrave.the.Liberator.S02E07.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2211508455,
+                "name": "Valvrave.the.Liberator.S02E08.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2629399229,
+                "name": "Valvrave.the.Liberator.S02E09.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2146671000,
+                "name": "Valvrave.the.Liberator.S02E10.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2793163993,
+                "name": "Valvrave.the.Liberator.S02E11.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              },
+              {
+                "length": 2840238346,
+                "name": "Valvrave.the.Liberator.S02E12.1080p.Bluray.Opus2.0.10Bit.x264-Headpatter.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "hbc9lcd8esdvrue",
+            "infoHash": "062d49b5642c23502cc2236e18463dbee1c59c72",
+            "isBest": true,
+            "releaseGroup": "Headpatter",
+            "tags": [
+              "YUV444P"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2025-08-02 01:15:07.250Z",
+            "url": "https://nyaa.si/view/1997724"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-20 10:23:34.937Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 2058115127,
+                "name": "[FFF] Kakumeiki Valvrave - 01 [BD][1080p-FLAC][00A8B3FC].mkv"
+              },
+              {
+                "length": 2051191946,
+                "name": "[FFF] Kakumeiki Valvrave - 02 [BD][1080p-FLAC][3415E515].mkv"
+              },
+              {
+                "length": 1547708389,
+                "name": "[FFF] Kakumeiki Valvrave - 03 [BD][1080p-FLAC][EBE444C8].mkv"
+              },
+              {
+                "length": 1679285388,
+                "name": "[FFF] Kakumeiki Valvrave - 04 [BD][1080p-FLAC][C53EF287].mkv"
+              },
+              {
+                "length": 1697952448,
+                "name": "[FFF] Kakumeiki Valvrave - 05 [BD][1080p-FLAC][4B7F1D71].mkv"
+              },
+              {
+                "length": 2005422138,
+                "name": "[FFF] Kakumeiki Valvrave - 06 [BD][1080p-FLAC][DC094DEE].mkv"
+              },
+              {
+                "length": 1779333791,
+                "name": "[FFF] Kakumeiki Valvrave - 07 [BD][1080p-FLAC][527430BC].mkv"
+              },
+              {
+                "length": 1954863032,
+                "name": "[FFF] Kakumeiki Valvrave - 08 [BD][1080p-FLAC][5F1FF52F].mkv"
+              },
+              {
+                "length": 1947708134,
+                "name": "[FFF] Kakumeiki Valvrave - 09 [BD][1080p-FLAC][4BA76AA2].mkv"
+              },
+              {
+                "length": 1356842148,
+                "name": "[FFF] Kakumeiki Valvrave - 10 [BD][1080p-FLAC][5FBB1152].mkv"
+              },
+              {
+                "length": 1890578874,
+                "name": "[FFF] Kakumeiki Valvrave - 11 [BD][1080p-FLAC][9EA7C137].mkv"
+              },
+              {
+                "length": 2011267445,
+                "name": "[FFF] Kakumeiki Valvrave - 12 [BD][1080p-FLAC][12D31FB3].mkv"
+              },
+              {
+                "length": 1947961926,
+                "name": "[FFF] Kakumeiki Valvrave - 13 [BD][1080p-FLAC][385BC493].mkv"
+              },
+              {
+                "length": 1932719942,
+                "name": "[FFF] Kakumeiki Valvrave - 14 [BD][1080p-FLAC][41127EB8].mkv"
+              },
+              {
+                "length": 1628948398,
+                "name": "[FFF] Kakumeiki Valvrave - 15 [BD][1080p-FLAC][533C7E95].mkv"
+              },
+              {
+                "length": 1742824011,
+                "name": "[FFF] Kakumeiki Valvrave - 16 [BD][1080p-FLAC][B293D642].mkv"
+              },
+              {
+                "length": 1495843755,
+                "name": "[FFF] Kakumeiki Valvrave - 17 [BD][1080p-FLAC][51300D1F].mkv"
+              },
+              {
+                "length": 1247742236,
+                "name": "[FFF] Kakumeiki Valvrave - 18 [BD][1080p-FLAC][FA8406AB].mkv"
+              },
+              {
+                "length": 1734055546,
+                "name": "[FFF] Kakumeiki Valvrave - 19 [BD][1080p-FLAC][5503B690].mkv"
+              },
+              {
+                "length": 1398208546,
+                "name": "[FFF] Kakumeiki Valvrave - 20 [BD][1080p-FLAC][83A316EA].mkv"
+              },
+              {
+                "length": 1993205987,
+                "name": "[FFF] Kakumeiki Valvrave - 21 [BD][1080p-FLAC][532376E2].mkv"
+              },
+              {
+                "length": 1442725638,
+                "name": "[FFF] Kakumeiki Valvrave - 22 [BD][1080p-FLAC][3D97BACE].mkv"
+              },
+              {
+                "length": 2218756952,
+                "name": "[FFF] Kakumeiki Valvrave - 23 [BD][1080p-FLAC][75E7449C].mkv"
+              },
+              {
+                "length": 2406577427,
+                "name": "[FFF] Kakumeiki Valvrave - 24 [BD][1080p-FLAC][0F5086A5].mkv"
+              },
+              {
+                "length": 221493856,
+                "name": "[FFF] Kakumeiki Valvrave - ED01 [BD][1080p-FLAC][8C80CD1A].mkv"
+              },
+              {
+                "length": 147665339,
+                "name": "[FFF] Kakumeiki Valvrave - ED02 [BD][1080p-FLAC][5C0419E7].mkv"
+              },
+              {
+                "length": 153100921,
+                "name": "[FFF] Kakumeiki Valvrave - ED03 [BD][1080p-FLAC][AE623D74].mkv"
+              },
+              {
+                "length": 158995239,
+                "name": "[FFF] Kakumeiki Valvrave - ED04 [BD][1080p-FLAC][C735A4B4].mkv"
+              },
+              {
+                "length": 228905921,
+                "name": "[FFF] Kakumeiki Valvrave - OP01 [BD][1080p-FLAC][ACBFFD55].mkv"
+              },
+              {
+                "length": 222895553,
+                "name": "[FFF] Kakumeiki Valvrave - OP02 [BD][1080p-FLAC][F5452858].mkv"
+              },
+              {
+                "length": 223429400,
+                "name": "[FFF] Kakumeiki Valvrave - OP03 [BD][1080p-FLAC][D33CF2C9].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "4hczxgpk8oo1tla",
+            "infoHash": "a509c25b6dbad5eef2b2e39d5523c35bb4833172",
+            "isBest": false,
+            "releaseGroup": "FFF",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-02 01:15:07.323Z",
+            "url": "https://nyaa.si/view/777281"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-20 10:24:40.842Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1947961926,
+                "name": "[FFF] Kakumeiki Valvrave - 13 [BD][1080p-FLAC][385BC493].mkv"
+              },
+              {
+                "length": 1932719942,
+                "name": "[FFF] Kakumeiki Valvrave - 14 [BD][1080p-FLAC][41127EB8].mkv"
+              },
+              {
+                "length": 1628948398,
+                "name": "[FFF] Kakumeiki Valvrave - 15 [BD][1080p-FLAC][533C7E95].mkv"
+              },
+              {
+                "length": 1742824011,
+                "name": "[FFF] Kakumeiki Valvrave - 16 [BD][1080p-FLAC][B293D642].mkv"
+              },
+              {
+                "length": 1495843755,
+                "name": "[FFF] Kakumeiki Valvrave - 17 [BD][1080p-FLAC][51300D1F].mkv"
+              },
+              {
+                "length": 1247742236,
+                "name": "[FFF] Kakumeiki Valvrave - 18 [BD][1080p-FLAC][FA8406AB].mkv"
+              },
+              {
+                "length": 1734055546,
+                "name": "[FFF] Kakumeiki Valvrave - 19 [BD][1080p-FLAC][5503B690].mkv"
+              },
+              {
+                "length": 1398208546,
+                "name": "[FFF] Kakumeiki Valvrave - 20 [BD][1080p-FLAC][83A316EA].mkv"
+              },
+              {
+                "length": 1993205987,
+                "name": "[FFF] Kakumeiki Valvrave - 21 [BD][1080p-FLAC][532376E2].mkv"
+              },
+              {
+                "length": 1442725638,
+                "name": "[FFF] Kakumeiki Valvrave - 22 [BD][1080p-FLAC][3D97BACE].mkv"
+              },
+              {
+                "length": 2218756952,
+                "name": "[FFF] Kakumeiki Valvrave - 23 [BD][1080p-FLAC][75E7449C].mkv"
+              },
+              {
+                "length": 2406577427,
+                "name": "[FFF] Kakumeiki Valvrave - 24 [BD][1080p-FLAC][0F5086A5].mkv"
+              },
+              {
+                "length": 147665339,
+                "name": "[FFF] Kakumeiki Valvrave - ED02 [BD][1080p-FLAC][5C0419E7].mkv"
+              },
+              {
+                "length": 153100921,
+                "name": "[FFF] Kakumeiki Valvrave - ED03 [BD][1080p-FLAC][AE623D74].mkv"
+              },
+              {
+                "length": 158995239,
+                "name": "[FFF] Kakumeiki Valvrave - ED04 [BD][1080p-FLAC][C735A4B4].mkv"
+              },
+              {
+                "length": 223429400,
+                "name": "[FFF] Kakumeiki Valvrave - OP03 [BD][1080p-FLAC][D33CF2C9].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "cv4c29uy1xumgy0",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "FFF",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-02 01:15:07.424Z",
+            "url": "/torrents.php?id=16612&torrentid=209740"
+          }
+        ]
+      },
+      "id": "9b60pagmbiwuv04",
+      "incomplete": false,
+      "notes": "Headpatter is UQW+FFF (gg)",
+      "theoreticalBest": "",
+      "trs": [
+        "ud6hxihaeq81nkq",
+        "hbc9lcd8esdvrue",
+        "4hczxgpk8oo1tla",
+        "cv4c29uy1xumgy0"
+      ],
+      "updated": "2025-08-02 01:15:07.531Z"
+    }
+  ]
+}

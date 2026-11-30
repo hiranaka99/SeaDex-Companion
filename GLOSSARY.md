@@ -44,8 +44,12 @@ _Avoid_: full release, complete series, batch
 A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own.
 _Avoid_: batch, franchise batch
 
+**Multi-season batch**:
+A release that numbers several seasons of a title in one run, without telling them apart (FFF's Valvrave the Liberator numbers two Sonarr seasons of 12 as 01–24). Recognised when the SeaDex entries of those seasons list the same torrent. Each season takes its own stretch of it, after the episodes of the earlier seasons.
+_Avoid_: whole release (a split season's), multi-series release (each series is numbered from 1), season batch (one season's episodes)
+
 **Season scope**:
-The files of a listed release that one season, part or split season takes: its own episodes, read the same way wherever they are counted, sized or downloaded. Files in extras folders, NC openings and endings, and the other series of a multi-series release are never in it; a release whose episode numbering does not fit the series' episode order takes none.
+The files of a listed release that one season, part or split season takes: its own episodes, read the same way wherever they are counted, sized or downloaded. Files in extras folders, NC openings and endings, the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Excluded release**:

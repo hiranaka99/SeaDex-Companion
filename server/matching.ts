@@ -183,8 +183,23 @@ export function effectiveSeasonParts(
 }
 
 /**
+ * Whether `copy` is listed in place of `listed`, another copy of the same release: a copy that fits the series'
+ * episode order before one that does not, as a torrent holding more than the season can number it another way, and
+ * then a copy with a torrent before one without.
+ */
+export function replacesCopy(
+  copy: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
+  listed: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
+  hasTorrent: { copy: boolean; listed: boolean },
+): boolean {
+  if (releaseForbidden(copy) !== releaseForbidden(listed)) return releaseForbidden(listed)
+  return hasTorrent.copy && !hasTorrent.listed
+}
+
+/**
  * The distinct releases of one season or cour, the chosen one first. Copies of one release on
- * several trackers collapse into the downloadable copy; a group's other releases stay listed.
+ * several trackers collapse into the downloadable copy, unless that one does not fit the series' episode order;
+ * a group's other releases stay listed.
  */
 export function orderedPartReleases(
   best: ReleaseCandidate,
@@ -194,7 +209,13 @@ export function orderedPartReleases(
   for (const release of [best, ...alternatives]) {
     const index = listings.findIndex(listing => sameRelease(listing, release, true))
     if (index < 0) listings.push(release)
-    else if (isDownloadable(release) && !isDownloadable(listings[index])) listings[index] = release
+    else if (
+      replacesCopy(release, listings[index], {
+        copy: isDownloadable(release),
+        listed: isDownloadable(listings[index]),
+      })
+    )
+      listings[index] = release
   }
   return listings.map((release, index) => [index === 0 || release.is_best ? 'best' : 'alt', release])
 }
