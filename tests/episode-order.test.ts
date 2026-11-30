@@ -373,8 +373,7 @@ test('the download preflight rejects a release excluded for its episode order, a
   ).items
   const { result } = await replayCatalog(items, {
     season: 2,
-    parts: [{ alid: 151799, episodes: 13 }],
-    seasonEpisodes: 13,
+    seasons: [{ season: 2, episodes: 13, parts: [{ alid: 151799, episodes: 13 }] }],
     episodeOrder: 'dvd',
     own: ['GetItTwisted'],
   })
@@ -415,8 +414,7 @@ test('no Usenet lookup or search is started for a release excluded for its episo
   ).items
   const { result } = await replayCatalog(items, {
     season: 2,
-    parts: [{ alid: 151799, episodes: 13 }],
-    seasonEpisodes: 13,
+    seasons: [{ season: 2, episodes: 13, parts: [{ alid: 151799, episodes: 13 }] }],
   })
   const index = result.releases.findIndex(release => release.releaseGroup === 'NAN0')
   const swept = prefetchPlan([result], new Set()).flatMap(entry => entry.releases.map(release => release.releaseGroup))
