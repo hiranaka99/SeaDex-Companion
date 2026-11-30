@@ -106,6 +106,12 @@ When the number of episodes in a release cannot match your series, the release c
 
 Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
 
+### Specials that come with a season
+
+Some releases carry a special beside a season's episodes, such as Mushoku Tensei's "Eris the Goblin Slayer" in a Season 1 batch. When a file's name labels it as one of the specials Sonarr lists for the series, such as `S00E01`, it is downloaded with the season or cour that Sonarr numbers it among, and Sonarr imports it onto that special. A special Sonarr numbers between seasons, or not at all, comes with the last season or cour that lists the release. Each special is downloaded once, never with two seasons. A file named only by number, such as `17.5`, or only by title is left out, because Sonarr would not import it.
+
+Release details name each such special, for example **Includes the special S00E01 Eris the Goblin Slayer**. The release size, the download size in a review, and the free-space check include it. Nothing else is judged by it: it doesn't make a release your target, doesn't count toward the per-episode size limit, and a season you hold without the special still counts as held, so no upgrade, notification, or tag comes from a special alone.
+
 ## Release preferences
 
 SeaDex often lists more than one best release for a season, such as a remux and a smaller encode. Under **Configuration → Release preferences** you choose which one SeaDex Companion targets:
