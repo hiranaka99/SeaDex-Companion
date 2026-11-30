@@ -52,6 +52,7 @@ function local(count: number): LocalSeason {
 const listing = (candidates: ReleaseCandidate[]): SeaDexEntry => ({
   url: 'https://seadex.moe/x/',
   notes: '-',
+  releases: [],
   seasons: { 0: { candidates } },
 })
 

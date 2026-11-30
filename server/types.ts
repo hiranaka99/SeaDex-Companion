@@ -154,6 +154,11 @@ export interface SeaDexSlot {
 export interface SeaDexEntry {
   url: string
   notes: string
+  /**
+   * The entry's releases as SeaDex lists them: one per torrent with every file it holds, or several complementary
+   * torrents merged, at the size and file count of the whole release. Empty when SeaDex lists no torrent.
+   */
+  releases: ReleaseCandidate[]
   seasons: Record<number, SeaDexSlot>
 }
 export interface ResolvedPart {

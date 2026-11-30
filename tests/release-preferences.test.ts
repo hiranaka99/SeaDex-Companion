@@ -96,7 +96,7 @@ function assess(
   const local = season(groups)
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
-    [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates } } }],
+    [42, { url: 'https://seadex.moe/42/', notes: '', releases: [], seasons: { 1: { candidates } } }],
   ])
   return assessSeason({
     item: item,
@@ -172,7 +172,7 @@ function assessCours(
     best: new Map<number, SeaDexEntry>(
       cours.map((candidates, index) => [
         42 + index,
-        { url: `https://seadex.moe/${42 + index}/`, notes: '', seasons: { 1: { candidates } } },
+        { url: `https://seadex.moe/${42 + index}/`, notes: '', releases: [], seasons: { 1: { candidates } } },
       ]),
     ),
     libraryKey: 'Sonarr:item1',
@@ -269,7 +269,9 @@ test('movies are not held to a per-episode limit', () => {
     season: 0,
     local: local,
     chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-    best: new Map([[42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 0: { candidates: [movie] } } }]]),
+    best: new Map([
+      [42, { url: 'https://seadex.moe/42/', notes: '', releases: [], seasons: { 0: { candidates: [movie] } } }],
+    ]),
     libraryKey: 'Radarr:item5',
     arrUrl: null,
     settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
@@ -708,7 +710,15 @@ test('results saved under the season scope that counted episodes make the next s
   const service = createScanService({
     seadexBest: async () =>
       new Map([
-        [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: publicAlternatives() } } }],
+        [
+          42,
+          {
+            url: 'https://seadex.moe/42/',
+            notes: '',
+            releases: [],
+            seasons: { 1: { candidates: publicAlternatives() } },
+          },
+        ],
       ]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
@@ -765,7 +775,9 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
   const service = createScanService({
     seadexBest: async () =>
-      new Map([[42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: listing } } }]]),
+      new Map([
+        [42, { url: 'https://seadex.moe/42/', notes: '', releases: [], seasons: { 1: { candidates: listing } } }],
+      ]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),

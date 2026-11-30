@@ -132,6 +132,7 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
           {
             url: 'https://seadex.moe/42/',
             notes: '',
+            releases: [],
             seasons: {
               0: {
                 candidates: [
@@ -208,6 +209,7 @@ test('an unmapped later season cannot inherit the first season recommendation', 
         {
           url: 'https://seadex.moe/42/',
           notes: '',
+          releases: [],
           seasons: {
             1: {
               candidates: [
@@ -258,6 +260,7 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
   const source = {
     url: 'https://seadex.moe/43/',
     notes: '',
+    releases: [],
     seasons: {
       1: { candidates: [{ ...candidate, source_files: [{ name: 'Show S01E01.mkv', length: 100 }] }] },
       2: { candidates: [{ ...candidate, source_files: [{ name: 'Show S02E01.mkv', length: 100 }] }] },
@@ -845,6 +848,7 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
       {
         url: 'https://seadex.moe/269/',
         notes: '-',
+        releases: [],
         seasons: {
           0: {
             candidates: [
@@ -869,6 +873,7 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
       {
         url: 'https://seadex.moe/116674/',
         notes: '-',
+        releases: [],
         seasons: {
           4: {
             candidates: [
@@ -892,6 +897,7 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
       {
         url: 'https://seadex.moe/159322/',
         notes: '-',
+        releases: [],
         seasons: {
           4: {
             candidates: [

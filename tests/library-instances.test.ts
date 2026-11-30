@@ -398,6 +398,7 @@ test('the same anime in two instances stays two results, two cards, and two sour
           {
             url: 'https://seadex.moe/42/',
             notes: '',
+            releases: [],
             seasons: {
               1: {
                 candidates: [

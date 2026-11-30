@@ -56,7 +56,7 @@ const catalog = (entries: Record<number, ReleaseCandidate[]>, season = 1) =>
   new Map<number, SeaDexEntry>(
     Object.entries(entries).map(([id, candidates]) => [
       Number(id),
-      { url: `https://seadex.moe/${id}/`, notes: '', seasons: { [season]: { candidates } } },
+      { url: `https://seadex.moe/${id}/`, notes: '', releases: [], seasons: { [season]: { candidates } } },
     ]),
   )
 const settings = (verify: boolean): AssessmentSettings => ({

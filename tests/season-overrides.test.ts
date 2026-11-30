@@ -32,6 +32,7 @@ const media = (id: number, sequel?: number): JsonObject => ({
 const catalog = (id: number): SeaDexEntry => ({
   url: `https://seadex.moe/${id}/`,
   notes: '-',
+  releases: [],
   seasons: {
     0: {
       candidates: [

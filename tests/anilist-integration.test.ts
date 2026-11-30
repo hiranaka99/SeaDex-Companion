@@ -58,7 +58,10 @@ function release(episodes: number[], season?: number): ReleaseCandidate {
 
 function catalog(candidate: ReleaseCandidate, bucket = 0): Map<number, SeaDexEntry> {
   return new Map([
-    [100, { url: 'https://seadex.moe/100', notes: '-', seasons: { [bucket]: { candidates: [candidate] } } }],
+    [
+      100,
+      { url: 'https://seadex.moe/100', notes: '-', releases: [], seasons: { [bucket]: { candidates: [candidate] } } },
+    ],
   ])
 }
 
@@ -223,6 +226,7 @@ test('a manual match to a different anime does not inherit a continuous season o
   sources.set(900, {
     url: 'https://seadex.moe/900',
     notes: '-',
+    releases: [],
     seasons: { 0: { candidates: [release(numbers(21))] } },
   })
   const result = assessSeason({
@@ -272,7 +276,12 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
       const candidate = release(numbers(id === 100 ? 366 : 13))
       candidate.info_hashes = [hash]
       candidate.torrent_files = [{ hash, files: candidate.source_files! }]
-      sources.set(id, { url: `https://seadex.moe/${id}`, notes: '-', seasons: { 0: { candidates: [candidate] } } })
+      sources.set(id, {
+        url: `https://seadex.moe/${id}`,
+        notes: '-',
+        releases: [],
+        seasons: { 0: { candidates: [candidate] } },
+      })
     }
     setState({ running: false, results: [], error: null })
     await createScanService({

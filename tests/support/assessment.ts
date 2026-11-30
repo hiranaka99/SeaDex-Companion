@@ -47,7 +47,9 @@ export function listedScope(
     season,
     local: seasons[season],
     chain,
-    best: new Map([[listed, { url: 'https://seadex.moe/x/', notes: '-', seasons: { 0: { candidates: [release] } } }]]),
+    best: new Map([
+      [listed, { url: 'https://seadex.moe/x/', notes: '-', releases: [], seasons: { 0: { candidates: [release] } } }],
+    ]),
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })

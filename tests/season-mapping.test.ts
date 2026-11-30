@@ -60,7 +60,12 @@ function release(group: string, count: number, best = false, hashCharacter = 'a'
 }
 
 function seadexEntry(alid: number, candidate: ReleaseCandidate, bucket = 0): SeaDexEntry {
-  return { url: `https://seadex.moe/${alid}/`, notes: '-', seasons: { [bucket]: { candidates: [candidate] } } }
+  return {
+    url: `https://seadex.moe/${alid}/`,
+    notes: '-',
+    releases: [],
+    seasons: { [bucket]: { candidates: [candidate] } },
+  }
 }
 
 async function makeChain(nodes: Map<number, JsonObject>) {
@@ -557,6 +562,7 @@ describe('release selection and combined cours', () => {
         {
           url: 'https://seadex.moe/300/',
           notes: '-',
+          releases: [],
           seasons: {},
         },
       ],
@@ -696,6 +702,7 @@ describe('release selection and combined cours', () => {
     const entry = (id: number, candidates: ReleaseCandidate[]) => ({
       url: `https://seadex.moe/${id}/`,
       notes: '-',
+      releases: [],
       seasons: { 2: { candidates } },
     })
     const best = new Map([
@@ -783,7 +790,7 @@ describe('release selection and combined cours', () => {
     const okay = release('Okay-Subs', 13, true, 'b')
     okay.size = 14600
     const best = new Map([
-      [100, { url: 'https://seadex.moe/100/', notes: '-', seasons: { 1: { candidates: [ntrx, okay] } } }],
+      [100, { url: 'https://seadex.moe/100/', notes: '-', releases: [], seasons: { 1: { candidates: [ntrx, okay] } } }],
     ])
     const chain = [
       {
@@ -925,6 +932,7 @@ describe('split seasons', () => {
         {
           url: 'https://seadex.moe/269/',
           notes: '-',
+          releases: [],
           seasons: {
             0: {
               candidates: [

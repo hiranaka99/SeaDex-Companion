@@ -399,7 +399,9 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
       exclusions: [],
     }),
     seadexBest: async () =>
-      new Map([[1, { url: 'https://seadex.moe/1', notes: '-', seasons: { 0: { candidates: [release] } } }]]),
+      new Map([
+        [1, { url: 'https://seadex.moe/1', notes: '-', releases: [], seasons: { 0: { candidates: [release] } } }],
+      ]),
     anilistChain: async () => assert.fail('Full manual coverage must skip automatic title and sequel lookup'),
     anilistSeason: (ids, saved, dependencies) =>
       anilistSeason(ids, saved, {
@@ -475,7 +477,7 @@ test('unrelated fully manual matches are batched without inferring a continuous 
       new Map(
         [1, 2].map(id => [
           id,
-          { url: `https://seadex.moe/${id}`, notes: '-', seasons: { 0: { candidates: [candidate] } } },
+          { url: `https://seadex.moe/${id}`, notes: '-', releases: [], seasons: { 0: { candidates: [candidate] } } },
         ]),
       ),
     anilistChain: async () => assert.fail('Full manual coverage must not use automatic lookup'),
@@ -575,6 +577,7 @@ test('scan history records torrent replacements once and ignores private-tracker
           {
             url: 'https://seadex.moe/1',
             notes: '-',
+            releases: [],
             seasons: {
               0: {
                 candidates: [
