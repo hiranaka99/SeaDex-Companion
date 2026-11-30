@@ -16,7 +16,7 @@ function release(part: string, fields: Partial<Release>): Release {
     tracker: 'Nyaa',
     quality: '1080p',
     tags: [],
-    size: 0,
+    size: batch.reduce((sum, file) => sum + file.length, 0),
     info_hashes: [HASH],
     torrent_available: true,
     torrent_files: [{ hash: HASH, files: batch }],
@@ -107,5 +107,12 @@ test('a release that selects two files for one episode, as from a multi-series r
   })
   assert.deepEqual(listingViolations(resultItem({ releases: [both] })), [
     `sam (Nyaa) selects 2 files for episode 1 in the season: "${episode(1)}", "${darkness}"`,
+  ])
+})
+
+test('a release listed at size 0 that selects no files is a listing violation, as it would be downloaded whole', () => {
+  const empty = release('Season', { part: undefined, size: 0, selected_files: [] })
+  assert.deepEqual(listingViolations(resultItem({ releases: [empty] })), [
+    'sam (Nyaa) is listed in the season at size 0 with no files selected',
   ])
 })

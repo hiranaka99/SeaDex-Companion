@@ -61,6 +61,11 @@ export interface ReleaseCandidate {
   episode_misfit?: EpisodeMisfit
   /** Average size of one of its episode files in the season it is listed for (`episodeBytes`); never saved. */
   episode_bytes?: number
+  /**
+   * The files a Sonarr season's part takes of a release it lists, which the listed release carries until its target
+   * is picked and then takes on; never saved.
+   */
+  season_scope?: Pick<ReleaseCandidate, 'file_count' | 'size' | 'selected_files'>
 }
 
 export interface ChainPart {

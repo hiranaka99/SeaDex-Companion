@@ -72,12 +72,9 @@ test('continuous seasons exhaust the original entry before mapping all four sequ
   )
   const item = show(Object.fromEntries([...counts, 52].map((count, index) => [index + 1, local(count)])))
   const entries = chain(366, 13, 13, 13, 13)
-  let offset = 0
   for (let season = 1; season <= 16; season++) {
     const resolved = resolveSeasonChainEntry(item, season, entries)
     assert.equal(resolved.entry?.id, 100)
-    assert.equal(resolved.seasonEpisodeOffset, offset)
-    offset += counts[season - 1]
   }
   assert.deepEqual(resolveSeasonChainEntry(item, 17, entries).entry?.ids, [101, 102, 103, 104])
 })

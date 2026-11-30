@@ -67,7 +67,8 @@ function filesByEpisode(files: string[]): Map<string, string[]> {
  * - a release excluded for its episode order is never the target and never offers a download, so it selects no
  *   files of its own;
  * - a release's selected files name each episode once, so a multi-series release never selects another series'
- *   files that share the part's episode numbers.
+ *   files that share the part's episode numbers;
+ * - a release that selects no files is listed at the size of its files, as it is downloaded whole.
  * Returns one sentence per broken rule, empty when the listing keeps them all.
  */
 export function listingViolations(result: ResultItem): string[] {
@@ -81,6 +82,11 @@ export function listingViolations(result: ResultItem): string[] {
       // Never downloaded, so it takes no file from another part.
       continue
     }
+    const listedSize = (release.torrent_files || [])
+      .flatMap(torrent => torrent.files)
+      .reduce((sum, file) => sum + file.length, 0)
+    if (!release.selected_files?.length && !release.size && listedSize > 0)
+      violations.push(`${label(release)} is listed in ${partOf(release)} at size 0 with no files selected`)
     for (const [episode, files] of filesByEpisode(release.selected_files || []))
       if (files.length > 1)
         violations.push(

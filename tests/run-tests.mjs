@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -8,7 +8,11 @@ import { createInterface } from 'node:readline'
 // TEST_REPORTER picks node's test reporter (`dot` prints a dot per test and the failures in full). With a
 // reporter set, the application's own log lines are left out of the output; the log file still gets them.
 const filters = process.argv.slice(2)
-const all = readdirSync('dist/tests').filter(file => file.endsWith('.test.js'))
+// The build never empties `dist`, so a test file deleted from `tests` leaves its compiled copy behind: only test
+// files whose source still exists run.
+const all = readdirSync('dist/tests').filter(
+  file => file.endsWith('.test.js') && existsSync(join('tests', file.replace(/\.js$/, '.ts'))),
+)
 const chosen = filters.length ? all.filter(file => filters.some(filter => file.includes(filter))) : all
 if (!chosen.length) {
   console.error(`No test file name contains ${filters.map(filter => `"${filter}"`).join(' or ')}.`)

@@ -31,9 +31,11 @@ import {
   mappedSeasonScopes,
   movieOrSpecialsScope,
   sameSource,
+  unscoped,
   type MappedPart,
 } from './season-scope.js'
-import type { EpisodeAnchor } from './episode-map.js'
+import { regularEpisodes, type EpisodeAnchor } from './episode-map.js'
+import { seriesEpisodes } from './library.js'
 import { sameRelease } from '../shared/releases.js'
 import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
@@ -49,7 +51,6 @@ import {
 
 export interface ResolvedSeasonChain {
   entry: ChainEntry | undefined
-  seasonEpisodeOffset: number
   multiSeasonSplit: boolean
   /** The title's split seasons, when `multiSeasonSplit` is set. */
   splitSeasons?: number[]
@@ -65,18 +66,18 @@ function localSeasonEpisodeCount(local?: LocalSeason): number {
 }
 
 export function resolveSeasonChainEntry(item: LocalItem, season: number, chain: ChainEntry[]): ResolvedSeasonChain {
-  if (season === 0) return { entry: chain[0], seasonEpisodeOffset: 0, multiSeasonSplit: false }
+  if (season === 0) return { entry: chain[0], multiSeasonSplit: false }
   const seasonNumbers = Object.keys(item.seasons || {})
     .map(Number)
     .filter(n => Number.isInteger(n) && n > 0)
     .sort((a, b) => a - b)
   if (seasonNumbers[0] !== 1 || !seasonNumbers.includes(season)) {
-    return { entry: chain.find(entry => entry.season === season), seasonEpisodeOffset: 0, multiSeasonSplit: false }
+    return { entry: chain.find(entry => entry.season === season), multiSeasonSplit: false }
   }
   let chainIndex = 0
   let seasonIndex = 0
   let aligned = false
-  const unresolved = { entry: undefined, seasonEpisodeOffset: 0, multiSeasonSplit: false }
+  const unresolved = { entry: undefined, multiSeasonSplit: false }
   while (seasonIndex < seasonNumbers.length && chainIndex < chain.length) {
     const currentSeason = seasonNumbers[seasonIndex]
     const localCount = localSeasonEpisodeCount(item.seasons[currentSeason])
@@ -96,12 +97,12 @@ export function resolveSeasonChainEntry(item: LocalItem, season: number, chain: 
     ) {
       let offset = 0
       let splitIndex = seasonIndex
-      const splits: { season: number; count: number; offset: number }[] = []
+      const splits: { season: number; count: number }[] = []
       while (splitIndex < seasonNumbers.length) {
         const splitSeason = seasonNumbers[splitIndex]
         const splitCount = localSeasonEpisodeCount(item.seasons[splitSeason])
         if (splitSeason !== splitIndex + 1 || splitCount <= 0 || offset + splitCount > chainCount) break
-        splits.push({ season: splitSeason, count: splitCount, offset })
+        splits.push({ season: splitSeason, count: splitCount })
         offset += splitCount
         splitIndex += 1
         if (offset === chainCount) break
@@ -109,9 +110,7 @@ export function resolveSeasonChainEntry(item: LocalItem, season: number, chain: 
       // A partial sum cannot establish that TVDB split a continuous entry.
       // The first season retains its title anchor; later seasons need review.
       if (offset !== chainCount)
-        return currentSeason === season
-          ? { entry: currentChain, seasonEpisodeOffset: 0, multiSeasonSplit: false }
-          : unresolved
+        return currentSeason === season ? { entry: currentChain, multiSeasonSplit: false } : unresolved
       const split = splits.find(part => part.season === season)
       if (split)
         return {
@@ -121,7 +120,6 @@ export function resolveSeasonChainEntry(item: LocalItem, season: number, chain: 
             episodeCount: split.count,
             parts: [{ ...currentChain.parts[0], episodeCount: split.count }],
           },
-          seasonEpisodeOffset: split.offset,
           multiSeasonSplit: true,
           splitSeasons: splits.map(part => part.season),
           spanEpisodes: chainCount,
@@ -159,7 +157,6 @@ export function resolveSeasonChainEntry(item: LocalItem, season: number, chain: 
             banner: first.banner,
             episodeCount: mergedEpisodes,
           },
-          seasonEpisodeOffset: 0,
           multiSeasonSplit: false,
         }
       }
@@ -172,47 +169,44 @@ export function resolveSeasonChainEntry(item: LocalItem, season: number, chain: 
     }
 
     if (currentSeason === season) {
-      return { entry: currentChain, seasonEpisodeOffset: 0, multiSeasonSplit: false }
+      return { entry: currentChain, multiSeasonSplit: false }
     }
     if (nextSeason !== undefined && !nextLocalCount && chainCount > localCount) return unresolved
     seasonIndex += 1
     chainIndex += 1
   }
-  return { entry: undefined, seasonEpisodeOffset: 0, multiSeasonSplit: false }
+  return { entry: undefined, multiSeasonSplit: false }
 }
 
 /**
- * Every episode Sonarr lists for the series. An item read without its episode list has those of the seasons it shows,
- * numbered absolutely in order.
+ * Every episode Sonarr lists for the series. An item read without its episode list has those of the regular seasons
+ * it shows, read as Sonarr's episodes without absolute numbers are, so numbered absolutely in order.
  */
 function sonarrEpisodes(item: LocalItem): SonarrEpisode[] {
   if (item.episodes) return item.episodes
-  let absolute = 0
-  return Object.entries(item.seasons || {})
-    .map(([season, local]) => ({ season: Number(season), local }))
-    .filter(({ season }) => Number.isInteger(season) && season > 0)
-    .sort((left, right) => left.season - right.season)
-    .flatMap(({ season, local }) => {
+  return seriesEpisodes(
+    Object.entries(item.seasons || {}).flatMap(([season, local]) => {
+      if (!(Number(season) > 0)) return []
       const numbers = local.episode_numbers?.length
-        ? [...new Set(local.episode_numbers)].filter(number => Number.isSafeInteger(number) && number > 0)
+        ? new Set(local.episode_numbers)
         : Array.from({ length: localSeasonEpisodeCount(local) }, (_, index) => index + 1)
-      return numbers.sort((left, right) => left - right).map(episode => ({ season, episode, absolute: ++absolute }))
-    })
+      return [...numbers].map(episodeNumber => ({ seasonNumber: Number(season), episodeNumber }))
+    }),
+  )
 }
-
-/** The series' regular Sonarr episodes, in season and episode order. */
-const regularEpisodes = (item: LocalItem) =>
-  sonarrEpisodes(item)
-    .filter(episode => episode.season > 0 && episode.episode > 0)
-    .sort((left, right) => left.season - right.season || left.episode - right.episode)
 
 /**
  * Where each of a season's parts stands in Sonarr, the episode map's anchor: the Sonarr episodes the parts share out
  * (`effectiveSeasonParts`), and for a share of a split season the place among the series' regular episodes where its
  * entry starts, the first episode of the first split season.
  */
-function seasonAnchors(item: LocalItem, season: number, parts: ChainPart[], splitSeasons?: number[]): EpisodeAnchor[] {
-  const regular = regularEpisodes(item)
+function seasonAnchors(
+  episodes: SonarrEpisode[],
+  season: number,
+  parts: ChainPart[],
+  splitSeasons?: number[],
+): EpisodeAnchor[] {
+  const regular = regularEpisodes(episodes)
   const own = regular.filter(episode => episode.season === season).map(episode => episode.episode)
   const entryStart = splitSeasons?.length ? regular.findIndex(episode => episode.season === splitSeasons[0]) + 1 : 0
   return parts.map(part => ({
@@ -222,13 +216,43 @@ function seasonAnchors(item: LocalItem, season: number, parts: ChainPart[], spli
   }))
 }
 
-/** The title's other Sonarr seasons, each with the chain entry AniList matches to it. */
-function otherSeasonEntries(item: LocalItem, season: number, chain: ChainEntry[]) {
-  const seasons = [...new Set(regularEpisodes(item).map(episode => episode.season))].filter(other => other !== season)
-  return seasons.flatMap(other => {
+/**
+ * The title's other Sonarr seasons whose SeaDex entries list the same source as a release of `season`, the evidence
+ * that it is a multi-season batch: those whose chain entry AniList matches has a SeaDex entry listing it, and a split
+ * season's other split seasons, as a split season's releases are its entry's.
+ */
+function seasonsAlsoListing(
+  item: LocalItem,
+  episodes: SonarrEpisode[],
+  season: number,
+  {
+    chain,
+    best,
+    own,
+    splitSeasons = [],
+  }: { chain: ChainEntry[]; best: Map<number, SeaDexEntry>; own: ChainPart[]; splitSeasons?: number[] },
+): (release: ReleaseCandidate) => number[] {
+  const ownIds = new Set(own.map(part => part.id))
+  const others = [...new Set(regularEpisodes(episodes).map(episode => episode.season))].flatMap(other => {
+    if (other === season) return []
     const { entry } = resolveSeasonChainEntry(item, other, chain)
     return entry ? [{ season: other, entry }] : []
   })
+  const split = splitSeasons.filter(other => other !== season)
+  return release => [
+    ...split,
+    ...others.flatMap(other =>
+      entryParts(other.entry).some(
+        part =>
+          !ownIds.has(part.id) &&
+          Object.values(best.get(part.id)?.seasons || {}).some(slot =>
+            slot.candidates.some(listed => sameSource(listed, release)),
+          ),
+      )
+        ? [other.season]
+        : [],
+    ),
+  ]
 }
 
 /** Settings that change how a season is judged; a change makes earlier results incomparable. */
@@ -412,35 +436,25 @@ export function assessSeason({
   const mapsEpisodes = item.arr === 'Sonarr' && season > 0
   const anilistEpisodes = (index: number) =>
     multiSeasonSplit ? Number(spanEpisodes || 0) : Number(anilistParts[index]?.episodeCount || 0)
-  const ownIds = new Set(anilistParts.map(part => part.id))
   // A Sonarr season's scope is decided through the episode map. AniList says which SeaDex entry is which Sonarr season
   // and where its parts start; the anchors are Sonarr's episodes.
-  const mappedAnchors = seasonAnchors(item, season, parts, multiSeasonSplit ? splitSeasons : undefined)
-  const otherSeasons = mapsEpisodes ? otherSeasonEntries(item, season, chain) : []
+  const episodes = mapsEpisodes ? sonarrEpisodes(item) : []
+  const anchors = seasonAnchors(episodes, season, parts, multiSeasonSplit ? splitSeasons : undefined)
   const mappedScopes = mapsEpisodes
     ? mappedSeasonScopes({
-        episodes: sonarrEpisodes(item),
+        episodes,
         parts: parts.map((part, index): MappedPart => ({
-          anchor: mappedAnchors[index],
+          anchor: anchors[index],
           titles: partTitles(part),
           anilistEpisodes: anilistEpisodes(index),
           candidates: partSlots[index]?.candidates || [],
         })),
-        // A split season's releases are its entry's, which holds the other split seasons too.
-        alsoListedFor: candidate => [
-          ...(multiSeasonSplit ? (splitSeasons || []).filter(other => other !== season) : []),
-          ...otherSeasons.flatMap(other =>
-            entryParts(other.entry).some(
-              part =>
-                !ownIds.has(part.id) &&
-                Object.values(best.get(part.id)?.seasons || {}).some(slot =>
-                  slot.candidates.some(listed => sameSource(listed, candidate)),
-                ),
-            )
-              ? [other.season]
-              : [],
-          ),
-        ],
+        alsoListedFor: seasonsAlsoListing(item, episodes, season, {
+          chain,
+          best,
+          own: anilistParts,
+          ...(multiSeasonSplit ? { splitSeasons } : {}),
+        }),
         ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
       })
     : undefined
@@ -472,8 +486,6 @@ export function assessSeason({
     // takes files of, and a split season only those holding all its own episodes; a split season's release is
     // compared as its own episodes, any other as listed.
     const mapped = mappedScopes?.[partIndex]
-    /** The season scope of each release listed for the part, by the release as listed. */
-    const scopes = new Map<ReleaseCandidate, ReleaseCandidate>()
     const listedCandidates = slot.candidates.map((candidate, index) => {
       const episode_bytes = episodeBytes(
         candidate,
@@ -485,14 +497,16 @@ export function assessSeason({
       if (!mapped) return { ...candidate, episode_bytes }
       const scoped = mapped[index]
       if (!scoped) return null
-      const { selected_files: _selected, ...unscoped } = candidate
-      const listed: ReleaseCandidate = {
-        ...(multiSeasonSplit ? scoped : unscoped),
+      return {
+        ...(multiSeasonSplit ? scoped : unscoped(candidate)),
         ...(scoped.episode_misfit ? { episode_misfit: scoped.episode_misfit } : {}),
         episode_bytes,
+        season_scope: {
+          file_count: scoped.file_count,
+          size: scoped.size,
+          ...(scoped.selected_files ? { selected_files: scoped.selected_files } : {}),
+        },
       }
-      scopes.set(listed, scoped)
-      return listed
     })
     const slotCandidates = listedCandidates.flatMap(listed => (listed ? [listed] : []))
     // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
@@ -510,7 +524,7 @@ export function assessSeason({
       unavailableParts.push({ label: partName(label), reason: PRIVATE_ONLY_REASON })
       continue
     }
-    const excluded = (candidate: ReleaseCandidate): ReleaseCandidate => {
+    const withExclusion = (candidate: ReleaseCandidate): ReleaseCandidate => {
       const misfit = candidate.episode_misfit
       if (misfit)
         return {
@@ -521,13 +535,7 @@ export function assessSeason({
       const reason = exclusionReason(candidate, releaseEpisodes(part), preferences)
       return reason ? { ...candidate, excluded_by: reason, excluded_kind: 'preferences' } : candidate
     }
-    const noteExclusion = (candidate: ReleaseCandidate): ReleaseCandidate => {
-      const noted = excluded(candidate)
-      const scoped = scopes.get(candidate)
-      if (scoped) scopes.set(noted, scoped)
-      return noted
-    }
-    const eligibleCandidates = (publicCandidates.length ? publicCandidates : ownedPrivate).map(noteExclusion)
+    const eligibleCandidates = (publicCandidates.length ? publicCandidates : ownedPrivate).map(withExclusion)
     // A release whose numbering does not fit is never the target, like any excluded release; another can be.
     let [selected, alternatives] = pickBest(eligibleCandidates, releaseEpisodes(part), preferences)
     // When the preferences or the episode order exclude every release, SeaDex's own pick still shows what the
@@ -537,7 +545,7 @@ export function assessSeason({
       [selected, alternatives] = pickBest(eligibleCandidates, releaseEpisodes(part), DEFAULT_RELEASE_PREFERENCES, {
         seadexPick: true,
       })
-    if (publicCandidates.length) alternatives = [...alternatives, ...ownedPrivate.map(noteExclusion)]
+    if (publicCandidates.length) alternatives = [...alternatives, ...ownedPrivate.map(withExclusion)]
     // Reachable mode: a target Prowlarr cannot fetch gives way to the pick among the releases that can be fetched,
     // public ones and those on a covered tracker: a best-flagged one, or an alternative when none is flagged.
     // Where SeaDex lists nothing else that can be fetched, the target stays.
@@ -558,8 +566,6 @@ export function assessSeason({
             excluded_by: unreachableTrackerReason(chosen.tracker),
             excluded_kind: 'unreachable_tracker',
           }
-          const scoped = scopes.get(chosen)
-          if (scoped) scopes.set(replaced, scoped)
         }
         selected = replacement
         alternatives = eligibleCandidates
@@ -577,8 +583,8 @@ export function assessSeason({
     }
     resolvedOutcome.push(outcomes.length)
     outcomes.push('resolved')
-    // A release that does not fit is never downloaded, so it selects no files: its season scope would keep the first
-    // episodes of a longer release, which is how a 30-segment release would pass for a 13-episode season.
+    // Each listed release takes the files its season scope selects; one that does not fit the episode order is never
+    // downloaded and selects none.
     const scope = (release: ReleaseCandidate): ReleaseCandidate => {
       if (!mapped)
         return movieOrSpecialsScope(release, {
@@ -587,15 +593,8 @@ export function assessSeason({
           episodes: releaseEpisodes(part),
           start,
         })
-      const scoped = scopes.get(release)
-      if (!scoped) return release
-      const { selected_files: _selected, ...unscoped } = release
-      return {
-        ...unscoped,
-        file_count: scoped.file_count,
-        size: scoped.size,
-        ...(scoped.selected_files ? { selected_files: scoped.selected_files } : {}),
-      }
+      const { season_scope: scoped, ...listed } = release
+      return scoped ? { ...unscoped(listed), ...scoped } : release
     }
     resolved.push({
       label,

@@ -167,7 +167,14 @@ export interface EpisodeMap {
   misfit?: EpisodeMisfit
 }
 
-const key = (episode: EpisodeRef) => `${episode.season}:${episode.episode}`
+/** A Sonarr episode as one string, `season:episode`, to look it up or count it once. */
+export const episodeKey = (episode: EpisodeRef) => `${episode.season}:${episode.episode}`
+
+/** A series' regular Sonarr episodes, in season and episode order: every episode outside season 0. */
+export const regularEpisodes = (episodes: SonarrEpisode[]): SonarrEpisode[] =>
+  episodes
+    .filter(episode => episode.season > 0 && episode.episode > 0)
+    .sort((left, right) => left.season - right.season || left.episode - right.episode)
 
 /** Sonarr's regular episodes of one series in season and episode order, ready for lookups. */
 interface EpisodeIndex {
@@ -181,14 +188,12 @@ interface EpisodeIndex {
 }
 
 function episodeIndex(episodes: SonarrEpisode[]): EpisodeIndex {
-  const regular = episodes
-    .filter(episode => episode.season > 0 && episode.episode > 0)
-    .sort((left, right) => left.season - right.season || left.episode - right.episode)
+  const regular = regularEpisodes(episodes)
   return {
     regular,
     specials: episodes.filter(episode => episode.season === 0),
     seasonEnd: new Map(regular.map((episode, place) => [episode.season, place])),
-    place: new Map(regular.map((episode, place) => [key(episode), place])),
+    place: new Map(regular.map((episode, place) => [episodeKey(episode), place])),
     byAbsolute: new Map(regular.flatMap(episode => (episode.absolute ? [[episode.absolute, episode] as const] : []))),
   }
 }
@@ -220,13 +225,13 @@ function numberings(
   const known = (season: number) => season === anchor.season || listed.has(season)
   const exact: Numbering = ({ episode }) => {
     if (episode.season === null) return index.byAbsolute.get(episode.episode) ?? null
-    const place = index.place.get(key({ season: episode.season, episode: episode.episode }))
+    const place = index.place.get(episodeKey({ season: episode.season, episode: episode.episode }))
     return place === undefined ? null : index.regular[place]
   }
   // A label past its season's end, as the next seasons' episodes.
   const pastEnd: Numbering = ({ episode }) => {
     if (episode.season === null) return null
-    const start = index.place.get(key({ season: episode.season, episode: 1 }))
+    const start = index.place.get(episodeKey({ season: episode.season, episode: 1 }))
     const end = index.seasonEnd.get(episode.season)
     if (start === undefined || end === undefined || start + episode.episode - 1 <= end) return null
     return index.regular[start + episode.episode - 1] ?? null
@@ -264,10 +269,10 @@ function numberings(
 
 /** Where the anchor's entry and the anchor itself start, as places in the series' regular episodes. */
 function starts(index: EpisodeIndex, anchor: EpisodeAnchor) {
-  const seasonStart = index.place.get(key({ season: anchor.season, episode: 1 }))
+  const seasonStart = index.place.get(episodeKey({ season: anchor.season, episode: 1 }))
   return {
     entryStart: anchor.entryStart === undefined ? seasonStart : anchor.entryStart - 1,
-    partStart: index.place.get(key({ season: anchor.season, episode: anchor.episodes[0] })),
+    partStart: index.place.get(episodeKey({ season: anchor.season, episode: anchor.episodes[0] })),
   }
 }
 
@@ -333,7 +338,7 @@ export function mapEpisodes({
 }: EpisodeMapInput): EpisodeMap {
   const index = episodeIndex(episodes)
   const numbered = numberedEpisodes(files).filter(({ episode }) => episode.season !== 0)
-  const target = new Set(anchor.episodes.map(episode => key({ season: anchor.season, episode })))
+  const target = new Set(anchor.episodes.map(episode => episodeKey({ season: anchor.season, episode })))
   const primary = primarySeason(numbered, anchor.season)
   const tried = numberings(index, anchor, numbered, primary, new Set(alsoListedFor)).map(numbering => {
     const landed = numbered.flatMap(item => {
@@ -341,14 +346,16 @@ export function mapEpisodes({
       return to ? [{ ...item, to }] : []
     })
     // Where files of several series land on one episode, the season's own series keeps its files.
-    const placed = new Map(seriesFiles(landed, titles, item => key(item.to)).map(item => [item.file, item.to] as const))
+    const placed = new Map(
+      seriesFiles(landed, titles, item => episodeKey(item.to)).map(item => [item.file, item.to] as const),
+    )
     const distinct = (keep: (episode: SonarrEpisode) => boolean) =>
-      new Set([...placed.values()].filter(keep).map(key)).size
+      new Set([...placed.values()].filter(keep).map(episodeKey)).size
     return {
       numbering,
       placed,
       score: [
-        distinct(episode => target.has(key(episode))),
+        distinct(episode => target.has(episodeKey(episode))),
         distinct(() => true),
         distinct(episode => episode.season === anchor.season),
       ],
@@ -375,7 +382,7 @@ export function mapEpisodes({
     const to = file === leading ? special : best.placed.get(file)
     return { file, episode: to ? { season: to.season, episode: to.episode } : null }
   })
-  const own = ({ episode }: PlacedFile) => episode !== null && target.has(key(episode))
+  const own = ({ episode }: PlacedFile) => episode !== null && target.has(episodeKey(episode))
   // A file whose episode cannot be read may be any episode of the entry.
   const whole = !placed.some(own) && holdsUnreadEpisodes(files)
   // The leading episode is the first part's.
@@ -426,16 +433,12 @@ function episodeMisfit(
   anilistEpisodes: number | undefined,
 ): EpisodeMisfit | undefined {
   const beyond = new Set(
-    numbered
-      .filter(
-        ({ file, episode }) =>
-          episode.season !== null &&
-          episode.episode >= 1 &&
-          index.seasonEnd.has(episode.season) &&
-          !index.place.has(key({ season: episode.season, episode: episode.episode })) &&
-          !placed.has(file),
-      )
-      .map(({ episode }) => `${episode.season}:${episode.episode}`),
+    numbered.flatMap(({ file, episode }) => {
+      if (episode.season === null || episode.episode < 1 || !index.seasonEnd.has(episode.season) || placed.has(file))
+        return []
+      const labelled = episodeKey({ season: episode.season, episode: episode.episode })
+      return index.place.has(labelled) ? [] : [labelled]
+    }),
   )
   const count = new Set(own.map(({ episode }) => episode.episode)).size
   const start = anchor.entryStart === undefined ? undefined : anchor.entryStart - 1

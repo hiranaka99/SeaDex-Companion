@@ -47,7 +47,7 @@
         "patterns": [
           {
             "group": ["**/shared/releases.js", "./releases.js"],
-            "importNames": ["episodeFromFilename", "episodeTitle"],
+            "importNames": ["episodeFromFilename", "episodeTitle", "episodeName"],
             "message": "Read a release's episodes through server/season-scope.ts or server/episode-map.ts, the one reading of them."
           }
         ]

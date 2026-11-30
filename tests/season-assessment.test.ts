@@ -180,6 +180,31 @@ test('a multi-season batch labelled S01E01–S01E24 gives each of two seasons it
   assert.equal(takes(second), 'Eps 13–24')
 })
 
+test('a multi-season batch both seasons list never selects one file in both seasons', () => {
+  const batches = [
+    release('Labelled', labelled('Labelled', 1, range(1, 24))),
+    release('Unlabelled', unlabelled('Unlabelled', range(1, 24))),
+  ]
+  const best = new Map([
+    [100, listing(batches)],
+    [200, listing(batches)],
+  ])
+  const chain = [entry(1, 100, 12), entry(2, 200, 12)]
+  const selected = (season: number, group: string) =>
+    row(assess({ seasons: { 1: 12, 2: 12 }, season, chain, best }), group).selected_files || []
+  for (const { releaseGroup } of batches) {
+    const first = selected(1, releaseGroup)
+    const second = selected(2, releaseGroup)
+    assert.equal(first.length, 12, `${releaseGroup} selects Season 1's episodes`)
+    assert.equal(second.length, 12, `${releaseGroup} selects Season 2's episodes`)
+    assert.deepEqual(
+      first.filter(file => second.includes(file)),
+      [],
+      `${releaseGroup} selects no file in both seasons`,
+    )
+  }
+})
+
 test('a batch labelled S01E01–S01E24 that only the first season lists does not fit a season of 12, and names both counts', () => {
   const batch = release('Batch', labelled('Batch', 1, range(1, 24)))
   const result = assess({
@@ -209,6 +234,21 @@ test("a release labelled past the series' end is excluded, with both counts in t
   assert.equal(listed.selected_files, undefined)
   assert.match(listed.excluded_by || '', /numbers Season 1 as 30 episodes, but your series has 13/)
   assert.equal(row(result, 'Fitting').target, true)
+})
+
+test('a release numbered past every episode the series has is taken whole, at its own size', () => {
+  // Unlabelled 25–36 for Season 2 of a series of two seasons of 12: no file is any episode Sonarr has.
+  const batch = release('Beyond', unlabelled('Beyond', range(25, 36)))
+  const result = assess({
+    seasons: { 1: 12, 2: 12 },
+    season: 2,
+    chain: [entry(1, 100, 12), entry(2, 200, 12)],
+    best: new Map([[200, listing([batch])]]),
+  })
+  const listed = row(result, 'Beyond')
+  assert.equal(listed.excluded_by, undefined)
+  assert.equal(takes(listed), 'whole torrent')
+  assert.equal(listed.size, batch.size)
 })
 
 test('a series Sonarr numbers without absolute numbers gives an unlabelled batch its episodes counted in order', () => {
