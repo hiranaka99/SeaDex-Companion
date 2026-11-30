@@ -26,9 +26,17 @@ import {
   movieOrSpecialsScope,
   sameSource,
   unscoped,
+  withBundledSpecials,
+  type ListingSeason,
   type MappedPart,
 } from './season-scope.js'
-import { layoutSeasons, type LayoutPart, type SeasonLayout, type SeasonMatch } from './season-layout.js'
+import {
+  layoutSeasons,
+  type LayoutPart,
+  type OtherSeason,
+  type SeasonLayout,
+  type SeasonMatch,
+} from './season-layout.js'
 import { sameRelease } from '../shared/releases.js'
 import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
@@ -45,21 +53,33 @@ import {
 /**
  * The title's other Sonarr seasons whose SeaDex entries list the same source as a release of the season laid out, the
  * evidence that it is a multi-season batch: a split season's other split seasons, as a split season's releases are
- * its entry's, and the other seasons with a part whose SeaDex entry lists it.
+ * its entry's, and the other seasons with a part whose SeaDex entry lists it. Each comes with the stretches of
+ * Sonarr's absolute numbering its parts listing the release hold, which say whether it takes a bundled special.
  */
 function seasonsAlsoListing(
   laid: SeasonLayout,
   catalog: Map<number, SeaDexEntry>,
-): (release: ReleaseCandidate) => number[] {
-  const split = (laid.split?.seasons || []).filter(other => other !== laid.season)
-  return release => [
-    ...split,
-    ...laid.otherSeasons.flatMap(other =>
-      other.ids.some(id => (catalog.get(id)?.releases || []).some(listed => sameSource(listed, release)))
-        ? [other.season]
-        : [],
-    ),
-  ]
+): (release: ReleaseCandidate) => ListingSeason[] {
+  const split = new Set((laid.split?.seasons || []).filter(other => other !== laid.season))
+  const stretches = (parts: OtherSeason['parts']) =>
+    parts.flatMap(part => (part.absoluteStretch ? [part.absoluteStretch] : []))
+  return release => {
+    const listing = new Map<number, ListingSeason>()
+    for (const season of split) {
+      const other = laid.otherSeasons.find(found => found.season === season)
+      listing.set(season, { season, stretches: stretches(other?.parts || []) })
+    }
+    for (const other of laid.otherSeasons) {
+      const listed = other.parts.filter(
+        part =>
+          other.ids.includes(part.id) &&
+          (catalog.get(part.id)?.releases || []).some(candidate => sameSource(candidate, release)),
+      )
+      if (listed.length && !listing.has(other.season))
+        listing.set(other.season, { season: other.season, stretches: stretches(listed) })
+    }
+    return [...listing.values()]
+  }
 }
 
 /** Settings that change how a season is judged; a change makes earlier results incomparable. */
@@ -249,6 +269,7 @@ function assessSeason(
           anchor: part.anchor,
           titles: part.titles,
           anilistEpisodes: part.anilistEpisodes,
+          ...(part.absoluteStretch ? { absoluteStretch: part.absoluteStretch } : {}),
           candidates: partCandidates(part) || [],
         })),
         alsoListedFor: seasonsAlsoListing(laid, catalog),
@@ -382,8 +403,8 @@ function assessSeason(
     }
     resolvedOutcome.push(outcomes.length)
     outcomes.push('resolved')
-    // Each listed release takes the files its season scope selects; one that does not fit the episode order is never
-    // downloaded and selects none.
+    // Each listed release takes the files its season scope selects, and its bundled specials, which the pick ignored;
+    // one that does not fit the episode order is never downloaded and selects none.
     const scope = (release: ReleaseCandidate): ReleaseCandidate => {
       if (!mapped) {
         const { labelled_season: _labelled, ...listed } = release
@@ -396,8 +417,8 @@ function assessSeason(
       }
       const { season_scope: scoped, ...listed } = release
       if (!scoped) return release
-      const { missing_episodes: _missing, ...files } = scoped
-      return { ...unscoped(listed), ...files }
+      const { missing_episodes: _missing, bundled_specials: bundled, ...files } = scoped
+      return withBundledSpecials({ ...unscoped(listed), ...files }, bundled)
     }
     resolved.push({
       label,

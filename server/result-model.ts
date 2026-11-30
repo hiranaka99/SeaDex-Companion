@@ -33,6 +33,18 @@ function privateSources(value: unknown): Release['private_sources'] {
   })
   return sources.length ? sources : undefined
 }
+/** Bundled specials survive only whole: a special's episode number and its file, and its title when it has one. */
+function bundledSpecials(value: unknown): Pick<Release, 'bundled_specials'> {
+  if (!Array.isArray(value)) return {}
+  const specials = value.flatMap(raw => {
+    const special = asRecord(raw)
+    const episode = positiveCount(special.episode)
+    const file = text(special.file)
+    if (episode === null || !file) return []
+    return [{ episode, ...(text(special.title) ? { title: String(special.title) } : {}), file }]
+  })
+  return specials.length ? { bundled_specials: specials } : {}
+}
 /** Season numbers, distinct and in order; anything else is dropped. */
 const seasonList = (value: unknown): number[] =>
   Array.isArray(value)
@@ -102,6 +114,7 @@ function readResults(value: unknown[]): ResultItem[] {
           ...(text(source.url) ? { url: String(source.url) } : {}),
           ...(trackerUrl(source.tracker_url) ? { tracker_url: trackerUrl(source.tracker_url) } : {}),
           ...(strings(source.selected_files).length ? { selected_files: strings(source.selected_files) } : {}),
+          ...bundledSpecials(source.bundled_specials),
           ...(source.target === true ? { target: true } : {}),
           ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
           ...(source.files_match === true ? { files_match: true } : {}),

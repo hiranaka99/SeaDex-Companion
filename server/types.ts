@@ -14,7 +14,14 @@ export type {
   ReleasePreferences,
   PrivateSource,
 } from '../shared/contracts.js'
-import type { EpisodeMisfit, ExclusionKind, PrivateSource, ResultItem, ScanTrigger } from '../shared/contracts.js'
+import type {
+  BundledSpecial,
+  EpisodeMisfit,
+  ExclusionKind,
+  PrivateSource,
+  ResultItem,
+  ScanTrigger,
+} from '../shared/contracts.js'
 import type { TorrentFiles } from '../shared/download-estimate.js'
 
 /** Limits a scan to specific library items. Absent means the whole library. */
@@ -55,6 +62,8 @@ export interface ReleaseCandidate {
   /** Torrents SeaDex lists without a public info hash, identified by their files. */
   private_sources?: PrivateSource[]
   selected_files?: string[]
+  /** The bundled specials a listed release is downloaded with, which its selected files and size include. */
+  bundled_specials?: BundledSpecial[]
   /** Why this candidate is never targeted. */
   excluded_by?: string
   excluded_kind?: ExclusionKind
@@ -79,8 +88,9 @@ export interface ReleaseCandidate {
 }
 
 /**
- * The season scope of a release one Sonarr season's part lists: the files the part takes, their size, and the part's
- * episodes no file lands on.
+ * The season scope of a release one Sonarr season's part lists: the files the part takes of its own episodes, their
+ * size, and the part's episodes no file lands on, which the pick and the per-episode size limit judge; and beside
+ * them the part's bundled specials, which they ignore.
  */
 export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_files'> {
   /** The episodes the part's files are placed on; of a release taken whole, its video files. */
@@ -90,6 +100,14 @@ export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_f
    * its episodes it holds, and for one excluded for its episode order.
    */
   missing_episodes?: number[]
+  /** The part's bundled specials of the release, outside `size` and `selected_files`. */
+  bundled_specials?: BundledSpecialFile[]
+}
+
+/** A bundled special as a season scope takes it: Sonarr's special, and the release's file of it. */
+export interface BundledSpecialFile {
+  special: SonarrEpisode
+  file: { name: string; length: number }
 }
 
 export interface ChainPart {
