@@ -159,8 +159,13 @@ export function movieOrSpecialsScope(
     numbered.filter(({ episode }) => selected.has(episode.episode)),
     item => item.file,
   ).map(item => item.file)
-  const paths = new Set(files.map(file => normalizeTorrentPath(file.name)))
-  if (listed.every(file => paths.has(normalizeTorrentPath(file.name)))) return release
+  if (
+    namesEveryFile(
+      release,
+      files.map(file => file.name),
+    )
+  )
+    return release
   return withFiles(release, files, chosen.length)
 }
 
@@ -201,19 +206,8 @@ export interface MappedPart {
   titles: string[]
   /** AniList's episode count of the part's entry; of a split season, that of the whole entry. */
   anilistEpisodes: number
-  /** The stretch of Sonarr's absolute numbering the part holds, when it is known. */
-  absoluteStretch?: AbsoluteStretch
   /** Every release of the part's SeaDex entry; the map says which of them the part lists. */
   candidates: ReleaseCandidate[]
-}
-
-/**
- * Another Sonarr season of the title whose SeaDex entries list a release, with the stretches of Sonarr's absolute
- * numbering its parts that list it hold, where they are known.
- */
-export interface ListingSeason {
-  season: number
-  stretches: AbsoluteStretch[]
 }
 
 /** A Sonarr season's parts, and what the episode map reads their releases against. */
@@ -223,13 +217,30 @@ export interface MappedSeason {
   /** The season's parts in order: its only part, its cours, or the season's share of a split season. */
   parts: MappedPart[]
   /** The title's other Sonarr seasons whose SeaDex entries list the same source as a release. */
-  alsoListedFor: (release: ReleaseCandidate) => ListingSeason[]
+  alsoListedFor: (release: ReleaseCandidate) => number[]
   /** The series' episode order, when Sonarr reports one. */
   episodeOrder?: string
 }
 
 /** A release as one Sonarr season's part lists it, with what the part takes of it, its `season_scope`. */
 export type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
+
+/** Items grouped by the source of their release: those sharing a torrent, or a private tracker's file list, are one. */
+function bySource<Item extends { candidate: ReleaseCandidate }>(items: Item[]): Item[][] {
+  const sources: Item[][] = []
+  for (const item of items) {
+    const source = sources.find(members => members.some(member => sameSource(member.candidate, item.candidate)))
+    if (source) source.push(item)
+    else sources.push([item])
+  }
+  return sources
+}
+
+/** Whether `names` hold every file a release lists, so a selection of them is the whole release. */
+function namesEveryFile(release: ReleaseCandidate, names: string[]): boolean {
+  const paths = new Set(names.map(normalizeTorrentPath))
+  return listedFiles(release).every(file => paths.has(normalizeTorrentPath(file.name)))
+}
 
 /**
  * The season scope of every release of a season's SeaDex entries, through the episode map: for each part, each of its
@@ -249,10 +260,8 @@ export type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
  * it numbers its episodes one way for all of them, and each part takes the files placed on its own episodes, the
  * files of the season's leading episodes with the first part, whose anchor gives them.
  *
- * Beside them, a part that selects files of a release carries the release's bundled specials it takes
- * (`bundlingPart`): its files labelled as specials Sonarr lists other than the season's leading episodes, outside the
- * size, files and episodes the pick and the per-episode size limit judge. `withBundledSpecials` adds them to the
- * listed release once the target is picked.
+ * The bundled specials beside them are given out across the title's seasons once every season is scoped
+ * (`withTitleBundledSpecials`).
  */
 export function mappedSeasonScopes({
   episodes,
@@ -266,14 +275,8 @@ export function mappedSeasonScopes({
       holdsOnlySpecials(listedFiles(candidate)) ? [] : [{ index, at, candidate }],
     ),
   )
-  const sources: (typeof listings)[] = []
-  for (const listing of listings) {
-    const source = sources.find(members => members.some(member => sameSource(member.candidate, listing.candidate)))
-    if (source) source.push(listing)
-    else sources.push([listing])
-  }
   const scopes = parts.map(part => part.candidates.map((): ScopedRelease | null => null))
-  for (const members of sources) {
+  for (const members of bySource(listings)) {
     const listing = [...new Set(members.map(member => member.index))].map(index => parts[index])
     const season = listing[0].anchor.season
     const leading = listing.find(part => part.anchor.leading?.length)?.anchor.leading
@@ -283,17 +286,15 @@ export function mappedSeasonScopes({
       ...(listing[0].anchor.entryStart === undefined ? {} : { entryStart: listing[0].anchor.entryStart }),
       ...(leading ? { leading } : {}),
     }
-    const sourceFiles = uniqueFiles(
-      members.flatMap(({ candidate }) => listedFiles(candidate)),
-      file => file,
-    )
-    const others = members.flatMap(({ candidate }) => alsoListedFor(candidate))
     const map = mapEpisodes({
-      files: sourceFiles,
+      files: uniqueFiles(
+        members.flatMap(({ candidate }) => listedFiles(candidate)),
+        file => file,
+      ),
       episodes,
       anchor,
       titles: [...new Set(listing.flatMap(part => part.titles))],
-      alsoListedFor: [...new Set(others.map(other => other.season))],
+      alsoListedFor: [...new Set(members.flatMap(({ candidate }) => alsoListedFor(candidate)))],
       anilistEpisodes: listing.reduce((sum, part) => sum + part.anilistEpisodes, 0),
       ...(episodeOrder ? { episodeOrder } : {}),
     })
@@ -341,9 +342,10 @@ export function mappedSeasonScopes({
       const missing = own.episodes.filter(
         episode => !files.some(item => onOwn(item) && item.episode?.episode === episode),
       )
-      const paths = new Set(files.map(item => normalizeTorrentPath(item.file.name)))
-      const every = listedFiles(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
-      const scoped = every
+      const scoped = namesEveryFile(
+        candidate,
+        files.map(item => item.file.name),
+      )
         ? candidate
         : withFiles(
             candidate,
@@ -360,36 +362,79 @@ export function mappedSeasonScopes({
         },
       }
     }
-    // The season's leading episodes are its first part's own episodes, never bundled specials.
-    const leadingKeys = new Set(parts.flatMap(part => part.anchor.leading || []).map(episodeKey))
-    const specials = labelledSpecials(sourceFiles, episodes).filter(
-      ({ special }) => !leadingKeys.has(episodeKey(special)),
-    )
-    if (!specials.length) continue
-    // A release taken whole holds its specials already, and one that does not fit the episode order takes none.
-    const listingParts = [
-      ...new Set(
-        members.flatMap(({ index, at }) => {
-          const scoped = scopes[index][at]
-          return scoped && !scoped.episode_misfit ? [index] : []
-        }),
+  }
+  return scopes
+}
+
+/** One Sonarr season of a title as `mappedSeasonScopes` scoped it, the parts in order. */
+export interface ScopedSeason {
+  /**
+   * Each part's anchor, whose leading episodes are no bundled specials, and the stretch of Sonarr's absolute
+   * numbering it holds, when it is known.
+   */
+  parts: { anchor: EpisodeAnchor; absoluteStretch?: AbsoluteStretch }[]
+  /** Each part's releases, as `mappedSeasonScopes` gives them. */
+  scopes: (ScopedRelease | null)[][]
+}
+
+/** A part of a title's seasons that takes files of a release: the season and the part, by position. */
+interface TakingPart {
+  season: number
+  part: number
+  stretch?: AbsoluteStretch
+}
+
+/**
+ * The season scopes of a title's Sonarr seasons, given in season order, with the bundled specials (see `GLOSSARY.md`)
+ * each part takes beside its own episodes: a release's files labelled as specials Sonarr lists, other than the leading
+ * episodes of a season taking the release. A special goes with one part of the title: of the parts whose season scope
+ * takes the release and whose copy of it lists the special's file, in season and part order, the first whose stretch
+ * of Sonarr's absolute numbering holds the special, else the last of them (`bundlingPart`). A part taking none of the
+ * release's files, as one whose numbering does not fit the episode order, never takes one, so none is dropped. A part
+ * taking the release whole takes its specials as well, which its download holds already.
+ *
+ * Bundled specials sit outside the size, files and episodes the pick and the per-episode size limit judge;
+ * `withBundledSpecials` adds them to the listed release once the target is picked.
+ */
+export function withTitleBundledSpecials(
+  episodes: SonarrEpisode[],
+  seasons: ScopedSeason[],
+): (ScopedRelease | null)[][][] {
+  const scopes = seasons.map(season => season.scopes.map(part => [...part]))
+  // Every copy of a release a part takes, in season and part order.
+  const copies = seasons.flatMap((season, seasonIndex) =>
+    season.scopes.flatMap((part, partIndex) =>
+      part.flatMap((candidate, at) =>
+        candidate && !candidate.episode_misfit
+          ? [{ season: seasonIndex, part: partIndex, at, candidate, files: listedFiles(candidate) }]
+          : [],
       ),
-    ].map(index => ({ index, stretch: parts[index].absoluteStretch }))
-    if (!listingParts.length) continue
+    ),
+  )
+  for (const members of bySource(copies)) {
+    // A season's leading episodes are its first part's own episodes, never bundled specials.
+    const leading = new Set(
+      members.flatMap(({ season }) => seasons[season].parts.flatMap(part => part.anchor.leading || []).map(episodeKey)),
+    )
+    const specials = labelledSpecials(
+      uniqueFiles(
+        members.flatMap(({ files }) => files),
+        file => file,
+      ),
+      episodes,
+    ).filter(({ special }) => !leading.has(episodeKey(special)))
     for (const bundled of specials) {
-      const taker = bundlingPart(bundled.special, season, listingParts, others)
-      for (const { index, at, candidate } of members) {
-        const scoped = scopes[index][at]
-        const names = new Set(listedFiles(candidate).map(file => normalizeTorrentPath(file.name)))
-        if (
-          index !== taker ||
-          !scoped?.season_scope.missing_episodes ||
-          !names.has(normalizeTorrentPath(bundled.file.name))
-        )
-          continue
-        const { season_scope } = scoped
-        scopes[index][at] = {
-          ...scoped,
+      const path = normalizeTorrentPath(bundled.file.name)
+      const holders = members.filter(({ files }) => files.some(file => normalizeTorrentPath(file.name) === path))
+      const taker = bundlingPart(
+        bundled.special,
+        holders.map(({ season, part }) => ({ season, part, stretch: seasons[season].parts[part].absoluteStretch })),
+      )
+      for (const { season, part, at, candidate } of holders) {
+        if (season !== taker.season || part !== taker.part) continue
+        const { season_scope, ...listed } = scopes[season][part][at] || candidate
+        scopes[season][part][at] = {
+          ...listed,
           season_scope: { ...season_scope, bundled_specials: [...(season_scope.bundled_specials || []), bundled] },
         }
       }
@@ -415,56 +460,40 @@ function labelledSpecials(files: ListedFile[], episodes: SonarrEpisode[]): Bundl
 }
 
 /**
- * The part of a season that takes a bundled special of a release (see `GLOSSARY.md`): of the seasons and parts that
- * list the release, this season's `listing` parts and the `others` seasons', in season and part order, the first
- * whose stretch of Sonarr's absolute numbering holds the special, else the last of them. Undefined where that is
- * another season's part, so every season reading the same release gives a special to one part alone.
+ * The part that takes a bundled special (see `GLOSSARY.md`), of the `parts` taking the release that list its file, in
+ * season and part order: the first whose stretch of Sonarr's absolute numbering holds the special, else the last.
  */
-function bundlingPart(
-  special: SonarrEpisode,
-  season: number,
-  listing: { index: number; stretch?: AbsoluteStretch }[],
-  others: ListingSeason[],
-): number | undefined {
-  const listings = [
-    ...others.flatMap(other =>
-      (other.stretches.length ? other.stretches : [undefined]).map(stretch => ({
-        season: other.season,
-        stretch,
-        index: undefined as number | undefined,
-      })),
-    ),
-    ...listing.map(({ index, stretch }) => ({ season, stretch, index })),
-  ].sort((left, right) => left.season - right.season || (left.index ?? 0) - (right.index ?? 0))
+function bundlingPart(special: SonarrEpisode, parts: TakingPart[]): TakingPart {
   const { absolute } = special
   const holding =
     absolute === undefined
       ? undefined
-      : listings.find(({ stretch }) => stretch && stretch.first <= absolute && absolute <= stretch.last)
-  return (holding ?? listings.at(-1))?.index
+      : parts.find(({ stretch }) => stretch && stretch.first <= absolute && absolute <= stretch.last)
+  return holding ?? parts[parts.length - 1]
 }
 
 /**
  * A listed release as its season or part downloads it: the files its season scope selects of its own episodes and
  * its bundled specials, whose sizes the release's size adds. A release whose selected files are then every file it
- * has is taken whole.
+ * has is taken whole. A release taken whole already holds its bundled specials, in its files and its size.
  */
 export function withBundledSpecials(release: ReleaseCandidate, bundled: BundledSpecialFile[] = []): ReleaseCandidate {
-  if (!bundled.length || !release.selected_files) return release
-  const selected = [...release.selected_files, ...bundled.map(({ file }) => file.name)]
-  const paths = new Set(selected.map(normalizeTorrentPath))
-  const { selected_files: _selected, ...rest } = release
-  return {
-    ...rest,
-    ...(listedFiles(release).every(file => paths.has(normalizeTorrentPath(file.name)))
-      ? {}
-      : { selected_files: selected }),
-    size: release.size + bundled.reduce((sum, { file }) => sum + file.length, 0),
+  if (!bundled.length) return release
+  const listed = {
     bundled_specials: bundled.map(({ special, file }) => ({
       episode: special.episode,
       ...(special.title ? { title: special.title } : {}),
       file: file.name,
     })),
+  }
+  if (!release.selected_files) return { ...release, ...listed }
+  const selected = [...release.selected_files, ...bundled.map(({ file }) => file.name)]
+  const { selected_files: _selected, ...rest } = release
+  return {
+    ...rest,
+    ...(namesEveryFile(release, selected) ? {} : { selected_files: selected }),
+    size: release.size + bundled.reduce((sum, { file }) => sum + file.length, 0),
+    ...listed,
   }
 }
 

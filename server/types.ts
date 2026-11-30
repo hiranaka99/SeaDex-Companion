@@ -23,6 +23,7 @@ import type {
   ScanTrigger,
 } from '../shared/contracts.js'
 import type { TorrentFiles } from '../shared/download-estimate.js'
+import type { ListedFile } from './episode-map.js'
 
 /** Limits a scan to specific library items. Absent means the whole library. */
 export interface ScanScope {
@@ -107,7 +108,7 @@ export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_f
 /** A bundled special as a season scope takes it: Sonarr's special, and the release's file of it. */
 export interface BundledSpecialFile {
   special: SonarrEpisode
-  file: { name: string; length: number }
+  file: ListedFile
 }
 
 export interface ChainPart {

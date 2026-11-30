@@ -2,7 +2,7 @@
 // divides into parts, which Sonarr episodes each part holds, and what the library holds of them. No release is read.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { layoutSeasons, type OtherSeason, type SeasonLayout, type SeasonMatch } from '../server/season-layout.js'
+import { layoutSeasons, type SeasonLayout, type SeasonMatch } from '../server/season-layout.js'
 import type { ChainEntry, LocalItem, LocalSeason, SonarrEpisode } from '../server/types.js'
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
@@ -186,19 +186,8 @@ test("Bleach's 16 split seasons share one entry before its sequel's four entries
     season(seasons, 17).otherSeasons.map(other => [other.season, other.ids]),
     range(1, 16).map(number => [number, [269]]),
   )
-  const other = (found: OtherSeason | undefined) => found && [found.season, found.ids]
-  assert.deepEqual(other(second.otherSeasons.at(-1)), [17, [116674, 159322, 1, 2]])
-  assert.deepEqual(other(second.otherSeasons.at(0)), [1, []])
-  // Each other season's parts give the stretch of Sonarr's absolute numbering they hold.
-  assert.deepEqual(
-    second.otherSeasons.at(-1)?.parts.map(part => part.absoluteStretch),
-    [
-      { first: 367, last: 379 },
-      { first: 380, last: 392 },
-      { first: 393, last: 405 },
-      { first: 406, last: 418 },
-    ],
-  )
+  assert.deepEqual(second.otherSeasons.at(-1), { season: 17, ids: [116674, 159322, 1, 2] })
+  assert.deepEqual(second.otherSeasons.at(0), { season: 1, ids: [] })
 })
 
 test('several AniList entries share a Sonarr season only when their episodes add up to it', () => {
