@@ -1414,3 +1414,113 @@ test('a title that merely contains "nced" or "ncop" is not taken for a creditles
   ])
     assert.equal(episodeFromFilename(name), null, name)
 })
+
+test('a creditless opening, ending or cut of an episode is never an episode, however it is named', () => {
+  // Each named the episode it was cut from, so it was read as that episode beside the episode's own file.
+  for (const name of [
+    '[YURI] To Aru Majutsu no Index - Creditless ED ep24 [BDRip 1920x1080 x264 10 bit FLAC].mkv',
+    '[OZR] Code Geass Lelouch of the Rebellion R2 (Creditless ED 2 ep 25 ver) [BDrip 1920x1080 x264 FLAC].mkv',
+    '[Lulu] Heavy Object (Creditless ED) Ep.24 [BD 1080p Hi10 FLAC].mkv',
+    'Ginga Eiyuu Densetsu - 01 Creditless Opening [BDRip 1440x1080 x264 FLAC].mkv',
+    '[ReDone] To Heart ~Remember My Memories~ Clean ED Episode 13 (DVD) [2FEEB879].mkv',
+    "[OZC]Mobile Suit Gundam Wing Blu-ray Box 'Clean OP 1 Ver. A'.mkv",
+    'Textless Ep01 Opening.mkv',
+    '[npz] Witch Craft Works - NC ED 1 (JP BD REMUX, 1080p) [785D1C13].mkv',
+    '[RASETSU]_Gakusen_Toshi_Asterisk_-_S01_EP01_NC-Prologue_(BD_1080p_Hi10_FLACx2)_[F399CA5B].mkv',
+    '[sam] Zombie Land Saga Revenge - 12 (NC) [BD 1080p FLAC] [62D4CB35].mkv',
+    '[Asakura] Tensei Shitara Slime Datta Ken 2nd Season 48 (NC Ver.) [BDRip 1920x1080 x265 10bit FLAC] [8E217FFC].mkv',
+  ])
+    assert.equal(episodeFromFilename(name), null, name)
+  // A group or a title that merely carries the letters is still read.
+  assert.equal(episodeFromFilename('[NC-Raws] Show - 05 (B-Global 1920x1080 HEVC AAC MKV) [0A1B2C3D].mkv')?.episode, 5)
+  assert.equal(episodeFromFilename('Clean.Freak.Aoyama-kun.S01E03.1080p.CR.WEB-DL.AAC2.0.x264-eldon.mkv')?.episode, 3)
+})
+
+test('a number that follows a word for bonus material is no episode number', () => {
+  for (const name of [
+    '[WBDP] ED - 4 [BD][1080p-FLAC] [5B7B832B].mkv',
+    '[WBDP] S1 - OP - 2 [BD][1080p-FLAC-FLAC][HEVC] [69B4239A].mkv',
+    'Ending 2.mkv',
+    'Opening 01.mkv',
+    'Vol. 1.mkv',
+    'CM - 01.mkv',
+    'PV - 02.mkv',
+    '[npz] Katsute Kami Datta Kemono-Tachi E - Menu 4 (JP BD REMUX, 1080p) [DF7A5E90].mkv',
+    '[Raws-Maji] Rifle is Beautiful - BDMenu 04 [BDRip 3840x2160 FFV1 FLAC].mkv',
+    '[MTBB] Odd Taxi Audio Dramas - 07 [BEDD64E5].mkv',
+    '[tlacatlc6] Ao no Exorcist Vol. 02 Promo 1 (BD 1920x1080 x264 FLAC) [6DC65A3C].mkv',
+    '[Raws-Maji] Lapis ReLiGHTs - MV 01 (Ao no Shodou by supernova) [BDRip 1920x1080 HEVC AAC].mkv',
+    '[sam] SK8 the Infinity - Episode 01 Preview [BD 1080p FLAC] [9B5E3969].mkv',
+    '[ANE] Yosuga no Sora - Ep07 Preview (Sora ver) [BDRip 1080p x264 FLAC] [449DA964].mkv',
+    '[Orphan] Shirokuma Cafe Special - EP26 Picture Drama (BD 720p) [B575D62B].mkv',
+  ])
+    assert.equal(episodeFromFilename(name), null, name)
+  // The same words in a series title or an episode title leave the episode as it is.
+  const episodes: Array<[string, number]> = [
+    ['[Pog42] Takt Op. Destiny - S01E05 (BD 1080p HEVC Opus) [Dual-Audio].mkv', 5],
+    ['[KH] Shirobako - 03 - No Recap Episode for Me.mkv', 3],
+    ['[Group] Show - 08 - The Opening Act [1080p].mkv', 8],
+    ['Show.S01E04.Preview.of.Doom.1080p.BluRay.mkv', 4],
+    ['[Group] Interviews with Monster Girls - 02 [BD 1080p].mkv', 2],
+  ]
+  for (const [name, episode] of episodes) assert.equal(episodeFromFilename(name)?.episode, episode, name)
+})
+
+test("a group's own season tag ahead of the number names the season, and stays out of the series title", () => {
+  const tagged: Array<[string, number, number]> = [
+    ['[Pookie] Golden Kamuy S2 - 12 [BD 1600x900 x264 FLAC] [AAC9397D].mkv', 2, 12],
+    ['[MTBB] Mob Psycho 100 S2 - 01 (BD 1080p) [A1B2C3D4].mkv', 2, 1],
+    ['[KH] Baka and Test S1 - 07 - Me, Shouko, and Kisaragi Grand Park.mkv', 1, 7],
+    ['[WBDP] S2 - 01 - A Walk on the Gourmet Side [BD][1080p-FLAC][HEVC] [432F8336].mkv', 2, 1],
+    ['[SubsPlease] Kingdom S4 - 26v2 (1080p) [97431C45].mkv', 4, 26],
+  ]
+  // The tag is the group's reckoning, so the number stays unlabelled: it may count on from an earlier season.
+  for (const [name, season, episode] of tagged)
+    assert.deepEqual(episodeFromFilename(name), { season, episode, explicit: false }, name)
+  assert.equal(episodeTitle('[Pookie] Golden Kamuy S2 - 12 [BD 1600x900 x264 FLAC] [AAC9397D].mkv'), 'Golden Kamuy')
+  assert.equal(episodeTitle('[MTBB] Mob Psycho 100 S2 - 01 (BD 1080p) [A1B2C3D4].mkv'), 'Mob Psycho 100')
+  // A special of a tagged season is no episode of it.
+  assert.equal(episodeFromFilename('[Okay-Subs] Assassination Classroom S1 - OVA [22DF575B].mkv'), null)
+})
+
+test('a file of two episodes names both', () => {
+  const doubles: Array<[string, number | null, number, number, boolean]> = [
+    [
+      '[hchcsen] Mobile Suit Gundam SEED HD Remaster S01E14-E15 [BD Remux Dual Audio 1080p AVC 2xFLAC AC3].mkv',
+      1,
+      14,
+      15,
+      true,
+    ],
+    ['Show.S01E01E02.1080p.BluRay.mkv', 1, 1, 2, true],
+    ['Free!.S00E05-E07.1080p.BluRay.Remux.AVC.FLAC2.0.Dual.Audio-RUDY.mkv', 0, 5, 7, true],
+    ['[aro] Hourou Musuko - 10+11 [BD 1080p HEVC FLAC].mkv', null, 10, 11, false],
+    ['[Kagura] Urusei Yatsura - 045&046 [BDRip 1280x960 x264 Hi10P FLAC].mkv', null, 45, 46, false],
+    ['[CBT] Gintama 001-002 [DVDrip 760x576 x264 FLAC].mkv', null, 1, 2, false],
+    [
+      '[A&C] Dragon Ball Super - 109 - 110 [TV Broadcasting Special Ver.] [BDRip 1080p] [F777FC52].mkv',
+      null,
+      109,
+      110,
+      false,
+    ],
+  ]
+  for (const [name, season, episode, last, explicit] of doubles)
+    assert.deepEqual(episodeFromFilename(name), { season, episode, explicit, last }, name)
+  // A number that merely follows the episode's is part of its title.
+  const singles: Array<[string, number]> = [
+    ['[Arid] Death Note - 36 - 1.28 [D75E7E4C].mkv', 36],
+    ['Mugen no Juunin - 07 - 3 ways [WIP] [F72083A7].mkv', 7],
+    ['S01E23-100 Spectacular Dances.mkv', 23],
+    ['[Group] Show - 09 - 10 Years Later [1080p].mkv', 9],
+    ['Show.S01E01END.mkv', 1],
+  ]
+  for (const [name, episode] of singles) {
+    assert.equal(episodeFromFilename(name)?.episode, episode, name)
+    assert.equal(episodeFromFilename(name)?.last, undefined, name)
+  }
+  assert.equal(
+    episodeRangeLabel(['[aro] Hourou Musuko - 09 [BD].mkv', '[aro] Hourou Musuko - 10+11 [BD].mkv']),
+    'Eps 9–11',
+  )
+})

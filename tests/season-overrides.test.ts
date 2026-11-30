@@ -236,7 +236,7 @@ test('season mappings survive rule reloads and clearing scan caches, including l
 test('refreshes a recent incomplete chain once for a new Sonarr season, then caches that check', async () => {
   let clock = 1_000_000
   let calls = 0
-  const cache: JsonObject = { 'chain:v8:100': { chain: [entry(100)], fetched_at: clock, checked_through_season: 1 } }
+  const cache: JsonObject = { 'chain:v9:100': { chain: [entry(100)], fetched_at: clock, checked_through_season: 1 } }
   const dependencies = {
     lookup: async () => ({ id: 100 }),
     persist: () => {},
@@ -257,7 +257,7 @@ test('refreshes a recent incomplete chain once for a new Sonarr season, then cac
 
 test('legacy and expired chains discover newly linked sequels before marking a season unmatched', async () => {
   for (const saved of [{}, { fetched_at: 0 }]) {
-    const cache: JsonObject = { 'chain:v8:100': { chain: [entry(100)], ...saved } }
+    const cache: JsonObject = { 'chain:v9:100': { chain: [entry(100)], ...saved } }
     const chain = await anilistChain(
       'Anime',
       cache,
@@ -278,7 +278,7 @@ test('legacy and expired chains discover newly linked sequels before marking a s
 })
 
 test('a newly discovered sequel from the refreshed cache resolves during the same scan', async () => {
-  const cache: JsonObject = { 'chain:v8:100': { chain: [entry(100)], fetched_at: Date.now() } }
+  const cache: JsonObject = { 'chain:v9:100': { chain: [entry(100)], fetched_at: Date.now() } }
   const results = await scan(
     { mappings: {}, exclusions: [] },
     {

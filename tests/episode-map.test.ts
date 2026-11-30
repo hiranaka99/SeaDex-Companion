@@ -341,3 +341,150 @@ test("labels that run past their season's end into the anchor's alone need no ot
   assert.deepEqual(result.taken, names)
   assert.equal(result.misfit, undefined)
 })
+
+test('a few labelled extras do not hide a batch numbered without labels: the most common way of numbering wins', () => {
+  // A batch of 12 unlabelled episodes with two extras that name an episode in words: reading only the labelled files
+  // left the release holding episodes 5 and 9 alone.
+  const episodes = unlabelled(range(1, 12))
+  const extras = ['[Group] Show - Episode 05 Storyboard [1080p].mkv', '[Group] Show - Ep09 Audition Tape [1080p].mkv']
+  const result = map([...episodes, ...extras], series([12]), { season: 1, episodes: range(1, 12) })
+  for (const name of extras) assert.equal(result.placed[name], null, name)
+  assert.deepEqual(result.taken, episodes)
+  assert.deepEqual(result.missing, [])
+  // The other way round, a stray unlabelled number beside labelled episodes is still left out.
+  const scene = labelled(1, range(1, 12))
+  const stray = map([...scene, 'Show.Storyboard.03.1080p.mkv'], series([12]), { season: 1, episodes: range(1, 12) })
+  assert.equal(stray.placed['Show.Storyboard.03.1080p.mkv'], null)
+  assert.deepEqual(stray.taken, scene)
+})
+
+test("a batch that tags each season with the group's own season number gives each season its files", () => {
+  const tagged = (season: number, numbers: number[]) =>
+    numbers.map(number => `[Group] Show S${season} - ${pad(number)} [BD 1080p].mkv`)
+  const first = tagged(1, range(1, 12))
+  const second = tagged(2, range(1, 12))
+  const episodes = series([12, 12])
+  // Both seasons number from 01, so without the tag every file landed on the first season's episodes.
+  assert.deepEqual(map([...first, ...second], episodes, { season: 1, episodes: range(1, 12) }).taken, first)
+  assert.deepEqual(map([...first, ...second], episodes, { season: 2, episodes: range(1, 12) }).taken, second)
+  // The first season often carries no tag at all.
+  const untagged = unlabelled(range(1, 12))
+  assert.deepEqual(map([...untagged, ...second], episodes, { season: 1, episodes: range(1, 12) }).taken, untagged)
+  assert.deepEqual(map([...untagged, ...second], episodes, { season: 2, episodes: range(1, 12) }).taken, second)
+  // A tagged season may count on from the earlier one: "S2 - 13" is the absolute episode 13, the season's first.
+  const countedOn = tagged(2, range(13, 24))
+  const result = map(countedOn, episodes, { season: 2, episodes: range(1, 12) })
+  assert.equal(result.placed[countedOn[0]], 'S02E01')
+  assert.deepEqual(result.taken, countedOn)
+  assert.equal(result.misfit, undefined)
+})
+
+test('series told apart only by punctuation, or by a word such as OVA, each keep their own files', () => {
+  const first = unlabelled(range(1, 12), 'New Game!')
+  const second = unlabelled(range(1, 12), 'New Game!!')
+  const episodes = series([12, 12])
+  const both = [...first, ...second]
+  assert.deepEqual(map(both, episodes, { season: 1, episodes: range(1, 12) }, { titles: ['NEW GAME!'] }).taken, first)
+  assert.deepEqual(map(both, episodes, { season: 2, episodes: range(1, 12) }, { titles: ['NEW GAME!!'] }).taken, second)
+  // A special series that adds a word to the name is told from the season by the titles, whichever of them the files use.
+  const season = unlabelled(range(1, 12), 'Ichigo Mashimaro')
+  const ova = unlabelled(range(1, 3), 'Ichigo Mashimaro OVA')
+  const encore = unlabelled(range(1, 2), 'Ichigo Mashimaro Encore')
+  const unnamed = map(
+    [...ova, ...season, ...encore],
+    series([12]),
+    { season: 1, episodes: range(1, 12) },
+    {
+      titles: ['Strawberry Marshmallow', 'Ichigo Mashimaro'],
+    },
+  )
+  assert.deepEqual(unnamed.taken, season)
+})
+
+test('an episode takes one file: the latest version of it, and its plain cut before a variant', () => {
+  const episodes = unlabelled(range(1, 12))
+  const extended = '[Group] Show - 12 (Extended) [1080p].mkv'
+  const revised = '[Group] Show - 07v2 [1080p].mkv'
+  const result = map([extended, ...episodes, revised], series([12]), { season: 1, episodes: range(1, 12) })
+  assert.equal(result.placed[extended], null)
+  assert.equal(result.placed[episodes[6]], null)
+  assert.equal(result.placed[revised], 'S01E07')
+  assert.deepEqual(result.taken, [...episodes.slice(0, 6), ...episodes.slice(7), revised])
+  assert.deepEqual(result.missing, [])
+})
+
+test('a file of two episodes is placed on the first and fills both', () => {
+  const single = labelled(1, [...range(1, 13), ...range(16, 24)])
+  const double = 'Show.S01E14-E15.1080p.mkv'
+  const result = map([...single, double], series([24]), { season: 1, episodes: range(1, 24) })
+  assert.equal(result.placed[double], 'S01E14')
+  assert.deepEqual(result.missing, [])
+  assert.equal(result.taken.length, 23)
+  // Unlabelled, and across the whole season: every file holds two episodes.
+  const pairs = range(1, 6).map(pair => `[Group] Show - ${pad(pair * 2 - 1, 3)}&${pad(pair * 2, 3)} [BD].mkv`)
+  const paired = map(pairs, series([12]), { season: 1, episodes: range(1, 12) })
+  assert.deepEqual(paired.taken, pairs)
+  assert.deepEqual(paired.missing, [])
+  assert.equal(paired.whole, false)
+})
+
+test("a label past a season's end never takes an episode the release labels outright", () => {
+  // Hi Score Girl: three OVAs labelled S01E13–S01E15 after a season of 12, beside a second season labelled S02E01–09.
+  // Both seasons list the release, so the labels could run on; they landed on the second season's first episodes.
+  const first = labelled(1, range(1, 15))
+  const second = labelled(2, range(1, 9))
+  const result = map(
+    [...first, ...second],
+    series([12, 9]),
+    { season: 2, episodes: range(1, 9) },
+    { alsoListedFor: [1] },
+  )
+  assert.deepEqual(result.taken, second)
+  for (const name of first.slice(12)) assert.equal(result.placed[name], null, name)
+})
+
+test("an unlabelled number counts the series' regular episodes where Sonarr's absolute numbers count a special too", () => {
+  // Kuroko's Basketball: TVDB gives one special an absolute number inside season 1, so season 2 starts at absolute 27
+  // while a release numbers its first episode 26.
+  const episodes: SonarrEpisode[] = [
+    { season: 0, episode: 1, absolute: 23, title: 'Tip Off' },
+    ...range(1, 25).map(episode => ({ season: 1, episode, absolute: episode < 23 ? episode : episode + 1 })),
+    ...range(1, 25).map(episode => ({ season: 2, episode, absolute: 26 + episode })),
+  ]
+  const names = unlabelled(range(26, 50))
+  const result = map(names, episodes, { season: 2, episodes: range(1, 25) })
+  assert.equal(result.placed[names[0]], 'S02E01')
+  assert.equal(result.placed[names[24]], 'S02E25')
+  assert.deepEqual(result.missing, [])
+})
+
+test("a release that numbers a special as TVDB does keeps Sonarr's absolute numbers, and its files of other seasons say nothing against them", () => {
+  // Spice and Wolf: TVDB gives the special absolute 7, and the release numbers it 07 among its 13 files. Counting
+  // the series' regular episodes instead put the special on episode 7 and ran its last file into the second season.
+  const episodes: SonarrEpisode[] = [
+    { season: 0, episode: 1, absolute: 7, title: 'Wolf and the Tail of Happiness' },
+    ...range(1, 12).map(episode => ({ season: 1, episode, absolute: episode < 7 ? episode : episode + 1 })),
+    ...range(1, 12).map(episode => ({ season: 2, episode, absolute: 13 + episode })),
+  ]
+  const names = unlabelled(range(1, 13))
+  const result = map(names, episodes, { season: 1, episodes: range(1, 12) })
+  assert.equal(result.placed[names[6]], null)
+  assert.equal(result.placed[names[7]], 'S01E07')
+  assert.equal(result.placed[names[12]], 'S01E12')
+  assert.deepEqual(result.missing, [])
+})
+
+test('labels that run past a season into one that lists the release are no misfit of the first', () => {
+  // Hi Score Girl again, read for its first season: the three OVAs labelled S01E13–S01E15 are placed nowhere, and
+  // the release still fits a season of 12.
+  const first = labelled(1, range(1, 15))
+  const second = labelled(2, range(1, 9))
+  const result = map(
+    [...first, ...second],
+    series([12, 9]),
+    { season: 1, episodes: range(1, 12) },
+    { alsoListedFor: [2] },
+  )
+  assert.equal(result.misfit, undefined)
+  assert.deepEqual(result.taken, first.slice(0, 12))
+})

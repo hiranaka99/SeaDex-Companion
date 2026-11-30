@@ -52,8 +52,8 @@ export interface LayoutPart {
    */
   anchor: EpisodeAnchor
   /**
-   * The titles the part's files of a multi-series release are matched by: the part's AniList title and Sonarr's
-   * titles for this season alone, as a title for every season names the whole series.
+   * The titles the part's files of a multi-series release are matched by: the part's AniList titles, English and
+   * romaji, and Sonarr's titles for this season alone, as a title for every season names the whole series.
    */
   titles: string[]
   ownership: PartOwnership
@@ -137,115 +137,203 @@ function sonarrEpisodes(item: LocalItem): SonarrEpisode[] {
   )
 }
 
+/** One AniList entry of the chain as the alignment reads it. */
+interface ChainStep {
+  part: ChainPart
+  /** The chain entry that holds the part. */
+  entry: ChainEntry
+  /** AniList's episode count; null while AniList gives none. */
+  count: number | null
+  /** Whether the chain groups the part with the one before it, as its title names it a later part of one season. */
+  continues: boolean
+}
+
+/** What the alignment gives one Sonarr season: entries of the chain in order, or its share of one entry. */
+type AlignedSeason = { steps: ChainStep[] } | { split: ChainStep; seasons: number[] }
+
+/** A season explained exactly; one whose count is within `NEAR_EPISODES` of AniList's; and any other pairing. */
+const EXACT = 100
+const NEAR = 30
+const FAR = 10
+/** A season explained by its entries' count less its leading episodes, a little below an exact count. */
+const WITH_LEADING = 95
+/** Episodes a season may differ from AniList's count by and still read as the same season: a recap, a special. */
+const NEAR_EPISODES = 2
+/** The episodes of the longest entry TVDB may file wholly as specials, so it holds no season. */
+const SPECIALS_EPISODES = 6
+
 /**
- * Which entry of the automatic chain a Sonarr season is, aligning the seasons the library shows with the chain by
- * episode count: one entry split across several seasons whose episodes add up exactly to its count (a split season),
- * several entries in one season whose counts add up exactly to its episodes, and otherwise one entry per season.
- * A title that does not show season 1 is matched season by season. `count` gives a shown season's Sonarr episodes.
+ * Aligns the Sonarr seasons 1 to n, given their episode counts, with the chain's entries in order, and gives each
+ * season what it is aligned with. Of all alignments that keep both in order, the one that explains most is kept:
+ * - a season of exactly an entry's episodes, of the episodes of several entries in a row added up, or one of several
+ *   seasons whose episodes add up to one entry's (a split season), each explained exactly;
+ * - several entries in a row whose count is more than the season's by its leading episodes (`leading` gives how many
+ *   Sonarr's absolute numbers show for a season and a count);
+ * - a season within `NEAR_EPISODES` of an entry, or of the entries the chain groups as one season's parts, or whose
+ *   count is unknown; and failing all of these, a season and an entry in turn.
+ * An entry of at most `SPECIALS_EPISODES` episodes and under half the season's is skipped when that explains more:
+ * TVDB files it as specials. A season is left without an entry when that explains more and the seasons after it use
+ * up the chain, as when the chain has none for it; with entries to spare, the seasons take them in turn. The first
+ * season always takes the first entry, which the title was looked up by.
+ *
+ * An entry longer than its season and the next together, yet no exact sum of seasons, is a continuous entry whose
+ * split TVDB's seasons do not show: its season keeps it, and no later season is aligned.
+ */
+function alignSeasons(
+  counts: number[],
+  chain: ChainEntry[],
+  leading: (season: number, anilistEpisodes: number) => number,
+): Map<number, AlignedSeason> {
+  const steps: ChainStep[] = chain.flatMap(entry =>
+    entryParts(entry).map((part, index) => ({ part, entry, count: part.episodeCount ?? null, continues: index > 0 })),
+  )
+  interface Plan {
+    score: number
+    season?: AlignedSeason
+    /** How many seasons the step takes, and the plan for what follows; absent at the end. */
+    seasons?: number
+    next?: Plan
+  }
+  const done: Plan = { score: 0 }
+  // An alignment that leaves a season without an entry and entries of the chain unused explains nothing.
+  const refused: Plan = { score: Number.NEGATIVE_INFINITY }
+  const memo = new Map<string, Plan>()
+  const closeness = (season: number, anilist: number | null) =>
+    !season || anilist === null
+      ? NEAR
+      : season === anilist
+        ? EXACT
+        : Math.abs(season - anilist) <= NEAR_EPISODES
+          ? NEAR
+          : FAR
+  const plan = (season: number, step: number, skipped = false): Plan => {
+    if (season >= counts.length) return skipped && step < steps.length ? refused : done
+    const key = `${season}:${step}:${skipped}`
+    const known = memo.get(key)
+    if (known) return known
+    const count = counts[season]
+    const options: Plan[] = []
+    const offer = (score: number, taken: AlignedSeason | undefined, seasons: number, next: Plan) =>
+      options.push({ score: score + next.score, ...(taken ? { season: taken } : {}), seasons, next })
+    // Between alignments that explain as much, the one that keeps the parts the chain groups together is kept.
+    const keepsGroup = (after: number) => (steps[after]?.continues ? 0 : 1)
+    const current = steps[step]
+    if (current) {
+      // One entry for the season.
+      const fit = closeness(count, current.count)
+      const continuous =
+        fit === FAR &&
+        current.count !== null &&
+        current.count > count &&
+        current.count >= count + (counts[season + 1] ?? 0)
+      offer(
+        fit + keepsGroup(step + 1),
+        { steps: [current] },
+        1,
+        continuous ? done : plan(season + 1, step + 1, skipped),
+      )
+      // Several entries in a row for the season.
+      for (let length = 2; step + length <= steps.length; length++) {
+        const merged = steps.slice(step, step + length)
+        const grouped = merged.slice(1).every(other => other.continues)
+        const total = merged.every(other => other.count !== null)
+          ? merged.reduce((sum, other) => sum + (other.count ?? 0), 0)
+          : null
+        const over = total === null ? 0 : total - count
+        const score =
+          total !== null && over === 0
+            ? EXACT * length
+            : total !== null && over > 0 && over <= NEAR_EPISODES && leading(season + 1, total) === over
+              ? WITH_LEADING * length
+              : grouped
+                ? closeness(count, total)
+                : 0
+        if (score)
+          offer(score + keepsGroup(step + length), { steps: merged }, 1, plan(season + 1, step + length, skipped))
+      }
+      // One entry split across several seasons, whose episodes add up to it exactly.
+      if (current.count !== null) {
+        let total = count
+        for (let length = 2; count > 0 && season + length <= counts.length; length++) {
+          const further = counts[season + length - 1]
+          if (!further || (total += further) > current.count) break
+          if (total === current.count) {
+            const seasons = Array.from({ length }, (_, index) => season + index + 1)
+            offer(EXACT * length, { split: current, seasons }, length, plan(season + length, step + 1, skipped))
+          }
+        }
+      }
+      // An entry TVDB files as specials.
+      if (season > 0 && current.count !== null && current.count <= SPECIALS_EPISODES && current.count * 2 < count)
+        offer(0, undefined, 0, plan(season, step + 1, skipped))
+    }
+    // A season the chain has no entry for.
+    if (season > 0) offer(0, undefined, 1, plan(season + 1, step, true))
+    const best = options.reduce((chosen, option) => (option.score > chosen.score ? option : chosen), options[0] ?? done)
+    memo.set(key, best)
+    return best
+  }
+  const aligned = new Map<number, AlignedSeason>()
+  let season = 0
+  for (let step: Plan | undefined = plan(0, 0); step?.next; step = step.next) {
+    if (step.season) {
+      const numbers = 'split' in step.season ? step.season.seasons : [season + 1]
+      for (const number of numbers) aligned.set(number, step.season)
+    }
+    season += step.seasons ?? 0
+  }
+  return aligned
+}
+
+/**
+ * Which entry of the automatic chain a Sonarr season is, by aligning the seasons the library shows with the chain's
+ * entries by episode count (`alignSeasons`): one entry split across several seasons (a split season), several
+ * entries in one season, one entry per season, an entry TVDB files as specials left out, or no entry at all.
+ * The seasons aligned are those the library shows from season 1 on without a gap; a season after a gap has none.
+ * A title that does not show season 1 is matched season by season. `count` gives a shown season's Sonarr episodes,
+ * and `leading` the leading episodes Sonarr's absolute numbers show for a season of an AniList count.
  */
 function resolveSeason(
   shown: number[],
   count: (season: number) => number,
   season: number,
   chain: ChainEntry[],
+  leading: (season: number, anilistEpisodes: number) => number,
 ): ResolvedSeason {
   if (season === 0) return { entry: chain[0] }
   if (shown[0] !== 1 || !shown.includes(season)) return { entry: chain.find(entry => entry.season === season) }
-  let chainIndex = 0
-  let seasonIndex = 0
-  let aligned = false
-  const unresolved = { entry: undefined }
-  while (seasonIndex < shown.length && chainIndex < chain.length) {
-    const currentSeason = shown[seasonIndex]
-    const localCount = count(currentSeason)
-    const currentChain = chain[chainIndex]
-    const chainCount = Number(currentChain?.episodeCount || 0)
-    const nextSeason = shown[seasonIndex + 1]
-    const nextLocalCount = nextSeason !== undefined ? count(nextSeason) : 0
-    if (currentSeason !== seasonIndex + 1 || (aligned && (!localCount || !chainCount))) return unresolved
-
-    // One continuous AniList entry split across several TVDB seasons (Bleach S01–S16 → 269).
-    if (
-      currentChain.parts.length === 1 &&
-      chainCount > 0 &&
-      localCount > 0 &&
-      nextLocalCount > 0 &&
-      localCount + nextLocalCount <= chainCount
-    ) {
-      let offset = 0
-      let splitIndex = seasonIndex
-      const splits: { season: number; count: number }[] = []
-      while (splitIndex < shown.length) {
-        const splitSeason = shown[splitIndex]
-        const splitCount = count(splitSeason)
-        if (splitSeason !== splitIndex + 1 || splitCount <= 0 || offset + splitCount > chainCount) break
-        splits.push({ season: splitSeason, count: splitCount })
-        offset += splitCount
-        splitIndex += 1
-        if (offset === chainCount) break
-      }
-      // A partial sum cannot establish that TVDB split a continuous entry.
-      // The first season retains its title anchor; later seasons need review.
-      if (offset !== chainCount) return currentSeason === season ? { entry: currentChain } : unresolved
-      const split = splits.find(part => part.season === season)
-      if (split)
-        return {
-          entry: {
-            ...currentChain,
-            season,
-            episodeCount: split.count,
-            parts: [{ ...currentChain.parts[0], episodeCount: split.count }],
-          },
-          split: { seasons: splits.map(part => part.season), spanEpisodes: chainCount },
-        }
-      seasonIndex = splitIndex
-      aligned = true
-      chainIndex += 1
-      continue
+  const unbroken = shown.filter((number, index) => number === index + 1)
+  const aligned = alignSeasons(unbroken.map(count), chain, leading).get(season)
+  if (!aligned || !unbroken.includes(season)) return { entry: undefined }
+  if ('split' in aligned) {
+    const { part, entry } = aligned.split
+    const own = count(season)
+    return {
+      entry: { ...partsEntry(season, [aligned.split]), episodeCount: own, parts: [{ ...part, episodeCount: own }] },
+      split: { seasons: aligned.seasons, spanEpisodes: Number(part.episodeCount ?? entry.episodeCount ?? 0) },
     }
-
-    // Several AniList sequel entries grouped into one TVDB season (Bleach S17 → Thousand-Year Blood War cours 1–4).
-    const nextChainCount = Number(chain[chainIndex + 1]?.episodeCount || 0)
-    if (localCount > 0 && chainCount > 0 && nextChainCount > 0 && chainCount + nextChainCount <= localCount) {
-      const mergedEntries: ChainEntry[] = []
-      let mergedEpisodes = 0
-      let mergeIndex = chainIndex
-      while (mergeIndex < chain.length) {
-        const candidate = chain[mergeIndex]
-        const candidateCount = Number(candidate?.episodeCount || 0)
-        if (candidateCount <= 0 || mergedEpisodes + candidateCount > localCount) break
-        mergedEntries.push(candidate)
-        mergedEpisodes += candidateCount
-        mergeIndex += 1
-      }
-      if (mergedEpisodes === localCount && currentSeason === season) {
-        const first = mergedEntries[0]
-        return {
-          entry: {
-            season,
-            id: first.id,
-            ids: mergedEntries.flatMap(merged => merged.ids),
-            parts: mergedEntries.flatMap(merged => entryParts(merged)),
-            cover: first.cover,
-            banner: first.banner,
-            episodeCount: mergedEpisodes,
-          },
-        }
-      }
-      if (mergedEpisodes === localCount) {
-        chainIndex = mergeIndex
-        seasonIndex += 1
-        aligned = true
-        continue
-      }
-    }
-
-    if (currentSeason === season) return { entry: currentChain }
-    if (nextSeason !== undefined && !nextLocalCount && chainCount > localCount) return unresolved
-    seasonIndex += 1
-    chainIndex += 1
   }
-  return unresolved
+  const [first] = aligned.steps
+  // A season of one whole chain entry is that entry as the chain gives it.
+  const whole = entryParts(first.entry).length === aligned.steps.length && !first.continues
+  return { entry: whole ? first.entry : partsEntry(season, aligned.steps) }
+}
+
+/** The entry of a season aligned with some of the chain's parts: those parts as one entry of the season. */
+function partsEntry(season: number, steps: ChainStep[]): ChainEntry {
+  const [first] = steps
+  const counts = steps.map(step => step.count)
+  return {
+    season,
+    id: first.part.id,
+    ids: steps.map(step => step.part.id),
+    parts: steps.map(step => step.part),
+    cover: first.continues ? (first.part.cover ?? first.entry.cover) : first.entry.cover,
+    banner: first.continues ? (first.part.banner ?? first.entry.banner) : first.entry.banner,
+    episodeCount: counts.every(known => known !== null)
+      ? counts.reduce<number>((sum, known) => sum + (known ?? 0), 0)
+      : null,
+  }
 }
 
 /**
@@ -384,7 +472,10 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     .sort((left, right) => left - right)
   const shown = shownSeasons.filter(season => Number.isInteger(season) && season > 0)
   const count = (season: number) => ownEpisodes(season).length
-  const resolve = (season: number, entries: ChainEntry[]) => resolveSeason(shown, count, season, entries)
+  // The leading episodes Sonarr's absolute numbers show for a regular season of an AniList count.
+  const leadingOf = (season: number, anilistEpisodes: number) =>
+    item.arr === 'Sonarr' ? leadingSpecials(episodes, ownEpisodes(season), anilistEpisodes).length : 0
+  const resolve = (season: number, entries: ChainEntry[]) => resolveSeason(shown, count, season, entries, leadingOf)
   const automatic = shownSeasons.every(season => matches.has(season))
     ? matchedChain(shownSeasons, resolve, matches)
     : chain
@@ -459,7 +550,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
           ...(entryStart > 0 ? { entryStart } : {}),
           ...(partLeading.length ? { leading: partLeading } : {}),
         },
-        titles: [...(part.title ? [part.title] : []), ...seasonTitles],
+        titles: [...new Set([...(part.titles ?? (part.title ? [part.title] : [])), ...seasonTitles])],
         ownership: ownership[index],
       }
     })

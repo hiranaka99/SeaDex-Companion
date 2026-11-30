@@ -44,9 +44,19 @@ export const holdsOnlySpecials = (files: ListedFile[]): boolean => {
   )
 }
 
+/** The ways a file names its episode, in the order they win a tie: with a season label, in words, by number alone. */
+const NAMINGS = ['labelled', 'named', 'numbered'] as const
+
+/** How a file names its episode: "S01E05" or "1x05" is labelled, "Episode 5" or "E05" named, "- 05" numbered. */
+const naming = ({ episode }: EpisodeFile): (typeof NAMINGS)[number] =>
+  !episode.explicit ? 'numbered' : episode.season === null ? 'named' : 'labelled'
+
 /**
  * The regular episode files of a release: files in extras folders, creditless openings and endings, and files with
- * no whole episode number are set aside, and explicitly labelled episodes win over unlabelled numbers.
+ * no whole episode number are set aside. A release names its regular episodes one way, so of the files that name
+ * theirs with a season label, in words or by number alone, only those of the most common way are episodes: the few
+ * named another way are extras ("Show.Storyboard.03" beside "Show.S01E03", "Episode 05 Audition" beside "Show - 05").
+ * Files labelled as `S00` specials are kept either way.
  */
 export function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
   const parsed = files.flatMap(file => {
@@ -54,10 +64,11 @@ export function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
     const episode = episodeFromFilename(file.name)
     return episode && Number.isInteger(episode.episode) ? [{ file, episode }] : []
   })
-  // An `S00` special says nothing about how the regular episodes are numbered.
-  return parsed.some(item => item.episode.explicit && item.episode.season !== 0)
-    ? parsed.filter(item => item.episode.explicit)
-    : parsed
+  // An `S00` special says nothing about how the regular episodes are named.
+  const count = (way: (typeof NAMINGS)[number]) =>
+    parsed.filter(item => item.episode.season !== 0 && naming(item) === way).length
+  const common = NAMINGS.reduce((most, way) => (count(way) > count(most) ? way : most))
+  return parsed.filter(item => item.episode.season === 0 || naming(item) === common)
 }
 
 /**
@@ -75,37 +86,89 @@ function titleWords(title: string): Set<string> {
   )
 }
 
-/** How alike two titles are: the share of all their words that both have. */
+/**
+ * How alike two titles are: the share of all their words that both have. Two titles of the same words run together
+ * or spaced apart are the same title, as "To Heart" is AniList's "ToHeart".
+ */
 function titleLikeness(left: Set<string>, right: Set<string>): number {
+  if (left.size && [...left].join('') === [...right].join('')) return 1
   const shared = [...left].filter(word => right.has(word)).length
   return shared / (left.size + right.size - shared || 1)
 }
 
 /**
+ * A title as written, to tell one series from another: in lower case, its dots, underscores and spaces as single
+ * spaces. Punctuation stays, as it is all that tells "New Game!" from "New Game!!".
+ */
+const writtenTitle = (title: string): string =>
+  title
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[\s._]+/g, ' ')
+    .trim()
+
+/** The series a file names ahead of its episode number, as written. */
+const fileSeries = (item: EpisodeFile): string => writtenTitle(episodeTitle(item.file.name) || '')
+
+/**
  * A multi-series release numbers each series from 1, so one episode names files of several series: "To LOVE-Ru 03"
  * and "To LOVE-Ru Darkness 03". When one episode, by default the number a file carries, holds files of different
- * series titles, keeps the files of the series whose title is most like one of `titles`. Keeps every file when no
- * episode holds several series, or when no series title stands out.
+ * series titles, keeps the files of the series whose title is most like one of `titles`: by the words they share,
+ * and of the series equally alike, the one written exactly as one of the titles. Keeps every file when no episode
+ * holds several series or no series is like any title, and the files of each series that ties when none stands out.
  */
 export function seriesFiles<File extends EpisodeFile>(
   files: File[],
   titles: string[],
   episodeOf: (file: File) => number | string = item => item.episode.episode,
 ): File[] {
-  const seriesOf = new Map(files.map(item => [item, [...titleWords(episodeTitle(item.file.name) || '')].join(' ')]))
+  const seriesOf = new Map(files.map(item => [item, fileSeries(item)]))
   const seriesByEpisode = new Map<number | string, Set<string>>()
   for (const [item, series] of seriesOf)
     seriesByEpisode.set(episodeOf(item), (seriesByEpisode.get(episodeOf(item)) || new Set()).add(series))
   if (![...seriesByEpisode.values()].some(series => series.size > 1)) return files
-  const wanted = titles.map(titleWords).filter(words => words.size)
-  const ranked = [...new Set(seriesOf.values())]
-    .map(series => ({
-      series,
-      likeness: Math.max(0, ...wanted.map(words => titleLikeness(titleWords(series), words))),
-    }))
-    .sort((left, right) => right.likeness - left.likeness)
-  if (!ranked[0].likeness || ranked[0].likeness === ranked[1]?.likeness) return files
-  return files.filter(item => seriesOf.get(item) === ranked[0].series)
+  const wanted = titles.map(title => ({ written: writtenTitle(title), words: titleWords(title) }))
+  const ranked = [...new Set(seriesOf.values())].map(series => ({
+    series,
+    likeness: Math.max(0, ...wanted.map(title => titleLikeness(titleWords(series), title.words))),
+    exact: wanted.some(title => title.written === series),
+  }))
+  const most = Math.max(...ranked.map(series => series.likeness))
+  if (!most) return files
+  const alike = ranked.filter(series => series.likeness === most)
+  const kept = new Set(
+    (alike.some(series => series.exact) ? alike.filter(series => series.exact) : alike).map(found => found.series),
+  )
+  return files.filter(item => kept.has(seriesOf.get(item) ?? ''))
+}
+
+/** The version a re-released file carries after its episode number ("07v2" is 2); 1 for a file without one. */
+const fileVersion = (name: string): number =>
+  Number((name.split(/[\\/]/).pop() || '').match(/\d[ ._]?v(\d{1,2})(?!\d)/i)?.[1] ?? 1)
+
+/**
+ * One file of a series for each episode, where several of one series land on it: the latest version ("07v2" over
+ * "07"), then the shortest name, as a variant adds to it ("13 (Extended)", "13 Director's Cut", "01 [TV Ver.]"), then
+ * the first by name. The files given up are placed nowhere. Files of different series are told apart by
+ * `seriesFiles`, never here.
+ */
+function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: File) => string): File[] {
+  const preferred = (left: File, right: File): boolean => {
+    const [leftName, rightName] = [left.file.name, right.file.name]
+    return (
+      fileVersion(leftName) - fileVersion(rightName) > 0 ||
+      (fileVersion(leftName) === fileVersion(rightName) &&
+        (leftName.length < rightName.length || (leftName.length === rightName.length && leftName < rightName)))
+    )
+  }
+  const chosen = new Map<string, File>()
+  for (const item of files) {
+    const key = JSON.stringify([episodeOf(item), fileSeries(item)])
+    const held = chosen.get(key)
+    if (!held || preferred(item, held)) chosen.set(key, item)
+  }
+  const kept = new Set(chosen.values())
+  return files.filter(item => kept.has(item))
 }
 
 /** A Sonarr episode, by its season and its number in that season. */
@@ -157,14 +220,25 @@ export interface EpisodeMapInput {
 
 export interface PlacedFile {
   file: ListedFile
-  /** The Sonarr episode the file is; null for a file that is no episode the series has. */
+  /**
+   * The Sonarr episode the file is, the first of them when it holds several; null for a file that is no episode the
+   * series has.
+   */
   episode: EpisodeRef | null
+  /** The further episodes of a file that holds several ("S01E14-E15" is also episode 15), in order. */
+  also?: EpisodeRef[]
 }
+
+/** Every Sonarr episode a placed file holds. */
+export const heldEpisodes = (placed: PlacedFile): EpisodeRef[] =>
+  placed.episode ? [placed.episode, ...(placed.also || [])] : []
 
 export interface EpisodeMap {
   /** Every file of the release, in the order given, with the Sonarr episode it is. */
   files: PlacedFile[]
-  /** The files the entry's episodes take: those placed on them, or every file when the release is taken whole. */
+  /**
+   * The files the entry's episodes take: those holding any of them, or every file when the release is taken whole.
+   */
   taken: ListedFile[]
   /**
    * Whether the release is taken whole: none of its files can be placed on the anchor's episodes, and it holds a
@@ -213,9 +287,35 @@ function episodeIndex(episodes: SonarrEpisode[]): EpisodeIndex {
 /** One way a release can number its episodes: the Sonarr episode each of its files is under it. */
 type Numbering = (file: EpisodeFile) => SonarrEpisode | null
 
+/** A way of numbering as `mapEpisodes` tries it. */
+interface NumberingWay {
+  numbering: Numbering
+  /**
+   * Set on a way that wins only by covering more of the anchor's episodes than the others: the files it places
+   * elsewhere say nothing for it.
+   */
+  byCoverageAlone?: boolean
+}
+
+/** The ways a release can number its episodes, and the labels its batch of several seasons explains. */
+interface Numberings {
+  ways: NumberingWay[]
+  /**
+   * Whether a file is labelled past its season's end into a season that lists the release, as a multi-season batch
+   * numbers on: such a label names an episode the series holds, wherever the file is placed.
+   */
+  runsIntoListed: (file: EpisodeFile) => boolean
+}
+
 /**
  * The ways a release can number its episodes, in the order they win a tie:
- * - as Sonarr numbers them: a label `S02E05` is that episode, and an unlabelled number is the absolute number;
+ * - as Sonarr numbers them: a label `S02E05` is that episode, and an unlabelled number is the absolute number. A
+ *   number behind a group's own season tag ("Show S2 - 05") is that season's episode, or the absolute number when
+ *   the season has no such episode and the absolute one is in it ("Show S2 - 13" where season 2 starts at 13);
+ * - counted through the series' regular episodes, where Sonarr's absolute numbers are not that count, as TVDB
+ *   numbers some specials among them ("Show - 26" is the first episode of a second season after a first of 25,
+ *   whatever absolute number TVDB gives it). A release may as well follow TVDB and number the special, so this way
+ *   wins only by covering more of the anchor's episodes;
  * - counted from the first episode of the entry's Sonarr season ("Show S2 - 01"), or of the entry itself when it
  *   starts in an earlier season;
  * - counted from the first episode of the anchor itself, a later part ("Show Part 2 - 01"), but not of a split
@@ -233,12 +333,15 @@ function numberings(
   numbered: EpisodeFile[],
   primary: number | null,
   listed: Set<number>,
-): Numbering[] {
+): Numberings {
   const known = (season: number) => season === anchor.season || listed.has(season)
   const exact: Numbering = ({ episode }) => {
     if (episode.season === null) return index.byAbsolute.get(episode.episode) ?? null
     const place = index.place.get(episodeKey({ season: episode.season, episode: episode.episode }))
-    return place === undefined ? null : index.regular[place]
+    if (place !== undefined) return index.regular[place]
+    // A group's own season tag stands ahead of an unlabelled number, which may count on from the earlier seasons.
+    const absolute = episode.explicit ? undefined : index.byAbsolute.get(episode.episode)
+    return absolute?.season === episode.season ? absolute : null
   }
   // A label past its season's end, as the next seasons' episodes.
   const pastEnd: Numbering = ({ episode }) => {
@@ -248,9 +351,20 @@ function numberings(
     if (start === undefined || end === undefined || start + episode.episode - 1 <= end) return null
     return index.regular[start + episode.episode - 1] ?? null
   }
-  const runOn: Numbering = item => exact(item) ?? pastEnd(item)
+  // A label that runs past its season's end never takes an episode another file names outright: "S01E13" of a
+  // season of 12 is no episode 1 of a season 2 the release labels "S02E01".
+  const named = new Set(
+    numbered.flatMap(item => {
+      const to = exact(item)
+      return to ? [episodeKey(to)] : []
+    }),
+  )
+  const runOn: Numbering = item => {
+    const to = exact(item) ?? pastEnd(item)
+    return to && (exact(item) || !named.has(episodeKey(to))) ? to : null
+  }
   const runsOn =
-    numbered.some(item => !exact(item) && pastEnd(item)) &&
+    numbered.some(item => !exact(item) && runOn(item)) &&
     numbered.every(item => {
       const to = runOn(item)
       return !to || known(to.season)
@@ -267,16 +381,29 @@ function numberings(
       const to = index.regular[start + episode.episode - 1]
       return to && (to.season <= anchor.season || evidenced(anchor.season + 1, to)) ? to : null
     }
+  // Sonarr's absolute numbers are not always the count of the regular episodes: TVDB numbers some specials among
+  // them. Where they differ, an unlabelled number may be either.
+  const throughSeries: Numbering = ({ episode }) =>
+    episode.season === null && episode.episode >= 1 ? (index.regular[episode.episode - 1] ?? null) : null
+  const countsSpecials = index.regular.some((episode, place) => episode.absolute !== place + 1)
   const { entryStart, partStart } = starts(index, anchor)
-  return [
-    sonarr,
-    ...(entryStart === undefined ? [] : [countedFrom(entryStart)]),
+  const ways: NumberingWay[] = [
+    { numbering: sonarr },
+    ...(countsSpecials ? [{ numbering: throughSeries, byCoverageAlone: true }] : []),
+    ...(entryStart === undefined ? [] : [{ numbering: countedFrom(entryStart) }]),
     // A split season's share is no part with an upload of its own: a count from its start would read the start of a
     // whole-series encode as its episodes.
     ...(partStart === undefined || partStart === entryStart || anchor.entryStart !== undefined
       ? []
-      : [countedFrom(partStart)]),
+      : [{ numbering: countedFrom(partStart) }]),
   ]
+  return {
+    ways,
+    runsIntoListed: item => {
+      const to = exact(item) ? null : pastEnd(item)
+      return to !== null && to.season !== anchor.season && known(to.season)
+    },
+  }
 }
 
 /** Where the anchor's entry and the anchor itself start, as places in the series' regular episodes. */
@@ -346,7 +473,8 @@ const outscores = (left: number[], right: number[]): boolean =>
  * A release numbers its episodes one way throughout. Of the ways it can, the one kept covers most of the anchor's
  * episodes; then places most files on any episode; then places most of them in the anchor's own season. A tie goes
  * to the way listed first in `numberings`. Where files of several series land on one episode, only the series
- * named like the season's `titles` keeps its files (`seriesFiles`).
+ * named like the season's `titles` keeps its files (`seriesFiles`), and of several files of it the episode takes one
+ * (`oneFileEach`). A file of several episodes ("S01E14-E15") is placed on the first and also holds those after it.
  *
  * An anchor with leading episodes takes a release's file for each of its leading specials: the file labelled as that
  * special (`S00E02`), or for the one directly before the season, the file the release numbers 0 in the entry's own
@@ -366,34 +494,60 @@ export function mapEpisodes({
   const numbered = numberedEpisodes(files).filter(({ episode }) => episode.season !== 0)
   const target = new Set(anchor.episodes.map(episode => episodeKey({ season: anchor.season, episode })))
   const primary = primarySeason(numbered, anchor.season)
-  const tried = numberings(index, anchor, numbered, primary, new Set(alsoListedFor)).map(numbering => {
+  // The episodes a file of several holds after its first: those that follow it among the series' regular episodes,
+  // into the next season where an encode numbered through the series crosses a season's end.
+  const following = (item: EpisodeFile, to: SonarrEpisode): SonarrEpisode[] => {
+    const place = index.place.get(episodeKey(to))
+    const further = (item.episode.last ?? item.episode.episode) - item.episode.episode
+    return place === undefined || further <= 0 ? [] : index.regular.slice(place + 1, place + 1 + further)
+  }
+  const { ways, runsIntoListed } = numberings(index, anchor, numbered, primary, new Set(alsoListedFor))
+  const tried = ways.map(({ numbering, byCoverageAlone }) => {
     const landed = numbered.flatMap(item => {
       const to = numbering(item)
       return to ? [{ ...item, to }] : []
     })
-    // Where files of several series land on one episode, the season's own series keeps its files.
+    // Where files of several series land on one episode, the season's own series keeps its files, and of those
+    // each episode takes one.
     const placed = new Map(
-      seriesFiles(landed, titles, item => episodeKey(item.to)).map(item => [item.file, item.to] as const),
+      oneFileEach(
+        seriesFiles(landed, titles, item => episodeKey(item.to)),
+        item => episodeKey(item.to),
+      ).map(item => [item.file, item.to] as const),
+    )
+    const also = new Map(
+      landed.flatMap(item => (placed.has(item.file) ? [[item.file, following(item, item.to)] as const] : [])),
     )
     const distinct = (keep: (episode: SonarrEpisode) => boolean) =>
-      new Set([...placed.values()].filter(keep).map(episodeKey)).size
+      new Set(
+        [...placed]
+          .flatMap(([file, to]) => [to, ...(also.get(file) || [])])
+          .filter(keep)
+          .map(episodeKey),
+      ).size
     return {
+      also,
       numbering,
       placed,
       score: [
         distinct(episode => target.has(episodeKey(episode))),
-        distinct(() => true),
-        distinct(episode => episode.season === anchor.season),
+        byCoverageAlone ? 0 : distinct(() => true),
+        byCoverageAlone ? 0 : distinct(episode => episode.season === anchor.season),
       ],
     }
   })
   const best = tried.reduce((chosen, numbering) => (outscores(numbering.score, chosen.score) ? numbering : chosen))
   const leading = leadingFiles(index, anchor, files, numbered, primary, best.numbering, titles)
-  const placed = files.map(file => {
+  const placed = files.map((file): PlacedFile => {
     const to = leading.get(file) ?? best.placed.get(file)
-    return { file, episode: to ? { season: to.season, episode: to.episode } : null }
+    const also = leading.has(file) ? [] : best.also.get(file) || []
+    return {
+      file,
+      episode: to ? { season: to.season, episode: to.episode } : null,
+      ...(also.length ? { also: also.map(episode => ({ season: episode.season, episode: episode.episode })) } : {}),
+    }
   })
-  const own = ({ episode }: PlacedFile) => episode !== null && target.has(episodeKey(episode))
+  const own = (item: PlacedFile) => heldEpisodes(item).some(episode => target.has(episodeKey(episode)))
   // A file whose episode cannot be read may be any episode of the entry.
   const whole = !placed.some(own) && holdsUnreadEpisodes(files)
   const taken = placed.flatMap(item => (own(item) || leading.has(item.file) ? [item.file] : []))
@@ -404,7 +558,8 @@ export function mapEpisodes({
     index,
     anchor,
     seriesFiles(primaryFiles, titles),
-    primaryFiles,
+    // A label that runs on into a season listing the release is the batch's own numbering, no misfit.
+    primaryFiles.filter(item => !runsIntoListed(item)),
     best.placed,
     anilistEpisodes,
   )
@@ -413,7 +568,10 @@ export function mapEpisodes({
     taken: whole ? files : taken,
     whole,
     missing: anchor.episodes.filter(
-      episode => !placed.some(item => item.episode?.season === anchor.season && item.episode.episode === episode),
+      episode =>
+        !placed.some(item =>
+          heldEpisodes(item).some(held => held.season === anchor.season && held.episode === episode),
+        ),
     ),
     ...(misfit ? { misfit: { ...misfit, ...(episodeOrder ? { episode_order: episodeOrder } : {}) } } : {}),
   }
@@ -450,7 +608,15 @@ function episodeMisfit(
       return index.place.has(labelled) ? [] : [labelled]
     }),
   )
-  const count = new Set(own.map(({ episode }) => episode.episode)).size
+  // A file of several episodes numbers each of them.
+  const count = new Set(
+    own.flatMap(({ episode }) =>
+      Array.from(
+        { length: Math.max(1, (episode.last ?? episode.episode) - episode.episode + 1) },
+        (_, index) => episode.episode + index,
+      ),
+    ),
+  ).size
   const start = anchor.entryStart === undefined ? undefined : anchor.entryStart - 1
   const seriesEpisodes = index.regular.filter(
     (episode, place) =>

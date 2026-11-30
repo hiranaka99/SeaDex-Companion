@@ -7,6 +7,7 @@ import type { BundledSpecialFile, ReleaseCandidate, SeasonScope, SonarrEpisode }
 import type { AbsoluteStretch } from './season-layout.js'
 import {
   episodeKey,
+  heldEpisodes,
   holdsOnlySpecials,
   holdsUnreadEpisodes,
   mapEpisodes,
@@ -23,6 +24,9 @@ import {
  * takes, and which of them is a part's target. Raise it with every change to those rules: the scan signs its results
  * with it, and results judged under an earlier version listed, selected or picked others, so they are not comparable
  * and the next full scan is a baseline.
+ * - Version 7 reads bonus material numbered like episodes, creditless cuts and a group's own season tags for what
+ *   they are, gives an episode one file and a file of two episodes both, and aligns a title's seasons with its
+ *   AniList entries by what explains most of their episode counts, where version 6 took the entries in turn.
  * - Version 6 takes a season's or part's bundled specials with its own episodes, where version 5 left every file
  *   labelled as a special out but a leading episode's.
  * - Version 5 recognises a season's leading episodes from Sonarr's absolute numbers, where version 4 counted the
@@ -34,7 +38,7 @@ import {
  * - Version 2 looks each file up among Sonarr's episodes, where the results signed without a version counted
  *   episodes.
  */
-export const SEASON_SCOPE_VERSION = 6
+export const SEASON_SCOPE_VERSION = 7
 
 /** Every file a release lists, or every file of its torrents when it lists none. */
 const listedFiles = (release: ReleaseCandidate): ListedFile[] =>
@@ -253,7 +257,8 @@ function namesEveryFile(release: ReleaseCandidate, names: string[]): boolean {
  *
  * Each listed release carries its season scope: the part's files, their size and the episodes they are placed on,
  * with the part's episodes no file lands on. A leading-episode file is placed on a special, so it adds an episode
- * placed on and neither fills nor misses one of the part's. A release taken whole, whose episodes cannot be read or
+ * placed on and neither fills nor misses one of the part's. A file of several episodes goes with the part that holds
+ * its first, and fills every episode it holds. A release taken whole, whose episodes cannot be read or
  * land on none the series has, carries its full size and its video file count instead, and no missing episodes.
  *
  * A release listed for several parts of the season is mapped once, against the episodes of every part that lists it:
@@ -338,10 +343,15 @@ export function mappedSeasonScopes({
         }
         continue
       }
-      const placedOn = new Set(files.flatMap(item => (item.episode ? [episodeKey(item.episode)] : []))).size
-      const missing = own.episodes.filter(
-        episode => !files.some(item => onOwn(item) && item.episode?.episode === episode),
+      // A file of several episodes is the part's that holds its first, and fills each of them.
+      const placedOn = new Set(files.flatMap(item => heldEpisodes(item).map(episodeKey))).size
+      const held = new Set(
+        map.files
+          .filter(item => names.has(normalizeTorrentPath(item.file.name)))
+          .flatMap(item => heldEpisodes(item).filter(episode => episode.season === own.season))
+          .map(episode => episode.episode),
       )
+      const missing = own.episodes.filter(episode => !held.has(episode))
       const scoped = namesEveryFile(
         candidate,
         files.map(item => item.file.name),

@@ -26,15 +26,25 @@ export function bundledSpecialLabel(special: { episode: number; title?: string }
 export const VIDEO_FILE = /\.(?:mkv|mp4|avi|m4v|ts|webm)$/i
 
 /**
- * A creditless opening or ending, named "NCOP" or "NCED" ("NCED01", "NCOPv2"). The letters are no part of a longer
- * word: "Sentenced to Be a Hero" names none.
+ * A creditless opening or ending, or the creditless cut of an episode, which is bonus material and never an episode:
+ * "NCOP" or "NCED" ("NCED01", "NCOPv2"), "NC" on its own ("NC ED 2", "12 (NC)", "NC Ver.", "NC-Prologue"),
+ * "Creditless", "Textless", or a "Clean OP". The letters are no part of a longer word, so "Sentenced to Be a Hero"
+ * names none, and neither does the group tag "[NC-Raws]".
  */
-export const CREDITLESS = /(?<![A-Za-z])NC(?:OP|ED)/i
+export const CREDITLESS =
+  /(?<![A-Za-z])NC(?:OP|ED)|(?<![A-Za-z[])NC(?![A-Za-z-])|(?<![A-Za-z[])NC[ ._-](?:OP|ED|Avant|Prologue|Epilogue)(?![A-Za-z])|(?<![A-Za-z])(?:Creditless|Textless|Non[ ._-]?Credit)(?![a-z])|(?<![A-Za-z])Clean[ ._-]?(?:OP|ED|Opening|Ending)(?![A-Za-z])/i
 
 export interface ParsedEpisode {
   episode: number
+  /**
+   * The season the name gives: of a label ("S02E05", "2x05"), or of a group's own season tag ahead of an unlabelled
+   * number ("Show S2 - 05"); null when the name gives none.
+   */
   season: number | null
+  /** Whether the name labels the episode in so many words: "S02E05", "2x05", "Episode 5", "E05". */
   explicit: boolean
+  /** The last episode of a file that holds several ("S01E14-E15", "10+11"); absent for a file of one episode. */
+  last?: number
 }
 
 /** An audio codec followed by its channel layout, such as "E-AC3 5.1", "DDP7.1" or "FLAC 2.0". */
@@ -70,6 +80,27 @@ const SPACED_NUMBER = /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:[ _]?v\d{
  */
 const DOTTED_NUMBER = /(?<![^\s._-])(\d{1,4})(?!\d)(?:[._]?v\d{1,2})?(?![^\s._-])/g
 
+/**
+ * A word for bonus material, when the number follows it directly: "ED - 4", "Menu 01", "PV 1", "Vol. 1",
+ * "Audio Dramas - 07". The number counts the bonus items, not the episodes.
+ */
+const BONUS_BEFORE_NUMBER =
+  /(?<![A-Za-z])(?:OP|ED|Opening|Ending|PV|CM|(?:BD|DVD)?[ ._-]?Menu|Vol(?:ume)?\.?|Preview|Trailer|Promo|Teaser|Spot|Logo|MV|Interview|Omake|Extras?|Bonus|Dramas?|Disc)[\s._#-]*$/i
+
+/** A word for bonus material directly after an episode's number: "Episode 01 Preview", "EP26 Picture Drama". */
+const BONUS_AFTER_NUMBER = /^[\s._-]*(?:Preview|Trailer|(?:Picture|Audio)[\s._-]?Drama|Commentary)(?![A-Za-z])/i
+
+/** A group's own season tag directly ahead of the episode number: the "S2 - " of "Show S2 - 05". */
+const SEASON_TAG = /(?<![A-Za-z0-9])S(\d{1,2})[\s_]+-[\s_]*$/
+
+/**
+ * Two episodes in one file, joined without spaces ("10+11", "045&046", "001-002"), or by a dash where the name ends
+ * ("109 - 110"). They are consecutive numbers of the same width, so a number in an episode's title ("36 - 1.28",
+ * "09 - 10 Years Later") is none.
+ */
+const JOINED_EPISODES = /(?<![^\s_-])(\d{2,4})(?:v\d{1,2})?[+&-](\d{2,4})(?:v\d{1,2})?(?![^\s._-])/g
+const DASHED_EPISODES = /(?<![^\s_-])(\d{2,4})[\s_]+-[\s_]+(\d{2,4})[\s_]*$/
+
 /** A year a name carries, which is no episode number: "Show.2017.1080p". Long-running series pass 1000 episodes. */
 const isYear = (digits: string): boolean => digits.length === 4 && Number(digits) >= 1900 && Number(digits) <= 2099
 
@@ -81,9 +112,10 @@ const blank = (text: string, pattern: RegExp): string => text.replace(pattern, m
  * ("05 - The 7 Sins"). Among the lone numbers outside brackets the episode is, in this order: the number after a
  * separating dash that ends the name; the number the name starts with, when a dash follows it; the first number
  * after a separating dash; the last number of two digits or more; the last number. A name with no number outside
- * brackets may give it a bracket of its own: "[Show][01][BD]", "Show [109-110] [BD]".
+ * brackets may give it a bracket of its own: "[Show][01][BD]", "Show [109-110] [BD]". Two consecutive numbers joined
+ * as one ("10+11", "001-002", "[109-110]") are the first and the last episode of a file that holds both.
  */
-function locateUnlabelled(stem: string): { index: number; digits: string } | null {
+function locateUnlabelled(stem: string): { index: number; digits: string; last?: number } | null {
   // Each step blanks text to its own length, so a number keeps its place in the name.
   const tagged = blank(blank(blank(stem, AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
   const untagged = blank(tagged, BRACKETED)
@@ -104,9 +136,25 @@ function locateUnlabelled(stem: string): { index: number; digits: string } | nul
     numbers.find(number => number.dashed) ||
     lastFirst.find(number => /^\d{2,}/.test(number.digits)) ||
     lastFirst[0]
+  // Two consecutive numbers of one width hold two episodes, unless the name marks another number as its episode.
+  const consecutive = (first: string, last: string) =>
+    first.length === last.length && Number(last) === Number(first) + 1 && !isYear(first)
+  const dashedPair = untagged.match(DASHED_EPISODES)
+  const pair = [...untagged.matchAll(JOINED_EPISODES), ...(dashedPair ? [dashedPair] : [])]
+    .filter(match => consecutive(match[1], match[2]))
+    .map(match => ({ index: match.index ?? 0, digits: match[1], last: Number(match[2]), length: match[0].length }))
+    .find(
+      found =>
+        !chosen ||
+        (chosen.index >= found.index && chosen.index < found.index + found.length) ||
+        !(chosen.dashed || chosen.leads),
+    )
+  if (pair) return { index: pair.index, digits: pair.digits, last: pair.last }
   if (chosen) return chosen
-  const bracket = tagged.match(/\[(\d{1,4})(?:v\d{1,2})?(?:-\d{1,4})?[\](]/)
-  return bracket && !isYear(bracket[1]) ? { index: bracket.index!, digits: bracket[1] } : null
+  const bracket = tagged.match(/\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4}))?[\](]/)
+  if (!bracket || isYear(bracket[1])) return null
+  const through = bracket[2] && consecutive(bracket[1], bracket[2]) ? { last: Number(bracket[2]) } : {}
+  return { index: bracket.index!, digits: bracket[1], ...through }
 }
 
 /** A file's episode number, and where in the file's own name the number sits and how long it is. */
@@ -123,13 +171,22 @@ function locateEpisode(
   const standard = filename.match(
     /S(\d{1,3})[._]?EP?(\d{1,3}(?:\.5(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$))|\.\d(?=(?:v\d{1,2})?(?:[ [\]()]|$)))?)/i,
   )
-  if (standard)
+  if (standard) {
+    // "S01E14-E15" and "S01E01E02" hold every episode from the first to the last they name.
+    const further = filename.slice(standard.index! + standard[0].length).match(/^(?:-?E\d{1,3})+(?!\d)/i)
+    const last = further ? Number(further[0].match(/(\d+)$/)![1]) : 0
     return {
-      episode: { season: Number(standard[1]), episode: Number(standard[2]), explicit: true },
+      episode: {
+        season: Number(standard[1]),
+        episode: Number(standard[2]),
+        explicit: true,
+        ...(last > Number(standard[2]) ? { last } : {}),
+      },
       filename,
       index: standard.index!,
-      length: standard[0].length,
+      length: standard[0].length + (further ? further[0].length : 0),
     }
+  }
   const stem = filename.replace(VIDEO_FILE, '')
   // Blanked to its own length, so what is left keeps its place in the name.
   const untagged = blank(stem, BRACKETED)
@@ -148,24 +205,37 @@ function locateEpisode(
   const named =
     filename.match(/(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i) ||
     untagged.match(/(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/)
-  if (named)
+  if (named) {
+    if (namesBonus(filename, named.index!, named[0].length)) return null
     return {
       episode: { season: null, episode: Number(named[1]), explicit: true },
       filename,
       index: named.index!,
       length: named[0].length,
     }
+  }
   // Unlabelled absolute episode numbers are common in whole-season encodes.
   // Only use these when no explicitly numbered episodes exist in the torrent.
   const unlabelled = locateUnlabelled(stem)
-  return unlabelled
-    ? {
-        episode: { season: null, episode: Number(unlabelled.digits), explicit: false },
-        filename,
-        index: unlabelled.index,
-        length: unlabelled.digits.length,
-      }
-    : null
+  if (!unlabelled || namesBonus(filename, unlabelled.index, unlabelled.digits.length)) return null
+  // "Show S2 - 05": the group's own season tag, which the series title leaves out.
+  const tag = untagged.slice(0, unlabelled.index).match(SEASON_TAG)
+  return {
+    episode: {
+      season: tag ? Number(tag[1]) : null,
+      episode: Number(unlabelled.digits),
+      explicit: false,
+      ...(unlabelled.last ? { last: unlabelled.last } : {}),
+    },
+    filename,
+    index: tag ? tag.index! : unlabelled.index,
+    length: unlabelled.digits.length,
+  }
+}
+
+/** Whether the number at `index` of a name counts bonus material: a word for it stands directly before or after. */
+function namesBonus(filename: string, index: number, length: number): boolean {
+  return BONUS_BEFORE_NUMBER.test(filename.slice(0, index)) || BONUS_AFTER_NUMBER.test(filename.slice(index + length))
 }
 
 export function episodeFromFilename(name: string): ParsedEpisode | null {
@@ -200,7 +270,16 @@ export function episodeRangeLabel(names: string[]): string | null {
   const counted = regular.length ? regular : parsed
   const explicit = counted.some(episode => episode!.explicit)
   const numbers = [
-    ...new Set(counted.filter(episode => !explicit || episode!.explicit).map(episode => episode!.episode)),
+    ...new Set(
+      counted
+        .filter(episode => !explicit || episode!.explicit)
+        .flatMap(episode =>
+          Array.from(
+            { length: Math.max(1, (episode!.last ?? episode!.episode) - episode!.episode + 1) },
+            (_, index) => episode!.episode + index,
+          ),
+        ),
+    ),
   ]
   if (!numbers.length || numbers.some(number => !Number.isInteger(number))) return null
   numbers.sort((a, b) => a - b)
