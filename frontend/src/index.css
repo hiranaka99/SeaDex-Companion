@@ -198,7 +198,7 @@ html.sidebar-resizing .app-shell {
 /* Shell clearance follows rendered navigation, including enlarged text. */
 :root {
   --mobile-header-height: calc(4rem + env(safe-area-inset-top, 0px));
-  --mobile-navigation-space: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  --mobile-navigation-space: calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
 .log-main-pane {
   overflow-y: hidden;
@@ -1209,9 +1209,11 @@ details[open] > summary .disclosure-chevron {
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
   .mobile-navigation {
-    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
-    left: max(0.75rem, env(safe-area-inset-left, 0px));
-    right: max(0.75rem, env(safe-area-inset-right, 0px));
+    /* Docked to the screen edge like the header; the bar fills the home-indicator area. */
+    min-height: calc(3.25rem + env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(0.25rem + env(safe-area-inset-bottom, 0px));
     overflow-x: auto;
     scroll-padding-inline: 0.5rem;
   }
@@ -1360,8 +1362,7 @@ details[open] > summary .disclosure-chevron {
     padding-top: calc(0.25rem + env(safe-area-inset-top, 0px));
   }
   .mobile-navigation {
-    min-height: 3rem;
-    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    min-height: calc(3rem + env(safe-area-inset-bottom, 0px));
   }
   .mobile-navigation button {
     padding-block: 0.25rem;
