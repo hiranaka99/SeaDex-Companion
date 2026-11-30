@@ -57,7 +57,7 @@ The files of a listed release that one season, part or split season takes: its o
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Bundled special**:
-A special that a listed release labels as one of Sonarr's (`S00E01`), taken along with the season's or part's own episodes. Of the seasons and parts that list the release, the one whose stretch of Sonarr's absolute numbering holds the special takes it (Eris the Goblin Slayer, absolute 17, goes with Mushoku Tensei Season 1's second part); a special without an absolute number goes with the last of them. It shows in the size of what is downloaded, but nothing is judged by it: not the download target, ownership, missing episodes, the per-episode size limit or whether an upgrade is available.
+A special that a listed release labels as one of Sonarr's (`S00E01`), taken along with the season's or part's own episodes. Of the seasons and parts that list the release, the one whose stretch of Sonarr's absolute numbering holds the special takes it (Eris the Goblin Slayer, absolute 17, goes with Mushoku Tensei Season 1's second part); a special without an absolute number, or one no stretch of theirs holds, goes with the last of them. It shows in the size of what is downloaded, but nothing is judged by it: not the download target, ownership, missing episodes, the per-episode size limit or whether an upgrade is available.
 _Avoid_: extra (that is a file in an extras folder), leading episode (one AniList counts), bonus episode
 
 **Excluded release**:

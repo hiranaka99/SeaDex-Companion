@@ -110,7 +110,7 @@ Specials, extras, and one or two extra or missing episodes don't count as a diff
 
 Some releases carry a special beside a season's episodes, such as Mushoku Tensei's "Eris the Goblin Slayer" in a Season 1 batch. When a file's name labels it as one of the specials Sonarr lists for the series, such as `S00E01`, it is downloaded with the season or cour that Sonarr numbers it among, and Sonarr imports it onto that special. A special Sonarr numbers between seasons, or not at all, comes with the last season or cour that lists the release. Each special is downloaded once, never with two seasons. A file named only by number, such as `17.5`, or only by title is left out, because Sonarr would not import it.
 
-Release details name each such special, for example **Includes the special S00E01 Eris the Goblin Slayer**. The release size, the download size in a review, and the free-space check include it. Nothing else is judged by it: it doesn't make a release your target, doesn't count toward the per-episode size limit, and a season you hold without the special still counts as held, so no upgrade, notification, or tag comes from a special alone.
+Release details name each such special, for example **Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.** The release size, the download size in a review, and the free-space check include it. Nothing else is judged by it: it doesn't make a release your target, doesn't count toward the per-episode size limit, and a season you hold without the special still counts as held, so no upgrade, notification, or tag comes from a special alone.
 
 ## Release preferences
 
