@@ -165,9 +165,6 @@ export interface LocalItem {
   episodes?: SonarrEpisode[]
   seasons: Record<number, LocalSeason>
 }
-export interface SeaDexSlot {
-  candidates: ReleaseCandidate[]
-}
 export interface SeaDexEntry {
   url: string
   notes: string
@@ -176,7 +173,6 @@ export interface SeaDexEntry {
    * torrents merged, at the size and file count of the whole release. Empty when SeaDex lists no torrent.
    */
   releases: ReleaseCandidate[]
-  seasons: Record<number, SeaDexSlot>
 }
 export interface ResolvedPart {
   label: string | null

@@ -316,9 +316,7 @@ test('catalog releases link to their tracker page, resolving AnimeBytes paths ag
       ],
     }),
   })
-  const links = Object.fromEntries(
-    best.get(7)!.seasons[0].candidates.map(candidate => [candidate.tracker, candidate.tracker_url]),
-  )
+  const links = Object.fromEntries(best.get(7)!.releases.map(candidate => [candidate.tracker, candidate.tracker_url]))
   assert.deepEqual(links, {
     AB: 'https://animebytes.tv/torrents.php?id=3140&torrentid=951508',
     Nyaa: 'https://nyaa.si/view/1188887',

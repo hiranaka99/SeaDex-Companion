@@ -10,8 +10,6 @@ import type {
   ChainPart,
   ChainEntry,
   LocalSeason,
-  SeaDexEntry,
-  SeaDexSlot,
   ResolvedPart,
 } from './types.js'
 
@@ -137,16 +135,6 @@ export function releaseDict(
   if (release.excluded_by && release.excluded_kind) result.excluded_kind = release.excluded_kind
   if (release.excluded_by && release.episode_misfit) result.episode_misfit = { ...release.episode_misfit }
   return result
-}
-
-export function seadexSlot(entry: SeaDexEntry, season: number): SeaDexSlot | null {
-  const direct = entry.seasons?.[season]
-  if (direct?.candidates?.length) return direct
-  const buckets = Object.entries(entry.seasons || {}).filter(([, value]) => value.candidates?.length)
-  // A single bucket may use release numbering rather than Sonarr numbering.
-  // Multiple buckets explicitly distinguish seasons; guessing the nearest one
-  // would offer another season's files for an uncovered mapped season.
-  return buckets.length === 1 ? buckets[0][1] : null
 }
 
 export function entryParts(entry: ChainEntry): ChainPart[] {

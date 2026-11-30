@@ -184,7 +184,7 @@ test('multi-season catalog torrents select only the requested season files', asy
     })
   try {
     const catalog = await seadexBest()
-    const candidate = catalog.get(42)!.seasons[1].candidates[0]
+    const candidate = catalog.get(42)!.releases[0]
     assert.deepEqual(listedScope(candidate, { seasons: { 1: 1, 2: 1 } })?.selected_files, ['Show S01E01.mkv'])
   } finally {
     globalThis.fetch = original
@@ -202,20 +202,18 @@ test('an unmapped later season cannot inherit the first season recommendation', 
       [
         42,
         seadexEntry(
-          {
-            1: [
-              {
-                releaseGroup: 'Best group',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                size: 200,
-                file_count: 1,
-                info_hashes: ['a'.repeat(40)],
-                is_best: true,
-                tags: [],
-              },
-            ],
-          },
+          [
+            {
+              releaseGroup: 'Best group',
+              tracker: 'Nyaa',
+              quality: '1080p',
+              size: 200,
+              file_count: 1,
+              info_hashes: ['a'.repeat(40)],
+              is_best: true,
+              tags: [],
+            },
+          ],
           { url: 'https://seadex.moe/42/', notes: '' },
         ),
       ],
@@ -258,7 +256,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     },
   ]
   const fields = { url: 'https://seadex.moe/43/', notes: '' }
-  const source = seadexEntry({ 1: first, 2: second }, fields)
+  const source = seadexEntry([...first, ...second], fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
   const result = assessSeason({
     item,
@@ -281,7 +279,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   assert.equal(result.url, source.url)
 
   // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
-  for (const filed of [[candidate], { 1: first }]) {
+  for (const filed of [[candidate], first]) {
     const single = assessSeason({
       item,
       season: 3,
@@ -308,35 +306,35 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   assert.equal(direct.releases.length, 2)
 })
 
-test('part-sized catalog uploads still scope other seasons out of their torrent', () => {
+test("part-sized catalog uploads still scope other seasons' files out of their torrent", () => {
   const otherSeason = [
     { name: 'Show S01E01.mkv', length: 10 },
     { name: 'Show S01E02.mkv', length: 10 },
   ]
+  const release = (files: { name: string; length: number }[]) => ({
+    releaseGroup: 'Best group',
+    tracker: 'Nyaa',
+    quality: '1080p',
+    tags: [],
+    size: files.reduce((sum, file) => sum + file.length, 0),
+    file_count: files.length,
+    is_best: true,
+    info_hashes: ['a'.repeat(40)],
+    source_files: files,
+    torrent_files: [{ hash: 'a'.repeat(40), files }],
+  })
   for (const partIndex of [0, 1]) {
-    const sourceFiles = [1, 2].map(episode => ({ name: `Show S02E${partIndex * 2 + episode}.mkv`, length: 100 }))
-    const candidate = {
-      releaseGroup: 'Best group',
-      tracker: 'Nyaa',
-      quality: '1080p',
-      tags: [],
-      size: 200,
-      file_count: 2,
-      is_best: true,
-      info_hashes: ['a'.repeat(40)],
-      source_files: sourceFiles,
-      torrent_files: [{ hash: 'a'.repeat(40), files: [...otherSeason, ...sourceFiles] }],
-    }
+    const partFiles = [1, 2].map(episode => ({ name: `Show S02E${partIndex * 2 + episode}.mkv`, length: 100 }))
+    const candidate = release([...otherSeason, ...partFiles])
     const cour = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
     const scoped = listedScope(candidate, cour)
     assert.deepEqual(
       scoped?.selected_files,
-      sourceFiles.map(file => file.name),
+      partFiles.map(file => file.name),
     )
     assert.equal(scoped?.size, 200)
     assert.deepEqual(scoped?.torrent_files, candidate.torrent_files)
-    const standalone = { ...candidate, torrent_files: [{ hash: 'a'.repeat(40), files: sourceFiles }] }
-    assert.equal(listedScope(standalone, cour)?.selected_files, undefined)
+    assert.equal(listedScope(release(partFiles), cour)?.selected_files, undefined)
   }
 })
 
@@ -862,40 +860,36 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
     [
       116674,
       seadexEntry(
-        {
-          4: [
-            {
-              releaseGroup: 'LGH',
-              tracker: 'Nyaa',
-              quality: '1080p',
-              tags: [],
-              size: 130,
-              file_count: 13,
-              info_hashes: ['b'.repeat(40)],
-              is_best: true,
-            },
-          ],
-        },
+        [
+          {
+            releaseGroup: 'LGH',
+            tracker: 'Nyaa',
+            quality: '1080p',
+            tags: [],
+            size: 130,
+            file_count: 13,
+            info_hashes: ['b'.repeat(40)],
+            is_best: true,
+          },
+        ],
         { url: 'https://seadex.moe/116674/' },
       ),
     ],
     [
       159322,
       seadexEntry(
-        {
-          4: [
-            {
-              releaseGroup: 'LGH',
-              tracker: 'Nyaa',
-              quality: '1080p',
-              tags: [],
-              size: 130,
-              file_count: 13,
-              info_hashes: ['c'.repeat(40)],
-              is_best: true,
-            },
-          ],
-        },
+        [
+          {
+            releaseGroup: 'LGH',
+            tracker: 'Nyaa',
+            quality: '1080p',
+            tags: [],
+            size: 130,
+            file_count: 13,
+            info_hashes: ['c'.repeat(40)],
+            is_best: true,
+          },
+        ],
         { url: 'https://seadex.moe/159322/' },
       ),
     ],

@@ -60,8 +60,8 @@ function release(group: string, count: number, best = false, hashCharacter = 'a'
   }
 }
 
-function listedEntry(alid: number, candidate: ReleaseCandidate, bucket = 0): SeaDexEntry {
-  return seadexEntry({ [bucket]: [candidate] }, { url: `https://seadex.moe/${alid}/` })
+function listedEntry(alid: number, candidate: ReleaseCandidate): SeaDexEntry {
+  return seadexEntry([candidate], { url: `https://seadex.moe/${alid}/` })
 }
 
 async function makeChain(nodes: Map<number, JsonObject>) {
@@ -552,7 +552,7 @@ describe('release selection and combined cours', () => {
   })
 
   test('treats a filler SeaDex page with no releases as uncovered', async () => {
-    const best = new Map([[300, seadexEntry({}, { url: 'https://seadex.moe/300/' })]])
+    const best = new Map([[300, seadexEntry([], { url: 'https://seadex.moe/300/' })]])
     const chain = [
       {
         season: 1,
@@ -686,7 +686,7 @@ describe('release selection and combined cours', () => {
     const private2 = release('Diddy', 12, true, 'private')
     private2.tracker = 'AB'
     const entry = (id: number, candidates: ReleaseCandidate[]) =>
-      seadexEntry({ 2: candidates }, { url: `https://seadex.moe/${id}/` })
+      seadexEntry(candidates, { url: `https://seadex.moe/${id}/` })
     const best = new Map([
       [21, entry(21, [mtbb1, private1, diddy1])],
       [22, entry(22, [mtbb2, diddy2, private2])],
@@ -771,7 +771,7 @@ describe('release selection and combined cours', () => {
     ntrx.size = 15300
     const okay = release('Okay-Subs', 13, true, 'b')
     okay.size = 14600
-    const best = new Map([[100, seadexEntry({ 1: [ntrx, okay] }, { url: 'https://seadex.moe/100/' })]])
+    const best = new Map([[100, seadexEntry([ntrx, okay], { url: 'https://seadex.moe/100/' })]])
     const chain = [
       {
         season: 1,
@@ -913,7 +913,7 @@ describe('split seasons', () => {
           url: 'https://seadex.moe/269/',
         }),
       ],
-      [116674, listedEntry(116674, release('LGH', 13, true, 'd'), 4)],
+      [116674, listedEntry(116674, release('LGH', 13, true, 'd'))],
     ])
   const wholeOf = (result: JsonObject, group: string) =>
     (result.releases as JsonObject[]).find(item => item.releaseGroup === group)?.whole_release

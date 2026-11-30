@@ -57,8 +57,8 @@ function release(episodes: number[], season?: number): ReleaseCandidate {
   }
 }
 
-function catalog(candidate: ReleaseCandidate, bucket = 0): Map<number, SeaDexEntry> {
-  return new Map([[100, seadexEntry({ [bucket]: [candidate] }, { url: 'https://seadex.moe/100' })]])
+function catalog(candidate: ReleaseCandidate): Map<number, SeaDexEntry> {
+  return new Map([[100, seadexEntry([candidate], { url: 'https://seadex.moe/100' })]])
 }
 
 const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => offset + index + 1)
@@ -119,7 +119,7 @@ test('continuous mappings accept a verified season-specific torrent without requ
     season: 2,
     local: item.seasons[2],
     chain: chain(63),
-    best: catalog(candidate, 2),
+    best: catalog(candidate),
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })

@@ -97,7 +97,7 @@ function assess(
   const local = season(groups)
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
-    [42, seadexEntry({ 1: candidates }, { url: 'https://seadex.moe/42/', notes: '' })],
+    [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
   return assessSeason({
     item: item,
@@ -173,7 +173,7 @@ function assessCours(
     best: new Map<number, SeaDexEntry>(
       cours.map((candidates, index) => [
         42 + index,
-        seadexEntry({ 1: candidates }, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
+        seadexEntry(candidates, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
       ]),
     ),
     libraryKey: 'Sonarr:item1',
@@ -708,7 +708,7 @@ test('results saved under an earlier season scope make the next scan a baseline'
   const local = season()
   const service = createScanService({
     seadexBest: async () =>
-      new Map([[42, seadexEntry({ 1: publicAlternatives() }, { url: 'https://seadex.moe/42/', notes: '' })]]),
+      new Map([[42, seadexEntry(publicAlternatives(), { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),
@@ -769,7 +769,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const local = season()
   const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
   const service = createScanService({
-    seadexBest: async () => new Map([[42, seadexEntry({ 1: listing }, { url: 'https://seadex.moe/42/', notes: '' })]]),
+    seadexBest: async () => new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),

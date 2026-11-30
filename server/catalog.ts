@@ -1,12 +1,5 @@
 import { loadCatalogPage } from './catalog-client.js'
-import {
-  hasUnlabelledEpisodes,
-  labelledEpisodes,
-  listedEpisodes,
-  numberedSeasons,
-  seasonFiles,
-  type LabelledEpisode,
-} from './season-scope.js'
+import { labelledEpisodes, type LabelledEpisode } from './season-scope.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { filesSourceId } from './source-files.js'
@@ -34,27 +27,20 @@ export function guessQuality(filename: string): string {
 }
 
 /**
- * Groups upload a season either as one batched torrent or as multiple
- * complementary torrents (per-episode uploads or partial batches). Complementary
- * uploads from the same group and tracker — ones whose episode coverage does not
- * overlap — are merged into a single candidate so downloading the group queues
- * the entire season. Overlapping uploads (re-releases of the same episodes under
- * new hashes) stay separate so pickBest can choose one torrent.
- *
- * `episodesOf` reads an upload's episodes, in order: by default their numbers alone, as within one season's listing.
+ * Groups upload an entry either as one batched torrent or as several complementary torrents (per-episode uploads or
+ * partial batches). The releases of one SeaDex entry from the same group and tracker whose episodes, as their file
+ * names give them with their season labels, do not overlap are merged into one release, so downloading it queues every
+ * torrent of it. Overlapping uploads (re-releases of the same episodes under new hashes) stay separate, so the pick
+ * chooses one of them, as do uploads whose episodes cannot be read.
  */
-export function mergeComplementaryCandidates(
-  candidates: ReleaseCandidate[],
-  episodesOf: (release: ReleaseCandidate) => LabelledEpisode[] = release =>
-    listedEpisodes(release).map(episode => ({ season: null, episode })),
-): ReleaseCandidate[] {
+export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): ReleaseCandidate[] {
   const sets = new Map<string, Array<{ members: ReleaseCandidate[]; coverage: Set<string> }>>()
   const first = new Map<ReleaseCandidate, LabelledEpisode | undefined>()
   for (const candidate of candidates) {
     const key = `${candidate.releaseGroup.trim().toLowerCase()}\0${String(candidate.tracker || '')
       .trim()
       .toLowerCase()}`
-    const listed = episodesOf(candidate)
+    const listed = labelledEpisodes(candidate)
     first.set(candidate, listed[0])
     const episodes = listed.map(episode => `${episode.season}:${episode.episode}`)
     const groupSets = sets.get(key) || []
@@ -139,64 +125,24 @@ export async function seadexBest(
     for (const item of data.items as JsonObject[]) {
       const alid = Number(item.alID)
       const torrents = item.expand?.trs || []
+      // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
+      // marks its season uncovered with the page's link instead of not listed at all.
       if (!best.has(alid))
-        best.set(alid, { url: `https://seadex.moe/${alid}/`, notes: item.notes || '-', releases: [], seasons: {} })
+        best.set(alid, { url: `https://seadex.moe/${alid}/`, notes: item.notes || '-', releases: [] })
       const entry = best.get(alid)!
-      // Keep filler/placeholder pages even when SeaDex has no torrents. The
-      // scanner can then mark the mapped season as uncovered (with its page
-      // link) instead of incorrectly claiming that it is not listed at all.
-      if (!torrents.length) continue
-      const torrentInfos: Array<[JsonObject, { name: string; length: number }[], Set<number>]> = []
-      const entrySeasons = new Set<number>()
       for (const torrent of torrents) {
         const files = (torrent.files || []).map((file: JsonObject) => ({
           name: String(file.name || ''),
           length: Number(file.length || 0),
         }))
-        const seasons = numberedSeasons(files)
-        for (const season of seasons) entrySeasons.add(season)
-        torrentInfos.push([torrent, files, seasons])
-      }
-      const regularSeasons = [...entrySeasons].filter(season => season > 0)
-      for (const [torrent, allFiles, detectedSeasons] of torrentInfos) {
-        // A batch whose only label is `S00Exx` on its specials numbers its regular episodes without one. Those
-        // belong to the seasons the entry's other torrents label, as the episodes of a torrent without any label do.
-        const specialsLabelled =
-          detectedSeasons.size === 1 &&
-          detectedSeasons.has(0) &&
-          regularSeasons.length > 0 &&
-          hasUnlabelledEpisodes(allFiles)
-        const seasons = specialsLabelled
-          ? new Set([0, ...regularSeasons])
-          : detectedSeasons.size
-            ? detectedSeasons
-            : entrySeasons.size
-              ? entrySeasons
-              : new Set([0])
-        entry.releases.push(torrentRelease(torrent, allFiles))
-        for (const season of seasons) {
-          entry.seasons[season] ||= { candidates: [] }
-          const { files: ownFiles, size, count } = seasonFiles(allFiles, season, detectedSeasons)
-          // Built afresh, so no season's listing shares an array with another's or with the entry's releases.
-          entry.seasons[season].candidates.push({
-            ...torrentRelease(torrent, allFiles),
-            size,
-            file_count: count,
-            source_files: ownFiles.map(file => ({ ...file })),
-          })
-        }
+        entry.releases.push(torrentRelease(torrent, files))
       }
     }
     if (page >= data.totalPages) break
     page += 1
   }
-  for (const entry of best.values()) {
-    // Once per entry, so uploads labelled with different seasons are complementary too.
-    if (entry.releases.length > 1) entry.releases = mergeComplementaryCandidates(entry.releases, labelledEpisodes)
-    for (const slot of Object.values(entry.seasons || {})) {
-      const candidates = slot.candidates
-      if (Array.isArray(candidates) && candidates.length > 1) slot.candidates = mergeComplementaryCandidates(candidates)
-    }
-  }
+  // Once per entry, so uploads labelled with different seasons are complementary too.
+  for (const entry of best.values())
+    if (entry.releases.length > 1) entry.releases = mergeComplementaryCandidates(entry.releases)
   return best
 }

@@ -133,9 +133,8 @@ async function readCoveredTrackers(
 ): Promise<string[]> {
   const privateTrackers = new Set<string>()
   for (const entry of catalog.values())
-    for (const slot of Object.values(entry.seasons || {}))
-      for (const candidate of slot.candidates || [])
-        if (candidate.tracker && !isDownloadable(candidate)) privateTrackers.add(candidate.tracker)
+    for (const release of entry.releases)
+      if (release.tracker && !isDownloadable(release)) privateTrackers.add(release.tracker)
   try {
     const indexers = await listIndexers({ ...settings, signal: options.signal }, undefined, options.fresh)
     return trackerKeys([...privateTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))

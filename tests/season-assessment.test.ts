@@ -317,7 +317,7 @@ test("an entry whose torrents label two seasons, neither of them Sonarr's, lists
     seasons: { 1: 12, 2: 12, 3: 12 },
     season: 3,
     chain: [entry(1, 100, 12), entry(2, 200, 12), entry(3, 300, 12)],
-    best: new Map([[300, seadexEntry({ 2: [second], 1: [first] })]]),
+    best: new Map([[300, seadexEntry([first, second])]]),
   })
   assert.deepEqual(result.unavailable_parts, [])
   assert.deepEqual(
@@ -358,7 +358,7 @@ test('a torrent of only specials, extras and creditless videos beside the season
     seasons: { 1: 12 },
     season: 1,
     chain: [entry(1, 100, 12)],
-    best: new Map([[100, seadexEntry({ 1: [season], 0: [specials] })]]),
+    best: new Map([[100, seadexEntry([specials, season])]]),
   })
   assert.deepEqual(
     result.releases.map(listed => listed.releaseGroup),
@@ -382,6 +382,26 @@ test("a torrent of several movies listed for a Radarr movie gives it the first m
   assert.equal(listed.excluded_by, undefined)
   assert.deepEqual(listed.selected_files, ['Movie.S01E01.mkv'])
   assert.equal(listed.size, 1_000_000)
+})
+
+test('a Radarr movie lists every release of its entry, whatever seasons their file names label', () => {
+  const first = release('First', ['[First] Movie - S01E01.mkv'])
+  const second = release('Second', ['[Second] Movie - S02E01.mkv'])
+  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
+  const result = assessSeason({
+    item,
+    season: 0,
+    local: item.seasons[0],
+    chain: [entry(0, 100, 1)],
+    best: new Map([[100, seadexEntry([first, second])]]),
+    libraryKey: 'Radarr:item1',
+    arrUrl: null,
+  })
+  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(result.releases.map(listed => [listed.releaseGroup, takes(listed)]).sort(), [
+    ['First', 'whole torrent'],
+    ['Second', 'whole torrent'],
+  ])
 })
 
 test("Sonarr's specials season takes a specials batch whole, however many specials it holds", () => {

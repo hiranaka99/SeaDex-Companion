@@ -18,7 +18,6 @@ import {
   exclusionReason,
   isDownloadable,
   localPartOwnership,
-  seadexSlot,
   pickBest,
   commonBestRelease,
   orderedPartReleases,
@@ -379,14 +378,11 @@ export function assessSeason({
   // A Sonarr season's files are looked up among Sonarr's episodes. A movie or the specials of season 0 have no
   // regular episodes to look them up in, and take theirs by count (`movieOrSpecialsScope`).
   const mapsEpisodes = item.arr === 'Sonarr' && season > 0
-  // A Sonarr season's candidates are every release of the part's SeaDex entry, and the episode map says which of them
-  // the part lists; a movie's or season 0's are the releases the catalog files under the season. Null where the entry
-  // lists none.
+  // A part's candidates are every release of its SeaDex entry. The episode map says which of them a Sonarr season's
+  // part lists; a movie or season 0 lists them all. Null where the entry lists none.
   const partCandidates = (part: ChainPart): ReleaseCandidate[] | null => {
-    const listing = best.get(part.id)
-    if (!listing) return null
-    if (mapsEpisodes) return listing.releases.length ? listing.releases : null
-    return seadexSlot(listing, season)?.candidates ?? null
+    const releases = best.get(part.id)?.releases
+    return releases?.length ? releases : null
   }
   // A release listed on the first part that numbers an episode 0 shows the season to have a leading episode.
   const numberedAhead = Math.max(
@@ -487,11 +483,11 @@ export function assessSeason({
       continue
     }
     // The catalog is shared between library titles, so each release is listed for the season as a copy, with the
-    // episode order it does not fit judged on the season the release is read in. A part lists only the releases its
-    // season scope takes files of, and a split season only those holding all its own episodes; a split season's
-    // release is listed as its own episodes, any other as SeaDex lists it. Each carries its season scope, which the
-    // pick compares, and the size of one episode of it the per-episode limit reads: of the part's files, over the
-    // episodes they are placed on.
+    // episode order it does not fit judged on the season the release is read in. A Sonarr season's part lists only the
+    // releases of its entry whose files the episode map places on its own episodes, or that it takes whole, and a split
+    // season only those holding all its own episodes; a split season's release is listed as its own episodes, any
+    // other as the whole release. Each carries its season scope, which the pick compares, and the size of one episode
+    // of it the per-episode limit reads: of the part's files, over the episodes they are placed on.
     const mapped = mappedScopes?.[partIndex]
     const listedCandidates = candidates.map((candidate, index) => {
       const countedBytes = () =>
@@ -501,7 +497,7 @@ export function assessSeason({
           season,
           partTitles(part),
         )
-      // A movie or a specials season lists every release as SeaDex lists it.
+      // A movie or a specials season lists every release of its entry whole, and takes its files once it is picked.
       if (!mapped) return { ...candidate, episode_bytes: countedBytes() }
       const scoped = mapped[index]
       if (!scoped) return null

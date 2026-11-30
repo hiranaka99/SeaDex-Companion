@@ -397,20 +397,18 @@ test('the same anime in two instances stays two results, two cards, and two sour
         [
           42,
           seadexEntry(
-            {
-              1: [
-                {
-                  releaseGroup: 'Best',
-                  tracker: 'Nyaa',
-                  quality: '1080p',
-                  tags: [],
-                  size: 100,
-                  file_count: 2,
-                  info_hashes: ['a'.repeat(40)],
-                  is_best: true,
-                },
-              ],
-            },
+            [
+              {
+                releaseGroup: 'Best',
+                tracker: 'Nyaa',
+                quality: '1080p',
+                tags: [],
+                size: 100,
+                file_count: 2,
+                info_hashes: ['a'.repeat(40)],
+                is_best: true,
+              },
+            ],
             { url: 'https://seadex.moe/42/', notes: '' },
           ),
         ],

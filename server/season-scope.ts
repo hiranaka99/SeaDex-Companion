@@ -2,7 +2,7 @@
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
 import { normalizeTorrentPath, planTorrents, torrentHashes } from '../shared/download-plan.js'
-import { VIDEO_FILE, episodeFromFilename } from '../shared/releases.js'
+import { VIDEO_FILE } from '../shared/releases.js'
 import type { ReleaseCandidate, SeasonScope, SonarrEpisode } from './types.js'
 import {
   episodeKey,
@@ -17,62 +17,9 @@ import {
   type PlacedFile,
 } from './episode-map.js'
 
-/** The season a file's own `SxxEyy` label names; null for a file with none. */
-function fileSeason(name: string): number | null {
-  const episode = episodeFromFilename(name)
-  return episode?.explicit ? episode.season : null
-}
-
-/** The seasons a torrent's files label as `SxxEyy`, which are the seasons SeaDex lists it under. */
-export function numberedSeasons(files: ListedFile[]): Set<number> {
-  return new Set(files.flatMap(file => fileSeason(file.name) ?? []))
-}
-
-/**
- * The files one torrent holds for a season it is listed under: those labelled with that season when the torrent
- * labels several, else all of them. Size and count are those of the season's labelled files, or of the unlabelled
- * ones when none carries the season's label: a special labelled `S00Exx` is no file of a regular season.
- */
-export function seasonFiles(
-  files: ListedFile[],
-  season: number,
-  numbered: Set<number> = numberedSeasons(files),
-): { files: ListedFile[]; size: number; count: number } {
-  // A file without a label counts with season 0, as SeaDex's unlabelled torrents are listed there.
-  const labelled = (target: number) => files.filter(file => (fileSeason(file.name) ?? 0) === target)
-  const own = labelled(season)
-  const counted = own.length || season === 0 ? own : files.filter(file => fileSeason(file.name) === null)
-  return {
-    files: numbered.size > 1 ? own : files,
-    size: counted.reduce((sum, file) => sum + (file.length || 0), 0),
-    count: counted.length,
-  }
-}
-
-/** Every file a release lists for its season, or every file of its torrents when SeaDex's listing has none. */
+/** Every file a release lists, or every file of its torrents when it lists none. */
 const listedFiles = (release: ReleaseCandidate): ListedFile[] =>
   release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
-
-/** The files a release lists beside every file of its torrents, as the catalog may list only one season's files. */
-const everyFile = (release: ReleaseCandidate): ListedFile[] => [
-  ...listedFiles(release),
-  ...(release.torrent_files || []).flatMap(torrent => torrent.files),
-]
-
-/**
- * Whether a torrent numbers regular episodes without a season label. A batch can do so and still label a special
- * `S00Exx`, which then says nothing about the season its regular episodes belong to.
- */
-export function hasUnlabelledEpisodes(files: ListedFile[]): boolean {
-  return numberedEpisodes(files).some(item => !item.episode.explicit)
-}
-
-/** Episode numbers of a release's regular episodes, which tell complementary uploads from overlapping ones. */
-export function listedEpisodes(release: ReleaseCandidate): number[] {
-  return [...new Set(numberedEpisodes(listedFiles(release)).map(item => item.episode.episode))].sort(
-    (left, right) => left - right,
-  )
-}
 
 /** An episode as a file name gives it: its number with its season label, or with none when the name has no label. */
 export interface LabelledEpisode {
@@ -197,9 +144,8 @@ export function movieOrSpecialsScope(
     numbered.filter(({ episode }) => selected.has(episode.episode)),
     item => item.file,
   ).map(item => item.file)
-  // The catalog may already list only one season's files while the torrent holds other seasons or extras.
   const paths = new Set(files.map(file => normalizeTorrentPath(file.name)))
-  if (everyFile(release).every(file => paths.has(normalizeTorrentPath(file.name)))) return release
+  if (listed.every(file => paths.has(normalizeTorrentPath(file.name)))) return release
   return withFiles(release, files, chosen.length)
 }
 
@@ -213,7 +159,7 @@ export function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boo
   return sources(right).some(source => own.has(source))
 }
 
-/** One season, part or split season, as the episode map reads the releases SeaDex lists for it. */
+/** One season, part or split season, as the episode map reads the releases of its SeaDex entry. */
 export interface MappedPart {
   /** Where the part stands in Sonarr; a split season's anchor says where its entry starts. */
   anchor: EpisodeAnchor
@@ -241,7 +187,7 @@ export interface MappedSeason {
 export type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
 
 /**
- * The season scope of every release SeaDex lists for a season, through the episode map: for each part, each of its
+ * The season scope of every release of a season's SeaDex entries, through the episode map: for each part, each of its
  * candidates as the part lists and scopes it. Null where the part does not list the release: one whose video files are
  * all specials, extras or creditless openings and endings, a split season lacking any of its episodes, or a part none
  * of whose own episodes the release has files of, where it has files of others.
@@ -341,7 +287,7 @@ export function mappedSeasonScopes({
         episode => !files.some(item => onOwn(item) && item.episode?.episode === episode),
       )
       const paths = new Set(files.map(item => normalizeTorrentPath(item.file.name)))
-      const every = everyFile(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
+      const every = listedFiles(candidate).every(file => paths.has(normalizeTorrentPath(file.name)))
       const scoped = every
         ? candidate
         : withFiles(
