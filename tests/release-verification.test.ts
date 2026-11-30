@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AssessmentSettings } from '../server/assessment.js'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { verifyPart } from '../server/verification.js'
 import { normalizeResults } from '../server/result-model.js'
 import { releaseOwned, wantedParts } from '../shared/download-plan.js'
@@ -52,11 +53,11 @@ const chain = (parts: number[]): ChainEntry[] => [
     episodeCount: parts.reduce((sum, count) => sum + count, 0),
   },
 ]
-const catalog = (entries: Record<number, ReleaseCandidate[]>, season = 1) =>
+const catalog = (entries: Record<number, ReleaseCandidate[]>) =>
   new Map<number, SeaDexEntry>(
     Object.entries(entries).map(([id, candidates]) => [
       Number(id),
-      { url: `https://seadex.moe/${id}/`, notes: '', seasons: { [season]: { candidates } } },
+      seadexEntry(candidates, { url: `https://seadex.moe/${id}/`, notes: '' }),
     ]),
   )
 const settings = (verify: boolean): AssessmentSettings => ({
@@ -186,7 +187,7 @@ test('a movie lists every release of a group, and the one the library holds is m
       season: 0,
       local,
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-      best: catalog({ 42: [megaMTBB, large, small] }, 0),
+      best: catalog({ 42: [megaMTBB, large, small] }),
       libraryKey: 'Radarr:item7',
       arrUrl: null,
       settings: {
@@ -330,7 +331,7 @@ test('a movie is verified by the size of its single file', () => {
       season: 0,
       local: local,
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-      best: catalog({ 42: [release] }, 0),
+      best: catalog({ 42: [release] }),
       libraryKey: 'Radarr:item7',
       arrUrl: null,
       settings: settings(true),

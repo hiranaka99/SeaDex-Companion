@@ -434,7 +434,7 @@ test('SeaDex private-tracker torrents keep their files as a source, and saved re
       ],
     }),
   })
-  const candidate = best.get(9)!.seasons[0].candidates[0]
+  const candidate = best.get(9)!.releases[0]
   assert.deepEqual(candidate.private_sources, [source])
   const saved = normalizeResults(privateResults())
   assert.deepEqual(saved[0].releases[0].private_sources, [source])

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createCatalogClient } from '../server/catalog-client.js'
 import { seadexBest } from '../server/catalog.js'
+import { filesSourceId } from '../server/source-files.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import type { ScanHistoryEntry } from '../shared/contracts.js'
@@ -315,12 +316,134 @@ test('catalog releases link to their tracker page, resolving AnimeBytes paths ag
       ],
     }),
   })
-  const links = Object.fromEntries(
-    best.get(7)!.seasons[0].candidates.map(candidate => [candidate.tracker, candidate.tracker_url]),
-  )
+  const links = Object.fromEntries(best.get(7)!.releases.map(candidate => [candidate.tracker, candidate.tracker_url]))
   assert.deepEqual(links, {
     AB: 'https://animebytes.tv/torrents.php?id=3140&torrentid=951508',
     Nyaa: 'https://nyaa.si/view/1188887',
     Other: undefined,
   })
+})
+
+/** One torrent as SeaDex's API lists it, with every file it holds. */
+const listedTorrent = (
+  infoHash: string,
+  names: string[],
+  extra: { releaseGroup?: string; tracker?: string; url?: string; isBest?: boolean } = {},
+) => ({
+  releaseGroup: 'Group',
+  tracker: 'Nyaa',
+  isBest: true,
+  ...extra,
+  infoHash,
+  files: names.map(name => ({ name, length: 100 })),
+})
+
+/** The catalog as read from one page of SeaDex entries, each an AniList ID with its torrents. */
+const readCatalog = async (entries: Record<number, ReturnType<typeof listedTorrent>[]>) =>
+  seadexBest({
+    loadPage: async () => ({
+      totalPages: 1,
+      items: Object.entries(entries).map(([alID, trs]) => ({ alID: Number(alID), expand: { trs } })),
+    }),
+  })
+
+test('the catalog gives each SeaDex entry one release per torrent, with every file and the whole size', async () => {
+  const batch = ['Show S01E01.mkv', 'Show S01E02.mkv', 'Show S02E01.mkv', 'Show S02E02.mkv', 'Show S00E01.mkv']
+  const catalog = await readCatalog({
+    1: [
+      listedTorrent('a'.repeat(40), batch, { releaseGroup: 'Batchers' }),
+      listedTorrent('b'.repeat(40), ['Show - 01.mkv', 'Show - 02.mkv', 'Show - 03.mkv'], { releaseGroup: 'Plain' }),
+    ],
+    2: [],
+  })
+  const releases = catalog.get(1)!.releases
+  assert.deepEqual(
+    releases.map(release => [release.releaseGroup, release.size, release.file_count, release.source_files?.length]),
+    [
+      ['Batchers', 500, 5, 5],
+      ['Plain', 300, 3, 3],
+    ],
+  )
+  assert.deepEqual(
+    releases[0].source_files?.map(file => file.name),
+    batch,
+  )
+  assert.deepEqual(catalog.get(2)!.releases, [], 'An entry SeaDex lists without torrents has no releases')
+})
+
+test('complementary uploads become one release of the entry, even across seasons, and overlapping ones stay apart', async () => {
+  const catalog = await readCatalog({
+    1: [
+      listedTorrent('a'.repeat(40), ['Show S01E01.mkv', 'Show S01E02.mkv']),
+      listedTorrent('b'.repeat(40), ['Show S02E01.mkv', 'Show S02E02.mkv']),
+      listedTorrent('c'.repeat(40), ['Show S02E01 v2.mkv', 'Show S02E02 v2.mkv']),
+      listedTorrent('d'.repeat(40), ['Show - 01.mkv'], { releaseGroup: 'Weekly' }),
+      listedTorrent('e'.repeat(40), ['Show - 02.mkv'], { releaseGroup: 'Weekly' }),
+      listedTorrent('f'.repeat(40), ['Show.mkv'], { releaseGroup: 'Unread' }),
+      listedTorrent('0'.repeat(40), ['Show remux.mkv'], { releaseGroup: 'Unread' }),
+    ],
+  })
+  const releases = catalog
+    .get(1)!
+    .releases.map(release => [
+      release.info_hashes.map(hash => hash[0]).join(''),
+      release.size,
+      release.file_count,
+      release.source_files?.length,
+    ])
+  assert.deepEqual(
+    releases.sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
+    [
+      ['0', 100, 1, 1],
+      ['ab', 400, 4, 4],
+      ['c', 200, 2, 2],
+      ['de', 200, 2, 2],
+      ['f', 100, 1, 1],
+    ],
+  )
+})
+
+test('a labelled and an unlabelled upload of the same episode numbers stay apart, as either may be the other re-released', async () => {
+  const catalog = await readCatalog({
+    1: [
+      listedTorrent('a'.repeat(40), ['Show - 01.mkv', 'Show - 02.mkv']),
+      listedTorrent('b'.repeat(40), ['Show S02E01.mkv', 'Show S02E02.mkv']),
+      listedTorrent('c'.repeat(40), ['Show S01E03.mkv'], { releaseGroup: 'Weekly' }),
+      listedTorrent('d'.repeat(40), ['Show - 04.mkv'], { releaseGroup: 'Weekly' }),
+    ],
+  })
+  assert.deepEqual(
+    catalog
+      .get(1)!
+      .releases.map(release =>
+        release.info_hashes
+          .map(hash => hash[0])
+          .sort()
+          .join(''),
+      )
+      .sort(),
+    ['a', 'b', 'cd'],
+  )
+})
+
+test('a private-tracker release is identified by every file of its torrent', async () => {
+  const batch = ['Show/Show S01E01.mkv', 'Show/Show S01E02.mkv', 'Show/Show S02E01.mkv']
+  const catalog = await readCatalog({
+    1: [
+      listedTorrent('<redacted>', batch, { tracker: 'AB', url: '/torrents.php?id=1&torrentid=2' }),
+      listedTorrent('a'.repeat(40), ['Show - 01.mkv'], { releaseGroup: 'Public' }),
+    ],
+  })
+  const [hidden, visible] = catalog.get(1)!.releases
+  assert.deepEqual(hidden.private_sources, [
+    {
+      // The same files in another folder and order: the source does not depend on how the torrent is laid out.
+      id: filesSourceId(
+        ['Show S02E01.mkv', 'Show S01E02.mkv', 'Other/Show S01E01.mkv'].map(name => ({ name, length: 100 })),
+      ),
+      page: 'https://animebytes.tv/torrents.php?id=1&torrentid=2',
+      files: batch.map(name => ({ name, length: 100 })),
+    },
+  ])
+  assert.equal(visible.private_sources, undefined, 'A torrent with its info hash is no private source')
 })

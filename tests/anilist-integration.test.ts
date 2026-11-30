@@ -4,6 +4,7 @@ import { anilistChain, anilistLookup, anilistSeason, pickAniListSearchResult } f
 import { createAniListClient } from '../server/anilist-client.js'
 import { resolveSeasonChainEntry } from '../server/assessment.js'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService } from '../server/scan.js'
@@ -56,10 +57,8 @@ function release(episodes: number[], season?: number): ReleaseCandidate {
   }
 }
 
-function catalog(candidate: ReleaseCandidate, bucket = 0): Map<number, SeaDexEntry> {
-  return new Map([
-    [100, { url: 'https://seadex.moe/100', notes: '-', seasons: { [bucket]: { candidates: [candidate] } } }],
-  ])
+function catalog(candidate: ReleaseCandidate): Map<number, SeaDexEntry> {
+  return new Map([[100, seadexEntry([candidate], { url: 'https://seadex.moe/100' })]])
 }
 
 const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => offset + index + 1)
@@ -120,7 +119,7 @@ test('continuous mappings accept a verified season-specific torrent without requ
     season: 2,
     local: item.seasons[2],
     chain: chain(63),
-    best: catalog(candidate, 2),
+    best: catalog(candidate),
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
@@ -220,11 +219,7 @@ test('a manual match to a different anime does not inherit a continuous season o
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const manual = { ...chain(21)[0], id: 900, ids: [900], parts: [{ id: 900, episodeCount: 21 }] }
   const sources = catalog(release(numbers(63)))
-  sources.set(900, {
-    url: 'https://seadex.moe/900',
-    notes: '-',
-    seasons: { 0: { candidates: [release(numbers(21))] } },
-  })
+  sources.set(900, seadexEntry([release(numbers(21))], { url: 'https://seadex.moe/900' }))
   const result = assessSeason({
     item,
     season: 2,
@@ -272,7 +267,7 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
       const candidate = release(numbers(id === 100 ? 366 : 13))
       candidate.info_hashes = [hash]
       candidate.torrent_files = [{ hash, files: candidate.source_files! }]
-      sources.set(id, { url: `https://seadex.moe/${id}`, notes: '-', seasons: { 0: { candidates: [candidate] } } })
+      sources.set(id, seadexEntry([candidate], { url: `https://seadex.moe/${id}` }))
     }
     setState({ running: false, results: [], error: null })
     await createScanService({

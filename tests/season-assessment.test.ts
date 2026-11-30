@@ -4,17 +4,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
+import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
-import type { Release, ResultItem } from '../shared/contracts.js'
+import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
+import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
 
-/** A release of the given file names, on one public torrent. */
-function release(group: string, names: string[]): ReleaseCandidate {
-  const files = names.map((name, index) => ({ name, length: 1_000_000 + index }))
+/** A release of the given file names, on one public torrent, each file about `length` bytes. */
+function release(group: string, names: string[], length = 1_000_000): ReleaseCandidate {
+  const files = names.map((name, index) => ({ name, length: length + index }))
   const hash = nextHash()
   return {
     releaseGroup: group,
@@ -65,12 +68,6 @@ const localSeason = (count: number): LocalSeason => ({
   episode_numbers: range(1, count),
 })
 
-const listing = (candidates: ReleaseCandidate[]): SeaDexEntry => ({
-  url: 'https://seadex.moe/x/',
-  notes: '-',
-  seasons: { 0: { candidates } },
-})
-
 const entry = (season: number, id: number, ...partCounts: number[]): ChainEntry => ({
   season,
   id,
@@ -87,6 +84,8 @@ function assess(options: {
   best: Map<number, SeaDexEntry>
   episodes?: ReturnType<typeof sonarrEpisodes>
   episodeOrder?: string
+  preferences?: Partial<ReleasePreferences>
+  trackers?: TrackerMode
 }): ResultItem {
   const seasons = Object.fromEntries(
     Object.entries(options.seasons).map(([season, count]) => [season, localSeason(count)]),
@@ -107,6 +106,11 @@ function assess(options: {
     best: options.best,
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
+    settings: {
+      ...DEFAULT_ASSESSMENT,
+      preferences: { ...DEFAULT_RELEASE_PREFERENCES, ...options.preferences },
+      ...(options.trackers ? { trackers: options.trackers } : {}),
+    },
   })
 }
 
@@ -136,7 +140,7 @@ test("an episode 0 labelled in the season is taken with it when it is a special'
     seasons: { 1: 21 },
     season: 1,
     chain: [entry(1, 100, 21)],
-    best: new Map([[100, listing([batch])]]),
+    best: new Map([[100, seadexEntry([batch])]]),
     episodes: sonarrEpisodes(
       { 1: 21 },
       { specials: [{ episodeNumber: 5, title: 'Episode 0 Initium Iter', airDate: '2019-10-05' }] },
@@ -157,7 +161,7 @@ test('an episode 0 labelled in the season with no special to be is left out, and
     seasons: { 1: 21 },
     season: 1,
     chain: [entry(1, 100, 21)],
-    best: new Map([[100, listing([batch])]]),
+    best: new Map([[100, seadexEntry([batch])]]),
   })
   assert.deepEqual(
     row(result, 'Leading').selected_files,
@@ -168,8 +172,8 @@ test('an episode 0 labelled in the season with no special to be is left out, and
 test('a multi-season batch labelled S01E01–S01E24 gives each of two seasons its own episodes when both entries list it', () => {
   const batch = release('Batch', labelled('Batch', 1, range(1, 24)))
   const best = new Map([
-    [100, listing([batch])],
-    [200, listing([batch])],
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
   ])
   const chain = [entry(1, 100, 12), entry(2, 200, 12)]
   const first = row(assess({ seasons: { 1: 12, 2: 12 }, season: 1, chain, best }), 'Batch')
@@ -186,8 +190,8 @@ test('a multi-season batch both seasons list never selects one file in both seas
     release('Unlabelled', unlabelled('Unlabelled', range(1, 24))),
   ]
   const best = new Map([
-    [100, listing(batches)],
-    [200, listing(batches)],
+    [100, seadexEntry(batches)],
+    [200, seadexEntry(batches)],
   ])
   const chain = [entry(1, 100, 12), entry(2, 200, 12)]
   const selected = (season: number, group: string) =>
@@ -211,7 +215,7 @@ test('a batch labelled S01E01–S01E24 that only the first season lists does not
     seasons: { 1: 12, 2: 12 },
     season: 1,
     chain: [entry(1, 100, 12), entry(2, 200, 12)],
-    best: new Map([[100, listing([batch])]]),
+    best: new Map([[100, seadexEntry([batch])]]),
   })
   const listed = row(result, 'Batch')
   assert.equal(listed.excluded_kind, 'episode_order')
@@ -227,7 +231,7 @@ test("a release labelled past the series' end is excluded, with both counts in t
     seasons: { 1: 13 },
     season: 1,
     chain: [entry(1, 100, 13)],
-    best: new Map([[100, listing([segments, fitting])]]),
+    best: new Map([[100, seadexEntry([segments, fitting])]]),
   })
   const listed = row(result, 'Segments')
   assert.equal(listed.excluded_kind, 'episode_order')
@@ -243,7 +247,7 @@ test('a release numbered past every episode the series has is taken whole, at it
     seasons: { 1: 12, 2: 12 },
     season: 2,
     chain: [entry(1, 100, 12), entry(2, 200, 12)],
-    best: new Map([[200, listing([batch])]]),
+    best: new Map([[200, seadexEntry([batch])]]),
   })
   const listed = row(result, 'Beyond')
   assert.equal(listed.excluded_by, undefined)
@@ -254,8 +258,8 @@ test('a release numbered past every episode the series has is taken whole, at it
 test('a series Sonarr numbers without absolute numbers gives an unlabelled batch its episodes counted in order', () => {
   const batch = release('Run', unlabelled('Run', range(1, 24)))
   const best = new Map([
-    [100, listing([batch])],
-    [200, listing([batch])],
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
   ])
   const episodes = sonarrEpisodes({ 1: 12, 2: 12 }, { absolute: false })
   const second = assess({
@@ -276,7 +280,7 @@ test('a series under DVD order measures a release against the DVD seasons and na
     seasons: { 1: 13, 2: 13 },
     season: 1,
     chain: [entry(1, 100, 13), entry(2, 200, 13)],
-    best: new Map([[100, listing([aired, dvd])]]),
+    best: new Map([[100, seadexEntry([aired, dvd])]]),
     episodeOrder: 'dvd',
   })
   const misfit = row(result, 'Aired')
@@ -287,15 +291,15 @@ test('a series under DVD order measures a release against the DVD seasons and na
   assert.equal(takes(row(result, 'Dvd')), 'whole torrent')
 })
 
-test('a cour-sized upload both cours list is listed only for the cour whose episodes it has', () => {
+test('a part-sized upload both parts list is listed only for the part whose episodes it has', () => {
   const upload = release('Upload', unlabelled('Upload', range(1, 12)))
   const result = assess({
     seasons: { 1: 24 },
     season: 1,
     chain: [entry(1, 10, 12, 12)],
     best: new Map([
-      [10, listing([upload])],
-      [11, listing([upload])],
+      [10, seadexEntry([upload])],
+      [11, seadexEntry([upload])],
     ]),
   })
   assert.deepEqual(
@@ -303,6 +307,63 @@ test('a cour-sized upload both cours list is listed only for the cour whose epis
     [['Cour 1', 'whole torrent']],
   )
   assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'No release candidates available' }])
+})
+
+test("an entry whose torrents label two seasons, neither of them Sonarr's, lists the releases holding the season's episodes", () => {
+  // Sonarr's third season is one group's second half of Season 2 and the other's episodes 25–36 of Season 1.
+  const second = release('Second', labelled('Second', 2, range(13, 24)))
+  const first = release('First', labelled('First', 1, range(25, 36)))
+  const result = assess({
+    seasons: { 1: 12, 2: 12, 3: 12 },
+    season: 3,
+    chain: [entry(1, 100, 12), entry(2, 200, 12), entry(3, 300, 12)],
+    best: new Map([[300, seadexEntry([first, second])]]),
+  })
+  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(
+    result.releases
+      .map(listed => [listed.releaseGroup, takes(listed), listed.excluded_by ?? null])
+      .sort(([left], [right]) => String(left).localeCompare(String(right))),
+    [
+      ['First', 'whole torrent', null],
+      ['Second', 'whole torrent', null],
+    ],
+  )
+})
+
+test("a batch of two seasons whose labels run past the second season's end is not excluded for the first", () => {
+  const batch = release('Batch', [...labelled('Batch', 1, range(1, 12)), ...labelled('Batch', 2, range(1, 16))])
+  const best = new Map([
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
+  ])
+  const options = { seasons: { 1: 12, 2: 12 }, chain: [entry(1, 100, 12), entry(2, 200, 12)], best }
+  const first = row(assess({ ...options, season: 1 }), 'Batch')
+  assert.equal(first.excluded_by, undefined)
+  assert.equal(first.target, true)
+  assert.equal(takes(first), 'Eps 1–12')
+  const second = row(assess({ ...options, season: 2 }), 'Batch')
+  assert.equal(second.excluded_kind, 'episode_order')
+  assert.deepEqual(second.episode_misfit, { release_episodes: 16, series_episodes: 12 })
+})
+
+test('a torrent of only specials, extras and creditless videos beside the season is not listed for the season', () => {
+  const season = release('Season', labelled('Season', 1, range(1, 12)))
+  const specials = release('Specials', [
+    ...labelled('Specials', 0, range(1, 2)),
+    '[Specials] Anime - NCOP.mkv',
+    'Extras/[Specials] Anime - 03.mkv',
+  ])
+  const result = assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, seadexEntry([specials, season])]]),
+  })
+  assert.deepEqual(
+    result.releases.map(listed => listed.releaseGroup),
+    ['Season'],
+  )
 })
 
 test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
@@ -313,7 +374,7 @@ test("a torrent of several movies listed for a Radarr movie gives it the first m
     season: 0,
     local: item.seasons[0],
     chain: [entry(0, 100, 1)],
-    best: new Map([[100, listing([movies])]]),
+    best: new Map([[100, seadexEntry([movies])]]),
     libraryKey: 'Radarr:item1',
     arrUrl: null,
   })
@@ -323,13 +384,33 @@ test("a torrent of several movies listed for a Radarr movie gives it the first m
   assert.equal(listed.size, 1_000_000)
 })
 
+test('a Radarr movie lists every release of its entry, whatever seasons their file names label', () => {
+  const first = release('First', ['[First] Movie - S01E01.mkv'])
+  const second = release('Second', ['[Second] Movie - S02E01.mkv'])
+  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
+  const result = assessSeason({
+    item,
+    season: 0,
+    local: item.seasons[0],
+    chain: [entry(0, 100, 1)],
+    best: new Map([[100, seadexEntry([first, second])]]),
+    libraryKey: 'Radarr:item1',
+    arrUrl: null,
+  })
+  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(result.releases.map(listed => [listed.releaseGroup, takes(listed)]).sort(), [
+    ['First', 'whole torrent'],
+    ['Second', 'whole torrent'],
+  ])
+})
+
 test("Sonarr's specials season takes a specials batch whole, however many specials it holds", () => {
   const specials = release('Specials', labelled('Specials', 0, range(1, 5)))
   const result = assess({
     seasons: { 0: 2, 1: 12 },
     season: 0,
     chain: [entry(1, 100, 12)],
-    best: new Map([[100, listing([specials])]]),
+    best: new Map([[100, seadexEntry([specials])]]),
   })
   const listed = row(result, 'Specials')
   assert.equal(listed.excluded_by, undefined)
@@ -342,10 +423,165 @@ test("Sonarr's specials season takes as many episodes as it has of a release tha
     seasons: { 0: 2, 1: 12 },
     season: 0,
     chain: [entry(1, 100, 12)],
-    best: new Map([[100, listing([ovas])]]),
+    best: new Map([[100, seadexEntry([ovas])]]),
   })
   assert.deepEqual(
     row(result, 'Ovas').selected_files,
     ovas.source_files!.slice(0, 2).map(file => file.name),
   )
+})
+
+const GB = 1024 ** 3
+
+test("a Radarr movie's pick compares a release that labels one season by its labelled files, not its extras", () => {
+  // Counted whole, the labelled release would have two files for the movie's one and lose to the smaller one.
+  const labelledRelease = release(
+    'Labelled',
+    ['[Labelled] Movie - S01E01.mkv', '[Labelled] Movie - Interview.mkv'],
+    4 * GB,
+  )
+  const plain = release('Plain', ['[Plain] Movie.mkv'], 3 * GB)
+  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
+  const result = assessSeason({
+    item,
+    season: 0,
+    local: item.seasons[0],
+    chain: [entry(0, 100, 1)],
+    best: new Map([[100, seadexEntry([plain, labelledRelease])]]),
+    libraryKey: 'Radarr:item1',
+    arrUrl: null,
+  })
+  assert.equal(row(result, 'Labelled').target, true)
+  assert.deepEqual(row(result, 'Labelled').selected_files, ['[Labelled] Movie - S01E01.mkv'])
+})
+
+/**
+ * Cour 1's target where SeaDex lists, both flagged best, a batch of the whole season of 24 at `batch` bytes an
+ * episode and a part-sized upload of Cour 1 at `upload` bytes an episode.
+ */
+function batchOrUpload(
+  batch: number,
+  upload: number,
+  preferences: Partial<ReleasePreferences> = {},
+  { trackers, beside = [] }: { trackers?: TrackerMode; beside?: ReleaseCandidate[] } = {},
+) {
+  const releases = [
+    ...beside,
+    release('Batch', labelled('Batch', 1, range(1, 24)), batch),
+    release('Upload', labelled('Upload', 1, range(1, 12)), upload),
+  ]
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([
+      [10, seadexEntry(releases)],
+      [11, seadexEntry(releases)],
+    ]),
+    preferences,
+    ...(trackers ? { trackers } : {}),
+  })
+  return result.releases.find(listed => listed.part === 'Cour 1' && listed.target)?.releaseGroup
+}
+
+test("a batch of the whole season and a part-sized upload compete for the part on the part's own files, preferring the largest", () => {
+  assert.equal(batchOrUpload(2 * GB, 1.5 * GB), 'Batch')
+  assert.equal(batchOrUpload(1 * GB, 1.5 * GB), 'Upload')
+})
+
+test("a batch of the whole season and a part-sized upload compete for the part on the part's own files, preferring the smallest", () => {
+  assert.equal(batchOrUpload(1 * GB, 1.5 * GB, { size: 'smallest' }), 'Batch')
+  assert.equal(batchOrUpload(2 * GB, 1.5 * GB, { size: 'smallest' }), 'Upload')
+})
+
+/** The target of a season of 12 that SeaDex lists the releases of, all flagged best. */
+const seasonTarget = (releases: ReleaseCandidate[], preferences: Partial<ReleasePreferences> = {}) =>
+  assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, seadexEntry(releases)]]),
+    preferences,
+  }).releases.find(listed => listed.target)?.releaseGroup
+
+test('a partial upload of the season loses to a complete one, however much larger it is', () => {
+  const complete = release('Complete', labelled('Complete', 1, range(1, 12)), 1 * GB)
+  const partial = release('Partial', labelled('Partial', 1, range(1, 11)), 3 * GB)
+  assert.equal(seasonTarget([partial, complete]), 'Complete')
+})
+
+test('a release with one numbered file more than the season competes equally with one holding exactly its episodes', () => {
+  const extra = (length: number) => release('Extra', labelled('Extra', 1, range(1, 13)), length)
+  const exact = (length: number) => release('Exact', labelled('Exact', 1, range(1, 12)), length)
+  assert.equal(seasonTarget([exact(1 * GB), extra(1.2 * GB)]), 'Extra')
+  assert.equal(seasonTarget([exact(1.2 * GB), extra(1 * GB)]), 'Exact')
+})
+
+test('a release that numbers the leading episode competes equally with one that does not', () => {
+  // AniList counts 13 episodes where Sonarr has 12 and files episode 0 as a special.
+  const numbered = (length: number) =>
+    release(
+      'Numbered',
+      [
+        '[Numbered] Anime - S01E00 - Initium Iter.mkv',
+        ...labelled('Numbered', 1, range(1, 12)),
+        '[Numbered] Anime - NCOP.mkv',
+      ],
+      length,
+    )
+  const without = (length: number) =>
+    release('Without', [...labelled('Without', 1, range(1, 12)), '[Without] Anime - NCOP.mkv'], length)
+  const target = (releases: ReleaseCandidate[]) => {
+    const result = assess({
+      seasons: { 1: 12 },
+      season: 1,
+      chain: [entry(1, 100, 13)],
+      best: new Map([[100, seadexEntry(releases)]]),
+      episodes: sonarrEpisodes({ 1: 12 }, { specials: [{ episodeNumber: 1, title: 'Initium Iter' }] }),
+    })
+    assert.equal(takes(row(result, 'Numbered')), 'Eps 0–12', 'the leading episode is taken with the season')
+    return result.releases.find(listed => listed.target)?.releaseGroup
+  }
+  assert.equal(target([numbered(1 * GB), without(1.2 * GB)]), 'Without')
+  assert.equal(target([numbered(1.2 * GB), without(1 * GB)]), 'Numbered')
+})
+
+test("the per-episode limit judges a batch of the whole season on each part's own files", () => {
+  // Cour 1's episodes are 1 GB each and Cour 2's 4 GB: 2.5 GB an episode over the whole batch.
+  const names = labelled('Batch', 1, range(1, 24))
+  const files = names.map((name, index) => ({ name, length: (index < 12 ? 1 : 4) * GB }))
+  const hash = nextHash()
+  const batch: ReleaseCandidate = {
+    ...release('Batch', []),
+    size: files.reduce((sum, file) => sum + file.length, 0),
+    file_count: files.length,
+    info_hashes: [hash],
+    source_files: files,
+    torrent_files: [{ hash, files }],
+  }
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([
+      [10, seadexEntry([batch])],
+      [11, seadexEntry([batch])],
+    ]),
+    preferences: { max_episode_gb: 2 },
+  })
+  assert.equal(row(result, 'Batch', 'Cour 1').target, true)
+  assert.equal(row(result, 'Batch', 'Cour 1').excluded_by, undefined)
+  assert.equal(row(result, 'Batch', 'Cour 2').excluded_by, 'Over 2 GB per episode')
+})
+
+test("in reachable-tracker mode, the release replacing a target Prowlarr cannot fetch is compared on the part's own files", () => {
+  const unreachable: ReleaseCandidate = {
+    ...release('Private', labelled('Private', 1, range(1, 12)), 3 * GB),
+    tracker: 'AB',
+    info_hashes: [],
+    torrent_files: [],
+  }
+  const options = { trackers: 'reachable' as const, beside: [unreachable] }
+  assert.equal(batchOrUpload(2 * GB, 1.5 * GB, {}, options), 'Batch')
+  assert.equal(batchOrUpload(1 * GB, 1.5 * GB, {}, options), 'Upload')
 })

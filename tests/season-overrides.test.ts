@@ -13,6 +13,7 @@ import { getState, setState } from '../server/scan-state.js'
 import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 const entry = (id: number, season = 1): ChainEntry => ({
   season,
@@ -29,26 +30,22 @@ const media = (id: number, sequel?: number): JsonObject => ({
   title: { english: `Anime ${id}` },
   relations: { edges: sequel ? [{ relationType: 'SEQUEL', node: { id: sequel } }] : [] },
 })
-const catalog = (id: number): SeaDexEntry => ({
-  url: `https://seadex.moe/${id}/`,
-  notes: '-',
-  seasons: {
-    0: {
-      candidates: [
-        {
-          releaseGroup: `Best ${id}`,
-          is_best: true,
-          size: 300,
-          file_count: 2,
-          tracker: 'Nyaa',
-          quality: '1080p',
-          tags: [],
-          info_hashes: [id.toString(16).padStart(40, '0')],
-        },
-      ],
-    },
-  },
-})
+const catalog = (id: number): SeaDexEntry =>
+  seadexEntry(
+    [
+      {
+        releaseGroup: `Best ${id}`,
+        is_best: true,
+        size: 300,
+        file_count: 2,
+        tracker: 'Nyaa',
+        quality: '1080p',
+        tags: [],
+        info_hashes: [id.toString(16).padStart(40, '0')],
+      },
+    ],
+    { url: `https://seadex.moe/${id}/` },
+  )
 
 async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
   setState({ running: false, results: [] })

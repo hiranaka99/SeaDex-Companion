@@ -60,6 +60,8 @@ Rules that conflict with deliberate patterns in this codebase are switched off i
 
 Tests that look up hashes, search Prowlarr or sweep build their own Usenet runtime with `testUsenetRuntime` from `tests/support/usenet-runtime.ts`, and hand it their fake hash indexers and Prowlarr as its `fetch`. The global `fetch` fakes only the download clients and other services. `restart()` simulates a new process on the same data paths, and `fresh()` one on empty data paths.
 
+Tests that need a SeaDex entry build it with `seadexEntry` from `tests/support/seadex-entry.ts`, which takes the entry's release list (and optionally its `url` and `notes`) and gives the entry as the catalog reading would. It is the one place in the tests that knows an entry's shape: use it rather than writing a `SeaDexEntry` literal.
+
 Tests that assess a season import `assessSeason` from `tests/support/assessment.ts`. It fails any result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice in a part, a release excluded for its episode order that is the target or selects files, a release whose selected files name one episode twice, or a release listed at size 0 with no files selected.
 
 ### Replaying SeaDex entries

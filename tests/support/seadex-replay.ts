@@ -3,7 +3,7 @@ import { assessSeason, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
 import { normalizeResults } from '../../server/result-model.js'
-import { seadexSlot, VIDEO_FILE } from '../../server/matching.js'
+import { VIDEO_FILE } from '../../server/matching.js'
 import type { ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
 import { episodeRangeLabel } from '../../shared/releases.js'
@@ -134,8 +134,9 @@ export interface ReplayOptions {
   /** Release groups the library holds for every episode of the season, known by name. */
   own?: string[]
   /**
-   * Release groups whose listed files the library holds byte for byte: the group's first listed release of the
-   * season, its video files on the season's episodes in file-name order, one file per episode.
+   * Release groups whose listed files the library holds byte for byte: the files the season lists of the group's first
+   * listed release (its selected files, or its every video file when it is taken whole), on the season's episodes in
+   * file-name order, one file per episode.
    */
   ownFiles?: string[]
   trackers?: TrackerMode
@@ -161,41 +162,47 @@ export async function replayCatalog(
   const total = episodes.filter(episode => episode.season === options.season).length
   const ownFiles = options.ownFiles || []
   const own = [...new Set([...(options.own || []), ...ownFiles])]
+  const chain = options.seasons
+    .flatMap(season => (season.parts?.length ? [chainSeason(season.season, season.parts)] : []))
+    .sort((left, right) => left.season - right.season)
+  const assess = (files: LocalFile[]) => {
+    const local = heldSeason(episodes, options.season, own, files)
+    const item: LocalItem = {
+      arr: 'Sonarr',
+      id: 1,
+      title: options.title || 'Replay',
+      ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
+      episodes,
+      seasons: { [options.season]: local },
+    }
+    const [result] = normalizeResults([
+      assessSeason({
+        item,
+        season: options.season,
+        local,
+        chain,
+        best,
+        libraryKey: 'Sonarr:item1',
+        arrUrl: null,
+        settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+      }),
+    ])
+    return { result, item }
+  }
+  // The files the season lists of each group's release are read from the season's listing, held by name alone.
+  const listed = ownFiles.length ? assess([]).result.releases : []
+  const releases = parts.flatMap(part => best.get(part.alid)?.releases || [])
   const files: LocalFile[] = ownFiles.flatMap(group => {
-    const listed = parts
-      .flatMap(part => {
-        const entry = best.get(part.alid)
-        return (entry && seadexSlot(entry, options.season)?.candidates) || []
-      })
-      .find(candidate => candidate.releaseGroup.trim().toLowerCase() === group.trim().toLowerCase())
-    const videos = (listed?.source_files || [])
-      .filter(file => VIDEO_FILE.test(file.name))
+    const sameGroup = (name: string) => name.trim().toLowerCase() === group.trim().toLowerCase()
+    const rows = listed.filter(row => sameGroup(row.releaseGroup))
+    const release = releases.find(candidate => sameGroup(candidate.releaseGroup))
+    const selected = new Set(rows.flatMap(row => row.selected_files || []))
+    const videos = (release?.source_files || [])
+      .filter(file => VIDEO_FILE.test(file.name) && (!selected.size || selected.has(file.name)))
       .sort((left, right) => left.name.localeCompare(right.name))
     return videos.slice(0, total).map((file, index) => ({ size: file.length, episodes: [index + 1], group }))
   })
-  const local = heldSeason(episodes, options.season, own, files)
-  const item: LocalItem = {
-    arr: 'Sonarr',
-    id: 1,
-    title: options.title || 'Replay',
-    ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
-    episodes,
-    seasons: { [options.season]: local },
-  }
-  const [result] = normalizeResults([
-    assessSeason({
-      item,
-      season: options.season,
-      local,
-      chain: options.seasons
-        .flatMap(season => (season.parts?.length ? [chainSeason(season.season, season.parts)] : []))
-        .sort((left, right) => left.season - right.season),
-      best,
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-      settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
-    }),
-  ])
+  const { result, item } = assess(files)
   return { result, violations: listingViolations(result), item, assumed }
 }
 

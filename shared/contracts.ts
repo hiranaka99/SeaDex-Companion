@@ -62,7 +62,7 @@ export interface PublicArrInstance extends ArrInstanceConfig {
   key_configured: boolean
 }
 
-/** How a download target is chosen among the releases SeaDex lists for one season or cour. */
+/** How a download target is chosen among the releases one season or part lists of its SeaDex entry. */
 export interface ReleasePreferences {
   /** Which release to target when several qualify. */
   size: 'largest' | 'smallest'

@@ -10,6 +10,7 @@ import { usenetAvailability } from '../server/usenet-copies.js'
 import { episodeRangeLabel, releaseIdentity } from '../shared/releases.js'
 import type { DownloadProtocol, ReviewKind } from '../shared/download-contracts.js'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
@@ -48,12 +49,6 @@ const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_,
 function local(count: number): LocalSeason {
   return { groups: [], size: 0, episode_count: count, episode_numbers: numbers(count) }
 }
-
-const listing = (candidates: ReleaseCandidate[]): SeaDexEntry => ({
-  url: 'https://seadex.moe/x/',
-  notes: '-',
-  seasons: { 0: { candidates } },
-})
 
 /** One season of a one-title Sonarr library, assessed against one AniList entry per part. */
 function assess(options: {
@@ -101,7 +96,7 @@ test('a batch of one AniList entry across three Sonarr seasons fits every season
     [2, 21],
     [3, 22],
   ]) {
-    const result = assess({ seasons, season, chain: [entry(100, 63)], best: new Map([[100, listing([batch])]]) })
+    const result = assess({ seasons, season, chain: [entry(100, 63)], best: new Map([[100, seadexEntry([batch])]]) })
     const listed = row(result, 'Batch')
     assert.equal(listed.excluded_by, undefined, `Season ${season}`)
     assert.equal(listed.target, true)
@@ -117,8 +112,8 @@ test('a whole-season batch listed under the first of two parts fits, and each pa
     season: 1,
     chain: [entry(100, 12, 12)],
     best: new Map([
-      [100, listing([batch])],
-      [101, listing([release('Second', numbers(12, 12), 1)])],
+      [100, seadexEntry([batch])],
+      [101, seadexEntry([release('Second', numbers(12, 12), 1)])],
     ]),
   })
   const first = row(result, 'Batch', 'Cour 1')
@@ -133,7 +128,7 @@ test('a release one episode longer than the season fits and selects the season�
     seasons: { 1: local(12) },
     season: 1,
     chain: [entry(100, 12)],
-    best: new Map([[100, listing([release('Long', numbers(13), 1)])]]),
+    best: new Map([[100, seadexEntry([release('Long', numbers(13), 1)])]]),
   })
   const listed = row(result, 'Long')
   assert.equal(listed.excluded_by, undefined)
@@ -146,7 +141,7 @@ test('an incomplete batch is not taken for another episode order', () => {
     seasons: { 1: local(13) },
     season: 1,
     chain: [entry(100, 13)],
-    best: new Map([[100, listing([release('Partial', numbers(10), 1)])]]),
+    best: new Map([[100, seadexEntry([release('Partial', numbers(10), 1)])]]),
   })
   const listed = row(result, 'Partial')
   assert.equal(listed.excluded_by, undefined)
@@ -158,7 +153,7 @@ test('a longer batch numbered without seasons keeps today’s scoping', () => {
     seasons: { 1: local(13) },
     season: 1,
     chain: [entry(100, 13)],
-    best: new Map([[100, listing([release('Series', numbers(26))])]]),
+    best: new Map([[100, seadexEntry([release('Series', numbers(26))])]]),
   })
   const listed = row(result, 'Series')
   assert.equal(listed.excluded_by, undefined)
@@ -171,8 +166,8 @@ test('a batch numbered across two seasons that both list it gives each season it
   const chain = [entry(100, 12), { ...entry(200, 12), season: 2 }]
   for (const batch of [release('Run', numbers(24)), release('Labelled', numbers(24), 1)]) {
     const best = new Map([
-      [100, listing([batch])],
-      [200, listing([batch])],
+      [100, seadexEntry([batch])],
+      [200, seadexEntry([batch])],
     ])
     for (const [season, range] of [
       [1, 'Eps 1–12'],
@@ -191,8 +186,8 @@ test('a longer batch numbered without seasons that only its own season lists giv
   const seasons = { 1: local(12), 2: local(12) }
   const chain = [entry(100, 12), { ...entry(200, 12), season: 2 }]
   const best = new Map([
-    [100, listing([release('First', numbers(12))])],
-    [200, listing([release('Series', numbers(24))])],
+    [100, seadexEntry([release('First', numbers(12))])],
+    [200, seadexEntry([release('Series', numbers(24))])],
   ])
   const listed = row(assess({ seasons, season: 2, chain, best }), 'Series')
   // Unlabelled numbers are Sonarr's absolute numbers, which need no other season to list the batch: 13–24 are the
@@ -209,8 +204,8 @@ test('a batch that labels each season keeps the season’s own files, whichever 
   const files = [...first.source_files, ...second.source_files]
   const batch = { ...first, source_files: files, torrent_files: [{ hash: first.info_hashes[0], files }] }
   const best = new Map([
-    [100, listing([batch])],
-    [200, listing([batch])],
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
   ])
   const listed = row(assess({ seasons, season: 2, chain, best }), 'Both')
   assert.deepEqual(
@@ -244,7 +239,7 @@ test('a release that does not fit never takes the place of its fitting copy on a
     seasons: { 1: local(13) },
     season: 1,
     chain: [entry(100, 13)],
-    best: new Map([[100, listing([segments, copy])]]),
+    best: new Map([[100, seadexEntry([segments, copy])]]),
   })
   assert.deepEqual(
     result.releases.map(listed => [listed.tracker, listed.target, listed.excluded_kind]),
@@ -287,7 +282,7 @@ test('specials, extras and NC files are not counted as episodes of the season', 
     seasons: { 1: local(13) },
     season: 1,
     chain: [entry(100, 13)],
-    best: new Map([[100, listing([bonus])]]),
+    best: new Map([[100, seadexEntry([bonus])]]),
   })
   assert.equal(row(result, 'Bonus').excluded_by, undefined)
 })
@@ -298,7 +293,10 @@ test('a fitting alternative becomes the target when SeaDex’s best does not fit
     season: 1,
     chain: [entry(100, 13)],
     best: new Map([
-      [100, listing([release('Segments', numbers(26), 1), release('Combined', numbers(13), 1, { is_best: false })])],
+      [
+        100,
+        seadexEntry([release('Segments', numbers(26), 1), release('Combined', numbers(13), 1, { is_best: false })]),
+      ],
     ]),
     preferences: { ...DEFAULT_RELEASE_PREFERENCES, accept_alternatives: true },
   })
@@ -313,7 +311,7 @@ test('a release the preferences exclude keeps its preference reason and is not t
     seasons: { 1: local(13) },
     season: 1,
     chain: [entry(100, 13)],
-    best: new Map([[100, listing([release('Ignored', numbers(13), 1), release('Other', numbers(13), 1)])]]),
+    best: new Map([[100, seadexEntry([release('Ignored', numbers(13), 1), release('Other', numbers(13), 1)])]]),
     preferences: { ...DEFAULT_RELEASE_PREFERENCES, ignored_groups: ['Ignored'] },
   })
   const ignored = row(result, 'Ignored')
@@ -332,7 +330,7 @@ test('a movie is never judged by episode order', () => {
     season: 0,
     local: item.seasons[0],
     chain: [{ season: 0, id: 100, ids: [100], episodeCount: 1, parts: [{ id: 100, episodeCount: 1 }] }],
-    best: new Map([[100, listing([movie])]]),
+    best: new Map([[100, seadexEntry([movie])]]),
     libraryKey: 'Radarr:item1',
     arrUrl: null,
   })

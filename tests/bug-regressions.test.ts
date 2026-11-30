@@ -40,6 +40,7 @@ import {
 } from '../server/scheduler.js'
 import { join } from 'node:path'
 import { assessSeason, listedScope } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
 
@@ -129,26 +130,21 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
       best: new Map([
         [
           42,
-          {
-            url: 'https://seadex.moe/42/',
-            notes: '',
-            seasons: {
-              0: {
-                candidates: [
-                  {
-                    releaseGroup: 'Best group',
-                    tracker: 'Nyaa',
-                    quality: '1080p',
-                    tags: [],
-                    size: 123,
-                    file_count: 1,
-                    info_hashes: ['a'.repeat(40)],
-                    is_best: true,
-                  },
-                ],
+          seadexEntry(
+            [
+              {
+                releaseGroup: 'Best group',
+                tracker: 'Nyaa',
+                quality: '1080p',
+                tags: [],
+                size: 123,
+                file_count: 1,
+                info_hashes: ['a'.repeat(40)],
+                is_best: true,
               },
-            },
-          },
+            ],
+            { url: 'https://seadex.moe/42/', notes: '' },
+          ),
         ],
       ]),
       libraryKey: 'Radarr:item1',
@@ -188,7 +184,7 @@ test('multi-season catalog torrents select only the requested season files', asy
     })
   try {
     const catalog = await seadexBest()
-    const candidate = catalog.get(42)!.seasons[1].candidates[0]
+    const candidate = catalog.get(42)!.releases[0]
     assert.deepEqual(listedScope(candidate, { seasons: { 1: 1, 2: 1 } })?.selected_files, ['Show S01E01.mkv'])
   } finally {
     globalThis.fetch = original
@@ -205,26 +201,21 @@ test('an unmapped later season cannot inherit the first season recommendation', 
     best: new Map([
       [
         42,
-        {
-          url: 'https://seadex.moe/42/',
-          notes: '',
-          seasons: {
-            1: {
-              candidates: [
-                {
-                  releaseGroup: 'Best group',
-                  tracker: 'Nyaa',
-                  quality: '1080p',
-                  size: 200,
-                  file_count: 1,
-                  info_hashes: ['a'.repeat(40)],
-                  is_best: true,
-                  tags: [],
-                },
-              ],
+        seadexEntry(
+          [
+            {
+              releaseGroup: 'Best group',
+              tracker: 'Nyaa',
+              quality: '1080p',
+              size: 200,
+              file_count: 1,
+              info_hashes: ['a'.repeat(40)],
+              is_best: true,
+              tags: [],
             },
-          },
-        },
+          ],
+          { url: 'https://seadex.moe/42/', notes: '' },
+        ),
       ],
     ]),
     libraryKey: 'Sonarr:item1',
@@ -237,7 +228,7 @@ test('an unmapped later season cannot inherit the first season recommendation', 
   assert.equal(result.local_size, 100)
 })
 
-test('mapped seasons cannot borrow a recommendation from a multi-season catalog', () => {
+test('a mapped season lists the releases of a multi-season catalog that land on its episodes, whatever seasons they label', () => {
   const local = { groups: [], size: 0, episode_numbers: [1] }
   const candidate = {
     releaseGroup: 'Best group',
@@ -255,14 +246,17 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     ids: [40 + season],
     parts: [{ id: 40 + season, episodeCount: 1 }],
   }))
-  const source = {
-    url: 'https://seadex.moe/43/',
-    notes: '',
-    seasons: {
-      1: { candidates: [{ ...candidate, source_files: [{ name: 'Show S01E01.mkv', length: 100 }] }] },
-      2: { candidates: [{ ...candidate, source_files: [{ name: 'Show S02E01.mkv', length: 100 }] }] },
+  const first = [{ ...candidate, source_files: [{ name: 'Show S01E01.mkv', length: 100 }] }]
+  const second = [
+    {
+      ...candidate,
+      releaseGroup: 'Other group',
+      info_hashes: ['b'.repeat(40)],
+      source_files: [{ name: 'Show S02E01.mkv', length: 100 }],
     },
-  }
+  ]
+  const fields = { url: 'https://seadex.moe/43/', notes: '' }
+  const source = seadexEntry([...first, ...second], fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
   const result = assessSeason({
     item,
@@ -273,22 +267,25 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
+  // Each release numbers the season's one episode as the first of its own season, which the episode map reads as
+  // Sonarr's third season counted from its start. The catalog's seasons 1 and 2 never hide them from season 3.
   assert.equal(result.match_status, 'matched')
-  assert.equal(result.status, 'uncovered')
-  assert.deepEqual(result.releases, [])
-  assert.deepEqual(result.unavailable_parts, [{ label: 'S03', reason: 'No releases available on SeaDex' }])
+  assert.equal(result.status, 'upgrade')
+  assert.deepEqual(
+    result.releases.map(release => release.selected_files || []),
+    [[], []],
+  )
+  assert.deepEqual(result.unavailable_parts, [])
   assert.equal(result.url, source.url)
 
-  // A lone bucket remains valid: release numbering can restart at S01 for a
-  // sequel whose Sonarr season is S03, or use absolute episode numbering.
-  for (const seasonKey of [0, 1]) {
-    const seasons = { [seasonKey]: seasonKey === 0 ? { candidates: [candidate] } : source.seasons[1] }
+  // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
+  for (const filed of [[candidate], first]) {
     const single = assessSeason({
       item,
       season: 3,
       local,
       chain,
-      best: new Map([[43, { ...source, seasons }]]),
+      best: new Map([[43, seadexEntry(filed, fields)]]),
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
     })
@@ -304,39 +301,40 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
+  // Season 2 lists every release of its entry the map places on its episode, not only the one labelled S02.
   assert.equal(direct.status, 'upgrade')
-  assert.equal(direct.releases.length, 1)
+  assert.equal(direct.releases.length, 2)
 })
 
-test('part-sized catalog uploads still scope other seasons out of their torrent', () => {
+test('each part takes only its own files of a catalog torrent that also holds another season', () => {
   const otherSeason = [
     { name: 'Show S01E01.mkv', length: 10 },
     { name: 'Show S01E02.mkv', length: 10 },
   ]
+  const release = (files: { name: string; length: number }[]) => ({
+    releaseGroup: 'Best group',
+    tracker: 'Nyaa',
+    quality: '1080p',
+    tags: [],
+    size: files.reduce((sum, file) => sum + file.length, 0),
+    file_count: files.length,
+    is_best: true,
+    info_hashes: ['a'.repeat(40)],
+    source_files: files,
+    torrent_files: [{ hash: 'a'.repeat(40), files }],
+  })
   for (const partIndex of [0, 1]) {
-    const sourceFiles = [1, 2].map(episode => ({ name: `Show S02E${partIndex * 2 + episode}.mkv`, length: 100 }))
-    const candidate = {
-      releaseGroup: 'Best group',
-      tracker: 'Nyaa',
-      quality: '1080p',
-      tags: [],
-      size: 200,
-      file_count: 2,
-      is_best: true,
-      info_hashes: ['a'.repeat(40)],
-      source_files: sourceFiles,
-      torrent_files: [{ hash: 'a'.repeat(40), files: [...otherSeason, ...sourceFiles] }],
-    }
-    const cour = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
-    const scoped = listedScope(candidate, cour)
+    const partFiles = [1, 2].map(episode => ({ name: `Show S02E${partIndex * 2 + episode}.mkv`, length: 100 }))
+    const candidate = release([...otherSeason, ...partFiles])
+    const part = { seasons: { 1: 2, 2: 4 }, season: 2, cours: [2, 2], part: partIndex }
+    const scoped = listedScope(candidate, part)
     assert.deepEqual(
       scoped?.selected_files,
-      sourceFiles.map(file => file.name),
+      partFiles.map(file => file.name),
     )
     assert.equal(scoped?.size, 200)
     assert.deepEqual(scoped?.torrent_files, candidate.torrent_files)
-    const standalone = { ...candidate, torrent_files: [{ hash: 'a'.repeat(40), files: sourceFiles }] }
-    assert.equal(listedScope(standalone, cour)?.selected_files, undefined)
+    assert.equal(listedScope(release(partFiles), part)?.selected_files, undefined)
   }
 })
 
@@ -842,73 +840,58 @@ test('assessSeason aligns continuous multi-season TVDB splits and multi-cour seq
   const best = new Map<number, SeaDexEntry>([
     [
       269,
-      {
-        url: 'https://seadex.moe/269/',
-        notes: '-',
-        seasons: {
-          0: {
-            candidates: [
-              {
-                releaseGroup: 'ASC',
-                tracker: 'Nyaa',
-                quality: '576p',
-                tags: [],
-                size: 410,
-                file_count: 41,
-                info_hashes: ['a'.repeat(40)],
-                is_best: true,
-                source_files: ascFiles,
-              },
-            ],
+      seadexEntry(
+        [
+          {
+            releaseGroup: 'ASC',
+            tracker: 'Nyaa',
+            quality: '576p',
+            tags: [],
+            size: 410,
+            file_count: 41,
+            info_hashes: ['a'.repeat(40)],
+            is_best: true,
+            source_files: ascFiles,
           },
-        },
-      },
+        ],
+        { url: 'https://seadex.moe/269/' },
+      ),
     ],
     [
       116674,
-      {
-        url: 'https://seadex.moe/116674/',
-        notes: '-',
-        seasons: {
-          4: {
-            candidates: [
-              {
-                releaseGroup: 'LGH',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                tags: [],
-                size: 130,
-                file_count: 13,
-                info_hashes: ['b'.repeat(40)],
-                is_best: true,
-              },
-            ],
+      seadexEntry(
+        [
+          {
+            releaseGroup: 'LGH',
+            tracker: 'Nyaa',
+            quality: '1080p',
+            tags: [],
+            size: 130,
+            file_count: 13,
+            info_hashes: ['b'.repeat(40)],
+            is_best: true,
           },
-        },
-      },
+        ],
+        { url: 'https://seadex.moe/116674/' },
+      ),
     ],
     [
       159322,
-      {
-        url: 'https://seadex.moe/159322/',
-        notes: '-',
-        seasons: {
-          4: {
-            candidates: [
-              {
-                releaseGroup: 'LGH',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                tags: [],
-                size: 130,
-                file_count: 13,
-                info_hashes: ['c'.repeat(40)],
-                is_best: true,
-              },
-            ],
+      seadexEntry(
+        [
+          {
+            releaseGroup: 'LGH',
+            tracker: 'Nyaa',
+            quality: '1080p',
+            tags: [],
+            size: 130,
+            file_count: 13,
+            info_hashes: ['c'.repeat(40)],
+            is_best: true,
           },
-        },
-      },
+        ],
+        { url: 'https://seadex.moe/159322/' },
+      ),
     ],
   ])
 

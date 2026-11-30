@@ -38,6 +38,20 @@ export const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
   )
 
 /**
+ * Whether a release's videos are all no regular episode by their own names: it has video files, and each is an `S00`
+ * special, in an extras folder, or a creditless opening or ending. A video whose episode cannot be read may be any
+ * episode, so a release holding one is not.
+ */
+export const holdsOnlySpecials = (files: ListedFile[]): boolean => {
+  const videos = files.filter(file => VIDEO_FILE.test(file.name) && !CREDITLESS.test(file.name))
+  return (
+    files.some(file => VIDEO_FILE.test(file.name)) &&
+    !numberedEpisodes(videos).some(item => item.episode.season !== 0) &&
+    !holdsUnreadEpisodes(files)
+  )
+}
+
+/**
  * The regular episode files of a release: files in extras folders, creditless openings and endings, and files with
  * no whole episode number are set aside, and explicitly labelled episodes win over unlabelled numbers.
  */
@@ -167,8 +181,12 @@ export interface EpisodeMap {
   misfit?: EpisodeMisfit
 }
 
-/** A Sonarr episode as one string, `season:episode`, to look it up or count it once. */
-export const episodeKey = (episode: EpisodeRef) => `${episode.season}:${episode.episode}`
+/**
+ * An episode as one string, `season:episode`, to look it up or count it once: a Sonarr episode, or one a file name
+ * gives, whose season is null when the name has no label.
+ */
+export const episodeKey = (episode: { season: number | null; episode: number }) =>
+  `${episode.season}:${episode.episode}`
 
 /** A series' regular Sonarr episodes, in season and episode order: every episode outside season 0. */
 export const regularEpisodes = (episodes: SonarrEpisode[]): SonarrEpisode[] =>
@@ -388,14 +406,14 @@ export function mapEpisodes({
   // The leading episode is the first part's.
   const takesLeading = Boolean(special) && partStart === entryStart
   const taken = placed.flatMap(item => (own(item) || (takesLeading && item.file === leading) ? [item.file] : []))
+  // The fit is judged on the season the release is read in for the anchor, so a batch's other seasons never
+  // exclude it here.
+  const primaryFiles = numbered.filter(({ episode }) => episode.season === primary)
   const misfit = episodeMisfit(
     index,
     anchor,
-    seriesFiles(
-      numbered.filter(({ episode }) => episode.season === primary),
-      titles,
-    ),
-    numbered,
+    seriesFiles(primaryFiles, titles),
+    primaryFiles,
     best.placed,
     anilistEpisodes,
   )
@@ -414,10 +432,11 @@ export function mapEpisodes({
 const FIT_ALLOWANCE = 2
 
 /**
- * Whether a release's numbering does not fit the series' episode order, judged on the release as listed:
+ * Whether a release's numbering does not fit the series' episode order, judged on the season the release is read in
+ * for the anchor, its primary season, as `labels` holds only that season's labelled files:
  * - it labels episodes `SxxEyy` of a season Sonarr has beyond the last episode the look-up can place, more than
  *   `FIT_ALLOWANCE` of them, so its labels name episodes the series does not hold. An unlabelled number never
- *   misfits this way;
+ *   misfits this way, nor does a label of another season the release holds;
  * - it numbers exactly AniList's count, more than `FIT_ALLOWANCE` short of the anchor's episodes and of the season,
  *   so each of its files combines episodes.
  * The counts are the episodes the release numbers its own season with, `own` (of a multi-series release, those of
@@ -428,12 +447,12 @@ function episodeMisfit(
   index: EpisodeIndex,
   anchor: EpisodeAnchor,
   own: EpisodeFile[],
-  numbered: EpisodeFile[],
+  labels: EpisodeFile[],
   placed: Map<ListedFile, SonarrEpisode>,
   anilistEpisodes: number | undefined,
 ): EpisodeMisfit | undefined {
   const beyond = new Set(
-    numbered.flatMap(({ file, episode }) => {
+    labels.flatMap(({ file, episode }) => {
       if (episode.season === null || episode.episode < 1 || !index.seasonEnd.has(episode.season) || placed.has(file))
         return []
       const labelled = episodeKey({ season: episode.season, episode: episode.episode })

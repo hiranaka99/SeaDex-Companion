@@ -3,6 +3,7 @@ import { assessSeason as assess } from '../../server/assessment.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate } from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
 import { listingViolations } from './listing-invariants.js'
+import { seadexEntry } from './seadex-entry.js'
 
 /** `assessSeason` for tests: every result it returns must keep the listing rules of `listingViolations`. */
 export function assessSeason(...args: Parameters<typeof assess>): ReturnType<typeof assess> {
@@ -47,7 +48,7 @@ export function listedScope(
     season,
     local: seasons[season],
     chain,
-    best: new Map([[listed, { url: 'https://seadex.moe/x/', notes: '-', seasons: { 0: { candidates: [release] } } }]]),
+    best: new Map([[listed, seadexEntry([release])]]),
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })

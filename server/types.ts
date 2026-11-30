@@ -59,13 +59,37 @@ export interface ReleaseCandidate {
   excluded_by?: string
   excluded_kind?: ExclusionKind
   episode_misfit?: EpisodeMisfit
-  /** Average size of one of its episode files in the season it is listed for (`episodeBytes`); never saved. */
+  /**
+   * Size of one episode of the release as the part listing it reads it, which the per-episode size limit judges: of a
+   * Sonarr season's part, its files' size over the episodes they are placed on. A release the part takes whole, one
+   * whose numbering does not fit the episode order, and a Radarr movie's or a season 0's release fall back on the
+   * count-based `episodeBytes`. Never saved.
+   */
   episode_bytes?: number
   /**
-   * The files a Sonarr season's part takes of a release it lists, which the listed release carries until its target
-   * is picked and then takes on; never saved.
+   * What a Sonarr season's part takes of a release it lists, which the pick compares and the listed release takes on
+   * once the target is picked; never saved.
    */
-  season_scope?: Pick<ReleaseCandidate, 'file_count' | 'size' | 'selected_files'>
+  season_scope?: SeasonScope
+  /**
+   * What a Radarr movie's or a Sonarr season 0's pick compares a release at, in place of the whole release's size and
+   * file count: those of its files labelled with the season it is read in (`labelledSeason`); never saved.
+   */
+  labelled_season?: Pick<ReleaseCandidate, 'size' | 'file_count'>
+}
+
+/**
+ * The season scope of a release one Sonarr season's part lists: the files the part takes, their size, and the part's
+ * episodes no file lands on.
+ */
+export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_files'> {
+  /** The episodes the part's files are placed on; of a release taken whole, its video files. */
+  file_count: number
+  /**
+   * The part's episodes no file of the release lands on. Absent for a release taken whole, as nothing says which of
+   * its episodes it holds, and for one excluded for its episode order.
+   */
+  missing_episodes?: number[]
 }
 
 export interface ChainPart {
@@ -148,13 +172,14 @@ export interface LocalItem {
   episodes?: SonarrEpisode[]
   seasons: Record<number, LocalSeason>
 }
-export interface SeaDexSlot {
-  candidates: ReleaseCandidate[]
-}
 export interface SeaDexEntry {
   url: string
   notes: string
-  seasons: Record<number, SeaDexSlot>
+  /**
+   * The entry's releases as SeaDex lists them: one per torrent with every file it holds, or several complementary
+   * torrents merged, at the size and file count of the whole release. Empty when SeaDex lists no torrent.
+   */
+  releases: ReleaseCandidate[]
 }
 export interface ResolvedPart {
   label: string | null

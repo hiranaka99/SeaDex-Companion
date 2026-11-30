@@ -31,7 +31,7 @@ import {
   webhookScanState,
 } from '../server/scheduler.js'
 import { wantedParts, type RecommendationSeason } from '../shared/download-plan.js'
-import { type JsonObject, type ReleaseCandidate, type ScanTrigger } from '../server/types.js'
+import { type JsonObject, type ScanTrigger } from '../server/types.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
 const bestRelease: Release = {
@@ -673,7 +673,7 @@ describe('SeaDex catalog aggregation', () => {
       )
     try {
       const catalog = await seadexBest()
-      const candidates = catalog.get(10)?.seasons[1].candidates as ReleaseCandidate[]
+      const candidates = catalog.get(10)!.releases
       assert.equal(candidates.length, 2)
       assert.deepEqual(
         candidates.map(candidate => candidate.info_hashes),
@@ -707,7 +707,7 @@ describe('SeaDex catalog aggregation', () => {
       )
     try {
       const catalog = await seadexBest()
-      const candidates = catalog.get(10)?.seasons[1].candidates as ReleaseCandidate[]
+      const candidates = catalog.get(10)!.releases
       assert.equal(candidates.length, 1)
       assert.deepEqual(candidates[0].info_hashes, ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)])
       assert.equal(candidates[0].size, 300)
@@ -747,7 +747,7 @@ describe('SeaDex catalog aggregation', () => {
       )
     try {
       const catalog = await seadexBest()
-      const candidates = catalog.get(10)?.seasons[1].candidates as ReleaseCandidate[]
+      const candidates = catalog.get(10)!.releases
       assert.equal(candidates.length, 2)
       assert.deepEqual(candidates[0].info_hashes, ['a'.repeat(40), 'b'.repeat(40)])
       assert.equal(candidates[0].size, 400)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { assessSeason } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
@@ -96,7 +97,7 @@ function assess(
   const local = season(groups)
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
-    [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates } } }],
+    [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
   return assessSeason({
     item: item,
@@ -172,7 +173,7 @@ function assessCours(
     best: new Map<number, SeaDexEntry>(
       cours.map((candidates, index) => [
         42 + index,
-        { url: `https://seadex.moe/${42 + index}/`, notes: '', seasons: { 1: { candidates } } },
+        seadexEntry(candidates, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
       ]),
     ),
     libraryKey: 'Sonarr:item1',
@@ -269,7 +270,7 @@ test('movies are not held to a per-episode limit', () => {
     season: 0,
     local: local,
     chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-    best: new Map([[42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 0: { candidates: [movie] } } }]]),
+    best: new Map([[42, seadexEntry([movie], { url: 'https://seadex.moe/42/', notes: '' })]]),
     libraryKey: 'Radarr:item5',
     arrUrl: null,
     settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
@@ -679,7 +680,7 @@ test('every tracker mode signs its results with its settings and then the season
   // comes last, so results signed under the season scope that counted episodes, without it, make a baseline.
   const preferences =
     '{"size":"largest","dual_audio":false,"max_episode_gb":0,"ignored_groups":[],"ignored_trackers":[],"accept_alternatives":false,"strict":false}'
-  const scope = '{"season_scope":2}'
+  const scope = '{"season_scope":4}'
   assert.equal(assessmentSignature(settings), `[${preferences},true,${scope}]`)
   assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }), `[${preferences},true,${scope}]`)
   assert.equal(assessmentSignature({ ...settings, tracker_mode: 'public' }), `[${preferences},true,"public",${scope}]`)
@@ -699,7 +700,7 @@ test('every tracker mode signs its results with its settings and then the season
   )
 })
 
-test('results saved under the season scope that counted episodes make the next scan a baseline', async () => {
+test('results saved under an earlier season scope make the next scan a baseline', async () => {
   const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
     file => [file, existsSync(file) ? readFileSync(file) : null] as const,
   )
@@ -707,9 +708,7 @@ test('results saved under the season scope that counted episodes make the next s
   const local = season()
   const service = createScanService({
     seadexBest: async () =>
-      new Map([
-        [42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: publicAlternatives() } } }],
-      ]),
+      new Map([[42, seadexEntry(publicAlternatives(), { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),
@@ -733,7 +732,13 @@ test('results saved under the season scope that counted episodes make the next s
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
-    assert.deepEqual(baselines, [false, true, false])
+    // Version 3 picked a part's target among its releases as SeaDex lists them.
+    saveLastResults(getState().results, new Date().toISOString(), {
+      settings: { assessment: `[${preferences},true,{"season_scope":3}]` },
+    })
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    assert.deepEqual(baselines, [false, true, false, true])
   } finally {
     for (const [file, content] of files) {
       if (content) writeFileSync(file, content)
@@ -764,8 +769,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const local = season()
   const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
   const service = createScanService({
-    seadexBest: async () =>
-      new Map([[42, { url: 'https://seadex.moe/42/', notes: '', seasons: { 1: { candidates: listing } } }]]),
+    seadexBest: async () => new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
     anilistChain: async () => chain,
     loadCache: () => ({}),

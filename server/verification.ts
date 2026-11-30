@@ -26,7 +26,7 @@ function listedSizes(candidates: ReleaseCandidate[]): Set<number> {
 }
 
 /**
- * Compares the library files of one season or cour with the releases SeaDex lists for it.
+ * Compares the library files of one season or part with the releases it lists of its SeaDex entry's release list.
  * A release group's name says who made a file, not which of the group's releases it is:
  * an earlier batch, or the group's WEB release beside its BD release, carries the same name.
  * The exact file size tells them apart, because Sonarr and Radarr import files unchanged.
