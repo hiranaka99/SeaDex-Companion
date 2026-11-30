@@ -276,20 +276,21 @@ const count = (value: unknown): number => {
 
 /**
  * Every episode of a series as Sonarr lists it under the series' episode order, sorted by season and episode.
- * Regular episodes keep their absolute number and specials their title and air date.
+ * Every episode keeps its air date, regular episodes their absolute number, and specials their title.
  */
 function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
     const season = Number(episode.seasonNumber ?? -1)
     const number = count(episode.episodeNumber)
     if (!Number.isSafeInteger(season) || season < 0 || !number) return []
+    const airDate = typeof episode.airDate === 'string' ? episode.airDate.trim().slice(0, 40) : ''
+    const aired = airDate ? { air_date: airDate } : {}
     if (season > 0) {
       const absolute = count(episode.absoluteEpisodeNumber)
-      return [{ season, episode: number, ...(absolute ? { absolute } : {}) }]
+      return [{ season, episode: number, ...(absolute ? { absolute } : {}), ...aired }]
     }
     const title = typeof episode.title === 'string' ? episode.title.trim().slice(0, 200) : ''
-    const airDate = typeof episode.airDate === 'string' ? episode.airDate.trim().slice(0, 40) : ''
-    return [{ season, episode: number, ...(title ? { title } : {}), ...(airDate ? { air_date: airDate } : {}) }]
+    return [{ season, episode: number, ...(title ? { title } : {}), ...aired }]
   })
   read.sort((left, right) => left.season - right.season || left.episode - right.episode)
   // A series Sonarr does not number throughout, as under an episode order without absolute numbers, is counted in order.

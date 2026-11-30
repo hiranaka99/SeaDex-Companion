@@ -114,8 +114,8 @@ for (const version of [4, 5]) {
           ...(version === 5 ? { episode_order: 'dvd' } : {}),
           episodes: [
             { season: 0, episode: 1, title: 'Recap', air_date: '2023-12-25' },
-            { season: 1, episode: 1, absolute: 1 },
-            { season: 1, episode: 2, absolute: 2 },
+            { season: 1, episode: 1, absolute: 1, air_date: '2024-01-01' },
+            { season: 1, episode: 2, absolute: 2, air_date: '2024-01-08' },
             { season: 2, episode: 1, absolute: 3 },
           ],
           seasons: {
@@ -226,8 +226,8 @@ test('the episode order is read from a real Sonarr v5 series resource', async ()
     assert.equal(item.episode_order, 'dvd')
     // Its regular episodes are counted in season and episode order, the unaired season among them.
     assert.deepEqual(item.episodes, [
-      { season: 1, episode: 1, absolute: 1 },
-      { season: 1, episode: 2, absolute: 2 },
+      { season: 1, episode: 1, absolute: 1, air_date: '2010-10-02' },
+      { season: 1, episode: 2, absolute: 2, air_date: '2010-10-09' },
       { season: 2, episode: 1, absolute: 3 },
     ])
   } finally {
@@ -268,10 +268,10 @@ test('a series where some regular episodes lack an absolute number has them all 
     const [item] = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
     assert.deepEqual(item.episodes, [
       { season: 0, episode: 1, title: 'OVA', air_date: '2020-06-01' },
-      { season: 1, episode: 1, absolute: 1 },
-      { season: 1, episode: 2, absolute: 2 },
-      { season: 2, episode: 1, absolute: 3 },
-      { season: 2, episode: 2, absolute: 4 },
+      { season: 1, episode: 1, absolute: 1, air_date: '2020-01-01' },
+      { season: 1, episode: 2, absolute: 2, air_date: '2020-01-08' },
+      { season: 2, episode: 1, absolute: 3, air_date: '2021-01-01' },
+      { season: 2, episode: 2, absolute: 4, air_date: '2021-01-08' },
     ])
   } finally {
     await fixture.close()

@@ -111,7 +111,8 @@ export interface LocalSeason {
 }
 /**
  * One of Sonarr's episodes of a series, in the series' episode order. A regular episode (season and episode above 0)
- * carries its absolute number; a special (season 0) carries its title and air date instead, when Sonarr has them.
+ * carries its absolute number; a special (season 0) carries its title instead, when Sonarr has it. Either carries its
+ * air date when Sonarr has one.
  */
 export interface SonarrEpisode {
   season: number
@@ -123,7 +124,7 @@ export interface SonarrEpisode {
   absolute?: number
   /** Specials only. */
   title?: string
-  /** Specials only: the air date as Sonarr reports it (`YYYY-MM-DD`). */
+  /** The air date as Sonarr reports it (`YYYY-MM-DD`). */
   air_date?: string
 }
 export interface LocalItem {

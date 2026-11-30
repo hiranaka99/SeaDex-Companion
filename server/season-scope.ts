@@ -2,10 +2,10 @@
 // rules for the catalog, the assessment and saved results alike. See the glossary's "Season scope".
 
 import { normalizeTorrentPath, planTorrents } from '../shared/download-plan.js'
-import { episodeFromFilename, episodeTitle } from '../shared/releases.js'
+import { episodeFromFilename } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { ReleaseCandidate } from './types.js'
-import { holdsUnreadEpisodes, numberedEpisodes, type EpisodeFile, type ListedFile } from './episode-map.js'
+import { holdsUnreadEpisodes, numberedEpisodes, seriesFiles, type EpisodeFile, type ListedFile } from './episode-map.js'
 
 /** The season a file's own `SxxEyy` label names; null for a file with none. */
 function fileSeason(name: string): number | null {
@@ -62,50 +62,6 @@ export function listedEpisodes(release: ReleaseCandidate): number[] {
   return [...new Set(numberedEpisodes(listedFiles(release)).map(item => item.episode.episode))].sort(
     (left, right) => left - right,
   )
-}
-
-/**
- * The words of a title, so "To LOVE-Ru: Darkness" and "To LOVE-Ru Darkness" compare as the same title. An ordinal
- * reads as its number, as AniList's "Darkness 2" names the series a release calls "Darkness 2nd".
- */
-function titleWords(title: string): Set<string> {
-  return new Set(
-    title
-      .normalize('NFKD')
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter(Boolean)
-      .map(word => word.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1')),
-  )
-}
-
-/** How alike two titles are: the share of all their words that both have. */
-function titleLikeness(left: Set<string>, right: Set<string>): number {
-  const shared = [...left].filter(word => right.has(word)).length
-  return shared / (left.size + right.size - shared || 1)
-}
-
-/**
- * A multi-series release numbers each series from 1, so one episode number names files of several series:
- * "To LOVE-Ru 03" and "To LOVE-Ru Darkness 03". When an episode number repeats under different series titles, keeps
- * the files of the series whose title is most like one of `titles`. Keeps every file when no number repeats, or
- * when no series title stands out.
- */
-function seriesFiles(files: EpisodeFile[], titles: string[]): EpisodeFile[] {
-  const seriesOf = new Map(files.map(item => [item, [...titleWords(episodeTitle(item.file.name) || '')].join(' ')]))
-  const seriesByEpisode = new Map<number, Set<string>>()
-  for (const [item, series] of seriesOf)
-    seriesByEpisode.set(item.episode.episode, (seriesByEpisode.get(item.episode.episode) || new Set()).add(series))
-  if (![...seriesByEpisode.values()].some(series => series.size > 1)) return files
-  const wanted = titles.map(titleWords).filter(words => words.size)
-  const ranked = [...new Set(seriesOf.values())]
-    .map(series => ({
-      series,
-      likeness: Math.max(0, ...wanted.map(words => titleLikeness(titleWords(series), words))),
-    }))
-    .sort((left, right) => right.likeness - left.likeness)
-  if (!ranked[0].likeness || ranked[0].likeness === ranked[1]?.likeness) return files
-  return files.filter(item => seriesOf.get(item) === ranked[0].series)
 }
 
 /**
