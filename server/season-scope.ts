@@ -6,6 +6,7 @@ import { episodeFromFilename } from '../shared/releases.js'
 import type { ReleaseCandidate, SonarrEpisode } from './types.js'
 import {
   episodeKey,
+  holdsOnlySpecials,
   holdsUnreadEpisodes,
   mapEpisodes,
   numberedEpisodes,
@@ -220,7 +221,7 @@ export interface MappedPart {
   titles: string[]
   /** AniList's episode count of the part's entry; of a split season, that of the whole entry. */
   anilistEpisodes: number
-  /** The releases SeaDex lists for the part. */
+  /** Every release of the part's SeaDex entry; the map says which of them the part lists. */
   candidates: ReleaseCandidate[]
 }
 
@@ -238,8 +239,9 @@ export interface MappedSeason {
 
 /**
  * The season scope of every release SeaDex lists for a season, through the episode map: for each part, each of its
- * candidates as the part lists and scopes it. Null where the part does not list the release: a split season lacking
- * any of its episodes, or a part none of whose own episodes the release has files of, where it has files of others.
+ * candidates as the part lists and scopes it. Null where the part does not list the release: one whose video files are
+ * all specials, extras or creditless openings and endings, a split season lacking any of its episodes, or a part none
+ * of whose own episodes the release has files of, where it has files of others.
  * A release whose numbering does not fit the series' episode order selects no files and carries the misfit; one
  * taken whole, whose own episodes are every file it has, or none of whose files is any episode the series has,
  * selects none either.
@@ -254,7 +256,12 @@ export function mappedSeasonScopes({
   alsoListedFor,
   episodeOrder,
 }: MappedSeason): (ReleaseCandidate | null)[][] {
-  const listings = parts.flatMap((part, index) => part.candidates.map((candidate, at) => ({ index, at, candidate })))
+  // A release of only specials, extras and creditless videos is no regular season's.
+  const listings = parts.flatMap((part, index) =>
+    part.candidates.flatMap((candidate, at) =>
+      holdsOnlySpecials(listedFiles(candidate)) ? [] : [{ index, at, candidate }],
+    ),
+  )
   const sources: (typeof listings)[] = []
   for (const listing of listings) {
     const source = sources.find(members => members.some(member => sameSource(member.candidate, listing.candidate)))

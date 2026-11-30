@@ -230,7 +230,7 @@ test('an unmapped later season cannot inherit the first season recommendation', 
   assert.equal(result.local_size, 100)
 })
 
-test('mapped seasons cannot borrow a recommendation from a multi-season catalog', () => {
+test('a mapped season lists the releases of a multi-season catalog that land on its episodes, whatever seasons they label', () => {
   const local = { groups: [], size: 0, episode_numbers: [1] }
   const candidate = {
     releaseGroup: 'Best group',
@@ -249,7 +249,14 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     parts: [{ id: 40 + season, episodeCount: 1 }],
   }))
   const first = [{ ...candidate, source_files: [{ name: 'Show S01E01.mkv', length: 100 }] }]
-  const second = [{ ...candidate, source_files: [{ name: 'Show S02E01.mkv', length: 100 }] }]
+  const second = [
+    {
+      ...candidate,
+      releaseGroup: 'Other group',
+      info_hashes: ['b'.repeat(40)],
+      source_files: [{ name: 'Show S02E01.mkv', length: 100 }],
+    },
+  ]
   const fields = { url: 'https://seadex.moe/43/', notes: '' }
   const source = seadexEntry({ 1: first, 2: second }, fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
@@ -262,14 +269,18 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
+  // Each release numbers the season's one episode as the first of its own season, which the episode map reads as
+  // Sonarr's third season counted from its start. The catalog's seasons 1 and 2 never hide them from season 3.
   assert.equal(result.match_status, 'matched')
-  assert.equal(result.status, 'uncovered')
-  assert.deepEqual(result.releases, [])
-  assert.deepEqual(result.unavailable_parts, [{ label: 'S03', reason: 'No releases available on SeaDex' }])
+  assert.equal(result.status, 'upgrade')
+  assert.deepEqual(
+    result.releases.map(release => release.selected_files || []),
+    [[], []],
+  )
+  assert.deepEqual(result.unavailable_parts, [])
   assert.equal(result.url, source.url)
 
-  // A lone bucket remains valid: release numbering can restart at S01 for a
-  // sequel whose Sonarr season is S03, or use absolute episode numbering.
+  // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
   for (const filed of [[candidate], { 1: first }]) {
     const single = assessSeason({
       item,
@@ -292,8 +303,9 @@ test('mapped seasons cannot borrow a recommendation from a multi-season catalog'
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
+  // Season 2 lists every release of its entry the map places on its episode, not only the one labelled S02.
   assert.equal(direct.status, 'upgrade')
-  assert.equal(direct.releases.length, 1)
+  assert.equal(direct.releases.length, 2)
 })
 
 test('part-sized catalog uploads still scope other seasons out of their torrent', () => {

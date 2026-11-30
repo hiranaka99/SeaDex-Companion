@@ -680,7 +680,7 @@ test('every tracker mode signs its results with its settings and then the season
   // comes last, so results signed under the season scope that counted episodes, without it, make a baseline.
   const preferences =
     '{"size":"largest","dual_audio":false,"max_episode_gb":0,"ignored_groups":[],"ignored_trackers":[],"accept_alternatives":false,"strict":false}'
-  const scope = '{"season_scope":2}'
+  const scope = '{"season_scope":3}'
   assert.equal(assessmentSignature(settings), `[${preferences},true,${scope}]`)
   assert.equal(assessmentSignature({ ...settings, tracker_mode: 'private' }), `[${preferences},true,${scope}]`)
   assert.equal(assessmentSignature({ ...settings, tracker_mode: 'public' }), `[${preferences},true,"public",${scope}]`)
@@ -700,7 +700,7 @@ test('every tracker mode signs its results with its settings and then the season
   )
 })
 
-test('results saved under the season scope that counted episodes make the next scan a baseline', async () => {
+test('results saved under an earlier season scope make the next scan a baseline', async () => {
   const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
     file => [file, existsSync(file) ? readFileSync(file) : null] as const,
   )
@@ -732,7 +732,13 @@ test('results saved under the season scope that counted episodes make the next s
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
-    assert.deepEqual(baselines, [false, true, false])
+    // Version 2 listed a Sonarr season's releases from the catalog's seasons.
+    saveLastResults(getState().results, new Date().toISOString(), {
+      settings: { assessment: `[${preferences},true,{"season_scope":2}]` },
+    })
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    assert.deepEqual(baselines, [false, true, false, true])
   } finally {
     for (const [file, content] of files) {
       if (content) writeFileSync(file, content)

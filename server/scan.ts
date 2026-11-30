@@ -33,11 +33,13 @@ type SignedSettings = Pick<Config, 'release_preferences' | 'verify_release_files
   Partial<Pick<Config, 'tracker_mode'>>
 
 /**
- * The version of the season scope, the rules that decide which files of a release a season takes. Results judged
- * under an earlier version selected other files, so they are not comparable: version 2 looks each file up among
- * Sonarr's episodes, where the results signed without a version counted episodes.
+ * The version of the season scope, the rules that decide which releases a season lists and which of their files it
+ * takes. Results judged under an earlier version listed or selected others, so they are not comparable: version 3
+ * lists a Sonarr season's releases from its entry's release list through the episode map, where version 2 listed
+ * those the catalog filed under the season; version 2 looks each file up among Sonarr's episodes, where the results
+ * signed without a version counted episodes.
  */
-const SEASON_SCOPE_VERSION = 2
+const SEASON_SCOPE_VERSION = 3
 
 /** The settings of a signature, in the positions results were signed with before the season scope's version. */
 function signedSettings(config: SignedSettings, coveredTrackers: readonly string[]): unknown[] {

@@ -67,12 +67,13 @@ test('replaying the real Mushoku Tensei Season 2 catalog starts Diddy one episod
   const { result, violations } = await replaySeason('mushoku-tensei-s2.json', 'season 2')
   assert.deepEqual(violations, [])
   // TVDB's Season 2 has 24 episodes, AniList's first part episode 0 and 1–12. MTBB numbers episode 0, Diddy files it
-  // as `S00E02`, Sonarr's special "Guardian Fitz"; the second part starts at episode 13 either way.
+  // as `S00E02`, Sonarr's special "Guardian Fitz"; the second part starts at episode 13 either way. The target comes
+  // first: until the pick compares a part's own files, Diddy's whole batch, its special included, is the larger.
   assert.deepEqual(
     listedReleases(result).filter(([, group]) => group?.endsWith('(Nyaa)')),
     [
-      ['Cour 1', 'MTBB (Nyaa)', 'Eps 0–12'],
       ['Cour 1', 'Diddy (Nyaa)', 'Eps 1–12'],
+      ['Cour 1', 'MTBB (Nyaa)', 'Eps 0–12'],
       ['Cour 2', 'Diddy (Nyaa)', 'Eps 13–24'],
       ['Cour 2', 'MTBB (Nyaa)', 'Eps 13–24'],
     ],

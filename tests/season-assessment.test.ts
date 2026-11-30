@@ -300,6 +300,63 @@ test('a cour-sized upload both cours list is listed only for the cour whose epis
   assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'No release candidates available' }])
 })
 
+test("an entry whose torrents label two seasons, neither of them Sonarr's, lists the releases holding the season's episodes", () => {
+  // Sonarr's third season is one group's second half of Season 2 and the other's episodes 25–36 of Season 1.
+  const second = release('Second', labelled('Second', 2, range(13, 24)))
+  const first = release('First', labelled('First', 1, range(25, 36)))
+  const result = assess({
+    seasons: { 1: 12, 2: 12, 3: 12 },
+    season: 3,
+    chain: [entry(1, 100, 12), entry(2, 200, 12), entry(3, 300, 12)],
+    best: new Map([[300, seadexEntry({ 2: [second], 1: [first] })]]),
+  })
+  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(
+    result.releases
+      .map(listed => [listed.releaseGroup, takes(listed), listed.excluded_by ?? null])
+      .sort(([left], [right]) => String(left).localeCompare(String(right))),
+    [
+      ['First', 'whole torrent', null],
+      ['Second', 'whole torrent', null],
+    ],
+  )
+})
+
+test("a batch of two seasons whose labels run past the second season's end is not excluded for the first", () => {
+  const batch = release('Batch', [...labelled('Batch', 1, range(1, 12)), ...labelled('Batch', 2, range(1, 16))])
+  const best = new Map([
+    [100, seadexEntry([batch])],
+    [200, seadexEntry([batch])],
+  ])
+  const options = { seasons: { 1: 12, 2: 12 }, chain: [entry(1, 100, 12), entry(2, 200, 12)], best }
+  const first = row(assess({ ...options, season: 1 }), 'Batch')
+  assert.equal(first.excluded_by, undefined)
+  assert.equal(first.target, true)
+  assert.equal(takes(first), 'Eps 1–12')
+  const second = row(assess({ ...options, season: 2 }), 'Batch')
+  assert.equal(second.excluded_kind, 'episode_order')
+  assert.deepEqual(second.episode_misfit, { release_episodes: 16, series_episodes: 12 })
+})
+
+test('a torrent of only specials, extras and creditless videos beside the season is not listed for the season', () => {
+  const season = release('Season', labelled('Season', 1, range(1, 12)))
+  const specials = release('Specials', [
+    ...labelled('Specials', 0, range(1, 2)),
+    '[Specials] Anime - NCOP.mkv',
+    'Extras/[Specials] Anime - 03.mkv',
+  ])
+  const result = assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, seadexEntry({ 1: [season], 0: [specials] })]]),
+  })
+  assert.deepEqual(
+    result.releases.map(listed => listed.releaseGroup),
+    ['Season'],
+  )
+})
+
 test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
   const movies = release('Movies', ['Movie.S01E01.mkv', 'Movie.S01E02.mkv', 'Movie.S01E03.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }

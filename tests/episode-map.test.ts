@@ -183,6 +183,19 @@ test("labels past a season's end run on into the next season only when its SeaDe
   assert.notEqual(map(names, episodes, { season: 1, episodes: range(1, 12) }).misfit, undefined)
 })
 
+test("a batch's fit is judged on the season it is read for: labels past another season's end never exclude it", () => {
+  // Season 2's labels run four past Sonarr's twelve, which says nothing about Season 1.
+  const names = [...labelled(1, range(1, 12)), ...labelled(2, range(1, 16))]
+  const episodes = series([12, 12])
+  const first = map(names, episodes, { season: 1, episodes: range(1, 12) })
+  assert.equal(first.misfit, undefined)
+  assert.deepEqual(first.taken, names.slice(0, 12))
+  assert.deepEqual(map(names, episodes, { season: 2, episodes: range(1, 12) }).misfit, {
+    release_episodes: 16,
+    series_episodes: 12,
+  })
+})
+
 test('a release labelling 30 segments for a season of 13 does not fit, and says both counts and the episode order', () => {
   const result = map(
     labelled(1, range(1, 30)),
