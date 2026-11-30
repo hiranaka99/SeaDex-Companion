@@ -1,14 +1,47 @@
 import assert from 'node:assert/strict'
-import { assessSeason as assess } from '../../server/assessment.js'
-import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate } from '../../server/types.js'
+import { assessTitle, type AssessmentSettings } from '../../server/assessment.js'
+import type {
+  ChainEntry,
+  LocalItem,
+  LocalSeason,
+  ReleaseCandidate,
+  ResultItem,
+  SeaDexEntry,
+} from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
 import { listingViolations } from './listing-invariants.js'
 import { seadexEntry } from './seadex-entry.js'
 
-/** `assessSeason` for tests: every result it returns must keep the listing rules of `listingViolations`. */
-export function assessSeason(...args: Parameters<typeof assess>): ReturnType<typeof assess> {
-  const result = assess(...args)
-  assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
+/** TEMPORARY: the old per-season call, through the title assessment. */
+export function assessSeason(args: {
+  item: LocalItem
+  season: number
+  local?: LocalSeason
+  chain: ChainEntry[]
+  best: Map<number, SeaDexEntry>
+  libraryKey: string
+  mappingId?: number
+  arrUrl: string | null
+  override?: { entry: ChainEntry | null; groupId: number | null; ids: number[] }
+  settings?: AssessmentSettings
+}): ResultItem {
+  const results = assessTitle({
+    item: args.item,
+    chain: args.chain,
+    ...(args.override
+      ? { matches: new Map([[args.season, { entry: args.override.entry, ids: args.override.ids }]]) }
+      : {}),
+    catalog: args.best,
+    libraryKey: args.libraryKey,
+    ...(args.mappingId ? { mappingId: args.mappingId } : {}),
+    arrUrl: args.arrUrl,
+    ...(args.override ? { groupId: args.override.groupId } : {}),
+    ...(args.settings ? { settings: args.settings } : {}),
+  })
+  for (const result of results)
+    assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
+  const result = results.find(found => found.season === args.season)
+  assert.ok(result, `season ${args.season} is shown`)
   return result
 }
 
