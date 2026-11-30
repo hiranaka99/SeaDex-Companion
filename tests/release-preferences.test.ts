@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { assessSeason } from './support/assessment.js'
+import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -100,21 +100,22 @@ function assess(
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
-  return assessSeason({
-    item: item,
-    season: 1,
-    local: local,
-    chain: chain,
-    best: catalog,
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: {
-      preferences,
-      verify: true,
-      trackers,
-      ...(coveredTrackers ? { coveredTrackers } : {}),
-    },
-  })
+  return seasonResult(
+    assessTitle({
+      item,
+      chain,
+      catalog,
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: {
+        preferences,
+        verify: true,
+        trackers,
+        ...(coveredTrackers ? { coveredTrackers } : {}),
+      },
+    }),
+    1,
+  )
 }
 const targetOf = (result: ReturnType<typeof assess>) => result.releases.find(release => release.target)?.releaseGroup
 
@@ -155,32 +156,33 @@ function assessCours(
     groups_by_episode: groups,
     sizes_by_episode: {},
   }
-  return assessSeason({
-    item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } },
-    season: 1,
-    local,
-    chain: [
-      {
-        season: 1,
-        id: 42,
-        ids: [42, 43],
-        parts: [
-          { id: 42, episodeCount: 12 },
-          { id: 43, episodeCount: 12 },
-        ],
-        episodeCount: 24,
-      },
-    ],
-    best: new Map<number, SeaDexEntry>(
-      cours.map((candidates, index) => [
-        42 + index,
-        seadexEntry(candidates, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
-      ]),
-    ),
-    libraryKey: 'Sonarr:item1',
-    arrUrl: null,
-    settings: { preferences: prefs(), verify: true, trackers, ...(coveredTrackers ? { coveredTrackers } : {}) },
-  })
+  return seasonResult(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } },
+      chain: [
+        {
+          season: 1,
+          id: 42,
+          ids: [42, 43],
+          parts: [
+            { id: 42, episodeCount: 12 },
+            { id: 43, episodeCount: 12 },
+          ],
+          episodeCount: 24,
+        },
+      ],
+      catalog: new Map<number, SeaDexEntry>(
+        cours.map((candidates, index) => [
+          42 + index,
+          seadexEntry(candidates, { url: `https://seadex.moe/${42 + index}/`, notes: '' }),
+        ]),
+      ),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { preferences: prefs(), verify: true, trackers, ...(coveredTrackers ? { coveredTrackers } : {}) },
+    }),
+    1,
+  )
 }
 
 test("the default preferences keep SeaDex's own pick: the largest best release", () => {
@@ -266,16 +268,17 @@ test('movies are not held to a per-episode limit', () => {
     source_files: [{ name: 'Movie (2020).mkv', length: 30 * GB }],
   })
   const local: LocalSeason = { groups: [], size: 0 }
-  const result = assessSeason({
-    item: { arr: 'Radarr', id: 5, title: 'Movie', seasons: { 0: local } },
-    season: 0,
-    local: local,
-    chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-    best: new Map([[42, seadexEntry([movie], { url: 'https://seadex.moe/42/', notes: '' })]]),
-    libraryKey: 'Radarr:item5',
-    arrUrl: null,
-    settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
-  })
+  const result = seasonResult(
+    assessTitle({
+      item: { arr: 'Radarr', id: 5, title: 'Movie', seasons: { 0: local } },
+      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
+      catalog: new Map([[42, seadexEntry([movie], { url: 'https://seadex.moe/42/', notes: '' })]]),
+      libraryKey: 'Radarr:item5',
+      arrUrl: null,
+      settings: { preferences: prefs({ max_episode_gb: 2 }), verify: true, trackers: 'public' },
+    }),
+    0,
+  )
   assert.equal(result.status, 'upgrade')
   assert.equal(result.releases[0].excluded_by, undefined)
 })
