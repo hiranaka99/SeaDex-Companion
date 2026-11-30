@@ -23,7 +23,7 @@ import { prowlarrIndexers } from '../server/prowlarr.js'
 import { matchRoute } from '../server/router.js'
 import { autocheckState, setState } from '../server/scan-state.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
-import type { Config, PrivateSource, ResultItem } from '../server/types.js'
+import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
 import { resolveUsenetCopies, usenetAvailability, type CopyIntent } from '../server/usenet-copies.js'
 import { chosenSearchCandidate, prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
@@ -42,6 +42,10 @@ import {
   type RouterState,
 } from './support/download-fixtures.js'
 import type { TestUsenetRuntime } from './support/usenet-runtime.js'
+import { assessTitle } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
+import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
+import { seriesEpisodes } from '../server/library.js'
 
 const PROWLARR = 'http://prowlarr-review.test:9696'
 const KEY = 'prowlarr-review-key-71f0'
@@ -1098,6 +1102,66 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
       .sort(),
     ['exact', 'near_exact'],
   )
+})
+
+test("a Usenet copy is checked against the season's files and its bundled special, as a torrent send takes them", async t => {
+  const fake = setup(t)
+  // A private-tracker release of a three-episode season, and the special Sonarr lists that it labels S00E01.
+  const files = [...show('Gamma').files, { name: '[Vault] Gamma - S00E01 (BD 1080p).mkv', length: 456_789_012 }]
+  const size = files.reduce((sum, file) => sum + file.length, 0)
+  const candidate: ReleaseCandidate = {
+    releaseGroup: 'Vault',
+    tracker: 'AB',
+    quality: '1080p',
+    tags: [],
+    size,
+    file_count: files.length,
+    info_hashes: [],
+    is_best: true,
+    source_files: files,
+    private_sources: [{ id: filesSourceId(files), files }],
+  }
+  const [result] = assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 1,
+      title: 'Gamma',
+      episodes: seriesEpisodes([
+        { seasonNumber: 0, episodeNumber: 1, title: 'Recap' },
+        ...[1, 2, 3].map(episodeNumber => ({ seasonNumber: 1, episodeNumber, absoluteEpisodeNumber: episodeNumber })),
+      ]),
+      seasons: { 1: { groups: [], size: 0, episode_count: 3, episode_numbers: [1, 2, 3] } },
+    },
+    chain: [{ season: 1, id: 100, ids: [100], episodeCount: 3, parts: [{ id: 100, episodeCount: 3 }] }],
+    catalog: new Map([[100, seadexEntry([candidate])]]),
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
+  })
+  // The special is the season's only file beyond its episodes, so the season takes the whole release.
+  const [listed] = result.releases
+  assert.deepEqual(
+    listed.bundled_specials?.map(special => special.file),
+    [files[3].name],
+  )
+  assert.equal(listed.selected_files, undefined)
+  fake.posts.Gamma = [{ title: '[Vault] Gamma (BD 1080p)', link: 'Gamma', size: (size / TOTAL) * 1.08 }]
+  fake.bodies.Gamma = nzb(files.map(stated))
+  const settings = config()
+  const rows = [{ key: result.key, release: 0 }]
+  const [found] = await observe(settings, rows, [result], { search: rows })
+  assert.deepEqual([found.aggregate, found.hashes[0].proof], ['available', 'exact'])
+
+  const built = await buildDownloadPlan(settings, rows, {
+    kind: 'single',
+    results: [result],
+    clients: downloadClients(settings),
+  })
+  assert.deepEqual(
+    built.review.units.map(unit => [unit.proof, unit.scope_expanded, unit.scope_unknown]),
+    [['exact', false, false]],
+  )
+  assert.equal(built.review.requires_whole_ack, false, 'the copy holds nothing beyond what the season takes')
 })
 
 // --- Lifecycle and what the browser is sent -----------------------------------------
