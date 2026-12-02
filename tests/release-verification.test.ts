@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AssessmentSettings } from '../server/assessment.js'
 import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { verifyPart } from '../server/verification.js'
+import { partOwnership } from '../server/part-ownership.js'
 import { normalizeResults } from '../server/result-model.js'
 import { releaseOwned, wantedParts } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
@@ -280,19 +280,56 @@ test('extras and subtitles in a release never count as episode files', () => {
     { name: 'Extras/NCOP.mkv', length: 90_000_000 },
     { name: 'Show - S01E01.ass', length: gb(2) + 2 },
   )
-  assert.deepEqual(verifyPart(localSeason('Best', sizes), [1, 2], ['Best'], [release]), {
-    verified: ['Best'],
-    mismatched: [],
-    other: [],
-    matches: [release],
-  })
+  const owned = (local: LocalSeason) =>
+    partOwnership(
+      { files: local.files, episodeNumbers: [1, 2], wholeSeason: true, named: ['Best'], partial: ['Best'] },
+      { target: release, alternatives: [], blocked: false, replacedUnreachable: false, isBest: () => true },
+      { strict: false, acceptAlternatives: false, verify: true },
+    )
+  const verified = owned(localSeason('Best', sizes))
+  assert.equal(verified.ownership(release), 'verified')
+  assert.equal(verified.settled, true)
   // A subtitle file with a coincidentally equal size is not evidence for a video file.
-  assert.deepEqual(verifyPart(localSeason('Best', [gb(2), gb(2) + 2]), [1, 2], ['Best'], [release]), {
-    verified: [],
-    mismatched: ['Best'],
-    other: [],
-    matches: [],
-  })
+  const mismatched = owned(localSeason('Best', [gb(2), gb(2) + 2]))
+  assert.equal(mismatched.ownership(release), 'mismatched')
+  assert.equal(mismatched.settled, false)
+})
+
+test("in strict mode, holding a group's other best release leaves the target wanted", () => {
+  // SeaDex flags two releases of one group as best; strict mode targets the larger, and the library holds the
+  // smaller byte for byte. The group is verified, but the release it holds is not the one strict mode accepts.
+  const large = candidate('Group', [gb(3), gb(3.1)])
+  const small = candidate('Group', [gb(1), gb(1.1)], { info_hashes: [hash('b')] })
+  const item: LocalItem = {
+    arr: 'Sonarr',
+    id: 1,
+    title: 'Show',
+    seasons: { 1: localSeason('Group', [gb(1), gb(1.1)]) },
+  }
+  const result = seasonResult(
+    assessTitle({
+      item,
+      chain: chain([2]),
+      catalog: catalog({ 42: [large, small] }),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { ...settings(true), preferences: { ...DEFAULT_RELEASE_PREFERENCES, strict: true } },
+    }),
+    1,
+  )
+  assert.equal(result.status, 'upgrade')
+  assert.deepEqual(
+    result.releases.map(release => [release.size, releaseOwned(result, release)]),
+    [
+      [gb(3) + gb(3.1), false],
+      [gb(1) + gb(1.1), true],
+    ],
+  )
+  assert.deepEqual(
+    wantedParts(result).map(part => part.options.map(option => option.release.size)),
+    [[gb(3) + gb(3.1)]],
+    'The target is offered',
+  )
 })
 
 test('each part is verified against its own episodes', () => {

@@ -18,7 +18,7 @@ import {
   orderedPartReleases,
   releaseDict,
 } from './matching.js'
-import { verifyPart, type PartVerification } from './verification.js'
+import { partOwnership } from './part-ownership.js'
 import { listedRelease, scopeTitle } from './season-scope.js'
 import { layoutSeasons, type LayoutPart, type SeasonLayout, type SeasonMatch } from './season-layout.js'
 import { sameRelease } from '../shared/releases.js'
@@ -170,6 +170,7 @@ function assessSeason(
   const { parts } = laid
   // The release groups holding every episode of each part, by its label.
   const ownedByLabel = byLabel(parts, part => part.ownership.owned)
+  const haveByLabel = byLabel(parts, part => part.ownership.have)
   const common: Omit<ResultItem, 'key' | 'status' | 'best_group' | 'best_size' | 'releases'> = {
     group_id: groupId,
     arr: item.arr,
@@ -184,7 +185,7 @@ function assessSeason(
     library_key: libraryKey,
     mapping_override: Boolean(mappingId),
     season_mapping_override: Boolean(match),
-    have_by_part: byLabel(parts, part => part.ownership.have),
+    have_by_part: haveByLabel,
     owned_by_part: ownedByLabel,
     precise_part_ownership: laid.preciseOwnership,
     local_size_by_part: byLabel(parts, part => part.ownership.size),
@@ -339,63 +340,44 @@ function assessSeason(
     }
   }
 
-  // Ownership: release group names, corrected by the file-size fingerprint of each listed release.
-  const candidatesOf = (part: ResolvedPart) => [part.best, ...part.alts]
-  const verification = resolved.map((part): PartVerification =>
-    settings.verify && (parts.length === 1 || part.episodeNumbers)
-      ? verifyPart(local, part.episodeNumbers, ownedByLabel[part.label || ''] || [], candidatesOf(part))
-      : { verified: [], mismatched: [], other: [], matches: [] },
-  )
-  const ownedByPart = resolved.map((part, index) => {
-    const owned = new Set<string>((ownedByLabel[part.label || ''] || []).map(groupKey))
-    // Holding another of a group's releases is not holding the group's best release.
-    for (const group of [...verification[index].mismatched, ...verification[index].other]) owned.delete(groupKey(group))
-    for (const group of verification[index].verified) owned.add(groupKey(group))
-    return owned
-  })
-  const byPart = (pick: (index: number) => string[]) =>
-    Object.fromEntries(
-      resolved.flatMap((part, index) => (pick(index).length ? [[part.label || '', [...pick(index)].sort()]] : [])),
-    )
-  const verifiedByPart = byPart(index => verification[index].verified)
-  const mismatchedByPart = byPart(index => verification[index].mismatched)
-  if (Object.keys(verifiedByPart).length) common.verified_by_part = verifiedByPart
-  if (Object.keys(mismatchedByPart).length) common.mismatched_by_part = mismatchedByPart
-
   // SeaDex marks its picks as best; an unmarked listing treats the chosen release as its best.
   // A release that gave way in reachable mode was that choice, so it keeps the kind it has in private mode.
+  const candidatesOf = (part: ResolvedPart) => [part.best, ...part.alts]
   const isBestKind = (part: ResolvedPart, release: ReleaseCandidate) =>
     release.is_best ||
     (!candidatesOf(part).some(candidate => candidate.is_best) &&
       [part.best, displaced.get(part)].some(
         chosen => chosen && groupKey(release.releaseGroup) === groupKey(chosen.releaseGroup),
       ))
-  // The pick that replaced an unreachable release is what the part is judged against, whatever its kind.
-  const replacesUnreachable = (part: ResolvedPart, release: ReleaseCandidate) =>
-    displaced.has(part) && sameRelease(release, part.best, true)
-  const settlingGroups = (part: ResolvedPart): Set<string> =>
-    preferences.strict && !part.blocked
-      ? new Set([groupKey(part.best.releaseGroup)])
-      : new Set(
-          candidatesOf(part)
-            .filter(
-              release =>
-                isBestKind(part, release) || preferences.accept_alternatives || replacesUnreachable(part, release),
-            )
-            .map(release => groupKey(release.releaseGroup)),
-        )
-  // A group can list several releases, so a release settles its part by itself, not by its group name.
-  const releaseSettles = (part: ResolvedPart, release: ReleaseCandidate) =>
-    preferences.strict && !part.blocked
-      ? sameRelease(release, part.best, true)
-      : preferences.accept_alternatives ||
-        replacesUnreachable(part, release) ||
-        candidatesOf(part).some(listing => isBestKind(part, listing) && sameRelease(listing, release, true))
-  const settled = resolved.map(
-    (part, index) =>
-      [...settlingGroups(part)].some(group => ownedByPart[index].has(group)) ||
-      verification[index].matches.some(release => releaseSettles(part, release)),
+  // Ownership: release group names, corrected by the file sizes of each listed release.
+  const ownership = resolved.map(part =>
+    partOwnership(
+      {
+        files: local.files,
+        episodeNumbers: part.episodeNumbers,
+        wholeSeason: parts.length === 1,
+        named: ownedByLabel[part.label || ''] || [],
+        partial: haveByLabel[part.label || ''] || [],
+      },
+      {
+        target: part.best,
+        alternatives: part.alts,
+        blocked: Boolean(part.blocked),
+        replacedUnreachable: displaced.has(part),
+        isBest: release => isBestKind(part, release),
+      },
+      { strict: preferences.strict, acceptAlternatives: preferences.accept_alternatives, verify: settings.verify },
+    ),
   )
+  const byPart = (pick: (index: number) => string[]) =>
+    Object.fromEntries(
+      resolved.flatMap((part, index) => (pick(index).length ? [[part.label || '', [...pick(index)].sort()]] : [])),
+    )
+  const verifiedByPart = byPart(index => ownership[index].verified)
+  const mismatchedByPart = byPart(index => ownership[index].mismatched)
+  if (Object.keys(verifiedByPart).length) common.verified_by_part = verifiedByPart
+  if (Object.keys(mismatchedByPart).length) common.mismatched_by_part = mismatchedByPart
+  const settled = ownership.map(part => part.settled)
   // A part whose releases the preferences all exclude has nothing to offer unless the library already settles it.
   // When SeaDex's own pick is excluded for its episode numbering, the better release still exists: the part keeps
   // its upgrade, and having no release to offer keeps it from being wanted.
@@ -410,11 +392,11 @@ function assessSeason(
   notePrivateOnly()
   // A part listed with an owned batch first still lists its target, and as its copy with a torrent.
   const listReleases = (part: ResolvedPart, primary: ReleaseCandidate) => {
-    const matches = verification[resolved.indexOf(part)].matches
+    const owned = ownership[resolved.indexOf(part)]
     const others = primary === part.best ? part.alts : [part.best, ...part.alts]
     return orderedPartReleases(primary, others).map(([, release]) => {
       const kind = isBestKind(part, release) ? 'best' : 'alt'
-      const satisfies = releaseSettles(part, release)
+      const satisfies = owned.settles(release)
       return releaseDict(kind, release, part.label, part.source.url, {
         // A private-tracker release is never a public-tracker mode target, even when it is all the library holds.
         // Nor is the release Prowlarr cannot reach, whose place another release took.
@@ -425,7 +407,7 @@ function assessSeason(
           (settings.trackers !== 'public' || isDownloadable(release)),
         // Stored only where it departs from the kind, which is what older results imply.
         ...(satisfies !== (kind === 'best') ? { satisfies } : {}),
-        ...(matches.some(matched => sameRelease(matched, release)) ? { files_match: true } : {}),
+        ...(owned.filesMatch(release) ? { files_match: true } : {}),
       })
     })
   }
@@ -447,7 +429,7 @@ function assessSeason(
   let bestGroup = bestGroups.join(' + ')
   let bestSize = active.reduce((sum, part) => sum + (part.best.size || 0), 0)
   let ownsAllBest = resolved.every((_, index) => dormant[index] || settled[index])
-  const activeOwned = resolved.flatMap((_, index) => (dormant[index] ? [] : [ownedByPart[index]]))
+  const activeOwned = resolved.flatMap((_, index) => (dormant[index] ? [] : [ownership[index].heldGroups]))
   const commonOwnedGroups = [...activeOwned[0]].filter(group => activeOwned.every(groups => groups.has(group)))
   let commonBest = commonBestRelease(active, new Set(commonOwnedGroups))
   // In strict mode only the targeted release settles a part, so a shared batch must be that target.
