@@ -41,7 +41,7 @@ const { replayTitle } = await import('../dist/tests/support/seadex-replay.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
 const { anilistChain, pickAniListSearchResult } = await import('../dist/server/anilist.js')
 const { layoutSeasons } = await import('../dist/server/season-layout.js')
-const { mappedSeasonScopes, sameSource } = await import('../dist/server/season-scope.js')
+const { scopeTitle } = await import('../dist/server/season-scope.js')
 const { numberedEpisodes } = await import('../dist/server/episode-map.js')
 const { episodeRangeLabel, CREDITLESS, VIDEO_FILE } = await import('../dist/shared/releases.js')
 
@@ -183,30 +183,13 @@ for (const tvdbId of series) {
 
   // What each part takes of each release its entry lists, read as the assessment reads it.
   const layout = layoutSeasons({ item, chain: replayed })
+  const titleScope = scopeTitle({ item, catalog, episodes: layout.episodes, seasons: layout.seasons })
   const listedFor = new Map()
   for (const laid of layout.seasons) {
     if (!laid.entry) continue
-    const split = (laid.split?.seasons || []).filter(other => other !== laid.season)
-    const parts = laid.parts.map(part => ({
-      anchor: part.anchor,
-      titles: part.titles,
-      anilistEpisodes: part.anilistEpisodes,
-      candidates: catalog.get(part.id)?.releases || [],
-    }))
-    const scopes = mappedSeasonScopes({
-      episodes: layout.episodes,
-      parts,
-      alsoListedFor: release => [
-        ...split,
-        ...laid.otherSeasons.flatMap(other =>
-          other.ids.some(id => (catalog.get(id)?.releases || []).some(found => sameSource(found, release)))
-            ? [other.season]
-            : [],
-        ),
-      ],
-    })
+    const scopes = titleScope.get(laid)
     laid.parts.forEach((part, index) =>
-      parts[index].candidates.forEach((candidate, position) => {
+      (catalog.get(part.id)?.releases || []).forEach((candidate, position) => {
         const scope = scopes[index][position]
         const place = `S${laid.season}${part.label ? ` ${part.label}` : ''}`
         const seen = listedFor.get(candidate) || { listed: false, places: [], id: part.id }
@@ -219,12 +202,13 @@ for (const tvdbId of series) {
         const key = `${tvdbId} ${place} ${part.id} ${candidate.releaseGroup} (${candidate.tracker}) ${source}`
         const videos = regularVideos(candidate)
         const release = `${at} ${place} · AniList ${part.id} "${titleOf(part.id)}" · ${candidate.releaseGroup} (${candidate.tracker}) · ${videos.length} videos, ${episodeRangeLabel(videos.map(file => file.name)) || 'unread episodes'} · ${videos[0]?.name ?? ''}`
-        if (scope.episode_misfit) {
-          listing.push(`${key} · does not fit: ${JSON.stringify(scope.episode_misfit)}`)
-          findings.misfit.push(`${release}\n    ${JSON.stringify(scope.episode_misfit)}`)
+        const misfit = scope.release.episode_misfit
+        if (misfit) {
+          listing.push(`${key} · does not fit: ${JSON.stringify(misfit)}`)
+          findings.misfit.push(`${release}\n    ${JSON.stringify(misfit)}`)
           return
         }
-        const taken = scope.season_scope
+        const taken = scope.scope
         if (!taken.missing_episodes) {
           listing.push(`${key} · taken whole, ${taken.file_count} videos`)
           const readable = numberedEpisodes(listedFiles(candidate)).some(({ episode }) => episode.season !== 0)

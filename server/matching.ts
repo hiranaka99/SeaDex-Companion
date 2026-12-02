@@ -2,8 +2,8 @@ import { normalizeInfoHash } from '../shared/ids.js'
 import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
-import { episodeBytes, scopeHashes } from './season-scope.js'
-import type { ReleaseCandidate, Release, ReleasePreferences, ResolvedPart } from './types.js'
+import { scopeHashes } from './season-scope.js'
+import type { ReleaseCandidate, Release, ReleasePreferences, ResolvedPart, ScopedCandidate } from './types.js'
 
 export function isDownloadable(release: Pick<ReleaseCandidate, 'info_hashes'>): boolean {
   return torrentHashes(release).length > 0
@@ -18,83 +18,56 @@ const sameText = (left: unknown, right: unknown) =>
     .trim()
     .toLowerCase()
 
-/**
- * Why the saved preferences never target this candidate; undefined when they allow it. A candidate listed for a
- * season carries the size of one of its episodes; any other is read without a season.
- */
+/** Why the saved preferences never target this candidate, judged on what its part takes of it; undefined when they allow it. */
 export function exclusionReason(
-  candidate: ReleaseCandidate,
-  episodeCount: number | null | undefined,
+  { release, facts }: ScopedCandidate,
   preferences: ReleasePreferences,
 ): string | undefined {
-  if (preferences.ignored_groups.some(group => sameText(group, candidate.releaseGroup))) return 'Ignored release group'
-  if (preferences.ignored_trackers.some(tracker => sameText(tracker, candidate.tracker))) return 'Ignored tracker'
-  if (
-    preferences.max_episode_gb > 0 &&
-    (candidate.episode_bytes ?? episodeBytes(candidate, episodeCount)) > preferences.max_episode_gb * 1024 ** 3
-  )
+  if (preferences.ignored_groups.some(group => sameText(group, release.releaseGroup))) return 'Ignored release group'
+  if (preferences.ignored_trackers.some(tracker => sameText(tracker, release.tracker))) return 'Ignored tracker'
+  if (preferences.max_episode_gb > 0 && facts.episode_bytes > preferences.max_episode_gb * 1024 ** 3)
     return `Over ${preferences.max_episode_gb} GB per episode`
   return undefined
 }
 
 /**
- * Whether a candidate holds every episode of its part: one carrying a season scope that looked its episodes up when
- * no episode of the part is missing, any other when the file count the pick compares is the part's `episodeCount`.
- */
-function holdsEveryEpisode(candidate: ReleaseCandidate, episodeCount: number | null | undefined): boolean {
-  const missing = candidate.season_scope?.missing_episodes
-  if (missing) return !missing.length
-  const files = picked(candidate).file_count
-  return Boolean(episodeCount && episodeCount > 0) && files === episodeCount
-}
-
-/**
- * The size and file count the pick compares: those of the files the candidate's season scope takes, else of its
- * labelled season, else of the listed release.
- */
-const picked = (candidate: ReleaseCandidate): Pick<ReleaseCandidate, 'size' | 'file_count'> =>
-  candidate.season_scope ?? candidate.labelled_season ?? candidate
-const pickedSize = (candidate: ReleaseCandidate) => picked(candidate).size
-
-/**
  * Chooses the download target among the releases one part lists of its SeaDex entry's release list, compared on what
- * the part takes of them: a release holding every episode of the part before one lacking some, then a torrent over
- * none, then the size of the part's files. A Radarr movie's or a season 0's release, which has no season scope, is
- * compared on its labelled season: by its file count against `episodeCount` and at its size.
+ * the part takes of them (their `facts`): a release holding every episode of the part before one lacking some, then a
+ * torrent over none, then the size of the part's files.
  * With the default preferences this is the largest best release whose numbering fits the series.
  * Returns no target, but every candidate, when the preferences or the episode order exclude them all.
  * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all.
  */
 export function pickBest(
-  candidates: ReleaseCandidate[],
-  episodeCount?: number | null,
+  candidates: ScopedCandidate[],
   preferences: ReleasePreferences = DEFAULT_RELEASE_PREFERENCES,
   { seadexPick = false }: { seadexPick?: boolean } = {},
-): [ReleaseCandidate | null, ReleaseCandidate[]] {
+): [ScopedCandidate | null, ScopedCandidate[]] {
   if (!candidates.length) return [null, []]
   // Excluded releases still decide whether SeaDex flags any release as best, so an alternative never stands in
   // for an excluded best release unless alternatives are accepted.
-  const anyFlagged = candidates.some(candidate => candidate.is_best)
-  const countsAsBest = (candidate: ReleaseCandidate) => candidate.is_best || !anyFlagged
+  const anyFlagged = candidates.some(candidate => candidate.release.is_best)
+  const countsAsBest = (candidate: ScopedCandidate) => candidate.release.is_best || !anyFlagged
   let pool = candidates.filter(
     candidate =>
-      (seadexPick || (!releaseForbidden(candidate) && !exclusionReason(candidate, episodeCount, preferences))) &&
+      (seadexPick || (!releaseForbidden(candidate.release) && !exclusionReason(candidate, preferences))) &&
       (countsAsBest(candidate) || preferences.accept_alternatives),
   )
   if (!pool.length) return [null, [...candidates]]
-  if (preferences.dual_audio && pool.some(candidate => candidate.dual_audio))
-    pool = pool.filter(candidate => candidate.dual_audio)
+  if (preferences.dual_audio && pool.some(candidate => candidate.release.dual_audio))
+    pool = pool.filter(candidate => candidate.release.dual_audio)
   if (pool.some(countsAsBest)) pool = pool.filter(countsAsBest)
-  const complete = pool.filter(candidate => holdsEveryEpisode(candidate, episodeCount))
+  const complete = pool.filter(candidate => candidate.facts.complete)
   if (complete.length) pool = complete
-  const downloadable = pool.filter(isDownloadable)
+  const downloadable = pool.filter(candidate => isDownloadable(candidate.release))
   const selectedPool = downloadable.length ? downloadable : pool
+  const pickedSize = (candidate: ScopedCandidate) => candidate.facts.size
   // An unknown size never wins as the smallest release.
   const beats =
     preferences.size === 'smallest'
-      ? (candidate: ReleaseCandidate, best: ReleaseCandidate) =>
+      ? (candidate: ScopedCandidate, best: ScopedCandidate) =>
           (pickedSize(candidate) || Infinity) < (pickedSize(best) || Infinity)
-      : (candidate: ReleaseCandidate, best: ReleaseCandidate) => (pickedSize(candidate) || 0) > (pickedSize(best) || 0)
+      : (candidate: ScopedCandidate, best: ScopedCandidate) => (pickedSize(candidate) || 0) > (pickedSize(best) || 0)
   const chosen = selectedPool.reduce((best, candidate) => (beats(candidate, best) ? candidate : best))
   return [chosen, candidates.filter(candidate => candidate !== chosen)]
 }

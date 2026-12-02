@@ -3,13 +3,22 @@
 
 import { normalizeTorrentPath, planTorrents, torrentHashes } from '../shared/download-plan.js'
 import { VIDEO_FILE } from '../shared/releases.js'
-import type { BundledSpecialFile, ReleaseCandidate, SeasonScope, SonarrEpisode } from './types.js'
-import type { AbsoluteStretch } from './season-layout.js'
+import type {
+  BundledSpecialFile,
+  LocalItem,
+  ReleaseCandidate,
+  ScopedCandidate,
+  SeaDexEntry,
+  SeasonScope,
+  SonarrEpisode,
+} from './types.js'
+import type { AbsoluteStretch, LayoutPart, SeasonLayout } from './season-layout.js'
 import {
   episodeKey,
   heldEpisodes,
   holdsOnlySpecials,
   holdsUnreadEpisodes,
+  listedFiles,
   mapEpisodes,
   numberedEpisodes,
   seriesFiles,
@@ -40,31 +49,6 @@ import {
  */
 export const SEASON_SCOPE_VERSION = 7
 
-/** Every file a release lists, or every file of its torrents when it lists none. */
-const listedFiles = (release: ReleaseCandidate): ListedFile[] =>
-  release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
-
-/** An episode as a file name gives it: its number with its season label, or with none when the name has no label. */
-export interface LabelledEpisode {
-  season: number | null
-  episode: number
-}
-
-/**
- * A release's episodes as its file names give them, each with its season label, so `S01E01` and `S02E01` are two
- * episodes. They tell the complementary uploads of a whole SeaDex entry from overlapping ones.
- */
-export function labelledEpisodes(release: ReleaseCandidate): LabelledEpisode[] {
-  const episodes = new Map<string, LabelledEpisode>()
-  for (const { episode } of numberedEpisodes(listedFiles(release)))
-    episodes.set(episodeKey(episode), { season: episode.season, episode: episode.episode })
-  return [...episodes.values()].sort(byLabelledEpisode)
-}
-
-/** Orders episodes as file names give them by season, unlabelled ones first, then by number. */
-export const byLabelledEpisode = (left: LabelledEpisode, right: LabelledEpisode): number =>
-  (left.season ?? -1) - (right.season ?? -1) || left.episode - right.episode
-
 /**
  * The regular episodes a release numbers a season with: a release labelled by season is read in the target season,
  * else in its most frequent one, and a release numbered absolutely is read whole. `S00` specials never count. Of a
@@ -93,7 +77,7 @@ const distinctEpisodes = (files: EpisodeFile[]): number => new Set(files.map(ite
  * Average size of one regular episode file of a season, so a season batch and a single cour compare on the same
  * scale; without numbered episodes, the release's size over its episode or file count.
  */
-export function episodeBytes(
+function episodeBytes(
   release: ReleaseCandidate,
   episodeCount?: number | null,
   season?: number,
@@ -114,7 +98,7 @@ const uniqueFiles = <Item>(items: Item[], fileOf: (item: Item) => ListedFile): I
 ]
 
 /** A listed release without the files a season scope selected of it. */
-export function unscoped(release: ReleaseCandidate): ReleaseCandidate {
+function unscoped(release: ReleaseCandidate): ReleaseCandidate {
   const { selected_files: _selected, ...rest } = release
   return rest
 }
@@ -127,7 +111,7 @@ const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: num
 })
 
 /** A Radarr movie's or a Sonarr season 0's part, as it takes the files of a release. */
-export interface MovieOrSpecialsPart {
+interface MovieOrSpecialsPart {
   /** The Sonarr season, 0, or the season a Radarr movie is read as. */
   season: number
   /** Titles of the part's own series, which pick its files of a multi-series release. */
@@ -146,7 +130,7 @@ export interface MovieOrSpecialsPart {
  * uploaded. A release with fewer episodes than the part, or whose episodes cannot be read, is taken whole, as is one
  * whose taken files are all its files.
  */
-export function movieOrSpecialsScope(
+function movieOrSpecialsScope(
   release: ReleaseCandidate,
   { season, titles, episodes, start }: MovieOrSpecialsPart,
 ): ReleaseCandidate {
@@ -178,10 +162,7 @@ export function movieOrSpecialsScope(
  * labelled with the season `movieOrSpecialsScope` reads it in, so unlabelled extras beside them do not count, else
  * those of the whole release.
  */
-export function labelledSeason(
-  release: ReleaseCandidate,
-  season: number,
-): Pick<ReleaseCandidate, 'size' | 'file_count'> {
+function labelledSeason(release: ReleaseCandidate, season: number): Pick<ReleaseCandidate, 'size' | 'file_count'> {
   const numbered = numberedEpisodes(listedFiles(release))
   const primary = readSeason(numbered, season)
   if (primary === null) return { size: release.size, file_count: release.file_count }
@@ -193,7 +174,7 @@ export function labelledSeason(
 }
 
 /** Whether two listings are of one source: they share a torrent, or a private-tracker torrent's file list. */
-export function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
+function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
   const sources = (release: ReleaseCandidate) => [
     ...torrentHashes(release),
     ...(release.private_sources || []).map(source => source.id),
@@ -203,7 +184,7 @@ export function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boo
 }
 
 /** One season, part or split season, as the episode map reads the releases of its SeaDex entry. */
-export interface MappedPart {
+interface MappedPart {
   /** Where the part stands in Sonarr; a split season's anchor says where its entry starts. */
   anchor: EpisodeAnchor
   /** Titles of the part's own series, which pick its files of a multi-series release. */
@@ -215,7 +196,7 @@ export interface MappedPart {
 }
 
 /** A Sonarr season's parts, and what the episode map reads their releases against. */
-export interface MappedSeason {
+interface MappedSeason {
   /** Every episode Sonarr lists for the series, specials included. */
   episodes: SonarrEpisode[]
   /** The season's parts in order: its only part, its cours, or the season's share of a split season. */
@@ -227,7 +208,7 @@ export interface MappedSeason {
 }
 
 /** A release as one Sonarr season's part lists it, with what the part takes of it, its `season_scope`. */
-export type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
+type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
 
 /** Items grouped by the source of their release: those sharing a torrent, or a private tracker's file list, are one. */
 function bySource<Item extends { candidate: ReleaseCandidate }>(items: Item[]): Item[][] {
@@ -268,7 +249,7 @@ function namesEveryFile(release: ReleaseCandidate, names: string[]): boolean {
  * The bundled specials beside them are given out across the title's seasons once every season is scoped
  * (`withTitleBundledSpecials`).
  */
-export function mappedSeasonScopes({
+function mappedSeasonScopes({
   episodes,
   parts,
   alsoListedFor,
@@ -377,7 +358,7 @@ export function mappedSeasonScopes({
 }
 
 /** One Sonarr season of a title as `mappedSeasonScopes` scoped it, the parts in order. */
-export interface ScopedSeason {
+interface ScopedSeason {
   /**
    * Each part's anchor, whose leading episodes are no bundled specials, and the stretch of Sonarr's absolute
    * numbering it holds, when it is known.
@@ -406,10 +387,7 @@ interface TakingPart {
  * Bundled specials sit outside the size, files and episodes the pick and the per-episode size limit judge;
  * `withBundledSpecials` adds them to the listed release once the target is picked.
  */
-export function withTitleBundledSpecials(
-  episodes: SonarrEpisode[],
-  seasons: ScopedSeason[],
-): (ScopedRelease | null)[][][] {
+function withTitleBundledSpecials(episodes: SonarrEpisode[], seasons: ScopedSeason[]): (ScopedRelease | null)[][][] {
   const scopes = seasons.map(season => season.scopes.map(part => [...part]))
   // Every copy of a release a part takes, in season and part order.
   const copies = seasons.flatMap((season, seasonIndex) =>
@@ -487,7 +465,7 @@ function bundlingPart(special: SonarrEpisode, parts: TakingPart[]): TakingPart {
  * its bundled specials, whose sizes the release's size adds. A release whose selected files are then every file it
  * has is taken whole. A release taken whole already holds its bundled specials, in its files and its size.
  */
-export function withBundledSpecials(release: ReleaseCandidate, bundled: BundledSpecialFile[] = []): ReleaseCandidate {
+function withBundledSpecials(release: ReleaseCandidate, bundled: BundledSpecialFile[] = []): ReleaseCandidate {
   if (!bundled.length) return release
   const listed = {
     bundled_specials: bundled.map(({ special, file }) => ({
@@ -505,6 +483,162 @@ export function withBundledSpecials(release: ReleaseCandidate, bundled: BundledS
     size: release.size + bundled.reduce((sum, { file }) => sum + file.length, 0),
     ...listed,
   }
+}
+
+/**
+ * The title's other Sonarr seasons whose SeaDex entries list the same source as a release of the season laid out, the
+ * evidence that it is a multi-season batch: a split season's other split seasons, as a split season's releases are
+ * its entry's, and the other seasons with a part whose SeaDex entry lists it.
+ */
+function seasonsAlsoListing(
+  laid: SeasonLayout,
+  catalog: Map<number, SeaDexEntry>,
+): (release: ReleaseCandidate) => number[] {
+  const split = (laid.split?.seasons || []).filter(other => other !== laid.season)
+  return release => [
+    ...split,
+    ...laid.otherSeasons.flatMap(other =>
+      other.ids.some(id => (catalog.get(id)?.releases || []).some(listed => sameSource(listed, release)))
+        ? [other.season]
+        : [],
+    ),
+  ]
+}
+
+/** A title as its season scope is worked out: its library item, the SeaDex entries of its parts and its layout. */
+export interface TitleScopeInput {
+  item: Pick<LocalItem, 'arr' | 'episode_order'>
+  /** The SeaDex entries by AniList ID. */
+  catalog: Map<number, SeaDexEntry>
+  /** Every episode Sonarr lists for the series, as the season layout reads them. */
+  episodes: SonarrEpisode[]
+  /** Every season the library shows, as the season layout lays them out. */
+  seasons: SeasonLayout[]
+}
+
+/**
+ * Each matched season's parts in order, each part's releases in the order its SeaDex entry lists them: the release
+ * as the part lists it, what the pick compares it on and what the part takes of it, or null where the part does not
+ * list it.
+ */
+export type TitleScope = Map<SeasonLayout, (ScopedCandidate | null)[][]>
+
+/**
+ * The season scope of every release each part of a title's matched seasons lists of its SeaDex entry (see
+ * `GLOSSARY.md`), before its target is picked.
+ *
+ * A Sonarr season's files are looked up among Sonarr's episodes through the episode map, every season's before the
+ * bundled specials are given out across the title's seasons and parts, so each special goes with one part. Such a
+ * part lists only the releases of its entry the map places on its own episodes, or that it takes whole, and a split
+ * season only those holding all its own episodes; a split season's release is listed as its own episodes, any other
+ * as the whole release. The pick compares it on the part's files: their size and episodes, whether it holds every
+ * episode of the part, and the size of one episode over the episodes they are placed on. A release the part takes
+ * whole or that does not fit the episode order is measured per episode by count (`episodeBytes`).
+ *
+ * A Radarr movie or Sonarr's season 0 has no regular episodes to look its files up in: it lists every release of its
+ * entry whole, the pick compares it on its files labelled with the season it is read in, and it takes its files by
+ * count (`movieOrSpecialsScope`).
+ */
+export function scopeTitle({ item, catalog, episodes, seasons }: TitleScopeInput): TitleScope {
+  const releasesOf = (part: LayoutPart) => catalog.get(part.id)?.releases || []
+  const lookedUp = seasons.flatMap(laid =>
+    laid.entry && item.arr === 'Sonarr' && laid.season > 0
+      ? [
+          {
+            laid,
+            parts: laid.parts,
+            scopes: mappedSeasonScopes({
+              episodes,
+              parts: laid.parts.map(part => ({
+                anchor: part.anchor,
+                titles: part.titles,
+                anilistEpisodes: part.anilistEpisodes,
+                candidates: releasesOf(part),
+              })),
+              alsoListedFor: seasonsAlsoListing(laid, catalog),
+              ...(item.episode_order ? { episodeOrder: item.episode_order } : {}),
+            }),
+          },
+        ]
+      : [],
+  )
+  const bundled = withTitleBundledSpecials(episodes, lookedUp)
+  const mappedOf = new Map(lookedUp.map(({ laid }, index) => [laid, bundled[index]]))
+  return new Map(
+    seasons.flatMap(laid => (laid.entry ? [[laid, seasonCandidates(laid, releasesOf, mappedOf.get(laid))]] : [])),
+  )
+}
+
+/** One matched season's parts as `scopeTitle` gives them; `mapped` are a Sonarr season's, as the episode map read them. */
+function seasonCandidates(
+  { season, split, parts }: SeasonLayout,
+  releasesOf: (part: LayoutPart) => ReleaseCandidate[],
+  mapped?: (ScopedRelease | null)[][],
+): (ScopedCandidate | null)[][] {
+  // The episodes the parts before each part take, where a movie or a specials season takes its share of a release.
+  let partStart = 0
+  return parts.map((part, partIndex) => {
+    const start = partStart
+    partStart += part.episodeCount
+    const releases = releasesOf(part)
+    const countedBytes = (release: ReleaseCandidate) =>
+      episodeBytes(
+        release,
+        split ? part.episodeNumbers?.length || part.episodeCount : part.episodeCount,
+        season,
+        part.titles,
+      )
+    const holdsEvery = (fileCount: number) => part.episodeCount > 0 && fileCount === part.episodeCount
+    if (!mapped)
+      return releases.map((release): ScopedCandidate => {
+        const labelled = labelledSeason(release, season)
+        const taken = movieOrSpecialsScope(release, { season, titles: part.titles, episodes: part.episodeCount, start })
+        return {
+          release,
+          facts: {
+            size: labelled.size,
+            file_count: labelled.file_count,
+            complete: holdsEvery(labelled.file_count),
+            episode_bytes: countedBytes(release),
+          },
+          ...(taken === release
+            ? {}
+            : { scope: { size: taken.size, file_count: taken.file_count, selected_files: taken.selected_files } }),
+        }
+      })
+    return mapped[partIndex].map((scoped, index): ScopedCandidate | null => {
+      if (!scoped) return null
+      const { season_scope: scope, ...listed } = scoped
+      const missing = scope.missing_episodes
+      return {
+        release: split
+          ? listed
+          : {
+              ...unscoped(releases[index]),
+              ...(listed.episode_misfit ? { episode_misfit: listed.episode_misfit } : {}),
+            },
+        facts: {
+          size: scope.size,
+          file_count: scope.file_count,
+          complete: missing ? !missing.length : holdsEvery(scope.file_count),
+          episode_bytes: missing ? scope.size / Math.max(1, scope.file_count) : countedBytes(releases[index]),
+        },
+        scope,
+      }
+    })
+  })
+}
+
+/**
+ * A listed release as its season or part downloads it, once its target is picked: the files its season scope selects
+ * of its own episodes, with their size and count, and its bundled specials, whose sizes the release's size adds. The
+ * release keeps what the assessment added to it, such as its exclusion. A release whose numbering does not fit the
+ * episode order selects none.
+ */
+export function listedRelease({ release, scope }: ScopedCandidate): ReleaseCandidate {
+  if (!scope) return release
+  const { missing_episodes: _missing, bundled_specials: bundled, ...files } = scope
+  return withBundledSpecials({ ...unscoped(release), ...files }, bundled)
 }
 
 /** The torrents a release's season scope takes files of: all of them unless it selects files of only some. */

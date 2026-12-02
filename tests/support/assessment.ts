@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { assessTitle as assess, type TitleAssessment } from '../../server/assessment.js'
-import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, ResultItem } from '../../server/types.js'
+import type {
+  ChainEntry,
+  LocalItem,
+  LocalSeason,
+  ReleaseCandidate,
+  ResultItem,
+  ScopedCandidate,
+} from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
 import { listingViolations } from './listing-invariants.js'
 import { seadexEntry } from './seadex-entry.js'
@@ -14,6 +21,23 @@ export function assessTitle(input: TitleAssessment): ResultItem[] {
   for (const result of results)
     assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
   return results
+}
+
+/**
+ * A release as a part of `episodes` episodes lists it whole, with the facts the pick compares it on: its size, its file
+ * count, whether that is the part's episode count, and its size over that count. For tests of the pick itself; a
+ * title assessment works the facts out from the season scope.
+ */
+export function listedWhole(release: ReleaseCandidate, episodes: number): ScopedCandidate {
+  return {
+    release,
+    facts: {
+      size: release.size,
+      file_count: release.file_count,
+      complete: release.file_count === episodes,
+      episode_bytes: release.size / Math.max(1, release.file_count),
+    },
+  }
 }
 
 /** The result of one season the library shows, among a title assessment's. */

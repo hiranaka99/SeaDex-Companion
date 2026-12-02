@@ -3,7 +3,7 @@
 
 import { CREDITLESS, VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
-import type { SonarrEpisode } from './types.js'
+import type { ReleaseCandidate, SonarrEpisode } from './types.js'
 
 export type ListedFile = { name: string; length: number }
 export interface EpisodeFile {
@@ -257,6 +257,31 @@ export interface EpisodeMap {
  */
 export const episodeKey = (episode: { season: number | null; episode: number }) =>
   `${episode.season}:${episode.episode}`
+
+/** Every file a release lists, or every file of its torrents when it lists none. */
+export const listedFiles = (release: Pick<ReleaseCandidate, 'source_files' | 'torrent_files'>): ListedFile[] =>
+  release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
+
+/** An episode as a file name gives it: its number with its season label, or with none when the name has no label. */
+export interface LabelledEpisode {
+  season: number | null
+  episode: number
+}
+
+/**
+ * A release's episodes as its file names give them, each with its season label, so `S01E01` and `S02E01` are two
+ * episodes. They tell the complementary uploads of a whole SeaDex entry from overlapping ones.
+ */
+export function labelledEpisodes(release: Pick<ReleaseCandidate, 'source_files' | 'torrent_files'>): LabelledEpisode[] {
+  const episodes = new Map<string, LabelledEpisode>()
+  for (const { episode } of numberedEpisodes(listedFiles(release)))
+    episodes.set(episodeKey(episode), { season: episode.season, episode: episode.episode })
+  return [...episodes.values()].sort(byLabelledEpisode)
+}
+
+/** Orders episodes as file names give them by season, unlabelled ones first, then by number. */
+export const byLabelledEpisode = (left: LabelledEpisode, right: LabelledEpisode): number =>
+  (left.season ?? -1) - (right.season ?? -1) || left.episode - right.episode
 
 /** A series' regular Sonarr episodes, in season and episode order: every episode outside season 0. */
 export const regularEpisodes = (episodes: SonarrEpisode[]): SonarrEpisode[] =>
