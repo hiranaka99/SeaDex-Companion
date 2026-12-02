@@ -84,6 +84,7 @@ A release group's name does not say which of the group's releases you have. An e
 
 - When every file matches, release details show **Your files match this release exactly**. This also recognizes a release whose files carry no group name.
 - When your files carry the right group but differ in size, the season shows **Upgrade available**, and release details say that your files differ from the listed release.
+- When your files of a group hold only some of a season's or cour's episodes, that group's releases say so in release details, and they do not count as owned.
 - When either side has no file sizes, the group name decides.
 
 If your files are changed after import, for example remuxed or stripped of tracks, they can never match. Turn off **Check owned releases by file size** under **Configuration → Release preferences** to rely on group names alone. Run a new scan if older results are missing file-size information.

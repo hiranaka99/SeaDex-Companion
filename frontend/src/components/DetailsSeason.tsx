@@ -421,23 +421,6 @@ export default function DetailsSeason({
               </details>
             )
           })}
-          {r.precise_part_ownership &&
-            !split &&
-            r.have.length > 0 &&
-            r.releases.some(
-              rel =>
-                rel.kind === 'best' &&
-                !releaseOwned(r, rel) &&
-                !mismatchedGroups.some(group => group.toLowerCase() === rel.releaseGroup.toLowerCase()) &&
-                !r.releases.some(
-                  other => other.files_match && other.releaseGroup.toLowerCase() === rel.releaseGroup.toLowerCase(),
-                ) &&
-                r.have.some(group => group.toLowerCase() === rel.releaseGroup.toLowerCase()),
-            ) && (
-              <p className="mt-3 text-xs text-muted">
-                The release group appears in your files, but complete ownership is not confirmed.
-              </p>
-            )}
           <div
             className="details-secondary-actions details-season-actions"
             role="group"
