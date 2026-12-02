@@ -44,6 +44,7 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   excluded_parts?: string[]
   precise_part_ownership?: boolean
   owned_by_part?: Record<string, string[]>
+  have_by_part?: Record<string, string[]>
   verified_by_part?: Record<string, string[]>
   mismatched_by_part?: Record<string, string[]>
   have?: string[]
@@ -66,23 +67,38 @@ export const partIgnored = (
 type OwnedRelease = Pick<RecommendationRelease, 'part' | 'releaseGroup' | 'files_match'>
 type OwnershipFacts = Pick<
   RecommendationSeason,
-  'precise_part_ownership' | 'owned_by_part' | 'verified_by_part' | 'mismatched_by_part' | 'have'
+  'precise_part_ownership' | 'owned_by_part' | 'have_by_part' | 'verified_by_part' | 'mismatched_by_part' | 'have'
 > & { releases?: OwnedRelease[] }
 
-const sameGroup = (left: OwnedRelease, right: OwnedRelease) =>
-  (left.part || '') === (right.part || '') &&
-  left.releaseGroup.trim().toLowerCase() === right.releaseGroup.trim().toLowerCase()
+/**
+ * The ownership of a listed release (see `GLOSSARY.md`), first that holds:
+ * - `verified`: the library's files are this release's files, byte for byte. Older results only know it per group.
+ * - `sibling`: they are, byte for byte, another release the same group lists for the part.
+ * - `mismatched`: the group's files of the part differ in size from what SeaDex lists.
+ * - `named`: the group holds every episode of the part by name, and no sizes say otherwise.
+ * - `partial`: the group holds some of the part's episodes, but not every one. Known only where the library names
+ *   groups per episode.
+ * - `none`: the group holds none of the part.
+ */
+export type Ownership = 'verified' | 'sibling' | 'mismatched' | 'named' | 'partial' | 'none'
 
-/** The library's files are, byte for byte, another release the same group lists for this part. */
-const holdsSibling = (season: OwnershipFacts, release: OwnedRelease) =>
-  !release.files_match && Boolean(season.releases?.some(other => other.files_match && sameGroup(other, release)))
+const groupKey = (group: string) => group.trim().toLowerCase()
 
-/** Whether the library's files are exactly this release's files. Older results only know it per release group. */
-export function releaseFilesMatch(season: OwnershipFacts, release: OwnedRelease): boolean {
-  if (release.files_match) return true
-  if (holdsSibling(season, release)) return false
-  const wanted = release.releaseGroup.trim().toLowerCase()
-  return Boolean(season.verified_by_part?.[release.part || '']?.some(group => group.trim().toLowerCase() === wanted))
+/** Why the library holds this release, or does not. */
+export function releaseOwnership(season: OwnershipFacts, release: OwnedRelease): Ownership {
+  const part = release.part || ''
+  const wanted = groupKey(release.releaseGroup)
+  const named = (groups: string[] | undefined) => Boolean(groups?.some(group => groupKey(group) === wanted))
+  if (release.files_match) return 'verified'
+  const sibling = season.releases?.some(
+    other => other.files_match && (other.part || '') === part && groupKey(other.releaseGroup) === wanted,
+  )
+  if (sibling) return 'sibling'
+  if (named(season.verified_by_part?.[part])) return 'verified'
+  if (named(season.mismatched_by_part?.[part])) return 'mismatched'
+  if (named(season.precise_part_ownership ? season.owned_by_part?.[part] : season.have)) return 'named'
+  if (season.precise_part_ownership && named(season.have_by_part?.[part])) return 'partial'
+  return 'none'
 }
 
 /**
@@ -91,13 +107,8 @@ export function releaseFilesMatch(season: OwnershipFacts, release: OwnedRelease)
  * and so does a match with another release by the same group.
  */
 export function releaseOwned(season: OwnershipFacts, release: OwnedRelease): boolean {
-  const part = release.part || ''
-  const wanted = release.releaseGroup.trim().toLowerCase()
-  const named = (groups: string[] | undefined) => Boolean(groups?.some(group => group.trim().toLowerCase() === wanted))
-  if (releaseFilesMatch(season, release)) return true
-  if (holdsSibling(season, release)) return false
-  if (named(season.mismatched_by_part?.[part])) return false
-  return named(season.precise_part_ownership ? season.owned_by_part?.[part] : season.have)
+  const ownership = releaseOwnership(season, release)
+  return ownership === 'verified' || ownership === 'named'
 }
 
 /** Whether owning this release settles its season or cour. Results saved before preferences existed rely on the kind. */

@@ -11,7 +11,7 @@ import {
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
-import { releaseOwned } from '../shared/download-plan.js'
+import { releaseOwned, releaseOwnership } from '../shared/download-plan.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
 
@@ -66,8 +66,8 @@ function targetMismatched(results: ResultItem[], target: LibraryTarget): boolean
   const result = resultOf(results, target)
   if (!result || target.local_size === undefined || partLocalSize(result, target.part) === target.local_size)
     return false
-  const named = result.mismatched_by_part?.[target.part]?.some(group => groupKey(group) === groupKey(target.group))
-  return Boolean(named) && targetOwned(results, target) !== true
+  const ownership = releaseOwnership(result, { part: target.part, releaseGroup: target.group })
+  return ownership === 'mismatched' && targetOwned(results, target) !== true
 }
 
 /** An NZB a Prowlarr search found and could not prove byte for byte; only such a candidate is learned from. */

@@ -1,8 +1,7 @@
 import {
   normalizeTorrentPath as normalizeFile,
-  releaseFilesMatch,
   releaseForbidden,
-  releaseOwned,
+  releaseOwnership,
 } from '../../../shared/download-plan'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Config, Release, ResultItem } from '../types'
@@ -117,8 +116,9 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
   /** Usenet can take one of the row's sends: on a split season, only its whole release. */
   const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeSendRoute?.usenet.sendable)
   const disabled = !verdict.enabled
+  const ownership = releaseOwnership(r, rel)
   /** Owning this release already; sending it again is a deliberate re-download, not an upgrade. */
-  const owned = releaseOwned(r, rel)
+  const owned = ownership === 'verified' || ownership === 'named'
 
   const fileScope = useMemo(() => releaseFileScope(rel), [rel])
   const sizeLabel = fileScope.exact
@@ -283,15 +283,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
   const tags = [...new Set([...(rel.dual_audio ? ['Dual Audio'] : []), ...(rel.tags || [])])].filter(
     tag => !(isBest && tag.trim().toLowerCase() === 'best'),
   )
-  const sameGroup = (group: string) => group.trim().toLowerCase() === rel.releaseGroup.trim().toLowerCase()
-  const verified = releaseFilesMatch(r, rel)
-  // The library holds another release this group lists for the same season or cour.
-  const sibling =
-    !verified &&
-    r.releases.some(
-      other => other.files_match && (other.part || '') === (rel.part || '') && sameGroup(other.releaseGroup),
-    )
-  const mismatched = !verified && !sibling && Boolean(r.mismatched_by_part?.[rel.part || '']?.some(sameGroup))
+  const verified = ownership === 'verified'
   // Naming the target only helps where several releases compete for the same season or cour.
   const competing = r.releases.filter(other => (other.part || '') === (rel.part || '')).length > 1
   const targeted = Boolean(rel.target) && competing && !verified && !complete && !inClient
@@ -577,7 +569,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
           <span>Your files match this release exactly.</span>
         </p>
       )}
-      {sibling && (
+      {ownership === 'sibling' && (
         <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">
@@ -585,7 +577,15 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
           </span>
         </p>
       )}
-      {mismatched && (
+      {ownership === 'partial' && (
+        <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+          <span className="min-w-0">
+            Your {rel.releaseGroup} files hold only some of these episodes, so they are not counted as this release.
+          </span>
+        </p>
+      )}
+      {ownership === 'mismatched' && (
         <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
           <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">

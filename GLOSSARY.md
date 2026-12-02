@@ -68,6 +68,10 @@ _Avoid_: ignored release
 A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, although the library still shows that a better release exists.
 _Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature)
 
+**Ownership**:
+Whether the library holds a listed release, and why. Its files match the release byte for byte; they match the group's other release listed for the part instead; the group's files of the part differ in size from it; the group holds every episode of the part by name, which counts as holding it when no sizes say otherwise; the group holds only some of the part's episodes; or the group holds none of them. Only a byte-for-byte match or a hold by name settles a part.
+_Avoid_: owned (alone, when the reason matters), verified (for the whole concept)
+
 **Upgrade available**:
 SeaDex lists a better release for a season than the library holds. It is a fact about the catalog and the library, whatever the user has ignored.
 _Avoid_: upgradable (when wanted parts are meant)
