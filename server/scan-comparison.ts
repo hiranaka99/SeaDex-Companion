@@ -1,6 +1,6 @@
 import { titleKey } from './anilist.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
-import { upgradeAvailable } from '../shared/download-plan.js'
+import { mismatchedGroups, upgradeAvailable } from '../shared/download-plan.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 
@@ -145,7 +145,7 @@ export function describeResultChange(previous: ResultItem | null, current: Resul
   for (const label of currentUnavailable)
     if (!previousUnavailable.has(label)) details.push(`${label} no longer available on SeaDex`)
   if ((previous.notes || '').trim() !== (current.notes || '').trim()) details.push('seadex.moe notes updated')
-  const mismatched = (result: ResultItem) => [...new Set(Object.values(result.mismatched_by_part || {}).flat())].sort()
+  const mismatched = (result: ResultItem) => mismatchedGroups(result).sort()
   const nowMismatched = mismatched(current).filter(group => !mismatched(previous).includes(group))
   if (nowMismatched.length) details.push(`Your ${nowMismatched.join(', ')} files differ from the listed release`)
   if (!previous.preference_blocked && current.preference_blocked)

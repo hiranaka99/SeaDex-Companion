@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { releaseOwned } from '../../../shared/download-plan'
+import { mismatchedGroups, releaseOwned } from '../../../shared/download-plan'
 import type { Config, ResultItem } from '../types'
 import { currentReleases, releaseCours, releaseQuality } from '../release-status'
 import { buttonBase, cx } from '../styles'
@@ -78,7 +78,7 @@ export default function DetailsSeason({
   const seasonName = detailsSeasonName(r)
   const quality = releaseQuality(r)
   const ignored = Boolean(r.excluded)
-  const mismatchedGroups = [...new Set(Object.values(r.mismatched_by_part || {}).flat())]
+  const mismatched = mismatchedGroups(r)
   // A season of a matched title is matched on its own; anything else needs the title's match.
   const seasonMatch = r.arr === 'Sonarr' && !!r.season && r.group_id !== null
   const blockedByPreferences = Boolean(r.preference_blocked) && (r.status === 'missing' || r.status === 'uncovered')
@@ -272,9 +272,9 @@ export default function DetailsSeason({
                 {r.missing_episode_count} episode{r.missing_episode_count === 1 ? '' : 's'} missing
               </span>
             )}
-            {mismatchedGroups.length > 0 && (
+            {mismatched.length > 0 && (
               <span className="details-summary-note text-warn">
-                Your {mismatchedGroups.join(', ')} files differ from the listed release
+                Your {mismatched.join(', ')} files differ from the listed release
               </span>
             )}
             {!split && groups.length === 1 && manualOnly(groups[0].items, quality.kind) && manualNote}

@@ -111,6 +111,11 @@ export function releaseOwned(season: OwnershipFacts, release: OwnedRelease): boo
   return ownership === 'verified' || ownership === 'named'
 }
 
+/** The release groups whose files of some part of the season differ in size from what SeaDex lists, each once. */
+export const mismatchedGroups = (season: Pick<RecommendationSeason, 'mismatched_by_part'>): string[] => [
+  ...new Set(Object.values(season.mismatched_by_part || {}).flat()),
+]
+
 /** Whether owning this release settles its season or cour. Results saved before preferences existed rely on the kind. */
 export const releaseSatisfies = (release: Pick<RecommendationRelease, 'kind' | 'satisfies'>): boolean =>
   release.satisfies ?? release.kind === 'best'
