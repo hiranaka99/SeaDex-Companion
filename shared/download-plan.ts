@@ -1,6 +1,8 @@
 import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
-import type { ExclusionKind } from './contracts.js'
+import type { ExclusionKind, Ownership } from './contracts.js'
+
+export type { Ownership }
 
 export const normalizeTorrentPath = (path: string): string =>
   path
@@ -19,10 +21,8 @@ export interface RecommendationRelease extends EstimatableRelease {
   torrent_available: boolean
   /** The download target the saved preferences pick for the part. */
   target?: boolean
-  /** Owning this release makes its part count as best; absent means the kind decides. */
-  satisfies?: boolean
-  /** The library's files are this release's files, byte for byte. */
-  files_match?: boolean
+  /** Why the library holds this release, or does not; absent means `none`. */
+  ownership?: Ownership
   /** Set when this release is never offered for download. */
   excluded_by?: string
   /** What kind of reason `excluded_by` gives; absent on results saved before kinds existed. */
@@ -45,9 +45,9 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   precise_part_ownership?: boolean
   owned_by_part?: Record<string, string[]>
   have_by_part?: Record<string, string[]>
-  verified_by_part?: Record<string, string[]>
-  mismatched_by_part?: Record<string, string[]>
   have?: string[]
+  /** The season's settled parts by label; absent means none. */
+  settled_parts?: string[]
   releases: R[]
 }
 
@@ -64,73 +64,52 @@ export const partIgnored = (
   release: Pick<RecommendationRelease, 'part'>,
 ): boolean => Boolean(season.excluded_parts?.includes(release.part || ''))
 
-type OwnedRelease = Pick<RecommendationRelease, 'part' | 'releaseGroup' | 'files_match'>
-type OwnershipFacts = Pick<
-  RecommendationSeason,
-  'precise_part_ownership' | 'owned_by_part' | 'have_by_part' | 'verified_by_part' | 'mismatched_by_part' | 'have'
-> & { releases?: OwnedRelease[] }
-
-/**
- * The ownership of a listed release (see `GLOSSARY.md`), first that holds:
- * - `verified`: the library's files are this release's files, byte for byte. Older results only know it per group.
- * - `sibling`: they are, byte for byte, another release the same group lists for the part.
- * - `mismatched`: the group's files of the part differ in size from what SeaDex lists.
- * - `named`: the group holds every episode of the part by name, and no sizes say otherwise.
- * - `partial`: the group holds some of the part's episodes, but not every one. Known only where the library names
- *   groups per episode.
- * - `none`: the group holds none of the part.
- */
-export type Ownership = 'verified' | 'sibling' | 'mismatched' | 'named' | 'partial' | 'none'
-
 const groupKey = (group: string) => group.trim().toLowerCase()
 
-/** Why the library holds this release, or does not. */
-export function releaseOwnership(season: OwnershipFacts, release: OwnedRelease): Ownership {
-  const part = release.part || ''
-  const wanted = groupKey(release.releaseGroup)
-  const named = (groups: string[] | undefined) => Boolean(groups?.some(group => groupKey(group) === wanted))
-  if (release.files_match) return 'verified'
-  const sibling = season.releases?.some(
-    other => other.files_match && (other.part || '') === part && groupKey(other.releaseGroup) === wanted,
-  )
-  if (sibling) return 'sibling'
-  if (named(season.verified_by_part?.[part])) return 'verified'
-  if (named(season.mismatched_by_part?.[part])) return 'mismatched'
-  if (named(season.precise_part_ownership ? season.owned_by_part?.[part] : season.have)) return 'named'
-  if (season.precise_part_ownership && named(season.have_by_part?.[part])) return 'partial'
-  return 'none'
-}
+/** Why the library holds this listed release, or does not, as the assessment decided it. */
+export const releaseOwnership = (release: Pick<RecommendationRelease, 'ownership'>): Ownership =>
+  release.ownership ?? 'none'
 
 /**
- * Whether the library holds this release. A file-size match proves ownership whatever the
- * files are named; a size mismatch disproves it even when the release group name matches,
- * and so does a match with another release by the same group.
+ * Whether the library holds this listed release. A file-size match proves ownership whatever the files are named;
+ * a size mismatch disproves it even when the release group name matches, and so does a match with another release
+ * by the same group.
  */
-export function releaseOwned(season: OwnershipFacts, release: OwnedRelease): boolean {
-  const ownership = releaseOwnership(season, release)
+export function releaseOwned(release: Pick<RecommendationRelease, 'ownership'>): boolean {
+  const ownership = releaseOwnership(release)
   return ownership === 'verified' || ownership === 'named'
 }
 
 /** The release groups whose files of some part of the season differ in size from what SeaDex lists, each once. */
-export const mismatchedGroups = (season: Pick<RecommendationSeason, 'mismatched_by_part'>): string[] => [
-  ...new Set(Object.values(season.mismatched_by_part || {}).flat()),
-]
+export function mismatchedGroups(season: Pick<RecommendationSeason, 'releases'>): string[] {
+  const groups = new Map<string, string>()
+  for (const release of season.releases)
+    if (releaseOwnership(release) === 'mismatched' && !groups.has(groupKey(release.releaseGroup)))
+      groups.set(groupKey(release.releaseGroup), release.releaseGroup)
+  return [...groups.values()]
+}
 
-/** Whether owning this release settles its season or cour. Results saved before preferences existed rely on the kind. */
-export const releaseSatisfies = (release: Pick<RecommendationRelease, 'kind' | 'satisfies'>): boolean =>
-  release.satisfies ?? release.kind === 'best'
+/** Whether this part of the season is a settled part: the library holds a release of it that settles it. */
+export const partSettled = (season: Pick<RecommendationSeason, 'settled_parts'>, part: string | undefined): boolean =>
+  Boolean(season.settled_parts?.includes(part || ''))
+
+/**
+ * Whether the library's files of this part are named after the group, holding every episode of it where the library
+ * names groups per episode. For a group no listed release of the part stands for, such as after SeaDex changed what
+ * it lists; a listed release's own ownership says more.
+ */
+export function groupHolds(
+  season: Pick<RecommendationSeason, 'precise_part_ownership' | 'owned_by_part' | 'have'>,
+  part: string | undefined,
+  group: string,
+): boolean {
+  const groups = (part && season.precise_part_ownership ? season.owned_by_part?.[part] : season.have) || []
+  return groups.some(held => groupKey(held) === groupKey(group))
+}
 
 /** Whether bulk download may offer this release: SeaDex's best releases and the preferred target, minus exclusions. */
 export const releaseOffered = (release: Pick<RecommendationRelease, 'kind' | 'target' | 'excluded_by'>): boolean =>
   !release.excluded_by && (release.kind === 'best' || release.target === true)
-
-/** Parts the library already settles: it holds a release whose ownership settles the part. */
-const settledParts = (season: RecommendationSeason): Set<string> =>
-  new Set(
-    season.releases
-      .filter(release => releaseOwned(season, release) && releaseSatisfies(release))
-      .map(release => release.part || ''),
-  )
 
 /** Why a release is not a wanted option of its season. */
 export type UnwantedReason =
@@ -154,8 +133,8 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
   if (season.excluded) return 'ignored'
   if (!release || !releaseOffered(release)) return 'not_offered'
   if (partIgnored(season, release)) return 'ignored_part'
-  if (releaseOwned(season, release)) return 'owned'
-  if (settledParts(season).has(release.part || '')) return 'settled'
+  if (releaseOwned(release)) return 'owned'
+  if (partSettled(season, release.part)) return 'settled'
   return undefined
 }
 
@@ -168,11 +147,10 @@ export function wantedParts<R extends RecommendationRelease>(
   season: RecommendationSeason<R>,
 ): { part: string; options: { index: number; release: R }[]; torrent_available: boolean }[] {
   if (!upgradeAvailable(season) || season.excluded) return []
-  const settled = settledParts(season)
   const parts = new Map<string, { index: number; release: R }[]>()
   season.releases.forEach((release, index) => {
     const part = release.part || ''
-    if (settled.has(part) || releaseOwned(season, release)) return
+    if (partSettled(season, part) || releaseOwned(release)) return
     if (!releaseOffered(release) || partIgnored(season, release)) return
     parts.set(part, [...(parts.get(part) || []), { index, release }])
   })

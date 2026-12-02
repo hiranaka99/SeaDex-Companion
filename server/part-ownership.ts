@@ -42,18 +42,10 @@ export interface SettlementRule {
 export interface PartOwnership {
   /** Why the library holds this listed release of the part, or does not. */
   ownership(release: ReleaseCandidate): Ownership
-  /** Holding this release would settle the part. */
-  settles(release: ReleaseCandidate): boolean
   /** The part is a settled part: the library holds a release of it that settles it. */
   settled: boolean
   /** The release groups the library holds the part by, once their files are compared, in lower case. */
   heldGroups: ReadonlySet<string>
-  /** The library's files of the part are exactly this release's. */
-  filesMatch(release: ReleaseCandidate): boolean
-  /** Release groups whose listed files are exactly the library's files of the part. */
-  verified: string[]
-  /** Release groups the library's files of the part are named after, whose sizes differ from what the group lists. */
-  mismatched: string[]
 }
 
 const groupKey = (group: string) => group.trim().toLowerCase()
@@ -103,12 +95,8 @@ export function partOwnership(holdings: PartHoldings, listing: PartListing, rule
   const held = (release: ReleaseCandidate) => ['verified', 'named'].includes(ownership(release))
   return {
     ownership,
-    settles,
     settled: candidates.some(release => held(release) && settles(release)),
     heldGroups,
-    filesMatch,
-    verified: verification.verified,
-    mismatched: verification.mismatched,
   }
 }
 

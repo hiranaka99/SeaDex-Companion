@@ -775,8 +775,8 @@ test('a library holding the season but not its bundled special holds the season'
     1,
   )
   assert.equal(result.status, 'best')
-  assert.deepEqual(result.verified_by_part, { 'Cour 1': ['Thighs'], 'Cour 2': ['Thighs'] })
-  assert.equal(row(result, 'Thighs', 'Cour 2').files_match, true)
+  assert.deepEqual(result.settled_parts, ['Cour 1', 'Cour 2'])
+  assert.equal(row(result, 'Thighs', 'Cour 2').ownership, 'verified')
 })
 
 /**

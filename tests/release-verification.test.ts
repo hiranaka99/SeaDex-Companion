@@ -5,7 +5,7 @@ import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { partOwnership } from '../server/part-ownership.js'
 import { normalizeResults } from '../server/result-model.js'
-import { releaseOwned, wantedParts } from '../shared/download-plan.js'
+import { mismatchedGroups, releaseOwned, wantedParts } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 
@@ -85,8 +85,8 @@ test('files whose sizes match the listed release are verified, and the season is
   const sizes = [gb(1.5), gb(1.6), gb(1.4)]
   const result = assess(localSeason('Best', sizes), [candidate('Best', sizes)])
   assert.equal(result.status, 'best')
-  assert.deepEqual(result.verified_by_part, { '': ['Best'] })
-  assert.equal(result.mismatched_by_part, undefined)
+  assert.equal(result.releases[0].ownership, 'verified')
+  assert.deepEqual(mismatchedGroups(result), [])
 })
 
 test('the right release group with different file sizes is an upgrade, not the best release', () => {
@@ -94,8 +94,8 @@ test('the right release group with different file sizes is an upgrade, not the b
   // An earlier batch by the same group: one episode was re-encoded for the listed release.
   const result = assess(localSeason('Best', [gb(1.5), gb(1.6), gb(1.3)]), [candidate('Best', listed)])
   assert.equal(result.status, 'upgrade')
-  assert.deepEqual(result.mismatched_by_part, { '': ['Best'] })
-  assert.equal(releaseOwned(result, result.releases[0]), false)
+  assert.equal(result.releases[0].ownership, 'mismatched')
+  assert.equal(releaseOwned(result.releases[0]), false)
   assert.deepEqual(
     wantedParts(result).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Best']],
@@ -107,8 +107,7 @@ test('the right release group with different file sizes is an upgrade, not the b
 test('turning the file check off restores the name-based verdict', () => {
   const result = assess(localSeason('Best', [gb(1), gb(1)]), [candidate('Best', [gb(2), gb(2)])], false)
   assert.equal(result.status, 'best')
-  assert.equal(result.verified_by_part, undefined)
-  assert.equal(result.mismatched_by_part, undefined)
+  assert.equal(result.releases[0].ownership, 'named')
 })
 
 test('matching file sizes prove ownership even when the files carry no release group', () => {
@@ -117,8 +116,8 @@ test('matching file sizes prove ownership even when the files carry no release g
   unnamed.groups = []
   const result = assess(unnamed, [candidate('Best', sizes)])
   assert.equal(result.status, 'best')
-  assert.deepEqual(result.verified_by_part, { '': ['Best'] })
-  assert.equal(releaseOwned(result, result.releases[0]), true)
+  assert.equal(result.releases[0].ownership, 'verified')
+  assert.equal(releaseOwned(result.releases[0]), true)
 })
 
 test('nothing is concluded without file sizes on both sides', () => {
@@ -132,7 +131,7 @@ test('nothing is concluded without file sizes on both sides', () => {
   const unlisted = candidate('Best', [gb(3), gb(3)], { source_files: [] })
   const result = assess(localSeason('Best', sizes), [unlisted])
   assert.equal(result.status, 'best', 'Without a listed file manifest the group name decides')
-  assert.equal(result.mismatched_by_part, undefined)
+  assert.deepEqual(mismatchedGroups(result), [])
 })
 
 test("a group's other upload does not stand in for its best release", () => {
@@ -144,11 +143,11 @@ test("a group's other upload does not stand in for its best release", () => {
   ]
   const result = assess(localSeason('Group', web), candidates)
   assert.equal(result.status, 'upgrade', 'Owning the WEB release is not owning the listed Blu-ray release')
-  assert.equal(result.mismatched_by_part, undefined, 'The WEB release is listed, so the files do not differ from it')
+  assert.deepEqual(mismatchedGroups(result), [], 'The WEB release is listed, so the files do not differ from it')
   const [bluRayRelease, webRelease] = result.releases
-  assert.equal(releaseOwned(result, bluRayRelease), false)
-  assert.equal(releaseOwned(result, webRelease), true)
-  assert.equal(webRelease.files_match, true)
+  assert.equal(releaseOwned(bluRayRelease), false)
+  assert.equal(releaseOwned(webRelease), true)
+  assert.equal(webRelease.ownership, 'verified')
   assert.deepEqual(
     wantedParts(result).map(part => part.options.map(option => option.release.info_hashes)),
     [[[hash('a')]]],
@@ -201,18 +200,17 @@ test('a movie lists every release of a group, and the one the library holds is m
 
   const result = assessMovie(false)
   assert.deepEqual(
-    result.releases.map(release => [release.kind, release.releaseGroup, release.size, release.files_match === true]),
+    result.releases.map(release => [release.kind, release.releaseGroup, release.size, release.ownership]),
     [
-      ['best', 'MegaMTBB', 14_373_209_872, false],
-      ['best', 'BlackRose', 13_456_862_370, false],
-      ['alt', 'BlackRose', 7_222_972_083, true],
+      ['best', 'MegaMTBB', 14_373_209_872, undefined],
+      ['best', 'BlackRose', 13_456_862_370, 'sibling'],
+      ['alt', 'BlackRose', 7_222_972_083, 'verified'],
     ],
   )
   assert.equal(result.status, 'upgrade', 'The alternative release does not settle the movie by default')
-  assert.equal(result.mismatched_by_part, undefined)
-  assert.equal(result.verified_by_part, undefined)
+  assert.deepEqual(mismatchedGroups(result), [])
   assert.deepEqual(
-    result.releases.map(release => releaseOwned(result, release)),
+    result.releases.map(release => releaseOwned(release)),
     [false, false, true],
   )
   assert.deepEqual(
@@ -221,7 +219,7 @@ test('a movie lists every release of a group, and the one the library holds is m
   )
   const [saved] = normalizeResults(JSON.parse(JSON.stringify([result])))
   assert.equal(saved.releases.length, 3, 'Reloading keeps both BlackRose releases')
-  assert.equal(saved.releases[2].files_match, true)
+  assert.equal(saved.releases[2].ownership, 'verified')
 
   const accepting = assessMovie(true)
   assert.equal(accepting.status, 'best', 'Accepting alternatives lets the held release settle the movie')
@@ -252,7 +250,7 @@ test('a season of a public batch and its private season copy are listed once', (
     result.releases.map(release => [release.tracker, release.selected_files?.length]),
     [['Nyaa', 2]],
   )
-  assert.equal(result.releases[0].files_match, true)
+  assert.equal(result.releases[0].ownership, 'verified')
   const [saved] = normalizeResults(JSON.parse(JSON.stringify([result])))
   assert.equal(saved.releases.length, 1)
 })
@@ -268,7 +266,7 @@ test('a private copy without the bonus episode of a public upload is listed once
     result.releases.map(release => release.tracker),
     ['Nyaa'],
   )
-  assert.equal(result.releases[0].files_match, true)
+  assert.equal(result.releases[0].ownership, 'verified')
   const [saved] = normalizeResults(JSON.parse(JSON.stringify([result])))
   assert.equal(saved.releases.length, 1)
 })
@@ -319,7 +317,7 @@ test("in strict mode, holding a group's other best release leaves the target wan
   )
   assert.equal(result.status, 'upgrade')
   assert.deepEqual(
-    result.releases.map(release => [release.size, releaseOwned(result, release)]),
+    result.releases.map(release => [release.size, releaseOwned(release)]),
     [
       [gb(3) + gb(3.1), false],
       [gb(1) + gb(1.1), true],
@@ -349,8 +347,13 @@ test('each part is verified against its own episodes', () => {
     }),
     1,
   )
-  assert.deepEqual(result.verified_by_part, { 'Cour 1': ['Best'] })
-  assert.deepEqual(result.mismatched_by_part, { 'Cour 2': ['Best'] })
+  assert.deepEqual(
+    result.releases.map(release => [release.part, release.ownership]),
+    [
+      ['Cour 1', 'verified'],
+      ['Cour 2', 'mismatched'],
+    ],
+  )
   assert.equal(result.status, 'upgrade')
   assert.deepEqual(
     wantedParts(result).map(part => part.part),
@@ -380,7 +383,7 @@ test('a movie is verified by the size of its single file', () => {
   assert.equal(assessMovie(movie(gb(20))).status, 'best')
   const different = assessMovie(movie(gb(8)))
   assert.equal(different.status, 'upgrade')
-  assert.deepEqual(different.mismatched_by_part, { '': ['Best'] })
+  assert.equal(different.releases[0].ownership, 'mismatched')
 })
 
 test('verification survives saving and reloading results', () => {
@@ -388,26 +391,14 @@ test('verification survives saving and reloading results', () => {
   const verified = assess(localSeason('Best', sizes), [candidate('Best', sizes)])
   const mismatched = assess(localSeason('Best', [gb(1), gb(1) + 9]), [candidate('Best', sizes)])
   const [savedVerified, savedMismatched] = normalizeResults(JSON.parse(JSON.stringify([verified, mismatched])))
-  assert.deepEqual(savedVerified.verified_by_part, { '': ['Best'] })
-  assert.deepEqual(savedMismatched.mismatched_by_part, { '': ['Best'] })
-  assert.equal(releaseOwned(savedMismatched, savedMismatched.releases[0]), false)
+  assert.equal(savedVerified.releases[0].ownership, 'verified')
+  assert.deepEqual(savedVerified.settled_parts, [''])
+  assert.equal(savedMismatched.releases[0].ownership, 'mismatched')
+  assert.deepEqual(savedMismatched.settled_parts, [])
+  assert.equal(releaseOwned(savedMismatched.releases[0]), false)
   assert.deepEqual(
     normalizeResults([savedVerified, savedMismatched]),
     [savedVerified, savedMismatched],
     'Normalization stays idempotent',
-  )
-})
-
-test('ownership rules: a size match proves, a mismatch disproves, otherwise the name decides', () => {
-  const release = { part: '', releaseGroup: 'Group' }
-  assert.equal(releaseOwned({ have: [], verified_by_part: { '': ['group'] } }, release), true)
-  assert.equal(releaseOwned({ have: ['Group'], mismatched_by_part: { '': ['GROUP'] } }, release), false)
-  assert.equal(releaseOwned({ have: ['Group'] }, release), true)
-  assert.equal(
-    releaseOwned(
-      { precise_part_ownership: true, owned_by_part: { 'Cour 1': ['Group'] }, have: ['Group'] },
-      { part: 'Cour 2', releaseGroup: 'Group' },
-    ),
-    false,
   )
 })

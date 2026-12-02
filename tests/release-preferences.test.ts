@@ -15,7 +15,7 @@ import { assessmentSignature, createScanService } from '../server/scan.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
-import { releaseOffered, releaseOwned, releaseSatisfies, wantedParts } from '../shared/download-plan.js'
+import { partSettled, releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
@@ -200,7 +200,7 @@ test("the default preferences keep SeaDex's own pick: the largest best release",
     ],
   )
   assert.ok(
-    result.releases.every(release => release.satisfies === undefined && release.excluded_by === undefined),
+    result.releases.every(release => release.excluded_by === undefined),
     'Default results carry no preference markers',
   )
   assert.equal(preferencesAreDefault(prefs()), true)
@@ -390,7 +390,7 @@ test('public-tracker mode keeps a private release the library owns, marked but n
     ],
     'The unowned private best stays out; the owned private release is listed without a magnet',
   )
-  assert.ok(releaseOwned(result, result.releases[1]))
+  assert.ok(releaseOwned(result.releases[1]))
   // Owning SeaDex's private best release still settles the season, though the public release stays the target.
   const ownsBest = assess([vaultBest, raws], prefs(), ['Vault'])
   assert.equal(ownsBest.status, 'best')
@@ -433,7 +433,7 @@ test("reachable-tracker mode targets the public release when Prowlarr has no ind
     [['Bigger']],
   )
   // The season is judged against the public pick: owning it is owning the best release.
-  assert.equal(releaseSatisfies(target), true)
+  assert.equal(target.target, true)
   assert.equal(assess(listing, prefs(), ['Bigger'], 'reachable', []).status, 'best')
   assert.equal(assess(listing, prefs(), ['Mini'], 'reachable', []).status, 'upgrade')
 
@@ -593,14 +593,15 @@ test('an owned release on a tracker Prowlarr cannot reach still settles its seas
   assert.equal(relaxed.status, 'best', 'As in private-tracker mode, and as an excluded best release does')
   assert.equal(targetOf(relaxed), 'Bigger', 'The owned release is still never the target')
   const owned = relaxed.releases.find(release => release.releaseGroup === 'Vault')!
-  assert.deepEqual([owned.kind, owned.satisfies, owned.excluded_by], ['best', undefined, UNREACHABLE_AB])
-  assert.equal(releaseOwned(relaxed, owned) && releaseSatisfies(owned), true)
+  assert.deepEqual([owned.kind, owned.ownership, owned.excluded_by], ['best', 'named', UNREACHABLE_AB])
+  assert.equal(partSettled(relaxed, owned.part), true)
   assert.deepEqual(wantedParts(relaxed), [])
 
   const strict = assess(listing, prefs({ strict: true }), ['Vault'], 'reachable', [])
   assert.equal(strict.status, 'upgrade')
   assert.equal(strict.best_group, 'Bigger')
-  assert.equal(strict.releases.find(release => release.releaseGroup === 'Vault')?.satisfies, false)
+  assert.equal(releaseOwned(strict.releases.find(release => release.releaseGroup === 'Vault')!), true)
+  assert.deepEqual(strict.settled_parts, [], 'Holding it does not settle the part')
   assert.deepEqual(
     wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Bigger']],
@@ -615,9 +616,10 @@ test('the reachable-tracker note is saved once with its release, and private-tra
   const saved = reload(result)
   assert.deepEqual(marked(saved), marked(result))
   assert.deepEqual(
-    saved.releases.map(release => [release.satisfies, release.private_sources]),
-    result.releases.map(release => [release.satisfies, release.private_sources]),
+    saved.releases.map(release => [release.ownership, release.private_sources]),
+    result.releases.map(release => [release.ownership, release.private_sources]),
   )
+  assert.deepEqual(saved.settled_parts, result.settled_parts)
   assert.equal(JSON.stringify(saved).split(UNREACHABLE_AB).length - 1, 1, 'No second field repeats the note')
   assert.deepEqual(reload(saved), saved)
 
@@ -628,7 +630,7 @@ test('the reachable-tracker note is saved once with its release, and private-tra
     ['alt', 'Mini', false, undefined],
     ['alt', 'Bigger', false, undefined],
   ])
-  assert.ok(listed.releases.every(release => release.satisfies === undefined))
+  assert.deepEqual(listed.settled_parts, [])
 })
 
 test('bulk review refuses a release Prowlarr cannot reach and says why, while a single download stays possible', async () => {
@@ -871,8 +873,8 @@ test('owning any best release settles a season unless only the target counts', (
   assert.equal(strict.status, 'upgrade')
   assert.equal(strict.best_group, 'Encode')
   const owned = strict.releases.find(release => release.releaseGroup === 'Remux')!
-  assert.equal(owned.satisfies, false)
-  assert.equal(releaseSatisfies(owned), false)
+  assert.equal(releaseOwned(owned), true)
+  assert.equal(partSettled(strict, owned.part), false)
   assert.deepEqual(
     wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Encode']],
@@ -888,8 +890,7 @@ test('an owned alternative counts as best only when alternatives are accepted', 
   assert.equal(accepted.status, 'best')
   const release = accepted.releases.find(item => item.releaseGroup === 'Alt')!
   assert.equal(release.kind, 'alt')
-  assert.equal(release.satisfies, true)
-  assert.equal(releaseOwned(accepted, release) && releaseSatisfies(release), true)
+  assert.equal(releaseOwned(release) && partSettled(accepted, release.part), true)
 })
 
 test('preference markers survive saving and reloading results', () => {
@@ -899,13 +900,13 @@ test('preference markers survive saving and reloading results', () => {
     saved.releases.map(release => [
       release.releaseGroup,
       release.target === true,
-      release.satisfies,
+      release.ownership,
       release.excluded_by,
     ]),
     result.releases.map(release => [
       release.releaseGroup,
       release.target === true,
-      release.satisfies,
+      release.ownership,
       release.excluded_by,
     ]),
   )

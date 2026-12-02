@@ -111,6 +111,10 @@ function result(changes: Partial<ResultItem> = {}): ResultItem {
   }
 }
 
+/** The season after a scan that finds the library holding Best's listed release by name. */
+const holdingBest = (changes: Partial<ResultItem> = {}): ResultItem =>
+  result({ status: 'best', have: ['Best'], releases: [{ ...result().releases[0], ownership: 'named' }], ...changes })
+
 /** Follow-up dependencies driven by a clock and a queue the test controls. */
 function harness(startedAt: number) {
   const state = {
@@ -171,19 +175,18 @@ test('an import is confirmed by the library holding the release, not by anything
     0,
     'A season that is not in the results proves nothing',
   )
-  assert.equal(settleImports([result({ status: 'best', have: ['Best'] })]), 1)
+  assert.equal(settleImports([holdingBest()]), 1)
   assert.equal(tracking(download.id).state, 'imported')
-  assert.equal(
-    settleImports([result({ status: 'best', have: ['Best'] })]),
-    0,
-    'A confirmed import is not counted again',
-  )
+  assert.equal(settleImports([holdingBest()]), 0, 'A confirmed import is not counted again')
 })
 
 test('a file-size mismatch after import keeps the download unconfirmed', () => {
   const download = record()
   setDownloadPhase(download.id, 'complete')
-  assert.equal(settleImports([result({ have: ['Best'], mismatched_by_part: { '': ['Best'] } })]), 0)
+  assert.equal(
+    settleImports([result({ have: ['Best'], releases: [{ ...result().releases[0], ownership: 'mismatched' }] })]),
+    0,
+  )
   assert.equal(tracking(download.id).state, 'pending')
   // The recommendation moved on, but the files of the downloaded group are in the library.
   assert.equal(
@@ -313,16 +316,7 @@ test('a download that left the queue is checked against the library, then report
     [['not_imported', 'Sonarr']],
   )
   // A later scan can still find the files, for example after a manual import.
-  assert.equal(
-    settleImports(
-      [
-        result({ status: 'best', have: ['Best'] }),
-        result({ key: 'Sonarr:43:2:Best', season: 2, status: 'best', have: ['Best'] }),
-      ],
-      state.now,
-    ),
-    1,
-  )
+  assert.equal(settleImports([holdingBest(), holdingBest({ key: 'Sonarr:43:2:Best', season: 2 })], state.now), 1)
   assert.equal(tracking(download.id).state, 'imported')
   assert.equal(importsToFollow(state.now), false)
 })
@@ -538,7 +532,6 @@ const mismatched = (localSize = TOTAL + 4096) =>
     best_group: 'Vault',
     have: ['Vault'],
     local_size: localSize,
-    mismatched_by_part: { '': ['Vault'] },
     releases: [
       {
         kind: 'best',
@@ -549,6 +542,7 @@ const mismatched = (localSize = TOTAL + 4096) =>
         size: TOTAL,
         info_hashes: [],
         torrent_available: false,
+        ownership: 'mismatched',
       },
     ],
   })
@@ -594,7 +588,7 @@ test('a near-exact download whose import shows a size mismatch rejects its candi
   const rejections: string[] = []
   const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
   settleImports([mismatched(TOTAL + 8192)], Date.now(), counting)
-  settleImports([result({ ...mismatched(), mismatched_by_part: undefined, verified_by_part: { '': ['Vault'] } })])
+  settleImports([result({ ...mismatched(), releases: [{ ...mismatched().releases[0], ownership: 'verified' }] })])
   assert.deepEqual(rejections, [])
   assert.equal(tracking(download.id).state, 'mismatch')
   await tick()
@@ -678,7 +672,11 @@ test('a confirmed import and files that did not change since sending leave the s
   assert.equal(tracking(stale.id).state, 'pending')
   assert.deepEqual(rejections, [])
 
-  const imported = result({ ...mismatched(), status: 'best', mismatched_by_part: undefined })
+  const imported = result({
+    ...mismatched(),
+    status: 'best',
+    releases: [{ ...mismatched().releases[0], ownership: 'named' }],
+  })
   assert.equal(settleImports([imported], Date.now(), counting), 2)
   assert.deepEqual(rejections, [])
   assert.deepEqual(

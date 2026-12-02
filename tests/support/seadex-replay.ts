@@ -436,8 +436,8 @@ export async function replayCase(
 
 /**
  * The listing of replayed results, one line per season and per release, as `<fixture>.listing.txt` records it:
- * status and best group, unavailable parts, and each release's kind, files, size, torrents, target, exclusion,
- * proven files, whole release and bundled specials.
+ * status and best group, unavailable and settled parts, and each release's kind, files, size, torrents, target,
+ * ownership, exclusion, whole release and bundled specials.
  */
 export function listingText(results: ResultItem[]): string {
   const lines: string[] = []
@@ -446,6 +446,7 @@ export function listingText(results: ResultItem[]): string {
       `Season ${result.season}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
     )
     for (const part of result.unavailable_parts || []) lines.push(`  ${part.label}: ${part.reason}`)
+    for (const part of result.settled_parts || []) lines.push(`  ${part || 'Season'}: settled`)
     for (const release of result.releases) {
       const selected = release.selected_files || []
       const files = releaseForbidden(release)
@@ -458,7 +459,7 @@ export function listingText(results: ResultItem[]): string {
         : `${(release.private_sources || []).length} private source(s)`
       const flags = [
         release.target && 'target',
-        release.files_match && 'files match',
+        release.ownership && `ownership: ${release.ownership}`,
         release.excluded_by && `excluded (${release.excluded_kind || 'preferences'}): ${release.excluded_by}`,
         release.whole_release && `whole release: seasons ${release.whole_release.seasons.join(', ')}`,
         ...(release.bundled_specials || []).map(special => `bundled special: ${bundledSpecialLabel(special)}`),

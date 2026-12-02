@@ -39,14 +39,23 @@ const release = (fields: Partial<RecommendationRelease> = {}): RecommendationRel
 const split = (fields: Partial<RecommendationSeason> = {}): RecommendationSeason => ({
   key: 'split',
   status: 'upgrade',
-  precise_part_ownership: true,
-  owned_by_part: {},
   releases: [
     release({ part: 'Cour 1', releaseGroup: 'One', info_hashes: ['1'.repeat(40)] }),
     release({ part: 'Cour 2', releaseGroup: 'Two', info_hashes: ['2'.repeat(40)] }),
   ],
   ...fields,
 })
+
+/** The split season with Cour 1 settled: the library holds its best release by name. */
+const cour1Held = (fields: Partial<RecommendationSeason> = {}): RecommendationSeason =>
+  split({
+    settled_parts: ['Cour 1'],
+    releases: [
+      release({ part: 'Cour 1', releaseGroup: 'One', info_hashes: ['1'.repeat(40)], ownership: 'named' }),
+      release({ part: 'Cour 2', releaseGroup: 'Two', info_hashes: ['2'.repeat(40)] }),
+    ],
+    ...fields,
+  })
 
 /** The same season as a scan result; tests only fill the fields the rule reads. */
 const asResult = (season: RecommendationSeason, fields: Partial<ResultItem> = {}): ResultItem =>
@@ -107,7 +116,7 @@ describe('upgrade available and wanted parts', () => {
     },
     {
       name: 'a part the library settles is not wanted',
-      season: split({ owned_by_part: { 'Cour 1': ['One'] } }),
+      season: cour1Held(),
       available: true,
       wanted: ['Cour 2'],
       reasons: ['owned', 'wanted'],
@@ -115,10 +124,10 @@ describe('upgrade available and wanted parts', () => {
     {
       name: 'an owned release that settles its part takes the part out, other releases included',
       season: split({
-        owned_by_part: { 'Cour 1': ['Held'] },
+        settled_parts: ['Cour 1'],
         releases: [
           release({ part: 'Cour 1', releaseGroup: 'One' }),
-          release({ part: 'Cour 1', kind: 'alt', releaseGroup: 'Held', satisfies: true }),
+          release({ part: 'Cour 1', kind: 'alt', releaseGroup: 'Held', ownership: 'named' }),
           release({ part: 'Cour 2', releaseGroup: 'Two' }),
         ],
       }),
@@ -129,10 +138,10 @@ describe('upgrade available and wanted parts', () => {
     {
       name: 'an owned target that does not settle its part leaves the best release wanted (strict mode)',
       season: split({
-        owned_by_part: { 'Cour 1': ['Held'] },
+        settled_parts: [],
         releases: [
           release({ part: 'Cour 1', releaseGroup: 'One' }),
-          release({ part: 'Cour 1', kind: 'alt', releaseGroup: 'Held', target: true, satisfies: false }),
+          release({ part: 'Cour 1', kind: 'alt', releaseGroup: 'Held', target: true, ownership: 'named' }),
           release({ part: 'Cour 2', releaseGroup: 'Two' }),
         ],
       }),
@@ -203,7 +212,7 @@ describe('notifications announce wanted parts', () => {
     return { sent, notify }
   }
   /** Cour 1 is held at its best release; only the ignored Cour 2 remains. */
-  const ignoredRemainder = () => asResult(split({ owned_by_part: { 'Cour 1': ['One'] }, excluded_parts: ['Cour 2'] }))
+  const ignoredRemainder = () => asResult(cour1Held({ excluded_parts: ['Cour 2'] }))
 
   test('a season whose only remaining part is ignored is not announced', async () => {
     const { sent, notify } = deliveries()
@@ -220,9 +229,9 @@ describe('notifications announce wanted parts', () => {
 
   test('ignoring a part and restoring it does not announce the same upgrade again', async () => {
     const { sent, notify } = deliveries()
-    await notify([asResult(split({ owned_by_part: { 'Cour 1': ['One'] } }))])
+    await notify([asResult(cour1Held())])
     await notify([ignoredRemainder()])
-    await notify([asResult(split({ owned_by_part: { 'Cour 1': ['One'] } }))])
+    await notify([asResult(cour1Held())])
     assert.deepEqual(sent, ['split'])
   })
 })
@@ -241,7 +250,11 @@ describe('the library summary line follows wanted parts', () => {
   test('a title whose remaining parts are all ignored is not counted', () => {
     const groups = groupResults([
       season('wanted', 'Wanted'),
-      season('ignored', 'Ignored title', { owned_by_part: { 'Cour 1': ['One'] }, excluded_parts: ['Cour 2'] }),
+      season('ignored', 'Ignored title', {
+        settled_parts: ['Cour 1'],
+        releases: cour1Held().releases,
+        excluded_parts: ['Cour 2'],
+      }),
     ])
     const summary = upgradeSummary(groups)
     assert.equal(summary.titles, 1)
@@ -264,11 +277,11 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         resultFixture(
           [
             releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
-            releaseFixture({ releaseGroup: 'Held', kind: 'alt', satisfies: true, info_hashes: [hash('2')] }),
+            releaseFixture({ releaseGroup: 'Held', kind: 'alt', ownership: 'named', info_hashes: [hash('2')] }),
             releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('3')] }),
             releaseFixture({ releaseGroup: 'Three', part: 'Cour 3', info_hashes: [hash('4')] }),
           ],
-          { precise_part_ownership: true, owned_by_part: { 'Cour 1': ['Held'] }, excluded_parts: ['Cour 2'] },
+          { settled_parts: ['Cour 1'], excluded_parts: ['Cour 2'] },
         ),
       ] as unknown as ResultItem[]
       const config = baseConfig({ download_mode: 'torrent_only' })
@@ -295,10 +308,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     try {
       // The library settled the part after bulk review listed it.
       const results = [
-        resultFixture([releaseFixture({ releaseGroup: 'One' })], {
-          precise_part_ownership: true,
-          owned_by_part: { 'Cour 1': ['One'] },
-        }),
+        resultFixture([releaseFixture({ releaseGroup: 'One', ownership: 'named' })], { settled_parts: ['Cour 1'] }),
       ] as unknown as ResultItem[]
       const config = baseConfig({ download_mode: 'torrent_only' })
       const { review, plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
@@ -329,14 +339,15 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     const cleanup = installRouter(state)
     try {
       const hash = (digit: string) => digit.repeat(40)
-      const listed = (owned_by_part: Record<string, string[]>) =>
+      /** The season's results with the library holding the best release of these parts by name. */
+      const listed = (held: string[]) =>
         [
           resultFixture(
             [
               releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
               releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('2')] }),
-            ],
-            { precise_part_ownership: true, owned_by_part },
+            ].map(release => (held.includes(release.part) ? { ...release, ownership: 'named' } : release)),
+            { settled_parts: held },
           ),
         ] as unknown as ResultItem[]
       const config = baseConfig({ download_mode: 'torrent_only' })
@@ -344,7 +355,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
       const { plan } = await buildDownloadPlan(
         config,
         [0, 1].map(release => ({ key: 'show-1', release })),
-        { results: listed({ 'Cour 1': ['One'] }), clients: downloadClients(config), kind: 'bulk' },
+        { results: listed(['Cour 1']), clients: downloadClients(config), kind: 'bulk' },
       )
       assert.deepEqual(
         plan.selections.map(selection => selection.release),
@@ -356,7 +367,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         config,
         consumePlan(plan.id)!,
         { disk_space: true },
-        listed({ 'Cour 1': ['One'], 'Cour 2': ['Two'] }),
+        listed(['Cour 1', 'Cour 2']),
         downloadClients(config),
       )
       await completion

@@ -116,7 +116,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
   /** Usenet can take one of the row's sends: on a split season, only its whole release. */
   const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeSendRoute?.usenet.sendable)
   const disabled = !verdict.enabled
-  const ownership = releaseOwnership(r, rel)
+  const ownership = releaseOwnership(rel)
   /** Owning this release already; sending it again is a deliberate re-download, not an upgrade. */
   const owned = ownership === 'verified' || ownership === 'named'
 
@@ -326,7 +326,7 @@ export default function ReleaseDetails({ result: r, release: rel, config, sendRo
   /** Excluded for its episode numbering: never sent anywhere, only linked to its tracker page. */
   const forbidden = releaseForbidden(rel) && !inClient && !complete
   const exclusion = exclusionNote(r, rel)
-  const wrongEpisodes = wrongEpisodesNote(r, rel)
+  const wrongEpisodes = wrongEpisodesNote(rel)
   const bundledSpecials = bundledSpecialsNote(rel)
   const tracker = rel.tracker.trim()
   /** No public magnet means the release sits on a private tracker. */

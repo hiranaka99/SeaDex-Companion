@@ -167,7 +167,7 @@ export default function DetailsSeason({
    */
   const torrentOnly = sendRoutes.mode === 'torrent_only'
   const manualOnly = (items: (typeof groups)[number]['items'], kind: string) => {
-    const wanted = items.filter(({ rel }) => !releaseOwned(r, rel))
+    const wanted = items.filter(({ rel }) => !releaseOwned(rel))
     return (
       torrentOnly &&
       kind === 'upgrade' &&

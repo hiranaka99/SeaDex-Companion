@@ -1,4 +1,4 @@
-import { releaseOwned, releaseSatisfies } from '../../../shared/download-plan'
+import { partSettled, releaseOwned } from '../../../shared/download-plan'
 import type { ResultItem } from '../types'
 import { seasonLabel, seasonStatus } from '../utils'
 import { cx } from '../styles'
@@ -63,7 +63,6 @@ export default function SeasonBadge({
       : status === 'missing' && season.private_only
         ? PRIVATE_ONLY
         : TONES[status] || TONES.upgrade
-  const owns = (release: (typeof releases)[number]) => releaseOwned(season, release)
   const parts = [...new Set(releases.map(release => release.part || ''))].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true }),
   )
@@ -71,9 +70,9 @@ export default function SeasonBadge({
   const tones = parts.map(part => {
     // Ownership against an unconfirmed match proves nothing, so every cour keeps the review tone.
     if (status === 'review') return defaultTone
-    const owned = releases.filter(release => (release.part || '') === part && owns(release))
+    const owned = releases.filter(release => (release.part || '') === part && releaseOwned(release))
     // An owned alternative only reads as a shortfall when it does not settle the season.
-    const settles = owned.some(releaseSatisfies)
+    const settles = partSettled(season, part)
     if (split && settles) return TONES.best
     if (!settles && owned.some(release => release.kind === 'alt')) return TONES.alt
     return defaultTone

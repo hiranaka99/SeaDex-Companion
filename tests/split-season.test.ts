@@ -50,7 +50,11 @@ const wholeOf = (results: ResultItem[], season: number) =>
   results.find(result => result.season === season)!.releases[0].whole_release
 
 test('a release listed on several split seasons names them all, and those that hold it', () => {
-  const linked = linkSplitSeasons([splitSeason(1, { have: ['Group'] }), splitSeason(2), splitSeason(3)])
+  const linked = linkSplitSeasons([
+    splitSeason(1, { have: ['Group'] }, { ownership: 'named' }),
+    splitSeason(2),
+    splitSeason(3),
+  ])
   for (const season of [1, 2, 3]) assert.deepEqual(wholeOf(linked, season), { seasons: [1, 2, 3], held: [1] })
 })
 
@@ -97,7 +101,7 @@ test('linking again replaces what was saved, so saved results offer only what th
 })
 
 test('a row offers its whole release only on a split season, and a season alone does not go over Usenet', () => {
-  const [season] = linkSplitSeasons([splitSeason(1, { have: ['Group'] }), splitSeason(2)])
+  const [season] = linkSplitSeasons([splitSeason(1, { have: ['Group'] }, { ownership: 'named' }), splitSeason(2)])
   const release = season.releases[0]
   assert.deepEqual(wholeReleaseOf(season, release), { seasons: [1, 2], held: [1], everyHeld: false })
   assert.equal(wholeReleaseOf({ ...season, split_seasons: undefined }, release), null)

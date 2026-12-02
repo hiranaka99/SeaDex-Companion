@@ -1,6 +1,6 @@
 import { isRecord, asRecord } from '../shared/guards.js'
-import type { ExclusionKind, Release, ResultItem } from '../shared/contracts.js'
-import { torrentHashes } from '../shared/download-plan.js'
+import { OWNERSHIPS, type ExclusionKind, type Ownership, type Release, type ResultItem } from '../shared/contracts.js'
+import { releaseOwned, torrentHashes } from '../shared/download-plan.js'
 import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
@@ -81,6 +81,63 @@ function exclusionDetails(source: Record<string, unknown>): Pick<Release, 'exclu
 const dictionary = <T>(value: unknown, parse: (value: unknown) => T): Record<string, T> =>
   Object.fromEntries(Object.entries(asRecord(value)).map(([key, entry]) => [key, parse(entry)]))
 
+/** A listed release's ownership as saved; `none` is saved by leaving it out. */
+const ownershipOf = (value: unknown): Pick<Release, 'ownership'> => {
+  const ownership = OWNERSHIPS.find(known => known === value)
+  return ownership && ownership !== 'none' ? { ownership } : {}
+}
+
+/** What results saved before the assessment decided ownership recorded of a listed release. */
+interface LegacyRelease {
+  /** The library's files are this release's files, byte for byte. */
+  files_match: boolean
+  /** Holding this release settles its part; absent means its kind decides. */
+  satisfies?: boolean
+}
+
+const groupKey = (group: string) => group.trim().toLowerCase()
+
+/**
+ * Results saved before the assessment decided ownership carry the facts it was read from in the browser: release
+ * groups verified, mismatched and named by part, and per release whether its files match and whether it settles its
+ * part. Each listed release is given its ownership from them, by the rule they were read by then, and the settled
+ * parts are returned. A scan replaces them with the assessment's own.
+ */
+function legacyOwnership(
+  item: Record<string, unknown>,
+  releases: Release[],
+  legacy: ReadonlyMap<Release, LegacyRelease>,
+): string[] {
+  const precise = item.precise_part_ownership === true
+  const verified = dictionary(item.verified_by_part, strings)
+  const mismatched = dictionary(item.mismatched_by_part, strings)
+  const owned = dictionary(item.owned_by_part, strings)
+  const have = dictionary(item.have_by_part, strings)
+  const groups = strings(item.have)
+  const matches = (release: Release) => legacy.get(release)?.files_match === true
+  const ownership = (release: Release): Ownership => {
+    const part = release.part || ''
+    const wanted = groupKey(release.releaseGroup)
+    const named = (listed: string[] | undefined) => Boolean(listed?.some(group => groupKey(group) === wanted))
+    if (matches(release)) return 'verified'
+    const sibling = releases.some(
+      other => matches(other) && (other.part || '') === part && groupKey(other.releaseGroup) === wanted,
+    )
+    if (sibling) return 'sibling'
+    if (named(verified[part])) return 'verified'
+    if (named(mismatched[part])) return 'mismatched'
+    if (named(precise ? owned[part] : groups)) return 'named'
+    if (precise && named(have[part])) return 'partial'
+    return 'none'
+  }
+  const reasons = releases.map(ownership)
+  releases.forEach((release, index) => Object.assign(release, ownershipOf(reasons[index])))
+  const settles = (release: Release) => legacy.get(release)?.satisfies ?? release.kind === 'best'
+  return [
+    ...new Set(releases.flatMap(release => (releaseOwned(release) && settles(release) ? [release.part || ''] : []))),
+  ]
+}
+
 /**
  * Legacy compatibility is confined to loading results, before either API or commands see them. A split season's whole
  * releases are linked again from the seasons read, never taken from what was saved, so results saved under older
@@ -97,6 +154,7 @@ function readResults(value: unknown[]): ResultItem[] {
     .map(raw => {
       const item = asRecord(raw)
       const releases: Release[] = []
+      const legacy = new Map<Release, LegacyRelease>()
       for (const rawRelease of Array.isArray(item.releases) ? item.releases : []) {
         const source = asRecord(rawRelease)
         const hashes = strings(source.info_hashes)
@@ -116,8 +174,7 @@ function readResults(value: unknown[]): ResultItem[] {
           ...(strings(source.selected_files).length ? { selected_files: strings(source.selected_files) } : {}),
           ...bundledSpecials(source.bundled_specials),
           ...(source.target === true ? { target: true } : {}),
-          ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
-          ...(source.files_match === true ? { files_match: true } : {}),
+          ...ownershipOf(source.ownership),
           ...(text(source.excluded_by) ? { excluded_by: String(source.excluded_by) } : {}),
           ...exclusionDetails(source),
           ...(Array.isArray(source.torrent_files)
@@ -139,6 +196,10 @@ function readResults(value: unknown[]): ResultItem[] {
         release.torrent_available = release.info_hashes.length > 0
         const sources = release.torrent_available ? undefined : privateSources(source.private_sources)
         if (sources) release.private_sources = sources
+        legacy.set(release, {
+          files_match: source.files_match === true,
+          ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
+        })
         // Older results could list one release once per tracker; a group's other releases stay listed.
         const index = releases.findIndex(
           previous => (previous.part || '') === (release.part || '') && sameRelease(previous, release, true),
@@ -156,6 +217,10 @@ function readResults(value: unknown[]): ResultItem[] {
         item.status === 'best' || item.status === 'partial' || item.status === 'upgrade' || item.status === 'uncovered'
           ? item.status
           : 'missing'
+      // Results saved since the assessment decides ownership name their settled parts, even when there are none.
+      const settledParts = Array.isArray(item.settled_parts)
+        ? [...new Set(strings(item.settled_parts))]
+        : legacyOwnership(item, releases, legacy)
       return {
         key: text(item.key) || '',
         group_id: typeof item.group_id === 'number' ? item.group_id : null,
@@ -192,12 +257,7 @@ function readResults(value: unknown[]): ResultItem[] {
         precise_part_ownership: item.precise_part_ownership === true,
         have_by_part: dictionary(item.have_by_part, strings),
         owned_by_part: dictionary(item.owned_by_part, strings),
-        ...(Object.keys(asRecord(item.verified_by_part)).length
-          ? { verified_by_part: dictionary(item.verified_by_part, strings) }
-          : {}),
-        ...(Object.keys(asRecord(item.mismatched_by_part)).length
-          ? { mismatched_by_part: dictionary(item.mismatched_by_part, strings) }
-          : {}),
+        settled_parts: settledParts,
         ...(item.preference_blocked === true ? { preference_blocked: true } : {}),
         ...(item.private_only === true ? { private_only: true } : {}),
         local_size_by_part: dictionary(item.local_size_by_part, number),

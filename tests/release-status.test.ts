@@ -25,7 +25,8 @@ const season: ResultItem = {
   local_size: 200,
   best_group: 'sam',
   best_size: 200,
-  releases: [best],
+  settled_parts: [''],
+  releases: [{ ...best, ownership: 'named' }],
   url: null,
   notes: null,
   image: null,
@@ -39,8 +40,9 @@ const split: ResultItem = {
   have_by_part: { 'Cour 1': ['sam'], 'Cour 2': ['Other'] },
   owned_by_part: { 'Cour 1': ['sam'], 'Cour 2': ['Other'] },
   status: 'upgrade',
+  settled_parts: ['Cour 1'],
   releases: [
-    { ...best, part: 'Cour 1' },
+    { ...best, part: 'Cour 1', ownership: 'named' },
     { ...best, part: 'Cour 2' },
   ],
 }
@@ -54,7 +56,8 @@ test('best ownership requires every cour, and a matching alternative cannot impl
     ...season,
     status: 'upgrade' as const,
     have: ['Other'],
-    releases: [best, { ...best, kind: 'alt' as const, releaseGroup: 'Other' }],
+    settled_parts: [],
+    releases: [best, { ...best, kind: 'alt' as const, releaseGroup: 'Other', ownership: 'named' as const }],
   }
   assert.equal(releaseQuality(ownsAlternative).label, 'Upgrade available')
 })
@@ -85,7 +88,12 @@ test('a complete best alternative for each cour is sufficient, even with multipl
     ...split,
     status: 'best' as const,
     owned_by_part: { 'Cour 1': ['sam'], 'Cour 2': ['sam'] },
-    releases: [...split.releases, { ...best, part: 'Cour 2', releaseGroup: 'Another best' }],
+    settled_parts: ['Cour 1', 'Cour 2'],
+    releases: [
+      split.releases[0],
+      { ...best, part: 'Cour 2', ownership: 'named' as const },
+      { ...best, part: 'Cour 2', releaseGroup: 'Another best' },
+    ],
   }
   assert.equal(releaseQuality(owned).label, 'Best owned')
   assert.equal(releaseOverview([owned], 'Sonarr').title, 'Best release owned')

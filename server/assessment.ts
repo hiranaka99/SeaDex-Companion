@@ -369,15 +369,8 @@ function assessSeason(
       { strict: preferences.strict, acceptAlternatives: preferences.accept_alternatives, verify: settings.verify },
     ),
   )
-  const byPart = (pick: (index: number) => string[]) =>
-    Object.fromEntries(
-      resolved.flatMap((part, index) => (pick(index).length ? [[part.label || '', [...pick(index)].sort()]] : [])),
-    )
-  const verifiedByPart = byPart(index => ownership[index].verified)
-  const mismatchedByPart = byPart(index => ownership[index].mismatched)
-  if (Object.keys(verifiedByPart).length) common.verified_by_part = verifiedByPart
-  if (Object.keys(mismatchedByPart).length) common.mismatched_by_part = mismatchedByPart
   const settled = ownership.map(part => part.settled)
+  common.settled_parts = resolved.flatMap((part, index) => (settled[index] ? [part.label || ''] : []))
   // A part whose releases the preferences all exclude has nothing to offer unless the library already settles it.
   // When SeaDex's own pick is excluded for its episode numbering, the better release still exists: the part keeps
   // its upgrade, and having no release to offer keeps it from being wanted.
@@ -394,10 +387,8 @@ function assessSeason(
   const listReleases = (part: ResolvedPart, primary: ReleaseCandidate) => {
     const owned = ownership[resolved.indexOf(part)]
     const others = primary === part.best ? part.alts : [part.best, ...part.alts]
-    return orderedPartReleases(primary, others).map(([, release]) => {
-      const kind = isBestKind(part, release) ? 'best' : 'alt'
-      const satisfies = owned.settles(release)
-      return releaseDict(kind, release, part.label, part.source.url, {
+    return orderedPartReleases(primary, others).map(([, release]) =>
+      releaseDict(isBestKind(part, release) ? 'best' : 'alt', release, part.label, part.source.url, {
         // A private-tracker release is never a public-tracker mode target, even when it is all the library holds.
         // Nor is the release Prowlarr cannot reach, whose place another release took.
         target:
@@ -405,11 +396,9 @@ function assessSeason(
           release !== displaced.get(part) &&
           sameRelease(release, part.best, true) &&
           (settings.trackers !== 'public' || isDownloadable(release)),
-        // Stored only where it departs from the kind, which is what older results imply.
-        ...(satisfies !== (kind === 'best') ? { satisfies } : {}),
-        ...(owned.filesMatch(release) ? { files_match: true } : {}),
-      })
-    })
+        ownership: owned.ownership(release),
+      }),
+    )
   }
   const active = resolved.filter((_, index) => !dormant[index])
   if (!active.length) {

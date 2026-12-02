@@ -135,7 +135,7 @@ export function recommendedReleases(
 ): Set<number> {
   const leaders = new Map<string, number>()
   result.releases.forEach((rel, index) => {
-    if (releaseOwned(result, rel) || rel.excluded_by) return
+    if (releaseOwned(rel) || rel.excluded_by) return
     const part = rel.part || ''
     const targeted = result.releases.some(other => other.target && (other.part || '') === part)
     if (targeted ? rel.target !== true : rel.kind !== 'best') return
@@ -191,7 +191,7 @@ export function sendVerdict({
   const protocol = sendRoute.protocol
   const usable = protocol === 'torrent' ? sendRoute.torrent.open : sendRoute.usenet.sendable
   const enabled = !inClient && !complete && usable
-  const owned = releaseOwned(r, rel)
+  const owned = releaseOwned(rel)
   const categoryNote = categoryPhrase(config, r, protocol)
   const fileCount = `${fileScope.files.length} selected file${fileScope.files.length === 1 ? '' : 's'}`
 

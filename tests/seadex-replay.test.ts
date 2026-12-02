@@ -167,7 +167,7 @@ test('replaying Panty & Stocking Season 1 in aired order, holding Underwater, sa
   // Sonarr v3 reports no episode order, so none is named.
   assert.deepEqual(underwater.episode_misfit, { release_episodes: 13, series_episodes: 26 })
   assert.equal(underwater.target, undefined)
-  assert.equal(wrongEpisodesNote(result, underwater), WRONG_EPISODES_NOTE)
+  assert.equal(wrongEpisodesNote(underwater), WRONG_EPISODES_NOTE)
   assert.deepEqual(wantedParts(result), [])
 })
 

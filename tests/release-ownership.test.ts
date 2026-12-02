@@ -1,33 +1,54 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
+import { normalizeResults } from '../server/result-model.js'
+import { partSettled, releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
 
-type Facts = Parameters<typeof releaseOwnership>[0]
-type Release = Parameters<typeof releaseOwnership>[1]
+/**
+ * Results saved before the assessment decided ownership carry the facts the browser read it from. Loading them gives
+ * each listed release its ownership and the season its settled parts, by the rule they were read by then.
+ */
 
-const listed = (releaseGroup: string, part = '', files_match?: boolean): Release => ({
+let hashes = 0
+/** A listed release as such results saved it, with a torrent of its own so copies are not taken for each other. */
+const listed = (releaseGroup: string, part = '', extra: Record<string, unknown> = {}) => ({
+  kind: 'best',
   releaseGroup,
-  part,
-  ...(files_match === undefined ? {} : { files_match }),
+  tracker: 'Nyaa',
+  quality: '1080p',
+  tags: [],
+  size: 1,
+  info_hashes: [String(++hashes % 10).repeat(40)],
+  ...(part ? { part } : {}),
+  ...extra,
 })
 
-const cases: { name: string; season: Facts; release: Release; ownership: Ownership }[] = [
+const saved = (season: Record<string, unknown>, releases: Record<string, unknown>[]) => {
+  const [result] = normalizeResults([{ key: 'k', title: 'Show', status: 'upgrade', ...season, releases }])
+  return result
+}
+
+const cases: {
+  name: string
+  season: Record<string, unknown>
+  releases: ReturnType<typeof listed>[]
+  ownership: Ownership
+}[] = [
   {
     name: 'files matching the release byte for byte',
     season: { have: [] },
-    release: listed('Vault', '', true),
+    releases: [listed('Vault', '', { files_match: true })],
     ownership: 'verified',
   },
   {
     name: 'an older result that only knows the match per group',
     season: { have: ['Vault'], verified_by_part: { '': ['Vault'] } },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'verified',
   },
   {
     name: "the group's other release of the part matches",
-    season: { have: ['Vault'], releases: [listed('Vault'), listed('Vault', '', true)] },
-    release: listed('Vault'),
+    season: { have: ['Vault'] },
+    releases: [listed('Vault'), listed('Vault', '', { files_match: true })],
     ownership: 'sibling',
   },
   {
@@ -36,15 +57,14 @@ const cases: { name: string; season: Facts; release: Release; ownership: Ownersh
       have: ['Vault'],
       precise_part_ownership: true,
       owned_by_part: { 'Cour 1': ['Vault'], 'Cour 2': ['Vault'] },
-      releases: [listed('Vault', 'Cour 1', true), listed('Vault', 'Cour 2')],
     },
-    release: listed('Vault', 'Cour 2'),
+    releases: [listed('Vault', 'Cour 2'), listed('Vault', 'Cour 1', { files_match: true })],
     ownership: 'named',
   },
   {
     name: "the group's files differ in size",
     season: { have: ['Vault'], mismatched_by_part: { '': ['Vault'] } },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'mismatched',
   },
   {
@@ -55,36 +75,31 @@ const cases: { name: string; season: Facts; release: Release; ownership: Ownersh
       owned_by_part: { 'Cour 2': ['Vault'] },
       mismatched_by_part: { 'Cour 1': ['Vault'] },
     },
-    release: listed('Vault', 'Cour 2'),
+    releases: [listed('Vault', 'Cour 2')],
     ownership: 'named',
   },
   {
     name: 'every episode of the part held by name',
     season: { have: ['Vault'], precise_part_ownership: true, owned_by_part: { '': ['Vault'] } },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'named',
   },
   {
     name: 'a group name in the season without episodes named per part',
     season: { have: ['Vault'] },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'named',
   },
   {
     name: 'group names compared trimmed and in any case',
     season: { have: [' vault '] },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'named',
   },
   {
     name: 'some of the part held by name',
-    season: {
-      have: ['Vault'],
-      precise_part_ownership: true,
-      owned_by_part: {},
-      have_by_part: { '': ['Vault'] },
-    },
-    release: listed('Vault'),
+    season: { have: ['Vault'], precise_part_ownership: true, owned_by_part: {}, have_by_part: { '': ['Vault'] } },
+    releases: [listed('Vault')],
     ownership: 'partial',
   },
   {
@@ -95,29 +110,63 @@ const cases: { name: string; season: Facts; release: Release; ownership: Ownersh
       owned_by_part: { 'Cour 1': ['Vault'] },
       have_by_part: { 'Cour 1': ['Vault'] },
     },
-    release: listed('Vault', 'Cour 2'),
+    releases: [listed('Vault', 'Cour 2')],
     ownership: 'none',
   },
   {
     name: 'an older result without episodes named per part is never partial',
     season: { have: ['Other'], have_by_part: { '': ['Vault'] } },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'none',
   },
   {
     name: 'another group in the files',
     season: { have: ['Other'], precise_part_ownership: true, owned_by_part: { '': ['Other'] } },
-    release: listed('Vault'),
+    releases: [listed('Vault')],
     ownership: 'none',
   },
 ]
 
-for (const { name, season, release, ownership } of cases)
-  test(`ownership: ${name}`, () => {
-    assert.equal(releaseOwnership(season, release), ownership)
+for (const { name, season, releases, ownership } of cases)
+  test(`a saved result's ownership: ${name}`, () => {
+    const result = saved(season, releases)
+    assert.equal(releaseOwnership(result.releases[0]), ownership)
     assert.equal(
-      releaseOwned(season, release),
+      releaseOwned(result.releases[0]),
       ownership === 'verified' || ownership === 'named',
       'Held means verified or held by name',
     )
   })
+
+test("a saved result's part is settled by a held release that settles it, its kind deciding where nothing is saved", () => {
+  const best = saved({ have: ['Vault'] }, [listed('Vault')])
+  assert.deepEqual(best.settled_parts, [''])
+  assert.equal(partSettled(best, ''), true)
+  const alternative = saved({ have: ['Vault'] }, [listed('Vault', '', { kind: 'alt' })])
+  assert.deepEqual(alternative.settled_parts, [], 'A held alternative does not settle the part')
+  const accepted = saved({ have: ['Vault'] }, [listed('Vault', '', { kind: 'alt', satisfies: true })])
+  assert.deepEqual(accepted.settled_parts, [''], 'Unless it was saved as settling it')
+  const strict = saved({ have: ['Vault'] }, [listed('Vault', '', { satisfies: false })])
+  assert.deepEqual(strict.settled_parts, [], 'Nor does a best release saved as not settling it')
+  const cours = saved({ have: ['Vault'], precise_part_ownership: true, owned_by_part: { 'Cour 1': ['Vault'] } }, [
+    listed('Vault', 'Cour 1'),
+    listed('Vault', 'Cour 2'),
+  ])
+  assert.deepEqual(cours.settled_parts, ['Cour 1'])
+})
+
+test('a result saved with its ownership is read as saved, and reading it again changes nothing', () => {
+  const result = saved({ have: ['Vault'], settled_parts: ['Cour 1'], verified_by_part: { 'Cour 2': ['Vault'] } }, [
+    listed('Vault', 'Cour 1', { ownership: 'named' }),
+    listed('Vault', 'Cour 2', { ownership: 'mismatched', files_match: true }),
+    listed('Other', 'Cour 2', { ownership: 'none' }),
+    listed('Else', 'Cour 2', { ownership: 'owned' }),
+  ])
+  assert.deepEqual(result.settled_parts, ['Cour 1'])
+  assert.deepEqual(
+    result.releases.map(release => release.ownership),
+    ['named', 'mismatched', undefined, undefined],
+    'Legacy facts are ignored, none is left out, and a reason this version does not know reads as none',
+  )
+  assert.deepEqual(normalizeResults([result]), [result])
+})
