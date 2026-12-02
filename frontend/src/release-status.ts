@@ -23,7 +23,7 @@ export function releaseCours(season: ResultItem): CourReleases[] {
     if (!groups.has(part)) groups.set(part, { part, items: [] })
     groups.get(part)!.items.push({ rel, index })
   })
-  const partNames = new Set([...Object.keys(season.have_by_part || {}), ...Object.keys(season.owned_by_part || {})])
+  const partNames = new Set(Object.keys(season.have_by_part || {}))
   for (const { label, reason } of season.unavailable_parts || []) {
     if (!label.startsWith('Cour ') && !groups.has(label) && !partNames.has(label)) continue
     if (!groups.has(label)) groups.set(label, { part: label, items: [] })
@@ -35,8 +35,7 @@ export function releaseCours(season: ResultItem): CourReleases[] {
 
 /** Groups found in local files, which need not constitute a complete cour. */
 export function currentReleases(season: ResultItem, part?: string): string[] {
-  if (part !== undefined && season.precise_part_ownership)
-    return season.have_by_part?.[part] ?? season.owned_by_part?.[part] ?? []
+  if (part !== undefined && season.precise_part_ownership) return season.have_by_part?.[part] ?? []
   return season.have
 }
 

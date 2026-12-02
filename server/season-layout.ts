@@ -14,7 +14,7 @@ export interface SeasonMatch {
 }
 
 /** What the library holds of one part. */
-export interface PartOwnership {
+export interface NamedOwnership {
   /** Release groups holding some of the part's episodes. */
   have: string[]
   /** Release groups holding every one of them. */
@@ -56,7 +56,7 @@ export interface LayoutPart {
    * romaji, and Sonarr's titles for this season alone, as a title for every season names the whole series.
    */
   titles: string[]
-  ownership: PartOwnership
+  ownership: NamedOwnership
 }
 
 /**
@@ -401,10 +401,10 @@ function partEpisodes(own: number[], parts: ChainPart[], leading: number): (numb
  * the season's groups for every part. A part's size is the size of its episodes' files; without per-episode sizes,
  * a part of several is given its share of the season's size by episode count.
  */
-function partOwnership(
+function namedOwnership(
   local: LocalSeason,
   parts: { episodeCount: number; episodeNumbers?: number[] }[],
-): { ownership: PartOwnership[]; precise: boolean } {
+): { ownership: NamedOwnership[]; precise: boolean } {
   const groups: string[] = [...(local.groups || [])]
   const episodeEntries = Object.entries(local.groups_by_episode || {})
     .map(
@@ -417,7 +417,7 @@ function partOwnership(
     Object.entries(local.sizes_by_episode || {}).map(([episode, size]) => [Number(episode), Number(size || 0)]),
   )
   let offset = 0
-  const ownership = parts.map((part): PartOwnership => {
+  const ownership = parts.map((part): NamedOwnership => {
     const count = part.episodeCount
     const expected = part.episodeNumbers || Array.from({ length: count }, (_, index) => offset + index + 1)
     offset += count
@@ -518,7 +518,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
     }))
-    const { ownership, precise } = partOwnership(local, counted)
+    const { ownership, precise } = namedOwnership(local, counted)
     const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
     const specialAbsolute = new Map(
       episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),

@@ -255,7 +255,11 @@ function readResults(value: unknown[]): ResultItem[] {
           : {}),
         upgrade_available: item.upgrade_available === true,
         precise_part_ownership: item.precise_part_ownership === true,
-        have_by_part: dictionary(item.have_by_part, strings),
+        // Results saved before groups were read per episode name the owners of each part alone.
+        have_by_part: dictionary(
+          Object.keys(asRecord(item.have_by_part)).length ? item.have_by_part : item.owned_by_part,
+          strings,
+        ),
         owned_by_part: dictionary(item.owned_by_part, strings),
         settled_parts: settledParts,
         ...(item.preference_blocked === true ? { preference_blocked: true } : {}),

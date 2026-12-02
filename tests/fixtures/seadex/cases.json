@@ -49,6 +49,18 @@
             "parts": [{ "alid": 10087, "episodes": 13 }, { "alid": 11741, "episodes": 12 }]
           }
         ]
+      },
+      {
+        "name": "default trackers, holding Okay-Subs's files byte for byte",
+        "season": 1,
+        "seasons": [
+          {
+            "season": 1,
+            "episodes": 25,
+            "parts": [{ "alid": 10087, "episodes": 13 }, { "alid": 11741, "episodes": 12 }]
+          }
+        ],
+        "ownFiles": ["Okay-Subs"]
       }
     ]
   },
