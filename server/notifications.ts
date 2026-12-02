@@ -5,7 +5,7 @@ import { describeResultChange, type ScanComparison } from './scan-comparison.js'
 import { fetchWithTimeout, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { upgradeAvailable, wantedParts } from '../shared/download-plan.js'
+import { mismatchedGroups, upgradeAvailable, wantedParts } from '../shared/download-plan.js'
 import { seasonTag } from '../shared/ids.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
@@ -70,7 +70,7 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   )
   const info = bestReleaseInfo(result)
   const regression = result.regression || ''
-  const mismatched = [...new Set(Object.values(result.mismatched_by_part || {}).flat())]
+  const mismatched = mismatchedGroups(result)
   const details = regression ? [regression] : (result.change_details || []).filter(Boolean)
   const fields: Array<{ name: string; value: string; inline?: boolean }> = []
   if (details.length) fields.push({ name: 'What changed', value: truncateText(details.join('\n'), 1024) })

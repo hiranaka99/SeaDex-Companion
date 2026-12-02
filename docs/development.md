@@ -46,13 +46,15 @@ The configuration enables the `correctness` category with the TypeScript, Unicor
 
 Linting runs in type-aware mode (`--type-aware`), which uses the `oxlint-tsgolint` dev dependency and the TypeScript compiler to check rules that need type information. ESLint is not used. Pass an async function to an event handler or callback that expects a void return as `() => void handler()`, so it is clear the promise is deliberately not awaited. Floating promises, unbound methods, and sort comparators are not checked in `tests/`, where `node:test` registers tests without awaiting them and sorting only puts values in a fixed order for comparison.
 
+Two rules keep one reading of a domain fact in one module: `no-restricted-imports` keeps the file-name parser to the season scope and the episode map, and `no-restricted-properties` keeps the ownership fields (`files_match`, `verified_by_part`, `mismatched_by_part`) to the eligibility policy in `shared/download-plan.ts` and the modules that write or load them. Ask that module's predicates instead of reading the field.
+
 Rules that conflict with deliberate patterns in this codebase are switched off in the configuration with the reason next to each. Suppress a single finding with `// oxlint-disable-next-line <rule> -- <reason>` only when the code is intentional, and always give the reason.
 
 ## Validation
 
 - `npm run format:check` checks the source formatting with Prettier.
 - `npm run lint` checks the source with Oxlint.
-- `npm run typecheck` type-checks the server, the tests, and the frontend.
+- `npm run typecheck` type-checks the server, the tests, and the frontend. The scripts under `scripts/` are plain JavaScript run against `dist/`; `tests/script-imports.test.ts` checks that every name they import from `dist/` is still exported there.
 - `npm test` builds the server and runs backend, HTTP, scheduling, and frontend utility regressions. `npm test -- episode-order release-actions` runs only the test files whose names contain one of the words. `TEST_REPORTER=dot npm test` prints a dot per test, the failures in full, and none of the application's log lines; the pre-push hook runs it this way. Run tests through `npm test` rather than `node --test`: it gives them a temporary `DATA_DIR`, so they never read or clear your live data. The build never empties `dist`, so the runner skips a compiled test whose source under `tests/` was deleted.
 - `npm run build` builds the server and frontend for production.
 - `npm run test:browser` builds the frontend and checks browser workflows with isolated local fixtures. It defaults to Microsoft Edge on Windows; set `BROWSER_PATH` to a Chromium executable on other systems.

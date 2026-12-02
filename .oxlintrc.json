@@ -40,6 +40,22 @@
     "typescript/no-base-to-string": "off",
     // Default sort order is intended for strings; numbers and mixed arrays still need a comparator.
     "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
+    // Ownership is answered once, in shared/download-plan.ts (see "One eligibility policy" in CODING_STANDARDS.md).
+    "eslint/no-restricted-properties": [
+      "error",
+      {
+        "property": "files_match",
+        "message": "Ask releaseOwnership or releaseOwned in shared/download-plan.ts, the one reading of ownership."
+      },
+      {
+        "property": "verified_by_part",
+        "message": "Ask releaseOwnership or releaseOwned in shared/download-plan.ts, the one reading of ownership."
+      },
+      {
+        "property": "mismatched_by_part",
+        "message": "Ask releaseOwnership or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
+      }
+    ],
     // A release's episodes are read once, by the season scope (server/season-scope.ts); see docs/maintainability.md.
     "eslint/no-restricted-imports": [
       "error",
@@ -65,6 +81,21 @@
       "files": ["server/season-scope.ts", "server/episode-map.ts", "tests/**"],
       "rules": {
         "eslint/no-restricted-imports": "off"
+      }
+    },
+    {
+      // The eligibility policy reads the ownership facts; the assessment and releaseDict write them, the results reader
+      // loads saved ones, tests build them, and the replay prints them as saved.
+      "files": [
+        "shared/download-plan.ts",
+        "server/assessment.ts",
+        "server/matching.ts",
+        "server/result-model.ts",
+        "tests/**",
+        "scripts/**"
+      ],
+      "rules": {
+        "eslint/no-restricted-properties": "off"
       }
     },
     {
