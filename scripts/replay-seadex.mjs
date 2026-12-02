@@ -370,6 +370,7 @@ async function replayOptions() {
 function printSeason(result) {
   console.log(`Season ${result.season}: ${result.status}${result.best_group ? ` · best ${result.best_group}` : ''}`)
   for (const part of result.unavailable_parts || []) console.log(`  ${part.label}: ${part.reason}`)
+  for (const part of result.settled_parts || []) console.log(`  ${part || 'Season'}: settled`)
   let heading = null
   for (const release of result.releases) {
     const part = release.part || 'Season'
@@ -383,7 +384,7 @@ function printSeason(result) {
         : 'whole torrent'
     const flags = [
       release.target && 'target',
-      release.files_match && 'files match',
+      release.ownership && `ownership: ${release.ownership}`,
       !release.torrent_available && 'private',
       release.excluded_by && `excluded (${release.excluded_kind || 'preferences'}): ${release.excluded_by}`,
     ].filter(Boolean)

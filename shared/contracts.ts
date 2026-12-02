@@ -112,10 +112,8 @@ export interface Release {
   private_sources?: PrivateSource[]
   /** The release the saved preferences pick as the download target for its season or cour. */
   target?: boolean
-  /** Owning this release makes its season or cour count as best. Absent means the release kind decides. */
-  satisfies?: boolean
-  /** The library's files are this release's files, byte for byte. Absent when they are not, or nothing was compared. */
-  files_match?: boolean
+  /** Why the library holds this release, or does not (see `GLOSSARY.md`); absent means `none`. */
+  ownership?: Ownership
   /**
    * Why this release is never offered for download: a preference that excludes it; in reachable-tracker mode, a
    * private tracker Prowlarr cannot reach while another release can be fetched; or episode numbering that does not
@@ -153,6 +151,20 @@ export interface WholeRelease {
  */
 export type ExclusionKind = 'preferences' | 'unreachable_tracker' | 'episode_order'
 
+/**
+ * The ownership of a listed release (see `GLOSSARY.md`), first that holds:
+ * - `verified`: the library's files of the part are this release's files, byte for byte, or those of the group's
+ *   best releases together.
+ * - `sibling`: they are, byte for byte, another release the same group lists for the part.
+ * - `mismatched`: the group's files of the part differ in size from what SeaDex lists.
+ * - `named`: the group holds every episode of the part by name, and no sizes say otherwise.
+ * - `partial`: the group holds some of the part's episodes, but not every one. Known only where the library names
+ *   groups per episode.
+ * - `none`: the group holds none of the part.
+ */
+export type Ownership = 'verified' | 'sibling' | 'mismatched' | 'named' | 'partial' | 'none'
+export const OWNERSHIPS: readonly Ownership[] = ['verified', 'sibling', 'mismatched', 'named', 'partial', 'none']
+
 /** A release whose episode numbering cannot fit the series' episode order. */
 export interface EpisodeMisfit {
   /** Regular episodes the release numbers the season with. */
@@ -186,10 +198,8 @@ export interface ResultItem {
   have: string[]
   have_by_part?: Record<string, string[]>
   owned_by_part?: Record<string, string[]>
-  /** Release groups whose listed files match the local files byte for byte, by part. */
-  verified_by_part?: Record<string, string[]>
-  /** Release groups named in the local files whose sizes differ from the listed release, by part. */
-  mismatched_by_part?: Record<string, string[]>
+  /** The settled parts of the season (see `GLOSSARY.md`) by label, `''` for a season's only part. */
+  settled_parts?: string[]
   /** SeaDex lists releases for this season, but the saved preferences accept none of them. */
   preference_blocked?: boolean
   /** SeaDex lists releases for this season only on private trackers, which public-tracker mode leaves out. */

@@ -1,10 +1,5 @@
 import type { EpisodeMisfit } from './contracts.js'
-import {
-  releaseForbidden,
-  releaseOwned,
-  type RecommendationRelease,
-  type RecommendationSeason,
-} from './download-plan.js'
+import { releaseForbidden, releaseOwned, type RecommendationRelease } from './download-plan.js'
 
 /** TVDB's episode orders as Sonarr v5 names them in a series' `seasonType`. */
 const ORDER_NAMES: Record<string, string> = {
@@ -47,14 +42,6 @@ export const WRONG_EPISODES_NOTE =
  * The information-only note a card adds when the library holds a release excluded for its episode numbering:
  * the user's files are probably on the wrong episodes. Null for every other release.
  */
-export function wrongEpisodesNote(
-  season: Pick<
-    RecommendationSeason,
-    'precise_part_ownership' | 'owned_by_part' | 'verified_by_part' | 'mismatched_by_part' | 'have'
-  > & {
-    releases?: RecommendationRelease[]
-  },
-  release: RecommendationRelease,
-): string | null {
-  return releaseForbidden(release) && releaseOwned(season, release) ? WRONG_EPISODES_NOTE : null
+export function wrongEpisodesNote(release: RecommendationRelease): string | null {
+  return releaseForbidden(release) && releaseOwned(release) ? WRONG_EPISODES_NOTE : null
 }

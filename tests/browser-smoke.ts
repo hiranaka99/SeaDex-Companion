@@ -1611,7 +1611,13 @@ try {
     const progressBeforeDetailsReview = progressMode
     progressMode = 'absent'
     fixtureResults = [
-      { ...example, status: 'best', have: ['Example'], releases: [release('Example', 'a')] },
+      {
+        ...example,
+        status: 'best',
+        have: ['Example'],
+        settled_parts: [''],
+        releases: [{ ...release('Example', 'a'), ownership: 'named' }],
+      },
       {
         ...example,
         key: 'Sonarr:1:2:Example',
@@ -1729,9 +1735,14 @@ try {
           [number === 1 ? 'FLE' : 'sam'],
         ]),
       ),
+      settled_parts: cours ? Array.from({ length: cours }, (_, i) => `Cour ${i + 1}`) : [''],
       releases: cours
-        ? Array.from({ length: cours }, (_, i) => ({ ...release('sam', 'a'), part: `Cour ${i + 1}` }))
-        : [release(number === 1 ? 'FLE' : 'sam', 'a')],
+        ? Array.from({ length: cours }, (_, i) => ({
+            ...release('sam', 'a'),
+            part: `Cour ${i + 1}`,
+            ownership: 'named' as const,
+          }))
+        : [{ ...release(number === 1 ? 'FLE' : 'sam', 'a'), ownership: 'named' as const }],
     })
     fixtureResults = [overviewSeason(1), overviewSeason(2), overviewSeason(3, 2), overviewSeason(4, 3)]
     revision++
@@ -1799,6 +1810,8 @@ try {
       upgrade_available: true,
       have_by_part: { 'Cour 1': ['sam'], 'Cour 2': ['sam'] },
       owned_by_part: { 'Cour 1': ['sam'], 'Cour 2': [] },
+      settled_parts: ['Cour 1'],
+      releases: [fixtureResults[2].releases[0], { ...fixtureResults[2].releases[1], ownership: 'partial' }],
       unavailable_parts: [{ label: 'Cour 3', reason: 'Not listed on SeaDex' }],
     }
     await evaluate(`location.reload()`)
@@ -3930,7 +3943,7 @@ try {
   const longGroup = 'A release group with a long name and 日本語 characters'
   example.title = 'Example anime with a longer collection title'
   example.releases = [
-    { ...release(longGroup, 'd'), part: 'Cour 1', dual_audio: true, tags: ['HEVC', 'BD'] },
+    { ...release(longGroup, 'd'), part: 'Cour 1', dual_audio: true, tags: ['HEVC', 'BD'], ownership: 'named' },
     { ...release(longGroup + ' second cour', 'e'), part: 'Cour 2', dual_audio: true, tags: ['HEVC', 'BD'] },
     { ...release('Another public option', 'f'), part: 'Cour 2' },
   ]
@@ -3938,6 +3951,7 @@ try {
   example.precise_part_ownership = true
   example.owned_by_part = { 'Cour 1': [longGroup], 'Cour 2': [] }
   example.have_by_part = { 'Cour 1': [longGroup], 'Cour 2': [] }
+  example.settled_parts = ['Cour 1']
   progressMode = 'absent'
   await evaluate(`location.hash = 'anime'; location.reload()`)
   await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)

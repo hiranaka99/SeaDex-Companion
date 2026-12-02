@@ -11,7 +11,7 @@ import {
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
-import { releaseOwned, releaseOwnership } from '../shared/download-plan.js'
+import { groupHolds, releaseOwned, releaseOwnership } from '../shared/download-plan.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
 
@@ -47,15 +47,17 @@ function targetOwned(results: ResultItem[], target: LibraryTarget): boolean | nu
   const result = resultOf(results, target)
   if (!result) return null
   // A group can list several releases for one part; holding any of them is an import of the group's files.
-  const releases = result.releases.filter(
+  const releases = groupReleases(result, target)
+  if (releases.length) return releases.some(releaseOwned)
+  // The recommendation changed since the download was sent; the files themselves still tell.
+  return groupHolds(result, target.part, target.group)
+}
+
+/** The releases the target's group lists for the target's part. */
+const groupReleases = (result: ResultItem, target: LibraryTarget) =>
+  result.releases.filter(
     candidate => (candidate.part || '') === target.part && groupKey(candidate.releaseGroup) === groupKey(target.group),
   )
-  if (releases.length) return releases.some(release => releaseOwned(result, release))
-  // The recommendation changed since the download was sent; the files themselves still tell.
-  const groups =
-    (target.part && result.precise_part_ownership ? result.owned_by_part?.[target.part] : result.have) || []
-  return groups.some(group => groupKey(group) === groupKey(target.group))
-}
 
 /**
  * Whether the library now holds files under the target's group whose sizes differ from the listed release,
@@ -66,8 +68,8 @@ function targetMismatched(results: ResultItem[], target: LibraryTarget): boolean
   const result = resultOf(results, target)
   if (!result || target.local_size === undefined || partLocalSize(result, target.part) === target.local_size)
     return false
-  const ownership = releaseOwnership(result, { part: target.part, releaseGroup: target.group })
-  return ownership === 'mismatched' && targetOwned(results, target) !== true
+  const mismatched = groupReleases(result, target).some(release => releaseOwnership(release) === 'mismatched')
+  return mismatched && targetOwned(results, target) !== true
 }
 
 /** An NZB a Prowlarr search found and could not prove byte for byte; only such a candidate is learned from. */

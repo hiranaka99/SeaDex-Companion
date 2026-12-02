@@ -12,7 +12,7 @@ A change to a `tests/fixtures/seadex/*.listing.txt` file records that a replayed
 
 ## One eligibility policy
 
-Whether a release is owned, settles its part, is offered, is wanted, or may be downloaded at all is answered by the predicates in `shared/download-plan.ts` (`releaseOwnership`, `releaseOwned`, `mismatchedGroups`, `releaseSatisfies`, `releaseOffered`, `wantedParts`, `releaseForbidden`, `unwantedReason`). Server, frontend, scripts and tests call those predicates. A new answer becomes a new predicate there; a field test such as `release.excluded_kind === …` written at the call site is a second policy.
+Whether a release is owned, settles its part, is offered, is wanted, or may be downloaded at all is answered by the predicates in `shared/download-plan.ts` (`releaseOwnership`, `releaseOwned`, `mismatchedGroups`, `partSettled`, `groupHolds`, `releaseOffered`, `wantedParts`, `releaseForbidden`, `unwantedReason`). Server, frontend, scripts and tests call those predicates. A new answer becomes a new predicate there; a field test such as `release.excluded_kind === …` written at the call site is a second policy.
 
 ## Domain vocabulary
 

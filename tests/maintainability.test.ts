@@ -30,10 +30,9 @@ test('review and server eligibility agree for owned, excluded, and unavailable c
     key: 'series',
     status: 'partial',
     upgrade_available: true,
-    precise_part_ownership: true,
-    owned_by_part: { 'Cour 1': ['BEST'] },
+    settled_parts: ['Cour 1'],
     releases: [
-      { ...release, part: 'Cour 1' },
+      { ...release, part: 'Cour 1', ownership: 'named' as const },
       { ...release, part: 'Cour 2', info_hashes: [b] },
     ],
   }

@@ -216,7 +216,7 @@ test('a release already in a client or already owned is not the next step', () =
   assert.equal(finished.label, 'Download completed')
   assert.equal(finished.reason, 'Download completed in qBittorrent')
 
-  const owned = verdictFor(config('torrent_only'), season([{ ...publicRelease, files_match: true }]))
+  const owned = verdictFor(config('torrent_only'), season([{ ...publicRelease, ownership: 'verified' }]))
   assert.equal(owned.enabled, true)
   assert.equal(owned.label, 'Re-download')
   assert.equal(owned.recommended, false)
@@ -266,7 +266,7 @@ test('one release leads each season or cour, even when SeaDex lists several best
     { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
   ])
   assert.deepEqual([...recommendedReleases(cours)].sort(), [0, 2], 'Each cour has its own leader')
-  const owned = season([{ ...publicRelease, files_match: true }, second])
+  const owned = season([{ ...publicRelease, ownership: 'verified' }, second])
   assert.deepEqual([...recommendedReleases(owned)], [1], 'An owned release never leads')
 })
 

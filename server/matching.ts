@@ -1,5 +1,5 @@
 import { normalizeInfoHash } from '../shared/ids.js'
-import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
+import { releaseForbidden, torrentHashes, type Ownership } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
 import { scopeHashes } from './season-scope.js'
@@ -77,7 +77,7 @@ export function releaseDict(
   release: ReleaseCandidate,
   part?: string | null,
   url?: string,
-  flags: { target?: boolean; satisfies?: boolean; files_match?: boolean } = {},
+  flags: { target?: boolean; ownership?: Ownership } = {},
 ): Release {
   const result: Release = {
     kind,
@@ -101,8 +101,7 @@ export function releaseDict(
   if (release.torrent_files?.length) result.torrent_files = release.torrent_files
   if (!result.torrent_available && release.private_sources?.length) result.private_sources = release.private_sources
   if (flags.target) result.target = true
-  if (flags.satisfies !== undefined) result.satisfies = flags.satisfies
-  if (flags.files_match) result.files_match = true
+  if (flags.ownership && flags.ownership !== 'none') result.ownership = flags.ownership
   if (release.excluded_by) result.excluded_by = release.excluded_by
   if (release.excluded_by && release.excluded_kind) result.excluded_kind = release.excluded_kind
   if (release.excluded_by && release.episode_misfit) result.episode_misfit = { ...release.episode_misfit }

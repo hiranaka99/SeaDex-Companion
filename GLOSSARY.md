@@ -72,6 +72,10 @@ _Avoid_: excluded (that is a release ruled out as a download target), hidden (a 
 Whether the library holds a listed release, and why. Its files match the release byte for byte; they match the group's other release listed for the part instead; the group's files of the part differ in size from it; the group holds every episode of the part by name, which counts as holding it when no sizes say otherwise; the group holds only some of the part's episodes; or the group holds none of them. Only a byte-for-byte match or a hold by name settles a part.
 _Avoid_: owned (alone, when the reason matters), verified (for the whole concept)
 
+**Settled part**:
+A part the library already holds a release for, by bytes or by name (see **Ownership**), that the release preferences accept: SeaDex's best release (or the release picked when SeaDex marks none), any listed release when alternatives are accepted, the release that took the place of one Prowlarr cannot reach, or in strict mode only the target. Settling is judged per release, never per group: holding a group's other release does not settle a part its target is wanted for. A settled part is never a wanted part.
+_Avoid_: owned part, satisfied part
+
 **Upgrade available**:
 SeaDex lists a better release for a season than the library holds. It is a fact about the catalog and the library, whatever the user has ignored.
 _Avoid_: upgradable (when wanted parts are meant)

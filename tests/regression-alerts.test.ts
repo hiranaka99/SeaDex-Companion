@@ -50,6 +50,8 @@ function season(changes: Partial<ResultItem> = {}): ResultItem {
     ...changes,
   }
 }
+/** Best's release, with the library's Best files differing in size from it. */
+const mismatchedBest = () => [release('Best', { ownership: 'mismatched' })]
 const replaced = () => season({ status: 'upgrade', have: ['Weekly'], local_size: 700 })
 
 test('losing the best release because the files changed is a regression', () => {
@@ -58,7 +60,7 @@ test('losing the best release because the files changed is a regression', () => 
     description: 'Your files changed: Best → Weekly',
   })
   assert.deepEqual(
-    describeRegression(season(), season({ status: 'upgrade', local_size: 900, mismatched_by_part: { '': ['Best'] } })),
+    describeRegression(season(), season({ status: 'upgrade', local_size: 900, releases: mismatchedBest() })),
     { kind: 'regression', description: 'Your files changed and no longer match the best release' },
     'Same group name, different files',
   )
@@ -99,7 +101,7 @@ test('a changed recommendation, unchanged files, or a season that was never best
     'The listed torrent itself changed',
   )
   assert.equal(
-    describeRegression(season(), season({ status: 'upgrade', mismatched_by_part: { '': ['Best'] } })),
+    describeRegression(season(), season({ status: 'upgrade', releases: mismatchedBest() })),
     null,
     'The same files, judged anew, are not a change in the library',
   )
@@ -223,7 +225,7 @@ test('the notification for a regression says what happened instead of announcing
   assert.equal(regression.content, 'Show (S01) — no longer on its best release')
   assert.equal(regression.embeds[0].color, 0xed4245)
   assert.deepEqual(regression.embeds[0].fields[0], { name: 'What changed', value: 'Your files changed: Best → Weekly' })
-  const mismatch = discordMessageBody(season({ status: 'upgrade', mismatched_by_part: { '': ['Best'] } }))
+  const mismatch = discordMessageBody(season({ status: 'upgrade', releases: mismatchedBest() }))
   assert.equal(mismatch.content, 'Show (S01) — your Best files differ from the listed release')
   assert.equal(
     discordMessageBody(replaced()).content,

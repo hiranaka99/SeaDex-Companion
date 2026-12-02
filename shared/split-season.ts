@@ -84,9 +84,7 @@ function linkedWholeRelease(result: ResultItem, release: Release, results: Resul
   const seasons = sortedSeasons(found.map(listing => listing.season))
   if (seasons.length < 2) return null
   if (found.some(listing => releaseForbidden(listing.release))) return null
-  const held = sortedSeasons(
-    found.filter(listing => releaseOwned(listing.result, listing.release)).map(listing => listing.season),
-  )
+  const held = sortedSeasons(found.filter(listing => releaseOwned(listing.release)).map(listing => listing.season))
   return { seasons, held }
 }
 
