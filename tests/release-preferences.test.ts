@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { assessTitle, seasonResult } from './support/assessment.js'
+import { assessTitle, listedWhole, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -186,8 +186,9 @@ function assessTwoParts(
 }
 
 test("the default preferences keep SeaDex's own pick: the largest best release", () => {
-  assert.equal(pickBest([encode, remux], 12)[0], remux)
-  assert.equal(pickBest([encode, remux], 12, prefs())[0], remux)
+  const listed = [encode, remux].map(release => listedWhole(release, 12))
+  assert.equal(pickBest(listed)[0]?.release, remux)
+  assert.equal(pickBest(listed, prefs())[0]?.release, remux)
   const result = assess([encode, remux], prefs())
   assert.equal(result.best_group, 'Remux')
   assert.equal(targetOf(result), 'Remux')
@@ -207,7 +208,8 @@ test("the default preferences keep SeaDex's own pick: the largest best release",
 
 test('the smallest release can be targeted instead, and an unknown size never wins', () => {
   const unknown = candidate('Unknown', 0)
-  assert.equal(pickBest([remux, encode, unknown], 12, prefs({ size: 'smallest' }))[0], encode)
+  const listed = [remux, encode, unknown].map(release => listedWhole(release, 12))
+  assert.equal(pickBest(listed, prefs({ size: 'smallest' }))[0]?.release, encode)
   const result = assess([remux, encode], prefs({ size: 'smallest' }))
   assert.equal(result.best_group, 'Encode')
   assert.equal(result.best_size, encode.size)
@@ -234,8 +236,8 @@ test('a dual-audio release becomes the target whenever one is listed', () => {
 })
 
 test('a size limit excludes larger releases from the target and from bulk download', () => {
-  assert.equal(exclusionReason(remux, 12, prefs({ max_episode_gb: 4 })), 'Over 4 GB per episode')
-  assert.equal(exclusionReason(encode, 12, prefs({ max_episode_gb: 4 })), undefined)
+  assert.equal(exclusionReason(listedWhole(remux, 12), prefs({ max_episode_gb: 4 })), 'Over 4 GB per episode')
+  assert.equal(exclusionReason(listedWhole(encode, 12), prefs({ max_episode_gb: 4 })), undefined)
   const result = assess([remux, encode], prefs({ max_episode_gb: 4 }))
   assert.equal(result.status, 'upgrade')
   assert.equal(result.best_group, 'Encode')
@@ -258,7 +260,10 @@ test('the per-episode limit is measured on episodes, not on the batch a cour is 
       length: 1.5 * GB,
     })),
   })
-  assert.equal(exclusionReason(batch, 12, prefs({ max_episode_gb: 2 })), undefined)
+  const result = assess([batch], prefs({ max_episode_gb: 2 }))
+  const listed = result.releases.find(release => release.releaseGroup === 'Encode')
+  assert.equal(listed?.excluded_by, undefined, 'Its season takes 12 episodes of 1.5 GB')
+  assert.equal(targetOf(result), 'Encode')
 })
 
 test('movies are not held to a per-episode limit', () => {

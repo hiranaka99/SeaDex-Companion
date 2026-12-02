@@ -69,23 +69,36 @@ export interface ReleaseCandidate {
   excluded_by?: string
   excluded_kind?: ExclusionKind
   episode_misfit?: EpisodeMisfit
+}
+
+/**
+ * What the pick compares a release on, as the part listing it takes it: of a Sonarr season's part, the files its season
+ * scope takes; of a Radarr movie or a Sonarr season 0, the files labelled with the season it is read in, else the
+ * whole release.
+ */
+export interface PickFacts {
+  size: number
+  /** The episodes the part's files are placed on, or the video files of a release taken whole. */
+  file_count: number
+  /** Whether the release holds every episode of the part. */
+  complete: boolean
+  /** The size of one episode, which the per-episode size limit judges. */
+  episode_bytes: number
+}
+
+/** A release one part lists, as the season scope hands it to the pick. */
+export interface ScopedCandidate {
   /**
-   * Size of one episode of the release as the part listing it reads it, which the per-episode size limit judges: of a
-   * Sonarr season's part, its files' size over the episodes they are placed on. A release the part takes whole, one
-   * whose numbering does not fit the episode order, and a Radarr movie's or a season 0's release fall back on the
-   * count-based `episodeBytes`. Never saved.
+   * The release as the part lists it before the pick: the whole release, or a split season's own episodes, with the
+   * episode map's misfit. The assessment adds its exclusions here.
    */
-  episode_bytes?: number
+  release: ReleaseCandidate
+  facts: PickFacts
   /**
-   * What a Sonarr season's part takes of a release it lists, which the pick compares and the listed release takes on
-   * once the target is picked; never saved.
+   * What the part takes of the release once it is listed (`listedRelease`): its files, their size and count, and its
+   * bundled specials, with a Sonarr season's missing episodes. Absent where the part takes the release as listed.
    */
-  season_scope?: SeasonScope
-  /**
-   * What a Radarr movie's or a Sonarr season 0's pick compares a release at, in place of the whole release's size and
-   * file count: those of its files labelled with the season it is read in (`labelledSeason`); never saved.
-   */
-  labelled_season?: Pick<ReleaseCandidate, 'size' | 'file_count'>
+  scope?: SeasonScope
 }
 
 /**

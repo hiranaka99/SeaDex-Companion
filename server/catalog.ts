@@ -1,5 +1,5 @@
 import { loadCatalogPage } from './catalog-client.js'
-import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './season-scope.js'
+import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './episode-map.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { filesSourceId } from './source-files.js'

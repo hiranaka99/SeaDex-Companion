@@ -9,7 +9,7 @@ import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
 import { commonBestRelease, orderedPartReleases, pickBest } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { listedScope } from './support/assessment.js'
+import { listedScope, listedWhole } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
@@ -508,10 +508,14 @@ describe('release selection and combined cours', () => {
   test('gives the best flag priority over episode count', () => {
     const ttga = release('TTGA', 14, true, 'a')
     const yurasuka = release('YURASUKA', 13, false, 'b')
-    const [best, alternatives] = pickBest([ttga, yurasuka], 13)
-    assert.equal(best?.releaseGroup, 'TTGA')
+    const [best, alternatives] = pickBest([ttga, yurasuka].map(listed => listedWhole(listed, 13)))
+    assert.ok(best)
+    assert.equal(best.release.releaseGroup, 'TTGA')
     assert.deepEqual(
-      orderedPartReleases(best, alternatives).map(([kind, item]) => [kind, item.releaseGroup]),
+      orderedPartReleases(
+        best.release,
+        alternatives.map(alternative => alternative.release),
+      ).map(([kind, item]) => [kind, item.releaseGroup]),
       [
         ['best', 'TTGA'],
         ['alt', 'YURASUKA'],
