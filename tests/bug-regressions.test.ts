@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { api } from '../server/http.js'
-import { alMedia, createAniListClient } from '../server/anilist-client.js'
-import { anilistChain, anilistLookup, pickAniListSearchResult } from '../server/anilist.js'
+import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { autoNotifyNew } from '../server/notifications.js'
 import { autocheckState, getState, cancelScan, setState } from '../server/scan-state.js'
 import {
@@ -18,7 +17,8 @@ import {
   USER_RULES_FILE,
 } from '../server/paths.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
-import { loadCache, loadLastResults, saveLastResults } from '../server/results.js'
+import { loadLastResults, saveLastResults } from '../server/results.js'
+import { stubAniList } from './support/anilist.js'
 import { resultItem } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
@@ -365,7 +365,7 @@ test('persisted collections tolerate non-object JSON roots and invalid array ent
         for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
           writeFileSync(file, root)
         assert.deepEqual(loadConfig().arr_instances, [])
-        assert.deepEqual(loadCache(), {})
+        assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
         assert.equal(loadLastResults(), null)
         assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
         assert.deepEqual(loadScanHistory(), [])
@@ -541,9 +541,10 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
     return new Response('', { status: 429, headers: { 'Retry-After': '60' } })
   }
   try {
+    const anilist = createAniList()
     const scan = createScanService({
       seadexBest: async () => {
-        await alMedia('query', {})
+        await anilist.search('Anime')
         return new Map()
       },
     }).run(DEFAULT_CONFIG)
@@ -573,14 +574,15 @@ test('incremental unmatched results retain other library titles throughout the s
     seadexBest: async () => new Map(),
     localItems: async () =>
       [2, 3].map(id => ({ arr: 'Sonarr', id, title: `New ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
-    anilistChain: async title => {
-      if (title === 'New 3') {
-        entered()
-        await blocked
-      }
-      return []
-    },
-    loadCache: () => ({}),
+    anilist: stubAniList({
+      chain: async title => {
+        if (title === 'New 3') {
+          entered()
+          await blocked
+        }
+        return []
+      },
+    }),
     recordReleaseChanges: () => {},
     saveLastResults: () => {},
     autoNotifyNew: async () => 0,
@@ -605,7 +607,6 @@ test('notification failure preserves the completed scan instead of restoring sta
   await createScanService({
     seadexBest: async () => new Map(),
     localItems: async () => [],
-    loadCache: () => ({}),
     recordReleaseChanges: () => {},
     saveLastResults: results => {
       saved = results
@@ -713,54 +714,62 @@ test('release uploads without known episode coverage stay separate from compleme
   }
 })
 
-test('AniList chain ignores non-anime sequel relations and does not retry HTTP 404 responses', async () => {
+test('AniList chain ignores non-anime sequel relations and does not retry HTTP 404 search responses', async () => {
   const queriedIds: number[] = []
-  const chain = await anilistChain(
-    'Apocalypse Hotel',
-    {},
-    {
-      lookup: async () => ({ id: 180675, cover: 'cover-180675', banner: 'banner-180675' }),
-      media: async (_query: string, variables: { id?: number }) => {
-        queriedIds.push(Number(variables.id))
-        if (variables.id === 180675) {
-          return {
-            id: 180675,
-            format: 'TV',
-            season: 'SPRING',
-            seasonYear: 2025,
-            episodes: 12,
-            title: { english: 'Apocalypse Hotel', romaji: 'Apocalypse Hotel' },
-            relations: {
-              edges: [
-                { relationType: 'SEQUEL', node: { id: 207065, type: 'MANGA' } },
-                { relationType: 'SEQUEL', node: { id: 999999, type: 'ANIME' } },
-              ],
-            },
-          }
-        }
-        return {}
-      },
-      persist: () => undefined,
+  const anilist = createAniList({
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { ids?: number[] } }
+      const ids = variables.ids || []
+      queriedIds.push(...ids)
+      return Response.json({
+        data: {
+          Page: {
+            media: ids.flatMap(id =>
+              id === 180675
+                ? [
+                    {
+                      id: 180675,
+                      format: 'TV',
+                      season: 'SPRING',
+                      seasonYear: 2025,
+                      episodes: 12,
+                      title: { english: 'Apocalypse Hotel', romaji: 'Apocalypse Hotel' },
+                      relations: {
+                        edges: [
+                          { relationType: 'SEQUEL', node: { id: 207065, type: 'MANGA' } },
+                          { relationType: 'SEQUEL', node: { id: 999999, type: 'ANIME' } },
+                        ],
+                      },
+                    },
+                  ]
+                : [],
+            ),
+          },
+        },
+      })
     },
-  )
+  })
+  const chain = await anilist.resolveChain('Apocalypse Hotel', { overrideId: 180675 })
   assert.deepEqual(queriedIds, [180675, 999999])
   assert.deepEqual(
     chain.map(entry => entry.ids),
     [[180675]],
   )
 
-  // A client of its own, so the shared client's pacing after earlier tests' requests does not delay this one.
   let attempts = 0
-  const client = createAniListClient({
+  const notFound = createAniList({
     fetch: async () => {
       attempts += 1
-      return new Response(JSON.stringify({ errors: [{ message: 'Not Found.', status: 404 }], data: { Media: null } }), {
-        status: 404,
-      })
+      return new Response(
+        JSON.stringify({ errors: [{ message: 'Not Found.', status: 404 }], data: { Page: { media: null } } }),
+        {
+          status: 404,
+        },
+      )
     },
   })
-  const data = await client.media('query($id:Int){Media(id:$id,type:ANIME){id}}', { id: 207065 })
-  assert.deepEqual(data, {})
+  assert.deepEqual(await notFound.search('Missing'), [])
   assert.equal(attempts, 1)
 })
 
@@ -782,16 +791,34 @@ test('AniList title lookup strips trailing TVDB year disambiguation and prefers 
       coverImage: { large: 'cover-2019' },
     },
   ]
-  const entry = await anilistLookup(
-    'Dororo (2019)',
-    {},
-    async (_query: string, variables: { t?: string }) => {
-      queries.push(String(variables.t))
-      return variables.t === 'Dororo' ? dororoCandidates : []
+  const anilist = createAniList({
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { t?: string; ids?: number[] } }
+      if (variables.t) {
+        queries.push(String(variables.t))
+        return Response.json({
+          data: { Page: { media: variables.t === 'Dororo' ? dororoCandidates : [] } },
+        })
+      }
+      return Response.json({
+        data: {
+          Page: {
+            media: (variables.ids || []).map(id => ({
+              id,
+              type: 'ANIME',
+              format: 'TV',
+              episodes: 24,
+              title: { english: 'Dororo', romaji: 'Dororo' },
+              relations: { edges: [] },
+            })),
+          },
+        },
+      })
     },
-    () => undefined,
-  )
-  assert.equal(entry?.id, 101347)
+  })
+  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', requiredSeasons: [1] })
+  assert.equal(resolved.groupId, 101347)
   assert.equal(queries[0], 'Dororo')
 
   const yuukiCandidates = [

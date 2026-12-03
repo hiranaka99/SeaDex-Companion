@@ -3,16 +3,17 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { anilistChain, anilistSeason } from '../server/anilist.js'
+import { createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { clearScannedData } from '../server/results.js'
+import { clearSavedResults } from '../server/results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { getState, setState } from '../server/scan-state.js'
 import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
+import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 const entry = (id: number, season = 1): ChainEntry => ({
@@ -53,10 +54,8 @@ async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
     localItems: async () => [
       { arr: 'Sonarr', id: 10, title: 'Cyberpunk: Edgerunners', seasons: { 1: local, 2: local } },
     ],
-    anilistChain: async () => [entry(100), entry(200, 2)],
-    anilistSeason: async ids => ({ ...entry(ids[0]), ids, parts: ids.map(id => ({ id, episodeCount: 1 })) }),
+    anilist: stubAniList({ chain: [entry(100), entry(200, 2)] }),
     seadexBest: async () => new Map([100, 200, 201, 900].map(id => [id, catalog(id)])),
-    loadCache: () => ({}),
     loadUserRules: () => rules,
     recordReleaseChanges: () => {},
     saveLastResults: () => {},
@@ -80,10 +79,12 @@ test('a disconnected second season resolves independently without changing seaso
           seasons: { 1: { ...local, groups: ['Best 100'] }, 2: local },
         },
       ],
-      anilistChain: async (_title, _cache, _dependencies, _override, options) => {
-        assert.deepEqual(options?.requiredSeasons, [1], 'Manual seasons do not trigger automatic-chain refreshes')
-        return [entry(100)]
-      },
+      anilist: stubAniList({
+        chain: (_title, request) => {
+          assert.deepEqual(request.requiredSeasons, [1], 'Manual seasons do not trigger automatic-chain refreshes')
+          return [entry(100)]
+        },
+      }),
     },
   )
   assert.deepEqual(
@@ -115,10 +116,12 @@ test('manual season matches take priority over automatic and show-level matches'
   const results = await scan(
     { mappings: { 'Sonarr:item10': 100 }, season_mappings: { 'Sonarr:item10:1': [900] }, exclusions: [] },
     {
-      anilistChain: async (_title, _cache, _dependencies, override) => {
-        base = override
-        return [entry(100), entry(200, 2)]
-      },
+      anilist: stubAniList({
+        chain: (_title, request) => {
+          base = request.mappingId
+          return [entry(100), entry(200, 2)]
+        },
+      }),
     },
   )
   assert.equal(base, 100)
@@ -171,7 +174,7 @@ test('a matched season without SeaDex coverage is missing rather than awaiting m
 test('manual matches still work and stay grouped when the automatic title lookup finds nothing', async () => {
   const results = await scan(
     { mappings: {}, season_mappings: { 'Sonarr:item10:2': [200] }, exclusions: [] },
-    { anilistChain: async () => [] },
+    { anilist: stubAniList({ chain: [] }) },
   )
   assert.equal(results[0].match_status, 'unmatched')
   assert.equal(results[1].match_status, 'matched')
@@ -181,7 +184,7 @@ test('manual matches still work and stay grouped when the automatic title lookup
 test('an invalid explicit match stays unresolved instead of falling back to another anime', async () => {
   const results = await scan(
     { mappings: {}, season_mappings: { 'Sonarr:item10:2': [999] }, exclusions: [] },
-    { anilistSeason: async () => null },
+    { anilist: stubAniList({ chain: [entry(100), entry(200, 2)], season: () => null }) },
   )
   assert.equal(results[1].anilist_id, null)
   assert.equal(results[1].match_status, 'unmatched')
@@ -211,7 +214,8 @@ test('season mappings survive rule reloads and clearing scan caches, including l
     assert.deepEqual(rules.season_mappings, {})
     rules.season_mappings = { 'Sonarr:item10:2': [201, 200] }
     saveUserRules(rules, file)
-    clearScannedData(join(dir, 'cache.json'), join(dir, 'results.json'))
+    createAniList({ cacheFile: join(dir, 'cache.json') }).clear()
+    assert.equal(clearSavedResults(join(dir, 'results.json')), 0)
     assert.deepEqual(loadUserRules(file), rules)
     writeFileSync(
       file,
@@ -233,96 +237,38 @@ test('season mappings survive rule reloads and clearing scan caches, including l
   }
 })
 
-test('refreshes a recent incomplete chain once for a new Sonarr season, then caches that check', async () => {
-  let clock = 1_000_000
-  let calls = 0
-  const cache: JsonObject = { 'chain:v9:100': { chain: [entry(100)], fetched_at: clock, checked_through_season: 1 } }
-  const dependencies = {
-    lookup: async () => ({ id: 100 }),
-    persist: () => {},
-    now: () => clock,
-    media: async () => {
-      calls++
-      return media(100)
-    },
-  }
-  await anilistChain('Anime', cache, dependencies, undefined, { requiredSeasons: [1, 2] })
-  assert.equal(calls, 1)
-  await anilistChain('Anime', cache, dependencies, undefined, { requiredSeasons: [1, 2] })
-  assert.equal(calls, 1, 'Unlinked seasons do not cause a refresh on every scan')
-  clock += 24 * 60 * 60 * 1000
-  await anilistChain('Anime', cache, dependencies, undefined, { requiredSeasons: [1, 2] })
-  assert.equal(calls, 2, 'Incomplete chains refresh after expiry')
-})
-
-test('legacy and expired chains discover newly linked sequels before marking a season unmatched', async () => {
-  for (const saved of [{}, { fetched_at: 0 }]) {
-    const cache: JsonObject = { 'chain:v9:100': { chain: [entry(100)], ...saved } }
-    const chain = await anilistChain(
-      'Anime',
-      cache,
-      {
-        lookup: async () => ({ id: 100 }),
-        persist: () => {},
-        now: () => 100_000_000,
-        media: async (_query, variables) => media(variables.id, variables.id === 100 ? 200 : undefined),
-      },
-      undefined,
-      { requiredSeasons: [1, 2] },
-    )
-    assert.deepEqual(
-      chain.map(item => item.id),
-      [100, 200],
-    )
-  }
-})
-
 test('a newly discovered sequel from the refreshed cache resolves during the same scan', async () => {
-  const cache: JsonObject = { 'chain:v9:100': { chain: [entry(100)], fetched_at: Date.now() } }
-  const results = await scan(
-    { mappings: {}, exclusions: [] },
-    {
-      loadCache: () => cache,
-      anilistChain: (title, saved, _dependencies, id, options) =>
-        anilistChain(
-          title,
-          saved,
-          {
-            lookup: async () => ({ id: 100 }),
-            persist: () => {},
-            media: async (_query, variables) => media(variables.id, variables.id === 100 ? 200 : undefined),
+  const dir = mkdtempSync(join(tmpdir(), 'seadex-sequel-refresh-'))
+  try {
+    const cacheFile = join(dir, 'anilist_cache.json')
+    writeFileSync(
+      cacheFile,
+      JSON.stringify({
+        'lookup:v3:Cyberpunk: Edgerunners': { id: 100, format: 'TV' },
+        'chain:v9:100': { chain: [entry(100)], fetched_at: Date.now() },
+      }),
+    )
+    const anilist = createAniList({
+      cacheFile,
+      sleep: async () => {},
+      fetch: async (_url, init) => {
+        const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { ids: number[] } }
+        return Response.json({
+          data: {
+            Page: {
+              media: variables.ids.map(id => media(id, id === 100 ? 200 : undefined)),
+            },
           },
-          id,
-          options,
-        ),
-    },
-  )
-  assert.deepEqual(
-    results.map(result => result.match_status),
-    ['matched', 'matched'],
-  )
-  assert.equal(results[1].anilist_id, 200)
-})
-
-test('explicit entry resolution keeps selection order, never follows sequels, and expires', async () => {
-  const cache: JsonObject = {}
-  const requested: number[] = []
-  let clock = 1_000_000
-  const dependencies = {
-    persist: () => {},
-    now: () => clock,
-    media: async (_query: string, variables: JsonObject) => {
-      requested.push(variables.id)
-      return media(variables.id, 999)
-    },
+        })
+      },
+    })
+    const results = await scan({ mappings: {}, exclusions: [] }, { anilist })
+    assert.deepEqual(
+      results.map(result => result.match_status),
+      ['matched', 'matched'],
+    )
+    assert.equal(results[1].anilist_id, 200)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
-  const resolved = await anilistSeason([201, 200], cache, dependencies)
-  assert.deepEqual(resolved?.ids, [201, 200])
-  assert.deepEqual(requested, [201, 200])
-  await anilistSeason([201, 200], cache, dependencies)
-  assert.equal(requested.length, 2)
-  clock += 24 * 60 * 60 * 1000
-  await anilistSeason([201, 200], cache, dependencies)
-  assert.deepEqual(requested, [201, 200, 201, 200])
-  assert.equal(await anilistSeason([404], cache, { ...dependencies, media: async () => ({}) }), null)
 })

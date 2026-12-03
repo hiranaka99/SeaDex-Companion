@@ -181,7 +181,6 @@ test('a scan hands one comparison to release changes, history and notifications'
     await createScanService({
       seadexBest: async () => new Map(),
       localItems: async () => [],
-      loadCache: () => ({}),
       loadUserRules: () => ({ mappings: {}, exclusions: [] }),
       onScanFinished: () => {},
       syncArrTags: async () => ({ updated: 0, errors: {} }) as never,

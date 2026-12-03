@@ -26,6 +26,7 @@ import { libraryItemKey } from '../server/user-rules.js'
 import { arrScopeOptions, testIntegration } from '../server/integration-tests.js'
 import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
 import { getState } from '../server/scan-state.js'
+import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { cardKey } from '../shared/ids.js'
@@ -413,8 +414,9 @@ test('the same anime in two instances stays two results, two cards, and two sour
           ),
         ],
       ]),
-    anilistChain: async () => [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
-    loadCache: () => ({}),
+    anilist: stubAniList({
+      chain: [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
+    }),
     recordReleaseChanges: () => {},
     saveLastResults: () => {},
     autoNotifyNew: async () => 0,

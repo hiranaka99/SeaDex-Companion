@@ -4,7 +4,7 @@ import { beginScan, endScan, getState, setNormalizedResults, setState } from './
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import { flushCache, loadCache, loadLastResults, saveLastResults } from './results.js'
+import { loadLastResults, saveLastResults } from './results.js'
 import { normalizeResults } from './result-model.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey, applyUserRulesToResults } from './user-rules.js'
 import { recordScanHistory } from './history.js'
@@ -12,8 +12,7 @@ import { recordReleaseChanges } from './release-changes.js'
 import { compareScans } from './scan-comparison.js'
 import { seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
-import { anilistChain, anilistSeason } from './anilist.js'
-import type { SeasonMatch } from './season-layout.js'
+import { anilistRuntime, type AniListScanner } from './anilist.js'
 
 import { autoNotifyNew } from './notifications.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
@@ -141,9 +140,7 @@ async function readCoveredTrackers(
 export interface ScanDependencies {
   seadexBest?: typeof seadexBest
   localItems?: (config: Config, scope?: ScanScope) => Promise<LocalItem[]>
-  anilistChain?: typeof anilistChain
-  anilistSeason?: typeof anilistSeason
-  loadCache?: typeof loadCache
+  anilist?: AniListScanner
   saveLastResults?: typeof saveLastResults
   /** Adds the scan's release changes and regressions to the changes waiting for review. */
   recordReleaseChanges?: typeof recordReleaseChanges
@@ -163,9 +160,6 @@ export interface ScanDependencies {
 export function createScanService(overrides: ScanDependencies = {}) {
   const dependencies = {
     seadexBest,
-    anilistChain,
-    anilistSeason,
-    loadCache,
     saveLastResults,
     recordReleaseChanges,
     autoNotifyNew,
@@ -201,12 +195,16 @@ export function runScan(config: Config, trigger: ScanTrigger = 'manual', scope: 
 
 async function performScan(
   config: Config,
-  dependencies: Required<Omit<ScanDependencies, 'localItems'>> & { loadLibrary: typeof loadLocalLibrary },
+  dependencies: Omit<Required<Omit<ScanDependencies, 'localItems' | 'anilist'>>, never> & {
+    anilist?: AniListScanner
+    loadLibrary: typeof loadLocalLibrary
+  },
   trigger: ScanTrigger,
   scope: ScanScope,
   controller: AbortController,
 ): Promise<void> {
   const started = Date.now()
+  const anilist = dependencies.anilist ?? anilistRuntime()
   const previousState = getState()
   let stage = 'initializing'
   try {
@@ -248,7 +246,6 @@ async function performScan(
       `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
     )
     setState({ total: items.length })
-    const cache = dependencies.loadCache()
     const saved = loadLastResults()
     const previousResults = previousState.results.length ? previousState.results : saved?.results || []
     const rules = dependencies.loadUserRules()
@@ -280,23 +277,27 @@ async function performScan(
     const settingsChanged =
       previousResults.length > 0 &&
       (saved?.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
-    // Reuse saved title matches and sequel IDs to refresh the library in batches.
+    // Reuse saved title matches and sequel IDs to refresh the library in 50-entry batches.
     // Unknown titles still go through the normal title matching rules.
-    const prefetchIds: number[] = []
+    const warmIds: number[] = []
+    const warmTitles: string[] = []
     for (const item of items) {
       const libraryKey = libraryItemKey(item)
       let needsAutomatic = false
       for (const season of Object.keys(item.seasons).map(Number)) {
         const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) prefetchIds.push(...ids)
+        if (ids) warmIds.push(...ids)
         else needsAutomatic = true
       }
       if (!needsAutomatic) continue
-      const id = rules.mappings[libraryKey] || cache[`lookup:v3:${item.title}`]?.id
-      if (!id) continue
-      prefetchIds.push(id)
-      const chain = cache[`chain:v9:${id}`]?.chain
-      if (Array.isArray(chain)) for (const entry of chain) prefetchIds.push(...(entry.ids || [entry.id]))
+      const mappingId = rules.mappings[libraryKey]
+      if (mappingId) warmIds.push(mappingId)
+      else warmTitles.push(item.title)
+    }
+    if (warmIds.length || warmTitles.length) {
+      stage = 'refreshing AniList metadata'
+      setState({ message: 'Refreshing AniList metadata…' })
+      await anilist.warm({ ids: warmIds, titles: warmTitles })
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
@@ -323,31 +324,25 @@ async function performScan(
       const seasonEntries = Object.entries(item.seasons)
         .map(([season, local]) => [Number(season), local] as const)
         .sort(([a], [b]) => a - b)
-      const requiredSeasons = seasonEntries
-        .filter(([season]) => !rules.season_mappings?.[seasonMappingKey(libraryKey, season)])
-        .map(([season]) => season)
-      const chain = requiredSeasons.length
-        ? await dependencies.anilistChain(item.title, cache, { prefetchIds }, mappingId, { requiredSeasons })
-        : []
-      const automaticGroupId = chain[0]?.id
+      const manualSeasons = new Map<number, number[]>()
+      const requiredSeasons: number[] = []
+      for (const [season] of seasonEntries) {
+        const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
+        if (ids) manualSeasons.set(season, ids)
+        else requiredSeasons.push(season)
+      }
+      const { chain, matches, groupId } = await anilist.resolveTitle({
+        title: item.title,
+        mappingId,
+        manualSeasons,
+        requiredSeasons,
+      })
       if (requiredSeasons.length && !chain.length) {
         log(
           'WARNING',
           `${mappingId ? `Manual AniList override ${mappingId} produced no match for` : 'No AniList match for'}: ${item.title}`,
         )
       }
-      // The user's season matches, each resolved to its AniList entry.
-      const matches = new Map<number, SeasonMatch>()
-      for (const [season] of seasonEntries) {
-        const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) matches.set(season, { entry: await dependencies.anilistSeason(ids, cache, { prefetchIds }), ids })
-      }
-      const groupId =
-        automaticGroupId ??
-        mappingId ??
-        cache[`lookup:v3:${item.title}`]?.id ??
-        [...matches.values()].find(match => match.entry)?.entry?.id ??
-        null
       results.push(
         ...assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
       )
@@ -466,7 +461,7 @@ async function performScan(
   } finally {
     try {
       // Metadata fetched by this scan is kept however the scan ended.
-      flushCache()
+      anilist.flush()
     } catch (error) {
       log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`)
     }

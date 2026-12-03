@@ -15,8 +15,9 @@ import { LAUNCHER_ENV, READY_MESSAGE, RESTART_EXIT_CODE } from './launcher.js'
 import { libraryRoutes } from './library-routes.js'
 import { onRestartRequest } from './lifecycle.js'
 import { log } from './logging.js'
+import { anilistRuntime } from './anilist.js'
 import { DATA_DIR, STATIC_DIR } from './paths.js'
-import { flushCache, loadLastResults } from './results.js'
+import { loadLastResults } from './results.js'
 import { matchRoute, type Route } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { startScheduler } from './scheduler.js'
@@ -113,7 +114,7 @@ function main(): void {
       if (error) log('ERROR', `Shutdown failed: ${error.message}`)
       else log('INFO', 'Server stopped')
       try {
-        flushCache()
+        anilistRuntime().flush()
       } catch (error) {
         log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
       }

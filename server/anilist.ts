@@ -1,49 +1,377 @@
-import { saveCache } from './results.js'
-import { alSearch } from './anilist-client.js'
-import { scanRequests } from './http.js'
-import {
-  freshCache,
-  loadAniListMedia,
-  metadataFetchedAt,
-  METADATA_BATCH_SIZE,
-  type MetadataDependencies,
-} from './anilist-metadata.js'
-export { alMedia, alSearch } from './anilist-client.js'
-import type { JsonObject, ChainPart, ChainEntry } from './types.js'
+import { existsSync, readFileSync } from 'node:fs'
+import { isRecord } from '../shared/guards.js'
+import { errorMessage } from '../shared/errors.js'
+import { ANILIST, fetchWithTimeout, scanRequests, sleep as httpSleep } from './http.js'
+import { log } from './logging.js'
+import { CACHE_FILE } from './paths.js'
+import { writeJsonAtomic } from './persistence.js'
+import type { SeasonMatch } from './season-layout.js'
+import type { ChainEntry, ChainPart, JsonObject } from './types.js'
 
-export async function searchAniListTitles(title: string): Promise<JsonObject[]> {
-  const query =
-    'query($t:String){Page(perPage:12){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native} coverImage{large extraLarge}}}}'
-  const matches = await alSearch(query, { t: title.trim() })
-  return matches.map(media => {
-    const titles = media.title || {}
-    const cover = media.coverImage || {}
-    return {
-      id: Number(media.id),
-      title: titles.english || titles.romaji || titles.native || `AniList #${media.id}`,
-      romaji: titles.romaji || null,
-      year: media.seasonYear || null,
-      format: media.format || null,
-      episodes: media.episodes ?? null,
-      cover: cover.extraLarge || cover.large || null,
+export const ANILIST_CACHE_TTL = 24 * 60 * 60 * 1000
+/** AniList returns at most 50 entries per page; a full page halves the paced requests of a metadata refresh. */
+const METADATA_BATCH_SIZE = 50
+/** How long new AniList metadata may wait in memory before it is written. */
+const CACHE_FLUSH_DELAY_MS = 30_000
+
+const MEDIA_FIELDS =
+  'id format season seasonYear episodes title{romaji english native} coverImage{large extraLarge} bannerImage relations{edges{relationType node{id type}}}'
+const BATCH_QUERY = `query($ids:[Int]){Page(page:1,perPage:${METADATA_BATCH_SIZE}){media(id_in:$ids,type:ANIME){${MEDIA_FIELDS}}}}`
+const LOOKUP_SEARCH_QUERY =
+  'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format season seasonYear episodes title{romaji english native} coverImage{large extraLarge} bannerImage}}}'
+const INTERACTIVE_SEARCH_QUERY =
+  'query($t:String){Page(perPage:12){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native} coverImage{large extraLarge}}}}'
+
+export interface AniListSearchResult {
+  id: number
+  title: string
+  romaji: string | null
+  year: number | null
+  format: string | null
+  episodes: number | null
+  cover: string | null
+}
+
+export interface AniListCacheInfo {
+  entries: number
+  valid: boolean
+}
+
+export interface AniListWarmTargets {
+  ids?: Iterable<number>
+  titles?: Iterable<string>
+}
+
+export interface AniListTitleRequest {
+  title: string
+  mappingId?: number
+  manualSeasons?: ReadonlyMap<number, number[]>
+  requiredSeasons?: number[]
+}
+
+export interface AniListTitleResolution {
+  chain: ChainEntry[]
+  matches: Map<number, SeasonMatch>
+  groupId: number | null
+}
+
+export interface AniListOptions {
+  /** Cache JSON file path, or `null` for pure in-memory operation. */
+  cacheFile?: string | null
+  /** Pre-downloaded raw media map for offline execution (implies `cacheFile: null` unless specified). */
+  offlineMedia?: Readonly<Record<string, JsonObject>>
+  /** HTTP transport adapter for AniList GraphQL queries. */
+  fetch?: typeof fetchWithTimeout
+  /** Clock returning epoch milliseconds for TTL and request pacing. */
+  now?: () => number
+  /** Delay adapter for request pacing and rate-limit backoff. */
+  sleep?: (milliseconds: number) => Promise<void>
+}
+
+export interface AniList {
+  /** Batch-warms known manual IDs and cached lookup/chain IDs in 50-entry pages. */
+  warm(targets: AniListWarmTargets): Promise<void>
+  /** Resolves one title's automatic chain, manual season matches, and canonical groupId fallback. */
+  resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
+  /** Resolves one title's automatic sequel chain. */
+  resolveChain(title: string, options?: { overrideId?: number; requiredSeasons?: number[] }): Promise<ChainEntry[]>
+  /** Interactive title search sharing the 2.1-second serialized queue. */
+  search(query: string): Promise<AniListSearchResult[]>
+  /** Synchronous in-memory romaji and English titles for the requested IDs. */
+  cachedTitles(ids: readonly number[]): string[]
+  /** Entry count and validity of the cache (detects corrupt disk JSON before first read). */
+  cacheInfo(): AniListCacheInfo
+  /** Cancels pending flush timer and atomically writes dirty metadata; returns whether anything was written. */
+  flush(): boolean
+  /** Cancels pending timer, clears in-memory cache, writes `{}` when disk-backed; returns cleared count. */
+  clear(): number
+  /** Cancels pending timer without writing (used when a runtime is replaced). */
+  discard(): void
+}
+
+/** Narrow scan-facing interface accepted by `ScanDependencies.anilist`. */
+export type AniListScanner = Pick<AniList, 'warm' | 'resolveTitle' | 'flush'>
+
+// ---------------------------------------------------------------------------
+// Internal source adapters (GraphQL over fetch vs offline snapshot map)
+// ---------------------------------------------------------------------------
+
+interface SourceAdapter {
+  search(query: string, rawQuery: string): Promise<JsonObject[]>
+  batch(ids: number[]): Promise<JsonObject[]>
+}
+
+function waitForTurn(previous: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return previous
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    if (signal.aborted) {
+      abort()
+      return
     }
+    signal.addEventListener('abort', abort, { once: true })
+    void previous.then(() => {
+      signal.removeEventListener('abort', abort)
+      resolve()
+    })
   })
 }
 
-const TITLE_YEAR_RE = /\s*\((19\d\d|20\d\d)\)\s*$/
+function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' | 'sleep'> = {}): SourceAdapter {
+  const transport = dependencies.fetch || fetchWithTimeout
+  const pause = dependencies.sleep || httpSleep
+  const now = dependencies.now || Date.now
+  let lastCompleted: number | null = null
+  let tail = Promise.resolve()
 
-export function extractTitleYear(title: string): number | null {
+  async function perform(payload: JsonObject, kind: 'search' | 'batch'): Promise<JsonObject[]> {
+    const label = `${kind} `
+    let lastError = 'unknown error'
+    for (let attempt = 0; attempt < 6; attempt++) {
+      scanRequests.getStore()?.throwIfAborted()
+      const wait = lastCompleted === null ? 0 : 2100 - (now() - lastCompleted)
+      if (wait > 0) await pause(wait)
+      let response: Response
+      try {
+        response = await transport(
+          ANILIST,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          },
+          30_000,
+        )
+      } catch (error) {
+        lastCompleted = now()
+        scanRequests.getStore()?.throwIfAborted()
+        lastError = errorMessage(error)
+        log('WARNING', `AniList ${label}network error, retrying: ${lastError}`)
+        await pause(3000)
+        continue
+      }
+      lastCompleted = now()
+      if (response.status === 429) {
+        lastError = 'HTTP 429 (rate limited)'
+        const retryAfter = Number(response.headers.get('Retry-After') || 0)
+        const backoff = retryAfter > 0 ? (retryAfter + 1) * 1000 : Math.min(3000 * 2 ** attempt, 60_000)
+        log('WARNING', `AniList ${label}rate limit (HTTP 429), backing off ${Math.round(backoff / 1000)}s`)
+        await pause(backoff)
+        continue
+      }
+      if (response.status === 404 && kind === 'search') {
+        log('WARNING', `AniList ${label}returned HTTP 404 (not found / non-anime ID), skipping`)
+        return []
+      }
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 160)
+        lastError = `HTTP ${response.status}${detail ? `: ${detail}` : ''}`
+        log('WARNING', `AniList ${label}request failed (${lastError}), retrying`)
+        await pause(3000)
+        continue
+      }
+      let body: JsonObject
+      try {
+        body = (await response.json()) as JsonObject
+        if (kind === 'batch' && !body?.errors?.length && !Array.isArray(body?.data?.Page?.media))
+          throw new Error('missing Page.media array')
+      } catch (error) {
+        lastError = `invalid JSON: ${errorMessage(error)}`
+        log('WARNING', `AniList ${label}response was invalid, retrying: ${lastError}`)
+        await pause(3000)
+        continue
+      }
+      if (Array.isArray(body?.errors) && body.errors.length) {
+        if (
+          kind === 'search' &&
+          body.errors.every((error: JsonObject) => error?.status === 404 || error?.message === 'Not Found.')
+        ) {
+          log('WARNING', `AniList ${label}returned GraphQL 404 Not Found, skipping`)
+          return []
+        }
+        lastError = body.errors.map((error: JsonObject) => error?.message || 'GraphQL error').join('; ')
+        log('WARNING', `AniList ${label}GraphQL error, retrying: ${lastError}`)
+        await pause(3000)
+        continue
+      }
+      return (body?.data?.Page?.media as JsonObject[] | undefined) || []
+    }
+    throw new Error(`AniList ${label}request failed after 6 attempts: ${lastError}`)
+  }
+
+  function request(payload: JsonObject, kind: 'search' | 'batch'): Promise<JsonObject[]> {
+    const previous = tail
+    let unlock!: () => void
+    const current = new Promise<void>(resolve => {
+      unlock = resolve
+    })
+    tail = previous.then(() => current)
+    return (async () => {
+      try {
+        // Searches and scans share one rate limit. Cancelled queued scans leave
+        // promptly without allowing later requests to overtake the queue.
+        await waitForTurn(previous, scanRequests.getStore())
+        return await perform(payload, kind)
+      } finally {
+        unlock()
+      }
+    })()
+  }
+
+  return {
+    search: (title, query) => request({ query, variables: { t: title } }, 'search'),
+    batch: ids => request({ query: BATCH_QUERY, variables: { ids } }, 'batch'),
+  }
+}
+
+function createOfflineSource(mediaMap: Readonly<Record<string, JsonObject>>): SourceAdapter {
+  return {
+    search: async () => [],
+    batch: async ids =>
+      ids.flatMap(id => {
+        const entry = mediaMap[String(id)]
+        return entry ? [entry] : []
+      }),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Internal cache stores (lazy JSON file with debounced flush vs memory-only)
+// ---------------------------------------------------------------------------
+
+interface CacheStore {
+  data(): JsonObject
+  markDirty(): void
+  info(): AniListCacheInfo
+  flush(): boolean
+  clear(): number
+  discard(): void
+}
+
+function createFileStore(filePath: string): CacheStore {
+  let entries: JsonObject | null = null
+  let valid = true
+  let dirty = false
+  let flushTimer: NodeJS.Timeout | undefined
+
+  function ensureLoaded(): JsonObject {
+    if (entries) return entries
+    if (!existsSync(filePath)) {
+      entries = {}
+      valid = true
+      return entries
+    }
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'))
+      if (isRecord(parsed)) {
+        entries = parsed
+        valid = true
+      } else {
+        entries = {}
+        valid = false
+      }
+    } catch {
+      entries = {}
+      valid = false
+    }
+    return entries
+  }
+
+  function clearTimer(): void {
+    clearTimeout(flushTimer)
+    flushTimer = undefined
+  }
+
+  function flush(): boolean {
+    clearTimer()
+    if (!dirty || !entries) return false
+    writeJsonAtomic(filePath, entries)
+    dirty = false
+    valid = true
+    return true
+  }
+
+  return {
+    data: ensureLoaded,
+    markDirty() {
+      dirty = true
+      flushTimer ??= setTimeout(() => {
+        try {
+          flush()
+        } catch (error) {
+          log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`)
+        }
+      }, CACHE_FLUSH_DELAY_MS)
+      flushTimer.unref?.()
+    },
+    info() {
+      const current = ensureLoaded()
+      return { entries: Object.keys(current).length, valid }
+    },
+    flush,
+    clear() {
+      const cleared = Object.keys(ensureLoaded()).length
+      clearTimer()
+      entries = {}
+      dirty = false
+      valid = true
+      writeJsonAtomic(filePath, {}, true)
+      return cleared
+    },
+    discard() {
+      clearTimer()
+      dirty = false
+    },
+  }
+}
+
+function createMemoryStore(): CacheStore {
+  let entries: JsonObject = {}
+  return {
+    data: () => entries,
+    markDirty() {},
+    info: () => ({ entries: Object.keys(entries).length, valid: true }),
+    flush: () => false,
+    clear() {
+      const cleared = Object.keys(entries).length
+      entries = {}
+      return cleared
+    },
+    discard() {},
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Title normalization, scoring, and chain assembly
+// ---------------------------------------------------------------------------
+
+const TITLE_YEAR_RE = /\s*\((19\d\d|20\d\d)\)\s*$/
+const SEASON_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA'])
+const SEASON_ORDER: Record<string, number> = { WINTER: 0, SPRING: 1, SUMMER: 2, FALL: 3 }
+const COUR_PART_RE = /\b(?:part|cour)\s*(?:[-:]\s*)?(\d+|first|second|third|fourth|1st|2nd|3rd|4th)\b/i
+const COUR_ORDINALS: Record<string, number> = {
+  first: 1,
+  '1st': 1,
+  second: 2,
+  '2nd': 2,
+  third: 3,
+  '3rd': 3,
+  fourth: 4,
+  '4th': 4,
+}
+
+function extractTitleYear(title: string): number | null {
   const match = String(title || '').match(TITLE_YEAR_RE)
   return match ? Number(match[1]) : null
 }
 
-export function stripTitleYear(title: string): string {
+function stripTitleYear(title: string): string {
   return String(title || '')
     .replace(TITLE_YEAR_RE, '')
     .trim()
 }
 
-export function normalizeTitle(title: string): string {
+function normalizeTitle(title: string): string {
   if (!title) return ''
   return stripTitleYear(title)
     .replace(/×/g, 'x')
@@ -56,7 +384,7 @@ export function normalizeTitle(title: string): string {
     .trim()
 }
 
-export function searchCandidates(title: string): string[] {
+function searchCandidates(title: string): string[] {
   const normalized = normalizeTitle(title)
   const spaced = normalized.replace(/([a-z])\s*([Xx])\s*([A-Z])/g, '$1 $2 $3')
   const candidates = extractTitleYear(title) ? [normalized, spaced, title] : [title, normalized, spaced]
@@ -69,7 +397,7 @@ export function searchCandidates(title: string): string[] {
   })
 }
 
-export function titleKey(title?: string | null): string {
+function titleKey(title?: string | null): string {
   return (title || '')
     .toLowerCase()
     .replace(/’/g, "'")
@@ -120,60 +448,7 @@ export function pickAniListSearchResult(candidates: JsonObject[], title: string)
   )
 }
 
-const SEASON_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA'])
-
-/**
- * Lookups cached before the format was recorded may have picked a same-named OVA,
- * special, or movie over its TV series. Search those once more; series matches stay cached.
- */
-function needsLookupRecheck(entry: JsonObject, cache: JsonObject): boolean {
-  if (entry.format !== undefined) return false
-  const format = cache[`media:v1:${entry.id}`]?.media?.format
-  return typeof format === 'string' && !SEASON_FORMATS.has(format)
-}
-
-export async function anilistLookup(
-  title: string,
-  cache: JsonObject,
-  search = alSearch,
-  persist = saveCache,
-): Promise<JsonObject | null> {
-  const cacheKey = `lookup:v3:${title}`
-  const cached = cache[cacheKey]
-  if (cached && !needsLookupRecheck(cached, cache)) return cached
-  const query =
-    'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format season seasonYear episodes title{romaji english native} coverImage{large extraLarge} bannerImage}}}'
-  for (const candidate of searchCandidates(title)) {
-    let results: JsonObject[]
-    try {
-      results = await search(query, { t: candidate })
-    } catch (error) {
-      // A failed recheck keeps the earlier match rather than failing the title.
-      if (cached && !scanRequests.getStore()?.aborted) return cached
-      throw error
-    }
-    const data = pickAniListSearchResult(results, title)
-    if (data) {
-      const cover = data.coverImage || {}
-      const entry = {
-        id: data.id,
-        cover: cover.extraLarge || cover.large,
-        banner: data.bannerImage,
-        format: data.format ?? null,
-      }
-      cache[cacheKey] = entry
-      persist(cache)
-      return entry
-    }
-  }
-  return cached ?? null
-}
-
-const SEASON_ORDER: JsonObject = { WINTER: 0, SPRING: 1, SUMMER: 2, FALL: 3 }
-const COUR_PART_RE = /\b(?:part|cour)\s*(?:[-:]\s*)?(\d+|first|second|third|fourth|1st|2nd|3rd|4th)\b/i
-const COUR_ORDINALS: JsonObject = { first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4 }
-
-export function courPartNumber(media: JsonObject): number | null {
+function courPartNumber(media: JsonObject): number | null {
   const titles = media.title || {}
   for (const title of [titles.english, titles.romaji, titles.native]) {
     const value = String(title || '')
@@ -197,10 +472,6 @@ function mediaPart(id: number, data: JsonObject, fallback: JsonObject = {}): Cha
   }
 }
 
-export interface AniListDependencies extends MetadataDependencies {
-  lookup?: typeof anilistLookup
-}
-
 function chainEntry(parts: ChainPart[], season = 1): ChainEntry {
   const first = parts[0]
   return {
@@ -216,116 +487,288 @@ function chainEntry(parts: ChainPart[], season = 1): ChainEntry {
   }
 }
 
-/** Resolve only the explicitly selected entries, in episode order, without following sequels. */
-export async function anilistSeason(
-  ids: number[],
-  cache: JsonObject,
-  dependencies: AniListDependencies = {},
-): Promise<ChainEntry | null> {
-  const now = (dependencies.now || Date.now)()
-  const key = `season:v2:${ids.join(',')}`
-  if (freshCache(cache[key], now)) return cache[key].entry
-  const records = await loadAniListMedia([...ids, ...(dependencies.prefetchIds || [])], cache, dependencies)
-  const parts: ChainPart[] = []
-  for (const id of ids) {
-    const data = records.get(id)
-    if (!data) return null
-    parts.push(mediaPart(id, data))
-  }
-  if (!parts.length) return null
-  const entry = chainEntry(parts)
-  cache[key] = { entry, fetched_at: metadataFetchedAt(ids, cache, now) }
-  ;(dependencies.persist || saveCache)(cache)
-  return entry
+function freshCache(entry: unknown, now: number): boolean {
+  if (!isRecord(entry)) return false
+  return typeof entry.fetched_at === 'number' && entry.fetched_at <= now && now - entry.fetched_at < ANILIST_CACHE_TTL
 }
 
-export async function anilistChain(
-  title: string,
-  cache: JsonObject,
-  dependencies: AniListDependencies = {},
-  overrideId?: number,
-  options: { requiredSeasons?: number[] } = {},
-): Promise<ChainEntry[]> {
-  const lookup = dependencies.lookup || anilistLookup
-  const persist = dependencies.persist || saveCache
-  const base = overrideId ? { id: overrideId } : await lookup(title, cache)
-  if (!base) return []
-  const chainKey = `chain:v9:${base.id}`
-  const now = (dependencies.now || Date.now)()
-  const cached = cache[chainKey]
-  const requiredSeason = Math.max(0, ...(options.requiredSeasons || []))
-  // A newly observed Sonarr season triggers one refresh even for a recent chain.
-  // Remember that check so disconnected sequels do not force requests on every scan.
-  if (
-    freshCache(cached, now) &&
-    Array.isArray(cached.chain) &&
-    requiredSeason <= Math.max(cached.checked_through_season || 0, cached.chain.length)
-  )
-    return cached.chain
-  const knownIds: number[] = (Array.isArray(cached?.chain) ? cached.chain : []).flatMap(
-    (entry: ChainEntry) => entry.ids || [entry.id],
-  )
-  // Newly observed seasons must recheck relations even if raw metadata is fresh.
-  const refreshIds = freshCache(cached, now) ? [base.id, ...knownIds] : []
-  await loadAniListMedia([base.id, ...knownIds, ...(dependencies.prefetchIds || [])], cache, dependencies, refreshIds)
-  const nodes = new Map<number, JsonObject>()
-  const seen = new Set<number>([base.id])
-  const queue = [base.id as number]
-  while (queue.length && nodes.size < 50) {
-    const ids = queue.splice(0, Math.min(METADATA_BATCH_SIZE, 50 - nodes.size))
-    const records = await loadAniListMedia(ids, cache, dependencies)
+function metadataFetchedAt(ids: number[], cache: JsonObject, now: number): number {
+  return Math.min(now, ...ids.map(id => Number(cache[`media:v1:${id}`]?.fetched_at ?? now)))
+}
+
+/**
+ * Lookups cached before the format was recorded may have picked a same-named OVA,
+ * special, or movie over its TV series. Search those once more; series matches stay cached.
+ */
+function needsLookupRecheck(entry: JsonObject, cache: JsonObject): boolean {
+  if (entry.format !== undefined) return false
+  const format = cache[`media:v1:${entry.id}`]?.media?.format
+  return typeof format === 'string' && !SEASON_FORMATS.has(format)
+}
+
+// ---------------------------------------------------------------------------
+// AniList module construction and active runtime management
+// ---------------------------------------------------------------------------
+
+/** Creates an isolated AniList instance (memory-only unless `cacheFile` is provided). */
+export function createAniList(options: AniListOptions = {}): AniList {
+  const now = options.now ?? Date.now
+  const cacheFile = options.cacheFile !== undefined ? options.cacheFile : null
+  const store = cacheFile ? createFileStore(cacheFile) : createMemoryStore()
+  const source = options.offlineMedia
+    ? createOfflineSource(options.offlineMedia)
+    : createGraphQLSource({ fetch: options.fetch, now, sleep: options.sleep })
+
+  async function loadMedia(ids: number[], refreshIds: number[] = []): Promise<Map<number, JsonObject>> {
+    const cache = store.data()
+    const refresh = new Set(refreshIds)
+    const unique = [...new Set(ids)].filter(id => Number.isSafeInteger(id) && id > 0)
+    const currentNow = now()
+    const missing = unique.filter(id => {
+      const cached = cache[`media:v1:${id}`]
+      return refresh.has(id) || !freshCache(cached, currentNow) || !(cached.media === null || cached.media?.id === id)
+    })
+    for (let offset = 0; offset < missing.length; offset += METADATA_BATCH_SIZE) {
+      scanRequests.getStore()?.throwIfAborted()
+      const batchIds = missing.slice(offset, offset + METADATA_BATCH_SIZE)
+      const records = await source.batch(batchIds)
+      scanRequests.getStore()?.throwIfAborted()
+      if (!Array.isArray(records) || records.some(record => !record || !batchIds.includes(record.id)))
+        throw new Error('AniList returned invalid batch metadata')
+      const byId = new Map(records.map(record => [record.id as number, record]))
+      const fetchedAt = now()
+      for (const id of batchIds) cache[`media:v1:${id}`] = { media: byId.get(id) ?? null, fetched_at: fetchedAt }
+      store.markDirty()
+    }
+    return new Map(
+      unique.flatMap(id => {
+        const media = cache[`media:v1:${id}`]?.media
+        return media ? [[id, media] as [number, JsonObject]] : []
+      }),
+    )
+  }
+
+  async function lookupTitle(title: string): Promise<JsonObject | null> {
+    const cache = store.data()
+    const cacheKey = `lookup:v3:${title}`
+    const cached = cache[cacheKey]
+    if (cached && !needsLookupRecheck(cached, cache)) return cached
+    for (const candidate of searchCandidates(title)) {
+      let results: JsonObject[]
+      try {
+        results = await source.search(candidate, LOOKUP_SEARCH_QUERY)
+      } catch (error) {
+        // A failed recheck keeps the earlier match rather than failing the title.
+        if (cached && !scanRequests.getStore()?.aborted) return cached
+        throw error
+      }
+      const data = pickAniListSearchResult(results, title)
+      if (data) {
+        const cover = data.coverImage || {}
+        const entry = {
+          id: data.id,
+          cover: cover.extraLarge || cover.large,
+          banner: data.bannerImage,
+          format: data.format ?? null,
+        }
+        cache[cacheKey] = entry
+        store.markDirty()
+        return entry
+      }
+    }
+    return cached ?? null
+  }
+
+  async function resolveSeason(ids: number[]): Promise<ChainEntry | null> {
+    const cache = store.data()
+    const currentNow = now()
+    const key = `season:v2:${ids.join(',')}`
+    if (freshCache(cache[key], currentNow)) return cache[key].entry as ChainEntry
+    const records = await loadMedia(ids)
+    const parts: ChainPart[] = []
     for (const id of ids) {
       const data = records.get(id)
-      if (!data) continue
-      nodes.set(id, data)
-      for (const edge of data.relations?.edges || []) {
-        const nextId = edge.node?.id
-        const nextType = edge.node?.type
-        if (edge.relationType === 'SEQUEL' && (!nextType || nextType === 'ANIME') && nextId && !seen.has(nextId)) {
-          seen.add(nextId)
-          queue.push(nextId)
+      if (!data) return null
+      parts.push(mediaPart(id, data))
+    }
+    if (!parts.length) return null
+    const entry = chainEntry(parts)
+    cache[key] = { entry, fetched_at: metadataFetchedAt(ids, cache, currentNow) }
+    store.markDirty()
+    return entry
+  }
+
+  async function resolveChain(
+    title: string,
+    chainOptions: { overrideId?: number; requiredSeasons?: number[] } = {},
+  ): Promise<ChainEntry[]> {
+    const cache = store.data()
+    const base = chainOptions.overrideId ? { id: chainOptions.overrideId } : await lookupTitle(title)
+    if (!base) return []
+    const chainKey = `chain:v9:${base.id}`
+    const currentNow = now()
+    const cached = cache[chainKey]
+    const requiredSeason = Math.max(0, ...(chainOptions.requiredSeasons || []))
+    // A newly observed Sonarr season triggers one refresh even for a recent chain.
+    // Remember that check so disconnected sequels do not force requests on every scan.
+    if (
+      freshCache(cached, currentNow) &&
+      Array.isArray(cached.chain) &&
+      requiredSeason <= Math.max(cached.checked_through_season || 0, cached.chain.length)
+    )
+      return cached.chain as ChainEntry[]
+    const knownIds: number[] = (Array.isArray(cached?.chain) ? cached.chain : []).flatMap(
+      (entry: ChainEntry) => entry.ids || [entry.id],
+    )
+    // Newly observed seasons must recheck relations even if raw metadata is fresh.
+    const refreshIds = freshCache(cached, currentNow) ? [base.id, ...knownIds] : []
+    await loadMedia([base.id, ...knownIds], refreshIds)
+    const nodes = new Map<number, JsonObject>()
+    const seen = new Set<number>([base.id])
+    const queue = [base.id as number]
+    while (queue.length && nodes.size < 50) {
+      const ids = queue.splice(0, Math.min(METADATA_BATCH_SIZE, 50 - nodes.size))
+      const records = await loadMedia(ids)
+      for (const id of ids) {
+        const data = records.get(id)
+        if (!data) continue
+        nodes.set(id, data)
+        for (const edge of data.relations?.edges || []) {
+          const nextId = edge.node?.id
+          const nextType = edge.node?.type
+          if (edge.relationType === 'SEQUEL' && (!nextType || nextType === 'ANIME') && nextId && !seen.has(nextId)) {
+            seen.add(nextId)
+            queue.push(nextId)
+          }
         }
       }
     }
-  }
-  if (!nodes.has(base.id)) return []
-  const discovery = new Map([...nodes.keys()].map((id, index) => [id, index]))
-  const seasonIds = [...nodes.keys()].filter(id => id !== base.id && SEASON_FORMATS.has(nodes.get(id)?.format))
-  seasonIds.sort((left, right) => {
-    const a = nodes.get(left) || {}
-    const b = nodes.get(right) || {}
-    const aa = [discovery.get(left) || 0, a.seasonYear || 0, SEASON_ORDER[a.season] ?? 4, left]
-    const bb = [discovery.get(right) || 0, b.seasonYear || 0, SEASON_ORDER[b.season] ?? 4, right]
-    for (let index = 0; index < aa.length; index += 1) if (aa[index] !== bb[index]) return aa[index] - bb[index]
-    return 0
-  })
-  const groups: number[][] = [[base.id]]
-  const groupById = new Map<number, number[]>([[base.id, groups[0]]])
-  for (const id of seasonIds) {
-    const data = nodes.get(id)!
-    let group: number[] | undefined
-    if ((courPartNumber(data) || 0) >= 2) {
-      const prequels = (data.relations?.edges || [])
-        .filter((edge: JsonObject) => edge.relationType === 'PREQUEL')
-        .map((edge: JsonObject) => edge.node?.id)
-      group = prequels.map((prequel: number) => groupById.get(prequel)).find(Boolean) || groups.at(-1)
+    if (!nodes.has(base.id)) return []
+    const discovery = new Map([...nodes.keys()].map((id, index) => [id, index]))
+    const seasonIds = [...nodes.keys()].filter(id => id !== base.id && SEASON_FORMATS.has(nodes.get(id)?.format))
+    seasonIds.sort((left, right) => {
+      const a = nodes.get(left) || {}
+      const b = nodes.get(right) || {}
+      const aa = [discovery.get(left) || 0, a.seasonYear || 0, SEASON_ORDER[a.season] ?? 4, left]
+      const bb = [discovery.get(right) || 0, b.seasonYear || 0, SEASON_ORDER[b.season] ?? 4, right]
+      for (let index = 0; index < aa.length; index += 1) if (aa[index] !== bb[index]) return aa[index] - bb[index]
+      return 0
+    })
+    const groups: number[][] = [[base.id]]
+    const groupById = new Map<number, number[]>([[base.id, groups[0]]])
+    for (const id of seasonIds) {
+      const data = nodes.get(id)!
+      let group: number[] | undefined
+      if ((courPartNumber(data) || 0) >= 2) {
+        const prequels = (data.relations?.edges || [])
+          .filter((edge: JsonObject) => edge.relationType === 'PREQUEL')
+          .map((edge: JsonObject) => edge.node?.id)
+        group = prequels.map((prequel: number) => groupById.get(prequel)).find(Boolean) || groups.at(-1)
+      }
+      if (!group) {
+        group = []
+        groups.push(group)
+      }
+      group.push(id)
+      groupById.set(id, group)
     }
-    if (!group) {
-      group = []
-      groups.push(group)
+    const chain = groups.map((ids, index) => {
+      const parts = ids.map(id => mediaPart(id, nodes.get(id) || {}, id === base.id ? base : {}))
+      return chainEntry(parts, index + 1)
+    })
+    cache[chainKey] = {
+      chain,
+      fetched_at: metadataFetchedAt([...seen], cache, currentNow),
+      checked_through_season: Math.max(requiredSeason, chain.length),
     }
-    group.push(id)
-    groupById.set(id, group)
+    store.markDirty()
+    return chain
   }
-  const chain = groups.map((ids, index) => {
-    const parts = ids.map(id => mediaPart(id, nodes.get(id) || {}, id === base.id ? base : {}))
-    return chainEntry(parts, index + 1)
-  })
-  cache[chainKey] = {
-    chain,
-    fetched_at: metadataFetchedAt([...seen], cache, now),
-    checked_through_season: Math.max(requiredSeason, chain.length),
+
+  return {
+    async warm({ ids = [], titles = [] }) {
+      const cache = store.data()
+      const collected: number[] = []
+      const addChainIds = (id: unknown) => {
+        if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return
+        collected.push(id)
+        const cachedChain = cache[`chain:v9:${id}`]?.chain
+        if (Array.isArray(cachedChain)) {
+          for (const entry of cachedChain as ChainEntry[]) collected.push(...(entry.ids || [entry.id]))
+        }
+      }
+      for (const id of ids) addChainIds(id)
+      for (const title of titles) addChainIds(cache[`lookup:v3:${title}`]?.id)
+      if (collected.length) await loadMedia(collected)
+    },
+
+    async resolveTitle({ title, mappingId, manualSeasons, requiredSeasons = [] }) {
+      const chain = requiredSeasons.length ? await resolveChain(title, { overrideId: mappingId, requiredSeasons }) : []
+      const matches = new Map<number, SeasonMatch>()
+      if (manualSeasons) {
+        for (const [season, ids] of manualSeasons) {
+          matches.set(season, { entry: await resolveSeason(ids), ids })
+        }
+      }
+      const lookup = store.data()[`lookup:v3:${title}`]
+      const cachedLookupId = isRecord(lookup) && typeof lookup.id === 'number' ? lookup.id : undefined
+      const firstManualId = [...matches.values()].find(match => match.entry)?.entry?.id
+      const groupId = chain[0]?.id ?? mappingId ?? cachedLookupId ?? firstManualId ?? null
+      return { chain, matches, groupId }
+    },
+
+    resolveChain,
+
+    async search(query) {
+      const trimmed = query.trim()
+      if (!trimmed) return []
+      const matches = await source.search(trimmed, INTERACTIVE_SEARCH_QUERY)
+      return matches.map(media => {
+        const titles = media.title || {}
+        const cover = media.coverImage || {}
+        return {
+          id: Number(media.id),
+          title: titles.english || titles.romaji || titles.native || `AniList #${media.id}`,
+          romaji: titles.romaji || null,
+          year: media.seasonYear || null,
+          format: media.format || null,
+          episodes: media.episodes ?? null,
+          cover: cover.extraLarge || cover.large || null,
+        }
+      })
+    },
+
+    cachedTitles(ids) {
+      const cache = store.data()
+      return ids.flatMap(id => {
+        const entry = cache[`media:v1:${id}`]
+        const media = isRecord(entry) && isRecord(entry.media) ? entry.media : undefined
+        const titles = media && isRecord(media.title) ? media.title : {}
+        return [titles.romaji, titles.english].filter(
+          (title): title is string => typeof title === 'string' && Boolean(title),
+        )
+      })
+    },
+
+    cacheInfo: () => store.info(),
+    flush: () => store.flush(),
+    clear: () => store.clear(),
+    discard: () => store.discard(),
   }
-  persist(cache)
-  return chain
+}
+
+let currentRuntime: AniList | undefined
+
+/** The AniList runtime in use: the default disk-backed runtime, or the one created last. */
+export function anilistRuntime(): AniList {
+  currentRuntime ??= createAniList({ cacheFile: CACHE_FILE })
+  return currentRuntime
+}
+
+/** Replaces the active AniList runtime, discarding any pending flush timer on the old one. */
+export function createAniListRuntime(options: AniListOptions = {}): AniList {
+  currentRuntime?.discard()
+  const cacheFile = options.cacheFile !== undefined ? options.cacheFile : options.offlineMedia ? null : CACHE_FILE
+  currentRuntime = createAniList({ ...options, cacheFile })
+  return currentRuntime
 }

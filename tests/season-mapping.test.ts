@@ -2,19 +2,20 @@ import assert from 'node:assert/strict'
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
-import { anilistChain, pickAniListSearchResult } from '../server/anilist.js'
+import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
 import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
 import { commonBestRelease, orderedPartReleases, pickBest } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
+import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { listedScope, listedWhole } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
 import { wantedParts } from '../shared/download-plan.js'
-import type { JsonObject, LocalItem, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 
 function node(
   id: number,
@@ -60,15 +61,7 @@ function listedEntry(alid: number, candidate: ReleaseCandidate): SeaDexEntry {
 
 async function makeChain(nodes: Map<number, JsonObject>) {
   const baseId = nodes.keys().next().value as number
-  return anilistChain(
-    'Test Series',
-    {},
-    {
-      lookup: async () => ({ id: baseId, cover: `cover-${baseId}`, banner: `banner-${baseId}` }),
-      media: async (_query: string, variables: JsonObject) => nodes.get(variables.id) || {},
-      persist: () => undefined,
-    },
-  )
+  return createAniList({ offlineMedia: Object.fromEntries(nodes) }).resolveChain('Test Series', { overrideId: baseId })
 }
 
 beforeEach(() => {
@@ -320,15 +313,16 @@ describe('release selection and combined cours', () => {
         { arr: 'Sonarr', id: 1, title: 'First', seasons: { 1: { groups: ['A'], size: 100 } } },
         { arr: 'Sonarr', id: 2, title: 'Second', seasons: { 1: { groups: ['B'], size: 200 } } },
       ],
-      anilistChain: async () => {
-        calls += 1
-        if (calls === 2) {
-          secondItemStarted()
-          await secondItemCanFinish
-        }
-        return []
-      },
-      loadCache: () => ({}),
+      anilist: stubAniList({
+        chain: async () => {
+          calls += 1
+          if (calls === 2) {
+            secondItemStarted()
+            await secondItemCanFinish
+          }
+          return []
+        },
+      }),
       recordReleaseChanges: () => {},
       saveLastResults: () => undefined,
       autoNotifyNew: async () => 0,
@@ -363,7 +357,6 @@ describe('release selection and combined cours', () => {
       localItems: async () => {
         throw new Error('Sonarr unavailable')
       },
-      loadCache: () => ({}),
       recordReleaseChanges: () => {},
       saveLastResults: () => assert.fail('failed scans must not be saved'),
       autoNotifyNew: async () => 0,
@@ -385,7 +378,6 @@ describe('release selection and combined cours', () => {
         return new Map()
       },
       localItems: async () => [],
-      loadCache: () => ({}),
       recordReleaseChanges: () => {},
       saveLastResults: () => assert.fail('cancelled scans must not be saved'),
       autoNotifyNew: async () => 0,
@@ -405,8 +397,7 @@ describe('release selection and combined cours', () => {
         assert.deepEqual(scope?.sonarrIds, [2])
         return [{ arr: 'Sonarr', id: 2, title: 'New', seasons: { 1: { groups: [], size: 0 } } }]
       },
-      anilistChain: async () => [],
-      loadCache: () => ({}),
+      anilist: stubAniList({ chain: [] }),
       recordReleaseChanges: () => {},
       saveLastResults: () => undefined,
       autoNotifyNew: async () => 0,
@@ -428,7 +419,6 @@ describe('release selection and combined cours', () => {
     try {
       await createScanService({
         seadexBest: async () => new Map(),
-        loadCache: () => ({}),
         recordReleaseChanges: () => {},
         saveLastResults: () => undefined,
         autoNotifyNew: async () => 0,
@@ -705,16 +695,11 @@ describe('release selection and combined cours', () => {
   })
 })
 
-async function scanWith(
-  best: Map<number, SeaDexEntry>,
-  chain: Awaited<ReturnType<typeof anilistChain>>,
-  items: LocalItem[],
-): Promise<void> {
+async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], items: LocalItem[]): Promise<void> {
   await createScanService({
     seadexBest: async () => best,
     localItems: async () => items,
-    anilistChain: async () => chain,
-    loadCache: () => ({}),
+    anilist: stubAniList({ chain }),
     recordReleaseChanges: () => {},
     saveLastResults: () => undefined,
     autoNotifyNew: async () => 0,

@@ -15,10 +15,12 @@ import { resultItem } from './support/results.js'
 import { autocheckState, getState, setState } from '../server/scan-state.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { clearScannedData, scannedDataInfo } from '../server/results.js'
+import { createAniList } from '../server/anilist.js'
+import { clearSavedResults, savedResultsInfo } from '../server/results.js'
 import { DATA_DIR } from '../server/paths.js'
 import { loadStringSet } from '../server/persistence.js'
 import { seadexBest } from '../server/catalog.js'
+import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
 import {
@@ -121,25 +123,24 @@ describe('scanned data maintenance', () => {
         error: 'old error',
       })
 
-      assert.deepEqual(scannedDataInfo(cacheFile, resultsFile), {
-        cache_entries: 0,
+      const anilist = createAniList({ cacheFile })
+      assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })
+      assert.deepEqual(savedResultsInfo(resultsFile), {
         results: 2,
         last_run: 'yesterday',
-        cache_valid: false,
-        results_valid: true,
+        valid: true,
       })
 
-      const cleared = clearScannedData(cacheFile, resultsFile)
+      const cleared = { cacheEntries: anilist.clear(), results: clearSavedResults(resultsFile) }
 
       assert.deepEqual(cleared, { cacheEntries: 0, results: 2 })
       assert.deepEqual(JSON.parse(readFileSync(cacheFile, 'utf8')), {})
       assert.deepEqual(JSON.parse(readFileSync(resultsFile, 'utf8')), { results: [], last_run: null })
-      assert.deepEqual(scannedDataInfo(cacheFile, resultsFile), {
-        cache_entries: 0,
+      assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: true })
+      assert.deepEqual(savedResultsInfo(resultsFile), {
         results: 0,
         last_run: null,
-        cache_valid: true,
-        results_valid: true,
+        valid: true,
       })
       assert.deepEqual(getState().results, [])
       assert.equal(getState().last_run, null)
@@ -265,11 +266,12 @@ describe('manual rules and scan history', () => {
       localItems: async () => [
         { arr: 'Sonarr', id: 10, title: 'Ambiguous', seasons: { 1: { groups: ['Local'], size: 100 } } },
       ],
-      anilistChain: async (_title: string, _cache: JsonObject, _dependencies: unknown, overrideId?: number) => {
-        receivedOverride = overrideId
-        return [{ season: 1, id: 999, ids: [999], parts: [{ id: 999, episodeCount: 1 }] }]
-      },
-      loadCache: () => ({}),
+      anilist: stubAniList({
+        chain: (_title, request) => {
+          receivedOverride = request.mappingId
+          return [{ season: 1, id: 999, ids: [999], parts: [{ id: 999, episodeCount: 1 }] }]
+        },
+      }),
       loadUserRules: () => ({ mappings: { 'Sonarr:item10': 999 }, exclusions: [] }),
       recordReleaseChanges: () => {},
       saveLastResults: () => undefined,

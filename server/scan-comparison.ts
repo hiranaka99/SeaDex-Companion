@@ -1,8 +1,13 @@
-import { titleKey } from './anilist.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import { mismatchedGroups, upgradeAvailable } from '../shared/download-plan.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
+
+const titleKey = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/[^a-z0-9]+/g, '')
 
 /** One season of the current results next to the same season in the previous results. */
 export interface SeasonComparison {

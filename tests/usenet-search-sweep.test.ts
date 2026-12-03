@@ -12,14 +12,7 @@ import { saveSettings } from '../server/config-service.js'
 import { downloadRoutes } from '../server/download-routes.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
-import {
-  CACHE_FILE,
-  CONFIG_FILE,
-  DATA_DIR,
-  ENCRYPTED_SECRETS_FILE,
-  RESULTS_FILE,
-  SECRETS_KEY_FILE,
-} from '../server/paths.js'
+import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { matchRoute } from '../server/router.js'
 import { autocheckState, setState } from '../server/scan-state.js'
@@ -28,6 +21,7 @@ import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { usenetPrefetchProgress, usenetSearchStatus } from '../server/usenet-prefetch.js'
 import { searchSource } from '../server/usenet-search.js'
 import type { ProwlarrSearchStatus } from '../shared/contracts.js'
+import { testAniListRuntime } from './support/anilist.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 
 const PROWLARR = 'http://prowlarr-sweep.test:9696'
@@ -441,8 +435,7 @@ test('a runtime that is shutting down starts no more sweeps, and still writes wh
 test('clearing the scanned data stops the running sweep', async t => {
   const fake = setup(t, { found: new Set(['Alpha']) })
   storeConfig(t, config())
-  const anilist = fs.existsSync(CACHE_FILE) ? fs.readFileSync(CACHE_FILE) : null
-  t.after(() => (anilist ? fs.writeFileSync(CACHE_FILE, anilist) : fs.rmSync(CACHE_FILE, { force: true })))
+  testAniListRuntime(t)
   const hold = gate()
   fake.hold = hold.opened
   sweepResults(config(), [privateRow('Alpha'), privateRow('Beta')], 'test')

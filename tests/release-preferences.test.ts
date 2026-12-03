@@ -26,6 +26,7 @@ import {
   preferencesAreDefault,
   unreachableTrackerReason,
 } from '../shared/settings.js'
+import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { sendReadiness } from '../shared/send-routes.js'
 import type { TrackerMode } from '../shared/contracts.js'
@@ -721,8 +722,7 @@ test('results saved under an earlier season scope make the next scan a baseline'
     seadexBest: async () =>
       new Map([[42, seadexEntry(publicAlternatives(), { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
-    anilistChain: async () => chain,
-    loadCache: () => ({}),
+    anilist: stubAniList({ chain }),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
@@ -782,8 +782,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const service = createScanService({
     seadexBest: async () => new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: '' })]]),
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
-    anilistChain: async () => chain,
-    loadCache: () => ({}),
+    anilist: stubAniList({ chain }),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
