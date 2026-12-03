@@ -1,4 +1,4 @@
-import { searchAniListTitles } from './anilist.js'
+import { anilistRuntime } from './anilist.js'
 import { loadConfig } from './config.js'
 import { resultsForRequest } from './downloads.js'
 import { loadScanHistory } from './history.js'
@@ -6,7 +6,7 @@ import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges, withReleaseChanges } from './release-changes.js'
-import { clearScannedData, loadLastResults, scannedDataInfo } from './results.js'
+import { clearSavedResults, loadLastResults, savedResultsInfo } from './results.js'
 import { route, type Route } from './router.js'
 import { getState } from './scan-state.js'
 import {
@@ -18,7 +18,7 @@ import {
 } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
-import type { ReleaseChange } from '../shared/contracts.js'
+import type { ReleaseChange, ScannedDataInfo } from '../shared/contracts.js'
 
 /** Matches feed the running scan, so they only change between scans. */
 function requireIdleScan(): void {
@@ -41,7 +41,7 @@ export const libraryRoutes: Route[] = [
   route('GET', '/api/anilist/search', async ({ response, url }) => {
     const query = String(url.searchParams.get('q') || '').trim()
     if (query.length < 2) throw new HttpError(400, 'Enter at least two characters')
-    sendJson(response, 200, { results: await searchAniListTitles(query) })
+    sendJson(response, 200, { results: await anilistRuntime().search(query) })
   }),
   route('POST', '/api/mapping-overrides', async ({ request, response }) => {
     requireIdleScan()
@@ -131,11 +131,25 @@ export const libraryRoutes: Route[] = [
       restored: restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[]),
     })
   }),
-  route('GET', '/api/scanned-data', ({ response }) => sendJson(response, 200, { ok: true, ...scannedDataInfo() })),
+  route('GET', '/api/scanned-data', ({ response }) => {
+    const cache = anilistRuntime().cacheInfo()
+    const saved = savedResultsInfo()
+    const info: ScannedDataInfo = {
+      cache_entries: cache.entries,
+      results: saved.results,
+      last_run: saved.last_run,
+      cache_valid: cache.valid,
+      results_valid: saved.valid,
+    }
+    sendJson(response, 200, { ok: true, ...info })
+  }),
   route('DELETE', '/api/scanned-data', ({ response }) => {
     if (getState().running)
       throw new HttpError(409, 'Wait for the current scan to finish before clearing scanned data', { ok: false })
-    const cleared = clearScannedData()
+    const cleared = {
+      cacheEntries: anilistRuntime().clear(),
+      results: clearSavedResults(),
+    }
     usenetRuntime().resultsChanged(loadConfig(), [], readLedger(), 'scanned data cleared')
     log(
       'INFO',

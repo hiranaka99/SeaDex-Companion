@@ -137,14 +137,9 @@ const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/
 
 /** AniList's chain for --series, as a scan fetches it. */
 async function seriesChain() {
-  const { anilistChain, anilistLookup } = await import('../dist/server/anilist.js')
+  const { createAniList } = await import('../dist/server/anilist.js')
   // The replay keeps AniList's answers in memory only, away from the app's cache.
-  const persist = () => {}
-  const chain = await anilistChain(
-    values.series,
-    {},
-    { persist, lookup: (title, cache) => anilistLookup(title, cache, undefined, persist) },
-  )
+  const chain = await createAniList().resolveChain(values.series)
   if (!chain.length) {
     console.error(`AniList has no match for "${values.series}"`)
     process.exit(2)

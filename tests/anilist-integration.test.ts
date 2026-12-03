@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { anilistChain, anilistLookup, anilistSeason, pickAniListSearchResult } from '../server/anilist.js'
-import { createAniListClient } from '../server/anilist-client.js'
+import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { assessTitle, seasonResult } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
@@ -198,25 +197,24 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
     const counts = [20, 21, 22, 28, 18, 22, 20, 16, 22, 16, 7, 17, 36, 51, 26, 24]
     const item = show(Object.fromEntries([...counts, 52].map((count, index) => [index + 1, local(count)])))
     let clock = 10_000
-    const client = createAniListClient({
+    const mediaNode = (id: number): Record<string, unknown> => ({
+      id,
+      type: 'ANIME',
+      format: 'TV',
+      title: { english: id === 100 ? 'Original series' : groupCours ? `Sequel Part ${id - 100}` : `Sequel ${id}` },
+      episodes: id === 100 ? 366 : 13,
+      relations: { edges: id < 104 ? [{ relationType: 'SEQUEL', node: { id: id + 1, type: 'ANIME' } }] : [] },
+    })
+    const anilist = createAniList({
       now: () => clock,
       sleep: async delay => {
         clock += delay
       },
       fetch: async (_url, init) => {
-        const id = JSON.parse(String(init?.body)).variables.id as number
-        const title = id === 100 ? 'Original series' : groupCours ? `Sequel Part ${id - 100}` : `Sequel ${id}`
-        return Response.json({
-          data: {
-            Media: {
-              id,
-              format: 'TV',
-              title: { english: title },
-              episodes: id === 100 ? 366 : 13,
-              relations: { edges: id < 104 ? [{ relationType: 'SEQUEL', node: { id: id + 1, type: 'ANIME' } }] : [] },
-            },
-          },
-        })
+        const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { t?: string; ids?: number[] } }
+        if (variables.t) return Response.json({ data: { Page: { media: [mediaNode(100)] } } })
+        const ids = variables.ids ?? []
+        return Response.json({ data: { Page: { media: ids.map(mediaNode) } } })
       },
     })
     const sources = new Map<number, SeaDexEntry>()
@@ -231,17 +229,8 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
     await createScanService({
       localItems: async () => [item],
       seadexBest: async () => sources,
-      loadCache: () => ({}),
       loadUserRules: () => ({ mappings: {}, season_mappings: { 'Sonarr:item1:2': [100] }, exclusions: [] }),
-      anilistChain: (title, cache, _dependencies, id, options) =>
-        anilistChain(
-          title,
-          cache,
-          { lookup: async () => ({ id: 100 }), media: client.media, persist: () => {} },
-          id,
-          options,
-        ),
-      anilistSeason: (ids, cache) => anilistSeason(ids, cache, { media: client.media, persist: () => {} }),
+      anilist,
       recordReleaseChanges: () => {},
       saveLastResults: () => {},
       autoNotifyNew: async () => 0,
@@ -271,15 +260,45 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
   }
 })
 
-test('new year-aware lookups replace cached matches made by the older title resolver', async () => {
-  const cache = { 'lookup:v2:Dororo (2019)': { id: 5760 } }
-  const match = await anilistLookup(
-    'Dororo (2019)',
-    cache,
-    async () => [{ id: 101347, format: 'TV', seasonYear: 2019, title: { english: 'Dororo' } }],
-    () => {},
-  )
-  assert.equal(match?.id, 101347)
+test('year-aware title picking replaces non-year defaults and prefers literal matches', async () => {
+  const queries: string[] = []
+  const anilist = createAniList({
+    now: () => 10_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { t?: string; ids?: number[] } }
+      if (variables.t) {
+        queries.push(String(variables.t))
+        return Response.json({
+          data: {
+            Page: {
+              media: [
+                { id: 5760, format: 'TV', seasonYear: 1969, title: { english: 'Dororo' } },
+                { id: 101347, format: 'TV', seasonYear: 2019, title: { english: 'Dororo' } },
+              ],
+            },
+          },
+        })
+      }
+      return Response.json({
+        data: {
+          Page: {
+            media: (variables.ids || []).map(id => ({
+              id,
+              type: 'ANIME',
+              format: 'TV',
+              episodes: 24,
+              title: { english: 'Dororo' },
+              relations: { edges: [] },
+            })),
+          },
+        },
+      })
+    },
+  })
+  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', requiredSeasons: [1] })
+  assert.equal(resolved.groupId, 101347)
+  assert.equal(queries[0], 'Dororo')
 })
 
 test('literal title matches outrank approximate long-vowel romanization matches', () => {
@@ -301,50 +320,32 @@ const kissXSisCandidates = [
 test('a TV series disambiguated with "(TV)" outranks its same-named OVA', async () => {
   assert.equal(pickAniListSearchResult(kissXSisCandidates, 'KissXSis')?.id, 7593)
   const queries: string[] = []
-  const match = await anilistLookup(
-    'KissXSis',
-    {},
-    async (_query: string, variables: { t?: string }) => {
-      queries.push(String(variables.t))
-      return variables.t === 'Kiss X Sis' ? kissXSisCandidates : []
+  const anilist = createAniList({
+    now: () => 10_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { t?: string; ids?: number[] } }
+      if (variables.t) {
+        queries.push(String(variables.t))
+        return Response.json({ data: { Page: { media: variables.t === 'Kiss X Sis' ? kissXSisCandidates : [] } } })
+      }
+      return Response.json({
+        data: {
+          Page: {
+            media: (variables.ids || []).map(id => ({
+              id,
+              type: 'ANIME',
+              format: 'TV',
+              episodes: 12,
+              title: { romaji: 'kiss×sis (TV)' },
+              relations: { edges: [] },
+            })),
+          },
+        },
+      })
     },
-    () => {},
-  )
+  })
+  const resolved = await anilist.resolveTitle({ title: 'KissXSis', requiredSeasons: [1] })
   assert.deepEqual(queries, ['KissXSis', 'Kiss X Sis'])
-  assert.equal(match?.id, 7593)
-  assert.equal(match?.format, 'TV')
-})
-
-test('cached lookups are rechecked once only when they resolved to a non-series format', async () => {
-  const cache: Record<string, unknown> = {
-    'lookup:v3:KissXSis': { id: 5042 },
-    'media:v1:5042': { media: { id: 5042, format: 'OVA' }, fetched_at: 0 },
-    'lookup:v3:Dororo': { id: 101347 },
-    'media:v1:101347': { media: { id: 101347, format: 'TV' }, fetched_at: 0 },
-  }
-  let searches = 0
-  const search = async () => {
-    searches += 1
-    return kissXSisCandidates
-  }
-  assert.equal((await anilistLookup('KissXSis', cache, search, () => {}))?.id, 7593)
-  assert.equal((await anilistLookup('KissXSis', cache, search, () => {}))?.id, 7593)
-  assert.equal((await anilistLookup('Dororo', cache, search, () => {}))?.id, 101347)
-  assert.equal(searches, 1, 'only the OVA match is searched again, and only once')
-})
-
-test('a failed recheck keeps the earlier cached match', async () => {
-  const cache: Record<string, unknown> = {
-    'lookup:v3:Example': { id: 1 },
-    'media:v1:1': { media: { id: 1, format: 'OVA' }, fetched_at: 0 },
-  }
-  const match = await anilistLookup(
-    'Example',
-    cache,
-    async () => {
-      throw new Error('AniList unavailable')
-    },
-    () => {},
-  )
-  assert.equal(match?.id, 1)
+  assert.equal(resolved.groupId, 7593)
 })

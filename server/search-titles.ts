@@ -4,8 +4,7 @@
 // `usenet-search-terms.ts`.
 
 import type { ResultItem } from './types.js'
-import { loadCache } from './results.js'
-import { isRecord } from '../shared/guards.js'
+import { anilistRuntime } from './anilist.js'
 
 /**
  * Sonarr's GetCleanSceneTitle, with spaces where Sonarr writes `+`: a leading "The" is dropped, `&` becomes
@@ -25,24 +24,11 @@ export function cleanSearchTitle(title: string): string {
     .replace(/\s+/g, ' ')
 }
 
-/** Romaji and English titles AniList gave the season's entries, from the scan's metadata cache. */
+/** Romaji and English titles AniList gave the season's entries, from the scan's in-memory metadata cache. */
 function aniListTitles(result: Pick<ResultItem, 'anilist_id' | 'anilist_ids'>): string[] {
   const ids = result.anilist_ids?.length ? result.anilist_ids : result.anilist_id ? [result.anilist_id] : []
   if (!ids.length) return []
-  let cache: Record<string, unknown>
-  try {
-    cache = loadCache()
-  } catch {
-    return []
-  }
-  return ids.flatMap(id => {
-    const entry = cache[`media:v1:${id}`]
-    const media = isRecord(entry) && isRecord(entry.media) ? entry.media : undefined
-    const titles = media && isRecord(media.title) ? media.title : {}
-    return [titles.romaji, titles.english].filter(
-      (title): title is string => typeof title === 'string' && Boolean(title),
-    )
-  })
+  return anilistRuntime().cachedTitles(ids)
 }
 
 /**

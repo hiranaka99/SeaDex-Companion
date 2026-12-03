@@ -1,0 +1,512 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { ANILIST_CACHE_TTL, createAniList, pickAniListSearchResult } from '../server/anilist.js'
+import { scanRequests } from '../server/http.js'
+import { searchTitles } from '../server/search-titles.js'
+import type { JsonObject } from '../server/types.js'
+import { testAniListRuntime } from './support/anilist.js'
+
+function media(id: number, sequels: number[] = [], extra: JsonObject = {}): JsonObject {
+  return {
+    id,
+    type: 'ANIME',
+    format: 'TV',
+    episodes: 12,
+    title: { english: `Anime ${id}`, romaji: `Romaji ${id}` },
+    relations: { edges: sequels.map(next => ({ relationType: 'SEQUEL', node: { id: next, type: 'ANIME' } })) },
+    ...extra,
+  }
+}
+
+function parseGraphQL(init?: RequestInit): { query: string; variables: JsonObject } {
+  return JSON.parse(String(init?.body || '{}')) as { query: string; variables: JsonObject }
+}
+
+function clockFixture(start = 10_000) {
+  let clock = start
+  const pauses: number[] = []
+  return {
+    now: () => clock,
+    advance: (ms: number) => {
+      clock += ms
+    },
+    pauses,
+    sleep: async (delay: number) => {
+      pauses.push(delay)
+      clock += delay
+    },
+  }
+}
+
+test('HTTP and GraphQL not-found responses are empty search results without retries, while batch errors retry and never poison the cache', async () => {
+  let searchCalls = 0
+  const search404 = createAniList({
+    now: () => 10_000,
+    sleep: async () => {},
+    fetch: async () => {
+      searchCalls++
+      return new Response('', { status: 404 })
+    },
+  })
+  assert.deepEqual(await search404.search('Missing'), [])
+  assert.equal(searchCalls, 1)
+
+  let gql404Calls = 0
+  const gql404 = createAniList({
+    now: () => 10_000,
+    sleep: async () => {},
+    fetch: async () => {
+      gql404Calls++
+      return Response.json({ errors: [{ message: 'Not Found.', status: 404 }], data: { Page: { media: null } } })
+    },
+  })
+  assert.deepEqual(await gql404.search('Missing'), [])
+  assert.equal(gql404Calls, 1)
+
+  // Missing manual IDs resolve to unmatched season entries without failing, while real errors fail after 6 attempts.
+  let batchCalls = 0
+  const missingRuntime = createAniList({
+    now: () => 10_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      batchCalls++
+      const { variables } = parseGraphQL(init)
+      return Response.json({
+        data: { Page: { media: (variables.ids as number[]).filter(id => id !== 404).map(id => media(id)) } },
+      })
+    },
+  })
+  const resolved = await missingRuntime.resolveTitle({
+    title: 'Manual',
+    manualSeasons: new Map([
+      [1, [1]],
+      [2, [404]],
+    ]),
+  })
+  assert.equal(resolved.matches.get(1)?.entry?.id, 1)
+  assert.equal(resolved.matches.get(2)?.entry, null)
+  assert.equal(batchCalls, 2)
+  // Negative cache prevents re-querying omitted ID 404 for 24h.
+  await missingRuntime.warm({ ids: [404] })
+  assert.equal(batchCalls, 2)
+
+  for (const response of [
+    new Response('Unavailable', { status: 503 }),
+    Response.json({ errors: [{ status: 404, message: 'Not Found.' }, { message: 'Service unavailable' }] }),
+    Response.json({ data: {} }),
+    new Response('', { status: 404 }),
+    Response.json({ data: null, errors: [{ status: 404, message: 'Not Found.' }] }),
+  ]) {
+    let attempts = 0
+    const failing = createAniList({
+      now: () => 10_000,
+      sleep: async () => {},
+      fetch: async () => {
+        attempts++
+        return response.clone()
+      },
+    })
+    await assert.rejects(failing.warm({ ids: [2] }), /batch request failed after 6 attempts/)
+    assert.equal(attempts, 6)
+  }
+})
+
+test('burst throttling and Retry-After backoff are respected and concurrent searches and scans share 2.1s pacing', async () => {
+  const burstClock = clockFixture()
+  let burstCalls = 0
+  const burst = createAniList({
+    now: burstClock.now,
+    sleep: burstClock.sleep,
+    fetch: async () => {
+      burstCalls++
+      if (burstCalls < 3) return new Response('', { status: 429 })
+      return Response.json({ data: { Page: { media: [media(1)] } } })
+    },
+  })
+  assert.equal((await burst.search('Anime'))[0]?.id, 1)
+  assert.deepEqual(burstClock.pauses, [3000, 6000])
+  assert.equal(burstCalls, 3)
+
+  const sharedClock = clockFixture()
+  const starts: number[] = []
+  let sharedCalls = 0
+  const shared = createAniList({
+    now: sharedClock.now,
+    sleep: sharedClock.sleep,
+    fetch: async (_url, init) => {
+      starts.push(sharedClock.now())
+      sharedCalls++
+      if (sharedCalls === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
+      const { variables } = parseGraphQL(init)
+      return Response.json({
+        data: { Page: { media: Array.isArray(variables.ids) ? [media(1)] : [media(1)] } },
+      })
+    },
+  })
+  const results = await Promise.all([shared.search('Show'), shared.warm({ ids: [1] }), shared.search('Other')])
+  assert.equal(results.length, 3)
+  assert.deepEqual(starts, [10_000, 12_100, 18_100, 20_200])
+  assert.deepEqual(sharedClock.pauses, [2100, 6000, 2100])
+})
+
+test('queued scan cancellation is immediate, cannot reorder the queue, and stops multi-batch warming before cache commit', async () => {
+  let release!: () => void
+  let started!: () => void
+  const blocked = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const ready = new Promise<void>(resolve => {
+    started = resolve
+  })
+  let calls = 0
+  const clock = clockFixture()
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      calls++
+      if (calls === 1) {
+        started()
+        await blocked
+      }
+      const { variables } = parseGraphQL(init)
+      return Response.json({
+        data: {
+          Page: { media: Array.isArray(variables.ids) ? variables.ids.map((id: number) => media(id)) : [media(calls)] },
+        },
+      })
+    },
+  })
+
+  const first = runtime.search('First')
+  await ready
+  const controller = new AbortController()
+  const queued = scanRequests.run(controller.signal, () => runtime.search('Cancelled'))
+  controller.abort()
+  await assert.rejects(queued, { name: 'AbortError' })
+  const third = runtime.search('Third')
+  await Promise.resolve()
+  assert.equal(calls, 1)
+  release()
+  await Promise.all([first, third])
+  assert.equal(calls, 2, 'The cancelled queued request never reaches AniList')
+
+  // Multi-batch warm cancellation stops before committing fetched entries or starting the next batch.
+  const batchController = new AbortController()
+  let batchCalls = 0
+  const batchRuntime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      batchCalls++
+      batchController.abort()
+      const { variables } = parseGraphQL(init)
+      return Response.json({
+        data: { Page: { media: (variables.ids as number[]).map(id => media(id)) } },
+      })
+    },
+  })
+  const ids = Array.from({ length: 60 }, (_, index) => index + 1)
+  await assert.rejects(
+    scanRequests.run(batchController.signal, () => batchRuntime.warm({ ids })),
+    { name: 'AbortError' },
+  )
+  assert.equal(batchCalls, 1)
+  assert.equal(batchRuntime.cacheInfo().entries, 0)
+  assert.deepEqual(batchRuntime.cachedTitles([1]), [])
+})
+
+test('metadata batches deduplicate, chunk into 50s, preserve manual order, and share cached metadata across chains and seasons', async () => {
+  const batches: number[][] = []
+  const nodes = new Map<number, JsonObject>([
+    [1, media(1, [3, 2])],
+    [2, media(2, [4])],
+    [3, media(3, [4])],
+    [4, media(4)],
+  ])
+  const runtime = createAniList({
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { query, variables } = parseGraphQL(init)
+      assert.match(query, /Page\(page:1,perPage:50\)/)
+      assert.match(query, /media\(id_in:\$ids,type:ANIME\)/)
+      batches.push(variables.ids as number[])
+      return Response.json({
+        data: {
+          Page: {
+            media: [...(variables.ids as number[])].reverse().map(id => nodes.get(id) ?? media(id)),
+          },
+        },
+      })
+    },
+  })
+
+  const ids = Array.from({ length: 60 }, (_, index) => index + 1)
+  await runtime.warm({ ids: [...ids, ...ids, 0, -1, NaN] })
+  assert.deepEqual(
+    batches.map(batch => batch.length),
+    [50, 10],
+  )
+  const manual = await runtime.resolveTitle({
+    title: 'Manual',
+    manualSeasons: new Map([[1, [3, 1, 2]]]),
+  })
+  assert.deepEqual(manual.matches.get(1)?.entry?.ids, [3, 1, 2])
+  assert.deepEqual(
+    manual.matches.get(1)?.entry?.parts.map(part => part.title),
+    ['Anime 3', 'Anime 1', 'Anime 2'],
+  )
+  assert.equal(batches.length, 2, 'Manual matches reuse warmed metadata')
+
+  // Separate runtime verifies overlapping chain traversal order and sharing between chains and manual overrides.
+  const chainBatches: number[][] = []
+  const chained = createAniList({
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      chainBatches.push(variables.ids as number[])
+      return Response.json({
+        data: { Page: { media: [...(variables.ids as number[])].reverse().map(id => nodes.get(id)!) } },
+      })
+    },
+  })
+  const firstChain = await chained.resolveChain('First', { overrideId: 1 })
+  assert.deepEqual(
+    firstChain.map(entry => entry.id),
+    [1, 3, 2, 4],
+    'API response ordering cannot reorder the chain',
+  )
+  assert.deepEqual(chainBatches, [[1], [3, 2], [4]])
+  assert.deepEqual(
+    (await chained.resolveChain('Second', { overrideId: 2 })).map(entry => entry.id),
+    [2, 4],
+  )
+  const resolvedManual = await chained.resolveTitle({
+    title: 'Second',
+    manualSeasons: new Map([[1, [4, 2]]]),
+  })
+  assert.deepEqual(resolvedManual.matches.get(1)?.entry?.ids, [4, 2])
+  assert.equal(chainBatches.length, 3, 'Overlapping chains and overrides make no duplicate requests')
+})
+
+test('derived entries inherit raw metadata age, refresh at the 24-hour boundary, and reject future timestamps', async t => {
+  const clock = clockFixture(1_000_000)
+  let requests = 0
+  const env = testAniListRuntime(t, {
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async () => {
+      requests++
+      return Response.json({ data: { Page: { media: [media(1)] } } })
+    },
+  })
+
+  await env.runtime.warm({ ids: [1] })
+  clock.advance(ANILIST_CACHE_TTL - 1)
+  await env.runtime.resolveTitle({ title: 'Anime', manualSeasons: new Map([[1, [1]]]) })
+  await env.runtime.resolveChain('Anime', { overrideId: 1 })
+  assert.equal(requests, 1)
+  assert.equal(env.runtime.flush(), true)
+
+  const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
+  assert.equal(saved['season:v2:1'].fetched_at, 1_000_000)
+  assert.equal(saved['chain:v9:1'].fetched_at, 1_000_000)
+
+  clock.advance(1)
+  await env.runtime.resolveChain('Anime', { overrideId: 1 })
+  await env.runtime.resolveTitle({ title: 'Anime', manualSeasons: new Map([[1, [1]]]) })
+  assert.equal(requests, 2, 'Refreshing raw metadata once serves both derived caches')
+
+  env.runtime.flush()
+  const bumped = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
+  bumped['media:v1:1'].fetched_at = clock.now() + 1
+  writeFileSync(env.cacheFile, JSON.stringify(bumped))
+  const reloaded = env.restart()
+  await reloaded.warm({ ids: [1] })
+  assert.equal(requests, 3, 'Future timestamps are invalid')
+})
+
+test('new seasons recheck fresh relations once, discover newly linked sequels, and stay non-looping', async t => {
+  const clock = clockFixture(1_000_000)
+  const batches: number[][] = []
+  let linked = false
+  const env = testAniListRuntime(t, {
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      batches.push(variables.ids as number[])
+      return Response.json({
+        data: {
+          Page: {
+            media: (variables.ids as number[]).map(id => media(id, id === 1 && linked ? [2] : [])),
+          },
+        },
+      })
+    },
+  })
+
+  await env.runtime.resolveChain('Anime', { overrideId: 1, requiredSeasons: [1] })
+  linked = true
+  const expanded = await env.runtime.resolveChain('Anime', { overrideId: 1, requiredSeasons: [1, 2] })
+  assert.deepEqual(
+    expanded.map(entry => entry.id),
+    [1, 2],
+  )
+  assert.deepEqual(batches, [[1], [1], [2]])
+
+  await env.runtime.resolveChain('Anime', { overrideId: 1, requiredSeasons: [1, 2, 3] })
+  assert.equal(batches.length, 4, 'Missing season 3 refreshes relations once')
+  await env.runtime.resolveChain('Anime', { overrideId: 1, requiredSeasons: [1, 2, 3] })
+  assert.equal(batches.length, 4, 'Unlinked seasons do not cause a refresh on every scan')
+
+  clock.advance(ANILIST_CACHE_TTL)
+  await env.runtime.resolveChain('Anime', { overrideId: 1, requiredSeasons: [1, 2, 3] })
+  assert.equal(batches.length, 5, 'Incomplete chains refresh after expiry')
+})
+
+test('debounced cache stays in memory until flushed, survives restart, and immediately feeds searchTitles', async t => {
+  let requests = 0
+  const env = testAniListRuntime(t, {
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      requests++
+      const { variables } = parseGraphQL(init)
+      if (variables.t) {
+        return Response.json({
+          data: {
+            Page: {
+              media: [media(10, [], { title: { english: 'Shown English', romaji: 'Shown Romaji' } })],
+            },
+          },
+        })
+      }
+      return Response.json({
+        data: {
+          Page: {
+            media: [media(10, [], { title: { english: 'Shown English', romaji: 'Shown Romaji' } })],
+          },
+        },
+      })
+    },
+  })
+
+  await env.runtime.resolveTitle({ title: 'Show', requiredSeasons: [1] })
+  assert.equal(existsSync(env.cacheFile), false, 'Saving marks the cache without rewriting disk before flush')
+  assert.deepEqual(
+    searchTitles({ title: 'Local Name', anilist_id: 10 }),
+    ['Local Name', 'Shown Romaji', 'Shown English'],
+    'searchTitles reads unflushed in-memory metadata immediately without hitting disk',
+  )
+
+  assert.equal(env.runtime.flush(), true)
+  assert.equal(existsSync(env.cacheFile), true)
+  assert.equal(env.runtime.flush(), false, 'Nothing is written again until metadata changes')
+
+  const restarted = env.restart({
+    fetch: async () => assert.fail('Restarted runtime must reuse flushed cache without network requests'),
+  })
+  const cached = await restarted.resolveTitle({ title: 'Show', requiredSeasons: [1] })
+  assert.equal(cached.groupId, 10)
+  assert.equal(requests, 2)
+})
+
+test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches once, and detect corrupt JSON', async t => {
+  const kissXSisCandidates = [
+    { id: 5042, format: 'OVA', seasonYear: 2009, title: { romaji: 'kiss×sis', english: 'Kiss x Sis' } },
+    { id: 7593, format: 'TV', seasonYear: 2010, title: { romaji: 'kiss×sis (TV)', native: 'kiss×sis (TV)' } },
+  ]
+  const env = testAniListRuntime(t, {
+    now: () => 1_000_000,
+    sleep: async () => {},
+  })
+
+  // Seed legacy on-disk format: OVA lookup without `format`, TV lookup without `format`, and expired chain.
+  writeFileSync(
+    env.cacheFile,
+    JSON.stringify({
+      'lookup:v3:KissXSis': { id: 5042 },
+      'media:v1:5042': { media: media(5042, [], { format: 'OVA' }), fetched_at: 999_000 },
+      'lookup:v3:Dororo': { id: 101347 },
+      'media:v1:101347': { media: media(101347, [], { format: 'TV' }), fetched_at: 999_000 },
+      'lookup:v3:FailedCheck': { id: 1 },
+      'media:v1:1': { media: media(1, [], { format: 'OVA' }), fetched_at: 999_000 },
+      'chain:v9:101347': {
+        chain: [{ id: 101347, ids: [101347], season: 1, parts: [{ id: 101347, episodeCount: 12 }] }],
+        fetched_at: 999_000,
+      },
+    }),
+  )
+
+  const searchedTerms: string[] = []
+  const upgraded = env.restart({
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (variables.t) {
+        if (variables.t === 'FailedCheck') throw new Error('AniList unavailable')
+        searchedTerms.push(String(variables.t))
+        return Response.json({
+          data: { Page: { media: variables.t === 'Kiss X Sis' ? kissXSisCandidates : [] } },
+        })
+      }
+      return Response.json({
+        data: { Page: { media: (variables.ids as number[]).map(id => media(id)) } },
+      })
+    },
+  })
+
+  const kiss = await upgraded.resolveTitle({ title: 'KissXSis', requiredSeasons: [1] })
+  assert.equal(kiss.groupId, 7593)
+  assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Rechecked the legacy OVA lookup with normalized spacing')
+  await upgraded.resolveTitle({ title: 'KissXSis', requiredSeasons: [1] })
+  assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Upgraded TV lookup stays cached')
+
+  const dororo = await upgraded.resolveTitle({ title: 'Dororo', requiredSeasons: [1] })
+  assert.equal(dororo.groupId, 101347)
+  assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Legacy TV lookup is not searched again')
+
+  const fallback = await upgraded.resolveTitle({ title: 'FailedCheck', requiredSeasons: [1] })
+  assert.equal(fallback.groupId, 1, 'Failed OVA recheck keeps the earlier cached match')
+
+  // Corrupt JSON on disk is detected before any read and repaired on clear().
+  writeFileSync(env.cacheFile, '{broken json')
+  const corrupt = env.restart()
+  assert.deepEqual(corrupt.cacheInfo(), { entries: 0, valid: false })
+  assert.equal(corrupt.clear(), 0)
+  assert.deepEqual(corrupt.cacheInfo(), { entries: 0, valid: true })
+  assert.deepEqual(JSON.parse(readFileSync(env.cacheFile, 'utf8')), {})
+})
+
+test('offlineMedia resolves chains without network calls and matches titles deterministically', async () => {
+  const offline = createAniList({
+    offlineMedia: {
+      100: media(100, [101], { seasonYear: 2022, season: 'SPRING', episodes: 12 }),
+      101: media(101, [], {
+        seasonYear: 2022,
+        season: 'FALL',
+        episodes: 13,
+        title: { english: 'Anime 100 Cour 2' },
+        relations: { edges: [{ relationType: 'PREQUEL', node: { id: 100, type: 'ANIME' } }] },
+      }),
+    },
+    fetch: async () => assert.fail('offlineMedia must never hit fetch'),
+  })
+
+  const picked = pickAniListSearchResult(
+    [
+      { id: 1, format: 'TV', seasonYear: 2010, title: { english: 'Toko' } },
+      { id: 2, format: 'TV', seasonYear: 2020, title: { english: 'Touko' } },
+    ],
+    'Touko',
+  )
+  assert.equal(picked?.id, 2)
+
+  const chain = await offline.resolveChain('Anime 100', { overrideId: 100, requiredSeasons: [1] })
+  assert.equal(chain.length, 1)
+  assert.deepEqual(chain[0].ids, [100, 101])
+  assert.equal(chain[0].episodeCount, 25)
+})

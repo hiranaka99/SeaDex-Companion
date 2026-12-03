@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { localItems } from '../server/library.js'
-import { CACHE_FILE, CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { flushCache, loadCache, saveCache } from '../server/results.js'
-import { createAniListClient } from '../server/anilist-client.js'
-import { anilistChain, anilistSeason } from '../server/anilist.js'
-import { ANILIST_CACHE_TTL, loadAniListMedia } from '../server/anilist-metadata.js'
+import { CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { scanRequests } from '../server/http.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { getState, setState } from '../server/scan-state.js'
 import type { JsonObject, LocalItem, ReleaseCandidate } from '../server/types.js'
+import { stubAniList, testAniListRuntime } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 function media(id: number, sequels: number[] = []): JsonObject {
@@ -26,237 +25,13 @@ function media(id: number, sequels: number[] = []): JsonObject {
   }
 }
 
-test('metadata batches deduplicate IDs, respect batch size, and preserve manual selection order', async () => {
-  const cache: JsonObject = {},
-    batches: number[][] = []
-  const dependencies = {
-    batch: async (query: string, variables: JsonObject) => {
-      assert.match(query, /Page\(page:1,perPage:50\)/)
-      assert.match(query, /media\(id_in:\$ids,type:ANIME\)/)
-      batches.push(variables.ids)
-      return [...variables.ids].reverse().map(id => media(id))
-    },
-    persist: () => {},
-    now: () => 1_000_000,
-  }
-  const ids = Array.from({ length: 60 }, (_, index) => index + 1)
-  const loaded = await loadAniListMedia([...ids, ...ids, 0, -1, NaN], cache, dependencies)
-  assert.deepEqual(
-    batches.map(batch => batch.length),
-    [50, 10],
-  )
-  assert.equal(loaded.size, 60)
-  const season = await anilistSeason([3, 1, 2], cache, dependencies)
-  assert.deepEqual(season?.ids, [3, 1, 2])
-  assert.deepEqual(
-    season?.parts.map(part => part.title),
-    ['Anime 3', 'Anime 1', 'Anime 2'],
-  )
-  assert.equal(batches.length, 2, 'Manual matches reuse shared raw metadata')
-  await anilistChain('Saved metadata', JSON.parse(JSON.stringify(cache)), dependencies, 2)
-  assert.equal(batches.length, 2, 'Raw metadata survives cache reloads')
-})
-
-test('overlapping chains and manual matches share metadata while retaining traversal order', async () => {
-  const cache: JsonObject = {},
-    batches: number[][] = []
-  const nodes = new Map([
-    [1, media(1, [3, 2])],
-    [2, media(2, [4])],
-    [3, media(3, [4])],
-    [4, media(4)],
-  ])
-  const dependencies = {
-    batch: async (_query: string, variables: JsonObject) => {
-      batches.push(variables.ids)
-      return [...variables.ids].reverse().map(id => nodes.get(id)!)
-    },
-    persist: () => {},
-    now: () => 1_000_000,
-  }
-  const chain = await anilistChain('First', cache, dependencies, 1)
-  assert.deepEqual(
-    chain.map(entry => entry.id),
-    [1, 3, 2, 4],
-    'API response ordering cannot reorder the chain',
-  )
-  assert.deepEqual(batches, [[1], [3, 2], [4]])
-  assert.deepEqual(
-    (await anilistChain('Second', cache, dependencies, 2)).map(entry => entry.id),
-    [2, 4],
-  )
-  assert.deepEqual((await anilistSeason([4, 2], cache, dependencies))?.ids, [4, 2])
-  assert.equal(batches.length, 3, 'Overlapping chains and overrides make no duplicate requests')
-})
-
-test('derived caches retain raw metadata age and refresh at the 24-hour boundary', async () => {
-  const cache: JsonObject = {}
-  let clock = 1_000_000,
-    requests = 0
-  const dependencies = {
-    now: () => clock,
-    persist: () => {},
-    batch: async () => {
-      requests++
-      return [media(1)]
-    },
-  }
-  await loadAniListMedia([1], cache, dependencies)
-  clock += ANILIST_CACHE_TTL - 1
-  await anilistSeason([1], cache, dependencies)
-  await anilistChain('Anime', cache, dependencies, 1)
-  assert.equal(requests, 1)
-  assert.equal(cache['season:v2:1'].fetched_at, 1_000_000)
-  assert.equal(cache['chain:v9:1'].fetched_at, 1_000_000)
-  clock++
-  await anilistChain('Anime', cache, dependencies, 1)
-  await anilistSeason([1], cache, dependencies)
-  assert.equal(requests, 2, 'Refreshing raw metadata once serves both derived caches')
-  cache['media:v1:1'].fetched_at = clock + 1
-  await loadAniListMedia([1], cache, dependencies)
-  assert.equal(requests, 3, 'Future timestamps are invalid')
-})
-
-test('new seasons recheck fresh relations and discover newly linked sequels only once', async () => {
-  const cache: JsonObject = {},
-    batches: number[][] = []
-  let linked = false
-  const dependencies = {
-    batch: async (_query: string, variables: JsonObject) => {
-      batches.push(variables.ids)
-      return variables.ids.map((id: number) => media(id, id === 1 && linked ? [2] : []))
-    },
-    persist: () => {},
-    now: () => 1_000_000,
-  }
-  await anilistChain('Anime', cache, dependencies, 1, { requiredSeasons: [1] })
-  linked = true
-  const chain = await anilistChain('Anime', cache, dependencies, 1, { requiredSeasons: [1, 2] })
-  assert.deepEqual(
-    chain.map(entry => entry.id),
-    [1, 2],
-  )
-  assert.deepEqual(batches, [[1], [1], [2]])
-  await anilistChain('Anime', cache, dependencies, 1, { requiredSeasons: [1, 2] })
-  assert.equal(batches.length, 3)
-})
-
-test('saved sequel chains refresh together and still discover additional sequels', async () => {
-  const cache: JsonObject = { 'chain:v9:1': { chain: [1, 2, 3].map(id => ({ id, ids: [id] })), fetched_at: 0 } }
-  const batches: number[][] = []
-  const chain = await anilistChain(
-    'Anime',
-    cache,
-    {
-      now: () => ANILIST_CACHE_TTL + 1,
-      persist: () => {},
-      batch: async (_query, variables) => {
-        batches.push(variables.ids)
-        return variables.ids.map((id: number) => media(id, id < 4 ? [id + 1] : []))
-      },
-    },
-    1,
-  )
-  assert.deepEqual(
-    chain.map(entry => entry.id),
-    [1, 2, 3, 4],
-  )
-  assert.deepEqual(batches, [[1, 2, 3], [4]])
-})
-
-test('missing IDs stay unresolved and failures never poison the shared cache', async () => {
-  const cache: JsonObject = {}
-  const dependencies = { batch: async () => [media(1)], persist: () => {}, now: () => 1_000_000 }
-  assert.equal(await anilistSeason([1, 404], cache, dependencies), null)
-  assert.equal(cache['media:v1:404'].media, null)
-  assert.deepEqual((await anilistSeason([1], cache, dependencies))?.ids, [1])
-  await assert.rejects(
-    loadAniListMedia([2], cache, {
-      ...dependencies,
-      batch: async () => {
-        throw new Error('Service unavailable')
-      },
-    }),
-    /Service unavailable/,
-  )
-  assert.equal(cache['media:v1:2'], undefined)
-  await assert.rejects(
-    loadAniListMedia([2], cache, { ...dependencies, batch: async () => [media(999)] }),
-    /invalid batch metadata/,
-  )
-  assert.equal(cache['media:v1:2'], undefined)
-})
-
-test('batch responses share pacing and rate-limit backoff with searches and individual requests', async () => {
-  let clock = 10_000
-  const starts: number[] = [],
-    pauses: number[] = []
-  let calls = 0
-  const client = createAniListClient({
-    now: () => clock,
-    sleep: async delay => {
-      pauses.push(delay)
-      clock += delay
-    },
-    fetch: async () => {
-      starts.push(clock)
-      if (++calls === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
-      return Response.json({ data: { Media: media(1), Page: { media: [media(1)] } } })
-    },
-  })
-  const result = await Promise.all([client.search('search', {}), client.batch('batch', {}), client.media('media', {})])
-  assert.equal(result.length, 3)
-  assert.deepEqual(starts, [10_000, 12_100, 18_100, 20_200])
-  assert.deepEqual(pauses, [2100, 6000, 2100])
-})
-
-test('invalid or failed batch responses are errors instead of cached missing entries', async () => {
-  for (const response of [
-    Response.json({ data: {} }),
-    new Response('', { status: 404 }),
-    Response.json({ data: null, errors: [{ status: 404, message: 'Not Found.' }] }),
-  ]) {
-    let calls = 0
-    const client = createAniListClient({
-      now: () => 10_000,
-      sleep: async () => {},
-      fetch: async () => {
-        calls++
-        return response.clone()
-      },
-    })
-    await assert.rejects(client.batch('query', {}), /batch request failed after 6 attempts/)
-    assert.equal(calls, 6)
-  }
-})
-
-test('cancelling metadata loading stops before cache commit or subsequent batches', async () => {
-  const controller = new AbortController(),
-    cache: JsonObject = {}
-  let calls = 0
-  const pending = scanRequests.run(controller.signal, () =>
-    loadAniListMedia(
-      Array.from({ length: 60 }, (_, index) => index + 1),
-      cache,
-      {
-        batch: async (_query, variables) => {
-          calls++
-          controller.abort()
-          return variables.ids.map((id: number) => media(id))
-        },
-        persist: () => assert.fail('Cancelled responses must not be committed'),
-      },
-    ),
-  )
-  await assert.rejects(pending, { name: 'AbortError' })
-  assert.equal(calls, 1)
-  assert.deepEqual(cache, {})
-})
+function parseGraphQL(init?: RequestInit): { variables: JsonObject } {
+  return JSON.parse(String(init?.body || '{}')) as { variables: JsonObject }
+}
 
 function scanFixture(overrides: ScanDependencies) {
   return createScanService({
     seadexBest: async () => new Map(),
-    loadCache: () => ({}),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     recordReleaseChanges: () => {},
     saveLastResults: () => {},
@@ -268,9 +43,10 @@ function scanFixture(overrides: ScanDependencies) {
 }
 
 test('a 100-title scan refreshes metadata in two paced requests and reuses it on the next scan', async () => {
-  const before = getState(),
-    cache: JsonObject = {},
-    batches: number[][] = []
+  const before = getState()
+  const dir = mkdtempSync(join(tmpdir(), 'seadex-scan-100-'))
+  const cacheFile = join(dir, 'anilist_cache.json')
+  const batches: number[][] = []
   let clock = 1_000_000
   const items: LocalItem[] = Array.from({ length: 100 }, (_, index) => ({
     arr: 'Sonarr',
@@ -278,29 +54,24 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
     title: `Anime ${index + 1}`,
     seasons: { 1: { groups: [], size: 0 } },
   }))
-  for (const item of items) cache[`lookup:v3:${item.title}`] = { id: item.id }
-  const client = createAniListClient({
+  const seeded: JsonObject = {}
+  for (const item of items) seeded[`lookup:v3:${item.title}`] = { id: item.id, format: 'TV' }
+  writeFileSync(cacheFile, JSON.stringify(seeded))
+  const anilist = createAniList({
+    cacheFile,
     now: () => clock,
     sleep: async delay => {
       clock += delay
     },
     fetch: async (_url, init) => {
-      const { ids } = JSON.parse(String(init?.body)).variables
-      batches.push(ids)
-      return Response.json({ data: { Page: { media: ids.map((id: number) => media(id)) } } })
+      const { ids } = parseGraphQL(init).variables
+      batches.push(ids as number[])
+      return Response.json({ data: { Page: { media: (ids as number[]).map(id => media(id)) } } })
     },
   })
   const service = scanFixture({
     localItems: async () => items,
-    loadCache: () => cache,
-    anilistChain: (title, saved, dependencies, id, options) =>
-      anilistChain(
-        title,
-        saved,
-        { ...dependencies, batch: client.batch, persist: () => {}, now: () => clock },
-        id,
-        options,
-      ),
+    anilist,
   })
   try {
     setState({ results: [], error: null })
@@ -320,6 +91,8 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
     assert.equal(getState().error, null)
     assert.equal(batches.length, 4, 'Daily expiry still refreshes all metadata')
   } finally {
+    anilist.discard()
+    rmSync(dir, { recursive: true, force: true })
     setState(before)
   }
 })
@@ -335,10 +108,12 @@ test('a running scan publishes each title once and keeps the results it already 
   const snapshots: (typeof before.results)[] = []
   const service = scanFixture({
     localItems: async () => items,
-    anilistChain: async () => {
-      snapshots.push(getState().results)
-      return []
-    },
+    anilist: stubAniList({
+      chain: () => {
+        snapshots.push(getState().results)
+        return []
+      },
+    }),
   })
   try {
     setState({ results: [], error: null })
@@ -363,8 +138,7 @@ test('a running scan publishes each title once and keeps the results it already 
 })
 
 test('fully manual seasons skip automatic lookup and retain continuous episode ranges and show anchor', async () => {
-  const before = getState(),
-    cache: JsonObject = {}
+  const before = getState()
   const files = Array.from({ length: 4 }, (_, index) => ({
     name: `Anime - ${String(index + 1).padStart(2, '0')}.mkv`,
     length: 100,
@@ -393,23 +167,21 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
         },
       },
     ],
-    loadCache: () => cache,
     loadUserRules: () => ({
       mappings: { 'Sonarr:item1': 900 },
       season_mappings: { 'Sonarr:item1:1': [1], 'Sonarr:item1:2': [1] },
       exclusions: [],
     }),
     seadexBest: async () => new Map([[1, seadexEntry([release], { url: 'https://seadex.moe/1' })]]),
-    anilistChain: async () => assert.fail('Full manual coverage must skip automatic title and sequel lookup'),
-    anilistSeason: (ids, saved, dependencies) =>
-      anilistSeason(ids, saved, {
-        ...dependencies,
-        batch: async () => {
-          calls++
-          return [{ ...media(1, [999]), episodes: 4 }]
-        },
-        persist: () => {},
-      }),
+    anilist: createAniList({
+      sleep: async () => {},
+      fetch: async (_url, init) => {
+        const { variables } = parseGraphQL(init)
+        if (variables.t) assert.fail('Full manual coverage must skip automatic title and sequel lookup')
+        calls++
+        return Response.json({ data: { Page: { media: [{ ...media(1, [999]), episodes: 4 }] } } })
+      },
+    }),
   })
   try {
     setState({ results: [], error: null })
@@ -435,9 +207,8 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
 })
 
 test('unrelated fully manual matches are batched without inferring a continuous split', async () => {
-  const before = getState(),
-    cache: JsonObject = {},
-    batches: number[][] = []
+  const before = getState()
+  const batches: number[][] = []
   const files = Array.from({ length: 4 }, (_, index) => ({
     name: `Anime - ${String(index + 1).padStart(2, '0')}.mkv`,
     length: 100,
@@ -465,7 +236,6 @@ test('unrelated fully manual matches are batched without inferring a continuous 
         },
       },
     ],
-    loadCache: () => cache,
     loadUserRules: () => ({
       mappings: {},
       season_mappings: { 'Sonarr:item1:1': [1], 'Sonarr:item1:2': [2] },
@@ -473,16 +243,18 @@ test('unrelated fully manual matches are batched without inferring a continuous 
     }),
     seadexBest: async () =>
       new Map([1, 2].map(id => [id, seadexEntry([candidate], { url: `https://seadex.moe/${id}` })])),
-    anilistChain: async () => assert.fail('Full manual coverage must not use automatic lookup'),
-    anilistSeason: (ids, saved, dependencies) =>
-      anilistSeason(ids, saved, {
-        ...dependencies,
-        batch: async (_query, variables) => {
-          batches.push(variables.ids)
-          return variables.ids.map((id: number) => ({ ...media(id), episodes: id === 1 ? 4 : 2 }))
-        },
-        persist: () => {},
-      }),
+    anilist: createAniList({
+      sleep: async () => {},
+      fetch: async (_url, init) => {
+        const { variables } = parseGraphQL(init)
+        if (variables.t) assert.fail('Full manual coverage must not use automatic lookup')
+        const ids = variables.ids as number[]
+        batches.push(ids)
+        return Response.json({
+          data: { Page: { media: ids.map(id => ({ ...media(id), episodes: id === 1 ? 4 : 2 })) } },
+        })
+      },
+    }),
   })
   try {
     setState({ results: [], error: null })
@@ -515,21 +287,14 @@ test('a failed metadata batch preserves the previous scan results and failure ou
     outcome: string | undefined
   const service = scanFixture({
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
-    loadCache: () => ({ 'lookup:v3:Anime': { id: 1 } }),
-    anilistChain: (title, cache, dependencies, id, options) =>
-      anilistChain(
-        title,
-        cache,
-        {
-          ...dependencies,
-          batch: async () => {
-            throw new Error('Batch unavailable')
-          },
-          persist: () => {},
-        },
-        id,
-        options,
-      ),
+    anilist: createAniList({
+      sleep: async () => {},
+      fetch: async (_url, init) => {
+        const { variables } = parseGraphQL(init)
+        if (variables.t) return Response.json({ data: { Page: { media: [media(1)] } } })
+        throw new Error('Batch unavailable')
+      },
+    }),
     recordReleaseChanges: () => {},
     saveLastResults: () => {
       saved = true
@@ -562,7 +327,9 @@ test('scan history records torrent replacements once and ignores private-tracker
     saved: JsonObject[] = []
   const service = scanFixture({
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
-    anilistChain: async () => [{ id: 1, ids: [1], season: 1, episodeCount: 2, parts: [{ id: 1, episodeCount: 2 }] }],
+    anilist: stubAniList({
+      chain: [{ id: 1, ids: [1], season: 1, episodeCount: 2, parts: [{ id: 1, episodeCount: 2 }] }],
+    }),
     seadexBest: async () =>
       new Map([
         [
@@ -620,38 +387,24 @@ test('scan history records torrent replacements once and ignores private-tracker
   }
 })
 
-test('AniList metadata is written when a scan ends instead of after every title', async () => {
-  const saved = existsSync(CACHE_FILE) ? readFileSync(CACHE_FILE) : null
+test('AniList metadata is written when a scan ends instead of after every title', async t => {
   const before = getState()
+  const env = testAniListRuntime(t, {
+    sleep: async () => {},
+    fetch: async () => Response.json({ data: { Page: { media: [media(1)] } } }),
+  })
+  writeFileSync(env.cacheFile, JSON.stringify({ 'lookup:v3:Anime': { id: 1, format: 'TV' } }))
+  env.restart()
   try {
-    rmSync(CACHE_FILE, { force: true })
-    const cache: JsonObject = {}
-    for (let id = 1; id <= 100; id++) {
-      cache[`media:v1:${id}`] = { media: media(id), fetched_at: 1 }
-      saveCache(cache)
-    }
-    assert.equal(existsSync(CACHE_FILE), false, 'Saving marks the cache without rewriting the file')
-    assert.equal(flushCache(), true)
-    assert.equal(Object.keys(loadCache()).length, 100)
-    assert.equal(flushCache(), false, 'Nothing is written again until the metadata changes')
-
-    rmSync(CACHE_FILE, { force: true })
-    const scanned: JsonObject = { 'lookup:v3:Anime': { id: 1 } }
     const service = scanFixture({
       localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
-      loadCache: () => scanned,
-      // The default persistence is used, so the cache is saved the way a real scan saves it.
-      anilistChain: (title, cached, dependencies, id, options) =>
-        anilistChain(title, cached, { ...dependencies, batch: async () => [media(1)] }, id, options),
     })
     setState({ results: [], error: null })
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
-    assert.ok(loadCache()['chain:v9:1'], 'The finished scan left its metadata on disk')
+    const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
+    assert.ok(saved['chain:v9:1'], 'The finished scan left its metadata on disk')
   } finally {
-    flushCache()
-    if (saved) writeFileSync(CACHE_FILE, saved)
-    else rmSync(CACHE_FILE, { force: true })
     setState(before)
   }
 })

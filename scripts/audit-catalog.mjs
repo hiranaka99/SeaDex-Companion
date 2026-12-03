@@ -39,7 +39,7 @@ mkdirSync(process.env.DATA_DIR, { recursive: true })
 const { fetchAniList, fetchCatalog, fetchFribb, fetchTvdbSeries } = await import('./lib/catalog-sources.mjs')
 const { replayTitle } = await import('../dist/tests/support/seadex-replay.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
-const { anilistChain, pickAniListSearchResult } = await import('../dist/server/anilist.js')
+const { createAniList, pickAniListSearchResult } = await import('../dist/server/anilist.js')
 const { layoutSeasons } = await import('../dist/server/season-layout.js')
 const { scopeTitle } = await import('../dist/server/season-scope.js')
 const { numberedEpisodes } = await import('../dist/server/episode-map.js')
@@ -95,14 +95,7 @@ process.stderr.write(`\r${' '.repeat(60)}\r`)
 
 const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
 const now = Date.now()
-const cache = Object.fromEntries(
-  Object.entries(media).map(([id, entry]) => [`media:v1:${id}`, { media: entry, fetched_at: now }]),
-)
-const offline = {
-  batch: async (_query, { ids }) => ids.flatMap(id => (media[id] ? [media[id]] : [])),
-  persist: () => {},
-  now: () => now,
-}
+const anilistOffline = createAniList({ offlineMedia: media, now: () => now })
 const titleOf = id => media[id]?.title?.romaji || media[id]?.title?.english || `#${id}`
 const listedFiles = release =>
   release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
@@ -139,7 +132,7 @@ for (const tvdbId of series) {
   )
   if (!shown.length) continue
   counts.series++
-  const anilist = await anilistChain(show.title, cache, offline, base.id, { requiredSeasons: shown })
+  const anilist = await anilistOffline.resolveChain(show.title, { overrideId: base.id, requiredSeasons: shown })
   const chain = anilist.map(entry =>
     entry.parts.map(part => ({ alid: part.id, episodes: part.episodeCount, title: part.title, titles: part.titles })),
   )
