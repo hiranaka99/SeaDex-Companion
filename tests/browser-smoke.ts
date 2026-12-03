@@ -427,6 +427,8 @@ let availabilityGeneration = 1
 let availabilityRefreshing = false
 let availabilityStale = false
 let availabilityCheckedAt = '2026-11-20T10:00:00.000Z'
+/** Answers Usenet availability for every selection, in place of the hash-based fixture answers. */
+let availabilityOverride: ((selection: DownloadSelection) => UsenetAvailabilityResult) | null = null
 let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
@@ -714,6 +716,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           prowlarr_configured: false,
           sabnzbd_configured: Boolean(config.sabnzbd_url && config.sabnzbd_key_configured),
           results: request.selections.map((selection, index): UsenetAvailabilityResult => {
+            if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)
             const release = item.releases[selection.release]
             const hash = release.info_hashes[0]
@@ -803,7 +806,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: false, error: 'Fixture client temporarily unavailable' }
       } else {
         const selection = plan.selections[0]
-        const sourceHash = itemFor(selection).releases[selection.release].info_hashes[0]
+        // A private release has no torrent hash; its NZB names the job instead.
+        const sourceHash =
+          itemFor(selection).releases[selection.release].info_hashes[0] ?? (selection.nzb ?? 'private').padEnd(40, '0')
         const usenet = selection.protocol === 'usenet'
         const receipt: DownloadReceipt = {
           ok: singleSendMode !== 'unknown',
@@ -1987,7 +1992,10 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
-    await evaluate(`document.querySelector('.details-season-disclosure > summary').click()`)
+    // A title's only season opens on its own; clicking its summary again would collapse it.
+    await evaluate(
+      `(details => details.open || details.querySelector(':scope > summary').click())(document.querySelector('.details-season-disclosure'))`,
+    )
     await wait(
       `document.querySelectorAll('.release-row')[0]?.textContent.includes('Usenet source found') && document.querySelectorAll('.release-row')[1]?.textContent.includes('Checking Usenet sources')`,
     )
@@ -2015,11 +2023,14 @@ try {
     availabilityStale = false
     fixtureResults = [{ ...example, releases: [{ ...release('Original release', 'a'), torrent_available: false }] }]
     holdNextAvailability = true
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
-    await evaluate(`document.querySelector('.details-season-disclosure > summary').click()`)
+    // A title's only season opens on its own; clicking its summary again would collapse it.
+    await evaluate(
+      `(details => details.open || details.querySelector(':scope > summary').click())(document.querySelector('.details-season-disclosure'))`,
+    )
     await wait(`document.querySelector('.release-row')?.textContent.includes('Checking Usenet sources')`)
     for (let attempt = 0; attempt < 100 && !releaseAvailability; attempt++) await pause(20)
     assert.ok(releaseAvailability, 'The stale lookup is held before replacing the release')
@@ -4245,6 +4256,89 @@ try {
   )
   statusOverrides = {}
   console.log('PASS dismissed bulk download banners stay dismissed across reloads while newer jobs still restore')
+  // An unproven NZB from a Prowlarr search: asked about first, reviewed exactly, and retried exactly after a failure.
+  const configBeforeNzb = config
+  config = { ...config, download_mode: 'choose', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
+  progressMode = 'absent'
+  preflightMode = 'enough'
+  singleSendMode = 'transient'
+  fixtureResults = [
+    {
+      ...example,
+      releases: [
+        {
+          ...release('Private group', 'e'),
+          tracker: 'AB',
+          torrent_available: false,
+          info_hashes: [],
+          torrent_files: [],
+          private_sources: [{ id: 'files:' + 'e'.repeat(40), files: [{ name: '01.mkv', length: 200 }] }],
+        },
+      ],
+    },
+  ]
+  availabilityOverride = selection => ({
+    key: selection.key,
+    release: selection.release,
+    identity: selection.identity ?? '',
+    aggregate: 'unverified',
+    search: 'prowlarr',
+    checked_at: availabilityCheckedAt,
+    stale: false,
+    refreshing: false,
+    hashes: [
+      {
+        hash: '',
+        state: 'unverified',
+        provider: 'prowlarr',
+        candidates: [
+          {
+            entry_id: 'nzb-7',
+            title: 'Example S01 Private group 1080p',
+            indexer: 'NZBgeek',
+            size: 1_400_000_000,
+            files_matched: 1,
+            names_matched: 1,
+            files_expected: 1,
+            sizes_known: true,
+            checked: true,
+          },
+        ],
+      },
+    ],
+  })
+  revision++
+  await reload()
+  await wait(`document.querySelector('button[aria-label^="Details for"]')`)
+  await evaluate(`document.querySelector('button[aria-label^="Details for"]').click()`)
+  await wait(`document.querySelector('.release-nzb-candidates button')`)
+  await capture('nzb-candidates')
+  const preflightsBeforeNzb = preflightRequests.length
+  await evaluate(`document.querySelector('.release-nzb-candidates button').click()`)
+  await wait(`document.activeElement?.textContent.trim() === 'Download anyway'`)
+  assert.equal(preflightRequests.length, preflightsBeforeNzb, 'Choosing an unproven NZB asks before reviewing anything')
+  await capture('nzb-unproven-prompt')
+  await evaluate(
+    `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Download anyway').click()`,
+  )
+  await wait(
+    `document.querySelector('dialog[open] .release-alert-bad')?.textContent.includes('Could not send this release')`,
+  )
+  assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'The confirmed NZB is what is reviewed')
+  singleSendMode = 'ok'
+  await evaluate(
+    `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Try again').click()`,
+  )
+  await wait(`document.body.textContent.includes('Sent S01')`)
+  await capture('nzb-sent')
+  assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'Try again repeats the NZB, not the season')
+  assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'Try again keeps the NZB on Usenet')
+  availabilityOverride = null
+  fixtureResults = null
+  config = configBeforeNzb
+  console.log(
+    'PASS unproven NZB choice: confirmed before review, reviewed exactly, and retried exactly after a failure',
+  )
   if (process.env.SCREENSHOT_DIR)
     writeFileSync(join(process.env.SCREENSHOT_DIR, 'ui-evidence.json'), JSON.stringify(uiEvidence, null, 2))
   for (const mode of ['login', 'setup'] as const) {
