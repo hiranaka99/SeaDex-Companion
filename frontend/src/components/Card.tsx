@@ -130,18 +130,10 @@ function Card({
       onOpened?.()
     }
   }, [active, openRequested])
-  const detailsShown = useRef(false)
-  detailsShown.current = detailsOpen && !closing.current
-  const {
-    activeDownloads,
-    busyDownload,
-    handleDownloadAction,
-    season: seasonActions,
-  } = useReleaseActions(group, config, {
+  const { view, dispatch } = useReleaseActions(group, config, {
     notify: toast.show,
     detailsOpen: detailsOpen && !closing.current,
-    detailsShown: () => detailsShown.current,
-    onRemove: entry => {
+    confirmRemove: entry => {
       setDeleteFiles(false)
       setRemoveTarget(entry)
     },
@@ -473,17 +465,14 @@ function Card({
             </button>
           </div>
         )}
-        {activeDownloads.length > 0 && (
+        {view.downloads.active.length > 0 && (
           <div className="border-t border-line px-3.5 py-3 max-[600px]:px-3">
             <DownloadsPanel
-              downloads={activeDownloads}
-              busyId={busyDownload}
-              onPause={entry => void handleDownloadAction(entry, 'pause')}
-              onResume={entry => void handleDownloadAction(entry, 'resume')}
-              onRemove={entry => {
-                setDeleteFiles(false)
-                setRemoveTarget(entry)
-              }}
+              downloads={view.downloads.active}
+              busyId={view.downloads.busy}
+              onPause={entry => void dispatch({ type: 'pause', entry })}
+              onResume={entry => void dispatch({ type: 'resume', entry })}
+              onRemove={entry => void dispatch({ type: 'ask-remove', entry })}
             />
           </div>
         )}
@@ -698,26 +687,31 @@ function Card({
                         </section>
                       </details>
                     )}
-                    {group.seasons.map((season, index) => (
-                      <DetailsSeason
-                        key={season.key}
-                        sectionId={sectionId(index)}
-                        defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
-                        r={season}
-                        config={config}
-                        actions={seasonActions(season)}
-                        ruleBusy={ruleBusy}
-                        onToggleExclusion={(part, excluded) => void toggleExclusion(season, part, excluded)}
-                        onCorrectMatch={() => {
-                          setMappingSeason(season)
-                          setMappingOpen(true)
-                        }}
-                        onCorrectTitleMatch={() => {
-                          setMappingSeason(null)
-                          setMappingOpen(true)
-                        }}
-                      />
-                    ))}
+                    {group.seasons.map((season, index) => {
+                      // Details render one pass before the store has seen them open; that pass lists no seasons.
+                      const seasonView = view.details?.seasons[season.key]
+                      if (!seasonView) return null
+                      return (
+                        <DetailsSeason
+                          key={season.key}
+                          sectionId={sectionId(index)}
+                          defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
+                          r={season}
+                          view={seasonView}
+                          dispatch={dispatch}
+                          ruleBusy={ruleBusy}
+                          onToggleExclusion={(part, excluded) => void toggleExclusion(season, part, excluded)}
+                          onCorrectMatch={() => {
+                            setMappingSeason(season)
+                            setMappingOpen(true)
+                          }}
+                          onCorrectTitleMatch={() => {
+                            setMappingSeason(null)
+                            setMappingOpen(true)
+                          }}
+                        />
+                      )
+                    })}
                   </div>
                 </div>
               </aside>
@@ -750,10 +744,7 @@ function Card({
         }
         dangerous
         onConfirm={async () => {
-          if (removeTarget && !(await handleDownloadAction(removeTarget, 'remove', deleteFiles)))
-            throw new Error(
-              `Could not remove this download. Please retry or open ${clientName(removeTarget.client)} to manage it.`,
-            )
+          if (removeTarget) await dispatch({ type: 'remove', entry: removeTarget, deleteFiles })
         }}
         onClose={() => {
           setRemoveTarget(null)

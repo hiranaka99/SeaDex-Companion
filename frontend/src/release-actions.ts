@@ -1,27 +1,70 @@
-// What a release row can do with its release, decided per card: the send verdict its download button shows,
-// and the one-click send behind it. The card answers a row by season and release; the season details only lay
-// the rows out.
+// The release actions of one card: everything its release rows show about sending their releases, and every
+// action they offer. The card creates one store, feeds it the card's seasons, configuration and whether Details is
+// open (`sync`), and renders its snapshot; the views send commands and never derive a send themselves.
+//
+// The store reaches the outside world only through `ReleaseActionsPorts`: the single review and send, Usenet
+// availability, download progress and controls, and the card itself. The browser's adapter is in
+// `useReleaseActions.ts`; the tests use an in-memory one.
 
 import { downloadCategory } from '../../shared/arr-instances.js'
-import { normalizeTorrentPath as normalizeFile, releaseForbidden, releaseOwned } from '../../shared/download-plan.js'
+import {
+  normalizeTorrentPath as normalizeFile,
+  releaseForbidden,
+  releaseOwned,
+  releaseOwnership,
+} from '../../shared/download-plan.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
-import { EPISODE_MISFIT_TITLE, episodeMisfitDetail } from '../../shared/episode-order.js'
-import type { UsenetAvailabilityResult } from '../../shared/usenet-contracts.js'
+import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '../../shared/episode-order.js'
+import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
+import type { DownloadPhase, DownloadProgress } from '../../shared/download-contracts.js'
+import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
 import { errorMessage } from '../../shared/errors.js'
-import type { DiskSpaceCheck, DownloadProtocol, preflightDownload, sendDownload } from './api.js'
-import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from './download-entry.js'
-import type { BrowserSendRoutes, ReleaseSendRoute } from './send-routes.js'
-import type { Config, Release, ResultItem } from './types.js'
-import { describeUsenet } from './usenet-review.js'
-import { formatBytes, seasonLabel } from './utils.js'
+import type {
+  DiskSpaceCheck,
+  DownloadAction,
+  DownloadProtocol,
+  preflightDownload,
+  SelectionInput,
+  sendDownload,
+} from './api.js'
+import {
+  clientName,
+  importUnsettled,
+  phaseLabel,
+  protocolClientName,
+  toDownloadEntry,
+  type DownloadEntry,
+} from './download-entry.js'
+import { currentDownloadAssociations } from './download-store.js'
+import { releaseCours, releaseQuality, type CourReleases } from './release-status.js'
+import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
+import type { Config, GroupedCard, Release, ResultItem } from './types.js'
+import {
+  availabilityErrors,
+  availabilityKey,
+  type AvailabilitySnapshot,
+  type observeUsenetAvailability,
+} from './usenet-observation.js'
+import {
+  candidateChoosable,
+  candidateConfirmText,
+  candidateFacts,
+  candidateFinding,
+  candidatesIntro,
+  checkBlockedReason,
+  describeUsenet,
+  type CandidateFinding,
+  type UsenetInfo,
+} from './usenet-review.js'
+import { formatBytes, seasonLabel, sizeDelta } from './utils.js'
 
 /**
  * The release's Usenet availability, when the answer is about this very release. SeaDex can replace the release at
  * an index while an older answer is still cached, and that answer must not decide the new release's send.
  */
-export const currentAvailability = (
+const currentAvailability = (
   byRelease: Record<number, UsenetAvailabilityResult> | undefined,
   release: Release,
   index: number,
@@ -40,7 +83,7 @@ export interface ReleaseFileScope {
   files: { name: string; size: number | null }[]
 }
 
-export function releaseFileScope(rel: Release): ReleaseFileScope {
+function releaseFileScope(rel: Release): ReleaseFileScope {
   const estimate = estimateDownloads([{ release: rel, category: '' }])
   const privateFiles = rel.torrent_available ? [] : (rel.private_sources || []).flatMap(source => source.files)
   const selected = [...new Map((rel.selected_files || []).map(name => [normalizeFile(name), name])).values()]
@@ -103,12 +146,12 @@ export interface SendVerdict {
  * The category the server files a send of this result under, as the row names it. A blank category, or an instance
  * that no longer exists, sends the release without one.
  */
-export function categoryPhrase(config: Config | null, result: ResultItem, protocol: DownloadProtocol): string {
+function categoryPhrase(config: Config | null, result: ResultItem, protocol: DownloadProtocol): string {
   const category = config ? downloadCategory(config, result, protocol) : ''
   return category ? `(category: ${category})` : 'without a category'
 }
 
-export interface SendVerdictInput {
+interface SendVerdictInput {
   result: ResultItem
   release: Release
   config: Config | null
@@ -129,7 +172,7 @@ export interface SendVerdictInput {
  * release. When several qualify, the first one that can be sent wins, then SeaDex's own order. Owned and excluded
  * releases never lead, so a season or cour with nothing worth sending recommends nothing.
  */
-export function recommendedReleases(
+function recommendedReleases(
   result: ResultItem,
   sendable: (release: Release, index: number) => boolean = () => true,
 ): Set<number> {
@@ -150,7 +193,7 @@ export function recommendedReleases(
  * What sets a release apart from the one recommended over it, as "Dual Audio · 2160p vs 1080p · 1.3 GB vs 200 B";
  * null when SeaDex lists nothing that tells them apart.
  */
-export function releaseDifference(rel: Release, leader: Release): string | null {
+function releaseDifference(rel: Release, leader: Release): string | null {
   const features = (release: Release) =>
     new Set(
       [...(release.dual_audio ? ['Dual Audio'] : []), ...(release.tags || [])].filter(
@@ -174,7 +217,7 @@ export function releaseDifference(rel: Release, leader: Release): string | null 
   return parts.length ? parts.join(' · ') : null
 }
 
-export function sendVerdict({
+function sendVerdict({
   result: r,
   release: rel,
   config,
@@ -250,7 +293,7 @@ export function sendVerdict({
 }
 
 /** "Season 2", "Seasons 1–16", or "Seasons 1, 3 and 5" for seasons that do not follow on. */
-export function seasonsLabel(seasons: number[]): string {
+function seasonsLabel(seasons: number[]): string {
   const sorted = [...new Set(seasons)].sort((left, right) => left - right)
   if (sorted.length === 1) return `Season ${sorted[0]}`
   const contiguous = sorted.every((season, index) => index === 0 || season === sorted[index - 1] + 1)
@@ -265,7 +308,7 @@ export function seasonsLabel(seasons: number[]): string {
  * Null where the row has no whole release to offer. Only a download of the whole release counts as sent; one of this
  * season's files alone leaves the rest to switch on.
  */
-export function wholeReleaseVerdict({
+function wholeReleaseVerdict({
   result: r,
   release: rel,
   config,
@@ -349,7 +392,7 @@ export interface ExclusionNote {
  * Why a release is excluded, in the words its kind calls for. Results saved before exclusions had a kind carry a
  * preference reason or an unreachable tracker, which both read as today's preference copy.
  */
-export function exclusionNote(result: ResultItem, rel: Release): ExclusionNote | null {
+function exclusionNote(result: ResultItem, rel: Release): ExclusionNote | null {
   if (!rel.excluded_by) return null
   if (releaseForbidden(rel))
     return {
@@ -376,7 +419,7 @@ export function exclusionNote(result: ResultItem, rel: Release): ExclusionNote |
  * What a release card says about the bundled specials a release downloads with its season or part, by Sonarr's
  * number and title, so a download larger than its episodes reads as it is. Null for a release with none.
  */
-export function bundledSpecialsNote(rel: Release): string | null {
+function bundledSpecialsNote(rel: Release): string | null {
   const labels = (rel.bundled_specials || []).map(bundledSpecialLabel)
   if (!labels.length) return null
   const named = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0]
@@ -397,59 +440,250 @@ const usenetDetail = (
       )?.detail
     : undefined
 
+// ── The store's interface ──────────────────────────────────────────────────────────────────────────────────────
+
 /** One release of one season: the season's result key and the release's index in it. */
 export interface ReleaseRef {
   key: string
   release: number
 }
 
-/** Identifies one release of one season in per-release download state. */
-export const sendKey = (ref: ReleaseRef) => `${ref.key}\u0000${ref.release}`
+/** Shows a toast. */
+export type Notify = (message: string, tone: 'success' | 'error' | 'info') => void
 
-/** Whether `held` is about the release `ref` names. */
-export const sameRelease = (held: ReleaseRef | null, ref: ReleaseRef) =>
-  held !== null && held.key === ref.key && held.release === ref.release
-
-/**
- * A one-click send that stopped before submission because the fit on disk is not established: a client reported
- * too little free space (`low`), or did not report free space at all (`unknown`).
- */
-export interface LowSpaceHold extends ReleaseRef {
-  protocol: DownloadProtocol
-  /** An unproven NZB the user chose, sent again by "Send anyway". */
-  nzb?: string
-  /** The held send asks for the whole release, not the season's files. */
-  whole?: true
-  reason: 'low' | 'unknown'
-  checks: DiskSpaceCheck[]
-}
-
-/** One-click send state of a card. */
-export interface ReleaseSendsState {
-  /** The release whose send is running, and whether it is its whole release; every other send waits for it. */
-  sending: (ReleaseRef & { whole?: true }) | null
-  lowSpace: LowSpaceHold | null
-  /** The last failed send per release (`sendKey`), shown in that release's row until it is retried or dismissed. */
-  errors: Record<string, string>
-}
-
-/** The part of the api a one-click send uses. */
-export interface SendApi {
+/** The single review and send of one release (`api.ts`). */
+export interface ReviewPort {
   preflightDownload: typeof preflightDownload
   sendDownload: typeof sendDownload
 }
 
-/** Shows a toast. */
-export type Notify = (message: string, tone: 'success' | 'error' | 'info') => void
-
-export interface ReleaseSendsOptions {
-  api: SendApi
-  /** Refreshes download progress once a send settled. */
-  reload: () => Promise<void>
-  notify: Notify
-  /** Details are open, so a failure belongs to the release row rather than to a notification. */
-  detailsShown: () => boolean
+/** Usenet availability: its observation, and the revision that makes every cached answer stale. */
+export interface UsenetPort {
+  revision(): number
+  subscribe(listener: () => void): () => void
+  observe: typeof observeUsenetAvailability
 }
+
+/** Owned download progress and the pause, resume and remove controls (`download-store.ts`). */
+export interface DownloadsPort {
+  /** Progress rows keyed by download record id; the same object until something changed. */
+  snapshot(): Record<string, DownloadProgress>
+  subscribe(listener: () => void): () => void
+  /** Throws when the client refused. */
+  control(recordId: string, action: DownloadAction, deleteFiles: boolean): Promise<void>
+  /** Reads progress again now, after a send. */
+  reload(): Promise<void>
+}
+
+/** The card the store belongs to. */
+export interface CardHost {
+  notify: Notify
+  /** Opens the card's remove confirmation for a download. */
+  confirmRemove(entry: DownloadEntry): void
+}
+
+export interface ReleaseActionsPorts {
+  review: ReviewPort
+  usenet: UsenetPort
+  downloads: DownloadsPort
+  host: CardHost
+}
+
+export interface CardInputs {
+  group: GroupedCard
+  config: Config | null
+}
+
+/** What a send of a release row covers: the season's files, the whole release, or an unproven NZB the person chose. */
+export type SendPayload = { kind: 'season' } | { kind: 'whole' } | { kind: 'nzb'; nzb: string }
+
+export type Command =
+  /** The card's inputs, and whether Details is open. Only the binding sends it. */
+  | ({ type: 'sync'; detailsOpen: boolean } & CardInputs)
+  /** A season's disclosure opened or closed; an open season's Usenet availability is observed. */
+  | { type: 'season'; key: string; open: boolean }
+  /** The person picked the protocol of a row's sends. */
+  | { type: 'pick'; ref: ReleaseRef; protocol: DownloadProtocol }
+  /** The person asked for a send. It starts, or opens the card's prompt when it needs a decision first. */
+  | { type: 'send'; ref: ReleaseRef; payload: SendPayload }
+  /** Answers the card's prompt, named by its id; a prompt that was replaced in between is left alone. */
+  | { type: 'confirm' | 'cancel'; prompt: number }
+  /** Repeats a row's failed send exactly, or forgets the failure. */
+  | { type: 'retry' | 'dismiss'; ref: ReleaseRef }
+  /** Re-checks the season's Usenet sources, searches Prowlarr for the release, or checks its best search result. */
+  | { type: 'usenet'; ref: ReleaseRef; work: 'refresh' | 'search' | 'check' }
+  | { type: 'pause' | 'resume' | 'ask-remove'; entry: DownloadEntry }
+  /** Removes a download the card's confirmation approved. */
+  | { type: 'remove'; entry: DownloadEntry; deleteFiles: boolean }
+
+/**
+ * Sends a command. Resolves once its effects settled: true when it did something, false when its precondition was
+ * gone. Never rejects, except `remove`, which rejects with the wording the card's confirmation shows.
+ */
+export type Dispatch = (command: Command) => Promise<boolean>
+
+export interface CardSnapshot {
+  /** All a closed card shows: downloads still worth showing, and the one a control is running on. */
+  downloads: { active: DownloadEntry[]; busy: string | null }
+  /** Null until Details first opens. Closing Details keeps the last view, without its prompt, for the way out. */
+  details: { seasons: Record<string, SeasonView> } | null
+}
+
+export interface SeasonView {
+  /** The last Usenet refresh of this season failed; last-known answers stay shown. */
+  availabilityError: string | null
+  /** Releases with a download still running, whose rows open on their own. */
+  activeReleases: number[]
+  /** Something in the season can be sent right now, so the free-space promise applies to it. */
+  sendable: boolean
+  /** An upgrade only a private tracker has, which nothing here can send: for an unsplit season and per cour. */
+  manualOnly: { season: boolean; parts: Record<string, boolean> }
+  /** By release index. */
+  rows: RowView[]
+}
+
+/** Why the release recommended over a row leads, and how the row differs from it. */
+export interface RowLeader {
+  group: string
+  why: 'preferences' | 'sendable' | 'order'
+  difference: string | null
+}
+
+/** A decision the card waits on before it sends; the card has at most one, held by one row. */
+export type RowPrompt = { id: number } & (
+  | { kind: 'redownload'; what: string; destination: string }
+  | { kind: 'whole'; destination: string }
+  | { kind: 'nzb'; candidate: UsenetCandidate; text: string; indexer: string; category: string }
+  | { kind: 'low_space'; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[]; clients: string }
+)
+
+export interface MultiTransferProgress {
+  downloaded: number
+  total: number
+  speed: number
+  unknown: number
+  attention: number
+  phaseSummary: string
+  percent: number
+  anyBar: boolean
+}
+
+export interface TransferView {
+  entry: DownloadEntry
+  name: { label: string; path: string } | null
+}
+
+export interface UsenetRowView {
+  label: string
+  tone: 'good' | 'muted' | 'warn'
+  detail: { text: string; warn: boolean } | null
+  /** The season's hash indexers can be asked again. */
+  recheck: boolean
+  /** A Prowlarr search can be started; `again` once one ran. */
+  search: { again: boolean } | null
+  /** Search results wait to be checked; disabled while the season refreshes. */
+  check: { enabled: boolean } | null
+  checked: { at: string; stale: boolean; refreshing: boolean } | null
+  /** The first provider check is running. */
+  firstCheck: boolean
+  refreshError: { message: string; usable: boolean } | null
+  candidates: {
+    intro: string
+    /** SABnzbd is set up. */
+    ready: boolean
+    /** A chosen NZB can be sent: SABnzbd is set up and nothing of this release is in a client. */
+    sendable: boolean
+    list: { candidate: UsenetCandidate; facts: string; finding: CandidateFinding; choosable: boolean }[]
+  } | null
+}
+
+/** Everything one release row shows. The row adds markup and keyboard focus; it derives nothing. */
+export interface RowView {
+  ref: ReleaseRef
+  identity: string
+  /** How your files relate to this release, as `releaseOwnership` reads them. */
+  yourFiles: ReturnType<typeof releaseOwnership>
+  /** Sending it again is a deliberate re-download. */
+  owned: boolean
+  transfers: TransferView[]
+  /** More than one transfer: their combined progress. */
+  overall: MultiTransferProgress | null
+  inClient: boolean
+  complete: boolean
+  /** "Downloading in qBittorrent" or "Download completed in SABnzbd"; null while nothing is in a client. */
+  status: string | null
+  send: SendVerdict
+  /** A split season's whole release; null where the row has none. */
+  whole: (SendVerdict & { complete: boolean; everyHeld: boolean }) | null
+  /** This row's send running now. */
+  sending: 'season' | 'whole' | null
+  /** Some send on this card is running, so no other may start. */
+  locked: boolean
+  /** A pause, resume or remove is running on this card. */
+  busy: boolean
+  prompt: RowPrompt | null
+  failure: { message: string; retryable: boolean } | null
+  /** The client a send goes to. */
+  destination: string
+  recommended: boolean
+  targeted: boolean
+  tags: string[]
+  leader: RowLeader | null
+  exclusion: ExclusionNote | null
+  wrongEpisodes: string | null
+  bundledSpecials: string | null
+  /** Excluded for its episode numbering: never sent anywhere, only linked to its tracker page. */
+  forbidden: boolean
+  /** A release only its private tracker has, nothing here can send. */
+  manualOnly: boolean
+  publicOnly: boolean
+  usenetEnabled: boolean
+  manualSource: { href: string; label: string } | null
+  /** The button or tracker link that ends the row's decision. */
+  action: { kind: 'button' } | { kind: 'link'; href: string; label: string } | null
+  /** What the decision area shows. */
+  decision: 'status' | 'forbidden' | 'public_only' | 'manual' | 'usenet_only' | 'sizes'
+  sizes: { download: string; libraryChange: string; note: string | null }
+  method: {
+    tabStop: DownloadProtocol
+    torrent: { usable: boolean; title: string }
+    usenet: { usable: boolean; title: string }
+  } | null
+  usenet: UsenetRowView | null
+  /** The release's files, where the row lists them. */
+  files: (ReleaseFileScope & { fullRelease: boolean }) | null
+}
+
+export interface ReleaseActions {
+  subscribe: (listener: () => void) => () => void
+  /** The same object until something changed. */
+  getSnapshot: () => CardSnapshot
+  /** Stable for the store's lifetime. */
+  dispatch: Dispatch
+  /** The card went away: stops a running send and every observation. Safe to call more than once. */
+  dispose: () => void
+}
+
+// ── Implementation ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Last-known availability stays visible while an open season observes refresh work. */
+interface SeasonAvailability {
+  signature: string
+  loading: boolean
+  error: string | null
+  byRelease: Record<number, UsenetAvailabilityResult>
+  sabnzbdConfigured: boolean
+  configGeneration: number | null
+}
+
+type StoredPrompt = ReleaseRef & { id: number; identity: string; payload: SendPayload } & (
+    | { kind: 'redownload' }
+    | { kind: 'whole' }
+    | { kind: 'nzb'; candidate: UsenetCandidate }
+    | { kind: 'low_space'; protocol: DownloadProtocol; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[] }
+  )
+
+const sendKey = (ref: ReleaseRef) => `${ref.key}\u0000${ref.release}`
 
 /** "412 GB free" when every destination reported its free space and they all agree on one figure. */
 function freeSpaceNote(checks: DiskSpaceCheck[]): string {
@@ -457,128 +691,909 @@ function freeSpaceNote(checks: DiskSpaceCheck[]): string {
   return free.length === 1 && free[0] !== null ? ` · ${formatBytes(free[0]) || '0 B'} free` : ''
 }
 
-/**
- * The one-click sends of one card. A send pauses only when free space is not established: a client reports less
- * free space than the release needs, or reports no free space at all. The release row then asks before sending. An
- * estimated size with known free space, and whole Usenet sources, send without asking.
- */
-export function createReleaseSends({ api, reload, notify, detailsShown }: ReleaseSendsOptions) {
-  let state: ReleaseSendsState = { sending: null, lowSpace: null, errors: {} }
+const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
+/** qBittorrent names a magnet by its hash until the metadata arrives. */
+const HASH_NAME = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i
+const ATTENTION_PHASES = new Set<DownloadPhase>(['error', 'missing', 'acceptance_unknown'])
+/** Order of the per-phase counts in a multi-torrent summary: active work first. */
+const PHASE_ORDER: DownloadPhase[] = [
+  'downloading',
+  'verifying',
+  'repairing',
+  'unpacking',
+  'post_processing',
+  'queued',
+  'paused',
+  'acceptance_unknown',
+  'error',
+  'missing',
+  'unavailable',
+  'seeding',
+  'complete',
+]
+
+/** Names a transfer by its file when the selection, SeaDex's file list, or the client knows it. */
+function transferName(
+  transfer: DownloadEntry,
+  files: { name: string }[] | undefined,
+  title: string,
+): TransferView['name'] {
+  const scope = transfer.scope || []
+  if (scope.length === 1) return { label: baseName(scope[0]), path: scope[0] }
+  if (files?.length === 1) return { label: baseName(files[0].name), path: files[0].name }
+  const live = transfer.title.trim()
+  if (live && live !== title && !live.startsWith('usenet:') && !HASH_NAME.test(live)) return { label: live, path: live }
+  if (scope.length > 1) return { label: `${scope.length} selected files`, path: scope.join('\n') }
+  return null
+}
+
+/** The combined progress of a release's transfers; SeaDex's file list fills in sizes the client does not know yet. */
+function multiTransferProgress(
+  transfers: DownloadEntry[],
+  catalog: (transfer: DownloadEntry) => { name: string; length: number }[] | undefined,
+): MultiTransferProgress {
+  const expectedBytes = (transfer: DownloadEntry) => {
+    if (transfer.total_size > 0) return transfer.total_size
+    const files = catalog(transfer)
+    if (!files) return 0
+    const scope = transfer.scope?.length ? new Set(transfer.scope.map(normalizeFile)) : null
+    return files.reduce((sum, file) => sum + (!scope || scope.has(normalizeFile(file.name)) ? file.length : 0), 0)
+  }
+  let downloaded = 0
+  let total = 0
+  let speed = 0
+  let unknown = 0
+  let attention = 0
+  const counts = new Map<DownloadPhase, number>()
+  for (const transfer of transfers) {
+    const bytes = expectedBytes(transfer) || (transfer.phase === 'complete' ? transfer.downloaded : 0)
+    if (bytes > 0) {
+      total += bytes
+      downloaded += transfer.phase === 'complete' ? bytes : Math.min(transfer.downloaded, bytes)
+    } else unknown++
+    if (transfer.phase === 'downloading' && transfer.client === 'qbittorrent') speed += transfer.speed
+    if (ATTENTION_PHASES.has(transfer.phase) || transfer.unbound) attention++
+    counts.set(transfer.phase, (counts.get(transfer.phase) || 0) + 1)
+  }
+  const phaseSummary = [...counts]
+    .sort(([a], [b]) => PHASE_ORDER.indexOf(a) - PHASE_ORDER.indexOf(b))
+    .map(([phase, count]) => `${count} ${phaseLabel(phase).toLowerCase()}`)
+    .join(' · ')
+  return {
+    downloaded,
+    total,
+    speed,
+    unknown,
+    attention,
+    phaseSummary,
+    percent: total > 0 ? Math.min(100, Math.round((downloaded / total) * 1000) / 10) : 0,
+    anyBar: transfers.some(transfer => transfer.phase !== 'complete'),
+  }
+}
+
+/** The size of a torrent send's files: exact, estimated, or unknown. */
+const scopeSize = (fileScope: ReleaseFileScope) =>
+  fileScope.exact
+    ? formatBytes(fileScope.bytes) || '0 B'
+    : fileScope.approximateBytes !== null
+      ? `~${formatBytes(fileScope.approximateBytes) || '0 B'}`
+      : 'size unavailable'
+
+/** "2 selected files · 1.0 GB" or "Whole release · ~3.1 GB". */
+function scopeLabel(fileScope: ReleaseFileScope): string {
+  const count = fileScope.files.length
+  return `${fileScope.selected ? `${count} selected file${count === 1 ? '' : 's'}` : 'Whole release'} · ${scopeSize(fileScope)}`
+}
+
+/** The send a payload asks for can start now, as far as the row knows. */
+function allowed(row: RowView, payload: SendPayload): boolean {
+  if (payload.kind === 'season') return row.send.enabled
+  if (payload.kind === 'whole') return Boolean(row.whole?.enabled)
+  const candidates = row.usenet?.candidates
+  return Boolean(
+    candidates?.sendable && candidates.list.some(item => item.choosable && item.candidate.entry_id === payload.nzb),
+  )
+}
+
+/** The protocol a payload goes over on this row now. */
+const payloadProtocol = (row: RowView, payload: SendPayload): DownloadProtocol =>
+  payload.kind === 'nzb' ? 'usenet' : payload.kind === 'whole' && row.whole ? row.whole.protocol : row.send.protocol
+
+/** The prompt still asks a question that has an answer: what it would send can still be sent. */
+function promptHolds(prompt: StoredPrompt, row: RowView): boolean {
+  if (row.identity !== prompt.identity || !allowed(row, prompt.payload)) return false
+  if (prompt.kind === 'redownload') return row.owned
+  if (prompt.kind === 'whole') return Boolean(row.whole?.everyHeld)
+  if (prompt.kind === 'low_space') return payloadProtocol(row, prompt.payload) === prompt.protocol
+  return true
+}
+
+export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardInputs): ReleaseActions {
+  let inputs = initial
+  let detailsOpen = false
+  let routes: { config: Config | null; value: BrowserSendRoutes } | null = null
+  let stopRevision: (() => void) | null = null
+  const openSeasons = new Set<string>()
+  let availability: Record<string, SeasonAvailability> = {}
+  const requests = new Map<string, { controller: AbortController; signature: string }>()
+  /** The signature each season was last observed for; observing it again for the same one is a no-op. */
+  const requested = new Map<string, string>()
+  /** Protocols the person picked, forgotten when the release, its availability or the configuration change. */
+  let picks: Record<string, DownloadProtocol> = {}
+  let prompt: StoredPrompt | null = null
+  let promptSeq = 0
+  let sending: (ReleaseRef & { whole: boolean }) | null = null
+  let sendAborter: AbortController | null = null
+  const failures = new Map<string, { identity: string; message: string; payload: SendPayload }>()
+  let busy: string | null = null
   const listeners = new Set<() => void>()
-  let aborter: AbortController | null = null
-  const update = (changes: Partial<ReleaseSendsState>) => {
-    state = { ...state, ...changes }
+  let stopDownloads: (() => void) | null = null
+  let snapshot: CardSnapshot | null = null
+  let frozenDetails: CardSnapshot['details'] = null
+  let grouped: {
+    progress: Record<string, DownloadProgress>
+    group: GroupedCard
+    bySeason: Record<string, Record<number, DownloadEntry[]>>
+    active: DownloadEntry[]
+  } | null = null
+
+  const changed = () => {
+    snapshot = null
     for (const listener of [...listeners]) listener()
   }
-  const setError = (ref: ReleaseRef, message: string | null) => {
-    const id = sendKey(ref)
-    if (message !== null) return update({ errors: { ...state.errors, [id]: message } })
-    if (!(id in state.errors)) return
-    const { [id]: _, ...rest } = state.errors
-    update({ errors: rest })
+
+  const sendRoutes = () => {
+    if (!routes || routes.config !== inputs.config)
+      routes = { config: inputs.config, value: browserSendRoutes(inputs.config) }
+    return routes.value
+  }
+  const signatureOf = (season: ResultItem) =>
+    JSON.stringify([
+      ports.usenet.revision(),
+      sendRoutes().availabilityFingerprint,
+      season.releases.map(releaseIdentity),
+    ])
+  const pickKey = (key: string, identity: string) =>
+    `${ports.usenet.revision()}\u0000${sendRoutes().availabilityFingerprint}\u0000${key}\u0000${identity}`
+  const seasonOf = (key: string) => inputs.group.seasons.find(season => season.key === key)
+  const observing = () => detailsOpen && sendRoutes().usenetAllowed
+
+  /** The card's owned downloads by season and release, and the ones still worth showing on a closed card. */
+  const downloads = () => {
+    const progress = ports.downloads.snapshot()
+    if (grouped?.progress === progress && grouped.group === inputs.group) return grouped
+    const seasons = inputs.group.seasons
+    const bySeason: Record<string, Record<number, DownloadEntry[]>> = {}
+    const active: DownloadEntry[] = []
+    for (const item of Object.values(progress)) {
+      if (!item.associations.some(ref => seasons.some(season => season.key === ref.key))) continue
+      const entry = toDownloadEntry(item)
+      const associations = currentDownloadAssociations(item, seasons)
+      for (const ref of associations) ((bySeason[ref.key] ||= {})[ref.release] ||= []).push(entry)
+      // A finished download stays on the card until Sonarr or Radarr imported it or the person dealt with it.
+      if (item.phase !== 'complete' || !associations.length || importUnsettled(entry)) active.push(entry)
+    }
+    grouped = { progress, group: inputs.group, bySeason, active }
+    return grouped
   }
 
-  const run = async (
-    season: ResultItem,
-    index: number,
-    protocol: DownloadProtocol,
-    anyway: boolean,
-    nzb?: string,
-    whole?: boolean,
-  ) => {
-    if (state.sending) return
-    const release = season.releases[index]
-    if (!release) return
-    const key = season.key
-    const ref: ReleaseRef = { key, release: index }
-    const label = `${seasonLabel(season)} · ${release.releaseGroup || season.title}`
+  // ── Usenet availability ──
+
+  /**
+   * Observes a season's Usenet availability. `work.search` asks Prowlarr to search for that one release now;
+   * `work.verify` asks for the best search result of that release to be fetched and checked.
+   */
+  const load = async (key: string, refresh = false, work: { search?: number; verify?: number } = {}) => {
+    const season = seasonOf(key)
+    if (!observing() || !season) return
+    const signature = signatureOf(season)
+    const asksForWork = work.search !== undefined || work.verify !== undefined
+    if (!refresh && !asksForWork && requested.get(key) === signature) return
+    requested.set(key, signature)
+    requests.get(key)?.controller.abort()
     const controller = new AbortController()
-    aborter = controller
-    update({
-      sending: { ...ref, ...(whole ? { whole: true as const } : {}) },
-      ...(sameRelease(state.lowSpace, ref) ? { lowSpace: null } : {}),
-    })
-    setError(ref, null)
-    // A failure belongs to the release row while Details is open; a closed modal falls back to a notification.
-    const report = (message: string) => {
-      setError(ref, message)
-      if (!detailsShown()) notify(`Could not send ${label}: ${message}`, 'error')
+    requests.set(key, { controller, signature })
+    const previous = availability[key]?.signature === signature ? availability[key] : undefined
+    // A release excluded for its episode numbering is never downloaded, so its Usenet availability is never asked.
+    const selections: SelectionInput[] = season.releases.flatMap((release, index) =>
+      releaseForbidden(release) ? [] : [{ key, release: index, identity: releaseIdentity(release) }],
+    )
+    const initialSnapshot: AvailabilitySnapshot | undefined = previous && {
+      rows: Object.fromEntries(Object.values(previous.byRelease).map(row => [availabilityKey(row), row])),
+      configGeneration: previous.configGeneration,
+      sabnzbdConfigured: previous.sabnzbdConfigured,
+      loading: previous.loading,
+      error: previous.error,
     }
     try {
-      const preflight = await api.preflightDownload(
+      await ports.usenet.observe(selections, {
+        refresh,
+        ...(work.search !== undefined ? { search: [{ key, release: work.search }] } : {}),
+        ...(work.verify !== undefined ? { verify: [{ key, release: work.verify }] } : {}),
+        signal: controller.signal,
+        initial: initialSnapshot,
+        onSnapshot: next => {
+          const current = seasonOf(key)
+          if (controller.signal.aborted || !current || signatureOf(current) !== signature) return
+          availability = {
+            ...availability,
+            [key]: {
+              signature,
+              loading: next.loading,
+              error: next.error,
+              byRelease: Object.fromEntries(Object.values(next.rows).map(row => [row.release, row])),
+              sabnzbdConfigured: next.sabnzbdConfigured,
+              configGeneration: next.configGeneration,
+            },
+          }
+          changed()
+        },
+      })
+    } finally {
+      if (requests.get(key)?.controller === controller) requests.delete(key)
+    }
+  }
+
+  /** Stops observations that no longer answer, and observes every open season whose answer went stale. */
+  const reconcile = (): Promise<void>[] => {
+    for (const [key, request] of requests) {
+      const season = seasonOf(key)
+      if (!observing() || !season || request.signature !== signatureOf(season)) {
+        request.controller.abort()
+        requests.delete(key)
+      }
+    }
+    if (!observing()) {
+      requested.clear()
+      return []
+    }
+    return [...openSeasons].map(key => load(key))
+  }
+
+  const onRevision = () => {
+    changed()
+    void Promise.all(reconcile())
+  }
+
+  // ── Views ──
+
+  const buildRow = (
+    item: ResultItem,
+    index: number,
+    seasonAvailability: SeasonAvailability | undefined,
+    recommended: ReadonlySet<number>,
+    canSend: (release: Release, index: number) => boolean,
+    entries: DownloadEntry[],
+  ): RowView => {
+    const config = inputs.config
+    const send = sendRoutes()
+    const rel = item.releases[index]
+    const key = item.key
+    const ref = { key, release: index }
+    const identity = releaseIdentity(rel)
+    const rowAvailability = currentAvailability(seasonAvailability?.byRelease, rel, index)
+    const chosen = picks[pickKey(key, identity)]
+    const wholeRoute = send.whole(item, rel, rowAvailability, chosen)
+    // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its send route
+    // decides it, and the season's own send then explains why it cannot.
+    const sendRoute = send.release(item, rel, rowAvailability, chosen ?? wholeRoute?.protocol)
+    const fileScope = releaseFileScope(rel)
+    const verdictInput: SendVerdictInput = {
+      result: item,
+      release: rel,
+      config,
+      sendRoutes: send,
+      sendRoute,
+      availability: rowAvailability,
+      transfers: entries,
+      fileScope,
+      recommended,
+    }
+    const verdict = sendVerdict(verdictInput)
+    const wholeVerdict = wholeRoute ? wholeReleaseVerdict({ ...verdictInput, sendRoute: wholeRoute }) : null
+    const wholeTransfers = entries.filter(wholeTransfer)
+
+    const active = entries.filter(transfer => transfer.phase !== 'complete')
+    const complete = entries.length > 0 && active.length === 0
+    const inClient = active.length > 0
+    const ownership = releaseOwnership(rel)
+    const owned = releaseOwned(rel)
+    const verified = ownership === 'verified'
+    const isBest = rel.kind === 'best'
+    const publicOnly = (config?.tracker_mode || DEFAULT_TRACKER_MODE) === 'public'
+    const usenetEnabled = send.usenetAllowed
+    const protocol = verdict.protocol
+    const torrentUsable = sendRoute.torrent.open
+    /** Usenet can take one of the row's sends: on a split season, only its whole release. */
+    const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
+    const manualOnly = protocol === 'torrent' && !torrentUsable && !inClient && !complete && !usenetUsable
+    const forbidden = releaseForbidden(rel) && !inClient && !complete
+    const tracker = rel.tracker.trim()
+    const privateTracker = !rel.torrent_available
+
+    // A second SeaDex best release says why the other one leads and how the two differ, so the choice is informed.
+    const part = rel.part || ''
+    const leaderIndex = [...recommended].find(other => (item.releases[other].part || '') === part)
+    const leaderRelease = leaderIndex === undefined || leaderIndex === index ? null : item.releases[leaderIndex]
+    const leader: RowLeader | null =
+      leaderRelease && leaderIndex !== undefined && isBest && !owned && !rel.excluded_by && !inClient && !complete
+        ? {
+            group: leaderRelease.releaseGroup,
+            why: leaderRelease.target
+              ? 'preferences'
+              : canSend(leaderRelease, leaderIndex) && !canSend(rel, index)
+                ? 'sendable'
+                : 'order',
+            difference: releaseDifference(rel, leaderRelease),
+          }
+        : null
+    // Naming the target only helps where several releases compete for the same season or cour.
+    const competing = item.releases.filter(other => (other.part || '') === part).length > 1
+
+    // `rel.url` is the SeaDex page listing the release; only `tracker_url` leads to the tracker itself.
+    const seadexPage =
+      rel.url || (item.urls || []).find(source => source.label === (rel.part || 'seadex.moe'))?.url || item.url
+    const manualSource = rel.tracker_url
+      ? { href: rel.tracker_url, label: `Open on ${tracker || 'the tracker'}` }
+      : seadexPage
+        ? { href: seadexPage, label: 'Open on SeaDex' }
+        : null
+
+    const sizeLabel = scopeSize(fileScope)
+    const usenetBytes = rowAvailability?.hashes[0]?.total_bytes || 0
+    const localSize = rel.part ? item.local_size_by_part?.[rel.part] || 0 : item.local_size
+    const delta = sizeDelta(rel.size, localSize)
+
+    const usenetInfo: UsenetInfo | null = usenetEnabled
+      ? describeUsenet(rowAvailability, send.usenetReady, Boolean(rel.private_sources?.length), send.prowlarrConfigured)
+      : null
+    /** The row shows a Prowlarr result (a private-tracker release, or a public one the hash indexers lack). */
+    const privateSearch = rowAvailability?.search === 'prowlarr'
+    const nzbCandidates =
+      privateSearch && rowAvailability.aggregate !== 'available'
+        ? rowAvailability.hashes.flatMap(hash => hash.candidates || [])
+        : []
+    const refreshing = Boolean(seasonAvailability?.loading) || rowAvailability?.refreshing === true
+    const refreshError = rowAvailability ? availabilityErrors([rowAvailability]) : null
+    const usenet: UsenetRowView | null =
+      usenetEnabled && !forbidden
+        ? {
+            label: usenetInfo
+              ? usenetInfo.label
+              : seasonAvailability?.loading
+                ? 'Checking Usenet sources…'
+                : 'Usenet: not checked',
+            tone: usenetInfo
+              ? usenetInfo.usable
+                ? 'good'
+                : rowAvailability?.aggregate === 'not_checked' || rowAvailability?.aggregate === 'unverified'
+                  ? 'muted'
+                  : 'warn'
+              : 'muted',
+            detail:
+              usenetInfo && !usenetInfo.usable && rowAvailability?.aggregate !== 'not_checked'
+                ? { text: usenetInfo.detail, warn: Boolean(checkBlockedReason(rowAvailability)) }
+                : null,
+            recheck: rel.torrent_available,
+            search:
+              (privateSearch && rowAvailability.aggregate !== 'not_configured') ||
+              rowAvailability?.fallback === 'prowlarr'
+                ? {
+                    again:
+                      privateSearch &&
+                      rowAvailability.hashes.some(hash => hash.provider === 'prowlarr' && hash.state !== 'not_checked'),
+                  }
+                : null,
+            check: usenetInfo?.action === 'check' ? { enabled: !refreshing } : null,
+            checked: rowAvailability?.checked_at
+              ? { at: rowAvailability.checked_at, stale: Boolean(rowAvailability.stale), refreshing }
+              : null,
+            firstCheck: refreshing && rowAvailability?.checked_at === '',
+            refreshError: refreshError ? { message: refreshError, usable: usenetUsable } : null,
+            candidates: nzbCandidates.length
+              ? {
+                  intro: candidatesIntro(nzbCandidates),
+                  ready: send.usenetReady,
+                  sendable: send.usenetReady && !inClient && !complete,
+                  list: nzbCandidates.map(candidate => ({
+                    candidate,
+                    facts: candidateFacts(candidate),
+                    finding: candidateFinding(candidate),
+                    choosable: candidateChoosable(candidate),
+                  })),
+                }
+              : null,
+          }
+        : null
+
+    const catalogByHash = new Map((rel.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog.files]))
+    const catalog = (transfer: DownloadEntry) =>
+      transfer.source_hash ? catalogByHash.get(transfer.source_hash.toLowerCase()) : undefined
+
+    const row: RowView = {
+      ref,
+      identity,
+      yourFiles: ownership,
+      owned,
+      transfers: entries.map(entry => ({ entry, name: transferName(entry, catalog(entry), item.title) })),
+      overall: entries.length > 1 ? multiTransferProgress(entries, catalog) : null,
+      inClient,
+      complete,
+      status: complete
+        ? `Download completed in ${clientName(entries[0].client)}`
+        : inClient
+          ? `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`
+          : null,
+      send: verdict,
+      whole: wholeVerdict && {
+        ...wholeVerdict,
+        complete: wholeTransfers.length > 0 && wholeTransfers.every(transfer => transfer.phase === 'complete'),
+        everyHeld: Boolean(wholeReleaseOf(item, rel)?.everyHeld),
+      },
+      sending: sending?.key === key && sending.release === index ? (sending.whole ? 'whole' : 'season') : null,
+      locked: sending !== null,
+      busy: busy !== null,
+      prompt: null,
+      failure: null,
+      destination: protocolClientName(protocol),
+      recommended: verdict.recommended,
+      targeted: Boolean(rel.target) && competing && !verified && !complete && !inClient,
+      // The kind label already says BEST, so a SeaDex "Best" tag would repeat it.
+      tags: [...new Set([...(rel.dual_audio ? ['Dual Audio'] : []), ...(rel.tags || [])])].filter(
+        tag => !(isBest && tag.trim().toLowerCase() === 'best'),
+      ),
+      leader,
+      exclusion: exclusionNote(item, rel),
+      wrongEpisodes: wrongEpisodesNote(rel),
+      bundledSpecials: forbidden ? null : bundledSpecialsNote(rel),
+      forbidden,
+      manualOnly,
+      publicOnly,
+      usenetEnabled,
+      manualSource,
+      action:
+        forbidden || (manualOnly && !usenetEnabled)
+          ? // Public-tracker mode never points to a private tracker.
+            !(publicOnly && (privateTracker || !forbidden)) && manualSource
+            ? { kind: 'link', ...manualSource }
+            : null
+          : inClient
+            ? null
+            : { kind: 'button' },
+      decision:
+        complete || inClient
+          ? 'status'
+          : forbidden
+            ? 'forbidden'
+            : manualOnly && publicOnly
+              ? 'public_only'
+              : manualOnly
+                ? 'manual'
+                : protocol === 'torrent' && !torrentUsable
+                  ? 'usenet_only'
+                  : 'sizes',
+      sizes: {
+        /** The two figures a send is decided on: what it downloads, and how the library grows if it replaces your files. */
+        download:
+          protocol === 'usenet'
+            ? usenetBytes
+              ? `~${formatBytes(usenetBytes)}`
+              : 'Size unavailable'
+            : sizeLabel.replace(/^s/, 'S'),
+        libraryChange: !owned && !verified && rel.size > 0 && localSize > 0 ? delta || 'No change' : '',
+        note:
+          protocol === 'torrent' && !inClient && !complete && !forbidden && torrentUsable && !fileScope.exact
+            ? fileScope.selected
+              ? `Selected-file size is unavailable.${rel.size > 0 ? ` The full release is ${formatBytes(rel.size)}.` : ''}`
+              : fileScope.approximateBytes !== null
+                ? 'Approximate release estimate; file metadata is unavailable.'
+                : 'Download size is unavailable.'
+            : null,
+      },
+      method:
+        send.mode === 'choose' && !inClient && !complete && !forbidden
+          ? {
+              // One stop in the tab order: the chosen method, or the first one that works when the chosen one cannot send.
+              tabStop: (protocol === 'torrent' ? torrentUsable : usenetUsable)
+                ? protocol
+                : torrentUsable
+                  ? 'torrent'
+                  : 'usenet',
+              torrent: {
+                usable: torrentUsable,
+                title: rel.torrent_available
+                  ? 'Download with qBittorrent'
+                  : sendRoute.torrent.viaProwlarr
+                    ? 'Find on the private tracker through Prowlarr and download with qBittorrent'
+                    : 'No magnet available (private tracker)',
+              },
+              usenet: { usable: usenetUsable, title: usenetInfo?.detail || 'Usenet availability not checked' },
+            }
+          : null,
+      usenet,
+      files:
+        fileScope.files.length > 0 && !inClient && !complete && protocol !== 'usenet' && !manualOnly
+          ? {
+              ...fileScope,
+              // The release as SeaDex lists it, kept because only the selected files download.
+              fullRelease: fileScope.selected && rel.size > 0 && (!fileScope.exact || fileScope.bytes !== rel.size),
+            }
+          : null,
+    }
+    const failure = failures.get(sendKey(ref))
+    if (failure?.identity === identity)
+      row.failure = { message: failure.message, retryable: allowed(row, failure.payload) }
+    return row
+  }
+
+  const rowPrompt = (stored: StoredPrompt, row: RowView, item: ResultItem): RowPrompt => {
+    const id = stored.id
+    if (stored.kind === 'redownload')
+      return {
+        id,
+        kind: 'redownload',
+        what:
+          row.send.protocol === 'usenet'
+            ? 'the whole Usenet source'
+            : scopeLabel(releaseFileScope(item.releases[stored.release])).replace(/^./, first => first.toLowerCase()),
+        destination: row.destination,
+      }
+    if (stored.kind === 'whole')
+      return { id, kind: 'whole', destination: protocolClientName(row.whole?.protocol ?? row.send.protocol) }
+    if (stored.kind === 'nzb') {
+      const rel = item.releases[stored.release]
+      return {
+        id,
+        kind: 'nzb',
+        candidate: stored.candidate,
+        text: candidateConfirmText(stored.candidate, rel.releaseGroup),
+        indexer: stored.candidate.indexer || 'the indexer',
+        category: categoryPhrase(inputs.config, item, 'usenet'),
+      }
+    }
+    const checks = stored.checks.filter(check =>
+      stored.reason === 'low' ? check.sufficient === false : check.free_bytes === null,
+    )
+    return {
+      id,
+      kind: 'low_space',
+      reason: stored.reason,
+      checks,
+      clients: [...new Set(checks.map(check => clientName(check.client)))].join(' and ') || 'The download client',
+    }
+  }
+
+  const buildSeason = (item: ResultItem, entries: Record<number, DownloadEntry[]>): SeasonView => {
+    const send = sendRoutes()
+    const stored = availability[item.key]
+    const seasonAvailability = stored?.signature === signatureOf(item) ? stored : undefined
+    const canSend = (release: Release, index: number) => {
+      const row = currentAvailability(seasonAvailability?.byRelease, release, index)
+      const works = (route: ReleaseSendRoute | null) => Boolean(route && (route.torrent.open || route.usenet.sendable))
+      // A split season's own files may be refused Usenet while its whole release can still go there.
+      return works(send.release(item, release, row)) || works(send.whole(item, release, row))
+    }
+    // One leading release per season or cour, preferring one that can actually be sent.
+    const recommended = recommendedReleases(item, canSend)
+    // An upgrade that only exists on a private tracker: the summary says so up front.
+    const manualOnly = (items: CourReleases['items'], cour?: CourReleases) => {
+      const wanted = items.filter(({ rel }) => !releaseOwned(rel))
+      return (
+        send.mode === 'torrent_only' &&
+        releaseQuality(item, cour).kind === 'upgrade' &&
+        wanted.length > 0 &&
+        wanted.every(({ rel }) => !send.release(item, rel, undefined).torrent.open)
+      )
+    }
+    const cours = releaseCours(item)
+    const split = cours.some(cour => cour.part)
+    return {
+      availabilityError: seasonAvailability?.error ?? null,
+      activeReleases: Object.entries(entries)
+        .filter(([, transfers]) => transfers.some(transfer => transfer.phase !== 'complete'))
+        .map(([index]) => Number(index)),
+      sendable: item.releases.some(canSend),
+      manualOnly: {
+        season: !split && cours.length === 1 && manualOnly(cours[0].items),
+        parts: Object.fromEntries(
+          cours.filter(cour => cour.part).map(cour => [cour.part, manualOnly(cour.items, cour)]),
+        ),
+      },
+      rows: item.releases.map((_, index) =>
+        buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || []),
+      ),
+    }
+  }
+
+  const buildDetails = (): NonNullable<CardSnapshot['details']> => {
+    const { bySeason } = downloads()
+    const seasons = Object.fromEntries(
+      inputs.group.seasons.map(item => [item.key, buildSeason(item, bySeason[item.key] || {})]),
+    )
+    if (prompt) {
+      const item = seasonOf(prompt.key)
+      const row = seasons[prompt.key]?.rows[prompt.release]
+      if (item && row && promptHolds(prompt, row)) row.prompt = rowPrompt(prompt, row, item)
+      else prompt = null
+    }
+    return { seasons }
+  }
+
+  const getSnapshot = (): CardSnapshot => {
+    if (snapshot && grouped?.progress === ports.downloads.snapshot()) return snapshot
+    const { active } = downloads()
+    snapshot = {
+      downloads: { active, busy },
+      details: detailsOpen ? buildDetails() : frozenDetails,
+    }
+    return snapshot
+  }
+
+  /** The row a command is about, as it is now; undefined while Details is closed. */
+  const rowOf = (ref: ReleaseRef) =>
+    detailsOpen ? getSnapshot().details?.seasons[ref.key]?.rows[ref.release] : undefined
+
+  // ── Sends ──
+
+  /**
+   * Sends one release. It pauses only when free space is not established: a client reports less free space than the
+   * release needs, or none at all. The card then asks before sending (`low_space`). An estimated size with known free
+   * space, and whole Usenet sources, send without asking.
+   */
+  const run = async (target: ReleaseRef, payload: SendPayload, protocol: DownloadProtocol, anyway: boolean) => {
+    // Only the reference: a held prompt is passed here as one, and none of its fields belong in a review.
+    const ref: ReleaseRef = { key: target.key, release: target.release }
+    const season = seasonOf(ref.key)
+    const release = season?.releases[ref.release]
+    if (sending || !season || !release) return false
+    const id = sendKey(ref)
+    const identity = releaseIdentity(release)
+    const label = `${seasonLabel(season)} · ${release.releaseGroup || season.title}`
+    const controller = new AbortController()
+    sendAborter = controller
+    sending = { ...ref, whole: payload.kind === 'whole' }
+    // Starting a send replaces any decision the card was waiting on.
+    prompt = null
+    failures.delete(id)
+    changed()
+    // A failure belongs to the release row while Details is open; a closed modal falls back to a notification.
+    const report = (message: string) => {
+      failures.set(id, { identity, message, payload })
+      changed()
+      if (!detailsOpen) ports.host.notify(`Could not send ${label}: ${message}`, 'error')
+    }
+    try {
+      const preflight = await ports.review.preflightDownload(
         [
           {
-            key,
-            release: index,
-            identity: releaseIdentity(release),
+            ...ref,
+            identity,
             protocol,
-            ...(nzb ? { nzb } : {}),
-            ...(whole ? { whole_release: true } : {}),
+            ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
+            ...(payload.kind === 'whole' ? { whole_release: true } : {}),
           },
         ],
         'single',
         true,
         controller.signal,
       )
-      if (controller.signal.aborted) return
-      const blocked = preflight.blocked.find(row => row.key === key && row.release === index)
+      if (controller.signal.aborted) return true
+      const blocked = preflight.blocked.find(row => row.key === ref.key && row.release === ref.release)
       if (blocked) throw new Error(blocked.reason)
       if (!preflight.units.length) throw new Error('This release is already queued in the download client')
       const low = preflight.disk_space.some(check => check.sufficient === false)
       const unknown = preflight.disk_space.some(check => check.free_bytes === null)
       if (!anyway && (low || unknown)) {
-        update({
-          lowSpace: {
-            ...ref,
-            protocol,
-            ...(nzb ? { nzb } : {}),
-            ...(whole ? { whole: true as const } : {}),
-            reason: low ? 'low' : 'unknown',
-            checks: preflight.disk_space,
-          },
-        })
-        return
+        prompt = {
+          ...ref,
+          id: ++promptSeq,
+          identity,
+          payload,
+          kind: 'low_space',
+          protocol,
+          reason: low ? 'low' : 'unknown',
+          checks: preflight.disk_space,
+        }
+        changed()
+        return true
       }
-      const outcome = await api.sendDownload(preflight.plan_id, protocol, { whole_source: true, disk_space: true })
+      const outcome = await ports.review.sendDownload(preflight.plan_id, protocol, {
+        whole_source: true,
+        disk_space: true,
+      })
       if (outcome.kind === 'rejected') report(outcome.reason)
       else if (outcome.kind === 'acceptance_unknown') {
         const where = clientName(outcome.client)
         report(
           `${outcome.reason ?? `${where} was asked to start this download but did not confirm it.`} Check ${where} before retrying.`,
         )
-      } else notify(`Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(preflight.disk_space)}`, 'success')
+      } else
+        ports.host.notify(
+          `Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(preflight.disk_space)}`,
+          'success',
+        )
     } catch (error) {
-      if (controller.signal.aborted) return
-      report(errorMessage(error))
+      if (!controller.signal.aborted) report(errorMessage(error))
     } finally {
-      update({ sending: null })
-      await reload()
+      if (sendAborter === controller) sendAborter = null
+      sending = null
+      changed()
+      await ports.downloads.reload()
+    }
+    return true
+  }
+
+  /** A send the person asked for: started now, or held for the decision it needs first. */
+  const requestSend = async (ref: ReleaseRef, payload: SendPayload) => {
+    const row = rowOf(ref)
+    if (!row || sending || !allowed(row, payload)) return false
+    const ask = (stored: StoredPrompt) => {
+      prompt = stored
+      changed()
+      return true
+    }
+    const base = { ...ref, id: ++promptSeq, identity: row.identity }
+    // Re-sending an owned release waits for a second answer, so a duplicate download is never one stray tap away.
+    if (payload.kind === 'season' && row.owned) return ask({ ...base, payload, kind: 'redownload' })
+    // The same for a whole release every split season already holds.
+    if (payload.kind === 'whole' && row.whole?.everyHeld) return ask({ ...base, payload, kind: 'whole' })
+    // An unproven NZB is only sent after the person confirms it is the release.
+    if (payload.kind === 'nzb') {
+      const candidate = row.usenet?.candidates?.list.find(item => item.candidate.entry_id === payload.nzb)?.candidate
+      return candidate ? ask({ ...base, payload, kind: 'nzb', candidate }) : false
+    }
+    return run(ref, payload, payloadProtocol(row, payload), false)
+  }
+
+  const confirm = async (id: number) => {
+    const held = prompt
+    if (!held || held.id !== id) return false
+    const row = rowOf(held)
+    // Reading the row re-checks the prompt; one whose question went away is gone now.
+    if (!row || prompt !== held || sending) return false
+    prompt = null
+    changed()
+    return run(
+      held,
+      held.payload,
+      held.kind === 'low_space' ? held.protocol : payloadProtocol(row, held.payload),
+      held.kind === 'low_space',
+    )
+  }
+
+  const retry = async (ref: ReleaseRef) => {
+    const row = rowOf(ref)
+    const failure = failures.get(sendKey(ref))
+    if (!row?.failure?.retryable || !failure || sending) return false
+    return run(ref, failure.payload, payloadProtocol(row, failure.payload), false)
+  }
+
+  // ── Downloads ──
+
+  const control = async (entry: DownloadEntry, action: DownloadAction, deleteFiles = false) => {
+    if (busy !== null) return false
+    busy = entry.record_id
+    changed()
+    try {
+      await ports.downloads.control(entry.record_id, action, deleteFiles)
+      if (action === 'remove') {
+        const where = clientName(entry.client)
+        ports.host.notify(
+          deleteFiles ? `Download and files removed from ${where}` : `Download removed from ${where}; files were kept`,
+          'success',
+        )
+      }
+      return true
+    } catch (error) {
+      ports.host.notify(`Could not ${action} the download: ${errorMessage(error)}`, 'error')
+      return false
+    } finally {
+      busy = null
+      changed()
+    }
+  }
+
+  // ── Lifecycle ──
+
+  const sync = async (next: CardInputs, open: boolean) => {
+    const inputsChanged = next.group !== inputs.group || next.config !== inputs.config
+    const opened = open && !detailsOpen
+    const closed = !open && detailsOpen
+    inputs = { group: next.group, config: next.config }
+    if (opened) {
+      detailsOpen = true
+      stopRevision = ports.usenet.subscribe(onRevision)
+    } else if (closed) {
+      // Unanswered prompts end with Details; a running send settles and reports on its own.
+      prompt = null
+      frozenDetails = buildDetails()
+      closeDetails()
+    }
+    const loads = reconcile()
+    if (inputsChanged || opened || closed) changed()
+    await Promise.all(loads)
+    return true
+  }
+
+  const closeDetails = () => {
+    detailsOpen = false
+    openSeasons.clear()
+    stopRevision?.()
+    stopRevision = null
+    // Details closed, so this only stops observations; nothing new starts.
+    void Promise.all(reconcile())
+  }
+
+  const dispatch: Dispatch = async command => {
+    switch (command.type) {
+      case 'sync':
+        return sync(command, command.detailsOpen)
+      case 'season':
+        if (!command.open) return openSeasons.delete(command.key)
+        openSeasons.add(command.key)
+        await load(command.key)
+        return true
+      case 'pick': {
+        const row = rowOf(command.ref)
+        if (!row) return false
+        picks = { ...picks, [pickKey(command.ref.key, row.identity)]: command.protocol }
+        changed()
+        return true
+      }
+      case 'send':
+        return requestSend(command.ref, command.payload)
+      case 'confirm':
+        return confirm(command.prompt)
+      case 'cancel':
+        if (prompt?.id !== command.prompt) return false
+        prompt = null
+        changed()
+        return true
+      case 'retry':
+        return retry(command.ref)
+      case 'dismiss':
+        if (!failures.delete(sendKey(command.ref))) return false
+        changed()
+        return true
+      case 'usenet': {
+        if (!rowOf(command.ref) || !observing()) return false
+        const { key, release } = command.ref
+        await (command.work === 'refresh'
+          ? load(key, true)
+          : load(key, false, command.work === 'search' ? { search: release } : { verify: release }))
+        return true
+      }
+      case 'pause':
+      case 'resume':
+        return control(command.entry, command.type)
+      case 'ask-remove':
+        ports.host.confirmRemove(command.entry)
+        return true
+      case 'remove':
+        if (!(await control(command.entry, 'remove', command.deleteFiles)))
+          throw new Error(
+            `Could not remove this download. Please retry or open ${clientName(command.entry.client)} to manage it.`,
+          )
+        return true
     }
   }
 
   return {
-    getState: () => state,
-    subscribe: (listener: () => void) => {
+    subscribe(listener) {
       listeners.add(listener)
-      return () => void listeners.delete(listener)
+      stopDownloads ||= ports.downloads.subscribe(changed)
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size || !stopDownloads) return
+        stopDownloads()
+        stopDownloads = null
+      }
     },
-    /** Sends one release with one click; `nzb` is an unproven NZB the user chose, always sent over Usenet. */
-    send: (season: ResultItem, index: number, protocol: DownloadProtocol, nzb?: string) =>
-      run(season, index, nzb ? 'usenet' : protocol, false, nzb),
-    /** Sends the whole release of a split season's row: every split season it covers, in one torrent or NZB. */
-    sendWhole: (season: ResultItem, index: number, protocol: DownloadProtocol, nzb?: string) =>
-      run(season, index, nzb ? 'usenet' : protocol, false, nzb, true),
-    /** Repeats the send held for low free space, the chosen NZB included, without asking again. */
-    sendAnyway: async (season: ResultItem, index: number) => {
-      const held = state.lowSpace
-      if (held && sameRelease(held, { key: season.key, release: index }))
-        await run(season, index, held.protocol, true, held.nzb, held.whole)
+    getSnapshot,
+    dispatch,
+    dispose() {
+      sendAborter?.abort()
+      if (detailsOpen) closeDetails()
     },
-    cancelLowSpace: () => update({ lowSpace: null }),
-    dismissError: (key: string, index: number) => setError({ key, release: index }, null),
-    /** Stops a running send whose card went away; nothing is reported for it. */
-    abort: () => aborter?.abort(),
   }
 }
-
-export type ReleaseSends = ReturnType<typeof createReleaseSends>

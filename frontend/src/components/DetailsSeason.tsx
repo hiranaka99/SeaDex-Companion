@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { mismatchedGroups, releaseOwned } from '../../../shared/download-plan'
-import type { Config, ResultItem } from '../types'
+import { mismatchedGroups } from '../../../shared/download-plan'
+import type { ResultItem } from '../types'
 import { currentReleases, releaseCours, releaseQuality } from '../release-status'
 import { buttonBase, cx } from '../styles'
-import type { SeasonActions } from '../useReleaseActions'
+import type { Dispatch, SeasonView } from '../release-actions'
 import Icon from './Icons'
 import DetailsQuality, { QUALITY_ICONS, QUALITY_TONES } from './DetailsQuality'
 import ReleaseDetails from './ReleaseDetails'
@@ -47,9 +47,9 @@ function CurrentRelease({ groups, unscoped = false }: { groups: string[]; unscop
 interface Props {
   sectionId: string
   r: ResultItem
-  config: Config | null
-  /** Usenet availability and each release row's download actions. */
-  actions: SeasonActions
+  /** The season's availability state and each release row, from the card's release actions. */
+  view: SeasonView
+  dispatch: Dispatch
   ruleBusy: string
   onToggleExclusion: (part: string, excluded: boolean) => void
   onCorrectMatch: () => void
@@ -61,8 +61,8 @@ interface Props {
 export default function DetailsSeason({
   sectionId,
   r,
-  config,
-  actions,
+  view,
+  dispatch,
   ruleBusy,
   onToggleExclusion,
   onCorrectMatch,
@@ -70,8 +70,6 @@ export default function DetailsSeason({
   defaultOpen,
 }: Props) {
   const root = useRef<HTMLElement>(null)
-  const { sendRoutes } = actions
-  const { usenetAllowed } = sendRoutes
   const [initiallyOpen] = useState(defaultOpen)
   const groups = releaseCours(r)
   const split = groups.some(group => group.part)
@@ -85,12 +83,11 @@ export default function DetailsSeason({
   const sources = (r.urls?.length ? r.urls : r.url ? [{ label: 'seadex.moe', url: r.url }] : []).filter(
     source => source.label === 'seadex.moe',
   )
-  const activeReleases = actions.activeReleases.join(',')
-  const releaseSignature = JSON.stringify(r.releases.map(releaseIdentity))
+  const activeReleases = view.activeReleases.join(',')
+  // An open season's Usenet availability is observed; one that starts open may never fire a toggle event.
   useEffect(() => {
-    if (usenetAllowed && root.current?.querySelector<HTMLDetailsElement>('.details-season-disclosure')?.open)
-      actions.opened()
-  }, [releaseSignature, usenetAllowed])
+    if (initiallyOpen) void dispatch({ type: 'season', key: r.key, open: true })
+  }, [])
 
   useEffect(() => {
     if (!activeReleases || !root.current) return
@@ -149,32 +146,14 @@ export default function DetailsSeason({
     <div className="flex min-w-0 flex-col gap-3">
       {items.map(({ rel, index }) => (
         <div key={releaseIdentity(rel)} data-release-index={index}>
-          <ReleaseDetails
-            result={r}
-            release={rel}
-            config={config}
-            sendRoutes={sendRoutes}
-            actions={actions.release(index)}
-          />
+          <ReleaseDetails result={r} release={rel} row={view.rows[index]} dispatch={dispatch} />
         </div>
       ))}
     </div>
   )
 
-  /**
-   * An upgrade that only exists on a private tracker: nothing here can send it, so the status says so up front instead
-   * of promising a download the release row cannot start.
-   */
-  const torrentOnly = sendRoutes.mode === 'torrent_only'
-  const manualOnly = (items: (typeof groups)[number]['items'], kind: string) => {
-    const wanted = items.filter(({ rel }) => !releaseOwned(rel))
-    return (
-      torrentOnly &&
-      kind === 'upgrade' &&
-      wanted.length > 0 &&
-      wanted.every(({ rel }) => !sendRoutes.release(r, rel, undefined).torrent.open)
-    )
-  }
+  // An upgrade that only exists on a private tracker: nothing here can send it, so the status says so up front instead
+  // of promising a download the release row cannot start.
   const manualNote = <span className="details-summary-note text-muted">Manual download only · no public magnet</span>
   const ownershipId = `${sectionId}-ownership`
   const matchLabel = seasonMatch
@@ -225,7 +204,9 @@ export default function DetailsSeason({
         className="details-season-disclosure"
         open={initiallyOpen || undefined}
         onToggle={event => {
-          if (usenetAllowed && (event.target as HTMLDetailsElement).open) actions.opened()
+          // A cour's or a release's own disclosure is not the season's.
+          if (event.target !== event.currentTarget) return
+          void dispatch({ type: 'season', key: r.key, open: event.currentTarget.open })
         }}
       >
         <summary
@@ -277,7 +258,7 @@ export default function DetailsSeason({
                 Your {mismatched.join(', ')} files differ from the listed release
               </span>
             )}
-            {!split && groups.length === 1 && manualOnly(groups[0].items, quality.kind) && manualNote}
+            {view.manualOnly.season && manualNote}
             {r.season_mapping_override && <span className="details-summary-note text-muted">Manual season match</span>}
             {ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
             {!ignored && !!r.excluded_parts?.length && (
@@ -290,10 +271,10 @@ export default function DetailsSeason({
           <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
         </summary>
         <div className="details-season-content">
-          {actions.availabilityError && (
+          {view.availabilityError && (
             <p className="mb-3 text-xs text-warn wrap-anywhere" role="alert">
-              Usenet refresh failed: {actions.availabilityError}. Last-known results remain visible. Re-check the
-              sources to try again.
+              Usenet refresh failed: {view.availabilityError}. Last-known results remain visible. Re-check the sources
+              to try again.
             </p>
           )}
           {quality.kind === 'review' && (
@@ -345,7 +326,7 @@ export default function DetailsSeason({
               </span>
             </p>
           )}
-          {actions.sendable && (
+          {view.sendable && (
             // Said once for the season instead of on every release row: every send checks the disk first.
             <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted">
               <Icon name="hard-drive" size={14} className="mt-0.5 shrink-0" />
@@ -362,7 +343,7 @@ export default function DetailsSeason({
             const courStatus = courStatuses.get(cour.part) || releaseQuality(r, cour)
             const courLinks = (r.urls || []).filter(source => source.label === cour.part)
             const needsAction = courStatus.kind === 'upgrade' || courStatus.kind === 'review'
-            const courManual = manualOnly(cour.items, courStatus.kind)
+            const courManual = Boolean(view.manualOnly.parts[cour.part])
             const courIgnored = Boolean(r.excluded_parts?.includes(cour.part)) && !ignored
             return (
               <details

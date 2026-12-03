@@ -1,25 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
+import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { releaseIdentity } from '../shared/releases.js'
 import { browserSendRoutes } from '../frontend/src/send-routes.js'
 import { sendRouteWording } from '../shared/send-routes.js'
-import type { DiskSpaceCheck, DownloadMode, DownloadPreflight } from '../shared/download-contracts.js'
-import type { SendOutcome } from '../frontend/src/api.js'
-import {
-  bundledSpecialsNote,
-  createReleaseSends,
-  currentAvailability,
-  exclusionNote,
-  recommendedReleases,
-  releaseDifference,
-  sendVerdict,
-  wholeReleaseVerdict,
-  type SendApi,
-} from '../frontend/src/release-actions.js'
-import type { Config } from '../frontend/src/types.js'
+import type { DiskSpaceCheck, DownloadMode, DownloadPreflight, DownloadProgress } from '../shared/download-contracts.js'
+import type { SelectionInput, SendOutcome } from '../frontend/src/api.js'
+import { availabilityKey } from '../frontend/src/usenet-observation.js'
+import { createReleaseActions, type ReleaseActionsPorts, type RowView } from '../frontend/src/release-actions.js'
+import type { DownloadEntry } from '../frontend/src/download-entry.js'
+import type { Config, GroupedCard } from '../frontend/src/types.js'
+
+// Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
 
 const SAB = { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' }
 
@@ -45,6 +39,7 @@ const privateRelease: Release = {
   torrent_available: false,
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: 'Show - 01.mkv', length: 500 }] }],
 }
+const secondBest: Release = { ...publicRelease, releaseGroup: 'Group B', dual_audio: true, size: 3000 }
 
 const season = (releases: Release[], changes: Partial<ResultItem> = {}): ResultItem => ({
   key: 'show',
@@ -67,7 +62,22 @@ const season = (releases: Release[], changes: Partial<ResultItem> = {}): ResultI
   ...changes,
 })
 
-const row = (
+const cardOf = (seasons: ResultItem[]): GroupedCard => ({
+  key: 'card',
+  title: 'Show',
+  arr: 'Sonarr',
+  source: 'Sonarr',
+  image: null,
+  banner: null,
+  url: null,
+  notes: null,
+  anilist_id: 1,
+  arr_url: null,
+  seasons,
+  status: 'upgrade',
+})
+
+const usenetRow = (
   aggregate: UsenetUnitState,
   changes: Partial<UsenetAvailabilityResult> = {},
 ): UsenetAvailabilityResult => ({
@@ -82,200 +92,32 @@ const row = (
   ...changes,
 })
 
-/** The verdict a release row shows for the first release of `result`. */
-const verdictFor = (settings: Config, result: ResultItem, changes: Partial<Parameters<typeof sendVerdict>[0]> = {}) => {
-  const sendRoutes = browserSendRoutes(settings)
-  return sendVerdict({
-    result,
-    release: result.releases[0],
-    config: settings,
-    sendRoutes,
-    sendRoute: sendRoutes.release(result, result.releases[0], changes.availability),
-    transfers: [],
-    ...changes,
-  })
-}
-
-test('a public torrent release sends the whole release to qBittorrent and is the recommended step', () => {
-  const verdict = verdictFor(config('torrent_only'), season([publicRelease]))
-  assert.deepEqual(verdict, {
-    protocol: 'torrent',
-    label: 'Download release',
-    enabled: true,
-    reason: 'Send this release to qBittorrent (category: anime)',
-    recommended: true,
-    facts: 'Whole release · Ep 1 · to qBittorrent',
-  })
-})
-
-test('a release names the category of the instance it came from, or that it has none', () => {
-  const settings = config('choose', {
-    sabnzbd_sonarr_category: 'anime-nzb',
-    arr_instances: [
-      {
-        id: 'uhd4k',
-        kind: 'sonarr',
-        name: 'Sonarr 4K',
-        url: 'http://sonarr4k',
-        key: 'second-key',
-        category: 'sonarr-4k',
-        sabnzbd_category: 'nzb-4k',
-        scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: [] },
-      },
-    ],
-  })
-  const additional = season([publicRelease], { instance: 'uhd4k', instance_name: 'Sonarr 4K' })
-  assert.equal(verdictFor(settings, additional).reason, 'Send this release to qBittorrent (category: sonarr-4k)')
-  const sendRoutes = browserSendRoutes(settings)
-  const viaUsenet = sendVerdict({
-    result: additional,
-    release: publicRelease,
-    config: settings,
-    sendRoutes,
-    sendRoute: sendRoutes.release(additional, publicRelease, row('available'), 'usenet'),
-    availability: row('available'),
-    transfers: [],
-  })
-  assert.equal(viaUsenet.reason, 'Send this release to SABnzbd (category: nzb-4k)')
-
-  const blank = config('torrent_only', { sonarr_category: '' })
-  assert.equal(
-    verdictFor(blank, season([publicRelease])).reason,
-    'Send this release to qBittorrent without a category',
-    'The server sends no category, so the row does not name the application instead',
-  )
-  const removed = season([publicRelease], { instance: 'gone', instance_name: 'Gone' })
-  assert.equal(verdictFor(settings, removed).reason, 'Send this release to qBittorrent without a category')
-})
-
-test('a release neither protocol can send names why in its verdict', () => {
-  const torrentOnly = verdictFor(config('torrent_only'), season([privateRelease]))
-  assert.equal(torrentOnly.enabled, false)
-  assert.equal(torrentOnly.label, 'Unavailable')
-  assert.equal(torrentOnly.reason, sendRouteWording('private_tracker', 'AB'))
-  assert.equal(torrentOnly.facts, '', 'Nothing is sent, so nothing is said about what a send covers')
-
-  const either = verdictFor(config('choose'), season([privateRelease]), { availability: row('no_match') })
-  assert.equal(
-    either.reason,
-    `${sendRouteWording('private_tracker', 'AB')}; ${sendRouteWording('prowlarr_usenet_missing')}`,
-  )
-  const ruledOut = verdictFor(config('usenet_only'), season([publicRelease]), { availability: row('no_match') })
-  assert.equal(ruledOut.reason, sendRouteWording('no_usenet_copy'))
-})
-
-test('a public release with no hash indexer enabled says Usenet needs one, and still sends its torrent', () => {
-  const noIndexer = { animetosho_enabled: false, amenzb_enabled: false }
-  const availability = row('not_configured')
-  const usenetOnly = verdictFor(config('usenet_only', noIndexer), season([publicRelease]), { availability })
-  assert.equal(usenetOnly.enabled, false)
-  assert.equal(usenetOnly.reason, sendRouteWording('hash_indexer_missing'))
-  const choose = verdictFor(config('choose', noIndexer), season([publicRelease]), { availability })
-  assert.equal(choose.protocol, 'torrent')
-  assert.equal(choose.enabled, true)
-})
-
-test('a proven Usenet copy sends the whole source to SABnzbd', () => {
-  const settings = config('usenet_only', { sabnzbd_sonarr_category: 'anime-nzb' })
-  const verdict = verdictFor(settings, season([privateRelease]), { availability: row('available') })
-  assert.deepEqual(verdict, {
-    protocol: 'usenet',
-    label: 'Download on Usenet',
-    enabled: true,
-    reason: 'Send this release to SABnzbd (category: anime-nzb)',
-    recommended: true,
-    facts: 'Whole Usenet source · to SABnzbd (category: anime-nzb)',
-  })
-})
-
-test('a release already in a client or already owned is not the next step', () => {
-  const transfer = {
-    record_id: 'r1',
-    protocol: 'torrent' as const,
-    client: 'qbittorrent' as const,
-    phase: 'downloading' as const,
-    capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    progress: 0.5,
-    downloaded: 500,
-    total_size: 1000,
-    speed: 10,
-    title: 'Show',
-    season: 'S1',
-    releaseGroup: 'Group A',
-    category: 'anime',
-    size: 1000,
+/** Availability that answers every release with `answer`, about that very release. */
+const everyRelease =
+  (answer: UsenetAvailabilityResult | ((selection: SelectionInput) => UsenetAvailabilityResult | undefined)) =>
+  (selection: SelectionInput) => {
+    const found = typeof answer === 'function' ? answer(selection) : answer
+    return found && { ...found, key: selection.key, release: selection.release, identity: selection.identity ?? '' }
   }
-  const downloading = verdictFor(config('torrent_only'), season([publicRelease]), { transfers: [transfer] })
-  assert.equal(downloading.enabled, false)
-  assert.equal(downloading.label, 'Downloading')
-  assert.equal(downloading.reason, 'Downloading in qBittorrent')
 
-  const finished = verdictFor(config('torrent_only'), season([publicRelease]), {
-    transfers: [{ ...transfer, phase: 'complete' }],
+const candidate = (entry_id: string, changes: Partial<UsenetCandidate> = {}): UsenetCandidate => ({
+  entry_id,
+  title: 'Show S01 Group A',
+  indexer: 'NZBgeek',
+  files_matched: 1,
+  names_matched: 1,
+  files_expected: 1,
+  sizes_known: true,
+  checked: true,
+  ...changes,
+})
+
+/** A Prowlarr search result for a private-tracker release, with the NZBs it found. */
+const searched = (...candidates: UsenetCandidate[]) =>
+  usenetRow('unverified', {
+    search: 'prowlarr',
+    hashes: [{ hash: '', state: 'unverified', provider: 'prowlarr', candidates }],
   })
-  assert.equal(finished.label, 'Download completed')
-  assert.equal(finished.reason, 'Download completed in qBittorrent')
-
-  const owned = verdictFor(config('torrent_only'), season([{ ...publicRelease, ownership: 'verified' }]))
-  assert.equal(owned.enabled, true)
-  assert.equal(owned.label, 'Re-download')
-  assert.equal(owned.recommended, false)
-})
-
-test('selected files and a preferred target shape the verdict', () => {
-  const selected = { ...publicRelease, kind: 'alt' as const, target: true, selected_files: ['Show - 01.mkv'] }
-  const verdict = verdictFor(config('torrent_only'), season([selected, publicRelease]))
-  assert.equal(verdict.label, 'Download 1 file')
-  assert.equal(verdict.facts, '1 selected file · Ep 1 · to qBittorrent')
-  assert.equal(verdict.recommended, true, 'The target leads over the best release')
-  const best = verdictFor(config('torrent_only'), season([publicRelease, selected]))
-  assert.equal(best.recommended, false, 'A best release steps aside for a target')
-})
-
-test("a release names the bundled specials it downloads by Sonarr's titles", () => {
-  assert.equal(bundledSpecialsNote(publicRelease), null)
-  const eris = { episode: 1, title: 'Eris the Goblin Slayer', file: 'Show - 17.5 (S00E01).mkv' }
-  assert.equal(
-    bundledSpecialsNote({ ...publicRelease, bundled_specials: [eris] }),
-    'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.',
-  )
-  assert.equal(
-    bundledSpecialsNote({ ...publicRelease, bundled_specials: [eris, { episode: 12, file: 'Show - S00E12.mkv' }] }),
-    'Includes the specials S00E01 Eris the Goblin Slayer and S00E12, counted in the download size.',
-  )
-})
-
-test('one release leads each season or cour, even when SeaDex lists several best releases', () => {
-  const second: Release = { ...publicRelease, releaseGroup: 'Group B', dual_audio: true, size: 3000 }
-  const tie = season([publicRelease, second])
-  assert.deepEqual([...recommendedReleases(tie)], [0], 'SeaDex order breaks a tie')
-  assert.equal(verdictFor(config('torrent_only'), tie).recommended, true)
-  assert.equal(
-    verdictFor(config('torrent_only'), tie, { release: second }).recommended,
-    false,
-    'The second best release steps aside',
-  )
-  assert.deepEqual(
-    [...recommendedReleases(tie, release => release === second)],
-    [1],
-    'A release that can be sent leads over one that cannot',
-  )
-  const cours = season([
-    { ...publicRelease, part: 'Cour 1' },
-    { ...second, part: 'Cour 1' },
-    { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
-  ])
-  assert.deepEqual([...recommendedReleases(cours)].sort(), [0, 2], 'Each cour has its own leader')
-  const owned = season([{ ...publicRelease, ownership: 'verified' }, second])
-  assert.deepEqual([...recommendedReleases(owned)], [1], 'An owned release never leads')
-})
-
-test('a release names what sets it apart from the one recommended over it', () => {
-  const second: Release = { ...publicRelease, releaseGroup: 'Group B', dual_audio: true, quality: '2160p', size: 3000 }
-  assert.equal(releaseDifference(second, publicRelease), 'Dual Audio · 2160p vs 1080p · 2.9 KB vs 1000 B')
-  assert.equal(releaseDifference(publicRelease, second), 'no Dual Audio · 1080p vs 2160p · 1000 B vs 2.9 KB')
-  assert.equal(releaseDifference({ ...publicRelease, releaseGroup: 'Twin' }, publicRelease), null)
-})
 
 const disk = (changes: Partial<DiskSpaceCheck> = {}): DiskSpaceCheck => ({
   client: 'qbittorrent',
@@ -309,131 +151,629 @@ const preflight = (changes: Partial<DownloadPreflight> = {}): DownloadPreflight 
   ...changes,
 })
 
-/** The api a card sends through, answering each review with `review` and each send with `outcome`. */
-function apiDouble(review: () => DownloadPreflight, outcome: () => SendOutcome) {
-  const calls = { preflight: [] as unknown[][], send: [] as unknown[][] }
-  const api: SendApi = {
-    preflightDownload: async (...args) => {
-      calls.preflight.push(args)
-      return review()
+const progress = (changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
+  record_id: 'r1',
+  protocol: 'torrent',
+  client: 'qbittorrent',
+  source_hash: 'a'.repeat(40),
+  native_id: 'native-1',
+  phase: 'downloading',
+  state: 'downloading',
+  category: 'anime',
+  labels: [],
+  title: 'Show',
+  season: 1,
+  part: '',
+  release_group: 'Group A',
+  tracker: 'Nyaa',
+  size: 1000,
+  associations: [{ key: 'show', release: 0 }],
+  progress: 0.5,
+  downloaded: 500,
+  total_size: 1000,
+  speed: 10,
+  capabilities: { pause: true, resume: true, remove: true, remove_files: true },
+  updated_at: '',
+  ...changes,
+})
+
+interface WorldOptions {
+  review?: () => DownloadPreflight
+  outcome?: () => SendOutcome
+  availability?: (selection: SelectionInput) => UsenetAvailabilityResult | undefined
+  downloads?: DownloadProgress[]
+}
+
+/** The in-memory adapter of the ports: scripted answers, and a record of everything the card asked for. */
+function memoryWorld(options: WorldOptions = {}) {
+  let review = options.review ?? (() => preflight())
+  let outcome = options.outcome ?? ((): SendOutcome => ({ kind: 'sent', client: 'qbittorrent' }))
+  let answer = options.availability ?? (() => undefined)
+  let revision = 0
+  let downloads: Record<string, DownloadProgress> = {}
+  let reloads = 0
+  let failControl: string | null = null
+  /** Observations stay open until aborted, as a refresh that keeps polling does. */
+  let holdObservations = false
+  const revisionListeners = new Set<() => void>()
+  const downloadListeners = new Set<() => void>()
+  const calls = {
+    preflight: [] as Parameters<ReleaseActionsPorts['review']['preflightDownload']>[],
+    send: [] as Parameters<ReleaseActionsPorts['review']['sendDownload']>[],
+    observed: [] as {
+      selections: SelectionInput[]
+      refresh: boolean
+      signal: AbortSignal
+      search?: unknown
+      verify?: unknown
+    }[],
+    controls: [] as unknown[][],
+  }
+  const notes: { message: string; tone: string }[] = []
+  const removals: DownloadEntry[] = []
+  const setDownloads = (list: DownloadProgress[]) => {
+    downloads = Object.fromEntries(list.map(item => [item.record_id, item]))
+    for (const listener of downloadListeners) listener()
+  }
+  setDownloads(options.downloads ?? [])
+  const ports: ReleaseActionsPorts = {
+    review: {
+      preflightDownload: async (...args) => {
+        calls.preflight.push(args)
+        return review()
+      },
+      sendDownload: async (...args) => {
+        calls.send.push(args)
+        return outcome()
+      },
     },
-    sendDownload: async (...args) => {
-      calls.send.push(args)
-      return outcome()
+    usenet: {
+      revision: () => revision,
+      subscribe: listener => {
+        revisionListeners.add(listener)
+        return () => void revisionListeners.delete(listener)
+      },
+      observe: async (selections, observation) => {
+        calls.observed.push({
+          selections,
+          refresh: observation.refresh === true,
+          signal: observation.signal,
+          search: observation.search,
+          verify: observation.verify,
+        })
+        const rows = Object.fromEntries(
+          selections.flatMap(selection => {
+            const found = answer(selection)
+            return found ? [[availabilityKey(selection), found]] : []
+          }),
+        )
+        observation.onSnapshot({ rows, configGeneration: 1, sabnzbdConfigured: true, loading: false, error: null })
+        if (holdObservations)
+          await new Promise(resolve => observation.signal.addEventListener('abort', resolve, { once: true }))
+      },
+    },
+    downloads: {
+      snapshot: () => downloads,
+      subscribe: listener => {
+        downloadListeners.add(listener)
+        return () => void downloadListeners.delete(listener)
+      },
+      control: async (...args) => {
+        calls.controls.push(args)
+        if (failControl) throw new Error(failControl)
+      },
+      reload: async () => {
+        reloads++
+      },
+    },
+    host: {
+      notify: (message, tone) => void notes.push({ message, tone }),
+      confirmRemove: entry => void removals.push(entry),
     },
   }
-  return { api, calls }
+  return {
+    ports,
+    calls,
+    notes,
+    removals,
+    reloads: () => reloads,
+    revisionListeners,
+    setDownloads,
+    setReview: (next: () => DownloadPreflight) => void (review = next),
+    setOutcome: (next: () => SendOutcome) => void (outcome = next),
+    setAvailability: (next: WorldOptions['availability'] & {}) => void (answer = next),
+    failControls: (message: string | null) => void (failControl = message),
+    holdObservations: () => void (holdObservations = true),
+    bumpRevision() {
+      revision++
+      for (const listener of [...revisionListeners]) listener()
+    },
+  }
 }
 
-function cardSends(review: () => DownloadPreflight, outcome: () => SendOutcome, detailsShown = true) {
-  const double = apiDouble(review, outcome)
-  const notes: { message: string; tone: string }[] = []
-  let reloads = 0
-  const sends = createReleaseSends({
-    api: double.api,
-    reload: async () => {
-      reloads++
-    },
-    notify: (message, tone) => void notes.push({ message, tone }),
-    detailsShown: () => detailsShown,
-  })
-  return { sends, calls: double.calls, notes, reloads: () => reloads }
+/** A card with Details open and every season expanded. */
+async function openCard(settings: Config, seasons: ResultItem[], world = memoryWorld()) {
+  const group = cardOf(seasons)
+  const card = createReleaseActions(world.ports, { group, config: settings })
+  await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
+  for (const item of seasons) await card.dispatch({ type: 'season', key: item.key, open: true })
+  const rowAt = (index = 0, key = seasons[0].key): RowView => card.getSnapshot().details!.seasons[key].rows[index]
+  const close = () => card.dispatch({ type: 'sync', group, config: settings, detailsOpen: false })
+  const reopen = () => card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
+  return { card, world, row: rowAt, close, reopen }
 }
+
+/** The row's send verdict for the first release of `result`, as its download button shows it. */
+const verdictFor = async (settings: Config, result: ResultItem, world?: ReturnType<typeof memoryWorld>, index = 0) =>
+  (await openCard(settings, [result], world)).row(index).send
+
+/** The whole-release verdict, without what only the row adds to it. */
+const wholeOf = (view: RowView) => {
+  if (!view.whole) return null
+  const { complete: _complete, everyHeld: _everyHeld, ...verdict } = view.whole
+  return verdict
+}
+
+test('a public torrent release sends the whole release to qBittorrent and is the recommended step', async () => {
+  assert.deepEqual(await verdictFor(config('torrent_only'), season([publicRelease])), {
+    protocol: 'torrent',
+    label: 'Download release',
+    enabled: true,
+    reason: 'Send this release to qBittorrent (category: anime)',
+    recommended: true,
+    facts: 'Whole release · Ep 1 · to qBittorrent',
+  })
+})
+
+test('a release names the category of the instance it came from, or that it has none', async () => {
+  const settings = config('choose', {
+    sabnzbd_sonarr_category: 'anime-nzb',
+    arr_instances: [
+      {
+        id: 'uhd4k',
+        kind: 'sonarr',
+        name: 'Sonarr 4K',
+        url: 'http://sonarr4k',
+        key: 'second-key',
+        category: 'sonarr-4k',
+        sabnzbd_category: 'nzb-4k',
+        scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: [] },
+      },
+    ],
+  })
+  const additional = season([publicRelease], { instance: 'uhd4k', instance_name: 'Sonarr 4K' })
+  assert.equal(
+    (await verdictFor(settings, additional)).reason,
+    'Send this release to qBittorrent (category: sonarr-4k)',
+  )
+  const viaUsenet = await openCard(
+    settings,
+    [additional],
+    memoryWorld({ availability: everyRelease(usenetRow('available')) }),
+  )
+  await viaUsenet.card.dispatch({ type: 'pick', ref: { key: 'show', release: 0 }, protocol: 'usenet' })
+  assert.equal(viaUsenet.row().send.reason, 'Send this release to SABnzbd (category: nzb-4k)')
+
+  const blank = config('torrent_only', { sonarr_category: '' })
+  assert.equal(
+    (await verdictFor(blank, season([publicRelease]))).reason,
+    'Send this release to qBittorrent without a category',
+    'The server sends no category, so the row does not name the application instead',
+  )
+  const removed = season([publicRelease], { instance: 'gone', instance_name: 'Gone' })
+  assert.equal((await verdictFor(settings, removed)).reason, 'Send this release to qBittorrent without a category')
+})
+
+test('a release neither protocol can send names why in its verdict', async () => {
+  const torrentOnly = await verdictFor(config('torrent_only'), season([privateRelease]))
+  assert.equal(torrentOnly.enabled, false)
+  assert.equal(torrentOnly.label, 'Unavailable')
+  assert.equal(torrentOnly.reason, sendRouteWording('private_tracker', 'AB'))
+  assert.equal(torrentOnly.facts, '', 'Nothing is sent, so nothing is said about what a send covers')
+
+  const noMatch = () => memoryWorld({ availability: everyRelease(usenetRow('no_match')) })
+  const either = await verdictFor(config('choose'), season([privateRelease]), noMatch())
+  assert.equal(
+    either.reason,
+    `${sendRouteWording('private_tracker', 'AB')}; ${sendRouteWording('prowlarr_usenet_missing')}`,
+  )
+  const ruledOut = await verdictFor(config('usenet_only'), season([publicRelease]), noMatch())
+  assert.equal(ruledOut.reason, sendRouteWording('no_usenet_copy'))
+})
+
+test('a public release with no hash indexer enabled says Usenet needs one, and still sends its torrent', async () => {
+  const noIndexer = { animetosho_enabled: false, amenzb_enabled: false }
+  const world = () => memoryWorld({ availability: everyRelease(usenetRow('not_configured')) })
+  const usenetOnly = await verdictFor(config('usenet_only', noIndexer), season([publicRelease]), world())
+  assert.equal(usenetOnly.enabled, false)
+  assert.equal(usenetOnly.reason, sendRouteWording('hash_indexer_missing'))
+  const choose = await verdictFor(config('choose', noIndexer), season([publicRelease]), world())
+  assert.equal(choose.protocol, 'torrent')
+  assert.equal(choose.enabled, true)
+})
+
+test('a proven Usenet copy sends the whole source to SABnzbd', async () => {
+  const settings = config('usenet_only', { sabnzbd_sonarr_category: 'anime-nzb' })
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  assert.deepEqual(await verdictFor(settings, season([privateRelease]), world), {
+    protocol: 'usenet',
+    label: 'Download on Usenet',
+    enabled: true,
+    reason: 'Send this release to SABnzbd (category: anime-nzb)',
+    recommended: true,
+    facts: 'Whole Usenet source · to SABnzbd (category: anime-nzb)',
+  })
+})
+
+test('availability answers only for the release it was asked about', async () => {
+  // SeaDex replaced the release at this index since the answer arrived.
+  const stale = memoryWorld({
+    availability: () => usenetRow('available', { identity: releaseIdentity(publicRelease) }),
+  })
+  const { row: replaced } = await openCard(config('usenet_only'), [season([privateRelease])], stale)
+  assert.equal(replaced().send.enabled, false)
+  assert.equal(replaced().usenet?.label, 'Usenet: not checked')
+  const current = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  assert.equal((await openCard(config('usenet_only'), [season([privateRelease])], current)).row().send.enabled, true)
+})
+
+test('a release already in a client or already owned is not the next step', async () => {
+  const world = memoryWorld({ downloads: [progress()] })
+  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], world)
+  assert.equal(row().send.enabled, false)
+  assert.equal(row().send.label, 'Downloading')
+  assert.equal(row().send.reason, 'Downloading in qBittorrent')
+  assert.equal(row().status, 'Downloading in qBittorrent')
+  assert.equal(row().action, null, 'A release in a client has no download button')
+
+  world.setDownloads([progress({ phase: 'complete' })])
+  assert.equal(row().send.label, 'Download completed')
+  assert.equal(row().send.reason, 'Download completed in qBittorrent')
+
+  const owned = await verdictFor(config('torrent_only'), season([{ ...publicRelease, ownership: 'verified' }]))
+  assert.equal(owned.enabled, true)
+  assert.equal(owned.label, 'Re-download')
+  assert.equal(owned.recommended, false)
+})
+
+test('a row with several torrents sums their progress and names each one', async () => {
+  const world = memoryWorld({
+    downloads: [
+      progress({ record_id: 'r1', downloaded: 250, total_size: 1000, speed: 10 }),
+      progress({ record_id: 'r2', phase: 'error', downloaded: 0, total_size: 0, title: 'Show - 01.mkv' }),
+    ],
+  })
+  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], world)
+  assert.deepEqual(row().overall, {
+    // The second torrent's size comes from SeaDex's file list until the client knows it.
+    downloaded: 250,
+    total: 2000,
+    speed: 10,
+    unknown: 0,
+    attention: 1,
+    phaseSummary: '1 downloading · 1 error',
+    percent: 12.5,
+    anyBar: true,
+  })
+  assert.deepEqual(
+    row().transfers.map(transfer => transfer.name?.label ?? null),
+    ['Show - 01.mkv', 'Show - 01.mkv'],
+  )
+})
+
+test('selected files and a preferred target shape the verdict', async () => {
+  const selected = { ...publicRelease, kind: 'alt' as const, target: true, selected_files: ['Show - 01.mkv'] }
+  const verdict = await verdictFor(config('torrent_only'), season([selected, publicRelease]))
+  assert.equal(verdict.label, 'Download 1 file')
+  assert.equal(verdict.facts, '1 selected file · Ep 1 · to qBittorrent')
+  assert.equal(verdict.recommended, true, 'The target leads over the best release')
+  const best = await openCard(config('torrent_only'), [season([publicRelease, selected])])
+  assert.equal(best.row(0).send.recommended, false, 'A best release steps aside for a target')
+  assert.equal(best.row(0).leader?.why, 'preferences')
+  assert.equal(best.row(1).targeted, true)
+})
+
+test("a release names the bundled specials it downloads by Sonarr's titles", async () => {
+  const bundled = async (release: Release) =>
+    (await openCard(config('torrent_only'), [season([release])])).row().bundledSpecials
+  assert.equal(await bundled(publicRelease), null)
+  const eris = { episode: 1, title: 'Eris the Goblin Slayer', file: 'Show - 17.5 (S00E01).mkv' }
+  assert.equal(
+    await bundled({ ...publicRelease, bundled_specials: [eris] }),
+    'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.',
+  )
+  assert.equal(
+    await bundled({ ...publicRelease, bundled_specials: [eris, { episode: 12, file: 'Show - S00E12.mkv' }] }),
+    'Includes the specials S00E01 Eris the Goblin Slayer and S00E12, counted in the download size.',
+  )
+})
+
+test('one release leads each season or cour, even when SeaDex lists several best releases', async () => {
+  const recommended = async (releases: Release[], settings = config('torrent_only')) => {
+    const { row } = await openCard(settings, [season(releases)])
+    return releases.map((_, index) => row(index).recommended)
+  }
+  assert.deepEqual(await recommended([publicRelease, secondBest]), [true, false], 'SeaDex order breaks a tie')
+  const tie = await openCard(config('torrent_only'), [season([publicRelease, secondBest])])
+  assert.equal(tie.row(1).leader?.group, 'Group A', 'The second best release says which one leads')
+  assert.equal(tie.row(1).leader?.why, 'order')
+
+  const sendable = await openCard(config('torrent_only'), [season([privateRelease, secondBest])])
+  assert.equal(sendable.row(1).recommended, true, 'A release that can be sent leads over one that cannot')
+  assert.equal(sendable.row(0).leader?.why, 'sendable')
+
+  const cours = [
+    { ...publicRelease, part: 'Cour 1' },
+    { ...secondBest, part: 'Cour 1' },
+    { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
+  ]
+  assert.deepEqual(await recommended(cours), [true, false, true], 'Each cour has its own leader')
+  assert.deepEqual(
+    await recommended([{ ...publicRelease, ownership: 'verified' }, secondBest]),
+    [false, true],
+    'An owned release never leads',
+  )
+})
+
+test('a release names what sets it apart from the one recommended over it', async () => {
+  const second: Release = { ...secondBest, quality: '2160p' }
+  const difference = async (releases: Release[]) =>
+    (await openCard(config('torrent_only'), [season(releases)])).row(1).leader?.difference
+  assert.equal(await difference([publicRelease, second]), 'Dual Audio · 2160p vs 1080p · 2.9 KB vs 1000 B')
+  assert.equal(await difference([second, publicRelease]), 'no Dual Audio · 1080p vs 2160p · 1000 B vs 2.9 KB')
+  assert.equal(await difference([publicRelease, { ...publicRelease, releaseGroup: 'Twin' }]), null)
+})
 
 const show = season([publicRelease, privateRelease])
+const ref = (release: number) => ({ key: 'show', release })
 
-test('too little free space holds a send until the person sends it anyway', async () => {
-  const { sends, calls, notes } = cardSends(
-    () => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] }),
-    () => ({ kind: 'sent', client: 'sabnzbd' }),
-  )
-  await sends.send(show, 1, 'usenet', 'nzb-7')
-  assert.equal(calls.send.length, 0, 'Nothing is sent while the fit on disk is not established')
-  assert.deepEqual(sends.getState().lowSpace, {
-    key: 'show',
-    release: 1,
-    protocol: 'usenet',
-    nzb: 'nzb-7',
-    reason: 'low',
-    checks: [disk({ free_bytes: 100, sufficient: false })],
+test('an unproven NZB is sent only after the person confirms it, and too little space asks once more', async () => {
+  const world = memoryWorld({
+    review: () => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] }),
+    outcome: () => ({ kind: 'sent', client: 'sabnzbd' }),
+    availability: everyRelease(selection => (selection.release === 1 ? searched(candidate('nzb-7')) : undefined)),
   })
-  assert.deepEqual(notes, [])
+  const { card, row } = await openCard(config('choose'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(1), payload: { kind: 'nzb', nzb: 'nzb-7' } })
+  assert.equal(row(1).prompt?.kind, 'nzb')
+  assert.equal(world.calls.preflight.length, 0, 'Nothing is reviewed before the person confirms the NZB')
 
-  await sends.sendAnyway(show, 1)
-  assert.equal(sends.getState().lowSpace, null)
+  await card.dispatch({ type: 'confirm', prompt: row(1).prompt!.id })
+  assert.equal(world.calls.send.length, 0, 'Nothing is sent while the fit on disk is not established')
+  const held = row(1).prompt
+  assert.equal(held?.kind, 'low_space')
+  assert.deepEqual(held?.kind === 'low_space' && [held.reason, held.checks], [
+    'low',
+    [disk({ free_bytes: 100, sufficient: false })],
+  ])
+  assert.deepEqual(world.notes, [])
+
+  await card.dispatch({ type: 'confirm', prompt: held.id })
+  assert.equal(row(1).prompt, null)
   assert.deepEqual(
-    calls.preflight.at(-1)![0],
+    world.calls.preflight.at(-1)![0],
     [{ key: 'show', release: 1, identity: releaseIdentity(privateRelease), protocol: 'usenet', nzb: 'nzb-7' }],
     'Send anyway repeats the held send, chosen NZB included',
   )
   assert.deepEqual(
-    calls.preflight.map(call => call[1]),
-    calls.preflight.map(() => 'single'),
+    world.calls.preflight.map(call => call[1]),
+    world.calls.preflight.map(() => 'single'),
     'A release row is reviewed as a single review',
   )
-  assert.deepEqual(calls.send, [['plan-1', 'usenet', { whole_source: true, disk_space: true }]])
-  assert.deepEqual(notes, [{ message: 'Sent S01 · Group A to SABnzbd · 100 B free', tone: 'success' }])
+  assert.deepEqual(world.calls.send, [['plan-1', 'usenet', { whole_source: true, disk_space: true }]])
+  assert.deepEqual(world.notes, [{ message: 'Sent S01 · Group A to SABnzbd · 100 B free', tone: 'success' }])
 })
 
-test('a client that reports no free space holds the send as unknown', async () => {
-  const { sends, calls } = cardSends(
-    () => preflight({ disk_space: [disk({ free_bytes: null, sufficient: null })] }),
-    () => ({ kind: 'sent', client: 'qbittorrent' }),
-  )
-  await sends.send(show, 0, 'torrent')
-  assert.equal(sends.getState().lowSpace?.reason, 'unknown')
-  assert.equal(calls.send.length, 0)
-  sends.cancelLowSpace()
-  assert.equal(sends.getState().lowSpace, null)
-  await sends.sendAnyway(show, 0)
-  assert.equal(calls.send.length, 0, 'A cancelled hold cannot be sent anyway')
+test('a client that reports no free space holds the send as unknown, and a cancelled hold cannot be sent', async () => {
+  const world = memoryWorld({ review: () => preflight({ disk_space: [disk({ free_bytes: null, sufficient: null })] }) })
+  const { card, row } = await openCard(config('torrent_only'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  const held = row(0).prompt
+  assert.equal(held?.kind === 'low_space' && held.reason, 'unknown')
+  assert.equal(held?.kind === 'low_space' && held.clients, 'qBittorrent')
+  assert.equal(world.calls.send.length, 0)
+  await card.dispatch({ type: 'cancel', prompt: held!.id })
+  assert.equal(row(0).prompt, null)
+  assert.equal(await card.dispatch({ type: 'confirm', prompt: held!.id }), false)
+  assert.equal(world.calls.send.length, 0, 'A cancelled hold cannot be sent anyway')
 })
 
-test('a send the client never confirmed asks the person to check that client before retrying', async () => {
-  let outcome: SendOutcome = { kind: 'acceptance_unknown', client: 'qbittorrent' }
-  const { sends, notes, reloads } = cardSends(
-    () => preflight(),
-    () => outcome,
-  )
-  await sends.send(show, 0, 'torrent')
-  assert.deepEqual(sends.getState().errors, {
-    'show\u00000':
-      'qBittorrent was asked to start this download but did not confirm it. Check qBittorrent before retrying.',
+test('a send the client never confirmed asks the person to check that client, and Try again repeats it', async () => {
+  const world = memoryWorld({ outcome: () => ({ kind: 'acceptance_unknown', client: 'qbittorrent' }) })
+  const { card, row } = await openCard(config('torrent_only'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.deepEqual(row(0).failure, {
+    message: 'qBittorrent was asked to start this download but did not confirm it. Check qBittorrent before retrying.',
+    retryable: true,
   })
-  assert.deepEqual(notes, [], 'Open details show the failure in the row, not as a notification')
-  assert.equal(sends.getState().sending, null)
-  assert.equal(reloads(), 1, 'Progress is refreshed after every send')
+  assert.deepEqual(world.notes, [], 'Open details show the failure in the row, not as a notification')
+  assert.equal(row(0).sending, null)
+  assert.equal(row(0).locked, false)
+  assert.equal(world.reloads(), 1, 'Progress is refreshed after every send')
 
-  outcome = { kind: 'sent', client: 'qbittorrent' }
-  await sends.send(show, 0, 'torrent')
-  assert.deepEqual(sends.getState().errors, {}, 'A retry clears the failure')
-  assert.deepEqual(notes, [{ message: 'Sent S01 · Group A to qBittorrent · 4.9 KB free', tone: 'success' }])
+  world.setOutcome(() => ({ kind: 'sent', client: 'qbittorrent' }))
+  await card.dispatch({ type: 'retry', ref: ref(0) })
+  assert.equal(row(0).failure, null, 'A retry clears the failure')
+  assert.deepEqual(world.notes, [{ message: 'Sent S01 · Group A to qBittorrent · 4.9 KB free', tone: 'success' }])
 })
 
-test('a failed send with details closed is reported as a notification', async () => {
-  const { sends, notes } = cardSends(
-    () =>
+test('a send still running when Details close settles, and its failure is a notification', async () => {
+  const world = memoryWorld({
+    review: () =>
       preflight({
         blocked: [{ key: 'show', release: 0, code: 'excluded', reason: 'Excluded by your release preferences' }],
       }),
-    () => ({ kind: 'sent', client: 'qbittorrent' }),
-    false,
-  )
-  await sends.send(show, 0, 'torrent')
-  assert.equal(sends.getState().errors['show\u00000'], 'Excluded by your release preferences')
-  assert.deepEqual(notes, [
+  })
+  const { card, row, close, reopen } = await openCard(config('torrent_only'), [show], world)
+  const sent = card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  await close()
+  await sent
+  assert.deepEqual(world.notes, [
     { message: 'Could not send S01 · Group A: Excluded by your release preferences', tone: 'error' },
   ])
-  sends.dismissError('show', 0)
-  assert.deepEqual(sends.getState().errors, {})
+  await reopen()
+  assert.equal(row(0).failure?.message, 'Excluded by your release preferences')
+  await card.dispatch({ type: 'dismiss', ref: ref(0) })
+  assert.equal(row(0).failure, null)
 })
 
-test('availability answers only for the release it was asked about', () => {
-  const answer = row('available', { identity: releaseIdentity(publicRelease) })
-  assert.equal(currentAvailability({ 0: answer }, publicRelease, 0), answer)
-  // SeaDex replaced the release at this index since the answer arrived.
-  assert.equal(currentAvailability({ 0: answer }, privateRelease, 0), undefined)
-  assert.equal(currentAvailability(undefined, publicRelease, 0), undefined)
+test('the card waits on one decision at a time, and a newer one replaces it', async () => {
+  const owned = (release: Release): Release => ({ ...release, ownership: 'verified' })
+  const world = memoryWorld()
+  const { card, row } = await openCard(
+    config('torrent_only'),
+    [season([owned(publicRelease), owned(secondBest)])],
+    world,
+  )
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  const first = row(0).prompt
+  assert.equal(first?.kind, 'redownload')
+  assert.equal(first?.kind === 'redownload' && first.what, 'whole release · 1000 B')
+  await card.dispatch({ type: 'send', ref: ref(1), payload: { kind: 'season' } })
+  assert.equal(row(0).prompt, null, 'Opening a prompt replaces the earlier one')
+  assert.equal(row(1).prompt?.kind, 'redownload')
+  assert.equal(
+    await card.dispatch({ type: 'confirm', prompt: first.id }),
+    false,
+    'A replaced prompt cannot be answered',
+  )
+  await card.dispatch({ type: 'confirm', prompt: row(1).prompt!.id })
+  assert.deepEqual(
+    world.calls.preflight.map(call => call[0][0].release),
+    [1],
+  )
+})
+
+test('a prompt goes away once its question does: the release entered a client, or Details closed', async () => {
+  const world = memoryWorld()
+  const { card, row, close, reopen } = await openCard(
+    config('torrent_only'),
+    [season([{ ...publicRelease, ownership: 'verified' }])],
+    world,
+  )
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(row(0).prompt?.kind, 'redownload')
+  world.setDownloads([progress()])
+  assert.equal(row(0).prompt, null, 'A release that entered a client is not asked about again')
+
+  world.setDownloads([])
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(row(0).prompt?.kind, 'redownload')
+  await close()
+  assert.equal(row(0).prompt, null, 'The view kept for the way out has no prompt')
+  await reopen()
+  assert.equal(row(0).prompt, null)
+})
+
+test('Try again repeats the NZB that failed only while that NZB can still be chosen', async () => {
+  const world = memoryWorld({
+    outcome: () => ({ kind: 'rejected', reason: 'SABnzbd refused it' }),
+    availability: everyRelease(selection => (selection.release === 1 ? searched(candidate('nzb-7')) : undefined)),
+  })
+  const { card, row } = await openCard(config('choose'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(1), payload: { kind: 'nzb', nzb: 'nzb-7' } })
+  await card.dispatch({ type: 'confirm', prompt: row(1).prompt!.id })
+  assert.deepEqual(row(1).failure, { message: 'SABnzbd refused it', retryable: true })
+
+  await card.dispatch({ type: 'retry', ref: ref(1) })
+  assert.equal(world.calls.preflight.length, 2)
+  assert.equal(world.calls.preflight.at(-1)![0][0].nzb, 'nzb-7', 'Try again sends the NZB, not the season')
+
+  world.setAvailability(
+    everyRelease(selection => (selection.release === 1 ? searched(candidate('nzb-7', { rejected: true })) : undefined)),
+  )
+  world.bumpRevision()
+  await Promise.resolve()
+  assert.equal(row(1).failure?.retryable, false, 'A rejected NZB cannot be sent again')
+  assert.equal(await card.dispatch({ type: 'retry', ref: ref(1) }), false)
+  assert.equal(world.calls.preflight.length, 2)
+})
+
+test('a closed card shows its downloads and asks nothing about Usenet until Details open', async () => {
+  const world = memoryWorld({ downloads: [progress()], availability: everyRelease(usenetRow('available')) })
+  const group = cardOf([show])
+  const settings = config('choose')
+  const card = createReleaseActions(world.ports, { group, config: settings })
+  await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: false })
+  // A season reported open before Details opened is observed once they do.
+  await card.dispatch({ type: 'season', key: 'show', open: true })
+  assert.deepEqual(
+    card.getSnapshot().downloads.active.map(entry => entry.record_id),
+    ['r1'],
+  )
+  assert.equal(card.getSnapshot().details, null)
+  assert.equal(world.calls.observed.length, 0)
+  assert.equal(world.revisionListeners.size, 0)
+  assert.equal(await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } }), false)
+
+  await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
+  assert.equal(world.calls.observed.length, 1)
+  assert.deepEqual(
+    world.calls.observed[0].selections.map(selection => selection.release),
+    [0, 1],
+  )
+})
+
+test('an open season is observed again when availability goes stale; closing Details stops it', async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  world.holdObservations()
+  const group = cardOf([show, season([publicRelease], { key: 'other', season: 2 })])
+  const settings = config('choose')
+  const card = createReleaseActions(world.ports, { group, config: settings })
+  void card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
+  void card.dispatch({ type: 'season', key: 'show', open: true })
+  void card.dispatch({ type: 'season', key: 'show', open: true })
+  assert.equal(world.calls.observed.length, 1, 'Reporting an open season twice observes it once')
+  assert.equal(card.getSnapshot().details?.seasons.show.rows[0].send.protocol, 'torrent')
+
+  world.bumpRevision()
+  assert.equal(world.calls.observed.length, 2, 'The open season is observed again; the collapsed one is not')
+  assert.equal(world.calls.observed[0].signal.aborted, true, 'The stale observation stops')
+
+  void card.dispatch({ type: 'usenet', ref: ref(1), work: 'search' })
+  assert.deepEqual(world.calls.observed.at(-1)?.search, [{ key: 'show', release: 1 }])
+
+  await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: false })
+  assert.ok(
+    world.calls.observed.every(call => call.signal.aborted),
+    'Closing Details stops every observation',
+  )
+  assert.equal(world.revisionListeners.size, 0)
+})
+
+test('the protocol a row picked holds for both of its sends until availability changes', async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  const { card, row } = await openCard(config('choose'), [season([publicRelease])], world)
+  assert.equal(row().send.protocol, 'torrent')
+  assert.equal(row().method?.tabStop, 'torrent')
+  await card.dispatch({ type: 'pick', ref: ref(0), protocol: 'usenet' })
+  assert.equal(row().send.protocol, 'usenet')
+  assert.equal(row().destination, 'SABnzbd')
+  world.bumpRevision()
+  await Promise.resolve()
+  assert.equal(row().send.protocol, 'torrent', 'A new availability revision forgets the pick')
+})
+
+test('pause, resume and remove go to the download client, one at a time', async () => {
+  const world = memoryWorld({ downloads: [progress()] })
+  const { card } = await openCard(config('torrent_only'), [show], world)
+  const [entry] = card.getSnapshot().downloads.active
+  const pausing = card.dispatch({ type: 'pause', entry })
+  assert.equal(card.getSnapshot().downloads.busy, 'r1')
+  assert.equal(await card.dispatch({ type: 'resume', entry }), false, 'A second control waits for the first')
+  assert.equal(await pausing, true)
+  assert.deepEqual(world.calls.controls, [['r1', 'pause', false]])
+
+  await card.dispatch({ type: 'ask-remove', entry })
+  assert.deepEqual(world.removals, [entry], 'The card confirms a removal first')
+  await card.dispatch({ type: 'remove', entry, deleteFiles: true })
+  assert.deepEqual(world.notes.at(-1), { message: 'Download and files removed from qBittorrent', tone: 'success' })
+
+  world.failControls('Client offline')
+  await assert.rejects(card.dispatch({ type: 'remove', entry, deleteFiles: false }), {
+    message: 'Could not remove this download. Please retry or open qBittorrent to manage it.',
+  })
+  assert.deepEqual(world.notes.at(-1), { message: 'Could not remove the download: Client offline', tone: 'error' })
 })
 
 const GiB = 1024 ** 3
@@ -451,27 +791,9 @@ const splitRelease = (held: number[] = []): Release => ({
 })
 const splitSeason = (release: Release) => season([release], { season: 2, split_seasons: [1, 2, 3] })
 
-/** The whole-release verdict for the first release of `result`. */
-const wholeFor = (settings: Config, result: ResultItem, changes: Partial<Parameters<typeof sendVerdict>[0]> = {}) => {
-  const sendRoutes = browserSendRoutes(settings)
-  const sendRoute = sendRoutes.whole(result, result.releases[0], changes.availability)
-  return (
-    sendRoute &&
-    wholeReleaseVerdict({
-      result,
-      release: result.releases[0],
-      config: settings,
-      sendRoutes,
-      sendRoute,
-      transfers: [],
-      ...changes,
-    })
-  )
-}
-
-test('a split season offers the whole release beside its own files', () => {
-  const result = splitSeason(splitRelease())
-  assert.deepEqual(wholeFor(config('torrent_only'), result), {
+test('a split season offers the whole release beside its own files', async () => {
+  const { row } = await openCard(config('torrent_only'), [splitSeason(splitRelease())])
+  assert.deepEqual(wholeOf(row()), {
     protocol: 'torrent',
     label: 'Download whole release',
     enabled: true,
@@ -481,61 +803,56 @@ test('a split season offers the whole release beside its own files', () => {
     facts: 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
   })
   // The season-only download keeps its own file count.
-  assert.equal(verdictFor(config('torrent_only'), result).label, 'Download 2 files')
+  assert.equal(row().send.label, 'Download 2 files')
   // An ordinary season, or a release of this season alone, has no whole-release action.
-  assert.equal(wholeFor(config('torrent_only'), season([splitRelease()])), null)
-  assert.equal(wholeFor(config('torrent_only'), splitSeason({ ...splitRelease(), whole_release: undefined })), null)
+  assert.equal((await openCard(config('torrent_only'), [season([splitRelease()])])).row().whole, null)
+  const alone = splitSeason({ ...splitRelease(), whole_release: undefined })
+  assert.equal((await openCard(config('torrent_only'), [alone])).row().whole, null)
 })
 
-test('the whole release reads as a re-download only when every season it covers holds it', () => {
-  const some = wholeFor(config('torrent_only'), splitSeason(splitRelease([1, 2])))
+test('the whole release reads as a re-download only when every season it covers holds it, and then asks first', async () => {
+  const some = (await openCard(config('torrent_only'), [splitSeason(splitRelease([1, 2]))])).row().whole
   assert.equal(some?.label, 'Download whole release')
   assert.equal(
     some?.facts,
     'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · Seasons 1–2 already hold this release and will be downloaded again · to qBittorrent',
   )
-  const all = wholeFor(config('torrent_only'), splitSeason(splitRelease([1, 2, 3])))
-  assert.equal(all?.label, 'Re-download whole release')
-  assert.equal(all?.enabled, true)
-  assert.equal(all?.recommended, false)
+  const world = memoryWorld()
+  const { card, row } = await openCard(config('torrent_only'), [splitSeason(splitRelease([1, 2, 3]))], world)
+  assert.equal(row().whole?.label, 'Re-download whole release')
+  assert.equal(row().whole?.enabled, true)
+  assert.equal(row().whole?.recommended, false)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'whole' } })
+  const prompt = row().prompt
+  assert.deepEqual(prompt?.kind === 'whole' && prompt.destination, 'qBittorrent')
+  assert.equal(world.calls.preflight.length, 0)
+  await card.dispatch({ type: 'confirm', prompt: prompt!.id })
+  assert.equal(world.calls.preflight[0][0][0].whole_release, true)
 })
 
-test('the whole release shows its own download state, not a season-only one', () => {
-  const transfer = {
-    record_id: 'r1',
-    protocol: 'torrent' as const,
-    client: 'qbittorrent' as const,
-    phase: 'downloading' as const,
-    capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    progress: 0.5,
-    downloaded: 500,
-    total_size: 1000,
-    speed: 10,
-    title: 'Bleach',
-    season: 'S2',
-    releaseGroup: 'Group A',
-    category: 'anime',
-    size: 1000,
-  }
-  const result = splitSeason(splitRelease())
-  const whole = wholeFor(config('torrent_only'), result, { transfers: [transfer] })
-  assert.equal(whole?.label, 'Downloading')
-  assert.equal(whole?.enabled, false)
+test('the whole release shows its own download state, not a season-only one', async () => {
+  const world = memoryWorld({ downloads: [progress({ title: 'Bleach', season: 2 })] })
+  const { row } = await openCard(config('torrent_only'), [splitSeason(splitRelease())], world)
+  assert.equal(row().whole?.label, 'Downloading')
+  assert.equal(row().whole?.enabled, false)
   // A send of this season's files alone leaves the whole release to download; it widens that torrent.
-  const seasonOnly = wholeFor(config('torrent_only'), result, {
-    transfers: [{ ...transfer, scope: [splitFiles[2].name, splitFiles[3].name] }],
-  })
-  assert.equal(seasonOnly?.label, 'Download whole release')
-  assert.equal(seasonOnly?.enabled, true)
+  world.setDownloads([progress({ title: 'Bleach', season: 2, scope: [splitFiles[2].name, splitFiles[3].name] })])
+  assert.equal(row().whole?.label, 'Download whole release')
+  assert.equal(row().whole?.enabled, true)
 })
 
-test('the whole release goes to Usenet as one NZB, which a season alone cannot', () => {
-  const result = splitSeason(splitRelease())
-  const availability = row('available', {
-    hashes: [{ hash: 'a'.repeat(40), state: 'available', provider: 'animetosho', total_bytes: 7 * GiB }],
-  })
-  const whole = wholeFor(config('usenet_only'), result, { availability })
-  assert.deepEqual(whole, {
+test('the whole release goes to Usenet as one NZB, which a season alone cannot', async () => {
+  const availability = everyRelease(
+    usenetRow('available', {
+      hashes: [{ hash: 'a'.repeat(40), state: 'available', provider: 'animetosho', total_bytes: 7 * GiB }],
+    }),
+  )
+  const { row: split } = await openCard(
+    config('usenet_only'),
+    [splitSeason(splitRelease())],
+    memoryWorld({ availability }),
+  )
+  assert.deepEqual(wholeOf(split()), {
     protocol: 'usenet',
     label: 'Download whole release on Usenet',
     enabled: true,
@@ -543,26 +860,21 @@ test('the whole release goes to Usenet as one NZB, which a season alone cannot',
     recommended: false,
     facts: '~7.0 GB · Seasons 1–3 · to SABnzbd',
   })
-  const seasonOnly = verdictFor(config('usenet_only'), result, { availability })
-  assert.equal(seasonOnly.enabled, false)
-  assert.equal(seasonOnly.label, 'Season alone not on Usenet', 'The label names the constraint, not a dead end')
-  assert.equal(seasonOnly.reason, sendRouteWording('split_season'))
+  assert.equal(split().send.enabled, false)
+  assert.equal(split().send.label, 'Season alone not on Usenet', 'The label names the constraint, not a dead end')
+  assert.equal(split().send.reason, sendRouteWording('split_season'))
   // An ordinary season keeps its Usenet download.
-  assert.equal(
-    verdictFor(config('usenet_only'), season([splitRelease()]), { availability }).label,
-    'Download on Usenet',
-  )
+  const ordinary = await openCard(config('usenet_only'), [season([splitRelease()])], memoryWorld({ availability }))
+  assert.equal(ordinary.row().send.label, 'Download on Usenet')
 })
 
 test('a whole-release send asks for the whole release, also when it is sent anyway', async () => {
-  const { sends, calls } = cardSends(
-    () => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] }),
-    () => ({ kind: 'sent', client: 'qbittorrent' }),
-  )
+  const world = memoryWorld({ review: () => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] }) })
   const result = splitSeason(splitRelease())
-  await sends.sendWhole(result, 0, 'torrent')
-  assert.equal(sends.getState().lowSpace?.whole, true)
-  await sends.sendAnyway(result, 0)
+  const { card, row } = await openCard(config('torrent_only'), [result], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'whole' } })
+  assert.equal(row().prompt?.kind, 'low_space')
+  await card.dispatch({ type: 'confirm', prompt: row().prompt!.id })
   const asked = {
     key: 'show',
     release: 0,
@@ -571,10 +883,10 @@ test('a whole-release send asks for the whole release, also when it is sent anyw
     whole_release: true,
   }
   assert.deepEqual(
-    calls.preflight.map(call => call[0]),
+    world.calls.preflight.map(call => call[0]),
     [[asked], [asked]],
   )
-  assert.equal(calls.send.length, 1)
+  assert.equal(world.calls.send.length, 1)
 })
 
 const misfitRelease: Release = {
@@ -586,33 +898,32 @@ const misfitRelease: Release = {
   episode_misfit: { release_episodes: 30, series_episodes: 13, episode_order: 'dvd' },
 }
 
-test('a release excluded for its episode order offers no torrent or Usenet download and is never recommended', () => {
+test('a release excluded for its episode order offers no torrent or Usenet download and is never recommended', async () => {
   const settings = config('choose')
   const sendRoutes = browserSendRoutes(settings)
   const result = season([misfitRelease], { season: 2 })
   assert.equal(sendRoutes.usenetSearchable(misfitRelease), false)
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  const { card, row: misfit } = await openCard(settings, [result], world)
+  assert.equal(world.calls.observed[0].selections.length, 0, 'Its Usenet availability is never asked')
   for (const chosen of ['torrent', 'usenet'] as const) {
-    const sendRoute = sendRoutes.release(result, misfitRelease, row('available'), chosen)
+    const sendRoute = sendRoutes.release(result, misfitRelease, usenetRow('available'), chosen)
     assert.equal(sendRoute.torrent.open, false)
     assert.equal(sendRoute.usenet.sendable, false)
     assert.equal(sendRoute.usenet.pending, false)
-    const verdict = sendVerdict({
-      result,
-      release: misfitRelease,
-      config: settings,
-      sendRoutes,
-      sendRoute,
-      transfers: [],
-    })
-    assert.equal(verdict.enabled, false)
-    assert.equal(verdict.recommended, false)
-    assert.equal(verdict.reason, misfitRelease.excluded_by)
+    await card.dispatch({ type: 'pick', ref: ref(0), protocol: chosen })
+    assert.equal(misfit().send.enabled, false)
+    assert.equal(misfit().send.recommended, false)
+    assert.equal(misfit().send.reason, misfitRelease.excluded_by)
+    assert.equal(misfit().decision, 'forbidden')
+    assert.equal(misfit().method, null, 'No download method is offered')
   }
 })
 
-test('the episode-order warning names the series’ episode order when Sonarr reported one, and only counts otherwise', () => {
-  const withOrder = exclusionNote(season([misfitRelease], { season: 2 }), misfitRelease)
-  assert.deepEqual(withOrder, {
+test('the episode-order warning names the series’ episode order when Sonarr reported one, and only counts otherwise', async () => {
+  const exclusion = async (release: Release) =>
+    (await openCard(config('torrent_only'), [season([release], { season: 2 })])).row().exclusion
+  assert.deepEqual(await exclusion(misfitRelease), {
     title: "Doesn't fit your episode order",
     detail:
       'NAN0 numbers Season 2 as 30 episodes, but your series uses DVD order, which has 13. Sonarr would import its files onto the wrong episodes.',
@@ -624,22 +935,25 @@ test('the episode-order warning names the series’ episode order when Sonarr re
     episode_misfit: { release_episodes: 13, series_episodes: 30 },
   }
   assert.equal(
-    exclusionNote(season([v3], { season: 2 }), v3)?.detail,
+    (await exclusion(v3))?.detail,
     'GetItTwisted numbers Season 2 as 13 episodes, but your series has 30. Sonarr would import its files onto the wrong episodes.',
   )
 })
 
-test('a release the preferences exclude still offers its single download, but is not recommended', () => {
+test('a release the preferences exclude still offers its single download, but is not recommended', async () => {
   const excluded: Release = { ...publicRelease, excluded_by: 'Ignored release group', excluded_kind: 'preferences' }
-  const verdict = verdictFor(config('torrent_only'), season([excluded]))
-  assert.equal(verdict.enabled, true)
-  assert.equal(verdict.recommended, false)
-  assert.deepEqual(exclusionNote(season([excluded]), excluded), {
+  const { row } = await openCard(config('torrent_only'), [season([excluded])])
+  assert.equal(row().send.enabled, true)
+  assert.equal(row().send.recommended, false)
+  assert.deepEqual(row().exclusion, {
     title: 'Excluded by your release preferences: Ignored release group.',
     detail: 'Bulk download skips it.',
     downloadable: true,
   })
   // Saved before exclusions had a kind: still a preference reason.
   const older: Release = { ...publicRelease, excluded_by: 'Ignored tracker' }
-  assert.equal(exclusionNote(season([older]), older)?.title, 'Excluded by your release preferences: Ignored tracker.')
+  assert.equal(
+    (await openCard(config('torrent_only'), [season([older])])).row().exclusion?.title,
+    'Excluded by your release preferences: Ignored tracker.',
+  )
 })
