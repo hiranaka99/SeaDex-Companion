@@ -1609,7 +1609,7 @@ try {
     await key('Escape')
     await wait(`!document.querySelector('dialog[open]')`)
     delete example.releases[1].bundled_specials
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log('PASS release details name bundled specials')
 
@@ -1643,7 +1643,7 @@ try {
       },
     ]
     revision++
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-index')`)
