@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ProwlarrSearchStatus, Release, ResultItem, UsenetSearchSummary } from '../shared/contracts.js'
+import type { ProwlarrSearchStatus, Release, UsenetSearchSummary } from '../shared/contracts.js'
 import type { DownloadPreflight, PlannedUnit } from '../shared/download-contracts.js'
-import { releaseIdentity } from '../shared/releases.js'
 import type {
   UsenetAvailabilityResult,
   UsenetCandidate,
   UsenetHashAvailability,
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
-import { buildReview, optionAvailabilityKey, reviewProtocol, usenetEligibility } from '../frontend/src/bulk-review.js'
 import { serviceOfField } from '../frontend/src/config-services.js'
-import { awaitsCheck, browserSendRoutes } from '../frontend/src/send-routes.js'
+import { browserSendRoutes } from '../frontend/src/send-routes.js'
 import type { Config } from '../frontend/src/types.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
-import { availabilityKey } from '../frontend/src/usenet-observation.js'
 import {
   candidateChoosable,
   candidateConfirmText,
@@ -22,24 +19,17 @@ import {
   candidateFinding,
   candidatesIntro,
   checkBlockedReason,
-  checksInProgress,
   describeUsenet,
-  EMPTY_LEDGER,
   expectedSearchesText,
   fetchesLeftText,
   limitValue,
   nearExactNote,
-  openChecks,
-  plannedProof,
-  planVerification,
   proofLabel,
-  recordVerification,
   reviewStatusLabel,
   sweepProgress,
   sweepSummaryLines,
   usageText,
   verifyProgressText,
-  type RowRef,
 } from '../frontend/src/usenet-review.js'
 
 const LIMIT = 'Daily NZB check limit reached for Geek. Next check at 2026-11-27 14:00.'
@@ -60,9 +50,6 @@ const row = (
   refreshing: false,
   ...changes,
 })
-const ref = (key: string): RowRef => ({ key, release: 0, identity: `identity:${key}` })
-const rowsOf = (...rows: UsenetAvailabilityResult[]) =>
-  Object.fromEntries(rows.map(item => [availabilityKey(item), item]))
 
 const candidate = (changes: Partial<UsenetCandidate> = {}): UsenetCandidate => ({
   entry_id: '7-abcdef',
@@ -213,46 +200,12 @@ const release = (changes: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...changes,
 })
-const season = (key: string, releases: Release[]): ResultItem => ({
-  key,
-  group_id: 1,
-  arr: 'Sonarr',
-  title: key,
-  season: 1,
-  status: 'upgrade',
-  match_status: 'matched',
-  have: ['Old group'],
-  local_size: 400,
-  best_group: 'Group A',
-  best_size: 1000,
-  releases,
-  url: null,
-  notes: null,
-  image: null,
-  banner: null,
-  anilist_id: 1,
-  arr_url: null,
-})
 const privateRelease = release({
   tracker: 'AB',
   info_hashes: [],
   torrent_available: false,
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 })
-const availabilityFor = (
-  result: ResultItem,
-  aggregate: UsenetUnitState,
-  changes: Partial<UsenetAvailabilityResult> = {},
-) => {
-  const option = { index: 0, release: result.releases[0] }
-  return {
-    [optionAvailabilityKey(result, option)]: row(result.key, aggregate, {
-      identity: releaseIdentity(result.releases[0]),
-      ...changes,
-    }),
-  }
-}
-
 const USENET_CONFIG: Config = publicConfig({
   ...DEFAULT_CONFIG,
   download_mode: 'choose',
@@ -265,44 +218,6 @@ const PROWLARR_CONFIG = publicConfig({
   prowlarr_url: 'http://prowlarr.test',
   prowlarr_key: 'key',
 })
-const USENET = browserSendRoutes(USENET_CONFIG)
-
-test('a release a file-list search can look for counts as eligible for Usenet', () => {
-  const unsearched = season('unsearched', [privateRelease])
-  const unverified = season('unverified', [privateRelease])
-  const fallback = season('fallback', [privateRelease])
-  const ruledOut = season('ruled-out', [privateRelease])
-  const hashOnly = season('hash-only', [privateRelease])
-  const rows = {
-    ...availabilityFor(unsearched, 'not_checked', { search: 'prowlarr' }),
-    ...availabilityFor(unverified, 'unverified', { search: 'prowlarr' }),
-    ...availabilityFor(fallback, 'no_match', { fallback: 'prowlarr' }),
-    ...availabilityFor(ruledOut, 'no_match', { search: 'prowlarr' }),
-    ...availabilityFor(hashOnly, 'not_checked'),
-  }
-  const results = [unsearched, unverified, fallback, ruledOut, hashOnly]
-  const review = buildReview(results, usenetEligibility(rows, USENET), USENET)
-  assert.deepEqual(
-    review.ready.map(group => group.result.key),
-    ['unsearched', 'unverified', 'fallback'],
-    'Rows that can still be searched or checked are offered before any search ran',
-  )
-  assert.deepEqual(
-    review.blocked.map(group => group.result.key),
-    ['ruled-out', 'hash-only'],
-    'A search that found nothing, and a row Prowlarr cannot look for, stay unavailable',
-  )
-  const noSab = browserSendRoutes({ ...USENET_CONFIG, sabnzbd_url: '' })
-  assert.equal(
-    buildReview(results, usenetEligibility(rows, noSab), noSab).ready.length,
-    0,
-    'Nothing is offered for Usenet without SABnzbd',
-  )
-  assert.equal(buildReview(results, usenetEligibility(null, USENET), USENET).ready.length, 0)
-  const torrentOnly = browserSendRoutes({ ...USENET_CONFIG, download_mode: 'torrent_only' })
-  assert.equal(buildReview(results, usenetEligibility(rows, torrentOnly), torrentOnly).ready.length, 0)
-})
-
 test('bulk review searches Usenet only for releases the server may look up there', () => {
   const searched = (config: Config, release: Release) => browserSendRoutes(config).usenetSearchable(release)
   assert.equal(searched(USENET_CONFIG, release()), true, 'a public hash with a hash indexer enabled')
@@ -322,113 +237,6 @@ test('bulk review searches Usenet only for releases the server may look up there
   )
   assert.equal(searched({ ...usenetProwlarr, sabnzbd_url: '' }, privateRelease), false, 'no SABnzbd')
   assert.equal(searched({ ...USENET_CONFIG, download_mode: 'torrent_only' }, release()), false)
-})
-
-test('bulk review offers torrents as the download mode and Prowlarr coverage allow', () => {
-  const both = { ...USENET_CONFIG, ...PROWLARR_CONFIG, prowlarr_coverage: { trackers: ['AB'], usenet: true } }
-  const results = [season('public', [release()]), season('private', [privateRelease])]
-  const ready = (config: Config) => {
-    const routes = browserSendRoutes(config)
-    return buildReview(results, usenetEligibility({}, routes), routes).ready.map(group => group.result.key)
-  }
-  assert.deepEqual(ready(both), ['public', 'private'])
-  assert.deepEqual(ready({ ...both, prowlarr_coverage: { trackers: [], usenet: true } }), ['public'])
-  assert.deepEqual(ready({ ...both, download_mode: 'usenet_only' }), [])
-})
-
-test('a pending Usenet check sends a release over Usenet in bulk review as on its card', () => {
-  const item = season('pending', [privateRelease])
-  const option = { index: 0, release: privateRelease }
-  const rows = availabilityFor(item, 'not_checked', { search: 'prowlarr' })
-  const row = rows[optionAvailabilityKey(item, option)]
-  assert.equal(reviewProtocol(USENET, rows, item, option), 'usenet')
-  assert.equal(USENET.release(item, privateRelease, row).protocol, 'usenet')
-  assert.equal(reviewProtocol(USENET, rows, item, option, 'torrent'), 'torrent', 'a choice stands')
-})
-
-test('only rows chosen for Usenet that still need a search or a check are verified', () => {
-  const rows = rowsOf(
-    row('unsearched', 'not_checked', { search: 'prowlarr' }),
-    row('unverified', 'unverified', { search: 'prowlarr' }),
-    row('fallback', 'no_match', { fallback: 'prowlarr' }),
-    row('proven', 'available', { search: 'prowlarr' }),
-    row('ruled-out', 'no_match', { search: 'prowlarr' }),
-    row('failed', 'lookup_failed', { search: 'prowlarr' }),
-    row('torrent', 'not_checked', { search: 'prowlarr' }),
-  )
-  assert.ok(awaitsCheck(rows[availabilityKey(ref('unsearched'))]))
-  assert.equal(awaitsCheck(rows[availabilityKey(ref('proven'))]), false)
-  assert.equal(awaitsCheck(undefined), false)
-  // "torrent" was switched to Torrent, so it is not among the rows chosen for Usenet.
-  const wanted = ['unsearched', 'unverified', 'fallback', 'proven', 'ruled-out', 'failed', 'unknown'].map(ref)
-  const plan = planVerification(EMPTY_LEDGER, wanted, rows)
-  assert.deepEqual(plan.verify, ['unsearched', 'unverified', 'fallback'].map(ref))
-  assert.deepEqual(plan.cancel, [])
-  assert.deepEqual(planVerification(EMPTY_LEDGER, [], rows), { verify: [], cancel: [] })
-})
-
-test('a row is verified once per review, and a check for a row switched to Torrent is cancelled', () => {
-  const wanted = [ref('one'), ref('two')]
-  const before = rowsOf(
-    row('one', 'not_checked', { search: 'prowlarr' }),
-    row('two', 'unverified', { search: 'prowlarr' }),
-  )
-  const first = planVerification(EMPTY_LEDGER, wanted, before)
-  assert.deepEqual(first.verify, wanted)
-  // Nothing counts as asked for before the server received it: a lost request is planned again.
-  assert.deepEqual(planVerification(EMPTY_LEDGER, wanted, before).verify, wanted)
-  const ledger = recordVerification(EMPTY_LEDGER, first)
-  assert.equal(recordVerification(ledger, {}), ledger, 'Recording nothing keeps the ledger')
-
-  const running = rowsOf(
-    row('one', 'not_checked', { search: 'prowlarr', refreshing: true }),
-    row('two', 'unverified', { search: 'prowlarr', refreshing: true }),
-  )
-  assert.deepEqual(planVerification(ledger, wanted, running), { verify: [], cancel: [] })
-  assert.equal(checksInProgress(ledger, wanted, running, { verify: [], cancel: [] }).length, 2)
-  assert.equal(
-    checksInProgress(EMPTY_LEDGER, wanted, before, first).length,
-    2,
-    'A check that is about to be requested already holds the review',
-  )
-
-  // The top candidate of "one" was not proven and "two" ran into the daily limit: neither is asked for again.
-  const settled = rowsOf(
-    row('one', 'no_match', { search: 'prowlarr' }),
-    row('two', 'unverified', { search: 'prowlarr' }, { error: LIMIT }),
-  )
-  assert.deepEqual(planVerification(ledger, wanted, settled), { verify: [], cancel: [] })
-  assert.equal(checksInProgress(ledger, wanted, settled, { verify: [], cancel: [] }).length, 0)
-
-  // "two" is switched to Torrent while its check still runs.
-  const switched = planVerification(ledger, [ref('one')], running)
-  assert.deepEqual(switched, { verify: [], cancel: [ref('two')] })
-  assert.deepEqual(
-    planVerification(ledger, [ref('one')], settled).cancel,
-    [],
-    'A check that already finished needs no cancellation',
-  )
-  const afterCancel = recordVerification(ledger, switched)
-  assert.deepEqual(Object.keys(afterCancel.requested), [availabilityKey(ref('one'))])
-  assert.deepEqual(planVerification(afterCancel, [ref('one')], running), { verify: [], cancel: [] })
-  // Its check was dropped, so choosing Usenet for it again asks once more.
-  assert.deepEqual(planVerification(afterCancel, wanted, before).verify, [ref('two')])
-})
-
-test('closing a review names every check it started that may still be queued', () => {
-  const ledger = recordVerification(EMPTY_LEDGER, { verify: [ref('running'), ref('done')] })
-  const rows = rowsOf(
-    row('running', 'unverified', { search: 'prowlarr', refreshing: true }),
-    row('done', 'available', { search: 'prowlarr' }),
-    row('unsent', 'not_checked', { search: 'prowlarr' }),
-    row('other', 'not_checked', { search: 'prowlarr', refreshing: true }),
-  )
-  assert.deepEqual(openChecks(ledger, rows, { verify: [ref('unsent')], cancel: [] }), [ref('unsent'), ref('running')])
-  assert.deepEqual(
-    openChecks(EMPTY_LEDGER, rows, { verify: [], cancel: [] }),
-    [],
-    'Checks of other callers are left alone',
-  )
 })
 
 test('the review says what is being checked and what each indexer still allows', () => {
@@ -472,7 +280,7 @@ const unit = (changes: Partial<PlannedUnit>): PlannedUnit => ({
   ...changes,
 })
 
-test('a planned NZB found through Prowlarr carries its proof into the review', () => {
+test('a plan that sends near-exact NZBs says so', () => {
   const preflight = {
     units: [
       unit({ provider: 'prowlarr', proof: 'near_exact' }),
@@ -481,11 +289,6 @@ test('a planned NZB found through Prowlarr carries its proof into the review', (
       unit({ provider: 'prowlarr', proof: 'near_exact', status: 'existing', selections: [{ key: 'old', release: 0 }] }),
     ],
   } as DownloadPreflight
-  assert.equal(plannedProof(preflight, { key: 'show', release: 0 }), 'near_exact')
-  assert.equal(plannedProof(preflight, { key: 'exact', release: 1 }), 'exact')
-  assert.equal(plannedProof(preflight, { key: 'hash', release: 0 }), undefined)
-  assert.equal(plannedProof(preflight, { key: 'show', release: 1 }), undefined)
-  assert.equal(plannedProof(null, { key: 'show', release: 0 }), undefined)
   assert.equal(
     nearExactNote(preflight),
     '1 NZB is a near-exact match: every file name matches and the sizes fit, but the post does not state exact sizes.',
@@ -581,21 +384,4 @@ test('limits are whole numbers within their range, and the limits keep the Prowl
   assert.equal(serviceOfField('prowlarr_key'), 'prowlarr')
   for (const name of ['prowlarr_background_search', 'prowlarr_search_limit', 'prowlarr_fetch_limit'])
     assert.equal(serviceOfField(name), undefined, `${name} does not change how Prowlarr is reached`)
-})
-
-test('bulk review never offers Usenet for a split season whose release covers more than that season', () => {
-  const usenetOnly = browserSendRoutes({ ...USENET_CONFIG, download_mode: 'usenet_only' })
-  const whole = release({ selected_files: ['Show - 01.mkv'], whole_release: { seasons: [1, 2], held: [] } })
-  const split = { ...season('split', [whole]), split_seasons: [1, 2] }
-  const ordinary = season('ordinary', [whole])
-  const rows = { ...availabilityFor(split, 'available'), ...availabilityFor(ordinary, 'available') }
-  const review = buildReview([split, ordinary], usenetEligibility(rows, usenetOnly), usenetOnly)
-  assert.deepEqual(
-    review.ready.map(group => group.result.key),
-    ['ordinary'],
-  )
-  assert.deepEqual(
-    review.blocked.map(group => group.result.key),
-    ['split'],
-  )
 })

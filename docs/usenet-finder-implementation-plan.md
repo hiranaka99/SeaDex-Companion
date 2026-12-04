@@ -550,7 +550,7 @@ Follow section 10 of the Usenet plan. This extends existing components; it is no
 | Surface | File | Change |
 | --- | --- | --- |
 | Release details | `frontend/src/components/ReleaseDetails.tsx` (`describeUsenet`, the candidate list, the confirm dialog) | Text for `unverified` with a **Check now** action; a proof label on an available Prowlarr copy; per-candidate wording by proof level; unchecked and rejected candidates shown as such |
-| Bulk review | `frontend/src/useBulkReviewChecks.ts`, `frontend/src/components/BulkDownloadDialog.tsx`, `BulkReviewParts.tsx` (`UsenetStatus`), `frontend/src/bulk-review.ts` | The `verify` request; a label for `unverified`; checks in progress and fetches left; a near-exact label on units |
+| Bulk review | `frontend/src/bulk-review.ts` (the review store), `frontend/src/components/BulkDownloadDialog.tsx`, `BulkReviewParts.tsx` (`UsenetStatus`) | The `verify` request; a label for `unverified`; checks in progress and fetches left; a near-exact label on units |
 | Availability plumbing | `frontend/src/api.ts`, `frontend/src/usenet-observation.ts`, `frontend/src/useCardDownloads.ts` | The `verify` parameter, sent on the first request like `search` |
 | Sidebar and operation center | `frontend/src/components/SidebarStatus.tsx`, `OperationCenter.tsx`, `frontend/src/utils.ts` (`usenetPauseText`) | Search sweep progress; pause text from the reported label |
 | Prowlarr settings | `frontend/src/components/ConfigTab.tsx`, `frontend/src/config-services.ts`, `frontend/src/components/config/parts.tsx` | The background toggle with the expected number of searches for the current library, the two limits, and the latest sweep summary |

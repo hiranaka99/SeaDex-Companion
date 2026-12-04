@@ -1,6 +1,6 @@
 // What the Usenet finder says and decides in the interface, kept free of components so it can be tested
-// without a browser: the text of each availability state, which candidates can be chosen, which rows a
-// review asks the server to check, and the Prowlarr settings summaries.
+// without a browser: the text of each availability state, which candidates can be chosen, what a bulk review
+// says about its checks, and the Prowlarr settings summaries.
 
 import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../../shared/contracts.js'
 import type { DownloadPreflight } from '../../shared/download-contracts.js'
@@ -11,12 +11,7 @@ import type {
   UsenetProof,
 } from '../../shared/usenet-contracts.js'
 import { displayDateTimeMinutes } from './datetime.js'
-import { awaitsCheck } from './send-routes.js'
-import { availabilityKey as rowId, type AvailabilityRow } from './usenet-observation.js'
 import { formatBytes, providerNames } from './utils.js'
-
-/** One review row as the availability endpoint identifies it. */
-export type RowRef = AvailabilityRow
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`
 
@@ -333,80 +328,8 @@ export function candidateConfirmText(candidate: UsenetCandidate, group: string):
 }
 
 // ---------------------------------------------------------------------------
-// Bulk review: which rows the server is asked to check
+// Bulk review
 // ---------------------------------------------------------------------------
-
-/** What one open review already asked the server to check. A row is asked for once. */
-export interface VerifyLedger {
-  requested: Readonly<Record<string, RowRef>>
-}
-
-export const EMPTY_LEDGER: VerifyLedger = { requested: {} }
-
-export interface VerifyPlan {
-  /** Rows to send in `verify`. */
-  verify: RowRef[]
-  /** Rows whose requested check is no longer wanted, to send in `cancel_verify`. */
-  cancel: RowRef[]
-}
-
-export const EMPTY_PLAN: VerifyPlan = { verify: [], cancel: [] }
-
-/**
- * `wanted` are the rows chosen for Usenet right now. A row is verified when it still needs a search or a
- * check and this review has not asked for it before, so a check that proved nothing is not repeated. A
- * requested check that is still running for a row no longer chosen for Usenet is cancelled.
- */
-export function planVerification(
-  ledger: VerifyLedger,
-  wanted: readonly RowRef[],
-  rows: Readonly<Record<string, UsenetAvailabilityResult>>,
-): VerifyPlan {
-  const chosen = new Set(wanted.map(rowId))
-  return {
-    verify: wanted.filter(row => !(rowId(row) in ledger.requested) && awaitsCheck(rows[rowId(row)])),
-    cancel: Object.entries(ledger.requested)
-      .filter(([id]) => !chosen.has(id) && rows[id]?.refreshing === true)
-      .map(([, row]) => row),
-  }
-}
-
-/**
- * The ledger after the server received these rows. A cancelled row is forgotten: choosing it for Usenet
- * again asks for its check again, since the first one was dropped.
- */
-export function recordVerification(ledger: VerifyLedger, sent: Partial<VerifyPlan>): VerifyLedger {
-  if (!sent.verify?.length && !sent.cancel?.length) return ledger
-  const requested = { ...ledger.requested }
-  for (const row of sent.verify || []) requested[rowId(row)] = row
-  for (const row of sent.cancel || []) delete requested[rowId(row)]
-  return { requested }
-}
-
-/** The chosen rows whose check is about to be requested or still runs. The review waits for them. */
-export function checksInProgress(
-  ledger: VerifyLedger,
-  wanted: readonly RowRef[],
-  rows: Readonly<Record<string, UsenetAvailabilityResult>>,
-  plan: VerifyPlan,
-): RowRef[] {
-  const planned = new Set(plan.verify.map(rowId))
-  return wanted.filter(row => {
-    const id = rowId(row)
-    return planned.has(id) || (id in ledger.requested && rows[id]?.refreshing === true)
-  })
-}
-
-/** Every check this review started that may still be queued, named when the review is closed. */
-export function openChecks(
-  ledger: VerifyLedger,
-  rows: Readonly<Record<string, UsenetAvailabilityResult>>,
-  plan: VerifyPlan,
-): RowRef[] {
-  const open = new Map(plan.verify.map(row => [rowId(row), row]))
-  for (const [id, row] of Object.entries(ledger.requested)) if (rows[id]?.refreshing === true) open.set(id, row)
-  return [...open.values()]
-}
 
 export function verifyProgressText(checks: number): string {
   return `Checking ${count(checks, 'release')} on Usenet. One NZB is fetched for each, and the review continues when ${checks === 1 ? 'the check is' : 'the checks are'} done.`
@@ -422,15 +345,6 @@ export function fetchesLeftText(usage: ProwlarrIndexerUsage): string {
 
 export function usageText(usage: readonly ProwlarrIndexerUsage[] | undefined): string | null {
   return usage?.length ? `NZB checks left today: ${usage.map(fetchesLeftText).join(' · ')}` : null
-}
-
-/** How the NZB planned for a row was proven, when it was found through Prowlarr. */
-export function plannedProof(preflight: DownloadPreflight | null, row: RowRef): UsenetProof | undefined {
-  return preflight?.units.find(
-    unit =>
-      unit.provider === 'prowlarr' &&
-      unit.selections.some(selection => selection.key === row.key && selection.release === row.release),
-  )?.proof
 }
 
 /** The note under a plan that sends near-exact NZBs. */
