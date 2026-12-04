@@ -738,16 +738,14 @@ test('results saved under an earlier season scope make the next scan a baseline'
     const { results } = currentResults()
     assert.ok(results.length)
     // The private-mode signature results were saved with before the season scope had a version.
-    commitResults(normalizeResults(results), new Date().toISOString(), {
-      settings: { assessment: `[${preferences},true]` },
-    })
+    commitResults(results, new Date().toISOString(), { assessment: `[${preferences},true]` })
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     // The version before the current one listed, selected or picked other releases.
-    commitResults(normalizeResults(currentResults().results), new Date().toISOString(), {
-      settings: { assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]` },
+    commitResults(currentResults().results, new Date().toISOString(), {
+      assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]`,
     })
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)

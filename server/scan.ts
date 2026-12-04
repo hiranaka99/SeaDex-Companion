@@ -150,6 +150,7 @@ export interface ScanDependencies {
   /** Adds the scan's release changes and regressions to the changes waiting for review. */
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
+  /** The title and season matches the scan resolves with. Ignore rules are applied when results are read. */
   loadUserRules?: typeof loadUserRules
   onScanFinished?: (config: Config, results: ResultItem[]) => void
   /** Writes status tags back to Sonarr and Radarr when that is enabled. */
@@ -250,7 +251,7 @@ async function performScan(
       `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
     )
     setState({ total: items.length })
-    const saved = loadResultSettings()
+    const savedSettings = loadResultSettings().settings
     const previousResults = committedResults().results
     const rules = dependencies.loadUserRules()
     const trackers = normalizeTrackerMode(config.tracker_mode)
@@ -263,7 +264,7 @@ async function performScan(
       coveredTrackers = await readCoveredTrackers(prowlarr, best, dependencies.prowlarrIndexers, {
         fresh: !scoped,
         signal: controller.signal,
-        savedSignature: saved.settings?.assessment,
+        savedSignature: savedSettings?.assessment,
       })
       log('INFO', `Private trackers Prowlarr can reach: ${coveredTrackers.join(', ') || 'none'}`)
     }
@@ -280,7 +281,7 @@ async function performScan(
     // Results judged under other preferences are a new baseline: their differences are neither SeaDex changes nor regressions.
     const settingsChanged =
       previousResults.length > 0 &&
-      (saved.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
+      (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
     // Reuse saved title matches and sequel IDs to refresh the library in 50-entry batches.
     // Unknown titles still go through the normal title matching rules.
     const warmIds: number[] = []
@@ -357,7 +358,7 @@ async function performScan(
     }
     if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     const lastRun = timestamp()
-    // Compare and commit one normalized set of results, which readers then see.
+    // Compare the normalized results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = normalizeResults([...retainedResults, ...results])
     // Release changes, history and notifications all read this one comparison with the previous results.
@@ -365,8 +366,7 @@ async function performScan(
     stage = 'saving scan results'
     dependencies.recordReleaseChanges(comparison)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
-    const resultSettings = scoped ? saved.settings : signatures
-    commitResults(finalResults, lastRun, resultSettings ? { settings: resultSettings } : {})
+    commitResults(finalResults, lastRun, scoped ? savedSettings : signatures)
     setState({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
@@ -448,18 +448,13 @@ async function performScan(
     {
       try {
         // The previous results compared with themselves: the scan changed nothing.
-        dependencies.recordScanHistory(
-          compareScans(committedResults().results, committedResults().results),
-          timestamp(),
-          HISTORY_FILE,
-          trigger,
-          {
-            durationSeconds: Math.round((Date.now() - started) / 100) / 10,
-            scannedTitles: 0,
-            outcome,
-            error: cancelled ? 'Cancelled by user' : message,
-          },
-        )
+        const unchanged = committedResults().results
+        dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
+          durationSeconds: Math.round((Date.now() - started) / 100) / 10,
+          scannedTitles: 0,
+          outcome,
+          error: cancelled ? 'Cancelled by user' : message,
+        })
       } catch (historyError) {
         log('WARNING', `Could not save failed scan history: ${errorMessage(historyError)}`)
       }

@@ -7,7 +7,7 @@ import {
   prowlarrSettings,
   type ProwlarrIndexer,
 } from './prowlarr.js'
-import { partIgnored, releaseForbidden } from '../shared/download-plan.js'
+import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
 import { fileListSources, resolveUsenetCopies, searchInBackground } from './usenet-copies.js'
@@ -109,15 +109,14 @@ const statusPriority = (result: ResultItem) => STATUS_PRIORITY[result.status] ??
  * applied, as the current results give them (`committedResults`).
  */
 export function prefetchPlan(results: ResultItem[]): { key: string; releases: Release[] }[] {
-  const excluded = (result: ResultItem, release: Release) =>
-    Boolean(result.excluded) || partIgnored(result, release) || releaseForbidden(release)
+  const skipped = (result: ResultItem, release: Release) => releaseIgnored(result, release) || releaseForbidden(release)
   return results
     .map((result, index) => ({ result, index }))
     .sort((left, right) => statusPriority(left.result) - statusPriority(right.result) || left.index - right.index)
     .map(({ result }) => ({
       key: result.key,
       releases: (result.releases || [])
-        .filter(release => !excluded(result, release))
+        .filter(release => !skipped(result, release))
         .sort((left, right) => Number(left.kind !== 'best') - Number(right.kind !== 'best')),
     }))
     .filter(entry => entry.releases.length > 0)

@@ -12,7 +12,7 @@ import { normalizeScanSchedule } from '../server/config-schedule.js'
 import { arrItemUrl, localItems } from '../server/library.js'
 import { autoNotifyNew, sendToDiscord, type NotifiedResult } from '../server/notifications.js'
 import { resultItem } from './support/results.js'
-import { autocheckState, getState, setState } from '../server/scan-state.js'
+import { autocheckState, setState } from '../server/scan-state.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
@@ -115,12 +115,6 @@ describe('scanned data maintenance', () => {
         'utf8',
       )
       publishResults(normalizeResults([{ key: 'runtime' }]))
-      setState({
-        progress: 1,
-        total: 1,
-        message: 'Done',
-        error: 'old error',
-      })
 
       const anilist = createAniList({ cacheFile })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })
@@ -141,9 +135,7 @@ describe('scanned data maintenance', () => {
         last_run: null,
         valid: true,
       })
-      assert.deepEqual(currentResults().results, [])
-      assert.equal(currentResults().last_run, null)
-      assert.equal(getState().error, null)
+      assert.deepEqual(currentResults(), { results: [], last_run: null }, 'The runtime snapshot is dropped too')
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }

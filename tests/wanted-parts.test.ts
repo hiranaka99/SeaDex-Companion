@@ -295,7 +295,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         plan.review.blocked.map(row => [row.release, row.code, row.reason]),
         [
           [0, 'owned', 'The library already holds a release that settles this season or cour.'],
-          [2, 'excluded', 'This cour is ignored for bulk downloads.'],
+          [2, 'ignored', 'This part is ignored for bulk downloads.'],
         ],
       )
     } finally {
@@ -334,7 +334,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     }
   })
 
-  test('ignoring a season or a cour keeps it out of bulk review, but a single review sends it', async () => {
+  test('ignoring a season or a part keeps it out of bulk review, but a single review sends it', async () => {
     const cleanup = installRouter({ calls: [] })
     try {
       const hash = (digit: string) => digit.repeat(40)

@@ -20,10 +20,7 @@ import type { DownloadSelection, ReviewKind } from '../shared/download-contracts
 import { errorMessage } from '../shared/errors.js'
 import { sendReadiness } from '../shared/send-routes.js'
 import { asRecord } from '../shared/guards.js'
-import type { JsonObject, ResultItem } from './types.js'
-
-/** The same view the UI received, so validation and identities agree. */
-const requestResults = (): ResultItem[] => currentResults().results
+import type { JsonObject } from './types.js'
 
 /** Where each kind of review is confirmed, named when a plan is sent to the other route. */
 const WRONG_ROUTE: Record<ReviewKind, string> = {
@@ -105,7 +102,7 @@ export const downloadRoutes: Route[] = [
     const kind = reviewKind(body.review)
     const config = loadConfig()
     const { review } = await buildDownloadPlan(config, parseSelections(body.selections), {
-      results: requestResults(),
+      results: currentResults().results,
       clients: downloadClients(config),
       refresh: body.refresh === true,
       kind,
@@ -116,7 +113,7 @@ export const downloadRoutes: Route[] = [
     const body = await readJson(request)
     const selections = parseSelections(body.selections)
     const config = loadConfig()
-    const results = await usenetAvailability(config, selections, requestResults(), {
+    const results = await usenetAvailability(config, selections, currentResults().results, {
       refresh: body.refresh === true,
       search: rowList(body.search),
       verify: rowList(body.verify),
@@ -145,7 +142,7 @@ export const downloadRoutes: Route[] = [
         config,
         plan,
         acknowledgeFlags(body),
-        requestResults(),
+        currentResults().results,
         downloadClients(config),
       )
       await completion
@@ -173,7 +170,7 @@ export const downloadRoutes: Route[] = [
         config,
         plan,
         acknowledgeFlags(body),
-        requestResults(),
+        currentResults().results,
         downloadClients(config),
       )
       // The job holds the operation slot until every unit has settled.
@@ -210,7 +207,7 @@ export const downloadRoutes: Route[] = [
   }),
   // What a background search of the current results would cost, and what the latest sweep found. Never waits for Prowlarr.
   route('GET', '/api/prowlarr/search-status', async ({ response }) =>
-    sendJson(response, 200, { ok: true, status: usenetSearchStatus(loadConfig(), requestResults()) }),
+    sendJson(response, 200, { ok: true, status: usenetSearchStatus(loadConfig(), currentResults().results) }),
   ),
   route('GET', '/api/download_bulk/status', sendJob(undefined)),
   route('GET', '/api/download-jobs', sendJob(undefined)),

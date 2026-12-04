@@ -64,6 +64,12 @@ export const partIgnored = (
   release: Pick<RecommendationRelease, 'part'>,
 ): boolean => Boolean(season.excluded_parts?.includes(release.part || ''))
 
+/** Whether the user ignored this release's season, or its part of the season. */
+export const releaseIgnored = (
+  season: Pick<RecommendationSeason, 'excluded' | 'excluded_parts'>,
+  release: Pick<RecommendationRelease, 'part'>,
+): boolean => season.excluded === true || partIgnored(season, release)
+
 const groupKey = (group: string) => group.trim().toLowerCase()
 
 /** Why the library holds this listed release, or does not, as the assessment decided it. */

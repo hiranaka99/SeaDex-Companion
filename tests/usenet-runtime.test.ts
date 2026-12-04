@@ -8,7 +8,6 @@ import { RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { prowlarrCoverage, prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
 import { commitResults, committedResults } from '../server/current-results.js'
 import { setExclusion } from '../server/user-rules.js'
-import { normalizeResults } from '../server/result-model.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
 import { cachedHashState, resolveUsenetHash } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
@@ -277,7 +276,7 @@ test('changed Usenet eligibility sweeps the saved results again, and an unrelate
     if (saved) fs.writeFileSync(RESULTS_FILE, saved)
     else fs.rmSync(RESULTS_FILE, { force: true })
   })
-  commitResults(normalizeResults([result([release(HASH)])]), '2026-11-27T00:00:00Z')
+  commitResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
   const torrents = config({
     sabnzbd_url: 'http://sab.test:8080/',
     sabnzbd_key: 'sab-key',

@@ -67,7 +67,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   invalid: 'A selected release is unavailable.',
   not_upgradable: 'This season is not marked for an upgrade.',
   owned: 'This release group already owns the current episodes.',
-  excluded: 'This cour is ignored for bulk downloads.',
+  ignored: 'This part is ignored for bulk downloads.',
   protocol_required: 'Choose a protocol for this release.',
   mode_conflict: 'The saved download mode does not allow this protocol.',
   no_torrent: 'This release has no supported public torrent hash.',
@@ -198,7 +198,7 @@ function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: 
         ? blocks.add(row, 'invalid', { reason: `${EXCLUDED_RELEASE_COPY} (${release.excluded_by})` })
         : blocks.add(row, 'invalid')
     case 'ignored_part':
-      return blocks.add(row, 'excluded')
+      return blocks.add(row, 'ignored')
     case 'owned':
       return blocks.add(row, 'owned')
     case 'settled':
@@ -241,7 +241,7 @@ function resolveRows(
     }
     // The row offered a whole release when it was shown; a rescan since then can take it away.
     if (selection.whole_release && !wholeReleaseOf(result, release)) throw new HttpError(409, RELEASE_CHANGED)
-    // A single review is an explicit choice: an ignored season or cour, an owned or an excluded release can still be
+    // A single review is an explicit choice: an ignored season or part, an owned or an excluded release can still be
     // sent. A bulk review takes only the wanted options it offers; the reason picks the copy the review shows.
     if (bulk) {
       const unwanted = unwantedReason(result, selection.release)

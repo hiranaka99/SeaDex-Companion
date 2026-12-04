@@ -1,5 +1,4 @@
 import { clearResults, commitResults } from '../../server/current-results.js'
-import { normalizeResults } from '../../server/result-model.js'
 import type { ResultItem } from '../../shared/contracts.js'
 
 /**
@@ -11,7 +10,7 @@ export function seedResults(results: readonly unknown[], lastRun = '2026-01-01T0
     clearResults()
     return
   }
-  commitResults(normalizeResults(results), lastRun)
+  commitResults(results, lastRun)
 }
 
 /** A complete scan result for tests that only care about a few fields. */

@@ -132,7 +132,7 @@ export interface PreflightBlocked {
     | 'usenet_unconfigured'
     | 'not_upgradable'
     | 'owned'
-    | 'excluded'
+    | 'ignored'
     | 'invalid'
     | 'conflict'
     | 'acceptance_unknown'

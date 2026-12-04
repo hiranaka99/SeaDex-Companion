@@ -7,7 +7,7 @@ import { log } from './logging.js'
 import { clearResults, currentResults, savedResultsInfo } from './current-results.js'
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
 import { route, type Route } from './router.js'
-import { getState } from './scan-state.js'
+import { getState, setState } from './scan-state.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
@@ -133,6 +133,7 @@ export const libraryRoutes: Route[] = [
       cacheEntries: anilistRuntime().clear(),
       results: clearResults(),
     }
+    setState({ progress: 0, total: 0, message: 'Idle', error: null })
     usenetRuntime().resultsChanged(loadConfig(), [], readLedger(), 'scanned data cleared')
     log(
       'INFO',

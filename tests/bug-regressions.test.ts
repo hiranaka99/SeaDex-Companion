@@ -18,7 +18,6 @@ import {
 } from '../server/paths.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { committedResults, commitResults, currentResults } from '../server/current-results.js'
-import { normalizeResults } from '../server/result-model.js'
 import { stubAniList } from './support/anilist.js'
 import { resultItem, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
@@ -409,7 +408,7 @@ test('saved results are parsed once and read again whenever the results file cha
       ['first'],
     )
     assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
-    commitResults(normalizeResults([resultItem({ key: 'saved' })]), '2026-01-02T00:00:00Z')
+    commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
       ['saved'],
@@ -559,6 +558,64 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
     globalThis.fetch = original
     resetRuntimeForTests()
   }
+})
+
+test('after a restart, a full scan shows the saved results until it publishes its first title', async () => {
+  await preserveFiles([RESULTS_FILE], async () => {
+    // What the previous process saved, read by a fresh one.
+    writeFileSync(
+      RESULTS_FILE,
+      JSON.stringify({
+        results: [1, 2].map(id => ({
+          key: `old-${id}`,
+          library_key: `Sonarr:item${id}`,
+          title: `Saved ${id}`,
+          arr: 'Sonarr',
+        })),
+        last_run: '2026-12-01T00:00:00.000Z',
+      }),
+    )
+    resetRuntimeForTests()
+    let entered!: () => void, release!: () => void
+    const ready = new Promise<void>(resolve => {
+      entered = resolve
+    })
+    const blocked = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const scan = createScanService({
+      seadexBest: async () => new Map(),
+      localItems: async () =>
+        [1, 2].map(id => ({ arr: 'Sonarr', id, title: `Title ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
+      anilist: stubAniList({
+        chain: async () => {
+          entered()
+          await blocked
+          return []
+        },
+      }),
+      recordReleaseChanges: () => {},
+      autoNotifyNew: async () => 0,
+    }).run(DEFAULT_CONFIG)
+    try {
+      await ready
+      assert.equal(getState().running, true)
+      assert.deepEqual(
+        currentResults().results.map(result => result.title),
+        ['Saved 1', 'Saved 2'],
+        'The library never goes empty while the first title is assessed',
+      )
+      assert.equal(currentResults().last_run, '2026-12-01T00:00:00.000Z')
+    } finally {
+      release()
+      await scan
+      resetRuntimeForTests()
+    }
+    assert.deepEqual(
+      currentResults().results.map(result => result.title),
+      ['Title 1', 'Title 2'],
+    )
+  })
 })
 
 test('incremental unmatched results retain other library titles throughout the scan', async () => {

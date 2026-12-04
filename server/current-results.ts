@@ -10,10 +10,10 @@
  *   notifications, status tags and the next scan's comparison read these, never a scan's partial snapshot.
  *
  * Both reads apply the user's ignore rules (`excluded`, `excluded_parts`) and the unseen release changes
- * (`unseen_changes`) as they stand now. Those fields only exist in what readers receive: what is published or
- * committed has passed through `normalizeResults`, which keeps none of them, so a stored result never carries a
- * stale ignore flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so
- * readers must not modify them.
+ * (`unseen_changes`) as they stand now. Those fields only exist in what readers receive: a commit passes the
+ * results through `normalizeResults`, which keeps none of them, so a stored result never carries a stale ignore
+ * flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so readers must
+ * not modify them.
  */
 import { normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
@@ -21,8 +21,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { withReleaseChanges } from './release-changes.js'
-import { setState } from './scan-state.js'
 import { applyUserRulesToResults } from './user-rules.js'
+import { isRecord } from '../shared/guards.js'
 
 /** Signatures of the settings the saved results were computed under. */
 export interface ResultSettings {
@@ -113,7 +113,8 @@ export function committedResults(): ResultsView {
 
 /**
  * Shows a running scan's snapshot in place of the committed results. The snapshot must have passed through
- * `normalizeResults`, and a published array must never change afterwards: publish a new one instead.
+ * `normalizeResults`, which the scan does once per title rather than for the whole snapshot each time, and a
+ * published array must never change afterwards: publish a new one instead.
  */
 export function publishResults(snapshot: ResultItem[]): void {
   published = snapshot
@@ -128,30 +129,20 @@ export function discardPublishedResults(): void {
 }
 
 /**
- * Writes a finished scan's results, which must have passed through `normalizeResults`, with the signatures of
- * the settings they were computed under, and makes them the current and committed results. When the write
- * fails, nothing changes.
+ * Writes a finished scan's results, normalized, with the signatures of the settings they were computed under, and
+ * makes them the current and committed results. When the write fails, nothing changes.
  */
-export function commitResults(
-  results: ResultItem[],
-  lastRun: string,
-  options: { settings?: ResultSettings } = {},
-): void {
-  writeJsonAtomic(RESULTS_FILE, {
-    results,
+export function commitResults(results: readonly unknown[], lastRun: string, settings?: ResultSettings): void {
+  const saved: SavedResults = {
+    results: normalizeResults(results),
     last_run: lastRun,
-    ...(options.settings ? { settings: options.settings } : {}),
-  })
+    ...(settings ? { settings } : {}),
+  }
+  writeJsonAtomic(RESULTS_FILE, saved)
   const stamp = fileStamp(RESULTS_FILE)
-  savedResults = {
-    stamp,
-    value: { results, last_run: lastRun, ...(options.settings ? { settings: options.settings } : {}) },
-  }
+  savedResults = { stamp, value: saved }
   // The status poll asks for these right after a scan; they are known here without reading the file back.
-  savedSettings = {
-    stamp,
-    value: { count: results.length, ...(options.settings ? { settings: options.settings } : {}) },
-  }
+  savedSettings = { stamp, value: { count: saved.results.length, ...(settings ? { settings } : {}) } }
   published = null
   revisionCount += 1
 }
@@ -163,9 +154,15 @@ function loadSaved(): SavedResults | null {
   return savedResults.value
 }
 
+/** The results file, when it holds a list of results. */
+function readFile(): (JsonObject & { results: unknown[] }) | null {
+  const saved = readJson<unknown>(RESULTS_FILE, null)
+  return isRecord(saved) && Array.isArray(saved.results) ? (saved as JsonObject & { results: unknown[] }) : null
+}
+
 function readSaved(): SavedResults | null {
-  const saved = readJson<JsonObject | null>(RESULTS_FILE, null)
-  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.results)) return null
+  const saved = readFile()
+  if (!saved) return null
   return {
     results: normalizeResults(saved.results),
     last_run: typeof saved.last_run === 'string' ? saved.last_run : null,
@@ -198,8 +195,8 @@ export function loadResultSettings(): { count: number; settings?: ResultSettings
 }
 
 function readResultSettings(): { count: number; settings?: ResultSettings } {
-  const saved = readJson<JsonObject | null>(RESULTS_FILE, null)
-  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.results)) return { count: 0 }
+  const saved = readFile()
+  if (!saved) return { count: 0 }
   return { count: saved.results.length, ...settingsOf(saved) }
 }
 
@@ -229,7 +226,8 @@ export function savedResultsInfo(): {
   }
 }
 
-/** Empties the saved and the current results, and returns how many results the file held. */
+/** Empties the saved and the current results, and returns how many results the file held. The scan state is the
+ * caller's to reset. */
 export function clearResults(): number {
   const info = savedResultsInfo()
   savedResults = null
@@ -239,6 +237,5 @@ export function clearResults(): number {
   published = null
   revisionCount += 1
   writeJsonAtomic(RESULTS_FILE, { results: [], last_run: null }, true)
-  setState({ progress: 0, total: 0, message: 'Idle', error: null })
   return info.results
 }
