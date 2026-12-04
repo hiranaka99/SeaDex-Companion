@@ -1,31 +1,15 @@
-import { rowKey } from '../../../shared/ids.js'
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { Release, ResultItem } from '../types'
-import { formatBytes, seasonLabel } from '../utils'
+import { type ReactNode, useEffect, useRef } from 'react'
+import type { ResultItem } from '../types'
 import { cx } from '../styles'
 import Icon from './Icons'
-import * as api from '../api'
 import Modal from './Modal'
 import { bulkDialog } from './bulk-dialog-styles'
-import { releaseIdentity } from '../../../shared/releases'
-import { jobResult, type SubmissionRow, type DownloadJobStatus, type DownloadProtocol } from '../api'
+import type { DownloadAcknowledge, DownloadJobStatus } from '../api'
 import BulkPlanSummary from './BulkPlanSummary'
-import { jobProgress } from '../bulk-operation'
 import { OutcomeLabel, ReleaseSummary, UsenetStatus } from './BulkReviewParts'
-import {
-  buildReview,
-  byTitleSeasonPart,
-  optionAvailabilityKey,
-  reviewProtocol,
-  usenetEligibility,
-  type IndexedRelease,
-  type ReviewGroup,
-} from '../bulk-review'
-import { usePreflight, useReviewAvailability, useReviewChecks } from '../useBulkReviewChecks'
-import { checkBlockedReason, plannedProof, usageText, verifyProgressText } from '../usenet-review'
-import { awaitsCheck, type BrowserSendRoutes } from '../send-routes'
-
-type ViewId = 'ready' | 'unavailable'
+import type { BlockedRow, BulkReviewCommand, MethodView, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
+import { useBulkReview } from '../useBulkReview'
+import type { BrowserSendRoutes } from '../send-routes'
 
 interface Props {
   open: boolean
@@ -38,9 +22,315 @@ interface Props {
   sendRoutes: BrowserSendRoutes
   /** Release preferences are set, so their target is chosen where several releases are offered. */
   preferTarget?: boolean
-  onConfirm: (plan_id: string, acknowledge: { whole_source?: boolean; disk_space?: boolean }) => void
+  onConfirm: (plan_id: string, acknowledge: DownloadAcknowledge) => void
   onClose: () => void
 }
+
+type Dispatch = (command: BulkReviewCommand) => void
+
+const STATUS_ROW: Partial<Record<RowOutcome, string>> = {
+  success: 'border-good/50 bg-good/8',
+  failure: 'border-bad/50 bg-bad/8',
+  pending: 'border-accent/45 bg-accent/8',
+  partial: 'border-warn/50 bg-warn/8',
+}
+const STATUS_TEXT: Partial<Record<RowOutcome, string>> = {
+  success: 'text-good',
+  failure: 'text-bad',
+  pending: 'text-accent-bright',
+  partial: 'text-warn',
+}
+
+function StatusIcon({ status }: { status: RowOutcome | null }) {
+  if (status === 'success') return <Icon name="check" size={13} className="text-good" />
+  if (status === 'failure') return <Icon name="alert" size={13} className="text-bad" />
+  if (status === 'pending')
+    return <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+  if (status === 'partial') return <Icon name="alert" size={13} className="text-warn" />
+  return null
+}
+
+function SeasonBadge({ season, part, className }: { season: string; part: string; className: string }) {
+  return (
+    <span className={className}>
+      {season}
+      {part && (
+        <>
+          {' '}
+          <span className="ml-1.5 border-l border-line-strong pl-1.5">{part}</span>
+        </>
+      )}
+    </span>
+  )
+}
+
+function Usenet({ line }: { line: UsenetLine | null }) {
+  return line ? <UsenetStatus row={line.row} loading={line.loading} planned={line.planned} /> : null
+}
+
+function MethodButtons({ row, method, dispatch }: { row: ReadyRow; method: MethodView | null; dispatch: Dispatch }) {
+  if (!method) return null
+  const { torrent, usenet } = method
+  return (
+    <span
+      className="flex shrink-0 items-center gap-1"
+      role="radiogroup"
+      aria-label={`Download method for ${row.title}`}
+    >
+      <button
+        type="button"
+        role="radio"
+        aria-checked={torrent.checked}
+        disabled={torrent.disabled}
+        title={torrent.title}
+        onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'torrent' })}
+        className={cx(
+          'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
+          torrent.checked ? 'border-accent bg-accent/15 text-accent-bright' : 'border-line text-muted hover:text-ink',
+          torrent.disabled && 'cursor-not-allowed opacity-50',
+        )}
+      >
+        Torrent
+      </button>
+      {usenet && (
+        <button
+          type="button"
+          role="radio"
+          aria-checked={usenet.checked}
+          disabled={usenet.disabled}
+          title={usenet.title}
+          onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'usenet' })}
+          className={cx(
+            'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
+            usenet.checked ? 'border-sky bg-sky/15 text-sky' : 'border-line text-muted hover:text-ink',
+            usenet.disabled && 'cursor-not-allowed opacity-50',
+          )}
+        >
+          Usenet
+        </button>
+      )}
+    </span>
+  )
+}
+
+function Notes({ notes }: { notes: string[] }) {
+  return notes.map(note => (
+    <span key={note} className="basis-full text-xs font-semibold text-warn">
+      {note}
+    </span>
+  ))
+}
+
+/** A row with one release on offer. */
+function SingleRow({ row, locked, dispatch }: { row: ReadyRow; locked: boolean; dispatch: Dispatch }) {
+  const { status } = row.outcome
+  return (
+    <label
+      className={cx(
+        bulkDialog.row,
+        locked ? 'cursor-default' : 'cursor-pointer',
+        status && STATUS_ROW[status],
+        !status &&
+          (row.skipped ? 'border-warn/40 bg-warn/6' : row.included ? bulkDialog.rowSelected : bulkDialog.rowUnchecked),
+      )}
+    >
+      <input
+        type="checkbox"
+        disabled={locked}
+        className="size-3.5 shrink-0 accent-good"
+        checked={row.included}
+        onChange={event => dispatch({ type: 'include', row: row.id, included: event.target.checked })}
+      />
+      <StatusIcon status={status} />
+      <span className={cx('font-semibold', (status && STATUS_TEXT[status]) || 'text-ink')}>{row.title}</span>
+      <SeasonBadge season={row.season} part={row.part} className={bulkDialog.seasonBadge} />
+      {row.sizes && (
+        <span
+          className="ml-auto flex items-center gap-1.5 tabular-nums"
+          title={row.release ? `${row.release.releaseGroup} · ${row.release.tracker}` : undefined}
+        >
+          <span className="text-ink/70" title="Current local size">
+            {row.sizes.local ?? '—'}
+          </span>
+          <span className="text-ink/60">→</span>
+          <span className="font-bold text-ink" title="Selected release size">
+            {row.sizes.size}
+          </span>
+          {row.sizes.delta && <span className="text-ink/60">({row.sizes.delta})</span>}
+        </span>
+      )}
+      <MethodButtons row={row} method={row.method} dispatch={dispatch} />
+      {row.release && (
+        <span className="basis-full">
+          <ReleaseSummary release={row.release} />
+        </span>
+      )}
+      <Usenet line={row.usenet} />
+      <Notes notes={row.notes} />
+      <OutcomeLabel status={status} protocols={row.outcome.protocols} />
+    </label>
+  )
+}
+
+/** A row offering several releases, one of which the person picks. */
+function ChoiceRow({ row, locked, dispatch }: { row: ReadyRow; locked: boolean; dispatch: Dispatch }) {
+  const choice = row.choice
+  if (!choice) return null
+  const { status } = row.outcome
+  return (
+    <div
+      className={cx(
+        'overflow-hidden rounded-lg border transition-colors',
+        (status && STATUS_ROW[status]) ||
+          (choice.pending
+            ? 'border-warn/55 bg-warn/8'
+            : row.included
+              ? bulkDialog.rowSelected
+              : bulkDialog.rowUnchecked),
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <label className="touch-target grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-panel-raised">
+          <input
+            type="checkbox"
+            disabled={locked}
+            className="size-4 accent-good"
+            checked={row.included}
+            onChange={event => dispatch({ type: 'include', row: row.id, included: event.target.checked })}
+            aria-label={`Include ${row.title} · ${row.season}${row.part ? ` · ${row.part}` : ''}`}
+          />
+        </label>
+        <button
+          type="button"
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 text-left text-xs"
+          onClick={() => dispatch({ type: 'expand', row: row.id })}
+          aria-expanded={choice.expanded}
+        >
+          <StatusIcon status={status} />
+          <span className={cx('font-semibold', (status && STATUS_TEXT[status]) || 'text-ink')}>{row.title}</span>
+          <SeasonBadge season={row.season} part={row.part} className={bulkDialog.seasonBadge} />
+          {choice.chosen ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-xs font-extrabold text-accent-bright">
+              <Icon name="check" size={12} />
+              Selected
+            </span>
+          ) : (
+            <span
+              className={cx(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-extrabold',
+                row.included ? 'border-warn/45 bg-warn/15 text-warn' : 'border-line-strong bg-canvas-soft text-muted',
+              )}
+            >
+              <Icon name="alert" size={12} />
+              Choose 1 of {choice.count}
+            </span>
+          )}
+          {row.release && (
+            <span className="basis-full">
+              <ReleaseSummary release={row.release} />
+            </span>
+          )}
+          <Usenet line={row.usenet} />
+          <OutcomeLabel status={status} protocols={row.outcome.protocols} />
+          <span className="ml-auto flex items-center gap-1.5">
+            {row.release && row.sizes && (
+              <span
+                className="flex items-center gap-1.5 tabular-nums"
+                title={`${row.release.releaseGroup} · ${row.release.tracker}`}
+              >
+                {row.sizes.local && (
+                  <>
+                    <span className="text-ink/70" title="Current local size">
+                      {row.sizes.local}
+                    </span>
+                    <span className="text-ink/60">→</span>
+                  </>
+                )}
+                <span className="font-bold text-ink">{row.sizes.size}</span>
+              </span>
+            )}
+            <Icon
+              name="chevron-right"
+              size={15}
+              className={cx('shrink-0 text-muted transition-transform', choice.expanded ? 'rotate-90' : '')}
+            />
+          </span>
+        </button>
+        <MethodButtons row={row} method={row.method} dispatch={dispatch} />
+        <Notes notes={row.notes} />
+      </div>
+      {choice.expanded && (
+        <div className="border-t border-line px-3 py-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {choice.options.map(option => (
+              <label
+                key={option.index}
+                className={cx(
+                  'flex items-start gap-2.5 rounded-lg border p-3 transition-colors',
+                  locked ? 'cursor-default' : 'cursor-pointer',
+                  option.checked ? 'border-accent bg-accent/10' : 'border-line bg-panel hover:border-line-strong',
+                )}
+              >
+                <input
+                  type="radio"
+                  disabled={locked}
+                  name={row.id}
+                  className="mt-0.5 accent-accent"
+                  checked={option.checked}
+                  onChange={() => dispatch({ type: 'choose', row: row.id, option: option.index })}
+                />
+                <span className="min-w-0 flex-1">
+                  <ReleaseSummary release={option.release} />
+                  <span className="mt-1 block text-xs font-bold text-ink">{option.size}</span>
+                  <Usenet line={option.usenet} />
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="mt-2.5 whitespace-pre-line break-words text-xs leading-relaxed text-ink/75">
+            <span className="font-bold text-ink">Note:</span> {choice.note}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function UnavailableRow({ row, locked, dispatch }: { row: BlockedRow; locked: boolean; dispatch: Dispatch }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warn/25 bg-warn/6 px-3 py-2 text-xs">
+      {row.exclusion && (
+        <label className="touch-target inline-flex cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            disabled={locked}
+            className="size-4 accent-good"
+            checked={row.exclusion.included}
+            onChange={event => dispatch({ type: 'include', row: row.id, included: event.target.checked })}
+            aria-label={`Include unavailable Usenet choice · ${row.title}`}
+          />
+          <span>
+            {row.exclusion.included ? 'Selected Usenet source unavailable. Uncheck to exclude.' : 'Excluded from batch'}
+          </span>
+        </label>
+      )}
+      <span className="font-semibold text-ink">{row.title}</span>
+      <SeasonBadge
+        season={row.season}
+        part={row.part}
+        className="rounded border border-warn/25 px-1.5 py-0.5 text-xs font-extrabold text-warn"
+      />
+      <span className="ml-auto min-w-0 truncate text-muted" title={row.sources.title}>
+        {row.sources.label}
+      </span>
+      {row.usenet.map((line, index) => (
+        <Usenet key={index} line={line} />
+      ))}
+    </div>
+  )
+}
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 export default function BulkDownloadDialog({
   open,
@@ -53,179 +343,16 @@ export default function BulkDownloadDialog({
   onConfirm,
   onClose,
 }: Props) {
-  const downloadMode = sendRoutes.mode
-  /** A public magnet, or a private-tracker torrent Prowlarr can find, in a mode that sends torrents. */
-  const sendsTorrent = (result: ResultItem, release: Release) =>
-    sendRoutes.release(result, release, undefined).torrent.open
-  // The review keeps its selected snapshot; the server validates identities against current results.
-  const usenetEnabled = sendRoutes.usenetReady
-  const reviewCandidates = useMemo(
-    () => buildReview(results, (_result, { release }) => sendRoutes.usenetSearchable(release), sendRoutes),
-    [results, sendRoutes],
-  )
-  const usenetSelections = useMemo(
-    () =>
-      usenetEnabled
-        ? [
-            ...new Map(
-              reviewCandidates.ready
-                .flatMap(group =>
-                  group.options
-                    .filter(({ release }) => sendRoutes.usenetSearchable(release))
-                    .map(option => ({
-                      key: group.result.key,
-                      release: option.index,
-                      identity: releaseIdentity(option.release),
-                    })),
-                )
-                .map(selection => [rowKey(selection), selection]),
-            ).values(),
-          ]
-        : [],
-    [reviewCandidates, usenetEnabled, sendRoutes],
-  )
-  const availabilityRevision = useSyncExternalStore(api.subscribeUsenetAvailability, api.getUsenetAvailabilityRevision)
-  const [retry, setRetry] = useState(0)
-  const observation = useReviewAvailability(usenetSelections, {
-    open,
-    enabled: usenetEnabled,
-    paused: Boolean(job),
-    revision: availabilityRevision,
-    retry,
-  })
-  const { availability: currentAvailability, checking: usenetChecking, forceRefresh: forceAvailability } = observation
-  const availabilityOf = (result: ResultItem, option: IndexedRelease) =>
-    currentAvailability?.rows[optionAvailabilityKey(result, option)]
-  // A release counts for Usenet with a proven copy, or while a search through Prowlarr can still look for one.
-  const usenetEligible = useMemo(
-    () => usenetEligibility(currentAvailability?.rows ?? null, sendRoutes),
-    [sendRoutes, currentAvailability],
-  )
-  const review = useMemo(() => buildReview(results, usenetEligible, sendRoutes), [results, usenetEligible, sendRoutes])
-  const [selected, setSelected] = useState<Record<string, number>>({})
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({})
-  const [protocols, setProtocols] = useState<Record<string, DownloadProtocol>>({})
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  const [view, setView] = useState<ViewId>('ready')
+  const { view, dispatch } = useBulkReview(open, { results, sendRoutes, preferTarget, job, busy })
   const cancelRef = useRef<HTMLButtonElement>(null)
-  const enabledGroups = useMemo(() => review.ready.filter(group => enabled[group.id] !== false), [review, enabled])
-  const selectedGroups = useMemo(
-    () => enabledGroups.filter(group => selected[group.id] !== undefined),
-    [enabledGroups, selected],
-  )
-  const selectedOptions = useMemo(
-    () =>
-      selectedGroups.map(
-        group => group.options.find(option => option.index === selected[group.id]) || group.options[0],
-      ),
-    [selectedGroups, selected],
-  )
-  const protocolFor = (group: ReviewGroup, option: IndexedRelease): DownloadProtocol =>
-    reviewProtocol(sendRoutes, currentAvailability?.rows, group.result, option, protocols[group.id])
-  const unavailableChoices = reviewCandidates.ready.filter(group => {
-    if (enabled[group.id] === false || selected[group.id] === undefined || protocols[group.id] !== 'usenet')
-      return false
-    const option = group.options.find(option => option.index === selected[group.id]) || group.options[0]
-    return !usenetEligible(group.result, option)
-  })
-  const selections = useMemo(
-    () =>
-      selectedGroups.map((group, index) => {
-        const option = selectedOptions[index]
-        return {
-          key: group.result.key,
-          release: option.index,
-          identity: releaseIdentity(option.release),
-          protocol: protocolFor(group, option),
-        }
-      }),
-    [selectedGroups, selectedOptions, protocols, sendRoutes, currentAvailability],
-  )
-  // Rows chosen for Usenet without a proven copy are searched and checked now, one NZB per source.
-  const usenetRows = useMemo(() => selections.filter(selection => selection.protocol === 'usenet'), [selections])
-  const {
-    checks: usenetChecks,
-    asked: checksAsked,
-    usage: indexerUsage,
-  } = useReviewChecks(observation, usenetRows, open && usenetEnabled && !job)
-  const {
-    preflight: currentPreflight,
-    error: checkError,
-    wholeSource,
-    diskSpace,
-    setWholeSource,
-    setDiskSpace,
-    forceRefresh: forcePreflight,
-  } = usePreflight(selections, { open, busy, job, revision: availabilityRevision, retry, hold: usenetChecks > 0 })
-
+  // The store opens the review a layout effect after `open` turns true, so focus follows what it shows.
+  const shown = open && view.open
   useEffect(() => {
-    if (!open || busy || job) return
-    // Only single-option groups get an automatic pick. Multi-option groups stay
-    // pending (collapsed + highlighted) until the user actively chooses one,
-    // unless saved release preferences already name their target.
-    const preferred = (group: ReviewGroup) =>
-      group.options.length === 1
-        ? group.options[0]
-        : preferTarget
-          ? group.options.find(option => option.release.target)
-          : undefined
-    setSelected(
-      Object.fromEntries(
-        reviewCandidates.ready.flatMap(group => {
-          const option = preferred(group)
-          return option ? [[group.id, option.index]] : []
-        }),
-      ),
-    )
-    // No entry means checked, so every ready row starts in the batch.
-    setEnabled({})
-    setProtocols({})
-    setExpanded({})
-    setView(reviewCandidates.ready.length || !reviewCandidates.blocked.length ? 'ready' : 'unavailable')
-    cancelRef.current?.focus()
-  }, [open, reviewCandidates, preferTarget])
+    if (shown) cancelRef.current?.focus()
+  }, [shown, results])
 
-  if (!open) return null
-  const locked = busy || Boolean(job)
-  const finished = Boolean(job?.finished)
-
-  const checking = !currentPreflight && !checkError && !job
-  const pendingChoices = review.choices.filter(
-    group => enabled[group.id] !== false && selected[group.id] === undefined,
-  ).length
-  const blockedSorted = [...review.blocked].sort(byTitleSeasonPart)
-  const readySorted = [...review.ready].sort(byTitleSeasonPart)
-  const serverBlocked = currentPreflight?.blocked || []
-  const serverBlockedIds = new Set(serverBlocked.map(row => rowKey(row)))
-
-  // Per-row live outcome while the batch is in flight (and after it finishes).
-  const result = job ? jobResult(job) : null
-  const groupStatus = (group: ReviewGroup): 'success' | 'failure' | 'pending' | 'existing' | 'partial' | null => {
-    if (!result || enabled[group.id] === false || selected[group.id] === undefined) return null
-    const index = selected[group.id] ?? group.options[0].index
-    const row = result.rows.find(entry => entry.key === group.result.key && entry.release === index)
-    if (!row) return null
-    return row.status === 'added'
-      ? 'success'
-      : row.status === 'existing'
-        ? 'existing'
-        : row.status === 'partial'
-          ? 'partial'
-          : row.status === 'failed'
-            ? 'failure'
-            : 'pending'
-  }
-  const rowProtocols = (group: ReviewGroup): DownloadProtocol[] => {
-    const index = selected[group.id] ?? group.options[0].index
-    return (
-      result?.rows.find((entry: SubmissionRow) => entry.key === group.result.key && entry.release === index)
-        ?.protocols || []
-    )
-  }
-  const inflightProgress = job && !job.finished ? jobProgress(job) : null
-  const needsWhole = currentPreflight?.requires_whole_ack === true
-  const needsSpace = currentPreflight?.requires_space_ack === true
-  const newUnits = (currentPreflight?.new_torrents || 0) + (currentPreflight?.new_nzbs || 0)
+  if (!shown) return null
+  const { locked, stage, footer, start, confirmation } = view
 
   return (
     <Modal open={open} labelledBy="bulk-download-title" onClose={onClose}>
@@ -248,9 +375,9 @@ export default function BulkDownloadDialog({
             <Icon name="close" size={18} />
           </button>
           <p className="m-0 basis-full text-sm text-muted">
-            {job && !job.finished
+            {stage === 'sending'
               ? 'Sending your fixed selection to the download clients. Closing this review keeps the batch running in the background.'
-              : finished
+              : stage === 'finished'
                 ? 'Review the submitted selection and each outcome below. Operation Center shows the batch results and any error details.'
                 : 'Choose a release and download method for each season or cour you want to upgrade.'}
           </p>
@@ -263,587 +390,148 @@ export default function BulkDownloadDialog({
               type="button"
               className={cx(
                 'touch-target cursor-pointer rounded-full border px-3 py-1.5 transition-colors',
-                view === 'ready'
+                view.view === 'ready'
                   ? 'border-good/60 bg-good/25 text-ink'
                   : 'border-good/30 bg-good/10 text-ink hover:bg-good/18',
               )}
-              onClick={() => setView('ready')}
-              aria-pressed={view === 'ready'}
+              onClick={() => dispatch({ type: 'view', view: 'ready' })}
+              aria-pressed={view.view === 'ready'}
             >
-              {review.ready.length} eligible
+              {view.counts.eligible} eligible
             </button>
-            {(review.blocked.length > 0 || serverBlocked.length > 0) && (
+            {view.counts.unavailable !== null && (
               <button
                 type="button"
                 className={cx(
                   'touch-target cursor-pointer rounded-full border px-3 py-1.5 transition-colors',
-                  view === 'unavailable'
+                  view.view === 'unavailable'
                     ? 'border-warn/60 bg-warn/25 text-ink'
                     : 'border-warn/30 bg-warn/10 text-ink hover:bg-warn/18',
                 )}
-                onClick={() => setView('unavailable')}
-                aria-pressed={view === 'unavailable'}
+                onClick={() => dispatch({ type: 'view', view: 'unavailable' })}
+                aria-pressed={view.view === 'unavailable'}
               >
-                {Math.max(review.blocked.length, serverBlocked.length)} unavailable
+                {view.counts.unavailable} unavailable
               </button>
             )}
-            {review.ready.length > 0 && (
+            {view.counts.eligible > 0 && (
               <div className="ml-auto flex gap-2">
                 <button
                   type="button"
                   className="touch-target cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 rounded-full border border-accent/50 bg-accent/15 px-3 py-1.5 font-extrabold text-accent-bright transition-colors hover:bg-accent/25"
-                  disabled={locked}
-                  onClick={() => setEnabled(Object.fromEntries(review.ready.map(group => [group.id, true])))}
+                  disabled={!view.presets.include}
+                  onClick={() => dispatch({ type: 'include-all', included: true })}
                 >
                   Check all
                 </button>
                 <button
                   type="button"
                   className="touch-target cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 rounded-full border border-line-strong bg-panel px-3 py-1.5 text-ink transition-colors hover:border-ink/25 hover:bg-canvas-soft"
-                  disabled={locked}
-                  onClick={() => setEnabled(Object.fromEntries(review.ready.map(group => [group.id, false])))}
+                  disabled={!view.presets.include}
+                  onClick={() => dispatch({ type: 'include-all', included: false })}
                 >
                   Uncheck all
                 </button>
               </div>
             )}
-            {downloadMode === 'choose' && (
+            {view.methodChoice && (
               <div className="flex gap-2">
                 <button
                   type="button"
                   className="touch-target cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 rounded-full border border-accent/50 bg-accent/12 px-3 py-1.5 font-extrabold text-accent-bright transition-colors hover:bg-accent/20"
-                  disabled={locked || !review.ready.length}
+                  disabled={!view.presets.torrent}
                   title="Use qBittorrent for every eligible group"
-                  onClick={() => setProtocols(Object.fromEntries(review.ready.map(group => [group.id, 'torrent'])))}
+                  onClick={() => dispatch({ type: 'pick-all', protocol: 'torrent' })}
                 >
                   All torrents
                 </button>
                 <button
                   type="button"
                   className="touch-target cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 rounded-full border border-sky/50 bg-sky/12 px-3 py-1.5 font-extrabold text-sky transition-colors hover:bg-sky/20"
-                  disabled={
-                    locked ||
-                    !review.ready.some(group => group.options.some(option => usenetEligible(group.result, option)))
-                  }
+                  disabled={!view.presets.usenet}
                   title="Use SABnzbd wherever the release is on Usenet, or can be searched and checked there"
-                  onClick={() =>
-                    setProtocols(
-                      Object.fromEntries(
-                        review.ready.map(group => {
-                          const option =
-                            group.options.find(({ index }) => index === selected[group.id]) || group.options[0]
-                          return [group.id, usenetEligible(group.result, option) ? 'usenet' : 'torrent'] as const
-                        }),
-                      ),
-                    )
-                  }
+                  onClick={() => dispatch({ type: 'pick-all', protocol: 'usenet' })}
                 >
                   All Usenet where available
                 </button>
               </div>
             )}
           </div>
-          {usenetChecking && usenetChecks === 0 && (
+          {view.notices.refreshing && (
             <p className="m-0 text-xs text-muted" role="status">
               Refreshing Usenet availability. Known cached sources remain available; unchecked sources are still
               checking.
             </p>
           )}
-          {usenetChecks > 0 && (
+          {view.notices.checks && (
             <p className="m-0 text-xs text-muted" role="status">
-              {verifyProgressText(usenetChecks)}
+              {view.notices.checks}
             </p>
           )}
-          {(usenetChecks > 0 || checksAsked) && usageText(indexerUsage) && (
-            <p className="m-0 text-xs text-muted wrap-anywhere">{usageText(indexerUsage)}</p>
-          )}
-          {currentAvailability?.error && (
+          {view.notices.usage && <p className="m-0 text-xs text-muted wrap-anywhere">{view.notices.usage}</p>}
+          {view.notices.error && (
             <p className="m-0 text-xs text-warn wrap-anywhere" role="status">
-              Usenet refresh failed: {currentAvailability.error}. Last-known availability remains visible. Refresh the
-              review to try again.
+              Usenet refresh failed: {view.notices.error}. Last-known availability remains visible. Refresh the review
+              to try again.
             </p>
           )}
-          {!finished && (
+          {view.refresh && (
             <button
               type="button"
               className="touch-target self-start cursor-pointer rounded-lg px-2 py-1 text-xs font-bold text-accent-bright hover:bg-accent/10 disabled:opacity-50"
               disabled={locked}
-              onClick={() => {
-                forceAvailability()
-                forcePreflight()
-                setRetry(current => current + 1)
-              }}
+              onClick={() => dispatch({ type: 'refresh' })}
             >
               Refresh review
             </button>
           )}
 
-          {view === 'ready' && (
+          {view.view === 'ready' && (
             <section>
-              {readySorted.length ? (
+              {view.ready.length ? (
                 <div className="space-y-1.5">
-                  {readySorted.map(group => {
-                    const isChoice = group.options.length > 1
-                    const status = groupStatus(group)
-                    const statusClass =
-                      status === 'success'
-                        ? 'border-good/50 bg-good/8'
-                        : status === 'failure'
-                          ? 'border-bad/50 bg-bad/8'
-                          : status === 'pending'
-                            ? 'border-accent/45 bg-accent/8'
-                            : status === 'partial'
-                              ? 'border-warn/50 bg-warn/8'
-                              : ''
-                    const statusIcon =
-                      status === 'success' ? (
-                        <Icon name="check" size={13} className="text-good" />
-                      ) : status === 'failure' ? (
-                        <Icon name="alert" size={13} className="text-bad" />
-                      ) : status === 'pending' ? (
-                        <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-                      ) : status === 'partial' ? (
-                        <Icon name="alert" size={13} className="text-warn" />
-                      ) : null
-                    const statusText =
-                      status === 'success'
-                        ? 'text-good'
-                        : status === 'failure'
-                          ? 'text-bad'
-                          : status === 'pending'
-                            ? 'text-accent-bright'
-                            : status === 'partial'
-                              ? 'text-warn'
-                              : 'text-ink'
-                    const protocolButtons = (option: IndexedRelease) =>
-                      downloadMode === 'choose' ? (
-                        <span
-                          className="flex shrink-0 items-center gap-1"
-                          role="radiogroup"
-                          aria-label={`Download method for ${group.result.title}`}
-                        >
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={protocolFor(group, option) === 'torrent'}
-                            disabled={locked || !sendsTorrent(group.result, option.release)}
-                            title={
-                              option.release.torrent_available
-                                ? 'Send to qBittorrent'
-                                : sendsTorrent(group.result, option.release)
-                                  ? 'Find on the private tracker through Prowlarr and send to qBittorrent'
-                                  : 'No magnet available (private tracker)'
-                            }
-                            onClick={() => setProtocols(current => ({ ...current, [group.id]: 'torrent' }))}
-                            className={cx(
-                              'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
-                              protocolFor(group, option) === 'torrent'
-                                ? 'border-accent bg-accent/15 text-accent-bright'
-                                : 'border-line text-muted hover:text-ink',
-                              (!sendsTorrent(group.result, option.release) || locked) &&
-                                'cursor-not-allowed opacity-50',
-                            )}
-                          >
-                            Torrent
-                          </button>
-                          {(usenetEligible(group.result, option) || protocolFor(group, option) === 'usenet') && (
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={protocolFor(group, option) === 'usenet'}
-                              disabled={locked || !usenetEligible(group.result, option)}
-                              title={
-                                !usenetEligible(group.result, option)
-                                  ? 'The selected Usenet source is unavailable. Choose Torrent or exclude this release.'
-                                  : awaitsCheck(availabilityOf(group.result, option))
-                                    ? 'Search and check Usenet for this release, and send it to SABnzbd when a copy is found'
-                                    : 'Send to SABnzbd (whole Usenet source)'
-                              }
-                              onClick={() => setProtocols(current => ({ ...current, [group.id]: 'usenet' }))}
-                              className={cx(
-                                'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
-                                protocolFor(group, option) === 'usenet'
-                                  ? 'border-sky bg-sky/15 text-sky'
-                                  : 'border-line text-muted hover:text-ink',
-                                (locked || !usenetEligible(group.result, option)) && 'cursor-not-allowed opacity-50',
-                              )}
-                            >
-                              Usenet
-                            </button>
-                          )}
-                        </span>
-                      ) : null
-                    if (!isChoice) {
-                      const option =
-                        group.options.find(({ index }) => index === (selected[group.id] ?? group.options[0].index)) ||
-                        group.options[0]
-                      const release = option.release
-                      const localSize = group.part
-                        ? group.result.local_size_by_part?.[group.part] || 0
-                        : group.result.local_size
-                      const delta = release.size && localSize ? release.size - localSize : null
-                      const isServerBlocked = serverBlockedIds.has(
-                        rowKey({ key: group.result.key, release: option.index }),
-                      )
-                      const blockReason = serverBlocked.find(
-                        row => row.key === group.result.key && row.release === option.index,
-                      )?.reason
-                      const availability = availabilityOf(group.result, option)
-                      return (
-                        <label
-                          key={group.id}
-                          className={cx(
-                            bulkDialog.row,
-                            locked ? 'cursor-default' : 'cursor-pointer',
-                            statusClass,
-                            !status &&
-                              (isServerBlocked
-                                ? 'border-warn/40 bg-warn/6'
-                                : enabled[group.id] !== false
-                                  ? bulkDialog.rowSelected
-                                  : bulkDialog.rowUnchecked),
-                          )}
-                        >
-                          <input
-                            type="checkbox"
-                            disabled={locked}
-                            className="size-3.5 shrink-0 accent-good"
-                            checked={enabled[group.id] !== false}
-                            onChange={event =>
-                              setEnabled(current => ({ ...current, [group.id]: event.target.checked }))
-                            }
-                          />
-                          {statusIcon}
-                          <span className={cx('font-semibold', statusText)}>{group.result.title}</span>
-                          <span className={bulkDialog.seasonBadge}>
-                            {seasonLabel(group.result)}
-                            {group.part && (
-                              <>
-                                {' '}
-                                <span className="ml-1.5 border-l border-line-strong pl-1.5">{group.part}</span>
-                              </>
-                            )}
-                          </span>
-                          <span
-                            className="ml-auto flex items-center gap-1.5 tabular-nums"
-                            title={`${release.releaseGroup} · ${release.tracker}`}
-                          >
-                            <span className="text-ink/70" title="Current local size">
-                              {formatBytes(localSize) || '—'}
-                            </span>
-                            <span className="text-ink/60">→</span>
-                            <span className="font-bold text-ink" title="Selected release size">
-                              {formatBytes(release.size) || 'Unknown'}
-                            </span>
-                            {delta !== null && delta !== 0 && (
-                              <span className="text-ink/60">
-                                ({delta > 0 ? '+' : '−'}
-                                {formatBytes(Math.abs(delta))})
-                              </span>
-                            )}
-                          </span>
-                          {protocolButtons(option)}
-                          <span className="basis-full">
-                            <ReleaseSummary release={release} />
-                          </span>
-                          {usenetEnabled && (
-                            <UsenetStatus
-                              row={availability}
-                              loading={Boolean(currentAvailability?.loading)}
-                              planned={plannedProof(currentPreflight, { key: group.result.key, release: option.index })}
-                            />
-                          )}
-                          {/* A check the daily limit held back already says so in the availability line above. */}
-                          {isServerBlocked && !status && blockReason !== checkBlockedReason(availability) && (
-                            <span className="basis-full text-xs font-semibold text-warn">{blockReason}</span>
-                          )}
-                          {!status && unavailableChoices.some(choice => choice.id === group.id) && (
-                            <span className="basis-full text-xs font-semibold text-warn">
-                              Selected Usenet source is unavailable. Choose Torrent or exclude this release.
-                            </span>
-                          )}
-                          <OutcomeLabel status={status} protocols={rowProtocols(group)} />
-                        </label>
-                      )
-                    }
-
-                    const chosenIndex = selected[group.id]
-                    const chosen = chosenIndex !== undefined
-                    const isPending = enabled[group.id] !== false && !chosen
-                    const isExpanded = expanded[group.id] === true
-                    const chosenOption = group.options.find(({ index }) => index === chosenIndex) || null
-                    const localSize = group.part
-                      ? group.result.local_size_by_part?.[group.part] || 0
-                      : group.result.local_size
-                    return (
-                      <div
-                        key={group.id}
-                        className={cx(
-                          'overflow-hidden rounded-lg border transition-colors',
-                          statusClass ||
-                            (isPending
-                              ? 'border-warn/55 bg-warn/8'
-                              : enabled[group.id] !== false
-                                ? bulkDialog.rowSelected
-                                : bulkDialog.rowUnchecked),
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-                          <label className="touch-target grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-panel-raised">
-                            <input
-                              type="checkbox"
-                              disabled={locked}
-                              className="size-4 accent-good"
-                              checked={enabled[group.id] !== false}
-                              onChange={event =>
-                                setEnabled(current => ({ ...current, [group.id]: event.target.checked }))
-                              }
-                              aria-label={`Include ${group.result.title} · ${seasonLabel(group.result)}${group.part ? ` · ${group.part}` : ''}`}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 text-left text-xs"
-                            onClick={() => setExpanded(current => ({ ...current, [group.id]: !isExpanded }))}
-                            aria-expanded={isExpanded}
-                          >
-                            {statusIcon}
-                            <span className={cx('font-semibold', statusText)}>{group.result.title}</span>
-                            <span className={bulkDialog.seasonBadge}>
-                              {seasonLabel(group.result)}
-                              {group.part && (
-                                <>
-                                  {' '}
-                                  <span className="ml-1.5 border-l border-line-strong pl-1.5">{group.part}</span>
-                                </>
-                              )}
-                            </span>
-                            {chosen ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-xs font-extrabold text-accent-bright">
-                                <Icon name="check" size={12} />
-                                Selected
-                              </span>
-                            ) : (
-                              <span
-                                className={cx(
-                                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-extrabold',
-                                  enabled[group.id] !== false
-                                    ? 'border-warn/45 bg-warn/15 text-warn'
-                                    : 'border-line-strong bg-canvas-soft text-muted',
-                                )}
-                              >
-                                <Icon name="alert" size={12} />
-                                Choose 1 of {group.options.length}
-                              </span>
-                            )}
-                            {chosenOption && (
-                              <span className="basis-full">
-                                <ReleaseSummary release={chosenOption.release} />
-                              </span>
-                            )}
-                            {usenetEnabled && chosenOption && (
-                              <UsenetStatus
-                                row={availabilityOf(group.result, chosenOption)}
-                                loading={Boolean(currentAvailability?.loading)}
-                                planned={plannedProof(currentPreflight, {
-                                  key: group.result.key,
-                                  release: chosenOption.index,
-                                })}
-                              />
-                            )}
-                            <OutcomeLabel status={status} protocols={rowProtocols(group)} />
-                            <span className="ml-auto flex items-center gap-1.5">
-                              {chosenOption && (
-                                <span
-                                  className="flex items-center gap-1.5 tabular-nums"
-                                  title={`${chosenOption.release.releaseGroup} · ${chosenOption.release.tracker}`}
-                                >
-                                  {localSize ? (
-                                    <>
-                                      <span className="text-ink/70" title="Current local size">
-                                        {formatBytes(localSize) || '—'}
-                                      </span>
-                                      <span className="text-ink/60">→</span>
-                                    </>
-                                  ) : null}
-                                  <span className="font-bold text-ink">
-                                    {formatBytes(chosenOption.release.size) || 'Unknown'}
-                                  </span>
-                                </span>
-                              )}
-                              <Icon
-                                name="chevron-right"
-                                size={15}
-                                className={cx(
-                                  'shrink-0 text-muted transition-transform',
-                                  isExpanded ? 'rotate-90' : '',
-                                )}
-                              />
-                            </span>
-                          </button>
-                          {chosenOption && protocolButtons(chosenOption)}
-                          {unavailableChoices.some(choice => choice.id === group.id) && (
-                            <span className="basis-full text-xs font-semibold text-warn">
-                              Selected Usenet source is unavailable. Choose Torrent or exclude this release.
-                            </span>
-                          )}
-                        </div>
-                        {isExpanded && (
-                          <div className="border-t border-line px-3 py-3">
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              {group.options.map(option => {
-                                const { index, release } = option
-                                const checked = chosenIndex === index
-                                return (
-                                  <label
-                                    key={index}
-                                    className={cx(
-                                      'flex items-start gap-2.5 rounded-lg border p-3 transition-colors',
-                                      locked ? 'cursor-default' : 'cursor-pointer',
-                                      checked
-                                        ? 'border-accent bg-accent/10'
-                                        : 'border-line bg-panel hover:border-line-strong',
-                                    )}
-                                  >
-                                    <input
-                                      type="radio"
-                                      disabled={locked}
-                                      name={group.id}
-                                      className="mt-0.5 accent-accent"
-                                      checked={checked}
-                                      onChange={() => {
-                                        setSelected(current => ({ ...current, [group.id]: index }))
-                                        setProtocols(current => {
-                                          const next = { ...current }
-                                          delete next[group.id]
-                                          return next
-                                        })
-                                      }}
-                                    />
-                                    <span className="min-w-0 flex-1">
-                                      <ReleaseSummary release={release} />
-                                      <span className="mt-1 block text-xs font-bold text-ink">
-                                        {formatBytes(release.size) || 'Unknown size'}
-                                      </span>
-                                      {usenetEnabled && (
-                                        <UsenetStatus
-                                          row={availabilityOf(group.result, option)}
-                                          loading={Boolean(currentAvailability?.loading)}
-                                        />
-                                      )}
-                                    </span>
-                                  </label>
-                                )
-                              })}
-                            </div>
-                            <div className="mt-2.5 whitespace-pre-line break-words text-xs leading-relaxed text-ink/75">
-                              <span className="font-bold text-ink">Note:</span>{' '}
-                              {group.result.notes_by_part?.[group.part] ||
-                                (group.result.notes && group.result.notes !== '-'
-                                  ? group.result.notes
-                                  : 'No release note provided.')}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                  {view.ready.map(row =>
+                    row.choice ? (
+                      <ChoiceRow key={row.id} row={row} locked={locked} dispatch={dispatch} />
+                    ) : (
+                      <SingleRow key={row.id} row={row} locked={locked} dispatch={dispatch} />
+                    ),
+                  )}
                 </div>
               ) : (
-                <p className="m-0 text-xs text-muted">
-                  {usenetChecking
-                    ? 'Checking whether these upgrades are available on Usenet…'
-                    : 'No eligible upgrades in this scope. Change the review scope to check other library titles.'}
-                </p>
+                <p className="m-0 text-xs text-muted">{view.emptyText}</p>
               )}
             </section>
           )}
 
-          {view === 'ready' && review.ready.length > 0 && (
+          {view.view === 'ready' && view.ready.length > 0 && (
             <BulkPlanSummary
-              selectionCount={selections.length}
-              preflight={currentPreflight}
-              error={checkError}
-              checking={checking}
-              finished={finished}
-              wholeSource={wholeSource}
-              diskSpace={diskSpace}
-              onWholeSource={setWholeSource}
-              onDiskSpace={setDiskSpace}
+              {...view.plan}
+              onWholeSource={value => dispatch({ type: 'acknowledge', what: 'whole_source', value })}
+              onDiskSpace={value => dispatch({ type: 'acknowledge', what: 'disk_space', value })}
             />
           )}
-          {view === 'unavailable' && (
+          {view.view === 'unavailable' && (
             <section>
               <h3 className="mb-3 text-xs font-extrabold tracking-[0.12em] text-warn uppercase">
                 Not downloadable right now
               </h3>
               <div className="space-y-1.5">
-                {blockedSorted.map(group => (
+                {view.blocked.map(row => (
+                  <UnavailableRow key={row.id} row={row} locked={locked} dispatch={dispatch} />
+                ))}
+                {view.skipped.map(row => (
                   <div
-                    key={group.id}
+                    key={row.id}
                     className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warn/25 bg-warn/6 px-3 py-2 text-xs"
                   >
-                    {protocols[group.id] === 'usenet' && selected[group.id] !== undefined && (
-                      <label className="touch-target inline-flex cursor-pointer items-center gap-2">
-                        <input
-                          type="checkbox"
-                          disabled={locked}
-                          className="size-4 accent-good"
-                          checked={enabled[group.id] !== false}
-                          onChange={event => setEnabled(current => ({ ...current, [group.id]: event.target.checked }))}
-                          aria-label={`Include unavailable Usenet choice · ${group.result.title}`}
-                        />
-                        <span>
-                          {enabled[group.id] === false
-                            ? 'Excluded from batch'
-                            : 'Selected Usenet source unavailable. Uncheck to exclude.'}
-                        </span>
-                      </label>
-                    )}
-                    <span className="font-semibold text-ink">{group.result.title}</span>
+                    <span className="font-semibold text-ink">{row.title}</span>
                     <span className="rounded border border-warn/25 px-1.5 py-0.5 text-xs font-extrabold text-warn">
-                      {seasonLabel(group.result)}
-                      {group.part && (
-                        <>
-                          {' '}
-                          <span className="ml-1.5 border-l border-line-strong pl-1.5">{group.part}</span>
-                        </>
-                      )}
+                      {row.season}
                     </span>
-                    <span
-                      className="ml-auto min-w-0 truncate text-muted"
-                      title={group.options.map(({ release }) => release.releaseGroup).join(' · ')}
-                    >
-                      {group.options.length
-                        ? `Private: ${group.options.map(({ release }) => release.releaseGroup).join(' · ')}`
-                        : 'No public magnet available'}
-                    </span>
-                    {usenetEnabled &&
-                      group.options.map(option => (
-                        <UsenetStatus
-                          key={option.index}
-                          row={availabilityOf(group.result, option)}
-                          loading={Boolean(currentAvailability?.loading)}
-                        />
-                      ))}
+                    <span className="ml-auto min-w-0 text-muted">{row.reason}</span>
                   </div>
                 ))}
-                {serverBlocked.map(row => {
-                  const item = results.find(entry => entry.key === row.key)
-                  if (!item) return null
-                  return (
-                    <div
-                      key={rowKey(row)}
-                      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warn/25 bg-warn/6 px-3 py-2 text-xs"
-                    >
-                      <span className="font-semibold text-ink">{item.title}</span>
-                      <span className="rounded border border-warn/25 px-1.5 py-0.5 text-xs font-extrabold text-warn">
-                        {seasonLabel(item)}
-                      </span>
-                      <span className="ml-auto min-w-0 text-muted">{row.reason}</span>
-                    </div>
-                  )
-                })}
               </div>
             </section>
           )}
@@ -851,36 +539,31 @@ export default function BulkDownloadDialog({
 
         <footer className={bulkDialog.footer}>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            {!job && pendingChoices > 0 && (
+            {footer && footer.pendingChoices > 0 && (
               <span className="inline-flex items-center gap-1 font-bold text-warn">
                 <Icon name="alert" size={13} />
-                Resolve {pendingChoices} release choice{pendingChoices === 1 ? '' : 's'} first
+                Resolve {plural(footer.pendingChoices, 'release choice')} first
               </span>
             )}
-            {!job && unavailableChoices.length > 0 && (
+            {footer && footer.unavailableChoices > 0 && (
               <span className="inline-flex items-center gap-1 font-bold text-warn">
                 <Icon name="alert" size={13} />
-                Resolve {unavailableChoices.length} unavailable Usenet choice
-                {unavailableChoices.length === 1 ? '' : 's'} or exclude them
+                Resolve {plural(footer.unavailableChoices, 'unavailable Usenet choice')} or exclude them
               </span>
             )}
-            {!job && serverBlocked.length > 0 && (
-              <span className="text-muted">
-                {serverBlocked.length} selected row{serverBlocked.length === 1 ? '' : 's'} will be skipped
-              </span>
+            {footer && footer.skipped > 0 && (
+              <span className="text-muted">{plural(footer.skipped, 'selected row')} will be skipped</span>
             )}
           </span>
           <div className={bulkDialog.footerActions}>
-            {inflightProgress ? (
+            {view.progress ? (
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                 <span className="text-xs text-muted" role="status">
-                  Sending… {inflightProgress.settled}/{inflightProgress.total}
+                  Sending… {view.progress.settled}/{view.progress.total}
                 </span>
                 <button
                   type="button"
-                  className={cx(
-                    'touch-target inline-flex items-center gap-2 rounded-control border border-accent/35 bg-accent/12 px-4 py-2.5 text-sm font-bold text-accent-bright transition-colors',
-                  )}
+                  className="touch-target inline-flex items-center gap-2 rounded-control border border-accent/35 bg-accent/12 px-4 py-2.5 text-sm font-bold text-accent-bright transition-colors"
                   onClick={onClose}
                 >
                   Continue in background
@@ -895,47 +578,22 @@ export default function BulkDownloadDialog({
                   onClick={onClose}
                   disabled={busy}
                 >
-                  {finished ? 'Close' : 'Cancel'}
+                  {stage === 'finished' ? 'Close' : 'Cancel'}
                 </button>
-                {!finished && (
+                {stage !== 'finished' && (
                   <button
                     type="button"
                     className={bulkDialog.downloadButton}
-                    onClick={() =>
-                      currentPreflight &&
-                      unavailableChoices.length === 0 &&
-                      onConfirm(currentPreflight.plan_id, {
-                        whole_source: wholeSource || undefined,
-                        disk_space: diskSpace || undefined,
-                      })
-                    }
-                    disabled={
-                      busy ||
-                      checking ||
-                      !currentPreflight ||
-                      selections.length === 0 ||
-                      newUnits === 0 ||
-                      pendingChoices > 0 ||
-                      unavailableChoices.length > 0 ||
-                      (needsWhole && !wholeSource) ||
-                      (needsSpace && !diskSpace)
-                    }
-                    title={
-                      unavailableChoices.length
-                        ? 'Choose another method or exclude unavailable Usenet choices'
-                        : !currentPreflight
-                          ? 'Waiting for the review to finish'
-                          : newUnits === 0
-                            ? 'Nothing new to send'
-                            : 'Start the download batch'
-                    }
+                    onClick={() => confirmation && onConfirm(confirmation.planId, confirmation.acknowledge)}
+                    disabled={start.disabled}
+                    title={start.title}
                   >
                     {busy ? (
                       <span className="size-4 animate-spin rounded-full border-2 border-good/35 border-t-good" />
                     ) : (
                       <Icon name="download" size={17} />
                     )}
-                    Start {newUnits || ''} download{newUnits === 1 ? '' : 's'}
+                    Start {start.units || ''} download{start.units === 1 ? '' : 's'}
                   </button>
                 )}
               </>

@@ -1,0 +1,781 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Release, ResultItem } from '../shared/contracts.js'
+import type {
+  DownloadJobStatus,
+  DownloadPreflight,
+  DownloadSelection,
+  PlannedUnit,
+} from '../shared/download-contracts.js'
+import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
+import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
+import {
+  createBulkReview,
+  type BulkReviewPorts,
+  type ReadyRow,
+  type ReviewInputs,
+} from '../frontend/src/bulk-review.js'
+import { browserSendRoutes } from '../frontend/src/send-routes.js'
+import type { Config } from '../frontend/src/types.js'
+import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
+
+// Every test drives one bulk review through its interface, with an in-memory world behind the ports.
+
+const LIMIT = 'Daily NZB check limit reached for Geek. Next check at 2026-11-27 14:00.'
+
+const release = (changes: Partial<Release> = {}): Release => ({
+  kind: 'best',
+  releaseGroup: 'Group A',
+  tracker: 'Nyaa',
+  quality: '1080p',
+  tags: [],
+  size: 1000,
+  info_hashes: ['a'.repeat(40)],
+  torrent_available: true,
+  ...changes,
+})
+const privateRelease = release({
+  tracker: 'AB',
+  info_hashes: [],
+  torrent_available: false,
+  private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
+})
+const season = (key: string, releases: Release[], changes: Partial<ResultItem> = {}): ResultItem => ({
+  key,
+  group_id: 1,
+  arr: 'Sonarr',
+  title: key,
+  season: 1,
+  status: 'upgrade',
+  match_status: 'matched',
+  have: ['Old group'],
+  local_size: 400,
+  best_group: 'Group A',
+  best_size: 1000,
+  releases,
+  url: null,
+  notes: null,
+  image: null,
+  banner: null,
+  anilist_id: 1,
+  arr_url: null,
+  ...changes,
+})
+
+const USENET: Config = publicConfig({
+  ...DEFAULT_CONFIG,
+  download_mode: 'choose',
+  sabnzbd_url: 'http://sab.test',
+  sabnzbd_key: 'key',
+})
+/** Prowlarr has a Usenet indexer, so private-tracker releases are searched there. */
+const PROWLARR: Config = {
+  ...USENET,
+  prowlarr_enabled: true,
+  prowlarr_url: 'http://prowlarr.test',
+  prowlarr_key_configured: true,
+  prowlarr_coverage: { trackers: [], usenet: true },
+}
+/** Prowlarr also reaches the private tracker, so a private-tracker release can go either way. */
+const REACHABLE: Config = { ...PROWLARR, prowlarr_coverage: { trackers: ['AB'], usenet: true } }
+
+const usenetRow =
+  (aggregate: UsenetUnitState, changes: Partial<UsenetAvailabilityResult> = {}) =>
+  (row: AvailabilityRow): UsenetAvailabilityResult => ({
+    key: row.key,
+    release: row.release,
+    identity: row.identity ?? '',
+    hashes: [{ hash: 'files:' + 'a'.repeat(40), state: aggregate, provider: 'prowlarr' }],
+    aggregate,
+    checked_at: '',
+    stale: false,
+    refreshing: false,
+    ...changes,
+  })
+type Answer = ReturnType<typeof usenetRow>
+
+const unit = (selection: DownloadSelection, changes: Partial<PlannedUnit> = {}): PlannedUnit => ({
+  unit_id: `${selection.protocol}:${selection.key}`,
+  protocol: selection.protocol ?? 'torrent',
+  client: selection.protocol === 'usenet' ? 'sabnzbd' : 'qbittorrent',
+  source_hash: 'a'.repeat(40),
+  category: 'anime',
+  status: 'new',
+  whole_source: false,
+  scope_expanded: false,
+  size_bytes: 100,
+  approximate: false,
+  labels: [selection.key],
+  selections: [{ key: selection.key, release: selection.release }],
+  ...changes,
+})
+
+/** The server's review of these selections: every row is a new unit. */
+const reviewOf = (selections: DownloadSelection[], changes: Partial<DownloadPreflight> = {}): DownloadPreflight => ({
+  ok: true,
+  plan_id: `plan:${selections.map(selection => `${selection.key}/${selection.protocol}`).join(',')}`,
+  expires_in: 600,
+  mode: 'choose',
+  selection_count: selections.length,
+  units: selections.map(selection => unit(selection)),
+  new_torrents: selections.filter(selection => selection.protocol !== 'usenet').length,
+  new_nzbs: selections.filter(selection => selection.protocol === 'usenet').length,
+  existing_units: 0,
+  blocked: [],
+  requires_whole_ack: false,
+  requires_space_ack: false,
+  total_new_bytes: 100,
+  unknown_bytes: 0,
+  approximate_bytes: false,
+  disk_space: [],
+  ...changes,
+})
+
+interface Observation {
+  selections: DownloadSelection[]
+  refresh: boolean
+  verify: AvailabilityRow[]
+  cancel: AvailabilityRow[]
+  signal: AbortSignal
+  answered: boolean
+  onRequested?: (sent: { verify: AvailabilityRow[]; cancel: AvailabilityRow[] }) => void
+  onSnapshot: (snapshot: AvailabilitySnapshot) => void
+  finish: () => void
+}
+
+interface PreflightCall {
+  selections: DownloadSelection[]
+  refresh: boolean
+  signal: AbortSignal
+  resolve: (preflight: DownloadPreflight) => void
+  reject: (error: Error) => void
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve))
+
+/** A review over `results` with an in-memory server: `answers` say each result's Usenet availability. */
+function world(results: ResultItem[], config: Config, changes: Partial<ReviewInputs> = {}) {
+  const answers: Record<string, Answer> = {}
+  const observations: Observation[] = []
+  const preflights: PreflightCall[] = []
+  const timers: { run: () => void; cancelled: boolean }[] = []
+  const cancelled: AvailabilityRow[][] = []
+  const revisionListeners = new Set<() => void>()
+  let revision = 0
+  const rowsFor = (selections: DownloadSelection[]) =>
+    Object.fromEntries(
+      selections.flatMap(selection => {
+        const answer = answers[selection.key]
+        if (!answer) return []
+        const row = answer(selection)
+        return [[`${selection.key}\u0000${selection.release}\u0000${selection.identity || ''}`, row]]
+      }),
+    )
+  const ports: BulkReviewPorts = {
+    preflight: (selections, refresh, signal) =>
+      new Promise((resolve, reject) => preflights.push({ selections, refresh, signal, resolve, reject })),
+    usenet: {
+      revision: () => revision,
+      subscribe: listener => {
+        revisionListeners.add(listener)
+        return () => revisionListeners.delete(listener)
+      },
+      observe: (selections, options) =>
+        new Promise<void>(finish => {
+          observations.push({
+            selections,
+            refresh: options.refresh === true,
+            verify: options.verify || [],
+            cancel: options.cancelVerify || [],
+            signal: options.signal,
+            answered: false,
+            onRequested: options.onRequested,
+            onSnapshot: options.onSnapshot,
+            finish,
+          })
+          options.onSnapshot({
+            rows: options.initial?.rows || {},
+            configGeneration: null,
+            sabnzbdConfigured: true,
+            loading: true,
+            error: null,
+          })
+        }),
+      cancelChecks: rows => cancelled.push(rows),
+    },
+    delay: (run, _ms) => {
+      const timer = { run, cancelled: false }
+      timers.push(timer)
+      return () => {
+        timer.cancelled = true
+      }
+    },
+  }
+  let inputs: ReviewInputs = {
+    results,
+    sendRoutes: browserSendRoutes(config),
+    preferTarget: false,
+    job: null,
+    busy: false,
+    ...changes,
+  }
+  const review = createBulkReview(ports, inputs)
+  const live = () => observations.findLast(observation => !observation.signal.aborted)
+  return {
+    review,
+    answers,
+    observations,
+    preflights,
+    cancelled,
+    view: () => review.getSnapshot(),
+    row: (id: string): ReadyRow => {
+      const found = review.getSnapshot().ready.find(row => row.id === id)
+      assert.ok(found, `row ${id} is eligible`)
+      return found
+    },
+    sync(next: Partial<ReviewInputs> & { open?: boolean } = {}) {
+      const { open = true, ...rest } = next
+      inputs = { ...inputs, ...rest }
+      review.dispatch({ type: 'sync', open, ...inputs })
+    },
+    /** The server answers the running observation with the current availability. */
+    async observe(usage?: AvailabilitySnapshot['usage']) {
+      const observation = live()
+      assert.ok(observation, 'Usenet availability is observed')
+      if (!observation.answered && (observation.verify.length || observation.cancel.length))
+        observation.onRequested?.({ verify: observation.verify, cancel: observation.cancel })
+      observation.answered = true
+      const rows = rowsFor(observation.selections)
+      observation.onSnapshot({
+        rows,
+        configGeneration: 1,
+        sabnzbdConfigured: true,
+        loading: false,
+        error: null,
+        ...(usage ? { usage } : {}),
+      })
+      if (!Object.values(rows).some(row => row.refreshing)) observation.finish()
+      await settle()
+    },
+    /** The debounce ends and the server reviews the selection. */
+    async preflight(answer: (selections: DownloadSelection[]) => DownloadPreflight = reviewOf) {
+      for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
+      const call = preflights.findLast(entry => !entry.signal.aborted)
+      assert.ok(call, 'The selection is reviewed')
+      call.resolve(answer(call.selections))
+      await settle()
+      return call
+    },
+    /** The debounce ends and the server's review fails. */
+    async failPreflight(message: string) {
+      for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
+      const call = preflights.findLast(entry => !entry.signal.aborted)
+      assert.ok(call, 'The selection is reviewed')
+      call.reject(new Error(message))
+      await settle()
+      return call
+    },
+    pendingTimers: () => timers.filter(timer => !timer.cancelled).length,
+    bumpRevision() {
+      revision++
+      for (const listener of revisionListeners) listener()
+    },
+  }
+}
+
+const ids = (rows: { id: string }[]) => rows.map(row => row.id)
+
+test('a release a file-list search can look for counts as eligible for Usenet', async () => {
+  const results = ['unsearched', 'unverified', 'fallback', 'ruled-out', 'proven'].map(key =>
+    season(key, [privateRelease]),
+  )
+  const w = world(results, PROWLARR)
+  w.answers.unsearched = usenetRow('not_checked', { search: 'prowlarr' })
+  w.answers.unverified = usenetRow('unverified', { search: 'prowlarr' })
+  w.answers.fallback = usenetRow('no_match', { fallback: 'prowlarr' })
+  w.answers['ruled-out'] = usenetRow('no_match', { search: 'prowlarr' })
+  w.answers.proven = usenetRow('available', { search: 'prowlarr' })
+  w.sync()
+  assert.deepEqual(ids(w.view().ready), [], 'Nothing private is offered before availability is known')
+  assert.equal(w.view().emptyText, 'Checking whether these upgrades are available on Usenet…')
+  await w.observe()
+  assert.deepEqual(ids(w.view().ready), ['fallback::all', 'proven::all', 'unsearched::all', 'unverified::all'])
+  assert.deepEqual(ids(w.view().blocked), ['ruled-out::all'], 'A search that found nothing leaves the row unavailable')
+  assert.equal(w.view().counts.unavailable, 1)
+})
+
+test('without SABnzbd, or in torrent-only mode, private releases are never offered or looked up', async () => {
+  for (const config of [
+    { ...PROWLARR, sabnzbd_url: '' },
+    { ...PROWLARR, download_mode: 'torrent_only' as const },
+  ]) {
+    const w = world([season('private', [privateRelease])], config)
+    w.sync()
+    assert.equal(w.observations.length, 0, 'Usenet is not asked')
+    assert.deepEqual(ids(w.view().ready), [])
+    assert.deepEqual(ids(w.view().blocked), ['private::all'])
+    assert.equal(w.view().view, 'unavailable', 'A review with nothing eligible opens on what is unavailable')
+  }
+})
+
+test('bulk review offers torrents as the download mode and Prowlarr coverage allow', () => {
+  const results = [season('public', [release()]), season('private', [privateRelease])]
+  const ready = (config: Config) => {
+    const w = world(results, config)
+    w.sync()
+    return ids(w.view().ready)
+  }
+  const covered = { ...REACHABLE, prowlarr_coverage: { trackers: ['AB'], usenet: false } }
+  assert.deepEqual(ready(covered), ['private::all', 'public::all'])
+  assert.deepEqual(ready({ ...covered, prowlarr_coverage: { trackers: [], usenet: false } }), ['public::all'])
+  assert.deepEqual(ready({ ...covered, download_mode: 'usenet_only' }), [])
+})
+
+test('bulk review never offers Usenet for a split season whose release covers more than that season', async () => {
+  const usenetOnly = { ...USENET, download_mode: 'usenet_only' as const }
+  const whole = release({ selected_files: ['Show - 01.mkv'], whole_release: { seasons: [1, 2], held: [] } })
+  const w = world([season('split', [whole], { split_seasons: [1, 2] }), season('ordinary', [whole])], usenetOnly)
+  w.answers.split = usenetRow('available')
+  w.answers.ordinary = usenetRow('available')
+  w.sync()
+  await w.observe()
+  assert.deepEqual(ids(w.view().ready), ['ordinary::all'])
+  assert.deepEqual(ids(w.view().blocked), ['split::all'])
+})
+
+test('a pending Usenet check sends a release over Usenet, and a picked Torrent stands', async () => {
+  const w = world([season('pending', [privateRelease])], PROWLARR)
+  w.answers.pending = usenetRow('not_checked', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  assert.deepEqual(w.row('pending::all').method?.usenet, {
+    checked: true,
+    disabled: false,
+    title: 'Search and check Usenet for this release, and send it to SABnzbd when a copy is found',
+  })
+  assert.deepEqual(
+    w.observations.at(-1)?.verify.map(row => row.key),
+    ['pending'],
+    'A row going over Usenet is checked',
+  )
+  w.review.dispatch({ type: 'pick', row: 'pending::all', protocol: 'torrent' })
+  assert.equal(w.row('pending::all').method?.torrent.checked, true, 'a choice stands')
+  assert.equal(w.row('pending::all').method?.torrent.disabled, true, 'though no torrent can be sent')
+})
+
+test('a lone release is picked; a choice waits for the person unless preferences name a target', async () => {
+  const target = release({ releaseGroup: 'Target', target: true, size: 3000 })
+  const other = release({ releaseGroup: 'Other', info_hashes: ['c'.repeat(40)] })
+  const results = [season('lone', [release()]), season('choice', [other, target], { notes: 'Pick the BD.' })]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  const choice = w.row('choice::all')
+  assert.equal(choice.choice?.pending, true)
+  assert.equal(choice.release, null)
+  assert.equal(choice.method, null, 'A row without a release has no method to pick')
+  assert.equal(choice.choice?.note, 'Pick the BD.')
+  assert.equal(w.row('lone::all').release?.releaseGroup, 'Group A')
+  assert.deepEqual(w.row('lone::all').sizes, { local: '400 B', size: '1000 B', delta: '+600 B' })
+  assert.equal(w.view().footer?.pendingChoices, 1)
+  const call = await w.preflight()
+  assert.deepEqual(
+    call.selections.map(selection => selection.key),
+    ['lone'],
+    'An unresolved choice is not reviewed',
+  )
+  assert.equal(w.view().start.disabled, true, 'An unresolved choice blocks the batch')
+  assert.equal(w.view().confirmation, null)
+
+  w.review.dispatch({ type: 'expand', row: 'choice::all' })
+  assert.equal(w.row('choice::all').choice?.expanded, true)
+  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
+  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target')
+  await w.preflight()
+  assert.equal(w.view().start.disabled, false)
+  assert.equal(w.view().confirmation?.planId, 'plan:lone/torrent,choice/torrent')
+
+  w.review.dispatch({ type: 'include', row: 'lone::all', included: false })
+  const without = await w.preflight()
+  assert.deepEqual(
+    without.selections.map(selection => selection.key),
+    ['choice'],
+  )
+
+  const preferred = world(results, { ...USENET, download_mode: 'torrent_only' }, { preferTarget: true })
+  preferred.sync()
+  assert.equal(preferred.row('choice::all').release?.releaseGroup, 'Target', 'The preferred target is picked')
+  assert.equal(preferred.view().footer?.pendingChoices, 0)
+})
+
+test('the review is reviewed by the server once the selection settles, with what it asks acknowledged', async () => {
+  const w = world([season('one', [release()]), season('two', [release()])], {
+    ...USENET,
+    download_mode: 'torrent_only',
+  })
+  w.sync()
+  assert.equal(w.preflights.length, 0, 'The server is asked only once the selection settles')
+  assert.equal(w.view().plan.checking, true)
+  w.review.dispatch({ type: 'include', row: 'one::all', included: false })
+  assert.equal(w.pendingTimers(), 1, 'A change restarts the wait')
+  await w.preflight(selections => reviewOf(selections, { requires_whole_ack: true, requires_space_ack: true }))
+  assert.equal(w.view().plan.checking, false)
+  assert.equal(w.view().start.disabled, true, 'Acknowledgements are required first')
+  w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: true })
+  assert.equal(w.view().start.disabled, true)
+  w.review.dispatch({ type: 'acknowledge', what: 'disk_space', value: true })
+  assert.deepEqual(w.view().confirmation, {
+    planId: 'plan:two/torrent',
+    acknowledge: { whole_source: true, disk_space: true },
+  })
+  w.review.dispatch({ type: 'include', row: 'one::all', included: true })
+  assert.equal(w.view().plan.preflight, null, 'A changed selection is reviewed again')
+  assert.equal(w.view().plan.wholeSource, false, 'and its acknowledgements start over')
+})
+
+test('a failed server review is shown and blocks the batch, and refresh reviews again', async () => {
+  const w = world([season('one', [release()])], { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  const first = await w.failPreflight('Download clients unreachable')
+  assert.equal(first.refresh, false)
+  assert.equal(w.view().plan.error, 'Download clients unreachable')
+  assert.equal(w.view().plan.checking, false)
+  assert.equal(w.view().start.disabled, true)
+  w.review.dispatch({ type: 'refresh' })
+  assert.equal(w.view().plan.error, null)
+  assert.equal(w.view().plan.checking, true)
+  const second = await w.preflight()
+  assert.equal(second.refresh, true, 'A refresh bypasses cached provider answers')
+  assert.equal(w.view().start.disabled, false)
+})
+
+test('a row is verified once per review, and the review waits for the checks', async () => {
+  const results = ['one', 'two'].map(key => season(key, [privateRelease]))
+  const w = world(results, PROWLARR)
+  w.answers.one = usenetRow('not_checked', { search: 'prowlarr' })
+  w.answers.two = usenetRow('unverified', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  // Both rows default to Usenet, and still need a search or a check: the next observation asks for them.
+  const asking = w.observations.at(-1)
+  assert.deepEqual(
+    asking?.verify.map(row => row.key),
+    ['one', 'two'],
+  )
+  assert.equal(w.preflights.length, 0)
+  assert.equal(w.pendingTimers(), 0, 'The server review waits for the checks')
+  assert.match(w.view().notices.checks ?? '', /^Checking 2 releases on Usenet\./)
+  w.answers.one = usenetRow('not_checked', { search: 'prowlarr', refreshing: true })
+  w.answers.two = usenetRow('unverified', { search: 'prowlarr', refreshing: true })
+  await w.observe([{ indexer: 'Geek', fetches_left: 17 }])
+  assert.equal(w.view().notices.usage, 'NZB checks left today: Geek: 17 left')
+
+  // "one" found nothing to prove, and "two" ran into the daily limit: neither is asked for again.
+  w.answers.one = usenetRow('no_match', { search: 'prowlarr' })
+  w.answers.two = (row: AvailabilityRow) => ({
+    ...usenetRow('unverified', { search: 'prowlarr' })(row),
+    hashes: [{ hash: 'files:x', state: 'unverified', provider: 'prowlarr', error: LIMIT }],
+  })
+  await w.observe()
+  assert.equal(w.view().notices.checks, null)
+  const observed = w.observations.length
+  assert.deepEqual(ids(w.view().ready), ['two::all'], 'A search that found nothing leaves the batch')
+  await w.preflight(selections =>
+    reviewOf(selections, { blocked: [{ key: 'two', release: 0, code: 'not_verified', reason: LIMIT }] }),
+  )
+  assert.equal(w.observations.length, observed, 'Nothing is asked again')
+  assert.equal(w.row('two::all').skipped, true)
+  assert.deepEqual(
+    w.row('two::all').notes,
+    [],
+    'A check the daily limit held back is said once, by the availability line',
+  )
+})
+
+test('a check for a row switched to Torrent is cancelled, and closing cancels the checks still queued', async () => {
+  const w = world(
+    ['one', 'two'].map(key => season(key, [privateRelease])),
+    REACHABLE,
+  )
+  w.answers.one = usenetRow('not_checked', { search: 'prowlarr' })
+  w.answers.two = usenetRow('not_checked', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  assert.equal(w.row('one::all').method?.torrent.checked, true, 'A torrent that works is the default')
+  assert.equal(w.observations.length, 1, 'and is not checked on Usenet')
+  w.review.dispatch({ type: 'pick-all', protocol: 'usenet' })
+  assert.deepEqual(
+    w.observations.at(-1)?.verify.map(row => row.key),
+    ['one', 'two'],
+  )
+  w.answers.one = usenetRow('not_checked', { search: 'prowlarr', refreshing: true })
+  w.answers.two = usenetRow('not_checked', { search: 'prowlarr', refreshing: true })
+  await w.observe()
+  w.review.dispatch({ type: 'pick', row: 'two::all', protocol: 'torrent' })
+  assert.deepEqual(
+    w.observations.at(-1)?.cancel.map(row => row.key),
+    ['two'],
+  )
+  await w.observe()
+  // Choosing Usenet again asks once more, since the first check was dropped.
+  w.review.dispatch({ type: 'pick', row: 'two::all', protocol: 'usenet' })
+  assert.deepEqual(
+    w.observations.at(-1)?.verify.map(row => row.key),
+    ['two'],
+  )
+  w.sync({ open: false })
+  assert.deepEqual(
+    w.cancelled
+      .at(-1)
+      ?.map(row => row.key)
+      .sort(),
+    ['one', 'two'],
+    'Closing names every check it started that may still be queued',
+  )
+  assert.ok(
+    w.observations.every(observation => observation.signal.aborted),
+    'Closing stops the observation',
+  )
+})
+
+test('refresh bypasses cached answers and lets rows be checked once more', async () => {
+  const w = world([season('one', [privateRelease])], PROWLARR)
+  w.answers.one = usenetRow('unverified', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  assert.equal(w.observations.at(-1)?.verify.length, 1)
+  await w.observe()
+  const before = w.observations.length
+  await w.preflight()
+  assert.equal(w.observations.length, before, 'A check that proved nothing is not repeated')
+  w.review.dispatch({ type: 'refresh' })
+  const refreshed = w.observations.at(-1)
+  assert.equal(refreshed?.refresh, true)
+  assert.deepEqual(
+    refreshed?.verify.map(row => row.key),
+    ['one'],
+  )
+})
+
+test('a Usenet choice whose source went away stays chosen until the person resolves it', async () => {
+  const w = world([season('public', [release()]), season('private', [privateRelease])], PROWLARR)
+  w.answers.public = usenetRow('available')
+  w.answers.private = usenetRow('available')
+  w.sync()
+  await w.observe()
+  w.review.dispatch({ type: 'pick-all', protocol: 'usenet' })
+  assert.equal(w.row('public::all').method?.usenet?.checked, true)
+  w.answers.public = usenetRow('no_match')
+  w.answers.private = usenetRow('no_match', { search: 'prowlarr' })
+  w.bumpRevision()
+  await w.observe()
+  const row = w.row('public::all')
+  assert.deepEqual(
+    { checked: row.method?.usenet?.checked, disabled: row.method?.usenet?.disabled },
+    { checked: true, disabled: true },
+  )
+  assert.deepEqual(row.notes, ['Selected Usenet source is unavailable. Choose Torrent or exclude this release.'])
+  assert.equal(w.view().footer?.unavailableChoices, 2)
+  assert.equal(w.view().presets.usenet, false)
+  assert.equal(w.view().start.disabled, true)
+  assert.equal(w.view().start.title, 'Choose another method or exclude unavailable Usenet choices')
+
+  w.review.dispatch({ type: 'pick', row: 'public::all', protocol: 'torrent' })
+  assert.equal(w.view().footer?.unavailableChoices, 1)
+  const blocked = w.view().blocked.find(entry => entry.id === 'private::all')
+  assert.deepEqual(blocked?.exclusion, { included: true })
+  w.review.dispatch({ type: 'include', row: 'private::all', included: false })
+  assert.equal(w.view().footer?.unavailableChoices, 0)
+  assert.deepEqual(w.view().blocked.find(entry => entry.id === 'private::all')?.exclusion, { included: false })
+})
+
+test('picks survive a configuration reload, and other results start the review over', async () => {
+  const target = release({ releaseGroup: 'Target', size: 3000 })
+  const results = [season('choice', [release(), target])]
+  const config = { ...USENET, download_mode: 'torrent_only' as const }
+  const w = world(results, config)
+  w.sync()
+  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
+  w.review.dispatch({ type: 'expand', row: 'choice::all' })
+  w.sync({ sendRoutes: browserSendRoutes({ ...config }) })
+  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target', 'The choice stays')
+  assert.equal(w.row('choice::all').choice?.expanded, true)
+
+  w.sync({ results: [...results] })
+  assert.equal(w.row('choice::all').release, null, 'Another scope starts with fresh picks')
+
+  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
+  w.sync({ open: false })
+  w.sync({ open: true })
+  assert.equal(w.row('choice::all').release, null, 'Reopening starts with fresh picks')
+})
+
+test('a row a configuration reload makes eligible gets its default pick', async () => {
+  const w = world([season('public', [release()]), season('private', [privateRelease])], {
+    ...PROWLARR,
+    download_mode: 'torrent_only',
+  })
+  w.sync()
+  w.review.dispatch({ type: 'include', row: 'public::all', included: false })
+  assert.deepEqual(ids(w.view().ready), ['public::all'])
+  w.sync({ sendRoutes: browserSendRoutes({ ...REACHABLE, download_mode: 'torrent_only' }) })
+  assert.deepEqual(ids(w.view().ready), ['private::all', 'public::all'])
+  assert.equal(w.row('public::all').included, false, 'The other rows keep their picks')
+  const call = await w.preflight()
+  assert.deepEqual(
+    call.selections.map(selection => selection.key),
+    ['private'],
+    'The newly eligible row has its lone release picked',
+  )
+})
+
+test('a planned NZB carries its proof, and the rows the server skips say why', async () => {
+  const results = [season('show', [release()]), season('skipped', [release()])]
+  const w = world(results, USENET)
+  w.answers.show = usenetRow('available')
+  w.answers.skipped = usenetRow('available')
+  w.sync()
+  await w.observe()
+  w.review.dispatch({ type: 'pick-all', protocol: 'usenet' })
+  await w.preflight(selections =>
+    reviewOf(selections, {
+      units: [unit(selections[0], { provider: 'prowlarr', proof: 'near_exact' })],
+      blocked: [{ key: 'skipped', release: 0, code: 'owned', reason: 'Already in the library' }],
+    }),
+  )
+  assert.equal(w.row('show::all').usenet?.planned, 'near_exact')
+  assert.equal(w.row('skipped::all').skipped, true)
+  assert.deepEqual(w.row('skipped::all').notes, ['Already in the library'])
+  assert.deepEqual(w.view().skipped, [
+    { id: 'skipped\u00000', title: 'skipped', season: 'S01', reason: 'Already in the library' },
+  ])
+  assert.equal(w.view().footer?.skipped, 1)
+})
+
+test('the running batch locks the picks and shows each row’s outcome', async () => {
+  const w = world([season('one', [release()]), season('two', [release()])], {
+    ...USENET,
+    download_mode: 'torrent_only',
+  })
+  w.sync()
+  await w.preflight()
+  const entry = (key: string) => ({
+    unit_id: key,
+    protocol: 'torrent' as const,
+    source_hash: 'a'.repeat(40),
+    label: key,
+    selections: [{ key, release: 0 }],
+  })
+  const job: DownloadJobStatus = {
+    id: 'job',
+    ok: true,
+    finished: false,
+    pending: [entry('two')],
+    added: [entry('one')],
+    existing: [],
+    failures: [],
+    targets: [],
+  }
+  w.sync({ busy: true, job })
+  assert.equal(w.view().stage, 'sending')
+  assert.deepEqual(w.view().progress, { settled: 1, total: 2 })
+  assert.deepEqual(w.row('one::all').outcome, { status: 'success', protocols: ['torrent'] })
+  assert.equal(w.row('two::all').outcome.status, 'pending')
+  assert.equal(w.view().footer, null)
+  w.review.dispatch({ type: 'include', row: 'one::all', included: false })
+  assert.equal(w.row('one::all').included, true, 'Picks cannot change while the batch runs')
+
+  w.sync({ busy: false, job: { ...job, finished: true, pending: [], added: [entry('one'), entry('two')] } })
+  assert.equal(w.view().stage, 'finished')
+  assert.equal(w.view().refresh, false)
+  assert.equal(w.view().plan.preflight?.plan_id, 'plan:one/torrent,two/torrent', 'The totals stay')
+  assert.equal(w.preflights.length, 1, 'A finished batch is not reviewed again')
+})
+
+test('reopening the review of a running batch keeps the picks it was started with', async () => {
+  const target = release({ releaseGroup: 'Target', size: 3000 })
+  const w = world([season('choice', [release(), target])], { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
+  await w.preflight()
+  const job: DownloadJobStatus = {
+    id: 'job',
+    ok: true,
+    finished: false,
+    pending: [],
+    added: [],
+    existing: [],
+    failures: [],
+    targets: [],
+  }
+  w.sync({ busy: true, job })
+  w.sync({ open: false })
+  w.sync({ open: true })
+  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target')
+  assert.equal(w.view().locked, true)
+})
+
+test('only rows chosen for Usenet that still need a search or a check are verified', async () => {
+  const keys = ['unsearched', 'proven', 'ruled-out', 'failed', 'torrent']
+  const w = world(
+    keys.map(key => season(key, [privateRelease])),
+    REACHABLE,
+  )
+  w.answers.unsearched = usenetRow('not_checked', { search: 'prowlarr' })
+  w.answers.proven = usenetRow('available', { search: 'prowlarr' })
+  w.answers['ruled-out'] = usenetRow('no_match', { search: 'prowlarr' })
+  w.answers.failed = usenetRow('lookup_failed', { search: 'prowlarr' })
+  w.answers.torrent = usenetRow('not_checked', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  // Every row but "torrent" is chosen for Usenet, whether its source can still go there or not.
+  for (const key of keys.slice(0, -1)) w.review.dispatch({ type: 'pick', row: `${key}::all`, protocol: 'usenet' })
+  assert.deepEqual(
+    w.observations.flatMap(observation => observation.verify.map(row => row.key)),
+    ['unsearched'],
+    'A proven copy, a search that found nothing, a failed lookup and a row going by torrent are never checked',
+  )
+})
+
+test('a reload into torrent-only mode drops the Usenet picks, so they cannot block the batch', async () => {
+  const w = world([season('public', [release()])], REACHABLE)
+  w.answers.public = usenetRow('available')
+  w.sync()
+  await w.observe()
+  w.review.dispatch({ type: 'pick-all', protocol: 'usenet' })
+  assert.equal(w.row('public::all').method?.usenet?.checked, true)
+  w.sync({ sendRoutes: browserSendRoutes({ ...REACHABLE, download_mode: 'torrent_only' }) })
+  assert.equal(w.view().footer?.unavailableChoices, 0)
+  const call = await w.preflight()
+  assert.deepEqual(
+    call.selections.map(selection => selection.protocol),
+    ['torrent'],
+  )
+  assert.equal(w.view().start.disabled, false)
+  w.review.dispatch({ type: 'pick', row: 'public::all', protocol: 'usenet' })
+  assert.equal(w.view().footer?.unavailableChoices, 0, 'A mode without a choice takes no pick')
+})
+
+test('Check all keeps an excluded unavailable choice out, and Uncheck all covers rows still being looked up', async () => {
+  const w = world([season('public', [release()]), season('private', [privateRelease])], PROWLARR)
+  w.answers.public = usenetRow('available')
+  w.answers.private = usenetRow('available')
+  w.sync()
+  await w.observe()
+  w.review.dispatch({ type: 'pick-all', protocol: 'usenet' })
+  w.answers.private = usenetRow('no_match', { search: 'prowlarr' })
+  w.bumpRevision()
+  await w.observe()
+  w.review.dispatch({ type: 'include', row: 'private::all', included: false })
+  w.review.dispatch({ type: 'include-all', included: true })
+  assert.deepEqual(w.view().blocked.find(row => row.id === 'private::all')?.exclusion, { included: false })
+  assert.equal(w.view().footer?.unavailableChoices, 0)
+
+  const loading = world([season('public', [release()]), season('private', [privateRelease])], PROWLARR)
+  loading.answers.public = usenetRow('available')
+  loading.answers.private = usenetRow('available')
+  loading.sync()
+  assert.deepEqual(ids(loading.view().ready), ['public::all'], 'The private row waits for its availability')
+  loading.review.dispatch({ type: 'include-all', included: false })
+  await loading.observe()
+  assert.equal(loading.row('private::all').included, false, 'It arrives unchecked')
+})
