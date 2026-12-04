@@ -4,14 +4,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { localItems } from '../server/library.js'
-import { CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
+import { committedResults, currentResults } from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
-import type { JsonObject, LocalItem, ReleaseCandidate } from '../server/types.js'
+import type { JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { stubAniList, testAniListRuntime } from './support/anilist.js'
+import { seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 function media(id: number, sequels: number[] = []): JsonObject {
@@ -34,7 +36,6 @@ function scanFixture(overrides: ScanDependencies) {
     seadexBest: async () => new Map(),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     recordReleaseChanges: () => {},
-    saveLastResults: () => {},
     autoNotifyNew: async () => 0,
     recordScanHistory: (comparison, at, _file, trigger, metadata) =>
       buildScanHistoryEntry(comparison, at, trigger, metadata),
@@ -74,11 +75,12 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
     anilist,
   })
   try {
-    setState({ results: [], error: null })
+    setState({ error: null })
+    seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
-    assert.equal(getState().results.length, 100)
-    assert.ok(getState().results.every(result => result.match_status === 'matched'))
+    assert.equal(currentResults().results.length, 100)
+    assert.ok(currentResults().results.every(result => result.match_status === 'matched'))
     assert.deepEqual(
       batches.map(batch => batch.length),
       [50, 50],
@@ -105,18 +107,19 @@ test('a running scan publishes each title once and keeps the results it already 
     title: `Anime ${index + 1}`,
     seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 } },
   }))
-  const snapshots: (typeof before.results)[] = []
+  const snapshots: ResultItem[][] = []
   const service = scanFixture({
     localItems: async () => items,
     anilist: stubAniList({
       chain: () => {
-        snapshots.push(getState().results)
+        snapshots.push(currentResults().results)
         return []
       },
     }),
   })
   try {
-    setState({ results: [], error: null })
+    setState({ error: null })
+    seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     assert.deepEqual(
@@ -131,7 +134,7 @@ test('a running scan publishes each title once and keeps the results it already 
           result,
           `Result ${position} published after title ${index} is not normalized again`,
         )
-    assert.equal(getState().results.length, 8)
+    assert.equal(currentResults().results.length, 8)
   } finally {
     setState(before)
   }
@@ -184,9 +187,10 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
     }),
   })
   try {
-    setState({ results: [], error: null })
+    setState({ error: null })
+    seedResults([])
     await service.run(DEFAULT_CONFIG)
-    const state = getState()
+    const state = { ...getState(), ...currentResults() }
     assert.equal(state.error, null)
     assert.equal(calls, 1, 'Repeated manual IDs are requested only once; unrelated sequels are never traversed')
     assert.deepEqual(
@@ -257,23 +261,24 @@ test('unrelated fully manual matches are batched without inferring a continuous 
     }),
   })
   try {
-    setState({ results: [], error: null })
+    setState({ error: null })
+    seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     assert.deepEqual(batches, [[1, 2]])
     assert.deepEqual(
-      getState().results.map(result => result.anilist_id),
+      currentResults().results.map(result => result.anilist_id),
       [1, 2],
     )
     assert.deepEqual(
-      getState().results.map(result => result.split_seasons),
+      currentResults().results.map(result => result.split_seasons),
       [undefined, undefined],
       'Unrelated manual matches are not read as one entry split across seasons',
     )
     // The release numbers its files 01–04 without seasons, which are Sonarr's absolute numbers: 03 and 04 are the
     // second season's episodes, whatever AniList counts for the first entry.
     assert.deepEqual(
-      getState().results[0].releases[0].selected_files,
+      currentResults().results[0].releases[0].selected_files,
       files.slice(0, 2).map(file => file.name),
     )
   } finally {
@@ -283,8 +288,7 @@ test('unrelated fully manual matches are batched without inferring a continuous 
 
 test('a failed metadata batch preserves the previous scan results and failure outcome', async () => {
   const before = getState()
-  let saved = false,
-    outcome: string | undefined
+  let outcome: string | undefined
   const service = scanFixture({
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
     anilist: createAniList({
@@ -296,23 +300,20 @@ test('a failed metadata batch preserves the previous scan results and failure ou
       },
     }),
     recordReleaseChanges: () => {},
-    saveLastResults: () => {
-      saved = true
-    },
     recordScanHistory: (comparison, at, _file, trigger, metadata) => {
       outcome = metadata?.outcome
       return buildScanHistoryEntry(comparison, at, trigger, metadata)
     },
   })
   try {
-    setState({ results: [{ key: 'existing', title: 'Existing' }], last_run: 'previous successful scan' })
-    const previous = getState()
+    seedResults([{ key: 'existing', title: 'Existing' }], 'previous successful scan')
+    const previous = committedResults()
     await service.run(DEFAULT_CONFIG)
-    assert.equal(saved, false)
+    assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.equal(outcome, 'failed')
     assert.match(getState().error!, /Batch unavailable/)
-    assert.equal(getState().last_run, previous.last_run)
-    assert.deepEqual(getState().results, previous.results)
+    assert.equal(currentResults().last_run, previous.last_run)
+    assert.deepEqual(currentResults().results, previous.results)
   } finally {
     setState(before)
   }
@@ -323,8 +324,7 @@ test('scan history records torrent replacements once and ignores private-tracker
   // Private-tracker listings only appear when private trackers are included.
   const config = { ...DEFAULT_CONFIG, tracker_mode: 'private' as const }
   const history: ReturnType<typeof buildScanHistoryEntry>[] = []
-  let hash = 'restricted',
-    saved: JsonObject[] = []
+  let hash = 'restricted'
   const service = scanFixture({
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
     anilist: stubAniList({
@@ -352,9 +352,6 @@ test('scan history records torrent replacements once and ignores private-tracker
         ],
       ]),
     recordReleaseChanges: () => {},
-    saveLastResults: results => {
-      saved = JSON.parse(JSON.stringify(results))
-    },
     recordScanHistory: (comparison, at, _file, trigger, metadata) => {
       const entry = buildScanHistoryEntry(comparison, at, trigger, metadata)
       history.push(entry)
@@ -362,13 +359,20 @@ test('scan history records torrent replacements once and ignores private-tracker
     },
   })
   try {
-    setState({ results: [], error: null })
+    setState({ error: null })
+    seedResults([])
     await service.run(config)
     assert.equal(getState().error, null)
     assert.equal(history[0].changes[0].type, 'new')
     await service.run(config)
     assert.deepEqual(history[1].changes, [], 'An unchanged private-tracker release must not report a new torrent')
-    assert.deepEqual(saved, getState().results, 'Persistence and history must use the same results as scan state')
+    // The file holds what readers see, without the fields only a read adds.
+    const saved = (JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results
+    const stored = (results: ResultItem[]) =>
+      results.map(
+        ({ unseen_changes: _changes, excluded: _ignored, excluded_parts: _ignoredParts, ...result }) => result,
+      )
+    assert.deepEqual(stored(saved), stored(currentResults().results), 'Persistence and history use the same results')
 
     hash = 'a'.repeat(40)
     await service.run(config)
@@ -379,7 +383,7 @@ test('scan history records torrent replacements once and ignores private-tracker
     await service.run(config)
     assert.deepEqual(history[4].changes, [])
 
-    setState({ results: JSON.parse(JSON.stringify(saved)) })
+    seedResults((JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results)
     await service.run(config)
     assert.deepEqual(history[5].changes, [], 'Reloading the saved baseline must not repeat the replacement')
   } finally {
@@ -399,7 +403,8 @@ test('AniList metadata is written when a scan ends instead of after every title'
     const service = scanFixture({
       localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
     })
-    setState({ results: [], error: null })
+    setState({ error: null })
+    seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject

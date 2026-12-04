@@ -97,7 +97,7 @@ Season corrections affect only that season. Choose **Use automatic match** to re
 
 ### Exclude seasons from upgrades
 
-You can ignore individual seasons or cours for bulk downloads. Ignored seasons are left out of bulk review, are not announced on Discord, and get no upgrade tag in Sonarr or Radarr. The library still shows them as upgradable.
+You can ignore individual seasons or cours for bulk downloads. Ignored seasons are left out of bulk review, are not announced on Discord, and get no upgrade tag in Sonarr or Radarr. The library still shows them as upgradable, and you can still download one of their releases from its release details.
 
 ### Releases that don't fit your episode order
 

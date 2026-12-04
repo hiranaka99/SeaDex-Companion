@@ -141,7 +141,8 @@ function legacyOwnership(
 /**
  * Legacy compatibility is confined to loading results, before either API or commands see them. A split season's whole
  * releases are linked again from the seasons read, never taken from what was saved, so results saved under older
- * rules offer only what the current ones allow.
+ * rules offer only what the current ones allow. The ignore flags and unseen release changes a read adds are not kept,
+ * not even from a file saved when they were: the current results apply them as they stand on every read.
  */
 export function normalizeResults(value: unknown): ResultItem[] {
   if (!Array.isArray(value)) return []
@@ -266,8 +267,6 @@ function readResults(value: unknown[]): ResultItem[] {
         ...(item.private_only === true ? { private_only: true } : {}),
         local_size_by_part: dictionary(item.local_size_by_part, number),
         notes_by_part: dictionary(item.notes_by_part, value => text(value) || ''),
-        excluded: item.excluded === true,
-        excluded_parts: strings(item.excluded_parts),
         mapping_override: item.mapping_override === true,
         season_mapping_override: item.season_mapping_override === true,
         ...(strings(item.search_titles).length

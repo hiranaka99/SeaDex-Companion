@@ -9,7 +9,7 @@ import { downloadRecords, type OwnedDownloadRecord } from './download-store.js'
 import { log } from './logging.js'
 import { PrivateTorrentCache } from './private-sources.js'
 import { ProwlarrIndexerList } from './prowlarr.js'
-import { loadLastResults } from './results.js'
+import { committedResults } from './current-results.js'
 import { torrentHashes } from '../shared/download-plan.js'
 import { PROWLARR_CONNECTION_KEYS } from '../shared/usenet-contracts.js'
 import type { Config, ResultItem } from './types.js'
@@ -185,7 +185,7 @@ class Runtime implements UsenetRuntime {
     // A starting server sweeps its saved results once the first interactive lookups had the providers.
     if (!previous) return
     if (hashIndexers || prowlarr || changed(USENET_ELIGIBILITY_KEYS))
-      this.resultsChanged(config, loadLastResults()?.results || [], readLedger(), 'configuration saved')
+      this.resultsChanged(config, committedResults().results, readLedger(), 'configuration saved')
   }
 
   resultsChanged(

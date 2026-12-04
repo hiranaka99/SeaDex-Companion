@@ -17,9 +17,9 @@ import {
   USER_RULES_FILE,
 } from '../server/paths.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
-import { loadLastResults, saveLastResults } from '../server/results.js'
+import { committedResults, commitResults, currentResults } from '../server/current-results.js'
 import { stubAniList } from './support/anilist.js'
-import { resultItem } from './support/results.js'
+import { resultItem, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
@@ -366,17 +366,17 @@ test('persisted collections tolerate non-object JSON roots and invalid array ent
           writeFileSync(file, root)
         assert.deepEqual(loadConfig().arr_instances, [])
         assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
-        assert.equal(loadLastResults(), null)
+        assert.deepEqual(committedResults(), { results: [], last_run: null })
         assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
         assert.deepEqual(loadScanHistory(), [])
       }
       writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
       assert.deepEqual(
-        loadLastResults()?.results.map(result => result.key),
+        committedResults().results.map(result => result.key),
         ['valid'],
       )
-      assert.deepEqual(loadLastResults()?.results[0].releases, [])
-      assert.equal(loadLastResults()?.last_run, null)
+      assert.deepEqual(committedResults().results[0].releases, [])
+      assert.equal(committedResults().last_run, null)
     },
   )
 })
@@ -402,26 +402,26 @@ test('a configuration saved before hiding was removed loads and saves without it
 test('saved results are parsed once and read again whenever the results file changes', async () => {
   await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], () => {
     writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
-    const first = loadLastResults()
+    const first = committedResults().results
     assert.deepEqual(
-      first?.results.map(result => result.key),
+      first.map(result => result.key),
       ['first'],
     )
-    assert.equal(loadLastResults(), first, 'Status polls reuse an unchanged file instead of parsing it again')
-    saveLastResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
+    assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
+    commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
     assert.deepEqual(
-      loadLastResults()?.results.map(result => result.key),
+      committedResults().results.map(result => result.key),
       ['saved'],
     )
-    assert.equal(loadLastResults()?.last_run, '2026-01-02T00:00:00Z')
+    assert.equal(committedResults().last_run, '2026-01-02T00:00:00Z')
     writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'edited' }, { key: 'outside' }], last_run: null }))
     assert.deepEqual(
-      loadLastResults()?.results.map(result => result.key),
+      committedResults().results.map(result => result.key),
       ['edited', 'outside'],
       'A file replaced outside the app is read again',
     )
     rmSync(RESULTS_FILE)
-    assert.equal(loadLastResults(), null)
+    assert.deepEqual(committedResults(), { results: [], last_run: null })
   })
 })
 
@@ -560,9 +560,67 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
   }
 })
 
+test('after a restart, a full scan shows the saved results until it publishes its first title', async () => {
+  await preserveFiles([RESULTS_FILE], async () => {
+    // What the previous process saved, read by a fresh one.
+    writeFileSync(
+      RESULTS_FILE,
+      JSON.stringify({
+        results: [1, 2].map(id => ({
+          key: `old-${id}`,
+          library_key: `Sonarr:item${id}`,
+          title: `Saved ${id}`,
+          arr: 'Sonarr',
+        })),
+        last_run: '2026-12-01T00:00:00.000Z',
+      }),
+    )
+    resetRuntimeForTests()
+    let entered!: () => void, release!: () => void
+    const ready = new Promise<void>(resolve => {
+      entered = resolve
+    })
+    const blocked = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const scan = createScanService({
+      seadexBest: async () => new Map(),
+      localItems: async () =>
+        [1, 2].map(id => ({ arr: 'Sonarr', id, title: `Title ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
+      anilist: stubAniList({
+        chain: async () => {
+          entered()
+          await blocked
+          return []
+        },
+      }),
+      recordReleaseChanges: () => {},
+      autoNotifyNew: async () => 0,
+    }).run(DEFAULT_CONFIG)
+    try {
+      await ready
+      assert.equal(getState().running, true)
+      assert.deepEqual(
+        currentResults().results.map(result => result.title),
+        ['Saved 1', 'Saved 2'],
+        'The library never goes empty while the first title is assessed',
+      )
+      assert.equal(currentResults().last_run, '2026-12-01T00:00:00.000Z')
+    } finally {
+      release()
+      await scan
+      resetRuntimeForTests()
+    }
+    assert.deepEqual(
+      currentResults().results.map(result => result.title),
+      ['Title 1', 'Title 2'],
+    )
+  })
+})
+
 test('incremental unmatched results retain other library titles throughout the scan', async () => {
   resetRuntimeForTests()
-  setState({ results: [{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }] })
+  seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
   let entered!: () => void, release!: () => void
   const ready = new Promise<void>(resolve => {
     entered = resolve
@@ -584,13 +642,12 @@ test('incremental unmatched results retain other library titles throughout the s
       },
     }),
     recordReleaseChanges: () => {},
-    saveLastResults: () => {},
     autoNotifyNew: async () => 0,
   }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2, 3] })
   try {
     await ready
     assert.deepEqual(
-      getState().results.map(result => result.title),
+      currentResults().results.map(result => result.title),
       ['Existing', 'New 2'],
     )
   } finally {
@@ -602,23 +659,19 @@ test('incremental unmatched results retain other library titles throughout the s
 
 test('notification failure preserves the completed scan instead of restoring stale results', async () => {
   resetRuntimeForTests()
-  setState({ results: [{ key: 'old', title: 'Old', arr: 'Sonarr' }] })
-  let saved: unknown
+  seedResults([{ key: 'old', title: 'Old', arr: 'Sonarr' }])
   await createScanService({
     seadexBest: async () => new Map(),
     localItems: async () => [],
     recordReleaseChanges: () => {},
-    saveLastResults: results => {
-      saved = results
-    },
     autoNotifyNew: async () => {
       throw new Error('Webhook offline')
     },
   }).run(DEFAULT_CONFIG)
-  assert.deepEqual(saved, [])
-  assert.deepEqual(getState().results, saved)
+  assert.deepEqual(committedResults().results, [])
+  assert.deepEqual(currentResults().results, [])
   assert.equal(getState().error, null)
-  assert.ok(getState().last_run)
+  assert.ok(currentResults().last_run)
 })
 
 test('notifications delivered before interruption remain marked as delivered', async () => {

@@ -601,7 +601,7 @@ test('a send still running when Details close settles, and its failure is a noti
   const world = memoryWorld({
     review: () =>
       preflight({
-        blocked: [{ key: 'show', release: 0, code: 'excluded', reason: 'Excluded by your release preferences' }],
+        blocked: [{ key: 'show', release: 0, code: 'invalid', reason: 'Excluded by your release preferences' }],
       }),
   })
   const { card, row, close, reopen } = await openCard(config('torrent_only'), [show], world)

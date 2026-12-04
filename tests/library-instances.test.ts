@@ -25,6 +25,7 @@ import {
 import { libraryItemKey } from '../server/user-rules.js'
 import { arrScopeOptions, testIntegration } from '../server/integration-tests.js'
 import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
+import { currentResults } from '../server/current-results.js'
 import { getState } from '../server/scan-state.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -418,14 +419,13 @@ test('the same anime in two instances stays two results, two cards, and two sour
       chain: [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
     }),
     recordReleaseChanges: () => {},
-    saveLastResults: () => {},
     autoNotifyNew: async () => 0,
     recordScanHistory: () => ({}) as never,
     onScanFinished: () => {},
   }
   try {
     await withFetch(serveArr(routes), () => createScanService(dependencies).run(config))
-    const results = getState().results
+    const results = currentResults().results
     assert.equal(getState().error, null)
     assert.deepEqual(
       results.map(result => [result.key, result.library_key, result.instance, result.instance_name, result.arr_url]),
@@ -449,7 +449,7 @@ test('the same anime in two instances stays two results, two cards, and two sour
     await withFetch(serveArr(broken), () => createScanService(dependencies).run(config))
     assert.deepEqual(getState().source_errors, { 'Sonarr 4K': 'HTTP 404' })
     assert.deepEqual(
-      getState()
+      currentResults()
         .results.map(result => result.library_key)
         .sort(),
       ['Sonarr:item10', 'Sonarr@uhd4k:item10'],
@@ -458,7 +458,7 @@ test('the same anime in two instances stays two results, two cards, and two sour
     // Removing the instance drops its results with the next scan.
     await withFetch(serveArr(routes), () => createScanService(dependencies).run(sonarr()))
     assert.deepEqual(
-      getState().results.map(result => result.library_key),
+      currentResults().results.map(result => result.library_key),
       ['Sonarr:item10'],
     )
   } finally {

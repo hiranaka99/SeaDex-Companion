@@ -65,7 +65,7 @@ A listed release that the release preferences, a private tracker Prowlarr cannot
 _Avoid_: ignored release
 
 **Ignored**:
-A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, although the library still shows that a better release exists.
+A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, although the library still shows that a better release exists, and a single review can still send one of its releases.
 _Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature)
 
 **Ownership**:
@@ -96,7 +96,7 @@ _Avoid_: route (alone, since it also names a server address), download path
 
 **Review**:
 The server's check of releases chosen for download before they are sent, which the user then confirms. It is one of two kinds, named by whoever asks for it and kept until the confirmation:
-- **Single review**: one release chosen in its release details. An explicit choice: an excluded release, or one the library already holds, can still be sent, and its Usenet copy may be searched for and checked.
+- **Single review**: one release chosen in its release details. An explicit choice: an excluded release, one the library already holds, or one of an ignored season or part can still be sent, and its Usenet copy may be searched for and checked.
 - **Bulk review**: the wanted options Bulk download offers, one release per part, however many rows are checked. A release that is no longer a wanted option when it is checked or confirmed is blocked, and Usenet copies are only read as stored.
 
 _Avoid_: preflight (for the concept), batch

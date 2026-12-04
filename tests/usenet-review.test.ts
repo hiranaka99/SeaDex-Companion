@@ -21,7 +21,8 @@ import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
 import { matchRoute } from '../server/router.js'
-import { autocheckState, setState } from '../server/scan-state.js'
+import { autocheckState } from '../server/scan-state.js'
+import { seedResults } from './support/results.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
 import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
@@ -1253,8 +1254,8 @@ test('the availability response and the review carry no download reference, no k
   const results = [privateRow('Alpha'), privateRow('Beta')]
   const rows = [row('Alpha'), row('Beta')]
   storeConfig(t, config())
-  setState({ results })
-  t.after(() => setState({ results: [] }))
+  seedResults(results)
+  t.after(() => seedResults([]))
 
   const availability = async (work: Record<string, unknown> = {}) => {
     const answer = await post('/api/usenet/availability', { selections: rows, ...work })

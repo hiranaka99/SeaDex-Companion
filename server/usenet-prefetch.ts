@@ -7,8 +7,7 @@ import {
   prowlarrSettings,
   type ProwlarrIndexer,
 } from './prowlarr.js'
-import { exclusionRuleKey, loadUserRules } from './user-rules.js'
-import { releaseForbidden } from '../shared/download-plan.js'
+import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
 import { fileListSources, resolveUsenetCopies, searchInBackground } from './usenet-copies.js'
@@ -105,43 +104,22 @@ const STATUS_PRIORITY: Partial<Record<ResultItem['status'], number>> = { missing
 const statusPriority = (result: ResultItem) => STATUS_PRIORITY[result.status] ?? 2
 
 /**
- * Releases the sweep should check, in priority order, without excluded seasons or parts, and without releases
- * excluded for their episode numbering, which are never downloaded.
+ * Releases the sweep should check, in priority order, without ignored seasons or parts, and without releases
+ * excluded for their episode numbering, which are never downloaded. The results come with the ignore rules
+ * applied, as the current results give them (`committedResults`).
  */
-export function prefetchPlan(
-  results: ResultItem[],
-  exclusions: ReadonlySet<string> = new Set(loadUserRules().exclusions),
-): { key: string; releases: Release[] }[] {
-  const excluded = (result: ResultItem, release: Release) => {
-    if (result.excluded || releaseForbidden(release)) return true
-    if (release.part && result.excluded_parts?.includes(release.part)) return true
-    if (!result.library_key) return false
-    if (exclusions.has(exclusionRuleKey(result.library_key, result.season))) return true
-    return Boolean(release.part && exclusions.has(exclusionRuleKey(result.library_key, result.season, release.part)))
-  }
+export function prefetchPlan(results: ResultItem[]): { key: string; releases: Release[] }[] {
+  const skipped = (result: ResultItem, release: Release) => releaseIgnored(result, release) || releaseForbidden(release)
   return results
     .map((result, index) => ({ result, index }))
     .sort((left, right) => statusPriority(left.result) - statusPriority(right.result) || left.index - right.index)
     .map(({ result }) => ({
       key: result.key,
       releases: (result.releases || [])
-        .filter(release => !excluded(result, release))
+        .filter(release => !skipped(result, release))
         .sort((left, right) => Number(left.kind !== 'best') - Number(right.kind !== 'best')),
     }))
     .filter(entry => entry.releases.length > 0)
-}
-
-/** The plan, or without user exclusions when they cannot be read. */
-function readablePlan(results: ResultItem[]): ReturnType<typeof prefetchPlan> {
-  try {
-    return prefetchPlan(results)
-  } catch (error) {
-    log(
-      'WARNING',
-      `Usenet availability prefetch could not read exclusions: ${error instanceof Error ? error.message : 'unknown error'}`,
-    )
-    return prefetchPlan(results, new Set())
-  }
 }
 
 interface SearchItem {
@@ -197,7 +175,7 @@ async function runSweep(
   stages: { hashes: boolean; search: boolean },
 ): Promise<void> {
   const ownsProgress = () => epoch === sweep.epoch
-  const plan = readablePlan(results)
+  const plan = prefetchPlan(results)
   const releases = plan.reduce((total, entry) => total + entry.releases.length, 0)
   if (!releases || !ownsProgress()) return
   // Read once, while the hash lookups run.
@@ -325,7 +303,7 @@ export function usenetSearchStatus(config: Config, results: ResultItem[]): Prowl
   if (!settings) return { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 }
   const indexers = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet') ?? []
   const sources = results.length
-    ? searchItems(config, readablePlan(results), results, hash => cachedHashState(config, hash))
+    ? searchItems(config, prefetchPlan(results), results, hash => cachedHashState(config, hash))
     : []
   const summary = usenetParts().search.store.summary()
   return {

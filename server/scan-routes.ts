@@ -2,14 +2,13 @@ import { authenticateBasic } from './auth-routes.js'
 import { findArrInstance, instanceSourceKey } from '../shared/arr-instances.js'
 import { loadConfig } from './config.js'
 import { currentGeneration } from './config-generation.js'
-import { resultsForRequest } from './downloads.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendEmpty, sendJson } from './http-response.js'
 import { log } from './logging.js'
-import { loadLastResults, loadResultSettings } from './results.js'
+import { committedResults, currentResults, loadResultSettings, resultsRevision } from './current-results.js'
 import { route, type Route } from './router.js'
 import { resultSettingsChanged, runScan } from './scan.js'
-import { autocheckState, cancelScan, getState, resultsRevision, setState } from './scan-state.js'
+import { autocheckState, cancelScan, getState, setState } from './scan-state.js'
 import {
   isImportAttentionEvent,
   isLibraryImportEvent,
@@ -61,7 +60,7 @@ export const scanRoutes: Route[] = [
       // Only import events depend on the results, and Sonarr sends one per imported file of every show.
       const known =
         isLibraryImportEvent(source, data.eventType) &&
-        resultsForRequest().some(result => result.library_key === libraryKey)
+        currentResults().results.some(result => result.library_key === libraryKey)
       const queued = queueWebhookScan(source, data.eventType, itemId, undefined, { instanceId: instance.id, known })
       if (!queued.accepted) return sendEmpty(response, 204)
       sendJson(response, 202, { accepted: true, action: 'scan_queued', due_at: queued.dueAt })
@@ -79,7 +78,7 @@ export const scanRoutes: Route[] = [
       cancelled: state.cancelled,
       trigger: state.trigger,
       source_errors: state.source_errors,
-      last_run: state.last_run || (!state.running ? (loadLastResults()?.last_run ?? null) : null),
+      last_run: committedResults().last_run,
       next_check: autocheckState.next,
       usenet_prefetch: usenetPrefetchProgress(),
       results_revision: resultsRevision(),

@@ -14,14 +14,7 @@ export type {
   ReleasePreferences,
   PrivateSource,
 } from '../shared/contracts.js'
-import type {
-  BundledSpecial,
-  EpisodeMisfit,
-  ExclusionKind,
-  PrivateSource,
-  ResultItem,
-  ScanTrigger,
-} from '../shared/contracts.js'
+import type { BundledSpecial, EpisodeMisfit, ExclusionKind, PrivateSource, ScanTrigger } from '../shared/contracts.js'
 import type { TorrentFiles } from '../shared/download-estimate.js'
 import type { ListedFile } from './episode-map.js'
 
@@ -38,9 +31,7 @@ export interface ScanState {
   progress: number
   total: number
   message: string
-  results: ResultItem[]
   error: string | null
-  last_run: string | null
   cancelled: boolean
   trigger: ScanTrigger | null
   source_errors: Record<string, string>

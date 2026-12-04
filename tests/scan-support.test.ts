@@ -12,12 +12,13 @@ import { normalizeScanSchedule } from '../server/config-schedule.js'
 import { arrItemUrl, localItems } from '../server/library.js'
 import { autoNotifyNew, sendToDiscord, type NotifiedResult } from '../server/notifications.js'
 import { resultItem } from './support/results.js'
-import { autocheckState, getState, setState } from '../server/scan-state.js'
+import { autocheckState, setState } from '../server/scan-state.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
-import { clearSavedResults, savedResultsInfo } from '../server/results.js'
-import { DATA_DIR } from '../server/paths.js'
+import { clearResults, currentResults, publishResults, savedResultsInfo } from '../server/current-results.js'
+import { normalizeResults } from '../server/result-model.js'
+import { DATA_DIR, RESULTS_FILE } from '../server/paths.js'
 import { loadStringSet } from '../server/persistence.js'
 import { seadexBest } from '../server/catalog.js'
 import { stubAniList } from './support/anilist.js'
@@ -106,45 +107,35 @@ describe('scanned data maintenance', () => {
   test('replaces broken cache data and clears saved and in-memory results', () => {
     const directory = mkdtempSync(join(tmpdir(), 'seadex-clear-data-'))
     const cacheFile = join(directory, 'anilist_cache.json')
-    const resultsFile = join(directory, 'last_results.json')
     try {
       writeFileSync(cacheFile, '{broken json', 'utf8')
       writeFileSync(
-        resultsFile,
+        RESULTS_FILE,
         JSON.stringify({ results: [{ key: 'one' }, { key: 'two' }], last_run: 'yesterday' }),
         'utf8',
       )
-      setState({
-        results: [{ key: 'runtime' }],
-        last_run: 'today',
-        progress: 1,
-        total: 1,
-        message: 'Done',
-        error: 'old error',
-      })
+      publishResults(normalizeResults([{ key: 'runtime' }]))
 
       const anilist = createAniList({ cacheFile })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })
-      assert.deepEqual(savedResultsInfo(resultsFile), {
+      assert.deepEqual(savedResultsInfo(), {
         results: 2,
         last_run: 'yesterday',
         valid: true,
       })
 
-      const cleared = { cacheEntries: anilist.clear(), results: clearSavedResults(resultsFile) }
+      const cleared = { cacheEntries: anilist.clear(), results: clearResults() }
 
       assert.deepEqual(cleared, { cacheEntries: 0, results: 2 })
       assert.deepEqual(JSON.parse(readFileSync(cacheFile, 'utf8')), {})
-      assert.deepEqual(JSON.parse(readFileSync(resultsFile, 'utf8')), { results: [], last_run: null })
+      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { results: [], last_run: null })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: true })
-      assert.deepEqual(savedResultsInfo(resultsFile), {
+      assert.deepEqual(savedResultsInfo(), {
         results: 0,
         last_run: null,
         valid: true,
       })
-      assert.deepEqual(getState().results, [])
-      assert.equal(getState().last_run, null)
-      assert.equal(getState().error, null)
+      assert.deepEqual(currentResults(), { results: [], last_run: null }, 'The runtime snapshot is dropped too')
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
@@ -274,12 +265,11 @@ describe('manual rules and scan history', () => {
       }),
       loadUserRules: () => ({ mappings: { 'Sonarr:item10': 999 }, exclusions: [] }),
       recordReleaseChanges: () => {},
-      saveLastResults: () => undefined,
       autoNotifyNew: async () => 0,
     }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
     assert.equal(receivedOverride, 999)
-    assert.equal(getState().results[0].library_key, 'Sonarr:item10')
-    assert.equal(getState().results[0].mapping_override, true)
+    assert.equal(currentResults().results[0].library_key, 'Sonarr:item10')
+    assert.equal(currentResults().results[0].mapping_override, true)
   })
 })
 

@@ -17,7 +17,7 @@ import { onRestartRequest } from './lifecycle.js'
 import { log } from './logging.js'
 import { anilistRuntime } from './anilist.js'
 import { DATA_DIR, STATIC_DIR } from './paths.js'
-import { loadLastResults } from './results.js'
+import { committedResults } from './current-results.js'
 import { matchRoute, type Route } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { startScheduler } from './scheduler.js'
@@ -79,13 +79,14 @@ export function makeServer() {
 
 function reportRestoredState(): void {
   const config = loadConfig()
-  const saved = loadLastResults()?.results
+  const saved = committedResults().results
   log(
     'INFO',
-    `Runtime state restored (saved results: ${saved?.length || 0}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
+    `Runtime state restored (saved results: ${saved.length}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
   )
   // Delay the startup sweep so the first interactive lookups after boot own the providers.
-  if (saved) setTimeout(() => usenetRuntime().resultsChanged(config, saved, readLedger(), 'startup'), 30_000).unref()
+  if (saved.length)
+    setTimeout(() => usenetRuntime().resultsChanged(config, saved, readLedger(), 'startup'), 30_000).unref()
 }
 
 function main(): void {
