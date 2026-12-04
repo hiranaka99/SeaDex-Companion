@@ -295,7 +295,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         plan.review.blocked.map(row => [row.release, row.code, row.reason]),
         [
           [0, 'owned', 'The library already holds a release that settles this season or cour.'],
-          [2, 'excluded', 'This cour is excluded from downloads.'],
+          [2, 'excluded', 'This cour is ignored for bulk downloads.'],
         ],
       )
     } finally {
@@ -329,6 +329,40 @@ describe('batch preflight refuses what bulk review does not offer', () => {
       })
       assert.deepEqual(single.review.blocked, [])
       assert.equal(single.plan.selections.length, 1)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('ignoring a season or a cour keeps it out of bulk review, but a single review sends it', async () => {
+    const cleanup = installRouter({ calls: [] })
+    try {
+      const hash = (digit: string) => digit.repeat(40)
+      const config = baseConfig({ download_mode: 'torrent_only' })
+      const review = (kind: 'single' | 'bulk', ignored: Partial<RecommendationSeason>, release: number) =>
+        buildDownloadPlan(config, [{ key: 'show-1', release }], {
+          kind,
+          clients: downloadClients(config),
+          results: [
+            resultFixture(
+              [
+                releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
+                releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('2')] }),
+              ],
+              ignored,
+            ),
+          ] as unknown as ResultItem[],
+        })
+      for (const [ignored, release] of [
+        [{ excluded: true }, 0],
+        [{ excluded_parts: ['Cour 2'] }, 1],
+      ] as [Partial<RecommendationSeason>, number][]) {
+        const bulk = await review('bulk', ignored, release)
+        assert.equal(bulk.review.blocked.length, 1, `bulk review blocks ${JSON.stringify(ignored)}`)
+        const single = await review('single', ignored, release)
+        assert.deepEqual(single.review.blocked, [], `a single review sends ${JSON.stringify(ignored)}`)
+        assert.equal(single.plan.selections.length, 1)
+      }
     } finally {
       cleanup()
     }
