@@ -420,7 +420,7 @@ test('no Usenet lookup or search is started for a release excluded for its episo
     seasons: [{ season: 2, episodes: 13, parts: [{ alid: 151799, episodes: 13 }] }],
   })
   const index = result.releases.findIndex(release => release.releaseGroup === 'NAN0')
-  const swept = prefetchPlan([result], new Set()).flatMap(entry => entry.releases.map(release => release.releaseGroup))
+  const swept = prefetchPlan([result]).flatMap(entry => entry.releases.map(release => release.releaseGroup))
   assert.deepEqual(swept, ['GetItTwisted'])
   const config: Config = { ...DEFAULT_CONFIG, download_mode: 'choose', animetosho_enabled: true }
   const row = { key: result.key, release: index }

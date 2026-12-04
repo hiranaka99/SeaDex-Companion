@@ -353,16 +353,24 @@ test('the sweep checks likely downloads first and skips excluded seasons and par
       releases: [release(2, { kind: 'alt' }), release(3)],
     },
     { key: 'missing', status: 'missing', library_key: 'Sonarr:item3', season: 1, releases: [release(4)] },
-    { key: 'excluded', status: 'missing', library_key: 'Sonarr:item4', season: 2, releases: [release(5)] },
+    {
+      key: 'excluded',
+      status: 'missing',
+      library_key: 'Sonarr:item4',
+      season: 2,
+      excluded: true,
+      releases: [release(5)],
+    },
     {
       key: 'parts',
       status: 'partial',
       library_key: 'Sonarr:item5',
       season: 1,
+      excluded_parts: ['Part 2'],
       releases: [release(6, { part: 'Part 1' }), release(7, { part: 'Part 2' })],
     },
   ] as unknown as ResultItem[]
-  const plan = prefetchPlan(results, new Set(['Sonarr:item4:2:*', 'Sonarr:item5:1:Part 2']))
+  const plan = prefetchPlan(results)
   assert.deepEqual(
     plan.map(entry => entry.key),
     ['missing', 'parts', 'upgrade', 'owned'],

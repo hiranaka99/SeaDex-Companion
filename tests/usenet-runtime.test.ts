@@ -4,9 +4,10 @@ import { test } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import type { OwnedDownloadRecord } from '../server/download-store.js'
-import { RESULTS_FILE } from '../server/paths.js'
+import { RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { prowlarrCoverage, prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
-import { commitResults } from '../server/current-results.js'
+import { commitResults, committedResults } from '../server/current-results.js'
+import { setExclusion } from '../server/user-rules.js'
 import { normalizeResults } from '../server/result-model.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
 import { cachedHashState, resolveUsenetHash } from '../server/usenet.js'
@@ -289,6 +290,41 @@ test('changed Usenet eligibility sweeps the saved results again, and an unrelate
   usenet.configChanged(torrents, either)
   await until(() => swept.length === 1)
   assert.deepEqual(swept, [HASH])
+})
+
+test('a season restored after the last scan is swept again without a rescan', async t => {
+  const swept: string[] = []
+  const { runtime: usenet } = testUsenetRuntime(t, {
+    sweep: true,
+    fetch: async input => {
+      const hash = new URL(String(input)).searchParams.get('hash') || HASH
+      swept.push(hash)
+      return toshoMatch(hash)
+    },
+  })
+  const kept = [RESULTS_FILE, USER_RULES_FILE].map(file => [file, fs.existsSync(file) ? fs.readFileSync(file) : null])
+  t.after(() => {
+    for (const [file, content] of kept) {
+      if (content) fs.writeFileSync(file as string, content)
+      else fs.rmSync(file as string, { force: true })
+    }
+  })
+  // Saved while the season was ignored, by a version that stored the flag with the results.
+  const ignored = { ...result([release(HASH)]), library_key: 'Sonarr:item1', season: 1, excluded: true }
+  fs.writeFileSync(RESULTS_FILE, JSON.stringify({ results: [ignored], last_run: '2026-11-27T00:00:00Z' }))
+  setExclusion('Sonarr:item1', 1, '', true)
+  assert.equal(committedResults().results[0].excluded, true)
+  setExclusion('Sonarr:item1', 1, '', false)
+  assert.equal(committedResults().results[0].excluded, false, 'the rules decide, not the saved flag')
+
+  const torrents = config({
+    sabnzbd_url: 'http://sab.test:8080/',
+    sabnzbd_key: 'sab-key',
+    download_mode: 'torrent_only',
+  })
+  usenet.configChanged(torrents, { ...torrents, download_mode: 'choose' })
+  await until(() => swept.length === 1)
+  assert.deepEqual(swept, [HASH], 'saving settings sweeps the restored season')
 })
 
 test('a replaced runtime writes nothing it had pending, as a process that exits', t => {
