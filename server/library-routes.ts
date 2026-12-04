@@ -1,21 +1,14 @@
 import { anilistRuntime } from './anilist.js'
 import { loadConfig } from './config.js'
-import { resultsForRequest } from './downloads.js'
 import { loadScanHistory } from './history.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
-import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges, withReleaseChanges } from './release-changes.js'
-import { clearSavedResults, loadLastResults, savedResultsInfo } from './results.js'
+import { clearResults, currentResults, savedResultsInfo } from './current-results.js'
+import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
 import { route, type Route } from './router.js'
 import { getState } from './scan-state.js'
-import {
-  applyUserRulesToResults,
-  setExclusion,
-  setSeasonMapping,
-  setTitleMapping,
-  validSeasonMappingIds,
-} from './user-rules.js'
+import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
 import type { ReleaseChange, ScannedDataInfo } from '../shared/contracts.js'
@@ -26,17 +19,7 @@ function requireIdleScan(): void {
 }
 
 export const libraryRoutes: Route[] = [
-  route('GET', '/api/results', ({ response }) => {
-    const state = getState()
-    const payload =
-      state.running || state.results.length
-        ? { results: state.results, last_run: state.last_run }
-        : loadLastResults() || { results: [], last_run: null }
-    sendJson(response, 200, {
-      ...payload,
-      results: applyUserRulesToResults(withReleaseChanges(payload.results)),
-    })
-  }),
+  route('GET', '/api/results', ({ response }) => sendJson(response, 200, currentResults())),
   route('GET', '/api/history', ({ response }) => sendJson(response, 200, { scans: loadScanHistory() })),
   route('GET', '/api/anilist/search', async ({ response, url }) => {
     const query = String(url.searchParams.get('q') || '').trim()
@@ -48,7 +31,7 @@ export const libraryRoutes: Route[] = [
     const data = await readJson(request)
     requireIdleScan()
     const libraryKey = String(data.library_key || '').trim()
-    const results = resultsForRequest().filter(result => result.library_key === libraryKey)
+    const results = currentResults().results.filter(result => result.library_key === libraryKey)
     if (!libraryKey || !results.length) throw new HttpError(404, 'Library title not found — run a scan first')
     if (data.season !== undefined) {
       const season = data.season
@@ -89,7 +72,7 @@ export const libraryRoutes: Route[] = [
       !libraryKey ||
       !Number.isInteger(season) ||
       season < 0 ||
-      !resultsForRequest().some(result => result.library_key === libraryKey && (result.season || 0) === season)
+      !currentResults().results.some(result => result.library_key === libraryKey && (result.season || 0) === season)
     ) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
@@ -148,7 +131,7 @@ export const libraryRoutes: Route[] = [
       throw new HttpError(409, 'Wait for the current scan to finish before clearing scanned data', { ok: false })
     const cleared = {
       cacheEntries: anilistRuntime().clear(),
-      results: clearSavedResults(),
+      results: clearResults(),
     }
     usenetRuntime().resultsChanged(loadConfig(), [], readLedger(), 'scanned data cleared')
     log(

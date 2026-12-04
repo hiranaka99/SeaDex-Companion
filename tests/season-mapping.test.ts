@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { cancelScan, getState, setState } from '../server/scan-state.js'
+import { committedResults, currentResults } from '../server/current-results.js'
+import { cancelScan, getState } from '../server/scan-state.js'
+import { seedResults } from './support/results.js'
 import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
 import { commonBestRelease, orderedPartReleases, pickBest } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
@@ -206,7 +208,7 @@ describe('release selection and combined cours', () => {
       },
     ])
 
-    const result = getState().results[0]
+    const result = currentResults().results[0]
     assert.equal(result.status, 'best')
     assert.deepEqual(result.owned_by_part, { '': ['IK'] })
   })
@@ -324,7 +326,6 @@ describe('release selection and combined cours', () => {
         },
       }),
       recordReleaseChanges: () => {},
-      saveLastResults: () => undefined,
       autoNotifyNew: async () => 0,
     }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
 
@@ -333,14 +334,14 @@ describe('release selection and combined cours', () => {
     assert.equal(partial.running, true)
     assert.equal(partial.progress, 1)
     assert.deepEqual(
-      partial.results.map(item => item.title),
+      currentResults().results.map(item => item.title),
       ['First'],
     )
 
     releaseSecondItem()
     await scan
     assert.deepEqual(
-      getState().results.map(item => item.title),
+      currentResults().results.map(item => item.title),
       ['First', 'Second'],
     )
   })
@@ -351,23 +352,23 @@ describe('release selection and combined cours', () => {
       [],
       [{ arr: 'Sonarr', id: 1, title: 'Preserved', seasons: { 1: { groups: ['A'], size: 100 } } }],
     )
-    const previous = getState().results
+    const previous = committedResults()
     await createScanService({
       seadexBest: async () => new Map(),
       localItems: async () => {
         throw new Error('Sonarr unavailable')
       },
       recordReleaseChanges: () => {},
-      saveLastResults: () => assert.fail('failed scans must not be saved'),
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
-    assert.deepEqual(getState().results, previous)
+    assert.deepEqual(committedResults(), previous, 'A failed scan commits nothing')
+    assert.deepEqual(currentResults(), previous)
     assert.match(getState().error || '', /Sonarr unavailable/)
   })
 
   test('preserves prior results when a scan is cancelled', async () => {
-    setState({ results: [{ key: 'old', title: 'Preserved' }], last_run: 'before' })
-    const previousResults = getState().results
+    seedResults([{ key: 'old', title: 'Preserved' }], 'before')
+    const previous = committedResults()
     let releaseScan!: () => void
     const blocked = new Promise<void>(resolve => {
       releaseScan = resolve
@@ -379,18 +380,18 @@ describe('release selection and combined cours', () => {
       },
       localItems: async () => [],
       recordReleaseChanges: () => {},
-      saveLastResults: () => assert.fail('cancelled scans must not be saved'),
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
     assert.equal(cancelScan(), true)
     releaseScan()
     await scan
     assert.equal(getState().cancelled, true)
-    assert.deepEqual(getState().results, previousResults)
+    assert.deepEqual(committedResults(), previous, 'A cancelled scan commits nothing')
+    assert.deepEqual(currentResults(), previous)
   })
 
   test('retains unscanned titles during an incremental webhook scan', async () => {
-    setState({ results: [{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }] })
+    seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
     await createScanService({
       seadexBest: async () => new Map(),
       localItems: async (_config, scope) => {
@@ -399,17 +400,16 @@ describe('release selection and combined cours', () => {
       },
       anilist: stubAniList({ chain: [] }),
       recordReleaseChanges: () => {},
-      saveLastResults: () => undefined,
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2] })
     assert.deepEqual(
-      getState().results.map(item => item.title),
+      currentResults().results.map(item => item.title),
       ['Existing', 'New'],
     )
   })
 
   test('preserves results from an unavailable integration', async () => {
-    setState({ results: [{ key: 'radarr-old', library_key: 'Radarr:item1', title: 'Movie', arr: 'Radarr' }] })
+    seedResults([{ key: 'radarr-old', library_key: 'Radarr:item1', title: 'Movie', arr: 'Radarr' }])
     const originalFetch = globalThis.fetch
     globalThis.fetch = async (input: string | URL | Request) => {
       if (String(input).includes('radarr')) return new Response('offline', { status: 503 })
@@ -420,7 +420,6 @@ describe('release selection and combined cours', () => {
       await createScanService({
         seadexBest: async () => new Map(),
         recordReleaseChanges: () => {},
-        saveLastResults: () => undefined,
         autoNotifyNew: async () => 0,
       }).run({
         ...DEFAULT_CONFIG,
@@ -430,7 +429,7 @@ describe('release selection and combined cours', () => {
         radarr_key: 'key',
       })
       assert.deepEqual(
-        getState().results.map(item => item.title),
+        currentResults().results.map(item => item.title),
         ['Movie'],
       )
       assert.match(getState().source_errors.Radarr, /HTTP 503/)
@@ -461,7 +460,7 @@ describe('release selection and combined cours', () => {
       },
     ])
 
-    const result = getState().results[0]
+    const result = currentResults().results[0]
     assert.equal(result.status, 'uncovered')
     assert.deepEqual(result.releases, [])
   })
@@ -483,7 +482,7 @@ describe('release selection and combined cours', () => {
     await scanWith(new Map([[101, listedEntry(101, release('Available', 12, true, 'a'))]]), chain, [
       { arr: 'Sonarr', id: 1, title: 'Split', seasons: { 1: { groups: ['Local'], size: 100 } } },
     ])
-    const result = getState().results[0]
+    const result = currentResults().results[0]
     assert.equal(result.status, 'partial')
     assert.equal(result.releases.length, 1)
     assert.equal(result.releases[0].part, 'Cour 1')
@@ -592,7 +591,7 @@ describe('release selection and combined cours', () => {
         seasons: { 2: { groups: ['MTBB'], size: 2500 } },
       },
     ])
-    const result = getState().results[0]
+    const result = currentResults().results[0]
     assert.equal(result.status, 'best')
     assert.equal(result.best_group, 'MTBB')
     assert.equal(result.best_size, 2500)
@@ -646,7 +645,7 @@ describe('release selection and combined cours', () => {
         seasons: { 1: { groups: ['ABdex'], size: 2500 }, 2: { groups: ['scoot'], size: 1200 } },
       },
     ])
-    const [seasonOne, seasonTwo] = getState().results
+    const [seasonOne, seasonTwo] = currentResults().results
     assert.deepEqual(seasonOne.anilist_ids, [140960, 142838])
     assert.equal(seasonOne.status, 'upgrade')
     assert.equal(seasonOne.best_group, 'ABdex + NAN0')
@@ -683,7 +682,7 @@ describe('release selection and combined cours', () => {
         seasons: { 1: { groups: ['Okay-Subs'], size: 14600 } },
       },
     ])
-    const result = getState().results[0]
+    const result = currentResults().results[0]
     assert.equal(result.status, 'best')
     assert.deepEqual(
       result.releases.map((item: JsonObject) => [item.kind, item.releaseGroup]),
@@ -701,7 +700,6 @@ async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], ite
     localItems: async () => items,
     anilist: stubAniList({ chain }),
     recordReleaseChanges: () => {},
-    saveLastResults: () => undefined,
     autoNotifyNew: async () => 0,
   }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
 }
@@ -807,14 +805,14 @@ describe('split seasons', () => {
 
   test('marks every season of a TVDB split as a split season, naming its sibling seasons', async () => {
     await scanWith(splitBest(), splitChain, [bleach({ 1: local(20), 2: local(21), 3: local(22), 4: local(13) })])
-    const bySeason = new Map(getState().results.map(result => [result.season, result]))
+    const bySeason = new Map(currentResults().results.map(result => [result.season, result]))
     for (const season of [1, 2, 3]) assert.deepEqual(bySeason.get(season)?.split_seasons, [1, 2, 3])
     assert.equal(bySeason.get(4)?.split_seasons, undefined)
   })
 
   test('names the split seasons each listed release covers, and offers the whole release only beyond this season', async () => {
     await scanWith(splitBest(), splitChain, [bleach({ 1: local(20), 2: local(21), 3: local(22) })])
-    const [s1, s2, s3] = getState().results
+    const [s1, s2, s3] = currentResults().results
     assert.deepEqual(wholeOf(s1, 'Complete'), { seasons: [1, 2, 3], held: [] })
     assert.deepEqual(wholeOf(s3, 'Complete'), { seasons: [1, 2, 3], held: [] })
     // ASC stops at episode 41, so it covers the first two split seasons only.
@@ -833,7 +831,7 @@ describe('split seasons', () => {
     await scanWith(splitBest(), splitChain, [
       bleach({ 1: local(20, ['ASC']), 2: local(21, ['Complete']), 3: local(22, ['Complete']) }),
     ])
-    const [s1, s2] = getState().results
+    const [s1, s2] = currentResults().results
     assert.deepEqual(wholeOf(s1, 'Complete'), { seasons: [1, 2, 3], held: [2, 3] })
     assert.deepEqual(wholeOf(s2, 'ASC'), { seasons: [1, 2], held: [1] })
   })
@@ -859,7 +857,7 @@ describe('split seasons', () => {
     await scanWith(best, chain, [
       { arr: 'Sonarr', id: 10, title: 'SPY x FAMILY', slug: 'spy-x-family', seasons: { 1: local(25), 2: local(12) } },
     ])
-    for (const result of getState().results) {
+    for (const result of currentResults().results) {
       assert.equal(result.split_seasons, undefined)
       for (const item of result.releases) assert.equal(item.whole_release, undefined)
     }

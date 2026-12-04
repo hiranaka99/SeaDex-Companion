@@ -6,7 +6,9 @@ import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService } from '../server/scan.js'
+import { currentResults } from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
+import { seedResults } from './support/results.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
@@ -225,18 +227,18 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
       candidate.torrent_files = [{ hash, files: candidate.source_files! }]
       sources.set(id, seadexEntry([candidate], { url: `https://seadex.moe/${id}` }))
     }
-    setState({ running: false, results: [], error: null })
+    setState({ running: false, error: null })
+    seedResults([])
     await createScanService({
       localItems: async () => [item],
       seadexBest: async () => sources,
       loadUserRules: () => ({ mappings: {}, season_mappings: { 'Sonarr:item1:2': [100] }, exclusions: [] }),
       anilist,
       recordReleaseChanges: () => {},
-      saveLastResults: () => {},
       autoNotifyNew: async () => 0,
       recordScanHistory: (comparison, at) => buildScanHistoryEntry(comparison, at),
     }).run(DEFAULT_CONFIG)
-    const results = getState().results
+    const results = currentResults().results
     assert.equal(getState().error, null)
     assert.equal(results.length, 17)
     assert.equal(groupResults(results).length, 1)

@@ -8,7 +8,9 @@ import { buildScanHistoryEntry } from '../server/history.js'
 import type { ScanHistoryEntry } from '../shared/contracts.js'
 import { fetchWithTimeout, scanRequests, sleep } from '../server/http.js'
 import { createScanService } from '../server/scan.js'
+import { committedResults, currentResults } from '../server/current-results.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
+import { seedResults } from './support/results.js'
 
 const pageData = (totalPages = 1, id = 42) => ({ totalPages, items: [{ alID: id }] })
 
@@ -207,8 +209,7 @@ test('catalog cancellation interrupts an in-flight request without retrying', as
 test('scan cancellation interrupts catalog backoff and preserves previous results', async () => {
   const before = getState()
   let waiting!: () => void,
-    calls = 0,
-    saved = false
+    calls = 0
   const ready = new Promise<void>(resolve => {
     waiting = resolve
   })
@@ -227,28 +228,25 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
     seadexBest: () => seadexBest({ loadPage }),
     localItems: async () => assert.fail('Cancelled catalog must not start library loading'),
     recordReleaseChanges: () => {},
-    saveLastResults: () => {
-      saved = true
-    },
     recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
   })
   try {
-    setState({ results: [{ key: 'existing', title: 'Existing results' }], last_run: 'previous successful scan' })
-    const previous = getState()
+    seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+    const previous = committedResults()
     const pending = service.run(DEFAULT_CONFIG)
     await ready
     assert.equal(cancelScan(), true)
     await pending
     assert.equal(calls, 1)
-    assert.equal(saved, false)
-    assert.deepEqual(getState().results, previous.results)
-    assert.equal(getState().last_run, previous.last_run)
+    assert.deepEqual(committedResults(), previous, 'Nothing is committed')
+    assert.deepEqual(currentResults(), previous)
     assert.equal(getState().cancelled, true)
     assert.equal(history?.outcome, 'cancelled')
     assert.deepEqual(history?.changes, [], 'A cancelled scan compares the previous results with themselves')
   } finally {
     setState(before)
+    seedResults([])
   }
 })
 
@@ -259,26 +257,21 @@ test('exhausted catalog retries preserve previous scan results and record useful
       throw new TypeError('fetch failed')
     },
   ])
-  let saved = false,
-    history: ScanHistoryEntry | undefined
+  let history: ScanHistoryEntry | undefined
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage: client.loadPage }),
     localItems: async () => assert.fail('Failed catalog must not start library loading'),
     recordReleaseChanges: () => {},
-    saveLastResults: () => {
-      saved = true
-    },
     recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
   })
   try {
-    setState({ results: [{ key: 'existing', title: 'Existing results' }], last_run: 'previous successful scan' })
-    const previous = getState()
+    seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+    const previous = committedResults()
     await service.run(DEFAULT_CONFIG, 'scheduled')
     assert.equal(client.calls(), 3)
-    assert.equal(saved, false)
-    assert.deepEqual(getState().results, previous.results)
-    assert.equal(getState().last_run, previous.last_run)
+    assert.deepEqual(committedResults(), previous, 'Nothing is committed')
+    assert.deepEqual(currentResults(), previous)
     assert.equal(getState().running, false)
     assert.equal(getState().cancelled, false)
     assert.match(getState().error!, /SeaDex catalog page 1, attempt 3\/3: fetch failed/)
@@ -287,6 +280,7 @@ test('exhausted catalog retries preserve previous scan results and record useful
     assert.deepEqual(history?.changes, [])
   } finally {
     setState(before)
+    seedResults([])
   }
 })
 

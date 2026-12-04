@@ -15,7 +15,8 @@ import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../serve
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { matchRoute } from '../server/router.js'
-import { autocheckState, setState } from '../server/scan-state.js'
+import { autocheckState } from '../server/scan-state.js'
+import { seedResults } from './support/results.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { usenetPrefetchProgress, usenetSearchStatus } from '../server/usenet-prefetch.js'
@@ -498,8 +499,8 @@ test('the search status reports eligible and pending sources and the latest summ
   )
   await until(() => hashLookups(fake).length === 1 && !usenetPrefetchProgress().running)
   const results = [...searched, privateRow('Gamma'), fallback.row, unknownHash.row]
-  setState({ results })
-  t.after(() => setState({ results: [] }))
+  seedResults(results)
+  t.after(() => seedResults([]))
   fake.calls.length = 0
 
   const answer = await searchStatusRoute()

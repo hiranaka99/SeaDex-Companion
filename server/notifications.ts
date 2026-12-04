@@ -1,6 +1,5 @@
 import { NOTIFIED_FILE } from './paths.js'
 import { loadStringSet, writeJsonAtomic } from './persistence.js'
-import { applyUserRulesToResults } from './user-rules.js'
 import { describeResultChange, type ScanComparison } from './scan-comparison.js'
 import { fetchWithTimeout, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
@@ -200,8 +199,8 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
 }
 
 /**
- * Announces the seasons of a scan's results that have wanted parts and were not announced yet. The scan's
- * comparison says what changed for each: a regression replaces the change details, a first scan has none.
+ * Announces the seasons of a scan's results that have wanted parts and were not announced yet. The results come
+ * with the ignore rules applied, as the current results give them (`committedResults`). The scan's comparison says what changed for each: a regression replaces the change details, a first scan has none.
  */
 export async function autoNotifyNew(
   config: Config,
@@ -228,9 +227,7 @@ export async function autoNotifyNew(
   }
   if (!config.notify_enabled) return skip('INFO', 'Discord notifications skipped: disabled in configuration')
   if (!config.webhook) return skip('WARNING', 'Discord notifications skipped: no webhook is configured')
-  const fresh = applyUserRulesToResults(results).filter(
-    result => result.key && !notified.has(result.key) && wantedParts(result).length > 0,
-  )
+  const fresh = results.filter(result => result.key && !notified.has(result.key) && wantedParts(result).length > 0)
   if (!fresh.length) return skip('INFO', 'Discord notifications: no new upgrades to send')
   const payload: NotifiedResult[] = fresh.map(result => {
     const season = comparison.seasonOf(result)

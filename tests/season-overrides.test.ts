@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { clearSavedResults } from '../server/results.js'
+import { clearResults, currentResults } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { getState, setState } from '../server/scan-state.js'
@@ -49,7 +49,8 @@ const catalog = (id: number): SeaDexEntry =>
   )
 
 async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
-  setState({ running: false, results: [] })
+  setState({ running: false })
+  clearResults()
   await createScanService({
     localItems: async () => [
       { arr: 'Sonarr', id: 10, title: 'Cyberpunk: Edgerunners', seasons: { 1: local, 2: local } },
@@ -58,13 +59,12 @@ async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
     seadexBest: async () => new Map([100, 200, 201, 900].map(id => [id, catalog(id)])),
     loadUserRules: () => rules,
     recordReleaseChanges: () => {},
-    saveLastResults: () => {},
     autoNotifyNew: async () => 0,
     recordScanHistory: (comparison, runAt) => buildScanHistoryEntry(comparison, runAt),
     ...overrides,
   }).run(DEFAULT_CONFIG)
   assert.equal(getState().error, null)
-  return getState().results
+  return currentResults().results
 }
 
 test('a disconnected second season resolves independently without changing season one', async () => {
@@ -215,7 +215,7 @@ test('season mappings survive rule reloads and clearing scan caches, including l
     rules.season_mappings = { 'Sonarr:item10:2': [201, 200] }
     saveUserRules(rules, file)
     createAniList({ cacheFile: join(dir, 'cache.json') }).clear()
-    assert.equal(clearSavedResults(join(dir, 'results.json')), 0)
+    clearResults()
     assert.deepEqual(loadUserRules(file), rules)
     writeFileSync(
       file,

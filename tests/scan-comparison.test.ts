@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compareScans, type ScanComparison } from '../server/scan-comparison.js'
 import { createScanService } from '../server/scan.js'
-import { getState, setState } from '../server/scan-state.js'
+import { currentResults } from '../server/current-results.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { resultItem } from './support/results.js'
+import { resultItem, seedResults } from './support/results.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
 const release = (group: string, changes: Partial<Release> = {}): Release => ({
@@ -174,7 +174,7 @@ test('a large library is compared in one pass', () => {
 test('a scan hands one comparison to release changes, history and notifications', async () => {
   resetRuntimeForTests()
   const previous = season({ arr: 'Sonarr' })
-  setState({ results: [previous] })
+  seedResults([previous])
   const received: ScanComparison[] = []
   let notified: ResultItem[] = []
   try {
@@ -188,7 +188,6 @@ test('a scan hands one comparison to release changes, history and notifications'
       recordReleaseChanges: comparison => {
         received.push(comparison)
       },
-      saveLastResults: () => {},
       recordScanHistory: comparison => {
         received.push(comparison)
         return {} as never
@@ -201,7 +200,7 @@ test('a scan hands one comparison to release changes, history and notifications'
     }).run(DEFAULT_CONFIG)
     assert.equal(received.length, 3)
     assert.ok(received.every(comparison => comparison === received[0]))
-    assert.deepEqual(notified, getState().results, 'Notifications read the scan results they are given')
+    assert.deepEqual(notified, currentResults().results, 'Notifications read the scan results they are given')
     assert.equal(received[0].removed[0]?.title, previous.title, 'The title no longer in Sonarr was removed')
   } finally {
     resetRuntimeForTests()

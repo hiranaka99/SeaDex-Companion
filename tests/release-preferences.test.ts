@@ -9,8 +9,8 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
 import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.js'
+import { commitResults, currentResults, loadResultSettings } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
-import { saveLastResults } from '../server/results.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
@@ -735,16 +735,18 @@ test('results saved under an earlier season scope make the next scan a baseline'
   try {
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
-    const { results } = getState()
+    const { results } = currentResults()
     assert.ok(results.length)
     // The private-mode signature results were saved with before the season scope had a version.
-    saveLastResults(results, new Date().toISOString(), { settings: { assessment: `[${preferences},true]` } })
+    commitResults(normalizeResults(results), new Date().toISOString(), {
+      settings: { assessment: `[${preferences},true]` },
+    })
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     // The version before the current one listed, selected or picked other releases.
-    saveLastResults(getState().results, new Date().toISOString(), {
+    commitResults(normalizeResults(currentResults().results), new Date().toISOString(), {
       settings: { assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]` },
     })
     resetRuntimeForTests()
@@ -796,10 +798,6 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
       // A baseline because the settings changed; a first scan is one anyway.
       baseline = comparison.baseline && !comparison.firstScan
     },
-    saveLastResults: (results, lastRun, options) => {
-      saves.push({ baseline, assessment: options?.settings?.assessment })
-      saveLastResults(results, lastRun, options)
-    },
   })
   const config: Config = {
     ...DEFAULT_CONFIG,
@@ -811,7 +809,11 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const scan = async (changes: Partial<Config> = {}, scope: ScanScope = {}) => {
     await service.run({ ...config, ...changes }, 'manual', scope)
     assert.equal(getState().error, null)
-    return { ...saves.at(-1), target: getState().results[0].releases.find(release => release.target)?.releaseGroup }
+    saves.push({ baseline, assessment: loadResultSettings().settings?.assessment })
+    return {
+      ...saves.at(-1),
+      target: currentResults().results[0].releases.find(release => release.target)?.releaseGroup,
+    }
   }
   const covered = assessmentSignature(config, ['ab'])
   const uncovered = assessmentSignature(config, [])

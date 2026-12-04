@@ -27,7 +27,7 @@ import {
   type DownloadClients,
   type LiveJob,
 } from './download-client-types.js'
-import { resultsForRequest } from './downloads.js'
+import { currentResults } from './current-results.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
@@ -323,7 +323,7 @@ export async function collectDownloadProgress(config: Config, clients: DownloadC
 
 export async function listCancelable(config: Config, clients: DownloadClients): Promise<CancelableDownloads> {
   const progress = await collectDownloadProgress(config, clients)
-  const results = resultsForRequest()
+  const results = currentResults().results
   const items: CancelableDownload[] = []
   for (const view of Object.values(progress.downloads)) {
     if (!isCancelable(view)) continue

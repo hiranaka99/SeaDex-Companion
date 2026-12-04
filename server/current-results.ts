@@ -1,0 +1,244 @@
+/**
+ * The current results: the one owner of the scan results every reader sees, in memory and in
+ * `last_results.json`.
+ *
+ * A scan publishes its growing snapshot while it runs and commits its results when it finishes; clearing
+ * scanned data empties both. Two reads answer every caller:
+ *
+ * - `currentResults()`: what the library shows. The running scan's snapshot, otherwise the committed results.
+ * - `committedResults()`: the results of the last finished scan, as saved. The Usenet sweep, its cache retention,
+ *   notifications, status tags and the next scan's comparison read these, never a scan's partial snapshot.
+ *
+ * Both reads apply the user's ignore rules (`excluded`, `excluded_parts`) and the unseen release changes
+ * (`unseen_changes`) as they stand now. Those fields only exist in what readers receive: what is published or
+ * committed has passed through `normalizeResults`, which keeps none of them, so a stored result never carries a
+ * stale ignore flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so
+ * readers must not modify them.
+ */
+import { normalizeResults } from './result-model.js'
+import type { ResultItem, JsonObject } from './types.js'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
+import { readJson, writeJsonAtomic } from './persistence.js'
+import { withReleaseChanges } from './release-changes.js'
+import { setState } from './scan-state.js'
+import { applyUserRulesToResults } from './user-rules.js'
+
+/** Signatures of the settings the saved results were computed under. */
+export interface ResultSettings {
+  assessment?: string
+  library?: string
+}
+
+/** Results as readers receive them, with the ignore rules and unseen release changes applied. */
+export interface ResultsView {
+  results: ResultItem[]
+  /** When the committed results were computed; null before the first finished scan. */
+  last_run: string | null
+}
+
+interface SavedResults {
+  results: ResultItem[]
+  last_run: string | null
+  settings?: ResultSettings
+}
+
+/** The running scan's snapshot, or null when readers see the committed results. */
+let published: ResultItem[] | null = null
+/** Moves with every publish, commit, discard and clear. */
+let revisionCount = 0
+
+/**
+ * The parsed results file, kept until the file changes. It can take tens of milliseconds to parse and normalize,
+ * and a commit puts what it wrote here instead of reading it back.
+ */
+let savedResults: { stamp: string; value: SavedResults | null } | null = null
+/** The settings signatures and result count of the results file, kept until the file changes. */
+let savedSettings: { stamp: string; value: { count: number; settings?: ResultSettings } } | null = null
+/**
+ * Each result's view and each array's, kept while the user rules and unseen release changes stay as they were.
+ * A result keeps its view object across a running scan's snapshots, so reading one copies no earlier title.
+ */
+let resultViews = new WeakMap<ResultItem, { stamp: string; value: ResultItem }>()
+let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] }>()
+
+function fileStamp(file: string): string {
+  try {
+    const stat = statSync(file)
+    return `${stat.ino}:${stat.mtimeMs}:${stat.size}`
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Changes whenever what the reads return may have changed: results published, committed, discarded or cleared,
+ * the results file replaced, or the user rules or unseen release changes written.
+ */
+export function resultsRevision(): string {
+  return `${revisionCount}:${fileStamp(RESULTS_FILE)}:${decorationStamp()}`
+}
+
+/** What a result's view depends on besides the result itself. */
+const decorationStamp = (): string => `${fileStamp(USER_RULES_FILE)}:${fileStamp(RELEASE_CHANGES_FILE)}`
+
+function view(results: ResultItem[]): ResultItem[] {
+  const stamp = decorationStamp()
+  const cached = arrayViews.get(results)
+  if (cached?.stamp === stamp) return cached.value
+  const stale = results.filter(result => resultViews.get(result)?.stamp !== stamp)
+  if (stale.length) {
+    const values = applyUserRulesToResults(withReleaseChanges(stale))
+    for (const [index, result] of stale.entries()) resultViews.set(result, { stamp, value: values[index] })
+  }
+  const value = results.map(result => resultViews.get(result)!.value)
+  arrayViews.set(results, { stamp, value })
+  return value
+}
+
+/** What the library shows: the running scan's snapshot, otherwise the committed results. */
+export function currentResults(): ResultsView {
+  const committed = loadSaved()
+  return {
+    results: view(published ?? committed?.results ?? []),
+    last_run: committed?.last_run ?? null,
+  }
+}
+
+/** The results of the last finished scan, as saved. */
+export function committedResults(): ResultsView {
+  const committed = loadSaved()
+  return { results: view(committed?.results ?? []), last_run: committed?.last_run ?? null }
+}
+
+/**
+ * Shows a running scan's snapshot in place of the committed results. The snapshot must have passed through
+ * `normalizeResults`, and a published array must never change afterwards: publish a new one instead.
+ */
+export function publishResults(snapshot: ResultItem[]): void {
+  published = snapshot
+  revisionCount += 1
+}
+
+/** Drops a snapshot that will not be committed, as when a scan fails or is cancelled. */
+export function discardPublishedResults(): void {
+  if (!published) return
+  published = null
+  revisionCount += 1
+}
+
+/**
+ * Writes a finished scan's results, which must have passed through `normalizeResults`, with the signatures of
+ * the settings they were computed under, and makes them the current and committed results. When the write
+ * fails, nothing changes.
+ */
+export function commitResults(
+  results: ResultItem[],
+  lastRun: string,
+  options: { settings?: ResultSettings } = {},
+): void {
+  writeJsonAtomic(RESULTS_FILE, {
+    results,
+    last_run: lastRun,
+    ...(options.settings ? { settings: options.settings } : {}),
+  })
+  const stamp = fileStamp(RESULTS_FILE)
+  savedResults = {
+    stamp,
+    value: { results, last_run: lastRun, ...(options.settings ? { settings: options.settings } : {}) },
+  }
+  // The status poll asks for these right after a scan; they are known here without reading the file back.
+  savedSettings = {
+    stamp,
+    value: { count: results.length, ...(options.settings ? { settings: options.settings } : {}) },
+  }
+  published = null
+  revisionCount += 1
+}
+
+function loadSaved(): SavedResults | null {
+  // Stamped before reading, so a file replaced during the read is read again next time.
+  const stamp = fileStamp(RESULTS_FILE)
+  if (savedResults?.stamp !== stamp) savedResults = { stamp, value: readSaved() }
+  return savedResults.value
+}
+
+function readSaved(): SavedResults | null {
+  const saved = readJson<JsonObject | null>(RESULTS_FILE, null)
+  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.results)) return null
+  return {
+    results: normalizeResults(saved.results),
+    last_run: typeof saved.last_run === 'string' ? saved.last_run : null,
+    ...settingsOf(saved),
+  }
+}
+
+function settingsOf(saved: JsonObject): { settings?: ResultSettings } {
+  const settings =
+    saved.settings && typeof saved.settings === 'object' && !Array.isArray(saved.settings)
+      ? (saved.settings as JsonObject)
+      : null
+  if (!settings) return {}
+  return {
+    settings: {
+      ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
+      ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
+    },
+  }
+}
+
+/**
+ * The settings signatures of the saved results, without normalizing the results themselves. The file is only
+ * parsed again after it changed: the answer is asked for whenever results, rules or reviewed changes move.
+ */
+export function loadResultSettings(): { count: number; settings?: ResultSettings } {
+  const stamp = fileStamp(RESULTS_FILE)
+  if (savedSettings?.stamp !== stamp) savedSettings = { stamp, value: readResultSettings() }
+  return savedSettings.value
+}
+
+function readResultSettings(): { count: number; settings?: ResultSettings } {
+  const saved = readJson<JsonObject | null>(RESULTS_FILE, null)
+  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.results)) return { count: 0 }
+  return { count: saved.results.length, ...settingsOf(saved) }
+}
+
+export function savedResultsInfo(): {
+  results: number
+  last_run: string | null
+  valid: boolean
+} {
+  let saved: JsonObject | null = null
+  const resultsExists = existsSync(RESULTS_FILE)
+  let resultsValid = true
+  try {
+    if (resultsExists) saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as JsonObject
+  } catch {
+    resultsValid = false
+  }
+  const resultsShapeValid =
+    !resultsExists ||
+    (saved !== null &&
+      typeof saved === 'object' &&
+      Array.isArray(saved.results) &&
+      (saved.last_run == null || typeof saved.last_run === 'string'))
+  return {
+    results: Array.isArray(saved?.results) ? saved.results.length : 0,
+    last_run: typeof saved?.last_run === 'string' ? saved.last_run : null,
+    valid: resultsValid && resultsShapeValid,
+  }
+}
+
+/** Empties the saved and the current results, and returns how many results the file held. */
+export function clearResults(): number {
+  const info = savedResultsInfo()
+  savedResults = null
+  savedSettings = null
+  resultViews = new WeakMap()
+  arrayViews = new WeakMap()
+  published = null
+  revisionCount += 1
+  writeJsonAtomic(RESULTS_FILE, { results: [], last_run: null }, true)
+  setState({ progress: 0, total: 0, message: 'Idle', error: null })
+  return info.results
+}

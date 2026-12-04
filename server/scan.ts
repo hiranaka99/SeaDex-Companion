@@ -1,12 +1,18 @@
 import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
-import { beginScan, endScan, getState, setNormalizedResults, setState } from './scan-state.js'
+import { beginScan, endScan, getState, setState } from './scan-state.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import { loadLastResults, saveLastResults } from './results.js'
+import {
+  commitResults,
+  committedResults,
+  discardPublishedResults,
+  loadResultSettings,
+  publishResults,
+} from './current-results.js'
 import { normalizeResults } from './result-model.js'
-import { loadUserRules, libraryItemKey, seasonMappingKey, applyUserRulesToResults } from './user-rules.js'
+import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans } from './scan-comparison.js'
@@ -141,7 +147,6 @@ export interface ScanDependencies {
   seadexBest?: typeof seadexBest
   localItems?: (config: Config, scope?: ScanScope) => Promise<LocalItem[]>
   anilist?: AniListScanner
-  saveLastResults?: typeof saveLastResults
   /** Adds the scan's release changes and regressions to the changes waiting for review. */
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
@@ -160,7 +165,6 @@ export interface ScanDependencies {
 export function createScanService(overrides: ScanDependencies = {}) {
   const dependencies = {
     seadexBest,
-    saveLastResults,
     recordReleaseChanges,
     autoNotifyNew,
     loadUserRules,
@@ -246,8 +250,8 @@ async function performScan(
       `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
     )
     setState({ total: items.length })
-    const saved = loadLastResults()
-    const previousResults = previousState.results.length ? previousState.results : saved?.results || []
+    const saved = loadResultSettings()
+    const previousResults = committedResults().results
     const rules = dependencies.loadUserRules()
     const trackers = normalizeTrackerMode(config.tracker_mode)
     // Reachable-tracker mode judges against what Prowlarr covers now. A scan of single titles accepts a recent list.
@@ -259,7 +263,7 @@ async function performScan(
       coveredTrackers = await readCoveredTrackers(prowlarr, best, dependencies.prowlarrIndexers, {
         fresh: !scoped,
         signal: controller.signal,
-        savedSignature: saved?.settings?.assessment,
+        savedSignature: saved.settings?.assessment,
       })
       log('INFO', `Private trackers Prowlarr can reach: ${coveredTrackers.join(', ') || 'none'}`)
     }
@@ -276,7 +280,7 @@ async function performScan(
     // Results judged under other preferences are a new baseline: their differences are neither SeaDex changes nor regressions.
     const settingsChanged =
       previousResults.length > 0 &&
-      (saved?.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
+      (saved.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
     // Reuse saved title matches and sequel IDs to refresh the library in 50-entry batches.
     // Unknown titles still go through the normal title matching rules.
     const warmIds: number[] = []
@@ -346,36 +350,37 @@ async function performScan(
       results.push(
         ...assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
       )
-      // A new array each time, so a snapshot already handed to scan state never changes under its readers.
+      // A new array each time, so a published snapshot never changes under its readers.
       published = published.concat(normalizeResults(results.slice(firstResult)))
-      setNormalizedResults(published, { progress: itemIndex + 1 })
+      publishResults(published)
+      setState({ progress: itemIndex + 1 })
     }
     if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     const lastRun = timestamp()
-    // Compare and persist the same normalized snapshot used by scan state.
+    // Compare and commit one normalized set of results, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
-    const finalResults = normalizeResults(applyUserRulesToResults([...retainedResults, ...results], rules))
-    setState({
-      progress: items.length,
-      message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
-      results: finalResults,
-      last_run: lastRun,
-      source_errors: sourceErrors,
-    })
+    const finalResults = normalizeResults([...retainedResults, ...results])
     // Release changes, history and notifications all read this one comparison with the previous results.
     const comparison = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
     dependencies.recordReleaseChanges(comparison)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
-    const resultSettings = scoped ? saved?.settings : signatures
-    dependencies.saveLastResults(finalResults, lastRun, resultSettings ? { settings: resultSettings } : {})
+    const resultSettings = scoped ? saved.settings : signatures
+    commitResults(finalResults, lastRun, resultSettings ? { settings: resultSettings } : {})
+    setState({
+      progress: items.length,
+      message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
+      source_errors: sourceErrors,
+    })
+    // What follows reads the results with the ignore rules and unseen changes applied, as every reader does.
+    const committed = committedResults().results
     try {
-      dependencies.onScanFinished(config, finalResults)
+      dependencies.onScanFinished(config, committed)
     } catch (error) {
       log('WARNING', `Usenet prefetch after scan could not start: ${errorMessage(error)}`)
     }
     try {
-      dependencies.settleImports(finalResults)
+      dependencies.settleImports(committed)
     } catch (error) {
       log('WARNING', `Could not update import tracking: ${errorMessage(error)}`)
     }
@@ -394,7 +399,7 @@ async function performScan(
       await dependencies.syncArrTags(config, {
         items,
         outOfScope: loaded.outOfScope,
-        results: finalResults,
+        results: committed,
         sourceErrors,
       })
     } catch (error) {
@@ -406,7 +411,7 @@ async function performScan(
     stage = 'sending notifications'
     if (!Object.keys(sourceErrors).length) {
       try {
-        await dependencies.autoNotifyNew(config, finalResults, comparison)
+        await dependencies.autoNotifyNew(config, committed, comparison)
       } catch (error) {
         log(
           'WARNING',
@@ -432,6 +437,7 @@ async function performScan(
     const cancelled = controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
     const message = errorMessage(error)
     const outcome = cancelled ? 'cancelled' : 'failed'
+    discardPublishedResults()
     if (cancelled) {
       log('INFO', `Scan cancelled while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s`)
       setState({ ...previousState, running: true, cancelled: true, error: null, message: 'Scan cancelled' })
@@ -443,7 +449,7 @@ async function performScan(
       try {
         // The previous results compared with themselves: the scan changed nothing.
         dependencies.recordScanHistory(
-          compareScans(previousState.results, previousState.results),
+          compareScans(committedResults().results, committedResults().results),
           timestamp(),
           HISTORY_FILE,
           trigger,
