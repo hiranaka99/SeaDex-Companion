@@ -24,6 +24,7 @@ import {
   scanTimes,
   sectionRows,
   summarizeChanges,
+  upgradeSeasonCount,
   visitDigest,
   type HistoryRow,
 } from '../history'
@@ -64,6 +65,7 @@ const totalFilters: Record<string, LibraryFilterRequest> = {
   best: { status: 'best' },
   missing: { status: 'missing' },
   partial: { status: 'partial' },
+  review: { status: 'review' },
 }
 const outcomeLabel: Record<string, string> = { failed: 'Failed', partial: 'Partial', cancelled: 'Cancelled' }
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -664,13 +666,11 @@ function VisitSummary({
   onShowAttention,
   onOpenLibrary,
 }: VisitSummaryProps) {
-  const digest = useMemo(() => visitDigest(scans, seenId), [scans, seenId])
+  // Once the library has loaded, the digest keeps only what is still true of it.
+  const currentResult = library.known ? library.currentResult : undefined
+  const digest = useMemo(() => visitDigest(scans, seenId, currentResult), [scans, seenId, currentResult])
   if (!digest) return null
-  // Once the library has loaded, keep only what is still true of it.
-  const stillIs = (change: ScanHistoryChange, status: string) =>
-    !library.known || library.currentResult(change)?.status === status
-  const upgrades = digest.upgrades.filter(change => stillIs(change, 'upgrade'))
-  const resolved = digest.resolved.filter(change => stillIs(change, 'best'))
+  const { upgrades, resolved } = digest
   const failed = digest.attention.filter(scan => scan.outcome === 'failed').length
   const incomplete = digest.attention.length - failed
   const newest = digest.scans[0]
@@ -709,7 +709,7 @@ function VisitSummary({
     )
   }
   const calm = !upgrades.length && !resolved.length && !digest.attention.length
-  const upgradeCount = results.filter(result => result.status === 'upgrade').length
+  const upgradeCount = upgradeSeasonCount(results)
   return (
     <section
       aria-labelledby="history-digest-title"
@@ -962,7 +962,7 @@ export default function HistoryTab({
       const kind = historyStatusKind(status)
       if (count > 0) merged.set(kind, (merged.get(kind) || 0) + count)
     }
-    return [...merged].map(([status, count]) => ({ status, count, label: lowerFirst(statusLabel[status] || status) }))
+    return [...merged].map(([status, count]) => ({ status, count, label: lowerFirst(statusLabel(status)) }))
   }, [scans])
   const resetFilters = () => {
     setQuery('')

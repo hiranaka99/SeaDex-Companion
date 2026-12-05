@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans, describeResultChange, type ScanComparison } from '../server/scan-comparison.js'
 import { createScanService } from '../server/scan.js'
 import { currentResults } from '../server/current-results.js'
@@ -255,4 +256,11 @@ test('scan history names the parts that became unavailable or covered, the unnam
     ['Cour 2 no longer available on SeaDex'],
     'A part already outside the preferences is not announced again',
   )
+})
+
+test('scan history records a season with an unconfirmed match as needing review', () => {
+  const unmatched = season({ status: 'missing', match_status: 'unmatched', releases: [] })
+  const entry = buildScanHistoryEntry(compareScans([], [unmatched]), '2026-12-06 10:00:00')
+  assert.equal(entry.changes[0]?.to, 'review')
+  assert.deepEqual(entry.counts, { review: 1 })
 })

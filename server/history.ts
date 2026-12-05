@@ -1,7 +1,7 @@
 import { HISTORY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
-import { upgradeAvailable } from '../shared/season-status.js'
 import { isRecord } from '../shared/guards.js'
+import { seasonHistoryStatus } from '../shared/season-status.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import { describeResultChange, resultIdentity, type ScanComparison } from './scan-comparison.js'
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry, ScanTrigger } from '../shared/contracts.js'
@@ -15,11 +15,6 @@ export interface ScanRunMetadata {
   error?: string
 }
 
-/** A partial season with an open upgrade counts as an upgrade in history. */
-function automationStatus(result: ResultItem): string {
-  return upgradeAvailable(result) ? 'upgrade' : result.status || 'unknown'
-}
-
 /** One scan's entry in history: how statuses moved, which seasons are new or removed, and what changed. */
 export function buildScanHistoryEntry(
   comparison: ScanComparison,
@@ -29,7 +24,7 @@ export function buildScanHistoryEntry(
 ): ScanHistoryEntry {
   const counts: Record<string, number> = {}
   for (const { current } of comparison.seasons)
-    counts[automationStatus(current)] = (counts[automationStatus(current)] || 0) + 1
+    counts[seasonHistoryStatus(current)] = (counts[seasonHistoryStatus(current)] || 0) + 1
   const changes: ScanHistoryChange[] = []
   const describe = (result: ResultItem) => ({
     library_key: result.library_key,
@@ -40,12 +35,12 @@ export function buildScanHistoryEntry(
     best_group: result.best_group || null,
   })
   for (const { current: result, previous: old, releaseChanges, regression } of comparison.seasons) {
-    const to = automationStatus(result)
+    const to = seasonHistoryStatus(result)
     if (!old) {
       changes.push({ type: 'new', ...describe(result), details: describeResultChange(null, result), from: null, to })
       continue
     }
-    const from = automationStatus(old)
+    const from = seasonHistoryStatus(old)
     if (from === to && (old.best_group || '') === (result.best_group || '') && !releaseChanges.length) continue
     const type = regression
       ? 'regression'
@@ -70,7 +65,7 @@ export function buildScanHistoryEntry(
     })
   }
   for (const result of comparison.removed)
-    changes.push({ type: 'removed', ...describe(result), details: [], from: automationStatus(result), to: null })
+    changes.push({ type: 'removed', ...describe(result), details: [], from: seasonHistoryStatus(result), to: null })
   const sourceErrors = metadata.sourceErrors || {}
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,

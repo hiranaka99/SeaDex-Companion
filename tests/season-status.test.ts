@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonParts } from '../shared/season-parts.js'
-import { partStatus, seasonStatus, titleStatus } from '../shared/season-status.js'
+import { partStatus, savedHistoryStatus, seasonStatus, titleStatus } from '../shared/season-status.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
 /**
@@ -539,4 +539,17 @@ describe('why SeaDex offers a season nothing', () => {
   ]
   for (const { name, season: result, unavailable: expected } of cases)
     test(name, () => assert.equal(seasonStatus(result).unavailable, expected))
+})
+
+describe('a status saved in scan history', () => {
+  const rows: Array<[string, string | undefined]> = [
+    ['upgrade', 'upgrade'],
+    ['best', 'best'],
+    ['partial', 'partial'],
+    ['missing', 'missing'],
+    ['uncovered', 'missing'],
+    ['review', 'review'],
+    ['unknown', undefined],
+  ]
+  for (const [saved, expected] of rows) test(saved, () => assert.equal(savedHistoryStatus(saved), expected))
 })
