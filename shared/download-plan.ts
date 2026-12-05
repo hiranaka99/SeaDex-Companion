@@ -42,15 +42,10 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   status: string
   upgrade_available?: boolean
   excluded?: boolean
-  excluded_parts?: string[]
   precise_part_ownership?: boolean
-  owned_by_part?: Record<string, string[]>
-  have_by_part?: Record<string, string[]>
   have?: string[]
   /** The season's parts in layout order, as the season-parts reader reads them. */
   parts?: PartRecord[]
-  /** The season's settled parts by label; absent means none. */
-  settled_parts?: string[]
   releases: R[]
 }
 

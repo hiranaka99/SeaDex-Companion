@@ -22,6 +22,7 @@ const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+const ids = (value: unknown[]): number[] => value.filter((id): id is number => typeof id === 'number')
 /** Only absolute web addresses become links; anything else would resolve against this app. */
 const trackerUrl = (value: unknown): string | undefined =>
   typeof value === 'string' && /^https?:\/\//i.test(value) ? value : undefined
@@ -183,42 +184,78 @@ const LEGACY_OUTCOMES: Record<string, PartOutcome> = {
   [PREFERENCE_BLOCKED_REASON]: 'outside_preferences',
 }
 
+/** The per-part fields of a result saved before seasons carried part records, keyed by part label. */
+interface LegacyPartFields {
+  have_by_part: Record<string, string[]>
+  owned_by_part: Record<string, string[]>
+  settled_parts: string[]
+  local_size_by_part: Record<string, number>
+  notes_by_part: Record<string, string>
+  urls: { label: string; url: string }[]
+  unavailable_parts: { label: string; reason: string }[]
+  anilist_ids?: number[]
+}
+
+/** The per-part fields as saved, with the settled parts worked out where the save predates them. */
+function legacyPartFields(item: Record<string, unknown>, settledParts: string[]): LegacyPartFields {
+  return {
+    // Results saved before groups were read per episode name the owners of each part alone.
+    have_by_part: dictionary(
+      Object.keys(asRecord(item.have_by_part)).length ? item.have_by_part : item.owned_by_part,
+      strings,
+    ),
+    owned_by_part: dictionary(item.owned_by_part, strings),
+    settled_parts: settledParts,
+    local_size_by_part: dictionary(item.local_size_by_part, number),
+    notes_by_part: dictionary(item.notes_by_part, value => text(value) || ''),
+    urls: (Array.isArray(item.urls) ? item.urls : []).flatMap(raw => {
+      const value = asRecord(raw)
+      return typeof value.url === 'string' ? [{ label: text(value.label) || '', url: value.url }] : []
+    }),
+    unavailable_parts: (Array.isArray(item.unavailable_parts) ? item.unavailable_parts : []).map(raw => {
+      const value = asRecord(raw)
+      return { label: text(value.label) || '', reason: text(value.reason) || '' }
+    }),
+    ...(Array.isArray(item.anilist_ids) ? { anilist_ids: ids(item.anilist_ids) } : {}),
+  }
+}
+
 /**
  * The part records of a result saved before seasons carried them, from its per-part fields keyed by label. Those
  * spell the unnamed part `''`, except among the SeaDex links (`seadex.moe`) and the unavailable parts (its season tag,
  * such as `S02`, or `Movie`). Parts are ordered by label as numbers, which is their layout order. The unnamed part is
  * the whole season, so it is sized as the season; a named part without a saved size stays unknown.
  */
-function legacyParts(result: ResultItem): PartRecord[] {
+function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] {
   const unnamed = result.season ? seasonTag(result.season) : 'Movie'
   const keyOf = (label: string) => (label === 'seadex.moe' || label === 'Movie' || label === unnamed ? '' : label)
   const keys = new Set<string>([
-    ...Object.keys(result.local_size_by_part || {}),
-    ...Object.keys(result.have_by_part || {}),
-    ...Object.keys(result.owned_by_part || {}),
-    ...Object.keys(result.notes_by_part || {}),
-    ...(result.settled_parts || []),
+    ...Object.keys(saved.local_size_by_part),
+    ...Object.keys(saved.have_by_part),
+    ...Object.keys(saved.owned_by_part),
+    ...Object.keys(saved.notes_by_part),
+    ...saved.settled_parts,
     ...result.releases.map(release => release.part || ''),
-    ...(result.urls || []).map(link => keyOf(link.label)),
-    ...(result.unavailable_parts || []).map(unavailable => keyOf(unavailable.label)),
+    ...saved.urls.map(link => keyOf(link.label)),
+    ...saved.unavailable_parts.map(unavailable => keyOf(unavailable.label)),
   ])
   if (!keys.size) keys.add('')
   const labels = [...keys].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
   // Every layout part's entry was saved in layout order, so they go with the parts in order.
-  const ids = result.anilist_ids?.length === labels.length ? result.anilist_ids : undefined
+  const entries = saved.anilist_ids?.length === labels.length ? saved.anilist_ids : undefined
   return labels.map((label, index) => {
-    const reason = result.unavailable_parts?.find(unavailable => keyOf(unavailable.label) === label)?.reason
-    const url = result.urls?.find(link => keyOf(link.label) === label)?.url
-    const notes = result.notes_by_part?.[label]
-    const size = label ? result.local_size_by_part?.[label] : result.local_size
+    const reason = saved.unavailable_parts.find(unavailable => keyOf(unavailable.label) === label)?.reason
+    const url = saved.urls.find(link => keyOf(link.label) === label)?.url
+    const notes = saved.notes_by_part[label]
+    const size = label ? saved.local_size_by_part[label] : result.local_size
     return {
       label,
-      anilist_id: ids ? ids[index] : labels.length === 1 && !label ? result.anilist_id : null,
+      anilist_id: entries ? entries[index] : labels.length === 1 && !label ? result.anilist_id : null,
       ...(url ? { url } : {}),
       outcome: reason === undefined ? 'listed' : (LEGACY_OUTCOMES[reason] ?? 'no_releases'),
-      settled: Boolean(result.settled_parts?.includes(label)),
-      holders: result.owned_by_part?.[label] || [],
-      partial_holders: result.have_by_part?.[label] || [],
+      settled: saved.settled_parts.includes(label),
+      holders: saved.owned_by_part[label] || [],
+      partial_holders: saved.have_by_part[label] || [],
       ...(size === undefined ? {} : { local_size: size }),
       ...(notes && notes !== '-' ? { notes } : {}),
       ignored: false,
@@ -306,10 +343,6 @@ function readResults(value: unknown[]): ResultItem[] {
         item.status === 'best' || item.status === 'partial' || item.status === 'upgrade' || item.status === 'uncovered'
           ? item.status
           : 'missing'
-      // Results saved since the assessment decides ownership name their settled parts, even when there are none.
-      const settledParts = Array.isArray(item.settled_parts)
-        ? [...new Set(strings(item.settled_parts))]
-        : legacyOwnership(item, releases, legacy)
       const result = {
         key: text(item.key) || '',
         group_id: typeof item.group_id === 'number' ? item.group_id : null,
@@ -344,37 +377,23 @@ function readResults(value: unknown[]): ResultItem[] {
           : {}),
         upgrade_available: item.upgrade_available === true,
         precise_part_ownership: item.precise_part_ownership === true,
-        // Results saved before groups were read per episode name the owners of each part alone.
-        have_by_part: dictionary(
-          Object.keys(asRecord(item.have_by_part)).length ? item.have_by_part : item.owned_by_part,
-          strings,
-        ),
-        owned_by_part: dictionary(item.owned_by_part, strings),
-        settled_parts: settledParts,
-        ...(item.preference_blocked === true ? { preference_blocked: true } : {}),
-        ...(item.private_only === true ? { private_only: true } : {}),
-        local_size_by_part: dictionary(item.local_size_by_part, number),
-        notes_by_part: dictionary(item.notes_by_part, value => text(value) || ''),
         mapping_override: item.mapping_override === true,
         season_mapping_override: item.season_mapping_override === true,
         ...(strings(item.search_titles).length
           ? { search_titles: strings(item.search_titles).filter(Boolean).slice(0, 10) }
           : {}),
-        ...(Array.isArray(item.anilist_ids)
-          ? { anilist_ids: item.anilist_ids.filter((id): id is number => typeof id === 'number') }
-          : {}),
-        urls: (Array.isArray(item.urls) ? item.urls : []).flatMap(raw => {
-          const value = asRecord(raw)
-          return typeof value.url === 'string' ? [{ label: text(value.label) || '', url: value.url }] : []
-        }),
-        unavailable_parts: (Array.isArray(item.unavailable_parts) ? item.unavailable_parts : []).map(raw => {
-          const value = asRecord(raw)
-          return { label: text(value.label) || '', reason: text(value.reason) || '' }
-        }),
       } satisfies ResultItem
-      // An unmatched season says nothing about its parts. Results saved before seasons carried part records have
-      // theirs worked out from the per-part fields, once, here.
-      if (isUnmatched(result)) return result
-      return { ...result, parts: Array.isArray(item.parts) ? savedParts(item.parts) : legacyParts(result) }
+      // An unmatched season says nothing about its parts, only which entries a manual season match named, saved as
+      // `anilist_ids` before they had a field of their own.
+      if (isUnmatched(result)) {
+        const mapping = Array.isArray(item.season_mapping_ids) ? item.season_mapping_ids : item.anilist_ids
+        return Array.isArray(mapping) ? { ...result, season_mapping_ids: ids(mapping) } : result
+      }
+      // Results saved before seasons carried part records have theirs worked out from the per-part fields, once, here.
+      if (Array.isArray(item.parts)) return { ...result, parts: savedParts(item.parts) }
+      const settledParts = Array.isArray(item.settled_parts)
+        ? [...new Set(strings(item.settled_parts))]
+        : legacyOwnership(item, releases, legacy)
+      return { ...result, parts: legacyParts(result, legacyPartFields(item, settledParts)) }
     })
 }

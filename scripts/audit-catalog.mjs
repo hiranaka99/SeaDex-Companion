@@ -38,6 +38,7 @@ mkdirSync(process.env.DATA_DIR, { recursive: true })
 
 const { fetchAniList, fetchCatalog, fetchFribb, fetchTvdbSeries } = await import('./lib/catalog-sources.mjs')
 const { replayTitle } = await import('../dist/tests/support/seadex-replay.js')
+const { isUnmatched, seasonAnilistIds } = await import('../dist/shared/season-parts.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
 const { createAniList, pickAniListSearchResult } = await import('../dist/server/anilist.js')
 const { layoutSeasons } = await import('../dist/server/season-layout.js')
@@ -152,7 +153,7 @@ for (const tvdbId of series) {
   // Each season's AniList entries, against Fribb's list where it says which entries a season holds.
   for (const result of results) {
     counts.seasons++
-    const got = result.match_status === 'unmatched' ? [] : result.anilist_ids || []
+    const got = isUnmatched(result) ? [] : seasonAnilistIds(result)
     listing.push(`${tvdbId} S${result.season} · ${got.length ? `AniList ${got.join(', ')}` : 'no AniList entry'}`)
     const expected = seasonal
       .filter(entry => entry.season?.tvdb === result.season)

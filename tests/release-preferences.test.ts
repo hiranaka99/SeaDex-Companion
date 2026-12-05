@@ -19,7 +19,7 @@ import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
-import { seasonPart } from '../shared/season-parts.js'
+import { preferencesBlockAPart, privateOnly, seasonPart } from '../shared/season-parts.js'
 import { releaseIdentity } from '../shared/releases.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
@@ -33,7 +33,8 @@ import {
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { sendReadiness } from '../shared/send-routes.js'
-import type { TrackerMode } from '../shared/contracts.js'
+import type { PartOutcome, PartRecord, TrackerMode } from '../shared/contracts.js'
+import { seasonTag } from '../shared/ids.js'
 import type {
   ChainEntry,
   Config,
@@ -307,9 +308,7 @@ test('ignored groups and trackers are never targeted', () => {
 test('when the preferences exclude every release the season offers nothing, but the releases stay visible', () => {
   const result = assess([remux, privateBest], prefs({ max_episode_gb: 2 }), undefined, 'private')
   assert.equal(result.status, 'uncovered')
-  assert.equal(result.preference_blocked, true)
   assert.equal(result.best_group, null)
-  assert.deepEqual(result.unavailable_parts, [{ label: 'S01', reason: PREFERENCE_BLOCKED_REASON }])
   assert.deepEqual(
     result.parts?.map(part => [part.label, part.outcome, part.settled]),
     [['', 'outside_preferences', false]],
@@ -327,7 +326,6 @@ test('when the preferences exclude every release the season offers nothing, but 
   // The same library already holding one of them is simply on its best release.
   const owned = assess([remux, privateBest], prefs({ max_episode_gb: 2 }), ['Remux'], 'private')
   assert.equal(owned.status, 'best')
-  assert.equal(owned.preference_blocked, undefined)
   assert.deepEqual(
     owned.parts?.map(part => [part.label, part.outcome, part.settled]),
     [['', 'listed', true]],
@@ -377,7 +375,7 @@ test('public-tracker mode leaves out releases that have no public torrent', () =
     ['Encode'],
   )
   assert.equal(targetOf(result), 'Encode')
-  assert.equal(result.private_only, undefined)
+  assert.equal(privateOnly(result), false)
   const listed = assess([privateBest, encode], prefs(), undefined, 'private')
   assert.deepEqual(listed.releases.map(release => release.releaseGroup).sort(), ['Encode', 'Vault'])
   assert.equal(targetOf(listed), 'Encode', 'A release nobody can send is never the target while another can be')
@@ -395,16 +393,15 @@ test('public-tracker mode targets the best public release when SeaDex flags only
 test('a season SeaDex lists only on private trackers has no public release in public-tracker mode', () => {
   const result = assess([privateBest], prefs())
   assert.equal(result.status, 'uncovered')
-  assert.equal(result.private_only, true)
-  assert.equal(result.preference_blocked, undefined)
+  assert.equal(privateOnly(result), true)
+  assert.equal(preferencesBlockAPart(result), false)
   assert.deepEqual(result.releases, [])
-  assert.deepEqual(result.unavailable_parts, [{ label: 'S01', reason: PRIVATE_ONLY_REASON }])
   assert.deepEqual(
     result.parts?.map(part => [part.label, part.outcome, part.url]),
     [['', 'private_only', 'https://seadex.moe/42/']],
   )
   const listed = assess([privateBest], prefs(), undefined, 'private')
-  assert.equal(listed.private_only, undefined)
+  assert.equal(privateOnly(listed), false)
   assert.deepEqual(
     listed.releases.map(release => release.releaseGroup),
     ['Vault'],
@@ -433,7 +430,7 @@ test('public-tracker mode keeps a private release the library owns, marked but n
   // With nothing public listed, the owned private release is what the season resolves to, still without a target.
   const onlyPrivate = assess([vaultBest], prefs(), ['Vault'])
   assert.equal(onlyPrivate.status, 'best')
-  assert.equal(onlyPrivate.private_only, undefined)
+  assert.equal(privateOnly(onlyPrivate), false)
   assert.equal(targetOf(onlyPrivate), undefined)
 })
 
@@ -636,7 +633,11 @@ test('an owned release on a tracker Prowlarr cannot reach still settles its seas
   assert.equal(strict.status, 'upgrade')
   assert.equal(strict.best_group, 'Bigger')
   assert.equal(releaseOwned(strict.releases.find(release => release.releaseGroup === 'Vault')!), true)
-  assert.deepEqual(strict.settled_parts, [], 'Holding it does not settle the part')
+  assert.deepEqual(
+    strict.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+    'Holding it does not settle the part',
+  )
   assert.deepEqual(
     wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Bigger']],
@@ -654,7 +655,7 @@ test('the reachable-tracker note is saved once with its release, and private-tra
     saved.releases.map(release => [release.ownership, release.private_sources]),
     result.releases.map(release => [release.ownership, release.private_sources]),
   )
-  assert.deepEqual(saved.settled_parts, result.settled_parts)
+  assert.deepEqual(saved.parts, result.parts)
   assert.equal(JSON.stringify(saved).split(UNREACHABLE_AB).length - 1, 1, 'No second field repeats the note')
   assert.deepEqual(reload(saved), saved)
 
@@ -665,7 +666,10 @@ test('the reachable-tracker note is saved once with its release, and private-tra
     ['alt', 'Mini', false, undefined],
     ['alt', 'Bigger', false, undefined],
   ])
-  assert.deepEqual(listed.settled_parts, [])
+  assert.deepEqual(
+    listed.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+  )
 })
 
 test('bulk review refuses a release Prowlarr cannot reach and says why, while a single download stays possible', async () => {
@@ -793,6 +797,43 @@ test('results saved under an earlier season scope make the next scan a baseline'
   }
 })
 
+/** Why SeaDex offered a part nothing, as versions before part records saved it. */
+const SAVED_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
+  not_listed: 'Not listed on SeaDex',
+  no_releases: 'No releases available on SeaDex',
+  none_in_scope: 'No release candidates available',
+  private_only: PRIVATE_ONLY_REASON,
+  outside_preferences: PREFERENCE_BLOCKED_REASON,
+}
+
+/** A saved season result as versions before part records saved it: its parts in per-part fields keyed by label. */
+function savedBeforePartRecords({ parts = [], ...result }: Record<string, unknown> & { parts?: PartRecord[] }) {
+  const byLabel = <Value>(value: (part: PartRecord) => Value) =>
+    Object.fromEntries(parts.map(part => [part.label, value(part)]))
+  const resolved = parts.filter(part => part.outcome === 'listed' || part.outcome === 'outside_preferences')
+  return {
+    ...result,
+    anilist_ids: parts.map(part => part.anilist_id),
+    have_by_part: byLabel(part => part.partial_holders),
+    owned_by_part: byLabel(part => part.holders),
+    settled_parts: parts.filter(part => part.settled).map(part => part.label),
+    local_size_by_part: byLabel(part => part.local_size),
+    notes_by_part: Object.fromEntries(resolved.map(part => [part.label, part.notes || '-'])),
+    urls: parts.flatMap(part => (part.url ? [{ label: part.label || 'seadex.moe', url: part.url }] : [])),
+    unavailable_parts: parts.flatMap(part =>
+      part.outcome === 'listed'
+        ? []
+        : [
+            {
+              label:
+                part.label || (typeof result.season === 'number' && result.season ? seasonTag(result.season) : 'Movie'),
+              reason: SAVED_REASONS[part.outcome],
+            },
+          ],
+    ),
+  }
+}
+
 test('results saved before seasons carried part records work without a scan, and the next scan is compared with them', async () => {
   const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
     file => [file, existsSync(file) ? readFileSync(file) : null] as const,
@@ -819,7 +860,7 @@ test('results saved before seasons carried part records work without a scan, and
     assert.ok(scanned[0].parts?.length)
     // The file as an earlier version saved it, under the same assessment settings: no part records.
     const saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: Record<string, unknown>[] }
-    for (const result of saved.results) delete result.parts
+    saved.results = saved.results.map(savedBeforePartRecords)
     writeFileSync(RESULTS_FILE, JSON.stringify(saved))
     resetRuntimeForTests()
     assert.deepEqual(

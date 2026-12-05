@@ -197,3 +197,58 @@ test('saved part records keep only what a part record holds, and are never ignor
     record('Cour 2', { outcome: 'no_releases' }),
   ])
 })
+
+/** The per-part fields results saved before part records; only the loader's conversion reads them. */
+const OLD_FIELDS = [
+  'have_by_part',
+  'owned_by_part',
+  'settled_parts',
+  'local_size_by_part',
+  'notes_by_part',
+  'urls',
+  'unavailable_parts',
+  'excluded_parts',
+  'preference_blocked',
+  'private_only',
+  'anilist_ids',
+]
+
+test('a loaded result keeps none of the old per-part fields, whether saved with or without part records', () => {
+  const old = {
+    anilist_ids: [11, 12],
+    have: ['Group'],
+    have_by_part: { 'Cour 1': ['Group'] },
+    owned_by_part: { 'Cour 1': ['Group'] },
+    settled_parts: ['Cour 1'],
+    local_size_by_part: { 'Cour 1': 5 },
+    notes_by_part: { 'Cour 1': 'One' },
+    urls: [{ label: 'Cour 1', url: 'https://releases.moe/11/' }],
+    unavailable_parts: [{ label: 'Cour 2', reason: 'No listed release fits your release preferences' }],
+    excluded_parts: ['Cour 1'],
+    preference_blocked: true,
+    private_only: true,
+    releases: [listed('Group', 'Cour 1')],
+  }
+  const converted = loaded(old)
+  const reloaded = loaded({ ...old, parts: converted.parts })
+  for (const result of [converted, reloaded])
+    assert.deepEqual(
+      OLD_FIELDS.filter(field => field in result),
+      [],
+    )
+  assert.deepEqual(
+    converted.parts?.map(part => [part.label, part.outcome, part.settled]),
+    [
+      ['Cour 1', 'listed', true],
+      ['Cour 2', 'outside_preferences', false],
+    ],
+  )
+})
+
+test("an unmatched season keeps its manual season match's AniList entries, saved before or since they had a field", () => {
+  const unmatched = { match_status: 'unmatched', anilist_id: null, status: 'missing', season_mapping_override: true }
+  assert.deepEqual(loaded({ ...unmatched, anilist_ids: [999] }).season_mapping_ids, [999])
+  assert.deepEqual(loaded({ ...unmatched, season_mapping_ids: [998, 'x'] }).season_mapping_ids, [998])
+  assert.equal('season_mapping_ids' in loaded({ ...unmatched }), false)
+  assert.equal('season_mapping_ids' in loaded({ anilist_ids: [10], season_mapping_ids: [10] }), false)
+})

@@ -19,10 +19,16 @@ export const DEFAULT_RELEASE_PREFERENCES: ReleasePreferences = {
   strict: false,
 }
 
-/** Shown wherever SeaDex lists releases for a season or cour but the saved preferences accept none of them. */
+/**
+ * Why a part was unavailable when SeaDex listed releases for it but the saved preferences accepted none of them, as
+ * results saved before part outcomes said it and the SeaDex replay listing still does.
+ */
 export const PREFERENCE_BLOCKED_REASON = 'No listed release fits your release preferences'
 
-/** Shown wherever SeaDex lists releases for a season or cour only on private trackers, in public-tracker mode. */
+/**
+ * Why a part was unavailable when SeaDex listed releases for it only on private trackers, in public-tracker mode, as
+ * results saved before part outcomes said it and the SeaDex replay listing still does.
+ */
 export const PRIVATE_ONLY_REASON = 'No release on a public tracker'
 
 /**

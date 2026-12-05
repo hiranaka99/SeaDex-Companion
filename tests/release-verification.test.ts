@@ -392,9 +392,15 @@ test('verification survives saving and reloading results', () => {
   const mismatched = assess(localSeason('Best', [gb(1), gb(1) + 9]), [candidate('Best', sizes)])
   const [savedVerified, savedMismatched] = normalizeResults(JSON.parse(JSON.stringify([verified, mismatched])))
   assert.equal(savedVerified.releases[0].ownership, 'verified')
-  assert.deepEqual(savedVerified.settled_parts, [''])
+  assert.deepEqual(
+    savedVerified.parts?.filter(part => part.settled).map(part => part.label),
+    [''],
+  )
   assert.equal(savedMismatched.releases[0].ownership, 'mismatched')
-  assert.deepEqual(savedMismatched.settled_parts, [])
+  assert.deepEqual(
+    savedMismatched.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+  )
   assert.equal(releaseOwned(savedMismatched.releases[0]), false)
   assert.deepEqual(
     normalizeResults([savedVerified, savedMismatched]),

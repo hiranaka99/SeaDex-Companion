@@ -4233,7 +4233,6 @@ try {
     fixtureResults[1] = {
       ...fixtureResults[1],
       anilist_id: 200,
-      anilist_ids: [200, 201],
       match_status: 'matched',
       season_mapping_override: true,
       parts: [

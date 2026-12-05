@@ -122,9 +122,9 @@ export function seasonPart<R extends PartRelease>(
  */
 export function seasonAnilistIds(
   season: Pick<SeasonPartsSource, 'parts' | 'match_status' | 'anilist_id' | 'status'> &
-    Partial<Pick<ResultItem, 'anilist_ids'>>,
+    Partial<Pick<ResultItem, 'season_mapping_ids'>>,
 ): number[] {
-  if (isUnmatched(season)) return season.anilist_ids || []
+  if (isUnmatched(season)) return season.season_mapping_ids || []
   return (season.parts || []).flatMap(part => (part.anilist_id === null ? [] : [part.anilist_id]))
 }
 

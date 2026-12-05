@@ -241,29 +241,21 @@ export interface ResultItem {
   have: string[]
   /** The season's parts in layout order; none on an unmatched season. */
   parts?: PartRecord[]
-  have_by_part?: Record<string, string[]>
-  owned_by_part?: Record<string, string[]>
-  /** The settled parts of the season (see `GLOSSARY.md`) by label, `''` for a season's only part. */
-  settled_parts?: string[]
-  /** SeaDex lists releases for this season, but the saved preferences accept none of them. */
-  preference_blocked?: boolean
-  /** SeaDex lists releases for this season only on private trackers, which public-tracker mode leaves out. */
-  private_only?: boolean
-  local_size_by_part?: Record<string, number>
   precise_part_ownership?: boolean
   local_size: number
   best_group: string | null
   best_size: number
   releases: Release[]
   url: string | null
-  urls?: { label: string; url: string }[]
-  unavailable_parts?: { label: string; reason: string }[]
   notes: string | null
-  notes_by_part?: Record<string, string>
   image: string | null
   banner: string | null
   anilist_id: number | null
-  anilist_ids?: number[]
+  /**
+   * The AniList entries of the season's manual season match, kept only on an unmatched season so the user can correct
+   * or reset the choice. A matched season's entries are its parts'.
+   */
+  season_mapping_ids?: number[]
   /** Sonarr's alternate (scene) titles that apply to this season, used as Prowlarr search terms. */
   search_titles?: string[]
   arr_url: string | null
@@ -271,7 +263,6 @@ export interface ResultItem {
   mapping_override?: boolean
   season_mapping_override?: boolean
   excluded?: boolean
-  excluded_parts?: string[]
 }
 
 export interface ReleaseChangeDetail {

@@ -153,7 +153,7 @@ test('ordered manual cour entries preserve per-cour recommendations and ownershi
       ],
     },
   )
-  assert.deepEqual(results[0].anilist_ids, [201, 200])
+  assert.deepEqual(seasonAnilistIds(results[0]), [201, 200])
   assert.deepEqual(
     results[0].releases.map(release => [release.part, release.releaseGroup]),
     [
@@ -161,7 +161,13 @@ test('ordered manual cour entries preserve per-cour recommendations and ownershi
       ['Cour 2', 'Best 200'],
     ],
   )
-  assert.deepEqual(results[0].owned_by_part, { 'Cour 1': ['Best 201'], 'Cour 2': ['Local'] })
+  assert.deepEqual(
+    results[0].parts?.map(part => [part.label, part.holders]),
+    [
+      ['Cour 1', ['Best 201']],
+      ['Cour 2', ['Local']],
+    ],
+  )
 })
 
 test('a matched season without SeaDex coverage is missing rather than awaiting match review', async () => {

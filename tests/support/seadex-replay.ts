@@ -4,10 +4,12 @@ import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
 import { normalizeResults } from '../../server/result-model.js'
 import { VIDEO_FILE } from '../../server/matching.js'
-import type { ResultItem, TrackerMode } from '../../shared/contracts.js'
+import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
 import { bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
+import { seasonParts, unavailableParts } from '../../shared/season-parts.js'
+import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import { listingViolations } from './listing-invariants.js'
 
 /**
@@ -434,6 +436,33 @@ export async function replayCase(
   return replayFixtureCase(fixture, replay)
 }
 
+/** Why SeaDex offers a part nothing, in the words results listed it in before parts had outcomes. */
+const LISTED_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
+  not_listed: 'Not listed on SeaDex',
+  no_releases: 'No releases available on SeaDex',
+  none_in_scope: 'No release candidates available',
+  private_only: PRIVATE_ONLY_REASON,
+  outside_preferences: PREFERENCE_BLOCKED_REASON,
+}
+
+/**
+ * The lines a listing gives a season's parts: each unavailable part with its reason, the parts outside the release
+ * preferences last, then each settled part, the unnamed one as `Season`. A split season's part with no releases in its
+ * scope reads as one SeaDex lists none for.
+ */
+export function partListing(result: ResultItem): string[] {
+  const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
+    LISTED_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
+  return [
+    ...unavailableParts(result).flatMap(part =>
+      part.outcome === 'listed' ? [] : [`  ${part.name}: ${reason(part.outcome)}`],
+    ),
+    ...seasonParts(result)
+      .filter(part => part.settled)
+      .map(part => `  ${part.key || 'Season'}: settled`),
+  ]
+}
+
 /**
  * The listing of replayed results, one line per season and per release, as `<fixture>.listing.txt` records it:
  * status and best group, unavailable and settled parts, and each release's kind, files, size, torrents, target,
@@ -445,8 +474,7 @@ export function listingText(results: ResultItem[]): string {
     lines.push(
       `Season ${result.season}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
     )
-    for (const part of result.unavailable_parts || []) lines.push(`  ${part.label}: ${part.reason}`)
-    for (const part of result.settled_parts || []) lines.push(`  ${part || 'Season'}: settled`)
+    lines.push(...partListing(result))
     for (const release of result.releases) {
       const selected = release.selected_files || []
       const files = releaseForbidden(release)

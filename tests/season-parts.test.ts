@@ -251,7 +251,7 @@ test('a season is unmatched when its match needs review, or a saved result has n
 describe("the season's AniList entries", () => {
   test("a matched season has its parts' entries, in layout order", () => {
     const result = season({
-      anilist_ids: [999],
+      season_mapping_ids: [999],
       parts: [record('Cour 1', { anilist_id: 102 }), record('Cour 2', { anilist_id: 101 })],
       releases: [release('Cour 1'), release('Cour 2')],
     })
@@ -259,7 +259,7 @@ describe("the season's AniList entries", () => {
   })
 
   test('an unmatched season has the entries of its manual season match, which the user may correct', () => {
-    const result = season({ match_status: 'unmatched', anilist_id: null, status: 'missing', anilist_ids: [100] })
+    const result = season({ match_status: 'unmatched', anilist_id: null, status: 'missing', season_mapping_ids: [100] })
     assert.deepEqual(seasonParts(result), [])
     assert.deepEqual(seasonAnilistIds(result), [100])
   })
