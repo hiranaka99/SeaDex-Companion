@@ -33,6 +33,7 @@ import { candidateEntryId } from '../server/usenet-search-terms.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
 const cleanLedger = () => {
@@ -76,8 +77,9 @@ function record(changes: Partial<NewDownloadRecord> = {}) {
 }
 const tracking = (id: string) => findDownloadRecord(id)!.import!
 
-function result(changes: Partial<ResultItem> = {}): ResultItem {
-  return {
+/** The season of the download, a single part; changes replace the season's own fields. */
+function result(changes: SeasonFields = {}): ResultItem {
+  return seasonResult({
     key: 'Sonarr:42:1:Best',
     group_id: 42,
     arr: 'Sonarr',
@@ -89,12 +91,7 @@ function result(changes: Partial<ResultItem> = {}): ResultItem {
     best_group: 'Best',
     best_size: 0,
     library_key: 'Sonarr:item10',
-    url: null,
-    notes: null,
-    image: null,
-    banner: null,
     anilist_id: 42,
-    arr_url: null,
     releases: [
       {
         kind: 'best',
@@ -107,8 +104,9 @@ function result(changes: Partial<ResultItem> = {}): ResultItem {
         torrent_available: true,
       },
     ],
+    parts: [{ key: '' }],
     ...changes,
-  }
+  })
 }
 
 /** The season after a scan that finds the library holding Best's listed release by name. */
@@ -178,6 +176,16 @@ test('an import is confirmed by the library holding the release, not by anything
   assert.equal(settleImports([holdingBest()]), 1)
   assert.equal(tracking(download.id).state, 'imported')
   assert.equal(settleImports([holdingBest()]), 0, 'A confirmed import is not counted again')
+})
+
+test("a season whose match needs review since the download confirms the import by its groups' files", () => {
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  const unmatched = (have: string[]) =>
+    result({ status: 'missing', match_status: 'unmatched', anilist_id: null, have, releases: [], parts: [] })
+  assert.equal(settleImports([unmatched(['Old'])]), 0, "Another group's files are not the download")
+  assert.equal(settleImports([unmatched(['Best'])]), 1)
+  assert.equal(tracking(download.id).state, 'imported')
 })
 
 test('a file-size mismatch after import keeps the download unconfirmed', () => {
@@ -683,4 +691,21 @@ test('a confirmed import and files that did not change since sending leave the s
     [searchSnapshot(prowlarrConfig, SOURCE.id).availability.state, tracking(stale.id).state],
     ['available', 'imported'],
   )
+})
+
+test("a part whose library size is unknown cannot tell new files from old ones, whatever the season's size", () => {
+  const rejections: string[] = []
+  const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
+  const download = nzbRecord({
+    library: [{ key: 'Sonarr:item10', season: 1, part: 'Cour 2', group: 'Vault', local_size: 900 }],
+  })
+  const season = mismatched()
+  const cours = result({
+    ...season,
+    releases: [{ ...season.releases[0], part: 'Cour 2' }],
+    parts: [{ key: 'Cour 1', localSize: 100 }, { key: 'Cour 2' }],
+  })
+  assert.equal(settleImports([cours], Date.now(), counting), 0)
+  assert.equal(tracking(download.id).state, 'pending', 'Not judged a mismatch against the season size')
+  assert.deepEqual(rejections, [])
 })

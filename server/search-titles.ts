@@ -5,6 +5,7 @@
 
 import type { ResultItem } from './types.js'
 import { anilistRuntime } from './anilist.js'
+import { seasonAnilistIds } from '../shared/season-parts.js'
 
 /**
  * Sonarr's GetCleanSceneTitle, with spaces where Sonarr writes `+`: a leading "The" is dropped, `&` becomes
@@ -24,9 +25,16 @@ export function cleanSearchTitle(title: string): string {
     .replace(/\s+/g, ' ')
 }
 
-/** Romaji and English titles AniList gave the season's entries, from the scan's in-memory metadata cache. */
-function aniListTitles(result: Pick<ResultItem, 'anilist_id' | 'anilist_ids'>): string[] {
-  const ids = result.anilist_ids?.length ? result.anilist_ids : result.anilist_id ? [result.anilist_id] : []
+/** What a season result must say for its AniList titles to be found: its own entry and its season's entries. */
+type AniListSeason = Pick<ResultItem, 'anilist_id'> & Parameters<typeof seasonAnilistIds>[0]
+
+/**
+ * Romaji and English titles AniList gave the season's entries (`seasonAnilistIds`), or its own entry when it has
+ * none, from the scan's in-memory metadata cache.
+ */
+function aniListTitles(result: AniListSeason): string[] {
+  const entries = seasonAnilistIds(result)
+  const ids = entries.length ? entries : result.anilist_id ? [result.anilist_id] : []
   if (!ids.length) return []
   return anilistRuntime().cachedTitles(ids)
 }
@@ -36,7 +44,7 @@ function aniListTitles(result: Pick<ResultItem, 'anilist_id' | 'anilist_ids'>): 
  * scene titles for the season, then AniList's romaji and English titles. Callers bound how many they search.
  */
 export function searchTitles(
-  result: Pick<ResultItem, 'title' | 'search_titles' | 'anilist_id' | 'anilist_ids'> | undefined,
+  result: (Pick<ResultItem, 'title' | 'search_titles'> & AniListSeason) | undefined,
 ): string[] {
   if (!result) return []
   const seen = new Set<string>()

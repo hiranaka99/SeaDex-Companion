@@ -17,6 +17,7 @@ import { compareScans } from '../server/scan-comparison.js'
 import { groupResults } from '../frontend/src/utils.js'
 import { groupReleaseChanges, latestReleaseChange } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -29,9 +30,9 @@ const release = (overrides: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...overrides,
 })
-const result = (overrides: Partial<ResultItem> = {}): ResultItem =>
+const result = (overrides: SeasonFields = {}): ResultItem =>
   normalizeResults([
-    {
+    seasonResult({
       key: 'Sonarr:1:1:Group A',
       library_key: 'Sonarr:item1',
       title: 'Example anime',
@@ -42,7 +43,7 @@ const result = (overrides: Partial<ResultItem> = {}): ResultItem =>
       anilist_id: 1,
       releases: [release()],
       ...overrides,
-    },
+    }),
   ]).map(item => ({ ...item, ...(overrides.unseen_changes ? { unseen_changes: overrides.unseen_changes } : {}) }))[0]
 const alternative = release({ kind: 'alt', releaseGroup: 'Group B', info_hashes: ['b'.repeat(40)] })
 const fixture = (run: (file: string) => void) => {
@@ -133,7 +134,7 @@ test('ownership, selected scope, ordering, whitespace, and case do not create re
 test('cour changes retain their affected part and notes/coverage edits remain visible', () => {
   const old = result({
     releases: [release({ part: 'Cour 1' }), release({ part: 'Cour 2' })],
-    unavailable_parts: [{ label: 'Cour 3', reason: 'No release' }],
+    parts: [{ key: 'Cour 1' }, { key: 'Cour 2' }, { key: 'Cour 3', outcome: 'no_releases' }],
   })
   const next = result({
     releases: [release({ part: 'Cour 1' }), release({ part: 'Cour 2', quality: '2160p' })],
@@ -143,6 +144,37 @@ test('cour changes retain their affected part and notes/coverage edits remain vi
   assert.equal(changes[0].part, 'Cour 2')
   assert(changes.some(change => change.description.includes('notes updated')))
   assert(changes.some(change => change.part === 'Cour 3' && change.description.includes('now covered')))
+})
+
+test('the unnamed part is reported after its season when it stops or starts being listed', () => {
+  const listed = result({ parts: [{}] })
+  const unlisted = result({ status: 'missing', best_group: null, releases: [], parts: [{ outcome: 'not_listed' }] })
+  assert.deepEqual(describeReleaseChanges(listed, unlisted), [
+    { kind: 'removed', part: '', description: 'Best release removed: Group A' },
+    { kind: 'removed', part: 'S01', description: 'S01 no longer available on SeaDex' },
+  ])
+  assert.deepEqual(describeReleaseChanges(unlisted, listed), [
+    { kind: 'best', part: '', description: 'New best release: Group A' },
+    { kind: 'updated', part: 'S01', description: 'S01 now covered' },
+  ])
+})
+
+test('a part without SeaDex notes reads the same in results saved before part records, with their placeholder', () => {
+  /** The result as an earlier version saved it: notes by part, and no part records. */
+  const savedBefore = (notes: string, notesByPart: Record<string, string>, releases: Release[]) => {
+    const { parts: _parts, ...saved } = seasonResult({ ...result(), notes, releases })
+    return normalizeResults([{ ...saved, notes_by_part: notesByPart }])[0]
+  }
+  const saved = savedBefore('-', { '': '-' }, [release()])
+  assert.deepEqual(describeReleaseChanges(saved, result({ notes: '-', parts: [{}] })), [])
+  const split = savedBefore('-', { 'Cour 1': '-', 'Cour 2': 'Use the BD.' }, [release()])
+  assert.deepEqual(
+    describeReleaseChanges(
+      split,
+      result({ notes: 'Use the BD.', parts: [{ key: 'Cour 1' }, { key: 'Cour 2', notes: 'Use the BD.' }] }),
+    ),
+    [],
+  )
 })
 
 test('history and unseen changes keep the same before/after data after a later scan', () =>
@@ -157,18 +189,26 @@ test('history and unseen changes keep the same before/after data after a later s
     })
     const previous = result({
       releases: [release({ part: 'Cour 1' }), otherBest],
-      notes_by_part: { 'Cour 1': previousNote, 'Cour 2': '-' },
+      parts: [{ key: 'Cour 1', notes: previousNote }, { key: 'Cour 2' }],
     })
     const current = result({
       status: 'best',
       best_group: 'Group B',
-      notes_by_part: { 'Cour 1': currentNote, 'Cour 2': 'Special edition' },
+      parts: [
+        { key: 'Cour 1', notes: currentNote },
+        { key: 'Cour 2', notes: 'Special edition' },
+      ],
       releases: [
         release({ part: 'Cour 1', releaseGroup: 'Group B', tracker: 'AB', info_hashes: ['b'.repeat(40)] }),
         otherBest,
       ],
     })
-    const later = result({ ...current, notes_by_part: { 'Cour 1': 'Final guidance', 'Cour 2': '-' } })
+    const later = result({
+      status: current.status,
+      best_group: current.best_group,
+      releases: current.releases,
+      parts: [{ key: 'Cour 1', notes: 'Final guidance' }, { key: 'Cour 2' }],
+    })
     recordReleaseChanges(compareScans([previous], [current]), file, '2026-11-18T10:00:00Z')
     recordScanHistory(compareScans([previous], [current]), '2026-11-18T10:00:00Z', historyFile)
     recordReleaseChanges(compareScans([current], [later]), file, '2026-11-18T11:00:00Z')

@@ -10,6 +10,7 @@ import { retryAfterMs } from '../server/indexer-http.js'
 import type { Release, ResultItem } from '../server/types.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const hexHash = (index: number) => index.toString(16).padStart(40, '0')
 
@@ -366,10 +367,10 @@ test('the sweep checks likely downloads first and skips excluded seasons and par
       status: 'partial',
       library_key: 'Sonarr:item5',
       season: 1,
-      excluded_parts: ['Part 2'],
+      parts: [{ key: 'Part 1' }, { key: 'Part 2', ignored: true }],
       releases: [release(6, { part: 'Part 1' }), release(7, { part: 'Part 2' })],
     },
-  ] as unknown as ResultItem[]
+  ].map(fields => seasonResult(fields as SeasonFields))
   const plan = prefetchPlan(results)
   assert.deepEqual(
     plan.map(entry => entry.key),

@@ -2,6 +2,7 @@ import { sourceNameOf } from '../../shared/arr-instances.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
 import { upgradeAvailable, wantedParts } from '../../shared/download-plan.js'
+import { isUnmatched } from '../../shared/season-parts.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import type { CardStatus, GroupedCard, ResultItem } from './types.js'
 
@@ -29,11 +30,6 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
   review: 'Match needs review',
 }
 
-/** The AniList match behind this season is uncertain, so nothing said about its SeaDex coverage is confirmed. */
-export function isUnconfirmedMatch(season: Pick<ResultItem, 'match_status' | 'anilist_id' | 'status'>): boolean {
-  return season.match_status === 'unmatched' || (!season.anilist_id && season.status === 'missing')
-}
-
 export type SeasonStatus = 'upgrade' | 'best' | 'partial' | 'missing' | 'review'
 
 /**
@@ -42,7 +38,7 @@ export type SeasonStatus = 'upgrade' | 'best' | 'partial' | 'missing' | 'review'
  * any release candidates (`uncovered`) reads as not on SeaDex.
  */
 export function seasonStatus(season: ResultItem): SeasonStatus {
-  if (isUnconfirmedMatch(season)) return 'review'
+  if (isUnmatched(season)) return 'review'
   if (season.status === 'missing' || season.status === 'uncovered') return 'missing'
   return season.status
 }
@@ -196,7 +192,7 @@ export function groupResults(results: ResultItem[]): GroupedCard[] {
     const st = g.seasons.map(r => r.status || 'upgrade')
     const hasUnresolved = st.some(status => status === 'missing' || status === 'uncovered' || status === 'partial')
     const hasResolved = st.some(status => status === 'upgrade' || status === 'best')
-    if (g.seasons.some(isUnconfirmedMatch)) g.status = 'review'
+    if (g.seasons.some(isUnmatched)) g.status = 'review'
     else if (st.includes('partial') || (hasUnresolved && hasResolved)) g.status = 'partial'
     else if (hasUnresolved) g.status = 'missing'
     else if (st.includes('upgrade')) g.status = 'upgrade'

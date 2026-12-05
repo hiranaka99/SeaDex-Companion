@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeResults } from '../server/result-model.js'
-import { partSettled, releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
+import { releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
+import { seasonPart } from '../shared/season-parts.js'
 
 /**
  * Results saved before the assessment decided ownership carry the facts the browser read it from. Loading them gives
@@ -140,19 +141,37 @@ for (const { name, season, releases, ownership } of cases)
 
 test("a saved result's part is settled by a held release that settles it, its kind deciding where nothing is saved", () => {
   const best = saved({ have: ['Vault'] }, [listed('Vault')])
-  assert.deepEqual(best.settled_parts, [''])
-  assert.equal(partSettled(best, ''), true)
+  assert.deepEqual(
+    best.parts?.filter(part => part.settled).map(part => part.label),
+    [''],
+  )
+  assert.equal(seasonPart(best, '')?.settled, true)
   const alternative = saved({ have: ['Vault'] }, [listed('Vault', '', { kind: 'alt' })])
-  assert.deepEqual(alternative.settled_parts, [], 'A held alternative does not settle the part')
+  assert.deepEqual(
+    alternative.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+    'A held alternative does not settle the part',
+  )
   const accepted = saved({ have: ['Vault'] }, [listed('Vault', '', { kind: 'alt', satisfies: true })])
-  assert.deepEqual(accepted.settled_parts, [''], 'Unless it was saved as settling it')
+  assert.deepEqual(
+    accepted.parts?.filter(part => part.settled).map(part => part.label),
+    [''],
+    'Unless it was saved as settling it',
+  )
   const strict = saved({ have: ['Vault'] }, [listed('Vault', '', { satisfies: false })])
-  assert.deepEqual(strict.settled_parts, [], 'Nor does a best release saved as not settling it')
+  assert.deepEqual(
+    strict.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+    'Nor does a best release saved as not settling it',
+  )
   const cours = saved({ have: ['Vault'], precise_part_ownership: true, owned_by_part: { 'Cour 1': ['Vault'] } }, [
     listed('Vault', 'Cour 1'),
     listed('Vault', 'Cour 2'),
   ])
-  assert.deepEqual(cours.settled_parts, ['Cour 1'])
+  assert.deepEqual(
+    cours.parts?.filter(part => part.settled).map(part => part.label),
+    ['Cour 1'],
+  )
 })
 
 test('a result saved with its ownership is read as saved, and reading it again changes nothing', () => {
@@ -162,7 +181,10 @@ test('a result saved with its ownership is read as saved, and reading it again c
     listed('Other', 'Cour 2', { ownership: 'none' }),
     listed('Else', 'Cour 2', { ownership: 'owned' }),
   ])
-  assert.deepEqual(result.settled_parts, ['Cour 1'])
+  assert.deepEqual(
+    result.parts?.filter(part => part.settled).map(part => part.label),
+    ['Cour 1'],
+  )
   assert.deepEqual(
     result.releases.map(release => release.ownership),
     ['named', 'mismatched', undefined, undefined],

@@ -5,6 +5,7 @@ import { releaseQuality } from '../frontend/src/release-status.js'
 import { displayTimeAgo } from '../frontend/src/datetime.js'
 import { DEFAULT_LIBRARY_FILTERS, libraryFiltersHash, parseLibraryFilters } from '../frontend/src/library-filters.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -17,27 +18,28 @@ const release = (overrides: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...overrides,
 })
-const season = (overrides: Partial<ResultItem> = {}): ResultItem => ({
-  key: 'Sonarr:1:1:Example',
-  group_id: 1,
-  arr: 'Sonarr',
-  title: 'Example',
-  season: 1,
-  status: 'upgrade',
-  match_status: 'matched',
-  have: ['Old group'],
-  local_size: 400,
-  best_group: 'Group A',
-  best_size: 1000,
-  releases: [release()],
-  url: null,
-  notes: null,
-  image: null,
-  banner: null,
-  anilist_id: 1,
-  arr_url: null,
-  ...overrides,
-})
+const season = (overrides: SeasonFields = {}): ResultItem =>
+  seasonResult({
+    key: 'Sonarr:1:1:Example',
+    group_id: 1,
+    arr: 'Sonarr',
+    title: 'Example',
+    season: 1,
+    status: 'upgrade',
+    match_status: 'matched',
+    have: ['Old group'],
+    local_size: 400,
+    best_group: 'Group A',
+    best_size: 1000,
+    releases: [release()],
+    url: null,
+    notes: null,
+    image: null,
+    banner: null,
+    anilist_id: 1,
+    arr_url: null,
+    ...overrides,
+  })
 
 test('a season chip, its card, and Details agree on what an uncovered season is', () => {
   const uncovered = season({ status: 'uncovered', releases: [], best_group: null })

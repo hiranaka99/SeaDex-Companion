@@ -2,6 +2,7 @@ import { normalizeInfoHash } from '../shared/ids.js'
 import { releaseForbidden, torrentHashes, type Ownership } from '../shared/download-plan.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
+import { groupKey } from '../shared/season-parts.js'
 import { scopeHashes } from './season-scope.js'
 import type { ReleaseCandidate, Release, ReleasePreferences, ResolvedPart, ScopedCandidate } from './types.js'
 
@@ -156,11 +157,10 @@ export function commonBestRelease(
   for (const part of resolved) {
     const keys = new Set<string>()
     for (const release of [part.best, ...part.alts] as ReleaseCandidate[]) {
-      if (!release.is_best || !isDownloadable(release) || !localGroups.has(release.releaseGroup.trim().toLowerCase()))
-        continue
+      if (!release.is_best || !isDownloadable(release) || !localGroups.has(groupKey(release.releaseGroup))) continue
       const hashes = release.info_hashes.flatMap(hash => normalizeInfoHash(hash) ?? []).sort()
       if (!hashes.length) continue
-      const key = `${release.releaseGroup.trim().toLowerCase()}\0${hashes.join('\0')}`
+      const key = `${groupKey(release.releaseGroup)}\0${hashes.join('\0')}`
       keys.add(key)
       if (!releases.has(key)) releases.set(key, release)
     }

@@ -1,4 +1,5 @@
-import { partSettled, releaseOwned } from '../../../shared/download-plan'
+import { releaseOwned } from '../../../shared/download-plan'
+import { preferencesBlockAPart, privateOnly, seasonParts } from '../../../shared/season-parts'
 import type { ResultItem } from '../types'
 import { seasonLabel, seasonStatus } from '../utils'
 import { cx } from '../styles'
@@ -55,31 +56,31 @@ export default function SeasonBadge({
   animeTitle?: string
   onSelect?: () => void
 }) {
-  const releases = season.releases || []
   const status = season.status ? seasonStatus(season) : fallback
   const defaultTone =
-    status === 'missing' && season.preference_blocked
+    status === 'missing' && preferencesBlockAPart(season)
       ? PREFERENCE_BLOCKED
-      : status === 'missing' && season.private_only
+      : status === 'missing' && privateOnly(season)
         ? PRIVATE_ONLY
         : TONES[status] || TONES.upgrade
-  const parts = [...new Set(releases.map(release => release.part || ''))].sort((a, b) =>
-    a.localeCompare(b, undefined, { numeric: true }),
-  )
+  // One segment per part SeaDex lists releases for, in layout order.
+  const parts = seasonParts(season).filter(part => part.releases.length > 0)
   const split = parts.length > 1
   const tones = parts.map(part => {
     // Ownership against an unconfirmed match proves nothing, so every cour keeps the review tone.
     if (status === 'review') return defaultTone
-    const owned = releases.filter(release => (release.part || '') === part && releaseOwned(release))
     // An owned alternative only reads as a shortfall when it does not settle the season.
-    const settles = partSettled(season, part)
-    if (split && settles) return TONES.best
-    if (!settles && owned.some(release => release.kind === 'alt')) return TONES.alt
+    if (split && part.settled) return TONES.best
+    if (!part.settled && part.releases.some(({ release }) => release.kind === 'alt' && releaseOwned(release)))
+      return TONES.alt
     return defaultTone
   })
   const tone = tones[0] || defaultTone
   const mixed = tones.some(partTone => partTone !== tone)
-  const title = split ? parts.map((part, index) => `${part}: ${tones[index].label}`).join('; ') : tone.label
+  // Each named part says its name; the unnamed part's segment has no label.
+  const title = split
+    ? parts.map((part, index) => `${part.key ? part.name : ''}: ${tones[index].label}`).join('; ')
+    : tone.label
 
   const badgeClass = cx(
     className,

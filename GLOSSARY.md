@@ -28,6 +28,10 @@ A library is **connected** when at least one library instance, primary or additi
 One piece of a season that SeaDex lists releases for separately, labelled as SeaDex labels it ("Cour 2", "Part 1"); a season SeaDex does not split has a single unnamed part.
 _Avoid_: cour (except as a part's label)
 
+**Part outcome**:
+Whether SeaDex offers a part anything: listed (it has releases to judge), not listed (SeaDex has no entry for it), no releases (its entry lists none), none for this part (its entry lists releases, but none holds this part's episodes), private only (public-tracker mode leaves out every release it lists), or outside preferences (the release preferences rule out every release it lists, and the library does not already settle it; a part whose SeaDex pick is ruled out for its episode numbering stays listed, as the better release still exists).
+_Avoid_: unavailable reason, part status
+
 **Season layout**:
 How one Sonarr season divides into parts: each part's SeaDex entry and the Sonarr episodes it holds, whether the season is a split season and which seasons it is split with, and the leading episodes of its first part. Every season of a title is laid out together, as one AniList entry can span several seasons and several entries can share one (Mushoku Tensei Season 2: two parts, the first holding Sonarr's episodes 1–12 and a leading episode, the second 13–24).
 _Avoid_: season mapping (the user's manual match of a season), part boundaries (only one aspect of it)

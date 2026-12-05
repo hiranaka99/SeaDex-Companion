@@ -6,12 +6,12 @@ import { configuredArrInstances, parseLibraryKey, type ArrInstance } from '../sh
 import { loadConfig } from './config.js'
 import {
   downloadRecords,
-  partLocalSize,
   updateDownloadImport,
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
-import { groupHolds, releaseOwned, releaseOwnership } from '../shared/download-plan.js'
+import { releaseOwned, releaseOwnership } from '../shared/download-plan.js'
+import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
 
@@ -36,7 +36,6 @@ const elapsed = (now: number, since: string | undefined) => {
   const at = Date.parse(since || '')
   return Number.isFinite(at) ? now - at : Infinity
 }
-const groupKey = (group: string) => group.trim().toLowerCase()
 const resultOf = (results: ResultItem[], target: LibraryTarget) =>
   results.find(item => item.library_key === target.key && Number(item.season || 0) === Number(target.season || 0))
 
@@ -49,25 +48,30 @@ function targetOwned(results: ResultItem[], target: LibraryTarget): boolean | nu
   // A group can list several releases for one part; holding any of them is an import of the group's files.
   const releases = groupReleases(result, target)
   if (releases.length) return releases.some(releaseOwned)
-  // The recommendation changed since the download was sent; the files themselves still tell.
-  return groupHolds(result, target.part, target.group)
+  // The recommendation changed since the download was sent; the files themselves still tell. A season without the
+  // part, such as one whose match needs review, tells by the season's groups, unless they are named per part.
+  const part = seasonPart(result, target.part)
+  if (part) return part.holds(target.group)
+  if (target.part && result.precise_part_ownership) return false
+  return result.have.some(group => sameGroup(group, target.group))
 }
 
 /** The releases the target's group lists for the target's part. */
 const groupReleases = (result: ResultItem, target: LibraryTarget) =>
-  result.releases.filter(
-    candidate => (candidate.part || '') === target.part && groupKey(candidate.releaseGroup) === groupKey(target.group),
-  )
+  (seasonPart(result, target.part)?.releases || [])
+    .map(({ release }) => release)
+    .filter(release => sameGroup(release.releaseGroup, target.group))
 
 /**
  * Whether the library now holds files under the target's group whose sizes differ from the listed release,
  * and those files arrived after the download was sent. A scan of other titles keeps this season's earlier
  * result, and the library may have held another release of the group before: an unchanged size is neither.
+ * Without both sizes of the part, new files cannot be told from old ones.
  */
 function targetMismatched(results: ResultItem[], target: LibraryTarget): boolean {
   const result = resultOf(results, target)
-  if (!result || target.local_size === undefined || partLocalSize(result, target.part) === target.local_size)
-    return false
+  const size = result && seasonPart(result, target.part)?.localSize
+  if (!result || target.local_size === undefined || size === undefined || size === target.local_size) return false
   const mismatched = groupReleases(result, target).some(release => releaseOwnership(release) === 'mismatched')
   return mismatched && targetOwned(results, target) !== true
 }

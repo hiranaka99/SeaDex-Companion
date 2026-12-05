@@ -175,6 +175,49 @@ export interface EpisodeMisfit {
   episode_order?: string
 }
 
+/**
+ * What SeaDex offers a part of a season (see `GLOSSARY.md`): releases to judge (`listed`), no entry for the part
+ * (`not_listed`), an entry listing none (`no_releases`), an entry whose releases hold none of the part's episodes
+ * (`none_in_scope`), only releases public-tracker mode leaves out (`private_only`), or only releases the preferences
+ * rule out while the library does not settle the part (`outside_preferences`).
+ */
+export type PartOutcome =
+  'listed' | 'not_listed' | 'no_releases' | 'none_in_scope' | 'private_only' | 'outside_preferences'
+export const PART_OUTCOMES: readonly PartOutcome[] = [
+  'listed',
+  'not_listed',
+  'no_releases',
+  'none_in_scope',
+  'private_only',
+  'outside_preferences',
+]
+
+/**
+ * One part of a season as its result records it (see "Part" in `GLOSSARY.md`). Read it through the season-parts
+ * reader (`shared/season-parts.ts`), never directly.
+ */
+export interface PartRecord {
+  /** The part's key: its label, `''` for the unnamed part. Never shown. */
+  label: string
+  /** The part's AniList entry; null only in results saved before the entries were recorded. */
+  anilist_id: number | null
+  /** The part's SeaDex page; absent when SeaDex has no entry for the part. */
+  url?: string
+  outcome: PartOutcome
+  /** The library holds a release that settles the part. */
+  settled: boolean
+  /** The release groups holding every episode of the part. */
+  holders: string[]
+  /** The release groups holding some of its episodes. */
+  partial_holders: string[]
+  /** The size of the part's files in the library; absent when it is not known. */
+  local_size?: number
+  /** SeaDex's notes for the part; absent when SeaDex gives none. */
+  notes?: string
+  /** The user ignored the part; set from the ignore rules when results are read. */
+  ignored: boolean
+}
+
 export interface ResultItem {
   unseen_changes?: ReleaseChange[]
   key: string
@@ -196,29 +239,23 @@ export interface ResultItem {
   missing_episode_count?: number
   upgrade_available?: boolean
   have: string[]
-  have_by_part?: Record<string, string[]>
-  owned_by_part?: Record<string, string[]>
-  /** The settled parts of the season (see `GLOSSARY.md`) by label, `''` for a season's only part. */
-  settled_parts?: string[]
-  /** SeaDex lists releases for this season, but the saved preferences accept none of them. */
-  preference_blocked?: boolean
-  /** SeaDex lists releases for this season only on private trackers, which public-tracker mode leaves out. */
-  private_only?: boolean
-  local_size_by_part?: Record<string, number>
+  /** The season's parts in layout order; none on an unmatched season. */
+  parts?: PartRecord[]
   precise_part_ownership?: boolean
   local_size: number
   best_group: string | null
   best_size: number
   releases: Release[]
   url: string | null
-  urls?: { label: string; url: string }[]
-  unavailable_parts?: { label: string; reason: string }[]
   notes: string | null
-  notes_by_part?: Record<string, string>
   image: string | null
   banner: string | null
   anilist_id: number | null
-  anilist_ids?: number[]
+  /**
+   * The AniList entries of the season's manual season match, kept only on an unmatched season so the user can correct
+   * or reset the choice. A matched season's entries are its parts'.
+   */
+  season_mapping_ids?: number[]
   /** Sonarr's alternate (scene) titles that apply to this season, used as Prowlarr search terms. */
   search_titles?: string[]
   arr_url: string | null
@@ -226,7 +263,6 @@ export interface ResultItem {
   mapping_override?: boolean
   season_mapping_override?: boolean
   excluded?: boolean
-  excluded_parts?: string[]
 }
 
 export interface ReleaseChangeDetail {

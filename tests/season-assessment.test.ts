@@ -10,7 +10,7 @@ import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry 
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import { assessTitle, seasonResult } from './support/assessment.js'
+import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 let created = 0
@@ -114,7 +114,7 @@ function assess(options: {
     ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
     seasons,
   }
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item,
       chain: options.chain,
@@ -130,6 +130,9 @@ function assess(options: {
     options.season,
   )
 }
+
+/** Each part's label and outcome, in layout order. */
+const outcomes = (result: ResultItem) => result.parts?.map(part => [part.label, part.outcome])
 
 const row = (result: ResultItem, group: string, part?: string): Release => {
   const found = result.releases.find(
@@ -380,7 +383,69 @@ test('a part-sized upload both parts list is listed only for the part whose epis
     result.releases.map(listed => [listed.part, takes(listed)]),
     [['Cour 1', 'whole torrent']],
   )
-  assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'No release candidates available' }])
+  assert.deepEqual(outcomes(result), [
+    ['Cour 1', 'listed'],
+    ['Cour 2', 'none_in_scope'],
+  ])
+})
+
+test("a part whose entry lists no releases is told apart from one whose entry's releases hold none of its episodes", () => {
+  const upload = release('Upload', unlabelled('Upload', range(1, 12)))
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([
+      [10, seadexEntry([upload], { url: 'https://releases.moe/10/' })],
+      [11, seadexEntry([], { url: 'https://releases.moe/11/' })],
+    ]),
+  })
+  assert.deepEqual(outcomes(result), [
+    ['Cour 1', 'listed'],
+    ['Cour 2', 'no_releases'],
+  ])
+  assert.deepEqual(
+    result.parts?.map(part => [part.label, part.anilist_id, part.url]),
+    [
+      ['Cour 1', 10, 'https://releases.moe/10/'],
+      ['Cour 2', 11, 'https://releases.moe/11/'],
+    ],
+  )
+})
+
+test('a season result records its parts only in its part records', () => {
+  const upload = release('Upload', unlabelled('Upload', range(1, 12)))
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([[10, seadexEntry([upload], { url: 'https://releases.moe/10/', notes: 'One' })]]),
+  })
+  const perPart = [
+    'have_by_part',
+    'owned_by_part',
+    'settled_parts',
+    'local_size_by_part',
+    'notes_by_part',
+    'urls',
+    'unavailable_parts',
+    'excluded_parts',
+    'preference_blocked',
+    'private_only',
+    'anilist_ids',
+  ]
+  assert.deepEqual(
+    perPart.filter(field => field in result),
+    [],
+  )
+  assert.deepEqual(
+    result.parts?.map(part => [part.label, part.outcome, part.notes]),
+    [
+      ['Cour 1', 'listed', 'One'],
+      ['Cour 2', 'not_listed', undefined],
+    ],
+  )
+  assert.deepEqual([result.url, result.notes], ['https://releases.moe/10/', 'One'])
 })
 
 test("an entry whose torrents label two seasons, neither of them Sonarr's, lists the releases holding the season's episodes", () => {
@@ -393,7 +458,10 @@ test("an entry whose torrents label two seasons, neither of them Sonarr's, lists
     chain: [entry(1, 100, 12), entry(2, 200, 12), entry(3, 300, 12)],
     best: new Map([[300, seadexEntry([first, second])]]),
   })
-  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(
+    result.parts?.map(part => part.outcome),
+    ['listed'],
+  )
   assert.deepEqual(
     result.releases
       .map(listed => [listed.releaseGroup, takes(listed), listed.excluded_by ?? null])
@@ -443,7 +511,7 @@ test('a torrent of only specials, extras and creditless videos beside the season
 test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
   const movies = release('Movies', ['Movie.S01E01.mkv', 'Movie.S01E02.mkv', 'Movie.S01E03.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [entry(0, 100, 1)],
@@ -463,7 +531,7 @@ test('a Radarr movie lists every release of its entry, whatever seasons their fi
   const first = release('First', ['[First] Movie - S01E01.mkv'])
   const second = release('Second', ['[Second] Movie - S02E01.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [entry(0, 100, 1)],
@@ -473,7 +541,10 @@ test('a Radarr movie lists every release of its entry, whatever seasons their fi
     }),
     0,
   )
-  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(
+    result.parts?.map(part => part.outcome),
+    ['listed'],
+  )
   assert.deepEqual(result.releases.map(listed => [listed.releaseGroup, takes(listed)]).sort(), [
     ['First', 'whole torrent'],
     ['Second', 'whole torrent'],
@@ -518,7 +589,7 @@ test("a Radarr movie's pick compares a release that labels one season by its lab
   )
   const plain = release('Plain', ['[Plain] Movie.mkv'], 3 * GB)
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [entry(0, 100, 1)],
@@ -761,7 +832,7 @@ test('a library holding the season but not its bundled special holds the season'
     groups_by_episode: { Thighs: range(1, 23) },
     files: episodes.map((file, index) => ({ size: file.length, episodes: [index + 1], group: 'Thighs' })),
   }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Anime', episodes: seriesEpisodes(erisSeries()), seasons: { 1: local } },
       chain: [entry(1, 100, 11, 12)],
@@ -775,7 +846,10 @@ test('a library holding the season but not its bundled special holds the season'
     1,
   )
   assert.equal(result.status, 'best')
-  assert.deepEqual(result.settled_parts, ['Cour 1', 'Cour 2'])
+  assert.deepEqual(
+    result.parts?.filter(part => part.settled).map(part => part.label),
+    ['Cour 1', 'Cour 2'],
+  )
   assert.equal(row(result, 'Thighs', 'Cour 2').ownership, 'verified')
 })
 
@@ -884,8 +958,8 @@ test("a split season's special goes with the split season whose stretch holds it
     arrUrl: null,
   })
   const bundled = (season: number) =>
-    (row(seasonResult(results, season), 'Batch').bundled_specials || []).map(special => special.episode)
-  assert.deepEqual(seasonResult(results, 2).split_seasons, [1, 2])
+    (row(assessedSeason(results, season), 'Batch').bundled_specials || []).map(special => special.episode)
+  assert.deepEqual(assessedSeason(results, 2).split_seasons, [1, 2])
   assert.deepEqual([bundled(1), bundled(2)], [[1], [2, 3]])
 })
 
@@ -919,11 +993,11 @@ test('a special goes with a season that takes the release, never one whose SeaDe
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
-  const second = row(seasonResult(results, 2), 'Batch')
+  const second = row(assessedSeason(results, 2), 'Batch')
   assert.equal(second.excluded_kind, 'episode_order')
   assert.equal(second.bundled_specials, undefined)
   assert.deepEqual(
-    row(seasonResult(results, 1), 'Batch').bundled_specials?.map(special => special.episode),
+    row(assessedSeason(results, 1), 'Batch').bundled_specials?.map(special => special.episode),
     [1, 2, 3],
   )
 })

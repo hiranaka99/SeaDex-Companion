@@ -5,6 +5,7 @@ import { arrApiBase, type OutOfScopeItem } from './library.js'
 import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstance } from '../shared/arr-instances.js'
 import { libraryItemKey } from './user-rules.js'
 import { wantedParts } from '../shared/download-plan.js'
+import { isUnmatched } from '../shared/season-parts.js'
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
@@ -25,10 +26,7 @@ const EDIT_BATCH = 500
  */
 export function titleTagState(seasons: ResultItem[]): TagState | null {
   if (!seasons.length) return null
-  if (
-    seasons.some(season => season.match_status === 'unmatched' || (!season.anilist_id && season.status === 'missing'))
-  )
-    return 'review'
+  if (seasons.some(isUnmatched)) return 'review'
   if (seasons.some(season => wantedParts(season).length > 0)) return 'upgrade'
   const counted = seasons.filter(season => !season.excluded)
   if (counted.length && counted.every(season => season.status === 'best')) return 'best'

@@ -9,10 +9,10 @@
  * - `committedResults()`: the results of the last finished scan, as saved. The Usenet sweep, its cache retention,
  *   notifications, status tags and the next scan's comparison read these, never a scan's partial snapshot.
  *
- * Both reads apply the user's ignore rules (`excluded`, `excluded_parts`) and the unseen release changes
- * (`unseen_changes`) as they stand now. Those fields only exist in what readers receive: a commit passes the
- * results through `normalizeResults`, which keeps none of them, so a stored result never carries a stale ignore
- * flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so readers must
+ * Both reads apply the user's ignore rules (`excluded` on a season, `ignored` on each part record) and the unseen
+ * release changes (`unseen_changes`) as they stand now. Only what readers receive says what is ignored: a commit
+ * passes the results through `normalizeResults`, which keeps no ignore flag and no unseen change, so a stored result
+ * never carries a stale ignore flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so readers must
  * not modify them.
  */
 import { normalizeResults } from './result-model.js'

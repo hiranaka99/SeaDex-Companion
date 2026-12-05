@@ -1,4 +1,4 @@
-import { seasonTag } from '../shared/ids.js'
+import { groupKey } from '../shared/season-parts.js'
 import type {
   ChainEntry,
   ResultItem,
@@ -9,7 +9,7 @@ import type {
   ResolvedPart,
   ScopedCandidate,
 } from './types.js'
-import type { TrackerMode } from '../shared/contracts.js'
+import type { PartOutcome, PartRecord, TrackerMode } from '../shared/contracts.js'
 import {
   exclusionReason,
   isDownloadable,
@@ -26,13 +26,7 @@ import { releaseForbidden } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import { trackerCoverage } from '../shared/send-routes.js'
-import {
-  DEFAULT_RELEASE_PREFERENCES,
-  DEFAULT_TRACKER_MODE,
-  PREFERENCE_BLOCKED_REASON,
-  PRIVATE_ONLY_REASON,
-  unreachableTrackerReason,
-} from '../shared/settings.js'
+import { DEFAULT_RELEASE_PREFERENCES, DEFAULT_TRACKER_MODE, unreachableTrackerReason } from '../shared/settings.js'
 
 /** Settings that change how a season is judged; a change makes earlier results incomparable. */
 export interface AssessmentSettings {
@@ -54,9 +48,6 @@ export const DEFAULT_ASSESSMENT: AssessmentSettings = {
   verify: true,
   trackers: DEFAULT_TRACKER_MODE,
 }
-export { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON }
-
-const groupKey = (group: string) => group.trim().toLowerCase()
 
 /** Everything a title's recommendations are computed from. */
 export interface TitleAssessment {
@@ -104,7 +95,7 @@ export function assessTitle({
   return seasons.map(laid => assessSeason(laid, context, scopes.get(laid) || []))
 }
 
-/** A label keyed record of one value per part, as results save per-part fields. */
+/** One value per part, keyed by the part's label, `''` for the unnamed part. */
 const byLabel = <Value>(parts: LayoutPart[], value: (part: LayoutPart) => Value): Record<string, Value> =>
   Object.fromEntries(parts.map(part => [part.label || '', value(part)]))
 
@@ -147,7 +138,7 @@ function assessSeason(
       library_key: libraryKey,
       mapping_override: Boolean(mappingId),
       season_mapping_override: Boolean(match),
-      ...(match ? { anilist_ids: match.ids } : {}),
+      ...(match ? { season_mapping_ids: match.ids } : {}),
       status: 'missing',
       match_status: 'unmatched',
       have: [...localGroups].sort(),
@@ -185,10 +176,7 @@ function assessSeason(
     library_key: libraryKey,
     mapping_override: Boolean(mappingId),
     season_mapping_override: Boolean(match),
-    have_by_part: haveByLabel,
-    owned_by_part: ownedByLabel,
     precise_part_ownership: laid.preciseOwnership,
-    local_size_by_part: byLabel(parts, part => part.ownership.size),
     local_size: local.size || 0,
     url: null,
     notes: null,
@@ -199,10 +187,11 @@ function assessSeason(
   }
   const resolved: ResolvedPart[] = []
   const resolvedOutcome: number[] = []
-  const sources: { label: string; url: string }[] = []
-  const unavailableParts: { label: string; reason: string }[] = []
   const outcomes: ('missing' | 'uncovered' | 'resolved')[] = []
-  const partName = (label: string | null) => label || (season ? seasonTag(season) : 'Movie')
+  // Each part's outcome and SeaDex page, by its place in the layout, and the place of each resolved part.
+  const partOutcomes: PartOutcome[] = []
+  const partUrls: (string | undefined)[] = []
+  const resolvedPlaces: number[] = []
   // Reachable mode: a private-tracker release can only be fetched where Prowlarr has an indexer for its tracker.
   const covered = trackerCoverage(settings.coveredTrackers || [])
   const unreachable = (release: ReleaseCandidate) =>
@@ -214,13 +203,13 @@ function assessSeason(
     const source = catalog.get(part.id)
     if (!source) {
       outcomes.push('missing')
-      unavailableParts.push({ label: partName(label), reason: 'Not listed on SeaDex' })
+      partOutcomes[partIndex] = 'not_listed'
       continue
     }
-    sources.push({ label: label || 'seadex.moe', url: source.url })
+    partUrls[partIndex] = source.url
     if (!source.releases.length) {
       outcomes.push('uncovered')
-      unavailableParts.push({ label: partName(label), reason: 'No releases available on SeaDex' })
+      partOutcomes[partIndex] = 'no_releases'
       continue
     }
     // The releases of the entry's release list that the part lists, each as the season scope gives it to the pick.
@@ -239,7 +228,7 @@ function assessSeason(
       : []
     if (listedReleases.length && !publicCandidates.length && !ownedPrivate.length) {
       outcomes.push('uncovered')
-      unavailableParts.push({ label: partName(label), reason: PRIVATE_ONLY_REASON })
+      partOutcomes[partIndex] = 'private_only'
       continue
     }
     const excluded = (candidate: ScopedCandidate, release: Partial<ReleaseCandidate>): ScopedCandidate => ({
@@ -292,14 +281,14 @@ function assessSeason(
     }
     if (!selected) {
       outcomes.push('uncovered')
-      unavailableParts.push({
-        label: partName(label),
-        reason: split ? 'No releases available on SeaDex' : 'No release candidates available',
-      })
+      // The entry lists releases, but none holds this part's episodes.
+      partOutcomes[partIndex] = 'none_in_scope'
       continue
     }
     resolvedOutcome.push(outcomes.length)
     outcomes.push('resolved')
+    partOutcomes[partIndex] = 'listed'
+    resolvedPlaces.push(partIndex)
     // Each listed release takes the files its season scope selects, and its bundled specials, which the pick ignored.
     resolved.push({
       label,
@@ -312,20 +301,30 @@ function assessSeason(
     const resolvedPart = resolved[resolved.length - 1]
     if (replaced) displaced.set(resolvedPart, resolvedPart.alts[alternatives.indexOf(replaced)])
   }
-  common.urls = sources
-  common.anilist_ids = parts.map(part => part.id)
-  common.unavailable_parts = unavailableParts
-  // Flagged only while private trackers are the sole reason a part is unavailable.
-  const notePrivateOnly = () => {
-    if (unavailableParts.length && unavailableParts.every(part => part.reason === PRIVATE_ONLY_REASON))
-      common.private_only = true
-    else delete common.private_only
-  }
-  notePrivateOnly()
-  common.notes_by_part = Object.fromEntries(resolved.map(part => [part.label || '', part.source.notes || '-']))
-  if (sources.length) {
-    common.url = sources[0].url
-    const notes = [...new Set(resolved.map(part => part.source.notes || '-').filter(note => note !== '-'))]
+  /** Each part's record, in layout order, with the parts settled by these labels. */
+  const partRecords = (settledLabels: readonly string[]): PartRecord[] =>
+    parts.map((part, partIndex) => {
+      const label = part.label || ''
+      const notes = resolved[resolvedPlaces.indexOf(partIndex)]?.source.notes
+      return {
+        label,
+        anilist_id: part.id,
+        ...(partUrls[partIndex] ? { url: partUrls[partIndex] } : {}),
+        outcome: partOutcomes[partIndex],
+        settled: settledLabels.includes(label),
+        holders: part.ownership.owned,
+        partial_holders: part.ownership.have,
+        // The unnamed part is the whole season.
+        local_size: label ? part.ownership.size : local.size || 0,
+        ...(notes ? { notes } : {}),
+        ignored: false,
+      }
+    })
+  const seadexUrl = partUrls.find(Boolean)
+  if (seadexUrl) {
+    common.url = seadexUrl
+    const notes = [...new Set(resolved.map(part => part.source.notes).filter(Boolean))]
+    // The season's own notes say `-` when SeaDex gives none, as results always have.
     common.notes = notes.length ? notes.join('\n') : '-'
   }
   if (!resolved.length) {
@@ -334,6 +333,7 @@ function assessSeason(
       ...common,
       key: `${source}:${alid}:${season}:${status}`,
       status,
+      parts: partRecords([]),
       best_group: null,
       best_size: 0,
       releases: [],
@@ -370,19 +370,19 @@ function assessSeason(
     ),
   )
   const settled = ownership.map(part => part.settled)
-  common.settled_parts = resolved.flatMap((part, index) => (settled[index] ? [part.label || ''] : []))
+  const settledLabels = resolved.flatMap((part, index) => (settled[index] ? [part.label || ''] : []))
   // A part whose releases the preferences all exclude has nothing to offer unless the library already settles it.
   // When SeaDex's own pick is excluded for its episode numbering, the better release still exists: the part keeps
   // its upgrade, and having no release to offer keeps it from being wanted.
   const dormant = resolved.map(
     (part, index) => Boolean(part.blocked) && !settled[index] && !releaseForbidden(part.best),
   )
-  resolved.forEach((part, index) => {
+  resolved.forEach((_, index) => {
     if (!dormant[index]) return
     outcomes[resolvedOutcome[index]] = 'uncovered'
-    unavailableParts.push({ label: partName(part.label), reason: PREFERENCE_BLOCKED_REASON })
+    partOutcomes[resolvedPlaces[index]] = 'outside_preferences'
   })
-  notePrivateOnly()
+  common.parts = partRecords(settledLabels)
   // A part listed with an owned batch first still lists its target, and as its copy with a torrent.
   const listReleases = (part: ResolvedPart, primary: ReleaseCandidate) => {
     const owned = ownership[resolved.indexOf(part)]
@@ -409,7 +409,6 @@ function assessSeason(
       status,
       best_group: null,
       best_size: 0,
-      preference_blocked: true,
       releases: resolved.flatMap(part => listReleases(part, part.best)),
     }
   }
@@ -448,7 +447,6 @@ function assessSeason(
     key: `${source}:${alid}:${season}:${bestGroup}`,
     status,
     ...(partiallyResolved ? { upgrade_available: !ownsAllBest } : {}),
-    ...(dormant.some(Boolean) ? { preference_blocked: true } : {}),
     best_group: bestGroup,
     best_size: bestSize,
     releases,

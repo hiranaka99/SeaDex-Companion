@@ -13,6 +13,7 @@ import type { DownloadSelection, ReviewKind } from '../shared/download-contracts
 import { findTorrentRecord } from './support/ledger.js'
 import type { ResultItem } from '../server/types.js'
 import { HASH, animetoshoMatch, baseConfig, installRouter, type RouterState } from './support/download-fixtures.js'
+import { partRecord } from './support/results.js'
 
 const episode = (number: number) => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1_000 })
 /** Six episodes, two per split season. */
@@ -43,8 +44,8 @@ const splitSeason = (season: number, changes: Record<string, unknown> = {}) => (
   library_key: 'Sonarr:item30',
   status: 'upgrade',
   have: [],
-  owned_by_part: {},
   local_size: 0,
+  parts: [partRecord({}, 0)],
   releases: [splitRelease(season)],
   ...changes,
 })

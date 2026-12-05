@@ -10,6 +10,7 @@ import { seedResults } from './support/results.js'
 import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
 import { commonBestRelease, orderedPartReleases, pickBest } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
+import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { listedScope, listedWhole } from './support/assessment.js'
@@ -210,7 +211,10 @@ describe('release selection and combined cours', () => {
 
     const result = currentResults().results[0]
     assert.equal(result.status, 'best')
-    assert.deepEqual(result.owned_by_part, { '': ['IK'] })
+    assert.deepEqual(
+      result.parts?.map(part => [part.label, part.holders]),
+      [['', ['IK']]],
+    )
   })
 
   test('drops extras and specials from normal season downloads', () => {
@@ -487,7 +491,13 @@ describe('release selection and combined cours', () => {
     assert.equal(result.releases.length, 1)
     assert.equal(result.releases[0].part, 'Cour 1')
     assert.equal(result.releases[0].torrent_available, true)
-    assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'Not listed on SeaDex' }])
+    assert.deepEqual(
+      result.parts?.map(part => [part.label, part.outcome, part.url]),
+      [
+        ['Cour 1', 'listed', 'https://seadex.moe/101/'],
+        ['Cour 2', 'not_listed', undefined],
+      ],
+    )
     assert.deepEqual(
       wantedParts(result).map(part => part.part),
       ['Cour 1'],
@@ -646,14 +656,20 @@ describe('release selection and combined cours', () => {
       },
     ])
     const [seasonOne, seasonTwo] = currentResults().results
-    assert.deepEqual(seasonOne.anilist_ids, [140960, 142838])
+    assert.deepEqual(seasonAnilistIds(seasonOne), [140960, 142838])
     assert.equal(seasonOne.status, 'upgrade')
     assert.equal(seasonOne.best_group, 'ABdex + NAN0')
     assert.deepEqual(
       seasonOne.releases.map((item: JsonObject) => item.part),
       ['Cour 1', 'Cour 2'],
     )
-    assert.deepEqual(seasonOne.notes_by_part, { 'Cour 1': 'Cour one note', 'Cour 2': 'Cour two note' })
+    assert.deepEqual(
+      seasonOne.parts?.map(part => [part.label, part.anilist_id, part.notes]),
+      [
+        ['Cour 1', 140960, 'Cour one note'],
+        ['Cour 2', 142838, 'Cour two note'],
+      ],
+    )
     assert.equal(seasonTwo.anilist_id, 158927)
   })
 

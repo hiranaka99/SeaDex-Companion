@@ -131,7 +131,8 @@ if (values.help || !valid) {
   process.exit(values.help ? 0 : 2)
 }
 
-const { replayCatalog, replaySplitCatalog, replayTitle } = await import('../dist/tests/support/seadex-replay.js')
+const { partListing, replayCatalog, replaySplitCatalog, replayTitle } =
+  await import('../dist/tests/support/seadex-replay.js')
 const { bundledSpecialLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
 
@@ -364,8 +365,7 @@ async function replayOptions() {
 }
 function printSeason(result) {
   console.log(`Season ${result.season}: ${result.status}${result.best_group ? ` · best ${result.best_group}` : ''}`)
-  for (const part of result.unavailable_parts || []) console.log(`  ${part.label}: ${part.reason}`)
-  for (const part of result.settled_parts || []) console.log(`  ${part || 'Season'}: settled`)
+  for (const line of partListing(result)) console.log(line)
   let heading = null
   for (const release of result.releases) {
     const part = release.part || 'Season'

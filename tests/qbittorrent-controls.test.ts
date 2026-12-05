@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { DATA_DIR } from '../server/paths.js'
 import { qbAddTorrent, qbControlTorrents, QbittorrentAmbiguousError } from '../server/qbittorrent.js'
 import { resetRuntimeForTests } from './support/runtime.js'
+import { partRecord } from './support/results.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 
@@ -24,6 +25,7 @@ describe('qBittorrent torrent controls', () => {
     const upgradeSeason: RecommendationSeason = {
       key: 'upgrade-season',
       status: 'upgrade',
+      parts: [partRecord()],
       releases: [
         {
           kind: 'best',
@@ -50,6 +52,7 @@ describe('qBittorrent torrent controls', () => {
       wantedParts({
         key: 'owned-season',
         status: 'best',
+        parts: [partRecord()],
         releases: [{ kind: 'best', torrent_available: true, releaseGroup: 'Group', info_hashes: ['d'.repeat(40)] }],
       }),
       [],

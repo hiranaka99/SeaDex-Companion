@@ -16,6 +16,7 @@ import {
   type ReviewInputs,
 } from '../frontend/src/bulk-review.js'
 import { browserSendRoutes } from '../frontend/src/send-routes.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
 import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
 
@@ -40,27 +41,28 @@ const privateRelease = release({
   torrent_available: false,
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 })
-const season = (key: string, releases: Release[], changes: Partial<ResultItem> = {}): ResultItem => ({
-  key,
-  group_id: 1,
-  arr: 'Sonarr',
-  title: key,
-  season: 1,
-  status: 'upgrade',
-  match_status: 'matched',
-  have: ['Old group'],
-  local_size: 400,
-  best_group: 'Group A',
-  best_size: 1000,
-  releases,
-  url: null,
-  notes: null,
-  image: null,
-  banner: null,
-  anilist_id: 1,
-  arr_url: null,
-  ...changes,
-})
+const season = (key: string, releases: Release[], changes: SeasonFields = {}): ResultItem =>
+  seasonResult({
+    key,
+    group_id: 1,
+    arr: 'Sonarr',
+    title: key,
+    season: 1,
+    status: 'upgrade',
+    match_status: 'matched',
+    have: ['Old group'],
+    local_size: 400,
+    best_group: 'Group A',
+    best_size: 1000,
+    releases,
+    url: null,
+    notes: null,
+    image: null,
+    banner: null,
+    anilist_id: 1,
+    arr_url: null,
+    ...changes,
+  })
 
 const USENET: Config = publicConfig({
   ...DEFAULT_CONFIG,
@@ -361,6 +363,35 @@ test('a pending Usenet check sends a release over Usenet, and a picked Torrent s
   w.review.dispatch({ type: 'pick', row: 'pending::all', protocol: 'torrent' })
   assert.equal(w.row('pending::all').method?.torrent.checked, true, 'a choice stands')
   assert.equal(w.row('pending::all').method?.torrent.disabled, true, 'though no torrent can be sent')
+})
+
+test('a cour is sized by its own files and noted by its own SeaDex notes, and an unknown size is said so', () => {
+  const second = { info_hashes: ['c'.repeat(40)], releaseGroup: 'Other' }
+  const cours = seasonResult({
+    ...season('cours', [
+      release({ part: 'Cour 1' }),
+      release({ part: 'Cour 2' }),
+      release({ part: 'Cour 3' }),
+      release({ part: 'Cour 3', ...second }),
+    ]),
+    local_size: 900,
+    notes: 'Use the BD.',
+    precise_part_ownership: true,
+    parts: [
+      { key: 'Cour 1', localSize: 400, notes: 'Use the BD.' },
+      { key: 'Cour 2' },
+      { key: 'Cour 3', localSize: 500 },
+    ],
+  })
+  const w = world([cours], { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  assert.deepEqual(w.row('cours::Cour 1').sizes, { local: '400 B', size: '1000 B', delta: '+600 B' })
+  assert.deepEqual(
+    w.row('cours::Cour 2').sizes,
+    { local: 'Unknown', size: '1000 B', delta: null },
+    'No size change is claimed for files of unknown size',
+  )
+  assert.equal(w.row('cours::Cour 3').choice?.note, 'No release note provided.', "Another cour's notes are not its own")
 })
 
 test('a lone release is picked; a choice waits for the person unless preferences name a target', async () => {

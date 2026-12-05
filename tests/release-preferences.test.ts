@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { assessTitle, listedWhole, seasonResult } from './support/assessment.js'
+import { assessTitle, listedWhole, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -10,17 +10,19 @@ import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/confi
 import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
 import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.js'
 import { commitResults, currentResults, loadResultSettings } from '../server/current-results.js'
-import { normalizeResults } from '../server/result-model.js'
+import { LEGACY_REASONS, normalizeResults } from '../server/result-model.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
+import { buildScanHistoryEntry } from '../server/history.js'
+import type { ScanComparison } from '../server/scan-comparison.js'
+import { describeReleaseChanges } from '../shared/release-changes.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
-import { partSettled, releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
+import { releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
+import { preferencesBlockAPart, privateOnly, seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { releaseIdentity } from '../shared/releases.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
-  PREFERENCE_BLOCKED_REASON,
-  PRIVATE_ONLY_REASON,
   normalizeReleasePreferences,
   normalizeTrackerMode,
   preferencesAreDefault,
@@ -29,7 +31,7 @@ import {
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { sendReadiness } from '../shared/send-routes.js'
-import type { TrackerMode } from '../shared/contracts.js'
+import type { PartRecord, TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
   Config,
@@ -101,7 +103,7 @@ function assess(
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item,
       chain,
@@ -157,7 +159,7 @@ function assessTwoParts(
     groups_by_episode: groups,
     sizes_by_episode: {},
   }
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } },
       chain: [
@@ -274,7 +276,7 @@ test('movies are not held to a per-episode limit', () => {
     source_files: [{ name: 'Movie (2020).mkv', length: 30 * GB }],
   })
   const local: LocalSeason = { groups: [], size: 0 }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Radarr', id: 5, title: 'Movie', seasons: { 0: local } },
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
@@ -303,9 +305,11 @@ test('ignored groups and trackers are never targeted', () => {
 test('when the preferences exclude every release the season offers nothing, but the releases stay visible', () => {
   const result = assess([remux, privateBest], prefs({ max_episode_gb: 2 }), undefined, 'private')
   assert.equal(result.status, 'uncovered')
-  assert.equal(result.preference_blocked, true)
   assert.equal(result.best_group, null)
-  assert.deepEqual(result.unavailable_parts, [{ label: 'S01', reason: PREFERENCE_BLOCKED_REASON }])
+  assert.deepEqual(
+    result.parts?.map(part => [part.label, part.outcome, part.settled]),
+    [['', 'outside_preferences', false]],
+  )
   assert.deepEqual(
     result.releases.map(release => release.excluded_by),
     ['Over 2 GB per episode', 'Over 2 GB per episode'],
@@ -319,7 +323,28 @@ test('when the preferences exclude every release the season offers nothing, but 
   // The same library already holding one of them is simply on its best release.
   const owned = assess([remux, privateBest], prefs({ max_episode_gb: 2 }), ['Remux'], 'private')
   assert.equal(owned.status, 'best')
-  assert.equal(owned.preference_blocked, undefined)
+  assert.deepEqual(
+    owned.parts?.map(part => [part.label, part.outcome, part.settled]),
+    [['', 'listed', true]],
+    'A part the library settles is never outside the preferences',
+  )
+})
+
+test("a single-part season records its one part: the season's link, size and groups, and no notes when SeaDex gives none", () => {
+  const result = assess([remux, encode], prefs(), ['Old'])
+  assert.deepEqual(result.parts, [
+    {
+      label: '',
+      anilist_id: 42,
+      url: 'https://seadex.moe/42/',
+      outcome: 'listed',
+      settled: false,
+      holders: ['Old'],
+      partial_holders: ['Old'],
+      local_size: 12 * GB,
+      ignored: false,
+    },
+  ])
 })
 
 test('including private trackers is the default, and the two other modes are saved when chosen', () => {
@@ -347,7 +372,7 @@ test('public-tracker mode leaves out releases that have no public torrent', () =
     ['Encode'],
   )
   assert.equal(targetOf(result), 'Encode')
-  assert.equal(result.private_only, undefined)
+  assert.equal(privateOnly(result), false)
   const listed = assess([privateBest, encode], prefs(), undefined, 'private')
   assert.deepEqual(listed.releases.map(release => release.releaseGroup).sort(), ['Encode', 'Vault'])
   assert.equal(targetOf(listed), 'Encode', 'A release nobody can send is never the target while another can be')
@@ -365,12 +390,15 @@ test('public-tracker mode targets the best public release when SeaDex flags only
 test('a season SeaDex lists only on private trackers has no public release in public-tracker mode', () => {
   const result = assess([privateBest], prefs())
   assert.equal(result.status, 'uncovered')
-  assert.equal(result.private_only, true)
-  assert.equal(result.preference_blocked, undefined)
+  assert.equal(privateOnly(result), true)
+  assert.equal(preferencesBlockAPart(result), false)
   assert.deepEqual(result.releases, [])
-  assert.deepEqual(result.unavailable_parts, [{ label: 'S01', reason: PRIVATE_ONLY_REASON }])
+  assert.deepEqual(
+    result.parts?.map(part => [part.label, part.outcome, part.url]),
+    [['', 'private_only', 'https://seadex.moe/42/']],
+  )
   const listed = assess([privateBest], prefs(), undefined, 'private')
-  assert.equal(listed.private_only, undefined)
+  assert.equal(privateOnly(listed), false)
   assert.deepEqual(
     listed.releases.map(release => release.releaseGroup),
     ['Vault'],
@@ -399,7 +427,7 @@ test('public-tracker mode keeps a private release the library owns, marked but n
   // With nothing public listed, the owned private release is what the season resolves to, still without a target.
   const onlyPrivate = assess([vaultBest], prefs(), ['Vault'])
   assert.equal(onlyPrivate.status, 'best')
-  assert.equal(onlyPrivate.private_only, undefined)
+  assert.equal(privateOnly(onlyPrivate), false)
   assert.equal(targetOf(onlyPrivate), undefined)
 })
 
@@ -595,14 +623,18 @@ test('an owned release on a tracker Prowlarr cannot reach still settles its seas
   assert.equal(targetOf(relaxed), 'Bigger', 'The owned release is still never the target')
   const owned = relaxed.releases.find(release => release.releaseGroup === 'Vault')!
   assert.deepEqual([owned.kind, owned.ownership, owned.excluded_by], ['best', 'named', UNREACHABLE_AB])
-  assert.equal(partSettled(relaxed, owned.part), true)
+  assert.equal(seasonPart(relaxed, owned.part)?.settled, true)
   assert.deepEqual(wantedParts(relaxed), [])
 
   const strict = assess(listing, prefs({ strict: true }), ['Vault'], 'reachable', [])
   assert.equal(strict.status, 'upgrade')
   assert.equal(strict.best_group, 'Bigger')
   assert.equal(releaseOwned(strict.releases.find(release => release.releaseGroup === 'Vault')!), true)
-  assert.deepEqual(strict.settled_parts, [], 'Holding it does not settle the part')
+  assert.deepEqual(
+    strict.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+    'Holding it does not settle the part',
+  )
   assert.deepEqual(
     wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Bigger']],
@@ -620,7 +652,7 @@ test('the reachable-tracker note is saved once with its release, and private-tra
     saved.releases.map(release => [release.ownership, release.private_sources]),
     result.releases.map(release => [release.ownership, release.private_sources]),
   )
-  assert.deepEqual(saved.settled_parts, result.settled_parts)
+  assert.deepEqual(saved.parts, result.parts)
   assert.equal(JSON.stringify(saved).split(UNREACHABLE_AB).length - 1, 1, 'No second field repeats the note')
   assert.deepEqual(reload(saved), saved)
 
@@ -631,7 +663,10 @@ test('the reachable-tracker note is saved once with its release, and private-tra
     ['alt', 'Mini', false, undefined],
     ['alt', 'Bigger', false, undefined],
   ])
-  assert.deepEqual(listed.settled_parts, [])
+  assert.deepEqual(
+    listed.parts?.filter(part => part.settled).map(part => part.label),
+    [],
+  )
 })
 
 test('bulk review refuses a release Prowlarr cannot reach and says why, while a single download stays possible', async () => {
@@ -759,6 +794,88 @@ test('results saved under an earlier season scope make the next scan a baseline'
   }
 })
 
+/** A saved season result as versions before part records saved it: its parts in per-part fields keyed by label. */
+function savedBeforePartRecords({ parts = [], ...result }: Record<string, unknown> & { parts?: PartRecord[] }) {
+  const byLabel = <Value>(value: (part: PartRecord) => Value) =>
+    Object.fromEntries(parts.map(part => [part.label, value(part)]))
+  const resolved = parts.filter(part => part.outcome === 'listed' || part.outcome === 'outside_preferences')
+  return {
+    ...result,
+    anilist_ids: parts.map(part => part.anilist_id),
+    have_by_part: byLabel(part => part.partial_holders),
+    owned_by_part: byLabel(part => part.holders),
+    settled_parts: parts.filter(part => part.settled).map(part => part.label),
+    local_size_by_part: byLabel(part => part.local_size),
+    notes_by_part: Object.fromEntries(resolved.map(part => [part.label, part.notes || '-'])),
+    urls: parts.flatMap(part => (part.url ? [{ label: part.label || 'seadex.moe', url: part.url }] : [])),
+    unavailable_parts: parts.flatMap(part =>
+      part.outcome === 'listed'
+        ? []
+        : [
+            {
+              label:
+                part.label || unnamedPartName({ season: typeof result.season === 'number' ? result.season : null }),
+              reason: LEGACY_REASONS[part.outcome],
+            },
+          ],
+    ),
+  }
+}
+
+test('results saved before seasons carried part records work without a scan, and the next scan is compared with them', async () => {
+  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
+    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
+  )
+  const comparisons: ScanComparison[] = []
+  const listing = publicAlternatives()
+  const service = createScanService({
+    seadexBest: async () =>
+      new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: 'Use the BD.' })]]),
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: season(['Mini']) } }],
+    anilist: stubAniList({ chain }),
+    loadUserRules: () => ({ mappings: {}, exclusions: [] }),
+    autoNotifyNew: async () => 0,
+    onScanFinished: () => {},
+    recordScanHistory: () => ({}) as never,
+    recordReleaseChanges: comparison => {
+      comparisons.push(comparison)
+    },
+  })
+  try {
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    const scanned = currentResults().results
+    assert.ok(scanned[0].parts?.length)
+    // The file as an earlier version saved it, under the same assessment settings: no part records.
+    const saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: Record<string, unknown>[] }
+    saved.results = saved.results.map(savedBeforePartRecords)
+    writeFileSync(RESULTS_FILE, JSON.stringify(saved))
+    resetRuntimeForTests()
+    assert.deepEqual(
+      currentResults().results.map(result => result.parts),
+      scanned.map(result => result.parts),
+      'The saved results read as the scan wrote them',
+    )
+    await service.run(DEFAULT_CONFIG)
+    const comparison = comparisons.at(-1)!
+    assert.equal(comparison.baseline, false, 'Not a baseline scan')
+    assert.deepEqual(
+      comparison.seasons.flatMap(({ previous, current }) =>
+        previous ? describeReleaseChanges(previous, current) : [],
+      ),
+      [],
+      'Nothing changed, notes included',
+    )
+    assert.deepEqual(buildScanHistoryEntry(comparison, new Date().toISOString()).changes, [])
+  } finally {
+    for (const [file, content] of files) {
+      if (content) writeFileSync(file, content)
+      else rmSync(file, { force: true })
+    }
+    resetRuntimeForTests()
+  }
+})
+
 test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async () => {
   const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
     file => [file, existsSync(file) ? readFileSync(file) : null] as const,
@@ -873,7 +990,7 @@ test('owning any best release settles a season unless only the target counts', (
   assert.equal(strict.best_group, 'Encode')
   const owned = strict.releases.find(release => release.releaseGroup === 'Remux')!
   assert.equal(releaseOwned(owned), true)
-  assert.equal(partSettled(strict, owned.part), false)
+  assert.equal(seasonPart(strict, owned.part)?.settled, false)
   assert.deepEqual(
     wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Encode']],
@@ -889,7 +1006,7 @@ test('an owned alternative counts as best only when alternatives are accepted', 
   assert.equal(accepted.status, 'best')
   const release = accepted.releases.find(item => item.releaseGroup === 'Alt')!
   assert.equal(release.kind, 'alt')
-  assert.equal(releaseOwned(release) && partSettled(accepted, release.part), true)
+  assert.equal(releaseOwned(release) && seasonPart(accepted, release.part)?.settled, true)
 })
 
 test('preference markers survive saving and reloading results', () => {

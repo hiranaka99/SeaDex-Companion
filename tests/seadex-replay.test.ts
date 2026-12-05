@@ -4,11 +4,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResultItem } from '../shared/contracts.js'
+import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { upgradeAvailable, wantedParts } from '../shared/download-plan.js'
 import { WRONG_EPISODES_NOTE, wrongEpisodesNote } from '../shared/episode-order.js'
 import { listingViolations } from './support/listing-invariants.js'
-import { replayCase } from './support/seadex-replay.js'
+import { partListing, replayCase } from './support/seadex-replay.js'
+import { seasonResult } from './support/results.js'
 
 /** The one season a case replays, and the listing rules it breaks. */
 async function replaySeason(file: string, name: string): Promise<{ result: ResultItem; violations: string[] }> {
@@ -130,7 +132,7 @@ test('replaying Panty & Stocking Season 2 in DVD order lists NAN0 as not fitting
   assert.equal(twisted.excluded_by, undefined)
   assert.equal(twisted.target, undefined)
   assert.equal(result.best_group, 'NAN0')
-  assert.equal(result.preference_blocked, undefined)
+  assert.equal(preferencesBlockAPart(result), false)
   assert.equal(upgradeAvailable(result), true)
   assert.deepEqual(wantedParts(result), [])
 })
@@ -299,7 +301,7 @@ test('replaying a whole title aligns each of its TVDB seasons with its own AniLi
   const seasons = async (file: string) => {
     const { results, violations } = await replayCase(file, 'every season')
     assert.deepEqual(violations, [], file)
-    return results.map(result => [result.season, result.match_status === 'unmatched' ? [] : result.anilist_ids])
+    return results.map(result => [result.season, isUnmatched(result) ? [] : seasonAnilistIds(result)])
   }
   // The four-episode "Signs of a Holy War" takes no season, as TVDB files it among the specials.
   assert.deepEqual(await seasons('seven-deadly-sins.json'), [
@@ -324,4 +326,43 @@ test('replaying a whole title aligns each of its TVDB seasons with its own AniLi
   ])
   // 13 + 13 episodes for a season of 25 with the prologue directly before it: both entries share the season.
   assert.deepEqual(await seasons('tales-of-zestiria.json'), [[1, [21221, 97645]]])
+})
+
+test("a listing names each unavailable part's reason as results always listed it, then the settled parts", () => {
+  const listing = partListing(
+    seasonResult({
+      season: 2,
+      parts: [
+        { key: 'Cour 1', outcome: 'outside_preferences' },
+        { key: 'Cour 2', outcome: 'not_listed' },
+        { key: 'Cour 3', settled: true },
+        { key: 'Cour 4', outcome: 'private_only' },
+        { key: 'Cour 5', outcome: 'none_in_scope' },
+        { key: 'Cour 6', outcome: 'no_releases' },
+        { key: 'Cour 7', settled: true },
+      ],
+    }),
+  )
+  assert.deepEqual(listing, [
+    '  Cour 2: Not listed on SeaDex',
+    '  Cour 4: No release on a public tracker',
+    '  Cour 5: No release candidates available',
+    '  Cour 6: No releases available on SeaDex',
+    '  Cour 1: No listed release fits your release preferences',
+    '  Cour 3: settled',
+    '  Cour 7: settled',
+  ])
+  // The unnamed part is listed by its season tag, or as a movie, when unavailable, and as the season when settled.
+  assert.deepEqual(partListing(seasonResult({ season: 2, parts: [{ outcome: 'not_listed' }] })), [
+    '  S02: Not listed on SeaDex',
+  ])
+  assert.deepEqual(partListing(seasonResult({ season: 0, parts: [{ outcome: 'no_releases' }] })), [
+    '  Movie: No releases available on SeaDex',
+  ])
+  assert.deepEqual(partListing(seasonResult({ season: 1, parts: [{ settled: true }] })), ['  Season: settled'])
+  // A split season's part with no releases in its scope reads as one SeaDex lists none for.
+  assert.deepEqual(
+    partListing(seasonResult({ season: 1, split_seasons: [1, 2], parts: [{ outcome: 'none_in_scope' }] })),
+    ['  S01: No releases available on SeaDex'],
+  )
 })

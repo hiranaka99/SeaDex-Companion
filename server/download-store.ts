@@ -7,7 +7,6 @@ import { readJson, writeJsonAtomic } from './persistence.js'
 import { log } from './logging.js'
 import type { DownloadClient, DownloadPhase, DownloadProtocol, ImportState } from '../shared/download-contracts.js'
 import type { UsenetProof, UsenetSource } from '../shared/usenet-contracts.js'
-import type { ResultItem } from './types.js'
 
 const OWNED_DOWNLOADS_FILE = join(DATA_DIR, 'owned_downloads.json')
 
@@ -77,11 +76,6 @@ export interface LibraryTarget {
   group: string
   /** Library size of the part when the download was sent; absent on records that predate it. */
   local_size?: number
-}
-
-/** Size of a part's files in the library, as a scan result states it. */
-export function partLocalSize(result: Pick<ResultItem, 'local_size' | 'local_size_by_part'>, part: string): number {
-  return (part ? result.local_size_by_part?.[part] : undefined) ?? result.local_size ?? 0
 }
 
 export interface ImportTracking {

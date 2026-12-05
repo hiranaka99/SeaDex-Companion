@@ -9,7 +9,7 @@ import { prefetchPlan } from '../server/usenet-prefetch.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import { episodeRangeLabel, releaseIdentity } from '../shared/releases.js'
 import type { DownloadProtocol, ReviewKind } from '../shared/download-contracts.js'
-import { assessTitle, seasonResult } from './support/assessment.js'
+import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
@@ -59,7 +59,7 @@ function assess(options: {
   preferences?: typeof DEFAULT_RELEASE_PREFERENCES
 }): ResultItem {
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Anime', seasons: options.seasons }
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item,
       chain: options.chain,
@@ -326,7 +326,7 @@ test('a movie is never judged by episode order', () => {
   const files = numbers(30).map(part => ({ name: `Movie.S01E${String(part).padStart(2, '0')}.mkv`, length: 10 }))
   const movie = release('Film', [], undefined, { source_files: files, file_count: 30 })
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [{ season: 0, id: 100, ids: [100], episodeCount: 1, parts: [{ id: 100, episodeCount: 1 }] }],

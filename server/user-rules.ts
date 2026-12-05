@@ -71,21 +71,25 @@ export function exclusionRuleKey(libraryKey: string, season: number | null, part
 }
 
 /** The fields exclusion rules read; callers keep whatever richer result type they pass in. */
-type RuleScopedResult = Pick<ResultItem, 'library_key' | 'season'> & { releases?: { part?: string }[] }
+type RuleScopedResult = Pick<ResultItem, 'library_key' | 'season' | 'parts'>
 
+/**
+ * The results with the user's ignore rules applied as they stand: `excluded` on a season the user ignored, and
+ * `ignored` on every part a rule covers. A rule on the unnamed part is a rule on the whole season.
+ */
 export function applyUserRulesToResults<Result extends RuleScopedResult>(
   results: Result[],
   rules = loadUserRules(),
-): (Result & { excluded?: boolean; excluded_parts?: string[] })[] {
+): (Result & { excluded?: boolean })[] {
   const excluded = new Set(rules.exclusions)
   return results.map(result => {
     if (!result.library_key) return { ...result }
     const season = result.season || 0
-    const parts = [...new Set((result.releases || []).map(release => release.part || '').filter(Boolean))]
+    const ignored = (label: string) => excluded.has(exclusionRuleKey(result.library_key!, season, label))
     return {
       ...result,
-      excluded: excluded.has(exclusionRuleKey(result.library_key, season)),
-      excluded_parts: parts.filter(part => excluded.has(exclusionRuleKey(result.library_key!, season, part))),
+      excluded: ignored(''),
+      ...(result.parts ? { parts: result.parts.map(part => ({ ...part, ignored: ignored(part.label) })) } : {}),
     }
   })
 }

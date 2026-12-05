@@ -13,6 +13,7 @@ import { getState, setState } from '../server/scan-state.js'
 import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
+import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
@@ -152,7 +153,7 @@ test('ordered manual cour entries preserve per-cour recommendations and ownershi
       ],
     },
   )
-  assert.deepEqual(results[0].anilist_ids, [201, 200])
+  assert.deepEqual(seasonAnilistIds(results[0]), [201, 200])
   assert.deepEqual(
     results[0].releases.map(release => [release.part, release.releaseGroup]),
     [
@@ -160,7 +161,13 @@ test('ordered manual cour entries preserve per-cour recommendations and ownershi
       ['Cour 2', 'Best 200'],
     ],
   )
-  assert.deepEqual(results[0].owned_by_part, { 'Cour 1': ['Best 201'], 'Cour 2': ['Local'] })
+  assert.deepEqual(
+    results[0].parts?.map(part => [part.label, part.holders]),
+    [
+      ['Cour 1', ['Best 201']],
+      ['Cour 2', ['Local']],
+    ],
+  )
 })
 
 test('a matched season without SeaDex coverage is missing rather than awaiting match review', async () => {
@@ -189,7 +196,7 @@ test('an invalid explicit match stays unresolved instead of falling back to anot
   assert.equal(results[1].anilist_id, null)
   assert.equal(results[1].match_status, 'unmatched')
   assert.equal(results[1].season_mapping_override, true)
-  assert.deepEqual(results[1].anilist_ids, [999], 'The invalid choice remains available to correct or reset')
+  assert.deepEqual(seasonAnilistIds(results[1]), [999], 'The invalid choice remains available to correct or reset')
   assert.deepEqual(results[1].releases, [])
 })
 

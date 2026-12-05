@@ -1,6 +1,7 @@
 import { isInfoHash } from './ids.js'
 import type { Release, ReleaseChange, ReleaseChangeDetail, ResultItem } from './contracts.js'
 import { upgradeAvailable } from './download-plan.js'
+import { seasonParts, unavailableParts } from './season-parts.js'
 
 export const RELEASE_CHANGE_LABELS: Record<ReleaseChange['kind'], string> = {
   best: 'New best release',
@@ -85,13 +86,16 @@ function releaseReplacement(previous: Release[], next: Release[]): ReleaseChange
   }
 }
 
+/**
+ * SeaDex's notes by part key. A season whose parts carry no notes compares its own: an unmatched season's match note,
+ * or the notes of a result saved before notes were kept per part.
+ */
 function notesByPart(result: ResultItem): Map<string, string | null> {
-  const noteText = (note: string | null | undefined) => (note?.trim() && note.trim() !== '-' ? note : null)
-  const notes = new Map(
-    Object.entries(result.notes_by_part || {}).map(([part, note]) => [clean(part), noteText(note)] as const),
-  )
-  if (!notes.size) notes.set('', noteText(result.notes))
-  return notes
+  const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
+  const noted = seasonParts(result).filter(part => noteText(part.notes))
+  // The season's own notes say `-` when SeaDex gives none.
+  if (!noted.length) return new Map([['', result.notes?.trim() === '-' ? null : noteText(result.notes)]])
+  return new Map(noted.map(part => [part.key, noteText(part.notes)]))
 }
 
 /** Compare catalog facts only: ownership, selected files, and download state are local. */
@@ -165,7 +169,8 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
       note_change: { previous: oldNote, next: newNote },
     })
   }
-  const unavailable = (result: ResultItem) => new Set((result.unavailable_parts || []).map(part => part.label))
+  // Named as history shows them: the unnamed part after its season (S02) or as Movie.
+  const unavailable = (result: ResultItem) => new Set(unavailableParts(result).map(part => part.name))
   const oldUnavailable = unavailable(previous),
     newUnavailable = unavailable(current)
   for (const part of oldUnavailable)

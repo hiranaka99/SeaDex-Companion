@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { api } from '../server/http.js'
+import type { ResultItem } from '../shared/contracts.js'
+import { seasonAnilistIds } from '../shared/season-parts.js'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { autoNotifyNew } from '../server/notifications.js'
 import { autocheckState, getState, cancelScan, setState } from '../server/scan-state.js'
@@ -19,7 +21,7 @@ import {
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { committedResults, commitResults, currentResults } from '../server/current-results.js'
 import { stubAniList } from './support/anilist.js'
-import { resultItem, seedResults } from './support/results.js'
+import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
@@ -39,7 +41,7 @@ import {
   startScheduler,
 } from '../server/scheduler.js'
 import { join } from 'node:path'
-import { assessTitle, listedScope, seasonResult } from './support/assessment.js'
+import { assessTitle, listedScope, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
@@ -122,7 +124,7 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
       size: 123,
       files: [{ size: 123, episodes: [], group: 'Best group' }],
     })
-    const result = seasonResult(
+    const result = assessedSeason(
       assessTitle({
         item: items[0],
         chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
@@ -194,7 +196,7 @@ test('multi-season catalog torrents select only the requested season files', asy
 
 test('an unmapped later season cannot inherit the first season recommendation', () => {
   const local = { groups: ['Old group'], size: 100, episode_numbers: [1] }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 2: local } },
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }], episodeCount: 1 }],
@@ -260,7 +262,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   const fields = { url: 'https://seadex.moe/43/', notes: '' }
   const source = seadexEntry([...first, ...second], fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain,
@@ -278,12 +280,15 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     result.releases.map(release => release.selected_files || []),
     [[], []],
   )
-  assert.deepEqual(result.unavailable_parts, [])
+  assert.deepEqual(
+    result.parts?.map(part => part.outcome),
+    ['listed'],
+  )
   assert.equal(result.url, source.url)
 
   // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
   for (const filed of [[candidate], first]) {
-    const single = seasonResult(
+    const single = assessedSeason(
       assessTitle({
         item,
         chain,
@@ -296,7 +301,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     assert.equal(single.status, 'upgrade')
     assert.equal(single.releases.length, 1)
   }
-  const direct = seasonResult(
+  const direct = assessedSeason(
     assessTitle({
       item: { ...item, seasons: { 2: local } },
       chain,
@@ -676,7 +681,7 @@ test('notification failure preserves the completed scan instead of restoring sta
 
 test('notifications delivered before interruption remain marked as delivered', async () => {
   const results = ['one', 'two'].map(key =>
-    resultItem({
+    seasonResult({
       key,
       title: key,
       status: 'upgrade',
@@ -981,7 +986,7 @@ test('the title assessment aligns continuous multi-season TVDB splits and sequel
   ])
 
   const results = assessTitle({ item, chain, catalog: best, libraryKey: 'Sonarr:item30', arrUrl: null })
-  const [s1, s2, s3, s4] = [1, 2, 3, 4].map(season => seasonResult(results, season))
+  const [s1, s2, s3, s4] = [1, 2, 3, 4].map(season => assessedSeason(results, season))
 
   assert.equal(s1.anilist_id, 269)
   assert.equal(s1.status, 'upgrade')
@@ -999,7 +1004,7 @@ test('the title assessment aligns continuous multi-season TVDB splits and sequel
   assert.equal(s3.status, 'uncovered')
 
   // S04 (26 episodes) merges both 13-episode TYBW sequel entries into Cour 1 and Cour 2.
-  assert.deepEqual(s4.anilist_ids, [116674, 159322])
+  assert.deepEqual(seasonAnilistIds(s4), [116674, 159322])
   assert.equal(s4.match_status, 'matched')
   assert.equal(s4.status, 'upgrade')
   assert.deepEqual(
@@ -1165,7 +1170,7 @@ test('a whole-season batch with re-released episodes is one release with the sam
   })
   // Holding sam for both cours lists the shared batch as each cour's release.
   const local = { groups: ['sam'], size: 1, episode_count: 22, episode_numbers: episodes(1, 22) }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Dr. STONE', seasons: { 1: local } },
       chain: [
@@ -1248,7 +1253,7 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
     episode_count: 23,
     episode_numbers: Array.from({ length: 23 }, (_, index) => index + 1),
   }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 1: seasonOne, 2: local } },
       chain: [
@@ -1289,6 +1294,9 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
  * Fitz", `S00E02`, which Sonarr numbers absolute 25, between Season 1's last episode at 24 and Season 2's first at 26;
  * `special` 'unnumbered' gives it no absolute number, and 'none' leaves it out.
  */
+/** The groups holding every episode of each part, by its label. */
+const holders = (result: ResultItem) => Object.fromEntries((result.parts || []).map(part => [part.label, part.holders]))
+
 async function assessLeadingEpisodeSeason(
   sonarrEpisodes: number,
   {
@@ -1340,7 +1348,7 @@ async function assessLeadingEpisodeSeason(
       ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
     })),
   ]
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
       chain: [
@@ -1368,7 +1376,7 @@ async function assessLeadingEpisodeSeason(
 
 test('the parts of a season with a leading episode own and take the Sonarr episodes after it', async () => {
   const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24)
-  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
+  assert.deepEqual(holders(result), { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
   // The first part takes each batch's file of Guardian Fitz: MTBB's numbered 00 and Diddy's labelled `S00E02`.
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
@@ -1379,7 +1387,7 @@ test('the parts of a season with a leading episode own and take the Sonarr episo
 test('a leading episode is recognised when no listed release numbers a file 0', async () => {
   // Only Diddy's batch is listed, and it files Guardian Fitz as `S00E02` rather than numbering it 0.
   const { result, selected, diddy } = await assessLeadingEpisodeSeason(24, { groups: ['Diddy'] })
-  assert.deepEqual(result.owned_by_part, { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
+  assert.deepEqual(holders(result), { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
 })
@@ -1388,7 +1396,7 @@ test('a season whose special Sonarr gives no absolute number has no leading epis
   for (const special of ['unnumbered', 'none'] as const) {
     const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
     // The first part is Sonarr's episodes 1–13, so the group holding 1–12 no longer holds all of it.
-    assert.deepEqual(result.owned_by_part, { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
+    assert.deepEqual(holders(result), { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
     // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it. Diddy's `S00E02` is a bundled special
     // where Sonarr lists Guardian Fitz, and without an absolute number it goes with the last part.
     assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14), special)

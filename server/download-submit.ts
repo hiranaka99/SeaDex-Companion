@@ -15,7 +15,6 @@ import { downloadJobs } from './download-jobs.js'
 import {
   addDownloadRecord,
   markDownloadRemoved,
-  partLocalSize,
   setDownloadNative,
   widenDownloadRecord,
   type LibraryTarget,
@@ -29,6 +28,7 @@ import {
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
 import { rowKey } from '../shared/ids.js'
+import { seasonPart } from '../shared/season-parts.js'
 import { wholeRelease } from '../shared/split-season.js'
 
 /** A plan failed acceptance validation; the status is the HTTP status the route reports. */
@@ -85,13 +85,14 @@ function libraryTargets(selections: DownloadSelectionRef[], resultsById: Map<str
     const result = resultsById.get(selection.key)
     const release = result?.releases?.[selection.release]
     if (!result?.library_key || !release) continue
-    const target = {
+    // Kept so a later size mismatch can be told apart from files the library already held; left out when unknown.
+    const localSize = seasonPart(result, release.part)?.localSize
+    const target: LibraryTarget = {
       key: result.library_key,
       season: result.season ?? null,
       part: release.part || '',
       group: release.releaseGroup,
-      // Kept so a later size mismatch can be told apart from files the library already held.
-      local_size: partLocalSize(result, release.part || ''),
+      ...(localSize === undefined ? {} : { local_size: localSize }),
     }
     targets.set(JSON.stringify(target), target)
   }

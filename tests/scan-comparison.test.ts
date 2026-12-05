@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compareScans, type ScanComparison } from '../server/scan-comparison.js'
+import { compareScans, describeResultChange, type ScanComparison } from '../server/scan-comparison.js'
 import { createScanService } from '../server/scan.js'
 import { currentResults } from '../server/current-results.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { resultItem, seedResults } from './support/results.js'
+import { resultItem, seasonResult, seedResults, type PartFixture, type SeasonFields } from './support/results.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
 const release = (group: string, changes: Partial<Release> = {}): Release => ({
@@ -19,8 +19,8 @@ const release = (group: string, changes: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...changes,
 })
-const season = (changes: Partial<ResultItem> = {}): ResultItem =>
-  resultItem({
+const season = (changes: SeasonFields = {}): ResultItem =>
+  seasonResult({
     key: 'Sonarr:42:1:Best',
     library_key: 'Sonarr:item10',
     group_id: 42,
@@ -218,4 +218,41 @@ test('seasons that share an identity are each matched to one previous season, in
   )
   assert.deepEqual(comparison.removed, [])
   assert.deepEqual(compareScans([first, second], [first]).removed, [second])
+})
+
+test('scan history names the parts that became unavailable or covered, the unnamed one after its season', () => {
+  const listed = season({ parts: [{}] })
+  const unlisted = season({ status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] })
+  assert.deepEqual(describeResultChange(listed, unlisted), ['S01 no longer available on SeaDex'])
+  assert.deepEqual(describeResultChange(unlisted, listed), ['Now listed on seadex.moe', 'S01 now covered'])
+  const split = (outcomes: [PartFixture['outcome'], PartFixture['outcome'], PartFixture['outcome']]) =>
+    season({
+      status: 'partial',
+      releases: [release('Best', { part: 'Cour 1' })],
+      parts: [
+        { key: 'Cour 1', outcome: outcomes[0] },
+        { key: 'Cour 2', outcome: outcomes[1] },
+        { key: 'Cour 3', outcome: outcomes[2] },
+      ],
+    })
+  // The parts outside the preferences come after the other unavailable parts, as results list them.
+  assert.deepEqual(
+    describeResultChange(
+      split(['listed', 'listed', 'listed']),
+      split(['outside_preferences', 'no_releases', 'listed']),
+    ),
+    [
+      'Cour 2 no longer available on SeaDex',
+      'Cour 1 no longer available on SeaDex',
+      'No listed release fits your release preferences',
+    ],
+  )
+  assert.deepEqual(
+    describeResultChange(
+      split(['outside_preferences', 'listed', 'listed']),
+      split(['outside_preferences', 'no_releases', 'listed']),
+    ),
+    ['Cour 2 no longer available on SeaDex'],
+    'A part already outside the preferences is not announced again',
+  )
 })
