@@ -135,8 +135,7 @@ export async function seadexBest(
       const torrents = item.expand?.trs || []
       // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
       // marks its season uncovered with the page's link instead of not listed at all.
-      if (!best.has(alid))
-        best.set(alid, { url: `https://seadex.moe/${alid}/`, notes: item.notes || '-', releases: [] })
+      if (!best.has(alid)) best.set(alid, { url: `https://seadex.moe/${alid}/`, notes: item.notes || '', releases: [] })
       const entry = best.get(alid)!
       for (const torrent of torrents) {
         const files = (torrent.files || []).map((file: JsonObject) => ({

@@ -537,8 +537,8 @@ export interface SeasonView {
   activeReleases: number[]
   /** Something in the season can be sent right now, so the free-space promise applies to it. */
   sendable: boolean
-  /** An upgrade only a private tracker has, which nothing here can send: for an unsplit season and per cour. */
-  manualOnly: { season: boolean; cours: Record<string, boolean> }
+  /** An upgrade only a private tracker has, which nothing here can send: for a season of one part, and per named part. */
+  manualOnly: { season: boolean; byPart: Record<string, boolean> }
   /** By release index. */
   rows: RowView[]
 }
@@ -1294,7 +1294,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       )
     }
     const parts = seasonParts(item)
-    const cours = parts.filter(part => part.key)
+    const namedParts = parts.filter(part => part.key)
     const unnamed = parts.find(part => !part.key)
     return {
       availabilityError: seasonAvailability?.error ?? null,
@@ -1303,8 +1303,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         .map(([index]) => Number(index)),
       sendable: item.releases.some(canSend),
       manualOnly: {
-        season: !cours.length && !!unnamed && manualOnly(unnamed.releases),
-        cours: Object.fromEntries(cours.map(cour => [cour.key, manualOnly(cour.releases, cour)])),
+        season: !namedParts.length && !!unnamed && manualOnly(unnamed.releases),
+        byPart: Object.fromEntries(namedParts.map(part => [part.key, manualOnly(part.releases, part)])),
       },
       rows: item.releases.map((_, index) =>
         buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || []),

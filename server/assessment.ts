@@ -316,14 +316,15 @@ function assessSeason(
         partial_holders: part.ownership.have,
         // The unnamed part is the whole season.
         local_size: label ? part.ownership.size : local.size || 0,
-        ...(notes && notes !== '-' ? { notes } : {}),
+        ...(notes ? { notes } : {}),
         ignored: false,
       }
     })
   const seadexUrl = partUrls.find(Boolean)
   if (seadexUrl) {
     common.url = seadexUrl
-    const notes = [...new Set(resolved.map(part => part.source.notes || '-').filter(note => note !== '-'))]
+    const notes = [...new Set(resolved.map(part => part.source.notes).filter(Boolean))]
+    // The season's own notes say `-` when SeaDex gives none, as results always have.
     common.notes = notes.length ? notes.join('\n') : '-'
   }
   if (!resolved.length) {

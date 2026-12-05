@@ -199,6 +199,7 @@ export interface LocalItem {
 }
 export interface SeaDexEntry {
   url: string
+  /** SeaDex's notes for the entry; empty when it gives none. */
   notes: string
   /**
    * The entry's releases as SeaDex lists them: one per torrent with every file it holds, or several complementary

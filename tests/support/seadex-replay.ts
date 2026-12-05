@@ -2,14 +2,13 @@ import { readFileSync } from 'node:fs'
 import { assessTitle, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
-import { normalizeResults } from '../../server/result-model.js'
+import { LEGACY_REASONS, normalizeResults } from '../../server/result-model.js'
 import { VIDEO_FILE } from '../../server/matching.js'
 import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
 import { bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { seasonParts, unavailableParts } from '../../shared/season-parts.js'
-import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import { listingViolations } from './listing-invariants.js'
 
 /**
@@ -436,27 +435,17 @@ export async function replayCase(
   return replayFixtureCase(fixture, replay)
 }
 
-/** Why SeaDex offers a part nothing, in the words results listed it in before parts had outcomes. */
-const LISTED_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
-  not_listed: 'Not listed on SeaDex',
-  no_releases: 'No releases available on SeaDex',
-  none_in_scope: 'No release candidates available',
-  private_only: PRIVATE_ONLY_REASON,
-  outside_preferences: PREFERENCE_BLOCKED_REASON,
-}
-
 /**
  * The lines a listing gives a season's parts: each unavailable part with its reason, the parts outside the release
  * preferences last, then each settled part, the unnamed one as `Season`. A split season's part with no releases in its
  * scope reads as one SeaDex lists none for.
  */
 export function partListing(result: ResultItem): string[] {
+  // The release details say it the same way (`unavailableText` in frontend/src/release-status.ts).
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
-    LISTED_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
+    LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
   return [
-    ...unavailableParts(result).flatMap(part =>
-      part.outcome === 'listed' ? [] : [`  ${part.name}: ${reason(part.outcome)}`],
-    ),
+    ...unavailableParts(result).map(part => `  ${part.name}: ${reason(part.outcome)}`),
     ...seasonParts(result)
       .filter(part => part.settled)
       .map(part => `  ${part.key || 'Season'}: settled`),

@@ -77,7 +77,10 @@ export default function SeasonBadge({
   })
   const tone = tones[0] || defaultTone
   const mixed = tones.some(partTone => partTone !== tone)
-  const title = split ? parts.map((part, index) => `${part.key}: ${tones[index].label}`).join('; ') : tone.label
+  // Each named part says its name; the unnamed part's segment has no label.
+  const title = split
+    ? parts.map((part, index) => `${part.key ? part.name : ''}: ${tones[index].label}`).join('; ')
+    : tone.label
 
   const badgeClass = cx(
     className,

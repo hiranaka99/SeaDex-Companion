@@ -12,8 +12,8 @@ import {
 import { releaseOwned, torrentHashes } from '../shared/download-plan.js'
 import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
-import { FILES_SOURCE_PATTERN, seasonTag } from '../shared/ids.js'
-import { groupKey, isUnmatched } from '../shared/season-parts.js'
+import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
+import { groupKey, isUnmatched, unnamedPartName } from '../shared/season-parts.js'
 import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../shared/settings.js'
 import { scopeHashes } from './season-scope.js'
 import { replacesCopy } from './matching.js'
@@ -148,6 +148,10 @@ function legacyOwnership(
   ]
 }
 
+/** A part's local size as saved; anything but a size of zero or more is unknown. */
+const partSize = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+
 /** A part outcome as saved; anything this version does not know reads as an entry listing no releases. */
 const partOutcome = (value: unknown): PartOutcome => PART_OUTCOMES.find(known => known === value) ?? 'no_releases'
 
@@ -157,7 +161,7 @@ function savedParts(value: unknown[]): PartRecord[] {
     if (!isRecord(raw) || typeof raw.label !== 'string') return []
     const url = trackerUrl(raw.url)
     const notes = text(raw.notes)
-    const size = raw.local_size
+    const size = partSize(raw.local_size)
     return [
       {
         label: raw.label,
@@ -167,7 +171,7 @@ function savedParts(value: unknown[]): PartRecord[] {
         settled: raw.settled === true,
         holders: strings(raw.holders),
         partial_holders: strings(raw.partial_holders),
-        ...(typeof size === 'number' && Number.isFinite(size) && size >= 0 ? { local_size: size } : {}),
+        ...(size === undefined ? {} : { local_size: size }),
         ...(notes ? { notes } : {}),
         ignored: false,
       },
@@ -175,21 +179,26 @@ function savedParts(value: unknown[]): PartRecord[] {
   })
 }
 
-/** The outcome each reason text earlier versions saved for an unavailable part stands for; any other reads as none. */
-const LEGACY_OUTCOMES: Record<string, PartOutcome> = {
-  'Not listed on SeaDex': 'not_listed',
-  'No releases available on SeaDex': 'no_releases',
-  'No release candidates available': 'none_in_scope',
-  [PRIVATE_ONLY_REASON]: 'private_only',
-  [PREFERENCE_BLOCKED_REASON]: 'outside_preferences',
+/** Why SeaDex offered a part nothing, in the reason text versions before part records saved for each outcome. */
+export const LEGACY_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
+  not_listed: 'Not listed on SeaDex',
+  no_releases: 'No releases available on SeaDex',
+  none_in_scope: 'No release candidates available',
+  private_only: PRIVATE_ONLY_REASON,
+  outside_preferences: PREFERENCE_BLOCKED_REASON,
 }
+
+/** The outcome each saved reason text stands for; any other text reads as an entry listing no releases. */
+const LEGACY_OUTCOMES = new Map(
+  Object.entries(LEGACY_REASONS).map(([outcome, reason]) => [reason, outcome as Exclude<PartOutcome, 'listed'>]),
+)
 
 /** The per-part fields of a result saved before seasons carried part records, keyed by part label. */
 interface LegacyPartFields {
   have_by_part: Record<string, string[]>
   owned_by_part: Record<string, string[]>
   settled_parts: string[]
-  local_size_by_part: Record<string, number>
+  local_size_by_part: Record<string, number | undefined>
   notes_by_part: Record<string, string>
   urls: { label: string; url: string }[]
   unavailable_parts: { label: string; reason: string }[]
@@ -206,7 +215,7 @@ function legacyPartFields(item: Record<string, unknown>, settledParts: string[])
     ),
     owned_by_part: dictionary(item.owned_by_part, strings),
     settled_parts: settledParts,
-    local_size_by_part: dictionary(item.local_size_by_part, number),
+    local_size_by_part: dictionary(item.local_size_by_part, partSize),
     notes_by_part: dictionary(item.notes_by_part, value => text(value) || ''),
     urls: (Array.isArray(item.urls) ? item.urls : []).flatMap(raw => {
       const value = asRecord(raw)
@@ -227,7 +236,7 @@ function legacyPartFields(item: Record<string, unknown>, settledParts: string[])
  * the whole season, so it is sized as the season; a named part without a saved size stays unknown.
  */
 function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] {
-  const unnamed = result.season ? seasonTag(result.season) : 'Movie'
+  const unnamed = unnamedPartName(result)
   const keyOf = (label: string) => (label === 'seadex.moe' || label === 'Movie' || label === unnamed ? '' : label)
   const keys = new Set<string>([
     ...Object.keys(saved.local_size_by_part),
@@ -252,7 +261,7 @@ function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] 
       label,
       anilist_id: entries ? entries[index] : labels.length === 1 && !label ? result.anilist_id : null,
       ...(url ? { url } : {}),
-      outcome: reason === undefined ? 'listed' : (LEGACY_OUTCOMES[reason] ?? 'no_releases'),
+      outcome: reason === undefined ? 'listed' : (LEGACY_OUTCOMES.get(reason) ?? 'no_releases'),
       settled: saved.settled_parts.includes(label),
       holders: saved.owned_by_part[label] || [],
       partial_holders: saved.have_by_part[label] || [],

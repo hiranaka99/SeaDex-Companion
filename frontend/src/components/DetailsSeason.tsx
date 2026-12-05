@@ -72,10 +72,10 @@ export default function DetailsSeason({
   const root = useRef<HTMLElement>(null)
   const [initiallyOpen] = useState(defaultOpen)
   const parts = seasonParts(r)
-  const cours = parts.filter(part => part.key)
+  const namedParts = parts.filter(part => part.key)
   // The unnamed part is the whole season where it has no cours.
   const unnamed = parts.find(part => !part.key)
-  const split = cours.length > 0
+  const split = namedParts.length > 0
   const seasonName = detailsSeasonName(r)
   const quality = releaseQuality(r)
   const ignored = Boolean(r.excluded)
@@ -166,7 +166,7 @@ export default function DetailsSeason({
   const matchLabel = seasonMatch
     ? `${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`
     : 'Choose AniList match'
-  const courStatuses = new Map(cours.map(cour => [cour.key, releaseQuality(r, cour)]))
+  const partStatuses = new Map(namedParts.map(part => [part.key, releaseQuality(r, part)]))
   const seasonLinks = [
     ...(seadexUrl ? [seadexUrl] : []).map(url => (
       <a
@@ -231,11 +231,11 @@ export default function DetailsSeason({
               <span className="details-current-release">
                 Your releases:
                 <span className="details-owned-cours">
-                  {cours.map(cour => {
-                    const status = courStatuses.get(cour.key)!
-                    const owned = cour.partialHolders.join(', ') || 'None found'
+                  {namedParts.map(part => {
+                    const status = partStatuses.get(part.key)!
+                    const owned = part.partialHolders.join(', ') || 'None found'
                     return (
-                      <span key={cour.key} className="details-owned-cour" title={`${cour.name}: ${owned}`}>
+                      <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
                         <Icon
                           name={QUALITY_ICONS[status.kind]}
                           size={13}
@@ -243,7 +243,7 @@ export default function DetailsSeason({
                         />
                         <span className="sr-only">{status.label}, </span>
                         <span className="details-owned-cour-text">
-                          {cour.name}: <strong>{owned}</strong>
+                          {part.name}: <strong>{owned}</strong>
                         </span>
                       </span>
                     )
@@ -336,57 +336,57 @@ export default function DetailsSeason({
             </p>
           )}
           {!!unnamed?.releases.length && <div key="season">{renderReleases(unnamed.releases)}</div>}
-          {cours.map((cour, courIndex) => {
-            const courStatus = courStatuses.get(cour.key)!
-            const needsAction = courStatus.kind === 'upgrade' || courStatus.kind === 'review'
-            const courManual = Boolean(view.manualOnly.cours[cour.key])
-            const courIgnored = cour.ignored && !ignored
-            const unavailable = unavailableText(r, cour)
+          {namedParts.map((part, partIndex) => {
+            const partStatus = partStatuses.get(part.key)!
+            const needsAction = partStatus.kind === 'upgrade' || partStatus.kind === 'review'
+            const partManual = Boolean(view.manualOnly.byPart[part.key])
+            const partIgnored = part.ignored && !ignored
+            const unavailable = unavailableText(r, part)
             return (
               <details
-                id={`${sectionId}-cour-${courIndex}`}
-                key={cour.key}
+                id={`${sectionId}-cour-${partIndex}`}
+                key={part.key}
                 className="details-cour"
                 // A season that opens for a decision opens the cours holding it too, the same as "Review upgrade".
                 open={(initiallyOpen && needsAction) || undefined}
-                aria-label={`${seasonName} · ${cour.name}`}
+                aria-label={`${seasonName} · ${part.name}`}
                 data-needs-action={needsAction || undefined}
               >
-                <summary className="details-summary cursor-pointer" aria-label={`${cour.name}: ${courStatus.label}`}>
+                <summary className="details-summary cursor-pointer" aria-label={`${part.name}: ${partStatus.label}`}>
                   <span className="details-summary-title">
-                    <span className="details-season-name">{cour.name}</span>
-                    <DetailsQuality status={courStatus} />
+                    <span className="details-season-name">{part.name}</span>
+                    <DetailsQuality status={partStatus} />
                   </span>
-                  {/* The season summary above already names the files of every cour. */}
-                  {(courIgnored || courManual) && (
+                  {/* The season summary above already names the files of every part. */}
+                  {(partIgnored || partManual) && (
                     <span className="details-summary-body">
-                      {courManual && manualNote}
-                      {courIgnored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+                      {partManual && manualNote}
+                      {partIgnored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
                     </span>
                   )}
                   <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
                 </summary>
                 <div className="details-cour-content">
                   {unavailable && <p className="mb-3 text-sm text-muted wrap-anywhere">{unavailable}</p>}
-                  {cour.releases.length === 0 && !unavailable && (
+                  {part.releases.length === 0 && !unavailable && (
                     <p className="mb-3 text-sm text-muted">No release details are available for this cour.</p>
                   )}
-                  <RecommendationNotes notes={cour.notes} />
-                  {renderReleases(cour.releases)}
-                  <div className="details-secondary-actions" aria-label={`${cour.name} options`} role="group">
-                    {cour.url && (
+                  <RecommendationNotes notes={part.notes} />
+                  {renderReleases(part.releases)}
+                  <div className="details-secondary-actions" aria-label={`${part.name} options`} role="group">
+                    {part.url && (
                       <a
-                        href={cour.url}
+                        href={part.url}
                         target="_blank"
                         rel="noopener"
                         className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
-                        aria-label={`Open ${seasonName} ${cour.name} on SeaDex (new tab)`}
+                        aria-label={`Open ${seasonName} ${part.name} on SeaDex (new tab)`}
                       >
-                        SeaDex · {cour.name}
+                        SeaDex · {part.name}
                         <Icon name="chevron-right" size={14} />
                       </a>
                     )}
-                    {exclusion(cour.key)}
+                    {exclusion(part.key)}
                   </div>
                 </div>
               </details>

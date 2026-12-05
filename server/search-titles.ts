@@ -25,16 +25,16 @@ export function cleanSearchTitle(title: string): string {
     .replace(/\s+/g, ' ')
 }
 
-/**
- * Romaji and English titles AniList gave the season's entries, or its own entry when none are recorded, from the
- * scan's in-memory metadata cache.
- */
-/** What a season result must say for its AniList titles to be found. */
+/** What a season result must say for its AniList titles to be found: its own entry and its season's entries. */
 type AniListSeason = Pick<ResultItem, 'anilist_id'> & Parameters<typeof seasonAnilistIds>[0]
 
+/**
+ * Romaji and English titles AniList gave the season's entries (`seasonAnilistIds`), or its own entry when it has
+ * none, from the scan's in-memory metadata cache.
+ */
 function aniListTitles(result: AniListSeason): string[] {
-  const parts = seasonAnilistIds(result)
-  const ids = parts.length ? parts : result.anilist_id ? [result.anilist_id] : []
+  const entries = seasonAnilistIds(result)
+  const ids = entries.length ? entries : result.anilist_id ? [result.anilist_id] : []
   if (!ids.length) return []
   return anilistRuntime().cachedTitles(ids)
 }

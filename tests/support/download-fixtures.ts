@@ -6,9 +6,10 @@ import { DEFAULT_CONFIG } from '../../server/config.js'
 import { downloadJobs } from '../../server/download-jobs.js'
 import { resetOwnedRuntime } from '../../server/download-store.js'
 import { resetQbRuntime } from '../../server/qbittorrent.js'
-import { type Config } from '../../server/types.js'
+import { type Config, type Release } from '../../server/types.js'
 import type { UsenetRuntimeOptions } from '../../server/usenet-runtime.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './usenet-runtime.js'
+import { seasonResult } from './season-result.js'
 
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -49,6 +50,7 @@ export function releaseFixture(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** A season result with these releases and a part record for each part they are tagged with. */
 export function resultFixture(releases: unknown[], overrides: Record<string, unknown> = {}) {
   return {
     key: 'show-1',
@@ -60,7 +62,7 @@ export function resultFixture(releases: unknown[], overrides: Record<string, unk
     excluded: false,
     precise_part_ownership: false,
     have: [],
-    owned_by_part: {},
+    parts: seasonResult({ releases: releases as Release[] }).parts,
     releases,
     ...overrides,
   }

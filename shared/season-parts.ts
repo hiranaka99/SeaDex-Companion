@@ -70,7 +70,8 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
 }
 
 /** The unnamed part's name: the season tag, or `Movie` for a title without seasons. */
-const unnamedName = (season: SeasonPartsSource) => (season.season ? seasonTag(season.season) : 'Movie')
+export const unnamedPartName = (season: Pick<SeasonPartsSource, 'season'>): string =>
+  season.season ? seasonTag(season.season) : 'Movie'
 
 function partView<R extends PartRelease>(season: SeasonPartsSource<R>, record: PartRecord): SeasonPart<R> {
   const key = record.label
@@ -84,7 +85,7 @@ function partView<R extends PartRelease>(season: SeasonPartsSource<R>, record: P
   const size = record.local_size
   return {
     key,
-    name: key || unnamedName(season),
+    name: key || unnamedPartName(season),
     outcome: record.outcome,
     url: record.url,
     settled: record.settled,
@@ -128,12 +129,21 @@ export function seasonAnilistIds(
   return (season.parts || []).flatMap(part => (part.anilist_id === null ? [] : [part.anilist_id]))
 }
 
+/** A part SeaDex offers nothing for. */
+export type UnavailablePart<R extends PartRelease = PartRelease> = SeasonPart<R> & {
+  outcome: Exclude<PartOutcome, 'listed'>
+}
+
+/** The season's parts that SeaDex offers nothing for, in layout order. */
+const offeringNothing = <R extends PartRelease>(season: SeasonPartsSource<R>): UnavailablePart<R>[] =>
+  seasonParts(season).filter((part): part is UnavailablePart<R> => part.outcome !== 'listed')
+
 /**
  * The season's parts that SeaDex offers nothing for, in the order results have always listed them: in layout order,
  * with the parts outside the release preferences after the others.
  */
-export function unavailableParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
-  const unavailable = seasonParts(season).filter(part => part.outcome !== 'listed')
+export function unavailableParts<R extends PartRelease>(season: SeasonPartsSource<R>): UnavailablePart<R>[] {
+  const unavailable = offeringNothing(season)
   return [
     ...unavailable.filter(part => part.outcome !== 'outside_preferences'),
     ...unavailable.filter(part => part.outcome === 'outside_preferences'),
@@ -151,6 +161,6 @@ export const preferencesBlockAPart = (season: SeasonPartsSource): boolean =>
  * some part is unavailable, and every unavailable one is private only.
  */
 export function privateOnly(season: SeasonPartsSource): boolean {
-  const unavailable = seasonParts(season).filter(part => part.outcome !== 'listed')
+  const unavailable = offeringNothing(season)
   return unavailable.length > 0 && unavailable.every(part => part.outcome === 'private_only')
 }

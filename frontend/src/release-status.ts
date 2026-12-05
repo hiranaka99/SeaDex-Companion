@@ -1,12 +1,14 @@
 import { upgradeAvailable } from '../../shared/download-plan.js'
 import {
+  isUnmatched,
   preferencesBlockAPart,
   privateOnly as onlyPrivate,
   seasonParts,
   type SeasonPart,
+  type UnavailablePart,
 } from '../../shared/season-parts.js'
+import { PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import type { Release, ResultItem } from './types.js'
-import { isUnconfirmedMatch } from './utils.js'
 
 /** A part of a season as the status words read it. */
 export type ReleasePart = SeasonPart<Release>
@@ -24,8 +26,8 @@ export interface QualityStatus {
 const statusParts = (season: ResultItem): ReleasePart[] =>
   seasonParts(season).filter(part => part.key || part.releases.length > 0)
 
-/** How a part SeaDex offers nothing for reads, by its outcome. */
-const UNAVAILABLE: Record<Exclude<SeasonPart['outcome'], 'listed'>, string> = {
+/** How a part SeaDex offers nothing for reads in a status, by its outcome. */
+const UNAVAILABLE: Record<UnavailablePart['outcome'], string> = {
   not_listed: 'Not on SeaDex',
   no_releases: 'Not on SeaDex',
   none_in_scope: 'Not on SeaDex',
@@ -34,34 +36,39 @@ const UNAVAILABLE: Record<Exclude<SeasonPart['outcome'], 'listed'>, string> = {
 }
 
 /**
- * Why SeaDex offers a part nothing, as the release details say it: of a cour, and of the unnamed part of a season
- * that has no cours, in the season's words. Undefined for a listed part.
+ * How the release details say why SeaDex offers a part nothing, by its outcome: of a named part, and of the unnamed
+ * part of a season, in the season's words.
  */
+const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; unnamed: string }> = {
+  not_listed: { named: 'Not listed on SeaDex', unnamed: 'Not listed on seadex.moe.' },
+  no_releases: { named: 'No releases available on SeaDex', unnamed: 'This season has no releases on SeaDex.' },
+  none_in_scope: { named: 'No release candidates available', unnamed: 'No release candidates available' },
+  private_only: {
+    named: PRIVATE_ONLY_REASON,
+    unnamed:
+      'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.',
+  },
+  outside_preferences: {
+    named:
+      'SeaDex lists releases for this cour, but your release preferences exclude all of them. Each release below says why.',
+    unnamed:
+      'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.',
+  },
+}
+
+/** Why SeaDex offers a part nothing, as the release details say it. Undefined for a listed part. */
 export function unavailableText(season: ResultItem, part: ReleasePart): string | undefined {
-  const scope = part.key ? 'cour' : 'season'
-  // A split season's part with no releases for it reads as a part SeaDex lists none for, as it always has.
+  if (part.outcome === 'listed') return undefined
+  // A split season's part with no releases for it reads as a part SeaDex lists none for, as it always has. The SeaDex
+  // replay listing says it the same way (`partListing` in tests/support/seadex-replay.ts).
   const outcome = part.outcome === 'none_in_scope' && season.split_seasons?.length ? 'no_releases' : part.outcome
-  switch (outcome) {
-    case 'listed':
-      return undefined
-    case 'not_listed':
-      return part.key ? 'Not listed on SeaDex' : 'Not listed on seadex.moe.'
-    case 'no_releases':
-      return part.key ? 'No releases available on SeaDex' : 'This season has no releases on SeaDex.'
-    case 'none_in_scope':
-      return 'No release candidates available'
-    case 'private_only':
-      return part.key
-        ? 'No release on a public tracker'
-        : 'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
-    case 'outside_preferences':
-      return `SeaDex lists releases for this ${scope}, but your release preferences exclude all of them. Each release below says why.`
-  }
+  const text = DETAILS_UNAVAILABLE[outcome]
+  return part.key ? text.named : text.unnamed
 }
 
 /** The status of the season, or of one of its parts. */
 export function releaseQuality(season: ResultItem, part?: ReleasePart): QualityStatus {
-  if (isUnconfirmedMatch(season)) return { kind: 'review', label: 'Match needs review' }
+  if (isUnmatched(season)) return { kind: 'review', label: 'Match needs review' }
   if (part && part.outcome !== 'listed') return { kind: 'missing', label: UNAVAILABLE[part.outcome] }
   if (!part && (season.status === 'missing' || season.status === 'uncovered')) {
     // SeaDex does list releases here; the saved preferences rule all of them out.

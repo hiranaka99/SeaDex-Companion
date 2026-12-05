@@ -10,7 +10,7 @@ import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/confi
 import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
 import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.js'
 import { commitResults, currentResults, loadResultSettings } from '../server/current-results.js'
-import { normalizeResults } from '../server/result-model.js'
+import { LEGACY_REASONS, normalizeResults } from '../server/result-model.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import type { ScanComparison } from '../server/scan-comparison.js'
@@ -19,12 +19,10 @@ import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
-import { preferencesBlockAPart, privateOnly, seasonPart } from '../shared/season-parts.js'
+import { preferencesBlockAPart, privateOnly, seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { releaseIdentity } from '../shared/releases.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
-  PREFERENCE_BLOCKED_REASON,
-  PRIVATE_ONLY_REASON,
   normalizeReleasePreferences,
   normalizeTrackerMode,
   preferencesAreDefault,
@@ -33,8 +31,7 @@ import {
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { sendReadiness } from '../shared/send-routes.js'
-import type { PartOutcome, PartRecord, TrackerMode } from '../shared/contracts.js'
-import { seasonTag } from '../shared/ids.js'
+import type { PartRecord, TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
   Config,
@@ -797,15 +794,6 @@ test('results saved under an earlier season scope make the next scan a baseline'
   }
 })
 
-/** Why SeaDex offered a part nothing, as versions before part records saved it. */
-const SAVED_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
-  not_listed: 'Not listed on SeaDex',
-  no_releases: 'No releases available on SeaDex',
-  none_in_scope: 'No release candidates available',
-  private_only: PRIVATE_ONLY_REASON,
-  outside_preferences: PREFERENCE_BLOCKED_REASON,
-}
-
 /** A saved season result as versions before part records saved it: its parts in per-part fields keyed by label. */
 function savedBeforePartRecords({ parts = [], ...result }: Record<string, unknown> & { parts?: PartRecord[] }) {
   const byLabel = <Value>(value: (part: PartRecord) => Value) =>
@@ -826,8 +814,8 @@ function savedBeforePartRecords({ parts = [], ...result }: Record<string, unknow
         : [
             {
               label:
-                part.label || (typeof result.season === 'number' && result.season ? seasonTag(result.season) : 'Movie'),
-              reason: SAVED_REASONS[part.outcome],
+                part.label || unnamedPartName({ season: typeof result.season === 'number' ? result.season : null }),
+              reason: LEGACY_REASONS[part.outcome],
             },
           ],
     ),

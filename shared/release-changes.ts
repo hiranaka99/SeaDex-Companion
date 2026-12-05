@@ -91,9 +91,10 @@ function releaseReplacement(previous: Release[], next: Release[]): ReleaseChange
  * or the notes of a result saved before notes were kept per part.
  */
 function notesByPart(result: ResultItem): Map<string, string | null> {
-  const noteText = (note: string | null | undefined) => (note?.trim() && note.trim() !== '-' ? note : null)
+  const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
   const noted = seasonParts(result).filter(part => noteText(part.notes))
-  if (!noted.length) return new Map([['', noteText(result.notes)]])
+  // The season's own notes say `-` when SeaDex gives none.
+  if (!noted.length) return new Map([['', result.notes?.trim() === '-' ? null : noteText(result.notes)]])
   return new Map(noted.map(part => [part.key, noteText(part.notes)]))
 }
 

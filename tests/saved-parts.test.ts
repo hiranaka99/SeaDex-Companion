@@ -127,6 +127,13 @@ const cases: { name: string; season: Record<string, unknown>; parts: PartRecord[
     ],
   },
   {
+    name: 'a part size saved as anything but a size is unknown',
+    season: {
+      local_size_by_part: { 'Cour 1': '5', 'Cour 2': null, 'Cour 3': -1, 'Cour 4': 7 },
+    },
+    parts: [record('Cour 1'), record('Cour 2'), record('Cour 3'), record('Cour 4', { local_size: 7 })],
+  },
+  {
     name: 'a single-part season saved before its entries were recorded takes the season entry',
     season: { local_size: 5, releases: [listed('Group')] },
     parts: [record('', { anilist_id: 10, local_size: 5 })],
