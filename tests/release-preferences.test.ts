@@ -12,6 +12,9 @@ import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.
 import { commitResults, currentResults, loadResultSettings } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
+import { buildScanHistoryEntry } from '../server/history.js'
+import type { ScanComparison } from '../server/scan-comparison.js'
+import { describeReleaseChanges } from '../shared/release-changes.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
@@ -781,6 +784,60 @@ test('results saved under an earlier season scope make the next scan a baseline'
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     assert.deepEqual(baselines, [false, true, false, true])
+  } finally {
+    for (const [file, content] of files) {
+      if (content) writeFileSync(file, content)
+      else rmSync(file, { force: true })
+    }
+    resetRuntimeForTests()
+  }
+})
+
+test('results saved before seasons carried part records work without a scan, and the next scan is compared with them', async () => {
+  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
+    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
+  )
+  const comparisons: ScanComparison[] = []
+  const listing = publicAlternatives()
+  const service = createScanService({
+    seadexBest: async () =>
+      new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: 'Use the BD.' })]]),
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: season(['Mini']) } }],
+    anilist: stubAniList({ chain }),
+    loadUserRules: () => ({ mappings: {}, exclusions: [] }),
+    autoNotifyNew: async () => 0,
+    onScanFinished: () => {},
+    recordScanHistory: () => ({}) as never,
+    recordReleaseChanges: comparison => {
+      comparisons.push(comparison)
+    },
+  })
+  try {
+    resetRuntimeForTests()
+    await service.run(DEFAULT_CONFIG)
+    const scanned = currentResults().results
+    assert.ok(scanned[0].parts?.length)
+    // The file as an earlier version saved it, under the same assessment settings: no part records.
+    const saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: Record<string, unknown>[] }
+    for (const result of saved.results) delete result.parts
+    writeFileSync(RESULTS_FILE, JSON.stringify(saved))
+    resetRuntimeForTests()
+    assert.deepEqual(
+      currentResults().results.map(result => result.parts),
+      scanned.map(result => result.parts),
+      'The saved results read as the scan wrote them',
+    )
+    await service.run(DEFAULT_CONFIG)
+    const comparison = comparisons.at(-1)!
+    assert.equal(comparison.baseline, false, 'Not a baseline scan')
+    assert.deepEqual(
+      comparison.seasons.flatMap(({ previous, current }) =>
+        previous ? describeReleaseChanges(previous, current) : [],
+      ),
+      [],
+      'Nothing changed, notes included',
+    )
+    assert.deepEqual(buildScanHistoryEntry(comparison, new Date().toISOString()).changes, [])
   } finally {
     for (const [file, content] of files) {
       if (content) writeFileSync(file, content)
