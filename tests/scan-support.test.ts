@@ -4,14 +4,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
-import { applyUserRulesToResults } from '../server/user-rules.js'
+import { applyUserRulesToResults, setExclusion } from '../server/user-rules.js'
 import { arrApiUrl, arrBaseUrl } from '../server/arr-urls.js'
 import { decryptSecretValues, encryptSecretValues } from '../server/config-secrets.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { normalizeScanSchedule } from '../server/config-schedule.js'
 import { arrItemUrl, localItems } from '../server/library.js'
 import { autoNotifyNew, sendToDiscord, type NotifiedResult } from '../server/notifications.js'
-import { resultItem } from './support/results.js'
+import { resultItem, seasonResult, seedResults } from './support/results.js'
+import { seasonPart, seasonParts } from '../shared/season-parts.js'
 import { autocheckState, setState } from '../server/scan-state.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
@@ -33,7 +34,7 @@ import {
   resetWebhookScanState,
   webhookScanState,
 } from '../server/scheduler.js'
-import { wantedParts, type RecommendationSeason } from '../shared/download-plan.js'
+import { wantedParts } from '../shared/download-plan.js'
 import { type JsonObject, type ScanTrigger } from '../server/types.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
@@ -143,45 +144,58 @@ describe('scanned data maintenance', () => {
 })
 
 describe('manual rules and scan history', () => {
+  /** A season split in two cours, each with its own best release. */
+  const splitSeason = () =>
+    seasonResult({
+      key: 'series:1',
+      library_key: 'Sonarr:item10',
+      season: 1,
+      arr: 'Sonarr',
+      releases: [
+        { ...bestRelease, part: 'Cour 1', info_hashes: ['a'.repeat(40)] },
+        { ...bestRelease, part: 'Cour 2', info_hashes: ['b'.repeat(40)] },
+      ],
+      parts: [{ key: 'Cour 1' }, { key: 'Cour 2' }],
+    })
+
   test('applies season and cour exclusions to upgrade parts', () => {
-    const results = [
-      {
-        key: 'series:1',
-        library_key: 'Sonarr:item10',
-        season: 1,
-        status: 'upgrade',
-        arr: 'Sonarr',
-        releases: [
-          {
-            kind: 'best',
-            part: 'Cour 1',
-            torrent_available: true,
-            releaseGroup: 'Best',
-            info_hashes: ['a'.repeat(40)],
-          },
-          {
-            kind: 'best',
-            part: 'Cour 2',
-            torrent_available: true,
-            releaseGroup: 'Best',
-            info_hashes: ['b'.repeat(40)],
-          },
-        ],
-      },
-    ]
+    const results = [splitSeason()]
     const courRules = { mappings: {}, exclusions: ['Sonarr:item10:1:Cour 1'] }
     const decorated = applyUserRulesToResults(results, courRules)
     assert.deepEqual(decorated[0].excluded_parts, ['Cour 1'])
     assert.deepEqual(
-      wantedParts(decorated[0] as unknown as RecommendationSeason).map(part => part.part),
+      seasonParts(decorated[0]).map(part => [part.key, part.ignored]),
+      [
+        ['Cour 1', true],
+        ['Cour 2', false],
+      ],
+    )
+    assert.deepEqual(
+      wantedParts(decorated[0]).map(part => part.part),
       ['Cour 2'],
     )
 
     const seasonRules = { mappings: {}, exclusions: ['Sonarr:item10:1:*'] }
-    assert.deepEqual(
-      wantedParts(applyUserRulesToResults(results, seasonRules)[0] as unknown as RecommendationSeason),
-      [],
-    )
+    assert.deepEqual(wantedParts(applyUserRulesToResults(results, seasonRules)[0]), [])
+  })
+
+  test('the current results ignore the parts the rules ignore as the rules stand now', () => {
+    seedResults([splitSeason()])
+    try {
+      setExclusion('Sonarr:item10', 1, 'Cour 2', true)
+      const ignored = currentResults().results[0]
+      assert.equal(seasonPart(ignored, 'Cour 2')?.ignored, true)
+      assert.equal(seasonPart(ignored, 'Cour 1')?.ignored, false)
+      assert.deepEqual(
+        wantedParts(ignored).map(part => part.part),
+        ['Cour 1'],
+      )
+      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      assert.equal(seasonPart(currentResults().results[0], 'Cour 2')?.ignored, false)
+    } finally {
+      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      seedResults([])
+    }
   })
 
   test('summarizes new upgrades and resolved upgrades between scans', () => {

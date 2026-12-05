@@ -3,10 +3,14 @@ import { test } from 'node:test'
 import { removeArrTags, syncArrTags, titleTagState } from '../server/arr-tags.js'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from '../server/types.js'
+import { seasonResult, type PartFixture } from './support/results.js'
 
 const hash = 'a'.repeat(40)
-function season(status: ResultItem['status'], changes: Partial<ResultItem> = {}): ResultItem {
-  return {
+function season(
+  status: ResultItem['status'],
+  changes: Partial<ResultItem> & { parts?: PartFixture[] } = {},
+): ResultItem {
+  return seasonResult({
     key: `row-${Math.random()}`,
     group_id: 1,
     arr: 'Sonarr',
@@ -41,7 +45,7 @@ function season(status: ResultItem['status'], changes: Partial<ResultItem> = {})
           ],
     ...(status === 'best' ? { have: ['Best'] } : {}),
     ...changes,
-  }
+  })
 }
 
 test('a title carries one status: review first, then upgradable, best, and not on SeaDex', () => {
@@ -68,7 +72,7 @@ test('a title carries one status: review first, then upgradable, best, and not o
   // A season excluded from upgrades neither makes the title upgradable nor keeps it from being best.
   assert.equal(titleTagState([season('best'), season('upgrade', { season: 2, excluded: true })]), 'best')
   assert.equal(titleTagState([season('upgrade', { excluded: true })]), null)
-  assert.equal(titleTagState([season('upgrade', { excluded_parts: [''] })]), null)
+  assert.equal(titleTagState([season('upgrade', { parts: [{ ignored: true }] })]), null)
 })
 
 interface Call {
