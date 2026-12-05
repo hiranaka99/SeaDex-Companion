@@ -178,6 +178,16 @@ test('an import is confirmed by the library holding the release, not by anything
   assert.equal(settleImports([holdingBest()]), 0, 'A confirmed import is not counted again')
 })
 
+test("a season whose match needs review since the download confirms the import by its groups' files", () => {
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  const unmatched = (have: string[]) =>
+    result({ status: 'missing', match_status: 'unmatched', anilist_id: null, have, releases: [], parts: [] })
+  assert.equal(settleImports([unmatched(['Old'])]), 0, "Another group's files are not the download")
+  assert.equal(settleImports([unmatched(['Best'])]), 1)
+  assert.equal(tracking(download.id).state, 'imported')
+})
+
 test('a file-size mismatch after import keeps the download unconfirmed', () => {
   const download = record()
   setDownloadPhase(download.id, 'complete')

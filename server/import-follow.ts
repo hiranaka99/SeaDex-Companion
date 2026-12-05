@@ -48,8 +48,12 @@ function targetOwned(results: ResultItem[], target: LibraryTarget): boolean | nu
   // A group can list several releases for one part; holding any of them is an import of the group's files.
   const releases = groupReleases(result, target)
   if (releases.length) return releases.some(releaseOwned)
-  // The recommendation changed since the download was sent; the files themselves still tell.
-  return seasonPart(result, target.part)?.holds(target.group) ?? false
+  // The recommendation changed since the download was sent; the files themselves still tell. A season without the
+  // part, such as one whose match needs review, tells by the season's groups, unless they are named per part.
+  const part = seasonPart(result, target.part)
+  if (part) return part.holds(target.group)
+  if (target.part && result.precise_part_ownership) return false
+  return result.have.some(group => sameGroup(group, target.group))
 }
 
 /** The releases the target's group lists for the target's part. */
