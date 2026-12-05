@@ -42,6 +42,8 @@ export interface PartFixture {
   holders?: string[]
   /** Groups holding some of its episodes; the holders when left out. */
   partialHolders?: string[]
+  /** The part's AniList entry. */
+  anilistId?: number
 }
 
 /** How results today give a part's outcome. These go when the season result carries one record per part. */
@@ -87,6 +89,7 @@ export function seasonResult({ parts, ...fields }: Partial<ResultItem> & { parts
           urls: keyed.flatMap(part => (part.url ? [{ label: part.key || 'seadex.moe', url: part.url }] : [])),
         }
       : {}),
+    ...(keyed.some(part => part.anilistId) ? { anilist_ids: keyed.flatMap(part => part.anilistId ?? []) } : {}),
     ...(ordered.length
       ? {
           unavailable_parts: ordered.map(part => ({

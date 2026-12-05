@@ -160,3 +160,13 @@ export function seasonPart<R extends PartRelease>(
   if (isUnmatched(season) || !partKeys(season).includes(key || '')) return undefined
   return partView(season, key || '')
 }
+
+// The season's AniList entries (#163).
+
+/**
+ * The AniList entries behind a season: its parts' entries in layout order, or, for an unmatched season, the entries
+ * of its manual season match, which the user may still correct. Empty when the result records none.
+ */
+export function seasonAnilistIds(season: Pick<ResultItem, 'anilist_ids'>): number[] {
+  return season.anilist_ids || []
+}

@@ -6,6 +6,7 @@ import { scanRequests } from '../server/http.js'
 import { searchTitles } from '../server/search-titles.js'
 import type { JsonObject } from '../server/types.js'
 import { testAniListRuntime } from './support/anilist.js'
+import { seasonResult } from './support/results.js'
 
 function media(id: number, sequels: number[] = [], extra: JsonObject = {}): JsonObject {
   return {
@@ -413,6 +414,33 @@ test('debounced cache stays in memory until flushed, survives restart, and immed
   const cached = await restarted.resolveTitle({ title: 'Show', requiredSeasons: [1] })
   assert.equal(cached.groupId, 10)
   assert.equal(requests, 2)
+})
+
+test('a split season is searched under the AniList titles of every part, in layout order', t => {
+  const env = testAniListRuntime(t, { now: () => 1_000_000, sleep: async () => {} })
+  writeFileSync(
+    env.cacheFile,
+    JSON.stringify({
+      'media:v1:10': { media: media(10), fetched_at: 999_000 },
+      'media:v1:11': { media: media(11), fetched_at: 999_000 },
+    }),
+  )
+  const split = seasonResult({
+    title: 'Local Name',
+    season: 1,
+    anilist_id: 10,
+    parts: [
+      { key: 'Cour 1', anilistId: 10 },
+      { key: 'Cour 2', anilistId: 11 },
+    ],
+  })
+  assert.deepEqual(searchTitles(split), ['Local Name', 'Romaji 10', 'Anime 10', 'Romaji 11', 'Anime 11'])
+  // A season without its parts' entries recorded is searched under its own entry.
+  assert.deepEqual(searchTitles(seasonResult({ title: 'Local Name', season: 1, anilist_id: 11 })), [
+    'Local Name',
+    'Romaji 11',
+    'Anime 11',
+  ])
 })
 
 test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches once, and detect corrupt JSON', async t => {

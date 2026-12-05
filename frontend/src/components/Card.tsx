@@ -3,6 +3,7 @@ import { useReleaseActions } from '../useReleaseActions'
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { upgradeAvailable } from '../../../shared/download-plan'
+import { seasonAnilistIds } from '../../../shared/season-parts'
 import { seasonLabel, STATUS_LABEL, cardSizeDelta, formatBytes } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import * as api from '../api'
@@ -771,7 +772,7 @@ function Card({
         title={group.title}
         season={mappingSeason?.season || undefined}
         currentAniListId={mappingSeason ? mappingSeason.anilist_id : group.anilist_id}
-        currentAniListIds={mappingSeason?.anilist_ids}
+        currentAniListIds={mappingSeason ? seasonAnilistIds(mappingSeason) : undefined}
         hasOverride={
           mappingSeason
             ? Boolean(mappingSeason.season_mapping_override)

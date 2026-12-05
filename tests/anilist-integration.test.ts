@@ -10,6 +10,7 @@ import { currentResults } from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
+import { seasonAnilistIds } from '../shared/season-parts.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 
@@ -243,7 +244,7 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
     assert.equal(results.length, 17)
     assert.equal(groupResults(results).length, 1)
     assert.ok(results.every(result => result.match_status === 'matched' && result.status === 'upgrade'))
-    assert.deepEqual(results[16].anilist_ids, [101, 102, 103, 104])
+    assert.deepEqual(seasonAnilistIds(results[16]), [101, 102, 103, 104])
     assert.equal(results[1].releases[0].selected_files?.[0], 'Anime - 021.mkv')
     assert.equal(results[15].releases[0].selected_files?.at(-1), 'Anime - 366.mkv')
     const parts = results.flatMap(result => wantedParts(result).map(part => ({ result, part })))
