@@ -47,6 +47,7 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+import { seasonResult } from './support/season-result.ts'
 
 // The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
 // `npm run typecheck` instead of leaving these checks exercising a shape the server no longer sends.
@@ -1616,13 +1617,13 @@ try {
     const progressBeforeDetailsReview = progressMode
     progressMode = 'absent'
     fixtureResults = [
-      {
+      seasonResult({
         ...example,
         status: 'best',
         have: ['Example'],
-        settled_parts: [''],
         releases: [{ ...release('Example', 'a'), ownership: 'named' }],
-      },
+        parts: [{ settled: true, holders: ['Example'] }],
+      }),
       {
         ...example,
         key: 'Sonarr:1:2:Example',
@@ -1720,7 +1721,8 @@ try {
 
     const beforeOverviewProgress = progressMode
     progressMode = 'absent'
-    const overviewSeason = (number: number, cours = 0): FixtureItem => ({
+    /** A season of the overview with its own fields only; its parts are given where it is built. */
+    const overviewFields = (number: number, cours = 0): FixtureItem => ({
       ...example,
       key: `Sonarr:overview:${number}`,
       group_id: 1,
@@ -1728,19 +1730,6 @@ try {
       status: 'best',
       have: [number === 1 ? 'FLE' : 'sam'],
       precise_part_ownership: true,
-      have_by_part: Object.fromEntries(
-        (cours ? Array.from({ length: cours }, (_, i) => `Cour ${i + 1}`) : ['']).map(part => [
-          part,
-          [number === 1 ? 'FLE' : 'sam'],
-        ]),
-      ),
-      owned_by_part: Object.fromEntries(
-        (cours ? Array.from({ length: cours }, (_, i) => `Cour ${i + 1}`) : ['']).map(part => [
-          part,
-          [number === 1 ? 'FLE' : 'sam'],
-        ]),
-      ),
-      settled_parts: cours ? Array.from({ length: cours }, (_, i) => `Cour ${i + 1}`) : [''],
       releases: cours
         ? Array.from({ length: cours }, (_, i) => ({
             ...release('sam', 'a'),
@@ -1749,6 +1738,16 @@ try {
           }))
         : [{ ...release(number === 1 ? 'FLE' : 'sam', 'a'), ownership: 'named' as const }],
     })
+    /** A season of the overview whose every part, the unnamed one or each cour, the library settles. */
+    const overviewSeason = (number: number, cours = 0): FixtureItem =>
+      seasonResult({
+        ...overviewFields(number, cours),
+        parts: (cours ? Array.from({ length: cours }, (_, i) => `Cour ${i + 1}`) : ['']).map(key => ({
+          key,
+          settled: true,
+          holders: [number === 1 ? 'FLE' : 'sam'],
+        })),
+      })
     fixtureResults = [overviewSeason(1), overviewSeason(2), overviewSeason(3, 2), overviewSeason(4, 3)]
     revision++
     for (const width of [1440, 390, 320]) {
@@ -1809,16 +1808,17 @@ try {
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
     }
-    fixtureResults[2] = {
-      ...fixtureResults[2],
+    fixtureResults[2] = seasonResult({
+      ...overviewFields(3, 2),
       status: 'partial',
       upgrade_available: true,
-      have_by_part: { 'Cour 1': ['sam'], 'Cour 2': ['sam'] },
-      owned_by_part: { 'Cour 1': ['sam'], 'Cour 2': [] },
-      settled_parts: ['Cour 1'],
       releases: [fixtureResults[2].releases[0], { ...fixtureResults[2].releases[1], ownership: 'partial' }],
-      unavailable_parts: [{ label: 'Cour 3', reason: 'Not listed on SeaDex' }],
-    }
+      parts: [
+        { key: 'Cour 1', settled: true, holders: ['sam'] },
+        { key: 'Cour 2', holders: [], partialHolders: ['sam'] },
+        { key: 'Cour 3', outcome: 'not_listed' },
+      ],
+    })
     await evaluate(`location.reload()`)
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
@@ -3958,11 +3958,18 @@ try {
     { ...release(longGroup + ' second cour', 'e'), part: 'Cour 2', dual_audio: true, tags: ['HEVC', 'BD'] },
     { ...release('Another public option', 'f'), part: 'Cour 2' },
   ]
-  example.have = [longGroup]
-  example.precise_part_ownership = true
-  example.owned_by_part = { 'Cour 1': [longGroup], 'Cour 2': [] }
-  example.have_by_part = { 'Cour 1': [longGroup], 'Cour 2': [] }
-  example.settled_parts = ['Cour 1']
+  Object.assign(
+    example,
+    seasonResult({
+      ...example,
+      have: [longGroup],
+      precise_part_ownership: true,
+      parts: [
+        { key: 'Cour 1', settled: true, holders: [longGroup] },
+        { key: 'Cour 2', holders: [] },
+      ],
+    }),
+  )
   progressMode = 'absent'
   await evaluate(`location.hash = 'anime'; location.reload()`)
   await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)

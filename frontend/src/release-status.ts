@@ -1,10 +1,23 @@
 import { upgradeAvailable } from '../../shared/download-plan.js'
-import { seasonPart } from '../../shared/season-parts.js'
-import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../../shared/settings.js'
+import {
+  preferencesBlockAPart,
+  privateOnly as onlyPrivate,
+  seasonPart,
+  seasonParts,
+  type SeasonPart,
+} from '../../shared/season-parts.js'
 import type { Release, ResultItem } from './types.js'
 import { isUnconfirmedMatch } from './utils.js'
 
-export interface CourReleases {
+/** A part of a season as the status words read it. */
+export type ReleasePart = SeasonPart<Release>
+
+/**
+ * A part as the release details still group it: the part view, with its label, its releases as they list them, and
+ * SeaDex's reason when it offers nothing for the part. The details read part views directly once they move onto the
+ * season-parts reader.
+ */
+export interface CourReleases extends ReleasePart {
   part: string
   items: { rel: Release; index: number }[]
   unavailable?: string
@@ -16,59 +29,60 @@ export interface QualityStatus {
   label: string
 }
 
-/** Include unavailable cours so the overview cannot hide a gap in coverage. */
+/**
+ * The parts a season's status is told from: every named part, listed or not, so a gap in coverage cannot hide, and
+ * the unnamed part when SeaDex lists releases for it.
+ */
+const statusParts = (season: ResultItem): ReleasePart[] =>
+  seasonParts(season).filter(part => part.key || part.releases.length > 0)
+
+/** The season's parts grouped for the release details, unavailable cours included. */
 export function releaseCours(season: ResultItem): CourReleases[] {
-  const groups = new Map<string, CourReleases>()
-  season.releases.forEach((rel, index) => {
-    const part = rel.part || ''
-    if (!groups.has(part)) groups.set(part, { part, items: [] })
-    groups.get(part)!.items.push({ rel, index })
-  })
-  const partNames = new Set(Object.keys(season.have_by_part || {}))
-  for (const { label, reason } of season.unavailable_parts || []) {
-    if (!label.startsWith('Cour ') && !groups.has(label) && !partNames.has(label)) continue
-    if (!groups.has(label)) groups.set(label, { part: label, items: [] })
-    groups.get(label)!.unavailable = reason
-  }
-  for (const part of partNames) if (part && !groups.has(part)) groups.set(part, { part, items: [] })
-  return [...groups.values()].sort((a, b) => a.part.localeCompare(b.part, undefined, { numeric: true }))
+  return statusParts(season).map(part => ({
+    ...part,
+    part: part.key,
+    items: part.releases.map(({ index, release }) => ({ rel: release, index })),
+    unavailable: season.unavailable_parts?.find(unavailable => unavailable.label === part.name)?.reason,
+  }))
 }
 
 /** Groups found in local files, which need not constitute a complete cour. */
 export function currentReleases(season: ResultItem, part?: string): string[] {
-  if (part !== undefined && season.precise_part_ownership) return season.have_by_part?.[part] ?? []
-  return season.have
+  if (part === undefined) return season.have
+  return seasonPart(season, part)?.partialHolders ?? season.have
 }
 
-export function releaseQuality(season: ResultItem, cour?: CourReleases): QualityStatus {
-  if (isUnconfirmedMatch(season)) return { kind: 'review', label: 'Match needs review' }
-  // SeaDex does list releases here; the saved preferences rule all of them out.
-  if (
-    season.preference_blocked &&
-    (cour
-      ? cour.unavailable === PREFERENCE_BLOCKED_REASON
-      : season.status === 'missing' || season.status === 'uncovered')
-  )
-    return { kind: 'missing', label: 'Outside your preferences' }
-  // SeaDex lists releases here, but only on private trackers, which public-tracker mode leaves out.
-  if (
-    cour
-      ? cour.unavailable === PRIVATE_ONLY_REASON
-      : season.private_only && (season.status === 'missing' || season.status === 'uncovered')
-  )
-    return { kind: 'missing', label: 'No public release' }
-  if (cour?.unavailable || (!cour && (season.status === 'missing' || season.status === 'uncovered')))
-    return { kind: 'missing', label: 'Not on SeaDex' }
-  if (!cour && season.status === 'partial') return { kind: 'partial', label: 'Partially on SeaDex' }
-  if (!cour && (season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
+/** How a part SeaDex offers nothing for reads, by its outcome. */
+const UNAVAILABLE: Record<Exclude<SeasonPart['outcome'], 'listed'>, string> = {
+  not_listed: 'Not on SeaDex',
+  no_releases: 'Not on SeaDex',
+  none_in_scope: 'Not on SeaDex',
+  private_only: 'No public release',
+  outside_preferences: 'Outside your preferences',
+}
 
-  const groups = cour ? [cour] : releaseCours(season)
-  const ownsBest = groups.length > 0 && groups.every(group => seasonPart(season, group.part)?.settled === true)
-  const confirmedOwnership = cour
+/** The status of the season, or of one of its parts. */
+export function releaseQuality(season: ResultItem, part?: ReleasePart): QualityStatus {
+  if (isUnconfirmedMatch(season)) return { kind: 'review', label: 'Match needs review' }
+  if (part && part.outcome !== 'listed') return { kind: 'missing', label: UNAVAILABLE[part.outcome] }
+  if (!part && (season.status === 'missing' || season.status === 'uncovered')) {
+    // SeaDex does list releases here; the saved preferences rule all of them out.
+    if (preferencesBlockAPart(season)) return { kind: 'missing', label: 'Outside your preferences' }
+    // SeaDex lists releases here, but only on private trackers, which public-tracker mode leaves out.
+    if (onlyPrivate(season)) return { kind: 'missing', label: 'No public release' }
+    return { kind: 'missing', label: 'Not on SeaDex' }
+  }
+  if (!part && season.status === 'partial') return { kind: 'partial', label: 'Partially on SeaDex' }
+  if (!part && (season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
+
+  const parts = part ? [part] : statusParts(season)
+  const ownsBest = parts.length > 0 && parts.every(found => found.settled)
+  // Without groups named per episode, the season's groups cannot confirm that any one part is held.
+  const confirmedOwnership = part
     ? season.precise_part_ownership
-    : season.status === 'best' && (!groups.some(group => group.part) || season.precise_part_ownership)
+    : season.status === 'best' && (!parts.some(found => found.key) || season.precise_part_ownership)
   if (ownsBest && confirmedOwnership) return { kind: 'best', label: 'Best owned' }
-  if (cour && !cour.items.some(({ rel }) => rel.kind === 'best' || rel.target))
+  if (part && !part.releases.some(({ release }) => release.kind === 'best' || release.target))
     return { kind: 'partial', label: 'No release details' }
   if (upgradeAvailable(season) && !ownsBest) return { kind: 'upgrade', label: 'Upgrade available' }
   return { kind: 'partial', label: 'Ownership unconfirmed' }
@@ -84,11 +98,11 @@ export function releaseOverview(seasons: ResultItem[], arr: string) {
     incomplete = count('incomplete')
   // Seasons SeaDex does list, but whose releases the saved preferences all exclude.
   const blocked = seasons.filter(
-    (season, index) => statuses[index].kind === 'missing' && season.preference_blocked,
+    (season, index) => statuses[index].kind === 'missing' && preferencesBlockAPart(season),
   ).length
   // Seasons SeaDex lists only on private trackers, in public-tracker mode.
   const privateOnly = seasons.filter(
-    (season, index) => statuses[index].kind === 'missing' && !season.preference_blocked && season.private_only,
+    (season, index) => statuses[index].kind === 'missing' && !preferencesBlockAPart(season) && onlyPrivate(season),
   ).length
   const partialCoverage = seasons.filter(
     (season, index) => season.status === 'partial' && statuses[index].kind === 'partial',

@@ -79,6 +79,11 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
    * otherwise the season's groups.
    */
   holders: string[]
+  /**
+   * The groups found in any of the part's files, though they need not hold all of it: per part where the library
+   * names groups per episode, otherwise the season's groups.
+   */
+  partialHolders: string[]
   /** Whether the library's files of the part are named after this group, as `holders` says. */
   holds(group: string): boolean
   /** The part's releases, each with its position in the season's list. */
@@ -135,6 +140,7 @@ function partView<R extends PartRelease>(season: SeasonPartsSource<R>, key: stri
     localSize: partLocalSize(season, key),
     notes: notes && notes !== '-' ? notes : undefined,
     holders,
+    partialHolders: (key && season.precise_part_ownership ? season.have_by_part?.[key] : season.have) || [],
     holds: group => holders.some(held => sameGroup(held, group)),
     releases,
   }
@@ -159,4 +165,19 @@ export function seasonPart<R extends PartRelease>(
 ): SeasonPart<R> | undefined {
   if (isUnmatched(season) || !partKeys(season).includes(key || '')) return undefined
   return partView(season, key || '')
+}
+
+// Season summaries: what follows for the whole season from its parts' outcomes.
+
+/** Whether the release preferences rule out every release SeaDex lists for some part the library does not settle. */
+export const preferencesBlockAPart = (season: SeasonPartsSource): boolean =>
+  seasonParts(season).some(part => part.outcome === 'outside_preferences')
+
+/**
+ * Whether SeaDex lists the season's unavailable parts only on private trackers, which public-tracker mode leaves out:
+ * some part is unavailable, and every unavailable one is private only.
+ */
+export function privateOnly(season: SeasonPartsSource): boolean {
+  const unavailable = seasonParts(season).filter(part => part.outcome !== 'listed')
+  return unavailable.length > 0 && unavailable.every(part => part.outcome === 'private_only')
 }

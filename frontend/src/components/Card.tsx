@@ -3,6 +3,7 @@ import { useReleaseActions } from '../useReleaseActions'
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { upgradeAvailable } from '../../../shared/download-plan'
+import { preferencesBlockAPart, privateOnly as onlyPrivate } from '../../../shared/season-parts'
 import { seasonLabel, STATUS_LABEL, cardSizeDelta, formatBytes } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import * as api from '../api'
@@ -223,9 +224,9 @@ function Card({
   }
 
   // SeaDex does list these seasons; the saved preferences exclude every release, which is not the same as unlisted.
-  const outsidePreferences = group.status === 'missing' && group.seasons.every(season => season.preference_blocked)
+  const outsidePreferences = group.status === 'missing' && group.seasons.every(preferencesBlockAPart)
   // Likewise, seasons SeaDex lists only on private trackers are listed, just not in public-tracker mode.
-  const privateOnly = group.status === 'missing' && group.seasons.every(season => season.private_only)
+  const privateOnly = group.status === 'missing' && group.seasons.every(onlyPrivate)
   const statusBadge = (
     <div className="library-status-badge" data-library-status={group.status}>
       <span className="library-status-label">
