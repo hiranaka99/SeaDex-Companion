@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import { seasonStatus } from '../shared/season-status.js'
+import { seasonParts } from '../shared/season-parts.js'
+import { partStatus, seasonStatus } from '../shared/season-status.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
 /**
@@ -220,6 +221,182 @@ describe('the status of a season', () => {
           history: status.history,
         },
         expected,
+      )
+    })
+})
+
+describe('the status of a part', () => {
+  const cours = (fields: SeasonFields, cour1: Partial<Release>[], cour2: Partial<Release>[]) =>
+    season({
+      status: 'upgrade',
+      releases: [
+        ...cour1.map(fields => release({ part: 'Cour 1', ...fields })),
+        ...cour2.map(fields => release({ part: 'Cour 2', ...fields })),
+      ],
+      ...fields,
+    })
+  const cases: {
+    name: string
+    season: ResultItem
+    parts: { name: string; kind: string; label: string; preciseKind: string; precise: string }[]
+  }[] = [
+    {
+      name: 'a split season’s settled part reads as best owned, confirmed where files name groups per episode',
+      season: cours(
+        {
+          precise_part_ownership: true,
+          parts: [{ key: 'Cour 1', settled: true, holders: ['Group A'] }, { key: 'Cour 2' }],
+        },
+        [{}],
+        [{}],
+      ),
+      parts: [
+        { name: 'Cour 1', kind: 'best', label: 'Best owned', preciseKind: 'best', precise: 'Best owned' },
+        {
+          name: 'Cour 2',
+          kind: 'upgrade',
+          label: 'Upgrade available',
+          preciseKind: 'upgrade',
+          precise: 'Upgrade available',
+        },
+      ],
+    },
+    {
+      name: 'a settled part the season’s groups cannot confirm reads as ownership unconfirmed in Details',
+      season: cours({ parts: [{ key: 'Cour 1', settled: true }, { key: 'Cour 2' }] }, [{}], [{}]),
+      parts: [
+        { name: 'Cour 1', kind: 'best', label: 'Best owned', preciseKind: 'partial', precise: 'Ownership unconfirmed' },
+        {
+          name: 'Cour 2',
+          kind: 'upgrade',
+          label: 'Upgrade available',
+          preciseKind: 'upgrade',
+          precise: 'Upgrade available',
+        },
+      ],
+    },
+    {
+      name: 'a part holding an alternative that does not settle it reads as alternative owned',
+      season: cours(
+        {
+          precise_part_ownership: true,
+          parts: [
+            { key: 'Cour 1', holders: ['Group B'] },
+            { key: 'Cour 2', settled: true, holders: ['Group A'] },
+          ],
+        },
+        [{}, { kind: 'alt', releaseGroup: 'Group B', ownership: 'named' }],
+        [{}],
+      ),
+      parts: [
+        {
+          name: 'Cour 1',
+          kind: 'alt',
+          label: 'Alternative owned',
+          preciseKind: 'upgrade',
+          precise: 'Upgrade available',
+        },
+        { name: 'Cour 2', kind: 'best', label: 'Best owned', preciseKind: 'best', precise: 'Best owned' },
+      ],
+    },
+    {
+      name: 'a season holding an alternative that does not settle it reads as alternative owned',
+      season: season({
+        status: 'upgrade',
+        releases: [release(), release({ kind: 'alt', releaseGroup: 'Group B', ownership: 'named' })],
+      }),
+      parts: [
+        {
+          name: 'S02',
+          kind: 'alt',
+          label: 'Alternative owned',
+          preciseKind: 'upgrade',
+          precise: 'Upgrade available',
+        },
+      ],
+    },
+    {
+      name: 'a part with neither a best release nor a target has no release details',
+      season: cours({}, [{ kind: 'alt' }], [{}]),
+      parts: [
+        {
+          name: 'Cour 1',
+          kind: 'upgrade',
+          label: 'Upgrade available',
+          preciseKind: 'partial',
+          precise: 'No release details',
+        },
+        {
+          name: 'Cour 2',
+          kind: 'upgrade',
+          label: 'Upgrade available',
+          preciseKind: 'upgrade',
+          precise: 'Upgrade available',
+        },
+      ],
+    },
+    {
+      name: 'a partially listed season’s parts read as the season, and each unlisted part says why in Details',
+      season: cours(
+        {
+          status: 'partial',
+          upgrade_available: true,
+          parts: [
+            { key: 'Cour 1' },
+            { key: 'Cour 2', outcome: 'not_listed' },
+            { key: 'Cour 3', outcome: 'private_only' },
+            { key: 'Cour 4', outcome: 'outside_preferences' },
+          ],
+        },
+        [{}],
+        [],
+      ),
+      parts: [
+        {
+          name: 'Cour 1',
+          kind: 'partial',
+          label: 'Partially on SeaDex',
+          preciseKind: 'upgrade',
+          precise: 'Upgrade available',
+        },
+        {
+          name: 'Cour 2',
+          kind: 'partial',
+          label: 'Partially on SeaDex',
+          preciseKind: 'missing',
+          precise: 'Not on SeaDex',
+        },
+        {
+          name: 'Cour 3',
+          kind: 'partial',
+          label: 'Partially on SeaDex',
+          preciseKind: 'missing',
+          precise: 'No public release',
+        },
+        {
+          name: 'Cour 4',
+          kind: 'partial',
+          label: 'Partially on SeaDex',
+          preciseKind: 'missing',
+          precise: 'Outside your preferences',
+        },
+      ],
+    },
+  ]
+  for (const { name, season: result, parts } of cases)
+    test(name, () => {
+      assert.deepEqual(
+        seasonParts(result).map(part => {
+          const status = partStatus(result, part)
+          return {
+            name: part.name,
+            kind: status.kind,
+            label: status.label,
+            preciseKind: status.precise.kind,
+            precise: status.precise.label,
+          }
+        }),
+        parts,
       )
     })
 })

@@ -3,8 +3,16 @@
  * status" and "Title status" in `GLOSSARY.md`). It reads a season result's stored `status` and `upgrade_available`,
  * and the season-parts reader for the rest; every other reader asks it instead.
  */
-import type { ResultItem } from './contracts.js'
-import { isUnmatched, preferencesBlockAPart, privateOnly, seasonParts, type SeasonPartsSource } from './season-parts.js'
+import type { PartOutcome, ResultItem } from './contracts.js'
+import { releaseOwned, type RecommendationRelease } from './download-plan.js'
+import {
+  isUnmatched,
+  preferencesBlockAPart,
+  privateOnly,
+  seasonParts,
+  type SeasonPart,
+  type SeasonPartsSource,
+} from './season-parts.js'
 
 /** A season's status, coarsely: what the chip, the card and the library filter tell apart. */
 export type StatusKind = 'best' | 'upgrade' | 'partial' | 'missing' | 'review'
@@ -27,8 +35,20 @@ export interface SeasonStatus extends Reading {
   history: StatusKind
 }
 
+/** How the library describes one part of a season. */
+export interface PartStatus extends Reading<PartKind> {
+  /** What the part's line in the release details says, more precisely than the short reading. */
+  precise: Reading<PreciseKind>
+}
+
+/** A part's short reading: a season's, or an alternative the library holds that does not settle the part. */
+export type PartKind = StatusKind | 'alt'
+
+/** A release as the status reads it. */
+export type StatusRelease = Pick<RecommendationRelease, 'part' | 'kind' | 'target' | 'ownership'>
+
 /** A season result as the status reads it. */
-export type StatusSource = SeasonPartsSource &
+export type StatusSource<R extends StatusRelease = StatusRelease> = SeasonPartsSource<R> &
   Partial<Pick<ResultItem, 'upgrade_available' | 'missing_episode_count'>> & { status?: string }
 
 /** The short label of each kind, where nothing more precise is known. */
@@ -74,17 +94,31 @@ function shortReading(season: StatusSource): Reading {
  */
 const statusParts = (season: StatusSource) => seasonParts(season).filter(part => part.key || part.releases.length > 0)
 
-/** What the release details say of the season. */
-function preciseReading(season: StatusSource): Reading<PreciseKind> {
+/** How a part SeaDex offers nothing for reads, by its outcome. */
+const UNAVAILABLE: Record<Exclude<PartOutcome, 'listed'>, string> = {
+  not_listed: STATUS_LABEL.missing,
+  no_releases: STATUS_LABEL.missing,
+  none_in_scope: STATUS_LABEL.missing,
+  private_only: 'No public release',
+  outside_preferences: 'Outside your preferences',
+}
+
+/** What the release details say of the season, or of one of its parts. */
+function preciseReading(season: StatusSource, part?: SeasonPart<StatusRelease>): Reading<PreciseKind> {
   const short = shortReading(season)
-  if (short.kind === 'review' || short.kind === 'missing' || short.kind === 'partial') return short
-  if ((season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
-  const parts = statusParts(season)
-  const ownsBest = parts.length > 0 && parts.every(part => part.settled)
+  if (short.kind === 'review') return short
+  if (part && part.outcome !== 'listed') return { kind: 'missing', label: UNAVAILABLE[part.outcome] }
+  if (!part && (short.kind === 'missing' || short.kind === 'partial')) return short
+  if (!part && (season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
+  const parts = part ? [part] : statusParts(season)
+  const ownsBest = parts.length > 0 && parts.every(found => found.settled)
   // Without groups named per episode, the season's groups cannot confirm that any one part is held.
-  const confirmedOwnership =
-    season.status === 'best' && (!parts.some(part => part.key) || season.precise_part_ownership)
+  const confirmedOwnership = part
+    ? season.precise_part_ownership
+    : season.status === 'best' && (!parts.some(found => found.key) || season.precise_part_ownership)
   if (ownsBest && confirmedOwnership) return { kind: 'best', label: STATUS_LABEL.best }
+  if (part && !part.releases.some(({ release }) => release.kind === 'best' || release.target))
+    return { kind: 'partial', label: 'No release details' }
   if (upgradeAvailable(season) && !ownsBest) return { kind: 'upgrade', label: STATUS_LABEL.upgrade }
   return { kind: 'partial', label: 'Ownership unconfirmed' }
 }
@@ -99,4 +133,23 @@ export function seasonStatus(season: StatusSource): SeasonStatus {
     upgradeAvailable: available,
     history: short.kind !== 'review' && available ? 'upgrade' : short.kind,
   }
+}
+
+/** A part's short reading, for its segment of the season chip. */
+function partReading(season: StatusSource, part: SeasonPart<StatusRelease>): Reading<PartKind> {
+  const short = shortReading(season)
+  // Ownership against an unconfirmed match proves nothing, so every part keeps the review reading.
+  if (short.kind === 'review') return short
+  // The chip shows a segment per part SeaDex lists releases for; a settled one of several is best owned.
+  const split = seasonParts(season).filter(found => found.releases.length > 0).length > 1
+  if (split && part.settled) return { kind: 'best', label: STATUS_LABEL.best }
+  // An owned alternative only reads as a shortfall when it does not settle the part.
+  if (!part.settled && part.releases.some(({ release }) => release.kind === 'alt' && releaseOwned(release)))
+    return { kind: 'alt', label: 'Alternative owned' }
+  return short
+}
+
+/** How the library describes one part of the season, as `seasonParts` gives it. */
+export function partStatus<R extends StatusRelease>(season: StatusSource<R>, part: SeasonPart<R>): PartStatus {
+  return { ...partReading(season, part), precise: preciseReading(season, part) }
 }
