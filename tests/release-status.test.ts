@@ -299,7 +299,7 @@ describe('the release details say why SeaDex offers a part nothing', () => {
     },
     {
       outcome: 'none_in_scope',
-      cour: 'No release candidates available',
+      cour: 'This cour has no releases on SeaDex.',
       // A single-part season reads as one SeaDex lists no releases for, as it always has.
       season: 'This season has no releases on SeaDex.',
       // A split season's part with no releases for it keeps the words of a part SeaDex lists none for.

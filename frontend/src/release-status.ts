@@ -42,7 +42,7 @@ const UNAVAILABLE: Record<UnavailablePart['outcome'], string> = {
 const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; unnamed: string }> = {
   not_listed: { named: 'Not listed on SeaDex', unnamed: 'Not listed on seadex.moe.' },
   no_releases: { named: 'No releases available on SeaDex', unnamed: 'This season has no releases on SeaDex.' },
-  none_in_scope: { named: 'No release candidates available', unnamed: 'This season has no releases on SeaDex.' },
+  none_in_scope: { named: 'This cour has no releases on SeaDex.', unnamed: 'This season has no releases on SeaDex.' },
   private_only: {
     named: PRIVATE_ONLY_REASON,
     unnamed:
