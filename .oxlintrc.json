@@ -41,7 +41,8 @@
     // Default sort order is intended for strings; numbers and mixed arrays still need a comparator.
     "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
     // Ownership is decided once, by server/part-ownership.ts, and read once: a release's in shared/download-plan.ts,
-    // a part's in shared/season-parts.ts (see "One eligibility policy" in CODING_STANDARDS.md).
+    // a part's in shared/season-parts.ts (see "One eligibility policy" in CODING_STANDARDS.md). A season's part records
+    // are read only by the season-parts reader, and the per-part fields saved before them only by the results loader.
     "eslint/no-restricted-properties": [
       "error",
       {
@@ -49,12 +50,52 @@
         "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
       },
       {
-        "property": "settled_parts",
-        "message": "Ask seasonPart(season, part).settled in shared/season-parts.ts, the one reading of a season's parts, or wantedParts in shared/download-plan.ts."
+        "property": "have_by_part",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
       },
       {
         "property": "owned_by_part",
-        "message": "Ask seasonPart(season, part).holds(group) in shared/season-parts.ts, the one reading of a season's parts, or releaseOwned in shared/download-plan.ts; have_by_part names the groups in a part's files."
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "settled_parts",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "local_size_by_part",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "notes_by_part",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "urls",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "unavailable_parts",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "excluded_parts",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "preference_blocked",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "private_only",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "anilist_ids",
+        "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+      },
+      {
+        "property": "parts",
+        "message": "Ask seasonParts, seasonPart or seasonAnilistIds in shared/season-parts.ts, the one reading of a season's part records."
       }
     ],
     // A release's episodes are read once, by the season scope (server/season-scope.ts); see docs/maintainability.md.
@@ -85,21 +126,253 @@
       }
     },
     {
-      // The eligibility policy and the season-parts reader read the ownership fields; the assessment and releaseDict
-      // write them, the results reader loads saved ones, tests build them, and the replay prints them as saved. The
-      // season layout's `ownership` is the groups named in a part's files, and the download units' is who owns a
-      // source in the download client.
+      // A release's `ownership` is read by the eligibility policy and written by the pick and releaseDict; the download
+      // units' `ownership` is who owns a source in the download client.
       "files": [
         "shared/download-plan.ts",
-        "shared/season-parts.ts",
-        "server/assessment.ts",
         "server/matching.ts",
-        "server/result-model.ts",
-        "server/season-layout.ts",
         "server/torrent-units.ts",
-        "server/usenet-units.ts",
-        "tests/**",
+        "server/usenet-units.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "have_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "owned_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "settled_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "local_size_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "notes_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "urls",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "unavailable_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "excluded_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "preference_blocked",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "private_only",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "anilist_ids",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "parts",
+            "message": "Ask seasonParts, seasonPart or seasonAnilistIds in shared/season-parts.ts, the one reading of a season's part records."
+          }
+        ]
+      }
+    },
+    {
+      // The assessment writes the part records and each release's `ownership`, from the season layout's parts and the
+      // groups named in their files (their `ownership`). The scripts replay the assessment and print its layout's parts.
+      "files": [
+        "server/assessment.ts",
+        "server/season-layout.ts",
         "scripts/**"
+      ],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "have_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "owned_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "settled_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "local_size_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "notes_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "urls",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "unavailable_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "excluded_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "preference_blocked",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "private_only",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "anilist_ids",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          }
+        ]
+      }
+    },
+    {
+      // The season-parts reader reads the part records, and the ignore rules mark them. The season scope's `parts` are
+      // the layout's, and the Usenet runtime's its own components.
+      "files": [
+        "shared/season-parts.ts",
+        "server/user-rules.ts",
+        "server/season-scope.ts",
+        "server/usenet-runtime.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "ownership",
+            "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
+          },
+          {
+            "property": "have_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "owned_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "settled_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "local_size_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "notes_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "urls",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "unavailable_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "excluded_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "preference_blocked",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "private_only",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "anilist_ids",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          }
+        ]
+      }
+    },
+    {
+      // A season match request names its AniList entries as `anilist_ids`.
+      "files": [
+        "server/library-routes.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "ownership",
+            "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
+          },
+          {
+            "property": "have_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "owned_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "settled_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "local_size_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "notes_by_part",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "urls",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "unavailable_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "excluded_parts",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "preference_blocked",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "private_only",
+            "message": "Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts."
+          },
+          {
+            "property": "parts",
+            "message": "Ask seasonParts, seasonPart or seasonAnilistIds in shared/season-parts.ts, the one reading of a season's part records."
+          }
+        ]
+      }
+    },
+    {
+      // The results loader reads every saved field, converting the per-part fields of older saves, and tests build them.
+      "files": [
+        "server/result-model.ts",
+        "tests/**"
       ],
       "rules": {
         "eslint/no-restricted-properties": "off"

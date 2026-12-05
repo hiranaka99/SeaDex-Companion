@@ -538,7 +538,7 @@ export interface SeasonView {
   /** Something in the season can be sent right now, so the free-space promise applies to it. */
   sendable: boolean
   /** An upgrade only a private tracker has, which nothing here can send: for an unsplit season and per cour. */
-  manualOnly: { season: boolean; parts: Record<string, boolean> }
+  manualOnly: { season: boolean; cours: Record<string, boolean> }
   /** By release index. */
   rows: RowView[]
 }
@@ -1304,7 +1304,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       sendable: item.releases.some(canSend),
       manualOnly: {
         season: !cours.length && !!unnamed && manualOnly(unnamed.releases),
-        parts: Object.fromEntries(cours.map(cour => [cour.key, manualOnly(cour.releases, cour)])),
+        cours: Object.fromEntries(cours.map(cour => [cour.key, manualOnly(cour.releases, cour)])),
       },
       rows: item.releases.map((_, index) =>
         buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || []),

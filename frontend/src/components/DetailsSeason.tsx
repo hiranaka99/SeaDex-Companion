@@ -339,7 +339,7 @@ export default function DetailsSeason({
           {cours.map((cour, courIndex) => {
             const courStatus = courStatuses.get(cour.key)!
             const needsAction = courStatus.kind === 'upgrade' || courStatus.kind === 'review'
-            const courManual = Boolean(view.manualOnly.parts[cour.key])
+            const courManual = Boolean(view.manualOnly.cours[cour.key])
             const courIgnored = cour.ignored && !ignored
             const unavailable = unavailableText(r, cour)
             return (
