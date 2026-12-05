@@ -7,8 +7,10 @@ import {
   preferencesBlockAPart,
   privateOnly,
   sameGroup,
+  seasonAnilistIds,
   seasonPart,
   seasonParts,
+  unavailableParts,
 } from '../shared/season-parts.js'
 import { resultItem } from './support/results.js'
 
@@ -248,6 +250,44 @@ test('a season is unmatched when its match needs review, or a saved result has n
   assert.equal(isUnmatched({ anilist_id: null, status: 'missing' }), true)
   assert.equal(isUnmatched({ anilist_id: null, status: 'upgrade' }), false)
   assert.equal(isUnmatched({ match_status: 'matched', anilist_id: 1, status: 'missing' }), false)
+})
+
+describe("the season's AniList entries", () => {
+  test("a matched season has its parts' entries, in layout order", () => {
+    const result = season({ anilist_ids: [101, 102], releases: [release('Cour 1'), release('Cour 2')] })
+    assert.deepEqual(seasonAnilistIds(result), [101, 102])
+  })
+
+  test('an unmatched season has the entries of its manual season match, which the user may correct', () => {
+    const result = season({ match_status: 'unmatched', anilist_id: null, status: 'missing', anilist_ids: [100] })
+    assert.deepEqual(seasonParts(result), [])
+    assert.deepEqual(seasonAnilistIds(result), [100])
+  })
+
+  test('a season without recorded entries has none', () => {
+    assert.deepEqual(seasonAnilistIds(season({ releases: [release()] })), [])
+    assert.deepEqual(seasonAnilistIds(season({ match_status: 'unmatched', anilist_id: null, status: 'missing' })), [])
+  })
+})
+
+test('unavailable parts are listed in layout order, those outside the preferences last, and none when unmatched', () => {
+  const result = season({
+    unavailable_parts: [
+      { label: 'Cour 3', reason: 'Not listed on SeaDex' },
+      { label: 'Cour 4', reason: 'No release on a public tracker' },
+      { label: 'Cour 1', reason: 'No listed release fits your release preferences' },
+    ],
+    releases: [release('Cour 1'), release('Cour 2')],
+  })
+  assert.deepEqual(
+    unavailableParts(result).map(part => [part.name, part.outcome]),
+    [
+      ['Cour 3', 'not_listed'],
+      ['Cour 4', 'private_only'],
+      ['Cour 1', 'outside_preferences'],
+    ],
+  )
+  assert.deepEqual(unavailableParts(season({ match_status: 'unmatched', anilist_id: null, status: 'missing' })), [])
 })
 
 // Season summaries and partial holders (#161).

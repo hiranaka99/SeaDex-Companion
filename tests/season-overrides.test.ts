@@ -13,6 +13,7 @@ import { getState, setState } from '../server/scan-state.js'
 import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
+import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
@@ -189,7 +190,7 @@ test('an invalid explicit match stays unresolved instead of falling back to anot
   assert.equal(results[1].anilist_id, null)
   assert.equal(results[1].match_status, 'unmatched')
   assert.equal(results[1].season_mapping_override, true)
-  assert.deepEqual(results[1].anilist_ids, [999], 'The invalid choice remains available to correct or reset')
+  assert.deepEqual(seasonAnilistIds(results[1]), [999], 'The invalid choice remains available to correct or reset')
   assert.deepEqual(results[1].releases, [])
 })
 

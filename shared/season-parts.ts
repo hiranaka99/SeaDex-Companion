@@ -167,6 +167,28 @@ export function seasonPart<R extends PartRelease>(
   return partView(season, key || '')
 }
 
+// The season's AniList entries (#163).
+
+/**
+ * The AniList entries behind a season: its parts' entries in layout order, or, for an unmatched season, the entries
+ * of its manual season match, which the user may still correct. Empty when the result records none.
+ */
+export function seasonAnilistIds(season: Pick<ResultItem, 'anilist_ids'>): number[] {
+  return season.anilist_ids || []
+}
+
+/**
+ * The season's parts that SeaDex offers nothing for, in the order results have always listed them: in layout order,
+ * with the parts outside the release preferences after the others.
+ */
+export function unavailableParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
+  const unavailable = seasonParts(season).filter(part => part.outcome !== 'listed')
+  return [
+    ...unavailable.filter(part => part.outcome !== 'outside_preferences'),
+    ...unavailable.filter(part => part.outcome === 'outside_preferences'),
+  ]
+}
+
 // Season summaries: what follows for the whole season from its parts' outcomes.
 
 /** Whether the release preferences rule out every release SeaDex lists for some part the library does not settle. */
