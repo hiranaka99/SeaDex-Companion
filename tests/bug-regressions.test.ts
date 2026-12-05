@@ -19,7 +19,7 @@ import {
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { committedResults, commitResults, currentResults } from '../server/current-results.js'
 import { stubAniList } from './support/anilist.js'
-import { resultItem, seedResults } from './support/results.js'
+import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
@@ -676,7 +676,7 @@ test('notification failure preserves the completed scan instead of restoring sta
 
 test('notifications delivered before interruption remain marked as delivered', async () => {
   const results = ['one', 'two'].map(key =>
-    resultItem({
+    seasonResult({
       key,
       title: key,
       status: 'upgrade',

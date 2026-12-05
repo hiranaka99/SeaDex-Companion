@@ -1,6 +1,6 @@
 import { clearResults, commitResults } from '../../server/current-results.js'
 
-export { resultItem, seasonResult, type PartFixture, type SeasonFields } from './season-result.js'
+export { partRecord, resultItem, seasonResult, type PartFixture, type SeasonFields } from './season-result.js'
 
 /**
  * Makes these the committed results, as a finished scan would: normalized, written to the test's `DATA_DIR`, and

@@ -159,10 +159,15 @@ test('the unnamed part is reported after its season when it stops or starts bein
   ])
 })
 
-test('a part without SeaDex notes reads the same whether saved with a placeholder or without notes', () => {
-  const saved = result({ notes: '-', notes_by_part: { '': '-' } })
+test('a part without SeaDex notes reads the same in results saved before part records, with their placeholder', () => {
+  /** The result as an earlier version saved it: notes by part, and no part records. */
+  const savedBefore = (notes: string, notesByPart: Record<string, string>, releases: Release[]) => {
+    const { parts: _parts, ...saved } = seasonResult({ ...result(), notes, releases })
+    return normalizeResults([{ ...saved, notes_by_part: notesByPart }])[0]
+  }
+  const saved = savedBefore('-', { '': '-' }, [release()])
   assert.deepEqual(describeReleaseChanges(saved, result({ notes: '-', parts: [{}] })), [])
-  const split = result({ notes: '-', notes_by_part: { 'Cour 1': '-', 'Cour 2': 'Use the BD.' } })
+  const split = savedBefore('-', { 'Cour 1': '-', 'Cour 2': 'Use the BD.' }, [release()])
   assert.deepEqual(
     describeReleaseChanges(
       split,

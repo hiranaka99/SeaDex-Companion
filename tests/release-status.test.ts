@@ -136,26 +136,6 @@ test('unavailable cours and their current files stay visible and cannot turn the
   assert.equal(releaseOverview([partial, season], 'Sonarr').kind, 'partial')
 })
 
-test('cour grouping merges nonadjacent releases and uses numeric order', () => {
-  const courSeason = seasonResult({
-    ...fields,
-    status: 'best',
-    releases: [
-      { ...best, part: 'Cour 10' },
-      { ...best, part: 'Cour 2' },
-      { ...best, kind: 'alt', part: 'Cour 10' },
-    ],
-  })
-  const cours = seasonParts(courSeason)
-  assert.deepEqual(
-    cours.map(cour => [cour.name, cour.releases.map(({ index }) => index)]),
-    [
-      ['Cour 2', [1]],
-      ['Cour 10', [0, 2]],
-    ],
-  )
-})
-
 test('missing episodes and uncertain mappings override best group names', () => {
   const incomplete = { ...season, missing_episode_count: 2 }
   assert.equal(releaseQuality(incomplete).kind, 'incomplete')

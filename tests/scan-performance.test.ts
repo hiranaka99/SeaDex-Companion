@@ -369,9 +369,7 @@ test('scan history records torrent replacements once and ignores private-tracker
     // The file holds what readers see, without the fields only a read adds.
     const saved = (JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results
     const stored = (results: ResultItem[]) =>
-      results.map(
-        ({ unseen_changes: _changes, excluded: _ignored, excluded_parts: _ignoredParts, ...result }) => result,
-      )
+      results.map(({ unseen_changes: _changes, excluded: _ignored, ...result }) => result)
     assert.deepEqual(stored(saved), stored(currentResults().results), 'Persistence and history use the same results')
 
     hash = 'a'.repeat(40)

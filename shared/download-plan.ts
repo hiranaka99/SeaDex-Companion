@@ -1,6 +1,6 @@
 import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
-import type { ExclusionKind, Ownership } from './contracts.js'
+import type { ExclusionKind, Ownership, PartRecord } from './contracts.js'
 import { groupKey, seasonPart, seasonParts } from './season-parts.js'
 
 export type { Ownership }
@@ -47,6 +47,8 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   owned_by_part?: Record<string, string[]>
   have_by_part?: Record<string, string[]>
   have?: string[]
+  /** The season's parts in layout order, as the season-parts reader reads them. */
+  parts?: PartRecord[]
   /** The season's settled parts by label; absent means none. */
   settled_parts?: string[]
   releases: R[]

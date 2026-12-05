@@ -16,7 +16,7 @@ import {
   type ReviewInputs,
 } from '../frontend/src/bulk-review.js'
 import { browserSendRoutes } from '../frontend/src/send-routes.js'
-import { seasonResult } from './support/results.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
 import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
 
@@ -41,27 +41,28 @@ const privateRelease = release({
   torrent_available: false,
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 })
-const season = (key: string, releases: Release[], changes: Partial<ResultItem> = {}): ResultItem => ({
-  key,
-  group_id: 1,
-  arr: 'Sonarr',
-  title: key,
-  season: 1,
-  status: 'upgrade',
-  match_status: 'matched',
-  have: ['Old group'],
-  local_size: 400,
-  best_group: 'Group A',
-  best_size: 1000,
-  releases,
-  url: null,
-  notes: null,
-  image: null,
-  banner: null,
-  anilist_id: 1,
-  arr_url: null,
-  ...changes,
-})
+const season = (key: string, releases: Release[], changes: SeasonFields = {}): ResultItem =>
+  seasonResult({
+    key,
+    group_id: 1,
+    arr: 'Sonarr',
+    title: key,
+    season: 1,
+    status: 'upgrade',
+    match_status: 'matched',
+    have: ['Old group'],
+    local_size: 400,
+    best_group: 'Group A',
+    best_size: 1000,
+    releases,
+    url: null,
+    notes: null,
+    image: null,
+    banner: null,
+    anilist_id: 1,
+    arr_url: null,
+    ...changes,
+  })
 
 const USENET: Config = publicConfig({
   ...DEFAULT_CONFIG,

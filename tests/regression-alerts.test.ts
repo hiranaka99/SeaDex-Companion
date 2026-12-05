@@ -13,6 +13,7 @@ import { changeTypeLabel, historyDetails, historyStatusText, summarizeChanges } 
 import { presentReleaseChange } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import type { JsonObject } from '../server/types.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const hash = (letter: string) => letter.repeat(40)
 const release = (group: string, changes: Partial<Release> = {}): Release => ({
@@ -26,8 +27,8 @@ const release = (group: string, changes: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...changes,
 })
-function season(changes: Partial<ResultItem> = {}): ResultItem {
-  return {
+function season(changes: SeasonFields = {}): ResultItem {
+  return seasonResult({
     key: 'Sonarr:42:1:Best',
     group_id: 42,
     arr: 'Sonarr',
@@ -48,7 +49,7 @@ function season(changes: Partial<ResultItem> = {}): ResultItem {
     anilist_id: 42,
     arr_url: null,
     ...changes,
-  }
+  })
 }
 /** Best's release, with the library's Best files differing in size from it. */
 const mismatchedBest = () => [release('Best', { ownership: 'mismatched' })]

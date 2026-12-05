@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import type { PartOutcome, ResultItem } from '../shared/contracts.js'
+import type { PartOutcome, PartRecord, ResultItem } from '../shared/contracts.js'
 import {
   groupKey,
   isUnmatched,
@@ -15,9 +15,8 @@ import {
 import { resultItem } from './support/results.js'
 
 /**
- * The season-parts reader answers every per-part question from a season result as it is saved and sent today. These
- * cases spell today's per-part fields out by hand, so the reader is checked against the wire and not against the
- * fixture builder.
+ * The season-parts reader answers every per-part question from a season result's part records. These cases spell
+ * the records out by hand, so the reader is checked against the wire and not against the fixture builder.
  */
 
 const release = (part?: string, releaseGroup = 'Group') => ({
@@ -30,6 +29,18 @@ const release = (part?: string, releaseGroup = 'Group') => ({
   info_hashes: [],
   torrent_available: true,
   ...(part ? { part } : {}),
+})
+
+/** A part record as results carry it, with nothing known beyond its label unless given. */
+const record = (label: string, fields: Partial<PartRecord> = {}): PartRecord => ({
+  label,
+  anilist_id: null,
+  outcome: 'listed',
+  settled: false,
+  holders: [],
+  partial_holders: [],
+  ignored: false,
+  ...fields,
 })
 
 const season = (fields: Partial<ResultItem>): ResultItem =>
@@ -63,15 +74,20 @@ const part = (key: string, fields: Partial<ReturnType<typeof view>[number]> = {}
 })
 
 describe('the parts of a season', () => {
+  const outcomes: PartOutcome[] = [
+    'listed',
+    'not_listed',
+    'no_releases',
+    'none_in_scope',
+    'private_only',
+    'outside_preferences',
+  ]
   const cases: { name: string; season: ResultItem; parts: ReturnType<typeof view> }[] = [
     {
-      name: 'a single-part season has the unnamed part, named after its season, sized as the season',
+      name: 'a single-part season has the unnamed part, named after its season',
       season: season({
         local_size: 700,
-        local_size_by_part: { '': 650 },
-        urls: [{ label: 'seadex.moe', url: 'https://releases.moe/1/' }],
-        notes_by_part: { '': 'Use the BD.' },
-        settled_parts: [''],
+        parts: [record('', { url: 'https://releases.moe/1/', settled: true, local_size: 700, notes: 'Use the BD.' })],
         releases: [release(), release(undefined, 'Other')],
       }),
       parts: [
@@ -86,30 +102,18 @@ describe('the parts of a season', () => {
     },
     {
       name: 'the unnamed part of a season without a number is the movie',
-      season: season({
-        season: null,
-        unavailable_parts: [{ label: 'Movie', reason: 'Not listed on SeaDex' }],
-      }),
+      season: season({ season: null, parts: [record('', { outcome: 'not_listed', local_size: 0 })] }),
       parts: [part('', { name: 'Movie', outcome: 'not_listed', localSize: 0 })],
     },
     {
-      name: "the unnamed part's outcome is read from its season tag",
-      season: season({
-        urls: [{ label: 'seadex.moe', url: 'https://releases.moe/1/' }],
-        unavailable_parts: [{ label: 'S02', reason: 'No releases available on SeaDex' }],
-      }),
-      parts: [part('', { outcome: 'no_releases', url: 'https://releases.moe/1/', localSize: 0 })],
-    },
-    {
-      name: 'parts are listed in layout order, each with its own releases, size, link and notes',
+      name: 'parts are listed in the order the season result gives them, each with its own releases, size, link and notes',
       season: season({
         local_size: 900,
-        local_size_by_part: { 'Cour 2': 400, 'Cour 10': 0 },
-        urls: [
-          { label: 'Cour 2', url: 'https://releases.moe/2/' },
-          { label: 'Cour 1', url: 'https://releases.moe/1/' },
+        parts: [
+          record('Cour 1', { url: 'https://releases.moe/1/' }),
+          record('Cour 2', { url: 'https://releases.moe/2/', local_size: 400, notes: 'Two' }),
+          record('Cour 10', { local_size: 0 }),
         ],
-        notes_by_part: { 'Cour 1': '-', 'Cour 2': 'Two' },
         releases: [release('Cour 2'), release('Cour 1'), release('Cour 2', 'Other'), release('Cour 10')],
       }),
       parts: [
@@ -125,33 +129,24 @@ describe('the parts of a season', () => {
       ],
     },
     {
-      name: 'each outcome is read from the reason given for the part',
+      name: 'every outcome is read as recorded',
       season: season({
-        split_seasons: [1, 2],
-        unavailable_parts: [
-          { label: 'Cour 2', reason: 'Not listed on SeaDex' },
-          { label: 'Cour 3', reason: 'No releases available on SeaDex' },
-          { label: 'Cour 4', reason: 'No release candidates available' },
-          { label: 'Cour 5', reason: 'No release on a public tracker' },
-          { label: 'Cour 6', reason: 'No release' },
-          { label: 'Cour 1', reason: 'No listed release fits your release preferences' },
-        ],
+        parts: outcomes.map((outcome, index) => record(`Cour ${index + 1}`, { outcome })),
         releases: [release('Cour 1')],
       }),
-      parts: [
-        part('Cour 1', { name: 'Cour 1', outcome: 'outside_preferences', releases: [0] }),
-        part('Cour 2', { name: 'Cour 2', outcome: 'not_listed' }),
-        part('Cour 3', { name: 'Cour 3', outcome: 'no_releases' }),
-        part('Cour 4', { name: 'Cour 4', outcome: 'none_in_scope' }),
-        part('Cour 5', { name: 'Cour 5', outcome: 'private_only' }),
-        part('Cour 6', { name: 'Cour 6', outcome: 'no_releases' }),
-      ],
+      parts: outcomes.map((outcome, index) =>
+        part(`Cour ${index + 1}`, { name: `Cour ${index + 1}`, outcome, releases: index ? [] : [0] }),
+      ),
+    },
+    {
+      name: 'a part whose size is not known reads as unknown, never as 0 or the season size',
+      season: season({ local_size: 900, parts: [record('Cour 1', { local_size: 300 }), record('Cour 2')] }),
+      parts: [part('Cour 1', { name: 'Cour 1', localSize: 300 }), part('Cour 2', { name: 'Cour 2' })],
     },
     {
       name: 'ignored and settled parts',
       season: season({
-        excluded_parts: ['Cour 2'],
-        settled_parts: ['Cour 1'],
+        parts: [record('Cour 1', { settled: true }), record('Cour 2', { ignored: true })],
         releases: [release('Cour 1'), release('Cour 2')],
       }),
       parts: [
@@ -161,21 +156,17 @@ describe('the parts of a season', () => {
     },
     {
       name: 'an ignored unnamed part',
-      season: season({ excluded_parts: [''], local_size: 5, releases: [release()] }),
+      season: season({ local_size: 5, parts: [record('', { ignored: true, local_size: 5 })], releases: [release()] }),
       parts: [part('', { ignored: true, localSize: 5, releases: [0] })],
     },
     {
       name: 'an unmatched season has no parts',
-      season: season({
-        match_status: 'unmatched',
-        unavailable_parts: [{ label: 'S02', reason: 'Not listed on SeaDex' }],
-        local_size: 5,
-      }),
+      season: season({ match_status: 'unmatched', parts: [record('', { outcome: 'not_listed' })], local_size: 5 }),
       parts: [],
     },
     {
       name: 'a result saved before match status counts as unmatched when it has no AniList entry and nothing listed',
-      season: season({ anilist_id: null, status: 'missing', local_size: 5 }),
+      season: season({ anilist_id: null, status: 'missing', local_size: 5, parts: [record('')] }),
       parts: [],
     },
   ]
@@ -187,10 +178,13 @@ describe('the parts of a season', () => {
     })
 
   test('one part is looked up by its key, and a part the season does not have is none', () => {
-    const result = season({ releases: [release('Cour 1'), release('Cour 2')] })
+    const result = season({
+      parts: [record('Cour 1'), record('Cour 2')],
+      releases: [release('Cour 1'), release('Cour 2')],
+    })
     assert.deepEqual(seasonPart(result, 'Cour 2')?.releases, [{ index: 1, release: result.releases[1] }])
     assert.equal(seasonPart(result, 'Cour 3'), undefined)
-    assert.equal(seasonPart(season({ match_status: 'unmatched' }), ''), undefined)
+    assert.equal(seasonPart(season({ match_status: 'unmatched', parts: [record('')] }), ''), undefined)
   })
 })
 
@@ -201,8 +195,10 @@ describe('the groups that hold a part', () => {
       season: {
         precise_part_ownership: true,
         have: ['Whole', 'Some'],
-        owned_by_part: { 'Cour 1': ['Whole'], 'Cour 2': ['Some'] },
-        have_by_part: { 'Cour 1': ['Whole', 'Some'], 'Cour 2': ['Some'] },
+        parts: [
+          record('Cour 1', { holders: ['Whole'], partial_holders: ['Whole', 'Some'] }),
+          record('Cour 2', { holders: ['Some'], partial_holders: ['Some'] }),
+        ],
         releases: [release('Cour 1'), release('Cour 2')],
       },
       part: 'Cour 1',
@@ -213,7 +209,7 @@ describe('the groups that hold a part', () => {
       name: 'without groups named per episode, every part is held by the groups in the season',
       season: {
         have: ['Season'],
-        owned_by_part: { 'Cour 1': ['Elsewhere'] },
+        parts: [record('Cour 1', { holders: ['Elsewhere'] }), record('Cour 2')],
         releases: [release('Cour 1'), release('Cour 2')],
       },
       part: 'Cour 2',
@@ -222,7 +218,7 @@ describe('the groups that hold a part', () => {
     },
     {
       name: 'the unnamed part is held by the groups in the season',
-      season: { precise_part_ownership: true, have: ['Season'], owned_by_part: { '': [] }, releases: [release()] },
+      season: { precise_part_ownership: true, have: ['Season'], parts: [record('')], releases: [release()] },
       part: '',
       holds: ['Season'],
       not: ['Else'],
@@ -254,8 +250,12 @@ test('a season is unmatched when its match needs review, or a saved result has n
 
 describe("the season's AniList entries", () => {
   test("a matched season has its parts' entries, in layout order", () => {
-    const result = season({ anilist_ids: [101, 102], releases: [release('Cour 1'), release('Cour 2')] })
-    assert.deepEqual(seasonAnilistIds(result), [101, 102])
+    const result = season({
+      anilist_ids: [999],
+      parts: [record('Cour 1', { anilist_id: 102 }), record('Cour 2', { anilist_id: 101 })],
+      releases: [release('Cour 1'), release('Cour 2')],
+    })
+    assert.deepEqual(seasonAnilistIds(result), [102, 101])
   })
 
   test('an unmatched season has the entries of its manual season match, which the user may correct', () => {
@@ -265,17 +265,18 @@ describe("the season's AniList entries", () => {
   })
 
   test('a season without recorded entries has none', () => {
-    assert.deepEqual(seasonAnilistIds(season({ releases: [release()] })), [])
+    assert.deepEqual(seasonAnilistIds(season({ parts: [record('')], releases: [release()] })), [])
     assert.deepEqual(seasonAnilistIds(season({ match_status: 'unmatched', anilist_id: null, status: 'missing' })), [])
   })
 })
 
 test('unavailable parts are listed in layout order, those outside the preferences last, and none when unmatched', () => {
   const result = season({
-    unavailable_parts: [
-      { label: 'Cour 3', reason: 'Not listed on SeaDex' },
-      { label: 'Cour 4', reason: 'No release on a public tracker' },
-      { label: 'Cour 1', reason: 'No listed release fits your release preferences' },
+    parts: [
+      record('Cour 1', { outcome: 'outside_preferences' }),
+      record('Cour 2'),
+      record('Cour 3', { outcome: 'not_listed' }),
+      record('Cour 4', { outcome: 'private_only' }),
     ],
     releases: [release('Cour 1'), release('Cour 2')],
   })
@@ -290,57 +291,41 @@ test('unavailable parts are listed in layout order, those outside the preference
   assert.deepEqual(unavailableParts(season({ match_status: 'unmatched', anilist_id: null, status: 'missing' })), [])
 })
 
-// Season summaries and partial holders (#161).
-
 describe('what the parts say about the whole season', () => {
-  const unavailable = (...reasons: [string, string][]) =>
+  const outcomes = (...outcomes: PartOutcome[]) =>
     season({
+      parts: outcomes.map((outcome, index) => record(`Cour ${index + 1}`, { outcome })),
       releases: [release('Cour 1')],
-      unavailable_parts: reasons.map(([label, reason]) => ({ label, reason })),
     })
   const cases: { name: string; season: ResultItem; blocked: boolean; privateOnly: boolean }[] = [
-    {
-      name: 'every part listed',
-      season: season({ releases: [release('Cour 1')] }),
-      blocked: false,
-      privateOnly: false,
-    },
+    { name: 'every part listed', season: outcomes('listed'), blocked: false, privateOnly: false },
     {
       name: 'a part outside the preferences',
-      season: unavailable(
-        ['Cour 2', 'Not listed on SeaDex'],
-        ['Cour 1', 'No listed release fits your release preferences'],
-      ),
+      season: outcomes('outside_preferences', 'not_listed'),
       blocked: true,
       privateOnly: false,
     },
     {
       name: 'every unavailable part only on private trackers',
-      season: unavailable(['Cour 2', 'No release on a public tracker'], ['S02', 'No release on a public tracker']),
+      season: outcomes('listed', 'private_only', 'private_only'),
       blocked: false,
       privateOnly: true,
     },
     {
       name: 'a private-only part beside one outside the preferences',
-      season: unavailable(
-        ['Cour 2', 'No release on a public tracker'],
-        ['Cour 1', 'No listed release fits your release preferences'],
-      ),
+      season: outcomes('outside_preferences', 'private_only'),
       blocked: true,
       privateOnly: false,
     },
     {
       name: 'a private-only part beside one SeaDex does not list',
-      season: unavailable(['Cour 2', 'No release on a public tracker'], ['Cour 3', 'Not listed on SeaDex']),
+      season: outcomes('listed', 'private_only', 'not_listed'),
       blocked: false,
       privateOnly: false,
     },
     {
       name: 'an unmatched season says nothing about its parts',
-      season: season({
-        match_status: 'unmatched',
-        unavailable_parts: [{ label: 'S02', reason: 'No listed release fits your release preferences' }],
-      }),
+      season: season({ match_status: 'unmatched', parts: [record('', { outcome: 'outside_preferences' })] }),
       blocked: false,
       privateOnly: false,
     },
@@ -357,8 +342,10 @@ describe('the groups found in some of a part', () => {
     const result = season({
       precise_part_ownership: true,
       have: ['Whole', 'Some'],
-      owned_by_part: { 'Cour 1': ['Whole'], 'Cour 2': [] },
-      have_by_part: { 'Cour 1': ['Whole', 'Some'], 'Cour 2': ['Some'] },
+      parts: [
+        record('Cour 1', { holders: ['Whole'], partial_holders: ['Whole', 'Some'] }),
+        record('Cour 2', { partial_holders: ['Some'] }),
+      ],
       releases: [release('Cour 1'), release('Cour 2')],
     })
     assert.deepEqual(seasonPart(result, 'Cour 1')?.partialHolders, ['Whole', 'Some'])
@@ -369,11 +356,11 @@ describe('the groups found in some of a part', () => {
   test('without groups named per episode, and for the unnamed part, they are the groups in the season', () => {
     const unscoped = season({
       have: ['Season'],
-      have_by_part: { 'Cour 1': ['Elsewhere'] },
+      parts: [record('Cour 1', { partial_holders: ['Elsewhere'] })],
       releases: [release('Cour 1')],
     })
     assert.deepEqual(seasonPart(unscoped, 'Cour 1')?.partialHolders, ['Season'])
-    const whole = season({ precise_part_ownership: true, have: ['Season'], have_by_part: {}, releases: [release()] })
+    const whole = season({ precise_part_ownership: true, have: ['Season'], parts: [record('')], releases: [release()] })
     assert.deepEqual(seasonPart(whole, '')?.partialHolders, ['Season'])
   })
 })

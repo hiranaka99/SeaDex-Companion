@@ -13,6 +13,7 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { qbAddTorrent, qbControlTorrents, qbGetTorrents, resetQbRuntime } from '../server/qbittorrent.js'
 import { cancelScan, getState } from '../server/scan-state.js'
 import { createScanService } from '../server/scan.js'
+import { partRecord } from './support/results.js'
 
 const a = 'a'.repeat(40),
   b = 'b'.repeat(40)
@@ -30,7 +31,7 @@ test('review and server eligibility agree for owned, excluded, and unavailable c
     key: 'series',
     status: 'partial',
     upgrade_available: true,
-    settled_parts: ['Cour 1'],
+    parts: [partRecord({ key: 'Cour 1', settled: true }), partRecord({ key: 'Cour 2' })],
     releases: [
       { ...release, part: 'Cour 1', ownership: 'named' as const },
       { ...release, part: 'Cour 2', info_hashes: [b] },
@@ -40,7 +41,10 @@ test('review and server eligibility agree for owned, excluded, and unavailable c
     wantedParts(season).map(part => part.part),
     ['Cour 2'],
   )
-  assert.deepEqual(wantedParts({ ...season, excluded_parts: ['Cour 2'] }), [])
+  assert.deepEqual(
+    wantedParts({ ...season, parts: [season.parts[0], partRecord({ key: 'Cour 2', ignored: true })] }),
+    [],
+  )
   assert.deepEqual(wantedParts({ ...season, excluded: true }), [])
   const unavailable = wantedParts({
     ...season,

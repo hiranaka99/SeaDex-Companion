@@ -47,7 +47,7 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
-import { seasonResult } from './support/season-result.ts'
+import { partRecord, seasonResult } from './support/season-result.ts'
 
 // The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
 // `npm run typecheck` instead of leaving these checks exercising a shape the server no longer sends.
@@ -60,6 +60,16 @@ type FixtureRelease = Release & {
   usenet_verified?: UsenetUnitState
 }
 type FixtureItem = ResultItem & { releases: FixtureRelease[] }
+/**
+ * Results as the server sends them, where every season carries its part records. A fixture written without them has
+ * a part for each part its releases are tagged with, or the unnamed part, as the fixture builder gives them.
+ */
+const served = (items: FixtureItem[]): FixtureItem[] =>
+  items.map(item => {
+    if (item.parts) return item
+    const { parts: _parts, ...fields } = item
+    return { ...item, parts: seasonResult(fields).parts }
+  })
 /** The fixture serves only the settings these checks need. The fixture routes and the checks read the picked ones. */
 type FixtureConfig = Partial<PublicConfig> &
   Pick<
@@ -632,23 +642,24 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/results') {
       resultRequests++
       response = {
-        results:
+        results: served(
           fixtureResults ||
-          ([
-            example,
-            {
-              ...example,
-              key: 'Sonarr:item2:1:missing',
-              library_key: 'Sonarr:item2',
-              group_id: null,
-              title: 'Unmatched anime',
-              status: 'missing',
-              match_status: 'unmatched',
-              anilist_id: null,
-              best_group: null,
-              releases: [],
-            },
-          ] satisfies FixtureItem[]),
+            ([
+              example,
+              {
+                ...example,
+                key: 'Sonarr:item2:1:missing',
+                library_key: 'Sonarr:item2',
+                group_id: null,
+                title: 'Unmatched anime',
+                status: 'missing',
+                match_status: 'unmatched',
+                anilist_id: null,
+                best_group: null,
+                releases: [],
+              },
+            ] satisfies FixtureItem[]),
+        ),
         last_run: '2026-10-02 12:00:00',
       }
     } else if (path === '/api/release-changes/review') {
@@ -4225,6 +4236,10 @@ try {
       anilist_ids: [200, 201],
       match_status: 'matched',
       season_mapping_override: true,
+      parts: [
+        partRecord({ key: 'Cour 1', anilistId: 200, outcome: 'not_listed' }),
+        partRecord({ key: 'Cour 2', anilistId: 201, outcome: 'not_listed' }),
+      ],
     }
     await evaluate(`location.reload()`)
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
@@ -4312,6 +4327,8 @@ try {
   fixtureResults = [
     {
       ...example,
+      // A season of one part, where the cours the example was given earlier are not.
+      parts: [partRecord({}, example.local_size)],
       releases: [
         {
           ...release('Private group', 'e'),

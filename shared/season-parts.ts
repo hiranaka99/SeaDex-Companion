@@ -1,16 +1,11 @@
 /**
  * The season-parts reader: the one reading of what a season result says about each of its parts (see "Part" and
  * "Part outcome" in `GLOSSARY.md`). Server and browser ask it for a part's name, outcome, link, notes, size, whether
- * it is settled or ignored, which groups hold it, and its releases, instead of reading the per-part fields
+ * it is settled or ignored, which groups hold it, and its releases, instead of reading the season's part records
  * themselves. It also owns the one comparison of release group names.
- *
- * It reads the per-part fields as results are saved and sent today, keyed by the part's label: the unnamed part of
- * a season is `''`, except among the SeaDex links (`seadex.moe`) and the unavailable parts (its season tag, such as
- * `S02`, or `Movie`), which it maps back to `''`.
  */
-import type { PartOutcome, ResultItem } from './contracts.js'
+import type { PartOutcome, PartRecord, ResultItem } from './contracts.js'
 import { seasonTag } from './ids.js'
-import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from './settings.js'
 
 /** A release group name as groups are compared: ignoring case and surrounding space. */
 export const groupKey = (group: string): string => group.trim().toLowerCase()
@@ -35,23 +30,7 @@ export interface PartRelease {
  * structural seasons can be read too.
  */
 export interface SeasonPartsSource<R extends PartRelease = PartRelease> extends Partial<
-  Pick<
-    ResultItem,
-    | 'season'
-    | 'match_status'
-    | 'anilist_id'
-    | 'have'
-    | 'have_by_part'
-    | 'owned_by_part'
-    | 'precise_part_ownership'
-    | 'settled_parts'
-    | 'excluded_parts'
-    | 'local_size'
-    | 'local_size_by_part'
-    | 'urls'
-    | 'unavailable_parts'
-    | 'notes_by_part'
-  >
+  Pick<ResultItem, 'season' | 'match_status' | 'anilist_id' | 'have' | 'precise_part_ownership' | 'parts'>
 > {
   status?: string
   releases: readonly R[]
@@ -90,72 +69,39 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
   releases: { index: number; release: R }[]
 }
 
-const OUTCOMES: Record<string, PartOutcome> = {
-  'Not listed on SeaDex': 'not_listed',
-  'No releases available on SeaDex': 'no_releases',
-  'No release candidates available': 'none_in_scope',
-  [PRIVATE_ONLY_REASON]: 'private_only',
-  [PREFERENCE_BLOCKED_REASON]: 'outside_preferences',
-}
-
 /** The unnamed part's name: the season tag, or `Movie` for a title without seasons. */
 const unnamedName = (season: SeasonPartsSource) => (season.season ? seasonTag(season.season) : 'Movie')
 
-/** The key of a part label as today's fields spell it. */
-const keyOf = (season: SeasonPartsSource, label: string) =>
-  label === 'seadex.moe' || label === 'Movie' || label === unnamedName(season) ? '' : label
-
-/** The part keys today's fields name, in layout order. A matched season always has at least the unnamed part. */
-function partKeys(season: SeasonPartsSource): string[] {
-  const keys = new Set<string>([
-    ...Object.keys(season.local_size_by_part || {}),
-    ...Object.keys(season.have_by_part || {}),
-    ...Object.keys(season.owned_by_part || {}),
-    ...Object.keys(season.notes_by_part || {}),
-    ...(season.settled_parts || []),
-    ...(season.excluded_parts || []),
-    ...season.releases.map(release => release.part || ''),
-    ...(season.urls || []).map(link => keyOf(season, link.label)),
-    ...(season.unavailable_parts || []).map(unavailable => keyOf(season, unavailable.label)),
-  ])
-  if (!keys.size) keys.add('')
-  return [...keys].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
-}
-
-function partView<R extends PartRelease>(season: SeasonPartsSource<R>, key: string): SeasonPart<R> {
-  const reason = season.unavailable_parts?.find(unavailable => keyOf(season, unavailable.label) === key)?.reason
-  const notes = season.notes_by_part?.[key]
-  const holders = (key && season.precise_part_ownership ? season.owned_by_part?.[key] : season.have) || []
+function partView<R extends PartRelease>(season: SeasonPartsSource<R>, record: PartRecord): SeasonPart<R> {
+  const key = record.label
+  // Only a named part of a season whose files name groups per episode knows its own groups.
+  const perPart = Boolean(key && season.precise_part_ownership)
+  const holders = (perPart ? record.holders : season.have) || []
   const releases: { index: number; release: R }[] = []
   season.releases.forEach((release, index) => {
     if ((release.part || '') === key) releases.push({ index, release })
   })
+  const size = record.local_size
   return {
     key,
     name: key || unnamedName(season),
-    outcome: reason === undefined ? 'listed' : (OUTCOMES[reason] ?? 'no_releases'),
-    url: season.urls?.find(link => keyOf(season, link.label) === key)?.url,
-    settled: Boolean(season.settled_parts?.includes(key)),
-    ignored: Boolean(season.excluded_parts?.includes(key)),
-    localSize: partLocalSize(season, key),
-    notes: notes && notes !== '-' ? notes : undefined,
+    outcome: record.outcome,
+    url: record.url,
+    settled: record.settled,
+    ignored: record.ignored,
+    localSize: typeof size === 'number' && Number.isFinite(size) ? size : undefined,
+    notes: record.notes,
     holders,
-    partialHolders: (key && season.precise_part_ownership ? season.have_by_part?.[key] : season.have) || [],
+    partialHolders: (perPart ? record.partial_holders : season.have) || [],
     holds: group => holders.some(held => sameGroup(held, group)),
     releases,
   }
 }
 
-/** The unnamed part is the whole season, so it is sized as the season; a part without a recorded size is unknown. */
-function partLocalSize(season: SeasonPartsSource, key: string): number | undefined {
-  const size = key ? season.local_size_by_part?.[key] : (season.local_size ?? season.local_size_by_part?.[key])
-  return typeof size === 'number' && Number.isFinite(size) ? size : undefined
-}
-
 /** The season's parts in layout order; none when the season's match needs review. */
 export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
   if (isUnmatched(season)) return []
-  return partKeys(season).map(key => partView(season, key))
+  return (season.parts || []).map(record => partView(season, record))
 }
 
 /** One part of the season by its key (`''` for the unnamed part), or undefined when the season has no such part. */
@@ -163,8 +109,9 @@ export function seasonPart<R extends PartRelease>(
   season: SeasonPartsSource<R>,
   key: string | undefined,
 ): SeasonPart<R> | undefined {
-  if (isUnmatched(season) || !partKeys(season).includes(key || '')) return undefined
-  return partView(season, key || '')
+  if (isUnmatched(season)) return undefined
+  const record = season.parts?.find(part => part.label === (key || ''))
+  return record && partView(season, record)
 }
 
 // The season's AniList entries (#163).
@@ -173,8 +120,12 @@ export function seasonPart<R extends PartRelease>(
  * The AniList entries behind a season: its parts' entries in layout order, or, for an unmatched season, the entries
  * of its manual season match, which the user may still correct. Empty when the result records none.
  */
-export function seasonAnilistIds(season: Pick<ResultItem, 'anilist_ids'>): number[] {
-  return season.anilist_ids || []
+export function seasonAnilistIds(
+  season: Pick<SeasonPartsSource, 'parts' | 'match_status' | 'anilist_id' | 'status'> &
+    Partial<Pick<ResultItem, 'anilist_ids'>>,
+): number[] {
+  if (isUnmatched(season)) return season.anilist_ids || []
+  return (season.parts || []).flatMap(part => (part.anilist_id === null ? [] : [part.anilist_id]))
 }
 
 /**

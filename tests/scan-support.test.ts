@@ -162,7 +162,6 @@ describe('manual rules and scan history', () => {
     const results = [splitSeason()]
     const courRules = { mappings: {}, exclusions: ['Sonarr:item10:1:Cour 1'] }
     const decorated = applyUserRulesToResults(results, courRules)
-    assert.deepEqual(decorated[0].excluded_parts, ['Cour 1'])
     assert.deepEqual(
       seasonParts(decorated[0]).map(part => [part.key, part.ignored]),
       [
@@ -177,6 +176,48 @@ describe('manual rules and scan history', () => {
 
     const seasonRules = { mappings: {}, exclusions: ['Sonarr:item10:1:*'] }
     assert.deepEqual(wantedParts(applyUserRulesToResults(results, seasonRules)[0]), [])
+  })
+
+  test("the current results mark every part a rule covers as ignored, releases or not, and the season's rule covers its unnamed part", () => {
+    const unnamed = seasonResult({
+      key: 'series:2',
+      library_key: 'Sonarr:item11',
+      season: 1,
+      arr: 'Sonarr',
+      releases: [bestRelease],
+      parts: [{}],
+    })
+    const unavailable = seasonResult({
+      ...splitSeason(),
+      releases: [{ ...bestRelease, part: 'Cour 1', info_hashes: ['a'.repeat(40)] }],
+      parts: [{ key: 'Cour 1' }, { key: 'Cour 2', outcome: 'not_listed' }],
+    })
+    seedResults([unavailable, unnamed])
+    try {
+      setExclusion('Sonarr:item10', 1, 'Cour 2', true)
+      setExclusion('Sonarr:item11', 1, '', true)
+      const [split, whole] = currentResults().results
+      assert.deepEqual(
+        split.parts?.map(part => [part.label, part.ignored]),
+        [
+          ['Cour 1', false],
+          ['Cour 2', true],
+        ],
+      )
+      assert.deepEqual(
+        whole.parts?.map(part => [part.label, part.ignored]),
+        [['', true]],
+      )
+      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      assert.deepEqual(
+        currentResults().results[0].parts?.map(part => part.ignored),
+        [false, false],
+      )
+    } finally {
+      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      setExclusion('Sonarr:item11', 1, '', false)
+      seedResults([])
+    }
   })
 
   test('the current results ignore the parts the rules ignore as the rules stand now', () => {
@@ -299,7 +340,7 @@ describe('notifications and scheduling', () => {
   })
 
   test('marks only successfully delivered notifications', async () => {
-    const results = ['sent', 'failed'].map(key => resultItem({ key, status: 'upgrade', releases: [bestRelease] }))
+    const results = ['sent', 'failed'].map(key => seasonResult({ key, status: 'upgrade', releases: [bestRelease] }))
     let saved = new Set<string>()
     const sent = await autoNotifyNew(
       { ...DEFAULT_CONFIG, webhook: 'https://discord.example/webhook' },
@@ -440,9 +481,9 @@ describe('notifications and scheduling', () => {
     }
     const config = { ...DEFAULT_CONFIG, notify_enabled: true, webhook: 'https://discord.example/webhook' }
     const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), dependencies)
-    await notify([resultItem({ key: 'same', status: 'upgrade', releases: [bestRelease] })])
-    await notify([resultItem({ key: 'same', status: 'best' })])
-    await notify([resultItem({ key: 'same', status: 'upgrade', releases: [bestRelease] })])
+    await notify([seasonResult({ key: 'same', status: 'upgrade', releases: [bestRelease] })])
+    await notify([seasonResult({ key: 'same', status: 'best' })])
+    await notify([seasonResult({ key: 'same', status: 'upgrade', releases: [bestRelease] })])
     assert.equal(deliveries, 2)
   })
 })
