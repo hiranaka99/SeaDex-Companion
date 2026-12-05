@@ -88,6 +88,14 @@ _Avoid_: upgradable (when wanted parts are meant)
 A part of a season with an upgrade available that is not ignored, not already settled by the library, and has a release that is not excluded. Wanted parts are what Bulk download fetches and what notifications and upgrade tags announce.
 _Avoid_: upgrade part, upgradable part
 
+**Season status**:
+How the library describes one season: Best owned, Upgrade available, Partially on SeaDex (SeaDex lists releases for only some of its parts), Not on SeaDex (none of its parts is listed; told apart as Outside your preferences or No public release where SeaDex does list releases the settings rule out), or Match needs review (its AniList match is not confirmed, so nothing else is said of it). Whether an upgrade is available is told beside it, as a season Partially on SeaDex can have one; scan history counts such a season as Upgrade available. A part has a status of its own in the same words, and can also read Alternative owned: the library holds one of its alternatives, which does not settle it. Release details read each one more precisely, as Ownership unconfirmed or Episodes missing where the short reading says less.
+_Avoid_: verdict, quality, standing, status (alone, when the scan's stored value is meant)
+
+**Title status**:
+How the library describes a title, from the statuses of its seasons: Match needs review when any season's match is unconfirmed, Partially on SeaDex when any season is, or when some seasons are on SeaDex and others are not, otherwise the status its seasons share, with Upgrade available when any of them has one.
+_Avoid_: card status, title state
+
 **Baseline scan**:
 A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. It records no release changes or regressions; scan history still shows how statuses moved.
 _Avoid_: reset scan, fresh scan
