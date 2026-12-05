@@ -1,0 +1,102 @@
+/**
+ * The season-status module: the one reading of how the library describes a season, a part and a title (see "Season
+ * status" and "Title status" in `GLOSSARY.md`). It reads a season result's stored `status` and `upgrade_available`,
+ * and the season-parts reader for the rest; every other reader asks it instead.
+ */
+import type { ResultItem } from './contracts.js'
+import { isUnmatched, preferencesBlockAPart, privateOnly, seasonParts, type SeasonPartsSource } from './season-parts.js'
+
+/** A season's status, coarsely: what the chip, the card and the library filter tell apart. */
+export type StatusKind = 'best' | 'upgrade' | 'partial' | 'missing' | 'review'
+
+/** A precise reading's kind, for its tone: a status kind, or a season with episodes missing from the library. */
+export type PreciseKind = StatusKind | 'incomplete'
+
+export interface Reading<K extends string = StatusKind> {
+  kind: K
+  label: string
+}
+
+/** How the library describes one season. */
+export interface SeasonStatus extends Reading {
+  /** What the release details say, more precisely than the short reading. */
+  precise: Reading<PreciseKind>
+  /** SeaDex lists a better release for this season than the library holds (see "Upgrade available"). */
+  upgradeAvailable: boolean
+  /** What scan history records for the season: its kind, or `upgrade` when an upgrade is available. */
+  history: StatusKind
+}
+
+/** A season result as the status reads it. */
+export type StatusSource = SeasonPartsSource &
+  Partial<Pick<ResultItem, 'upgrade_available' | 'missing_episode_count'>> & { status?: string }
+
+/** The short label of each kind, where nothing more precise is known. */
+export const STATUS_LABEL: Record<StatusKind, string> = {
+  upgrade: 'Upgrade available',
+  best: 'Best owned',
+  missing: 'Not on SeaDex',
+  partial: 'Partially on SeaDex',
+  review: 'Match needs review',
+}
+
+/**
+ * SeaDex lists a better release for this season than the library holds. A fact about the catalog and the
+ * library, whatever the user has ignored: the card, the Upgrade filter, history and regressions ask this.
+ */
+export const upgradeAvailable = (season: { status?: string; upgrade_available?: boolean }): boolean =>
+  season.status === 'upgrade' || (season.status === 'partial' && season.upgrade_available === true)
+
+/** The season's kind: an unconfirmed match needs review, and a season SeaDex lists no releases for is missing. */
+function seasonKind(season: StatusSource): StatusKind {
+  if (isUnmatched(season)) return 'review'
+  const { status } = season
+  // `missing`, and `uncovered`: SeaDex has an entry for the season, but it lists no releases.
+  return status === 'upgrade' || status === 'best' || status === 'partial' ? status : 'missing'
+}
+
+/** The short label of a season Not on SeaDex: why the settings leave nothing, where SeaDex does list releases. */
+function missingLabel(season: StatusSource): string {
+  if (preferencesBlockAPart(season)) return 'Outside your preferences'
+  if (privateOnly(season)) return 'No public release'
+  return STATUS_LABEL.missing
+}
+
+/** The season's short reading. */
+function shortReading(season: StatusSource): Reading {
+  const kind = seasonKind(season)
+  return { kind, label: kind === 'missing' ? missingLabel(season) : STATUS_LABEL[kind] }
+}
+
+/**
+ * The parts a season's status is told from: every named part, listed or not, so a gap in coverage cannot hide, and
+ * the unnamed part when SeaDex lists releases for it.
+ */
+const statusParts = (season: StatusSource) => seasonParts(season).filter(part => part.key || part.releases.length > 0)
+
+/** What the release details say of the season. */
+function preciseReading(season: StatusSource): Reading<PreciseKind> {
+  const short = shortReading(season)
+  if (short.kind === 'review' || short.kind === 'missing' || short.kind === 'partial') return short
+  if ((season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
+  const parts = statusParts(season)
+  const ownsBest = parts.length > 0 && parts.every(part => part.settled)
+  // Without groups named per episode, the season's groups cannot confirm that any one part is held.
+  const confirmedOwnership =
+    season.status === 'best' && (!parts.some(part => part.key) || season.precise_part_ownership)
+  if (ownsBest && confirmedOwnership) return { kind: 'best', label: STATUS_LABEL.best }
+  if (upgradeAvailable(season) && !ownsBest) return { kind: 'upgrade', label: STATUS_LABEL.upgrade }
+  return { kind: 'partial', label: 'Ownership unconfirmed' }
+}
+
+/** How the library describes one season. */
+export function seasonStatus(season: StatusSource): SeasonStatus {
+  const short = shortReading(season)
+  const available = upgradeAvailable(season)
+  return {
+    ...short,
+    precise: preciseReading(season),
+    upgradeAvailable: available,
+    history: short.kind !== 'review' && available ? 'upgrade' : short.kind,
+  }
+}

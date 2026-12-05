@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import type { Release, ResultItem } from '../shared/contracts.js'
+import { seasonStatus } from '../shared/season-status.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
+
+/**
+ * What the library says of a season, a part and a title (see "Season status" and "Title status" in `GLOSSARY.md`):
+ * the short reading on the chip and card, the precise reading in Details, whether an upgrade is available, and what
+ * scan history records.
+ */
+
+const release = (fields: Partial<Release> = {}): Release => ({
+  kind: 'best',
+  releaseGroup: 'Group A',
+  tracker: 'Nyaa',
+  quality: '1080p',
+  tags: [],
+  size: 1000,
+  info_hashes: [],
+  torrent_available: true,
+  ...fields,
+})
+
+const season = (fields: SeasonFields = {}): ResultItem =>
+  seasonResult({ key: 'Sonarr:1:2:Show', arr: 'Sonarr', title: 'Show', season: 2, releases: [release()], ...fields })
+
+/** A season SeaDex offers nothing for, for this reason. */
+const unavailable = (outcome: 'not_listed' | 'no_releases' | 'private_only' | 'outside_preferences') =>
+  season({
+    status: outcome === 'no_releases' ? 'uncovered' : 'missing',
+    releases: outcome === 'not_listed' || outcome === 'no_releases' ? [] : [release({ excluded_by: 'Excluded' })],
+    parts: [{ outcome }],
+  })
+
+describe('the status of a season', () => {
+  const cases: {
+    name: string
+    season: ResultItem
+    kind: string
+    label: string
+    precise: string
+    preciseKind: string
+    upgradeAvailable: boolean
+    history: string
+  }[] = [
+    {
+      name: 'a season SeaDex lists a better release for',
+      season: season({ status: 'upgrade', have: ['Old group'] }),
+      kind: 'upgrade',
+      label: 'Upgrade available',
+      preciseKind: 'upgrade',
+      precise: 'Upgrade available',
+      upgradeAvailable: true,
+      history: 'upgrade',
+    },
+    {
+      name: 'a season whose best release the library holds',
+      season: season({ status: 'best', parts: [{ settled: true, holders: ['Group A'] }] }),
+      kind: 'best',
+      label: 'Best owned',
+      preciseKind: 'best',
+      precise: 'Best owned',
+      upgradeAvailable: false,
+      history: 'best',
+    },
+    {
+      name: 'a split season held by the season’s groups only, which cannot confirm either cour',
+      season: season({
+        status: 'best',
+        releases: [release({ part: 'Cour 1' }), release({ part: 'Cour 2' })],
+        parts: [
+          { key: 'Cour 1', settled: true },
+          { key: 'Cour 2', settled: true },
+        ],
+      }),
+      kind: 'best',
+      label: 'Best owned',
+      preciseKind: 'partial',
+      precise: 'Ownership unconfirmed',
+      upgradeAvailable: false,
+      history: 'best',
+    },
+    {
+      name: 'a split season whose files name groups per episode, confirming each cour',
+      season: season({
+        status: 'best',
+        precise_part_ownership: true,
+        releases: [release({ part: 'Cour 1' }), release({ part: 'Cour 2' })],
+        parts: [
+          { key: 'Cour 1', settled: true, holders: ['Group A'] },
+          { key: 'Cour 2', settled: true, holders: ['Group A'] },
+        ],
+      }),
+      kind: 'best',
+      label: 'Best owned',
+      preciseKind: 'best',
+      precise: 'Best owned',
+      upgradeAvailable: false,
+      history: 'best',
+    },
+    {
+      name: 'a season with episodes missing from the library',
+      season: season({ status: 'best', missing_episode_count: 2, parts: [{ settled: true }] }),
+      kind: 'best',
+      label: 'Best owned',
+      preciseKind: 'incomplete',
+      precise: 'Episodes missing',
+      upgradeAvailable: false,
+      history: 'best',
+    },
+    {
+      name: 'a season SeaDex lists only some parts of, without an upgrade',
+      season: season({
+        status: 'partial',
+        releases: [release({ part: 'Cour 1' })],
+        parts: [
+          { key: 'Cour 1', settled: true },
+          { key: 'Cour 2', outcome: 'not_listed' },
+        ],
+      }),
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      preciseKind: 'partial',
+      precise: 'Partially on SeaDex',
+      upgradeAvailable: false,
+      history: 'partial',
+    },
+    {
+      name: 'a season SeaDex lists only some parts of, with an upgrade, which history counts as an upgrade',
+      season: season({
+        status: 'partial',
+        upgrade_available: true,
+        releases: [release({ part: 'Cour 1' })],
+        parts: [{ key: 'Cour 1' }, { key: 'Cour 2', outcome: 'not_listed' }],
+      }),
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      preciseKind: 'partial',
+      precise: 'Partially on SeaDex',
+      upgradeAvailable: true,
+      history: 'upgrade',
+    },
+    {
+      name: 'a season SeaDex does not list',
+      season: unavailable('not_listed'),
+      kind: 'missing',
+      label: 'Not on SeaDex',
+      preciseKind: 'missing',
+      precise: 'Not on SeaDex',
+      upgradeAvailable: false,
+      history: 'missing',
+    },
+    {
+      name: 'a season whose SeaDex entry lists no releases',
+      season: unavailable('no_releases'),
+      kind: 'missing',
+      label: 'Not on SeaDex',
+      preciseKind: 'missing',
+      precise: 'Not on SeaDex',
+      upgradeAvailable: false,
+      history: 'missing',
+    },
+    {
+      name: 'a season whose releases the release preferences all rule out',
+      season: unavailable('outside_preferences'),
+      kind: 'missing',
+      label: 'Outside your preferences',
+      preciseKind: 'missing',
+      precise: 'Outside your preferences',
+      upgradeAvailable: false,
+      history: 'missing',
+    },
+    {
+      name: 'a season SeaDex lists only on private trackers',
+      season: unavailable('private_only'),
+      kind: 'missing',
+      label: 'No public release',
+      preciseKind: 'missing',
+      precise: 'No public release',
+      upgradeAvailable: false,
+      history: 'missing',
+    },
+    {
+      name: 'a season whose AniList match is unconfirmed',
+      season: season({
+        status: 'missing',
+        match_status: 'unmatched',
+        releases: [],
+        parts: [{ outcome: 'not_listed' }],
+      }),
+      kind: 'review',
+      label: 'Match needs review',
+      preciseKind: 'review',
+      precise: 'Match needs review',
+      upgradeAvailable: false,
+      history: 'review',
+    },
+    {
+      name: 'a season saved before match status, with no AniList entry and nothing listed',
+      season: season({ status: 'missing', anilist_id: null, releases: [], parts: [{ outcome: 'not_listed' }] }),
+      kind: 'review',
+      label: 'Match needs review',
+      preciseKind: 'review',
+      precise: 'Match needs review',
+      upgradeAvailable: false,
+      history: 'review',
+    },
+  ]
+  for (const { name, season: result, ...expected } of cases)
+    test(name, () => {
+      const status = seasonStatus(result)
+      assert.deepEqual(
+        {
+          kind: status.kind,
+          label: status.label,
+          preciseKind: status.precise.kind,
+          precise: status.precise.label,
+          upgradeAvailable: status.upgradeAvailable,
+          history: status.history,
+        },
+        expected,
+      )
+    })
+})
