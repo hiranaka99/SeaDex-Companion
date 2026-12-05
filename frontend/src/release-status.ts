@@ -2,7 +2,6 @@ import { upgradeAvailable } from '../../shared/download-plan.js'
 import {
   preferencesBlockAPart,
   privateOnly as onlyPrivate,
-  seasonPart,
   seasonParts,
   type SeasonPart,
 } from '../../shared/season-parts.js'
@@ -11,17 +10,6 @@ import { isUnconfirmedMatch } from './utils.js'
 
 /** A part of a season as the status words read it. */
 export type ReleasePart = SeasonPart<Release>
-
-/**
- * A part as the release details still group it: the part view, with its label, its releases as they list them, and
- * SeaDex's reason when it offers nothing for the part. The details read part views directly once they move onto the
- * season-parts reader.
- */
-export interface CourReleases extends ReleasePart {
-  part: string
-  items: { rel: Release; index: number }[]
-  unavailable?: string
-}
 
 export type ReleaseQuality = 'best' | 'upgrade' | 'partial' | 'review' | 'missing' | 'incomplete'
 export interface QualityStatus {
@@ -36,22 +24,6 @@ export interface QualityStatus {
 const statusParts = (season: ResultItem): ReleasePart[] =>
   seasonParts(season).filter(part => part.key || part.releases.length > 0)
 
-/** The season's parts grouped for the release details, unavailable cours included. */
-export function releaseCours(season: ResultItem): CourReleases[] {
-  return statusParts(season).map(part => ({
-    ...part,
-    part: part.key,
-    items: part.releases.map(({ index, release }) => ({ rel: release, index })),
-    unavailable: season.unavailable_parts?.find(unavailable => unavailable.label === part.name)?.reason,
-  }))
-}
-
-/** Groups found in local files, which need not constitute a complete cour. */
-export function currentReleases(season: ResultItem, part?: string): string[] {
-  if (part === undefined) return season.have
-  return seasonPart(season, part)?.partialHolders ?? season.have
-}
-
 /** How a part SeaDex offers nothing for reads, by its outcome. */
 const UNAVAILABLE: Record<Exclude<SeasonPart['outcome'], 'listed'>, string> = {
   not_listed: 'Not on SeaDex',
@@ -59,6 +31,32 @@ const UNAVAILABLE: Record<Exclude<SeasonPart['outcome'], 'listed'>, string> = {
   none_in_scope: 'Not on SeaDex',
   private_only: 'No public release',
   outside_preferences: 'Outside your preferences',
+}
+
+/**
+ * Why SeaDex offers a part nothing, as the release details say it: of a cour, and of the unnamed part of a season
+ * that has no cours, in the season's words. Undefined for a listed part.
+ */
+export function unavailableText(season: ResultItem, part: ReleasePart): string | undefined {
+  const scope = part.key ? 'cour' : 'season'
+  // A split season's part with no releases for it reads as a part SeaDex lists none for, as it always has.
+  const outcome = part.outcome === 'none_in_scope' && season.split_seasons?.length ? 'no_releases' : part.outcome
+  switch (outcome) {
+    case 'listed':
+      return undefined
+    case 'not_listed':
+      return part.key ? 'Not listed on SeaDex' : 'Not listed on seadex.moe.'
+    case 'no_releases':
+      return part.key ? 'No releases available on SeaDex' : 'This season has no releases on SeaDex.'
+    case 'none_in_scope':
+      return 'No release candidates available'
+    case 'private_only':
+      return part.key
+        ? 'No release on a public tracker'
+        : 'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
+    case 'outside_preferences':
+      return `SeaDex lists releases for this ${scope}, but your release preferences exclude all of them. Each release below says why.`
+  }
 }
 
 /** The status of the season, or of one of its parts. */

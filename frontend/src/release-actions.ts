@@ -20,6 +20,7 @@ import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '..
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
 import type { DownloadPhase, DownloadProgress } from '../../shared/download-contracts.js'
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
+import { seasonPart, seasonParts } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
 import type {
   DiskSpaceCheck,
@@ -38,7 +39,7 @@ import {
   type DownloadEntry,
 } from './download-entry.js'
 import { currentDownloadAssociations } from './download-store.js'
-import { releaseCours, releaseQuality, type CourReleases } from './release-status.js'
+import { releaseQuality, type ReleasePart } from './release-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
 import {
@@ -1031,8 +1032,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const competing = item.releases.filter(other => (other.part || '') === part).length > 1
 
     // `rel.url` is the SeaDex page listing the release; only `tracker_url` leads to the tracker itself.
-    const seadexPage =
-      rel.url || (item.urls || []).find(source => source.label === (rel.part || 'seadex.moe'))?.url || item.url
+    const releasePart = seasonPart(item, rel.part)
+    const seadexPage = rel.url || releasePart?.url || item.url
     const manualSource = rel.tracker_url
       ? { href: rel.tracker_url, label: `Open on ${tracker || 'the tracker'}` }
       : seadexPage
@@ -1041,8 +1042,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
 
     const sizeLabel = scopeSize(fileScope)
     const usenetBytes = rowAvailability?.hashes[0]?.total_bytes || 0
-    const localSize = rel.part ? item.local_size_by_part?.[rel.part] || 0 : item.local_size
-    const delta = sizeDelta(rel.size, localSize)
+    // Undefined when the size of the part's files is not known, so no size change is claimed.
+    const localSize = releasePart?.localSize
 
     const usenetInfo: UsenetInfo | null = usenetEnabled
       ? describeUsenet(rowAvailability, send.usenetReady, Boolean(rel.private_sources?.length), send.prowlarrConfigured)
@@ -1180,7 +1181,14 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               ? `~${formatBytes(usenetBytes)}`
               : 'Size unavailable'
             : sizeLabel.replace(/^s/, 'S'),
-        libraryChange: !owned && !verified && rel.size > 0 && localSize > 0 ? delta || 'No change' : '',
+        libraryChange:
+          owned || verified || !(rel.size > 0)
+            ? ''
+            : localSize === undefined
+              ? 'Unknown'
+              : localSize > 0
+                ? sizeDelta(rel.size, localSize) || 'No change'
+                : '',
         note:
           protocol === 'torrent' && !inClient && !complete && !forbidden && torrentUsable && !fileScope.exact
             ? fileScope.selected
@@ -1276,17 +1284,18 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     // One leading release per season or cour, preferring one that can actually be sent.
     const recommended = recommendedReleases(item, canSend)
     // An upgrade that only exists on a private tracker: the summary says so up front.
-    const manualOnly = (items: CourReleases['items'], cour?: CourReleases) => {
-      const wanted = items.filter(({ rel }) => !releaseOwned(rel))
+    const manualOnly = (releases: ReleasePart['releases'], part?: ReleasePart) => {
+      const wanted = releases.filter(({ release }) => !releaseOwned(release))
       return (
         send.mode === 'torrent_only' &&
-        releaseQuality(item, cour).kind === 'upgrade' &&
+        releaseQuality(item, part).kind === 'upgrade' &&
         wanted.length > 0 &&
-        wanted.every(({ rel }) => !send.release(item, rel, undefined).torrent.open)
+        wanted.every(({ release }) => !send.release(item, release, undefined).torrent.open)
       )
     }
-    const cours = releaseCours(item)
-    const split = cours.some(cour => cour.part)
+    const parts = seasonParts(item)
+    const cours = parts.filter(part => part.key)
+    const unnamed = parts.find(part => !part.key)
     return {
       availabilityError: seasonAvailability?.error ?? null,
       activeReleases: Object.entries(entries)
@@ -1294,10 +1303,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         .map(([index]) => Number(index)),
       sendable: item.releases.some(canSend),
       manualOnly: {
-        season: !split && cours.length === 1 && manualOnly(cours[0].items),
-        parts: Object.fromEntries(
-          cours.filter(cour => cour.part).map(cour => [cour.part, manualOnly(cour.items, cour)]),
-        ),
+        season: !cours.length && !!unnamed && manualOnly(unnamed.releases),
+        parts: Object.fromEntries(cours.map(cour => [cour.key, manualOnly(cour.releases, cour)])),
       },
       rows: item.releases.map((_, index) =>
         buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || []),

@@ -18,6 +18,7 @@ import {
   type SubmissionRow,
 } from '../../shared/download-contracts.js'
 import { rowKey } from '../../shared/ids.js'
+import { seasonPart } from '../../shared/season-parts.js'
 import { releaseIdentity } from '../../shared/releases.js'
 import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
@@ -855,7 +856,10 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
 
     const readyRow = (group: ReviewGroup): ReadyRow => {
       const outcome = outcomeFor(group)
-      const localSize = group.part ? group.result.local_size_by_part?.[group.part] || 0 : group.result.local_size
+      const part = seasonPart(group.result, group.part)
+      // Undefined when the size of the part's files is not known: it is shown as unknown, with no size change.
+      const localSize = part?.localSize
+      const local = localSize === undefined ? 'Unknown' : formatBytes(localSize) || null
       const base = {
         id: group.id,
         title: group.result.title,
@@ -871,7 +875,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
           release: chosenOption?.release ?? null,
           sizes: chosenOption
             ? {
-                local: formatBytes(localSize) || null,
+                local,
                 size: formatBytes(chosenOption.release.size) || 'Unknown',
                 delta: null,
               }
@@ -892,9 +896,11 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
               size: formatBytes(option.release.size) || 'Unknown size',
               usenet: usenetShown ? usenetLine(group, option) : null,
             })),
+            // A part's notes are its own; only the unnamed part, the whole season, can take the season's.
             note:
-              group.result.notes_by_part?.[group.part] ||
-              (group.result.notes && group.result.notes !== '-' ? group.result.notes : 'No release note provided.'),
+              part?.notes ||
+              (!group.part && group.result.notes && group.result.notes !== '-' ? group.result.notes : undefined) ||
+              'No release note provided.',
           },
         }
       }
@@ -914,7 +920,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         ...base,
         release,
         sizes: {
-          local: formatBytes(localSize) || null,
+          local,
           size: formatBytes(release.size) || 'Unknown',
           delta: delta ? `${delta > 0 ? '+' : '−'}${formatBytes(Math.abs(delta))}` : null,
         },

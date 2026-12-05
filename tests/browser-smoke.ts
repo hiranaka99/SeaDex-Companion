@@ -1843,6 +1843,46 @@ try {
       'Unavailable cours remain in the overview',
     )
     await key('Escape')
+    // A single-part season whose only part SeaDex offers nothing for says why in its release details, and a cour
+    // whose files have no recorded size claims no size change on the card or in bulk review.
+    fixtureResults[1] = seasonResult({
+      ...overviewFields(2),
+      status: 'uncovered',
+      releases: [],
+      parts: [{ outcome: 'none_in_scope', holders: ['sam'] }],
+    })
+    await evaluate(`location.reload()`)
+    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+    await click('Details')
+    await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
+    assert.ok(
+      await evaluate(
+        `document.querySelectorAll('.details-season-disclosure')[1].querySelector('.details-season-content').textContent.includes('No release candidates available')`,
+      ),
+      "A single-part season's unnamed part gives its own outcome in the release details",
+    )
+    await evaluate(`document.querySelectorAll('.details-season-disclosure > summary')[2].click()`)
+    await evaluate(`document.querySelectorAll('.details-cour > summary')[1].click()`)
+    await wait(`document.querySelectorAll('.details-cour')[1].querySelector('.release-sizes')`)
+    assert.equal(
+      await evaluate(
+        `[...document.querySelectorAll('.details-cour')[1].querySelectorAll('.release-sizes dt')].find(label => label.textContent === 'Library change')?.nextElementSibling?.textContent`,
+      ),
+      'Unknown',
+      'A cour of unknown local size claims no library change on the card',
+    )
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await click('Bulk download')
+    await wait(`document.querySelector('dialog[open] [title="Current local size"]')`)
+    assert.deepEqual(
+      await evaluate(
+        `[...document.querySelectorAll('dialog[open] [title="Current local size"]')].map(size => size.textContent)`,
+      ),
+      ['Unknown'],
+      'A cour of unknown local size is shown as unknown in bulk review',
+    )
+    await key('Escape')
     fixtureResults = null
     progressMode = beforeOverviewProgress
     revision++

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { mismatchedGroups } from '../../../shared/download-plan'
 import type { ResultItem } from '../types'
-import { currentReleases, releaseCours, releaseQuality } from '../release-status'
+import { releaseQuality, unavailableText, type ReleasePart } from '../release-status'
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
 import Icon from './Icons'
@@ -9,8 +9,7 @@ import DetailsQuality, { QUALITY_ICONS, QUALITY_TONES } from './DetailsQuality'
 import ReleaseDetails from './ReleaseDetails'
 
 import { releaseIdentity } from '../../../shared/releases'
-import { preferencesBlockAPart, privateOnly } from '../../../shared/season-parts'
-import { PREFERENCE_BLOCKED_REASON } from '../../../shared/settings'
+import { seasonParts } from '../../../shared/season-parts'
 
 export function detailsSeasonName(season: ResultItem): string {
   return season.arr === 'Radarr' || season.season === 0
@@ -72,18 +71,25 @@ export default function DetailsSeason({
 }: Props) {
   const root = useRef<HTMLElement>(null)
   const [initiallyOpen] = useState(defaultOpen)
-  const groups = releaseCours(r)
-  const split = groups.some(group => group.part)
+  const parts = seasonParts(r)
+  const cours = parts.filter(part => part.key)
+  // The unnamed part is the whole season where it has no cours.
+  const unnamed = parts.find(part => !part.key)
+  const split = cours.length > 0
   const seasonName = detailsSeasonName(r)
   const quality = releaseQuality(r)
   const ignored = Boolean(r.excluded)
   const mismatched = mismatchedGroups(r)
   // A season of a matched title is matched on its own; anything else needs the title's match.
   const seasonMatch = r.arr === 'Sonarr' && !!r.season && r.group_id !== null
-  const blockedByPreferences = preferencesBlockAPart(r) && (r.status === 'missing' || r.status === 'uncovered')
-  const sources = (r.urls?.length ? r.urls : r.url ? [{ label: 'seadex.moe', url: r.url }] : []).filter(
-    source => source.label === 'seadex.moe',
-  )
+  // Results without a link per part name only the season's.
+  const seadexUrl = parts.some(part => part.url) ? unnamed?.url : r.url || undefined
+  // Why SeaDex offers a season without cours nothing; results saved without the reason say it from the status.
+  const seasonUnavailable =
+    (unnamed && unavailableText(r, unnamed)) ||
+    (r.status === 'uncovered' ? 'This season has no releases on SeaDex.' : 'Not listed on seadex.moe.')
+  // Parts are ignored only where they have releases for bulk downloads to leave out.
+  const ignoredParts = parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name)
   const activeReleases = view.activeReleases.join(',')
   // An open season's Usenet availability is observed; one that starts open may never fire a toggle event.
   useEffect(() => {
@@ -104,7 +110,7 @@ export default function DetailsSeason({
   }, [activeReleases])
 
   const exclusion = (part = '') => {
-    const excluded = ignored || Boolean(part && r.excluded_parts?.includes(part))
+    const excluded = ignored || Boolean(part && parts.find(found => found.key === part)?.ignored)
     const name = part || seasonName
     const blockedReason =
       part && ignored
@@ -143,11 +149,11 @@ export default function DetailsSeason({
     )
   }
 
-  const renderReleases = (items: (typeof groups)[number]['items']) => (
+  const renderReleases = (releases: ReleasePart['releases']) => (
     <div className="flex min-w-0 flex-col gap-3">
-      {items.map(({ rel, index }) => (
-        <div key={releaseIdentity(rel)} data-release-index={index}>
-          <ReleaseDetails result={r} release={rel} row={view.rows[index]} dispatch={dispatch} />
+      {releases.map(({ release, index }) => (
+        <div key={releaseIdentity(release)} data-release-index={index}>
+          <ReleaseDetails result={r} release={release} row={view.rows[index]} dispatch={dispatch} />
         </div>
       ))}
     </div>
@@ -160,12 +166,12 @@ export default function DetailsSeason({
   const matchLabel = seasonMatch
     ? `${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`
     : 'Choose AniList match'
-  const courStatuses = new Map(groups.filter(group => group.part).map(group => [group.part, releaseQuality(r, group)]))
+  const courStatuses = new Map(cours.map(cour => [cour.key, releaseQuality(r, cour)]))
   const seasonLinks = [
-    ...sources.map(source => (
+    ...(seadexUrl ? [seadexUrl] : []).map(url => (
       <a
-        key={source.url}
-        href={source.url}
+        key={url}
+        href={url}
         target="_blank"
         rel="noopener"
         className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
@@ -225,25 +231,23 @@ export default function DetailsSeason({
               <span className="details-current-release">
                 Your releases:
                 <span className="details-owned-cours">
-                  {groups
-                    .filter(group => group.part)
-                    .map(group => {
-                      const status = courStatuses.get(group.part)!
-                      const owned = currentReleases(r, group.part).join(', ') || 'None found'
-                      return (
-                        <span key={group.part} className="details-owned-cour" title={`${group.part}: ${owned}`}>
-                          <Icon
-                            name={QUALITY_ICONS[status.kind]}
-                            size={13}
-                            className={cx('details-owned-cour-glyph', QUALITY_TONES[status.kind])}
-                          />
-                          <span className="sr-only">{status.label}, </span>
-                          <span className="details-owned-cour-text">
-                            {group.part}: <strong>{owned}</strong>
-                          </span>
+                  {cours.map(cour => {
+                    const status = courStatuses.get(cour.key)!
+                    const owned = cour.partialHolders.join(', ') || 'None found'
+                    return (
+                      <span key={cour.key} className="details-owned-cour" title={`${cour.name}: ${owned}`}>
+                        <Icon
+                          name={QUALITY_ICONS[status.kind]}
+                          size={13}
+                          className={cx('details-owned-cour-glyph', QUALITY_TONES[status.kind])}
+                        />
+                        <span className="sr-only">{status.label}, </span>
+                        <span className="details-owned-cour-text">
+                          {cour.name}: <strong>{owned}</strong>
                         </span>
-                      )
-                    })}
+                      </span>
+                    )
+                  })}
                 </span>
               </span>
             ) : (
@@ -262,8 +266,8 @@ export default function DetailsSeason({
             {view.manualOnly.season && manualNote}
             {r.season_mapping_override && <span className="details-summary-note text-muted">Manual season match</span>}
             {ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
-            {!ignored && !!r.excluded_parts?.length && (
-              <span className="details-summary-note text-warn">Ignored for bulk: {r.excluded_parts.join(', ')}</span>
+            {!ignored && ignoredParts.length > 0 && (
+              <span className="details-summary-note text-warn">Ignored for bulk: {ignoredParts.join(', ')}</span>
             )}
             {activeReleases && (
               <span className="details-summary-note text-accent-bright">Download activity · expand for controls</span>
@@ -307,15 +311,7 @@ export default function DetailsSeason({
             </div>
           )}
           {!split && quality.kind !== 'review' && (r.status === 'missing' || r.status === 'uncovered') && (
-            <p className="mb-3 text-sm text-muted">
-              {blockedByPreferences
-                ? 'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.'
-                : privateOnly(r)
-                  ? 'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
-                  : r.status === 'uncovered'
-                    ? 'This season has no releases on SeaDex.'
-                    : 'Not listed on seadex.moe.'}
-            </p>
+            <p className="mb-3 text-sm text-muted">{seasonUnavailable}</p>
           )}
           {!split && <RecommendationNotes notes={r.notes} />}
           {split && !r.precise_part_ownership && r.have.length > 0 && (
@@ -334,31 +330,31 @@ export default function DetailsSeason({
               <span className="min-w-0">Free space is checked before anything here is sent.</span>
             </p>
           )}
-          {groups.length === 0 && r.status !== 'missing' && r.status !== 'uncovered' && (
+          {!split && !unnamed?.releases.length && r.status !== 'missing' && r.status !== 'uncovered' && (
             <p className="mb-3 text-sm text-muted">
               No release details are available. Run a new library scan to refresh this title.
             </p>
           )}
-          {groups.map((cour, courIndex) => {
-            if (!cour.part) return <div key="season">{renderReleases(cour.items)}</div>
-            const courStatus = courStatuses.get(cour.part) || releaseQuality(r, cour)
-            const courLinks = (r.urls || []).filter(source => source.label === cour.part)
+          {!!unnamed?.releases.length && <div key="season">{renderReleases(unnamed.releases)}</div>}
+          {cours.map((cour, courIndex) => {
+            const courStatus = courStatuses.get(cour.key)!
             const needsAction = courStatus.kind === 'upgrade' || courStatus.kind === 'review'
-            const courManual = Boolean(view.manualOnly.parts[cour.part])
-            const courIgnored = Boolean(r.excluded_parts?.includes(cour.part)) && !ignored
+            const courManual = Boolean(view.manualOnly.parts[cour.key])
+            const courIgnored = cour.ignored && !ignored
+            const unavailable = unavailableText(r, cour)
             return (
               <details
                 id={`${sectionId}-cour-${courIndex}`}
-                key={cour.part}
+                key={cour.key}
                 className="details-cour"
                 // A season that opens for a decision opens the cours holding it too, the same as "Review upgrade".
                 open={(initiallyOpen && needsAction) || undefined}
-                aria-label={`${seasonName} · ${cour.part}`}
+                aria-label={`${seasonName} · ${cour.name}`}
                 data-needs-action={needsAction || undefined}
               >
-                <summary className="details-summary cursor-pointer" aria-label={`${cour.part}: ${courStatus.label}`}>
+                <summary className="details-summary cursor-pointer" aria-label={`${cour.name}: ${courStatus.label}`}>
                   <span className="details-summary-title">
-                    <span className="details-season-name">{cour.part}</span>
+                    <span className="details-season-name">{cour.name}</span>
                     <DetailsQuality status={courStatus} />
                   </span>
                   {/* The season summary above already names the files of every cour. */}
@@ -371,33 +367,26 @@ export default function DetailsSeason({
                   <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
                 </summary>
                 <div className="details-cour-content">
-                  {cour.unavailable && (
-                    <p className="mb-3 text-sm text-muted wrap-anywhere">
-                      {cour.unavailable === PREFERENCE_BLOCKED_REASON
-                        ? 'SeaDex lists releases for this cour, but your release preferences exclude all of them. Each release below says why.'
-                        : cour.unavailable}
-                    </p>
-                  )}
-                  {cour.items.length === 0 && !cour.unavailable && (
+                  {unavailable && <p className="mb-3 text-sm text-muted wrap-anywhere">{unavailable}</p>}
+                  {cour.releases.length === 0 && !unavailable && (
                     <p className="mb-3 text-sm text-muted">No release details are available for this cour.</p>
                   )}
-                  <RecommendationNotes notes={r.notes_by_part?.[cour.part]} />
-                  {renderReleases(cour.items)}
-                  <div className="details-secondary-actions" aria-label={`${cour.part} options`} role="group">
-                    {courLinks.map(source => (
+                  <RecommendationNotes notes={cour.notes} />
+                  {renderReleases(cour.releases)}
+                  <div className="details-secondary-actions" aria-label={`${cour.name} options`} role="group">
+                    {cour.url && (
                       <a
-                        key={source.url}
-                        href={source.url}
+                        href={cour.url}
                         target="_blank"
                         rel="noopener"
                         className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
-                        aria-label={`Open ${seasonName} ${cour.part} on SeaDex (new tab)`}
+                        aria-label={`Open ${seasonName} ${cour.name} on SeaDex (new tab)`}
                       >
-                        SeaDex · {cour.part}
+                        SeaDex · {cour.name}
                         <Icon name="chevron-right" size={14} />
                       </a>
-                    ))}
-                    {exclusion(cour.part)}
+                    )}
+                    {exclusion(cour.key)}
                   </div>
                 </div>
               </details>

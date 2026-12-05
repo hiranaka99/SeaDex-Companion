@@ -12,6 +12,7 @@ import { availabilityKey } from '../frontend/src/usenet-observation.js'
 import { createReleaseActions, type ReleaseActionsPorts, type RowView } from '../frontend/src/release-actions.js'
 import type { DownloadEntry } from '../frontend/src/download-entry.js'
 import type { Config, GroupedCard } from '../frontend/src/types.js'
+import { seasonResult } from './support/results.js'
 
 // Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
 
@@ -513,6 +514,21 @@ test('one release leads each season or cour, even when SeaDex lists several best
     [false, true],
     'An owned release never leads',
   )
+})
+
+test("a cour's library change is measured against that cour's own files, and is unknown when their size is", async () => {
+  const cours = seasonResult({
+    ...season([
+      { ...publicRelease, part: 'Cour 1' },
+      { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
+    ]),
+    local_size: 900,
+    precise_part_ownership: true,
+    parts: [{ key: 'Cour 1', localSize: 400 }, { key: 'Cour 2' }],
+  })
+  const { row } = await openCard(config('torrent_only'), [cours])
+  assert.equal(row(0).sizes.libraryChange, '+600 B')
+  assert.equal(row(1).sizes.libraryChange, 'Unknown', 'No size change is claimed for files of unknown size')
 })
 
 test('a release names what sets it apart from the one recommended over it', async () => {

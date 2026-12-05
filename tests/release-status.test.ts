@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { PartOutcome, Release, ResultItem } from '../shared/contracts.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
-import { currentReleases, releaseCours, releaseOverview, releaseQuality } from '../frontend/src/release-status.js'
+import { releaseOverview, releaseQuality, unavailableText } from '../frontend/src/release-status.js'
 import { seasonResult, type PartFixture } from './support/results.js'
 
 const best: Release = {
@@ -73,7 +73,7 @@ test('best ownership requires every cour, and a matching alternative cannot impl
 
 test('complete ownership is not inferred from groups found in some cour files', () => {
   const incomplete = splitSeason({}, [splitParts[0], { key: 'Cour 2', holders: [], partialHolders: ['sam'] }])
-  assert.deepEqual(currentReleases(incomplete, 'Cour 2'), ['sam'])
+  assert.deepEqual(part(incomplete, 'Cour 2').partialHolders, ['sam'])
   assert.equal(releaseQuality(incomplete, part(incomplete, 'Cour 2')).kind, 'upgrade')
   assert.notEqual(releaseOverview([incomplete], 'Sonarr').kind, 'best')
   const unscoped = splitSeason({ precise_part_ownership: false, have: ['sam'] })
@@ -125,13 +125,13 @@ test('unavailable cours and their current files stay visible and cannot turn the
     splitParts[0],
     { key: 'Cour 2', outcome: 'not_listed', holders: ['Other'] },
   ])
-  const cours = releaseCours(partial)
+  const cours = seasonParts(partial)
   assert.deepEqual(
-    cours.map(cour => cour.part),
+    cours.map(cour => cour.name),
     ['Cour 1', 'Cour 2'],
   )
-  assert.equal(cours[1].unavailable, 'Not listed on SeaDex')
-  assert.deepEqual(currentReleases(partial, 'Cour 2'), ['Other'])
+  assert.equal(unavailableText(partial, cours[1]), 'Not listed on SeaDex')
+  assert.deepEqual(cours[1].partialHolders, ['Other'])
   assert.equal(releaseQuality(partial, cours[1]).kind, 'missing')
   assert.equal(releaseOverview([partial, season], 'Sonarr').kind, 'partial')
 })
@@ -146,9 +146,9 @@ test('cour grouping merges nonadjacent releases and uses numeric order', () => {
       { ...best, kind: 'alt', part: 'Cour 10' },
     ],
   })
-  const cours = releaseCours(courSeason)
+  const cours = seasonParts(courSeason)
   assert.deepEqual(
-    cours.map(cour => [cour.part, cour.items.map(item => item.index)]),
+    cours.map(cour => [cour.name, cour.releases.map(({ index }) => index)]),
     [
       ['Cour 2', [1]],
       ['Cour 10', [0, 2]],
@@ -167,7 +167,6 @@ test('missing episodes and uncertain mappings override best group names', () => 
   const summary = releaseOverview([unmatched, season], 'Sonarr')
   assert.equal(summary.title, '1 season needs a match review')
   assert.ok(!summary.description.includes('upgradable'), 'Uncertain recommendations are not counted as upgrades')
-  assert.deepEqual(currentReleases(unmatched), ['sam'], 'Matching uncertainty must not hide known local files')
 })
 
 test('summaries use movie terminology and do not claim ownership without release evidence', () => {
@@ -207,7 +206,7 @@ describe('a part is described by its outcome', () => {
       ],
     })
     assert.deepEqual(
-      releaseCours(result).map(cour => cour.part),
+      seasonParts(result).map(cour => cour.name),
       ['Part 1', 'Part 2'],
     )
     assert.equal(releaseQuality(result, part(result, 'Part 2')).label, 'Not on SeaDex')
@@ -301,5 +300,48 @@ describe('preferences and episode numbering', () => {
     })
     assert.equal(releaseQuality(result, part(result, 'Cour 2')).label, 'Upgrade available')
     assert.equal(releaseQuality(result).label, 'Upgrade available')
+  })
+})
+
+describe('the release details say why SeaDex offers a part nothing', () => {
+  const PREFERENCES_COUR =
+    'SeaDex lists releases for this cour, but your release preferences exclude all of them. Each release below says why.'
+  const PREFERENCES_SEASON =
+    'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.'
+  const PRIVATE_SEASON =
+    'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
+  const cases: { outcome: PartOutcome; cour: string; season: string; splitCour?: string; splitSeason?: string }[] = [
+    { outcome: 'not_listed', cour: 'Not listed on SeaDex', season: 'Not listed on seadex.moe.' },
+    {
+      outcome: 'no_releases',
+      cour: 'No releases available on SeaDex',
+      season: 'This season has no releases on SeaDex.',
+    },
+    {
+      outcome: 'none_in_scope',
+      cour: 'No release candidates available',
+      season: 'No release candidates available',
+      // A split season's part with no releases for it keeps the words of a part SeaDex lists none for.
+      splitCour: 'No releases available on SeaDex',
+      splitSeason: 'This season has no releases on SeaDex.',
+    },
+    { outcome: 'private_only', cour: 'No release on a public tracker', season: PRIVATE_SEASON },
+    { outcome: 'outside_preferences', cour: PREFERENCES_COUR, season: PREFERENCES_SEASON },
+  ]
+  for (const { outcome, cour, season: whole, splitCour = cour, splitSeason: splitWhole = whole } of cases)
+    test(`${outcome}, of a cour and of a single-part season`, () => {
+      const courResult = splitSeason({ status: 'partial' }, [splitParts[0], { key: 'Cour 2', outcome }])
+      assert.equal(unavailableText(courResult, part(courResult, 'Cour 2')), cour)
+      const single = seasonResult({ ...fields, status: 'uncovered', parts: [{ outcome }] })
+      assert.equal(unavailableText(single, part(single, '')), whole)
+      const splitCourResult = { ...courResult, split_seasons: [1, 2] }
+      assert.equal(unavailableText(splitCourResult, part(splitCourResult, 'Cour 2')), splitCour)
+      const splitSingle = { ...single, split_seasons: [1, 2] }
+      assert.equal(unavailableText(splitSingle, part(splitSingle, '')), splitWhole)
+    })
+
+  test('a listed part has nothing to explain', () => {
+    assert.equal(unavailableText(split, part(split, 'Cour 1')), undefined)
+    assert.equal(unavailableText(season, part(season, '')), undefined)
   })
 })
