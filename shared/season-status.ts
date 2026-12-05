@@ -33,7 +33,15 @@ export interface SeasonStatus extends Reading {
   upgradeAvailable: boolean
   /** What scan history records for the season: its kind, or `upgrade` when an upgrade is available. */
   history: StatusKind
+  /**
+   * Why SeaDex offers a season Not on SeaDex nothing, as its unnamed part's outcome; a season saved before parts
+   * gave a reason reads as not listed, or as listing no releases where the scan found an entry. Undefined otherwise.
+   */
+  unavailable?: UnavailableOutcome
 }
+
+/** Why SeaDex offers a part, or a season, nothing. */
+export type UnavailableOutcome = Exclude<PartOutcome, 'listed'>
 
 /** How the library describes one part of a season. */
 export interface PartStatus extends Reading<PartKind> {
@@ -95,7 +103,7 @@ function shortReading(season: StatusSource): Reading {
 const statusParts = (season: StatusSource) => seasonParts(season).filter(part => part.key || part.releases.length > 0)
 
 /** How a part SeaDex offers nothing for reads, by its outcome. */
-const UNAVAILABLE: Record<Exclude<PartOutcome, 'listed'>, string> = {
+const UNAVAILABLE: Record<UnavailableOutcome, string> = {
   not_listed: STATUS_LABEL.missing,
   no_releases: STATUS_LABEL.missing,
   none_in_scope: STATUS_LABEL.missing,
@@ -123,6 +131,13 @@ function preciseReading(season: StatusSource, part?: SeasonPart<StatusRelease>):
   return { kind: 'partial', label: 'Ownership unconfirmed' }
 }
 
+/** Why SeaDex offers a season Not on SeaDex nothing. */
+function unavailableOutcome(season: StatusSource): UnavailableOutcome {
+  const outcome = seasonParts(season).find(part => !part.key)?.outcome
+  if (outcome && outcome !== 'listed') return outcome
+  return season.status === 'uncovered' ? 'no_releases' : 'not_listed'
+}
+
 /** How the library describes one season. */
 export function seasonStatus(season: StatusSource): SeasonStatus {
   const short = shortReading(season)
@@ -132,6 +147,7 @@ export function seasonStatus(season: StatusSource): SeasonStatus {
     precise: preciseReading(season),
     upgradeAvailable: available,
     history: short.kind !== 'review' && available ? 'upgrade' : short.kind,
+    ...(short.kind === 'missing' ? { unavailable: unavailableOutcome(season) } : {}),
   }
 }
 

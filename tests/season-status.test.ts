@@ -502,3 +502,41 @@ describe('the status of a title', () => {
       assert.deepEqual({ kind: status.kind, label: status.label, upgradeAvailable: status.upgradeAvailable }, expected)
     })
 })
+
+describe('why SeaDex offers a season nothing', () => {
+  /** A season saved before part records gave a reason: its part reads as listed, with nothing listed. */
+  const saved = (status: 'missing' | 'uncovered') => season({ status, releases: [], parts: [{}] })
+  const cases: { name: string; season: ResultItem; unavailable: string | undefined }[] = [
+    { name: 'a season SeaDex does not list', season: unavailable('not_listed'), unavailable: 'not_listed' },
+    { name: 'a season whose entry lists no releases', season: unavailable('no_releases'), unavailable: 'no_releases' },
+    {
+      name: 'a season listed only on private trackers',
+      season: unavailable('private_only'),
+      unavailable: 'private_only',
+    },
+    {
+      name: 'a season outside the release preferences',
+      season: unavailable('outside_preferences'),
+      unavailable: 'outside_preferences',
+    },
+    { name: 'a season saved without a reason, not on SeaDex', season: saved('missing'), unavailable: 'not_listed' },
+    {
+      name: 'a season saved without a reason, listing no releases',
+      season: saved('uncovered'),
+      unavailable: 'no_releases',
+    },
+    { name: 'a season on SeaDex', season: season({ status: 'upgrade' }), unavailable: undefined },
+    {
+      name: 'a season whose match is unconfirmed',
+      season: season({
+        status: 'missing',
+        match_status: 'unmatched',
+        releases: [],
+        parts: [{ outcome: 'not_listed' }],
+      }),
+      unavailable: undefined,
+    },
+  ]
+  for (const { name, season: result, unavailable: expected } of cases)
+    test(name, () => assert.equal(seasonStatus(result).unavailable, expected))
+})
