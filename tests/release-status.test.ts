@@ -300,10 +300,10 @@ describe('the release details say why SeaDex offers a part nothing', () => {
     {
       outcome: 'none_in_scope',
       cour: 'No release candidates available',
-      season: 'No release candidates available',
+      // A single-part season reads as one SeaDex lists no releases for, as it always has.
+      season: 'This season has no releases on SeaDex.',
       // A split season's part with no releases for it keeps the words of a part SeaDex lists none for.
       splitCour: 'No releases available on SeaDex',
-      splitSeason: 'This season has no releases on SeaDex.',
     },
     { outcome: 'private_only', cour: 'No release on a public tracker', season: PRIVATE_SEASON },
     { outcome: 'outside_preferences', cour: PREFERENCES_COUR, season: PREFERENCES_SEASON },

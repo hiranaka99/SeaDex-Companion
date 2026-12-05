@@ -1860,7 +1860,7 @@ try {
       ...overviewFields(2),
       status: 'uncovered',
       releases: [],
-      parts: [{ outcome: 'none_in_scope', holders: ['sam'] }],
+      parts: [{ outcome: 'not_listed', holders: ['sam'] }],
     })
     await evaluate(`location.reload()`)
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
@@ -1868,7 +1868,7 @@ try {
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.details-season-disclosure')[1].querySelector('.details-season-content').textContent.includes('No release candidates available')`,
+        `document.querySelectorAll('.details-season-disclosure')[1].querySelector('.details-season-content').textContent.includes('Not listed on seadex.moe.')`,
       ),
       "A single-part season's unnamed part gives its own outcome in the release details",
     )
