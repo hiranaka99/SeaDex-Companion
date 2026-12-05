@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonParts } from '../shared/season-parts.js'
-import { partStatus, seasonStatus } from '../shared/season-status.js'
+import { partStatus, seasonStatus, titleStatus } from '../shared/season-status.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
 /**
@@ -398,5 +398,107 @@ describe('the status of a part', () => {
         }),
         parts,
       )
+    })
+})
+
+describe('the status of a title', () => {
+  const best = season({ status: 'best', parts: [{ settled: true }] })
+  const upgrade = season({ status: 'upgrade' })
+  const partial = (upgrade_available: boolean) =>
+    season({
+      status: 'partial',
+      upgrade_available,
+      releases: [release({ part: 'Cour 1' })],
+      parts: [{ key: 'Cour 1' }, { key: 'Cour 2', outcome: 'not_listed' }],
+    })
+  const unmatched = season({
+    status: 'missing',
+    match_status: 'unmatched',
+    releases: [],
+    parts: [{ outcome: 'not_listed' }],
+  })
+  const cases: { name: string; seasons: ResultItem[]; kind: string; label: string; upgradeAvailable: boolean }[] = [
+    {
+      name: 'every season best owned',
+      seasons: [best, best],
+      kind: 'best',
+      label: 'Best owned',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'any season with an upgrade, the others best owned',
+      seasons: [upgrade, best],
+      kind: 'upgrade',
+      label: 'Upgrade available',
+      upgradeAvailable: true,
+    },
+    {
+      name: 'some seasons on SeaDex and others not',
+      seasons: [best, unavailable('not_listed')],
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'an upgradable season beside one whose SeaDex entry lists no releases',
+      seasons: [upgrade, unavailable('no_releases')],
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      upgradeAvailable: true,
+    },
+    {
+      name: 'a season partially on SeaDex, without an upgrade',
+      seasons: [partial(false)],
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'a season partially on SeaDex with an upgrade, beside a best owned one',
+      seasons: [partial(true), best],
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      upgradeAvailable: true,
+    },
+    {
+      name: 'no season on SeaDex',
+      seasons: [unavailable('not_listed'), unavailable('no_releases')],
+      kind: 'missing',
+      label: 'Not on SeaDex',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'every season outside the release preferences',
+      seasons: [unavailable('outside_preferences'), unavailable('outside_preferences')],
+      kind: 'missing',
+      label: 'Outside your preferences',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'every season listed only on private trackers',
+      seasons: [unavailable('private_only'), unavailable('private_only')],
+      kind: 'missing',
+      label: 'No public release',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'seasons not on SeaDex for different reasons',
+      seasons: [unavailable('outside_preferences'), unavailable('private_only')],
+      kind: 'missing',
+      label: 'Not on SeaDex',
+      upgradeAvailable: false,
+    },
+    {
+      name: 'any season whose match is unconfirmed',
+      seasons: [unmatched, upgrade],
+      kind: 'review',
+      label: 'Match needs review',
+      upgradeAvailable: true,
+    },
+  ]
+  for (const { name, seasons, ...expected } of cases)
+    test(name, () => {
+      const status = titleStatus(seasons)
+      assert.deepEqual({ kind: status.kind, label: status.label, upgradeAvailable: status.upgradeAvailable }, expected)
     })
 })

@@ -153,3 +153,32 @@ function partReading(season: StatusSource, part: SeasonPart<StatusRelease>): Rea
 export function partStatus<R extends StatusRelease>(season: StatusSource<R>, part: SeasonPart<R>): PartStatus {
   return { ...partReading(season, part), precise: preciseReading(season, part) }
 }
+
+/** How the library describes a title. */
+export interface TitleStatus extends Reading {
+  /** Some season of the title has an upgrade available. */
+  upgradeAvailable: boolean
+}
+
+/** The title's kind, from its seasons' short readings. */
+function titleKind(seasons: readonly Reading[]): StatusKind {
+  const kinds = new Set(seasons.map(season => season.kind))
+  if (kinds.has('review')) return 'review'
+  const onSeaDex = kinds.has('upgrade') || kinds.has('best')
+  if (kinds.has('partial') || (kinds.has('missing') && onSeaDex)) return 'partial'
+  if (kinds.has('missing')) return 'missing'
+  return kinds.has('upgrade') ? 'upgrade' : 'best'
+}
+
+/** How the library describes a title, from the statuses of its seasons. */
+export function titleStatus(seasons: readonly StatusSource[]): TitleStatus {
+  const statuses = seasons.map(seasonStatus)
+  const kind = titleKind(statuses)
+  // A title Not on SeaDex says why where every season says the same.
+  const labels = new Set(statuses.map(status => status.label))
+  return {
+    kind,
+    label: kind === 'missing' && labels.size === 1 ? [...labels][0] : STATUS_LABEL[kind],
+    upgradeAvailable: statuses.some(status => status.upgradeAvailable),
+  }
+}
