@@ -2,6 +2,7 @@ import { sourceNameOf } from '../../shared/arr-instances.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
 import { upgradeAvailable, wantedParts } from '../../shared/download-plan.js'
+import { isUnmatched } from '../../shared/season-parts.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import type { CardStatus, GroupedCard, ResultItem } from './types.js'
 
@@ -31,7 +32,7 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
 
 /** The AniList match behind this season is uncertain, so nothing said about its SeaDex coverage is confirmed. */
 export function isUnconfirmedMatch(season: Pick<ResultItem, 'match_status' | 'anilist_id' | 'status'>): boolean {
-  return season.match_status === 'unmatched' || (!season.anilist_id && season.status === 'missing')
+  return isUnmatched(season)
 }
 
 export type SeasonStatus = 'upgrade' | 'best' | 'partial' | 'missing' | 'review'

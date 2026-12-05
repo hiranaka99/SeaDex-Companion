@@ -2,6 +2,7 @@ import { sourceKeyOf } from '../shared/arr-instances.js'
 import { mismatchedGroups, upgradeAvailable } from '../shared/download-plan.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
+import { groupKey, sameGroup } from '../shared/season-parts.js'
 
 const titleKey = (title: string): string =>
   title
@@ -100,7 +101,7 @@ export function compareScans(
 }
 
 function releaseGroupSet(result: ResultItem): Set<string> {
-  return new Set(result.releases.map(release => release.releaseGroup.trim().toLowerCase()).filter(Boolean))
+  return new Set(result.releases.map(release => groupKey(release.releaseGroup)).filter(Boolean))
 }
 
 function bestQualitySummary(result: ResultItem): string {
@@ -137,8 +138,8 @@ export function describeResultChange(previous: ResultItem | null, current: Resul
   for (const release of current.releases) {
     if (release.kind !== 'alt') continue
     const group = release.releaseGroup.trim()
-    if (!group || previousGroups.has(group.toLowerCase()) || group.toLowerCase() === toBest.toLowerCase()) continue
-    if (!newAlternatives.some(existing => existing.toLowerCase() === group.toLowerCase())) newAlternatives.push(group)
+    if (!group || previousGroups.has(groupKey(group)) || sameGroup(group, toBest)) continue
+    if (!newAlternatives.some(existing => sameGroup(existing, group))) newAlternatives.push(group)
   }
   if (newAlternatives.length) {
     const heading = newAlternatives.length === 1 ? 'New alternative' : `New alternatives (${newAlternatives.length})`

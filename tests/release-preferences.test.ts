@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { assessTitle, listedWhole, seasonResult } from './support/assessment.js'
+import { assessTitle, listedWhole, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -15,7 +15,8 @@ import { assessmentSignature, createScanService } from '../server/scan.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { getState } from '../server/scan-state.js'
 import { filesSourceId } from '../server/source-files.js'
-import { partSettled, releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
+import { releaseOffered, releaseOwned, wantedParts } from '../shared/download-plan.js'
+import { seasonPart } from '../shared/season-parts.js'
 import { releaseIdentity } from '../shared/releases.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
@@ -101,7 +102,7 @@ function assess(
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item,
       chain,
@@ -157,7 +158,7 @@ function assessTwoParts(
     groups_by_episode: groups,
     sizes_by_episode: {},
   }
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } },
       chain: [
@@ -274,7 +275,7 @@ test('movies are not held to a per-episode limit', () => {
     source_files: [{ name: 'Movie (2020).mkv', length: 30 * GB }],
   })
   const local: LocalSeason = { groups: [], size: 0 }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Radarr', id: 5, title: 'Movie', seasons: { 0: local } },
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
@@ -595,7 +596,7 @@ test('an owned release on a tracker Prowlarr cannot reach still settles its seas
   assert.equal(targetOf(relaxed), 'Bigger', 'The owned release is still never the target')
   const owned = relaxed.releases.find(release => release.releaseGroup === 'Vault')!
   assert.deepEqual([owned.kind, owned.ownership, owned.excluded_by], ['best', 'named', UNREACHABLE_AB])
-  assert.equal(partSettled(relaxed, owned.part), true)
+  assert.equal(seasonPart(relaxed, owned.part)?.settled, true)
   assert.deepEqual(wantedParts(relaxed), [])
 
   const strict = assess(listing, prefs({ strict: true }), ['Vault'], 'reachable', [])
@@ -873,7 +874,7 @@ test('owning any best release settles a season unless only the target counts', (
   assert.equal(strict.best_group, 'Encode')
   const owned = strict.releases.find(release => release.releaseGroup === 'Remux')!
   assert.equal(releaseOwned(owned), true)
-  assert.equal(partSettled(strict, owned.part), false)
+  assert.equal(seasonPart(strict, owned.part)?.settled, false)
   assert.deepEqual(
     wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Encode']],
@@ -889,7 +890,7 @@ test('an owned alternative counts as best only when alternatives are accepted', 
   assert.equal(accepted.status, 'best')
   const release = accepted.releases.find(item => item.releaseGroup === 'Alt')!
   assert.equal(release.kind, 'alt')
-  assert.equal(releaseOwned(release) && partSettled(accepted, release.part), true)
+  assert.equal(releaseOwned(release) && seasonPart(accepted, release.part)?.settled, true)
 })
 
 test('preference markers survive saving and reloading results', () => {

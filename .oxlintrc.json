@@ -40,8 +40,8 @@
     "typescript/no-base-to-string": "off",
     // Default sort order is intended for strings; numbers and mixed arrays still need a comparator.
     "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
-    // Ownership is decided once, by server/part-ownership.ts, and read once, in shared/download-plan.ts (see "One
-    // eligibility policy" in CODING_STANDARDS.md).
+    // Ownership is decided once, by server/part-ownership.ts, and read once: a release's in shared/download-plan.ts,
+    // a part's in shared/season-parts.ts (see "One eligibility policy" in CODING_STANDARDS.md).
     "eslint/no-restricted-properties": [
       "error",
       {
@@ -50,11 +50,11 @@
       },
       {
         "property": "settled_parts",
-        "message": "Ask partSettled or wantedParts in shared/download-plan.ts, the one reading of ownership."
+        "message": "Ask seasonPart(season, part).settled in shared/season-parts.ts, the one reading of a season's parts, or wantedParts in shared/download-plan.ts."
       },
       {
         "property": "owned_by_part",
-        "message": "Ask groupHolds or releaseOwned in shared/download-plan.ts, the one reading of ownership; have_by_part names the groups in a part's files."
+        "message": "Ask seasonPart(season, part).holds(group) in shared/season-parts.ts, the one reading of a season's parts, or releaseOwned in shared/download-plan.ts; have_by_part names the groups in a part's files."
       }
     ],
     // A release's episodes are read once, by the season scope (server/season-scope.ts); see docs/maintainability.md.
@@ -85,11 +85,13 @@
       }
     },
     {
-      // The eligibility policy reads the ownership fields; the assessment and releaseDict write them, the results reader
-      // loads saved ones, tests build them, and the replay prints them as saved. The season layout's `ownership` is the
-      // groups named in a part's files, and the download units' is who owns a source in the download client.
+      // The eligibility policy and the season-parts reader read the ownership fields; the assessment and releaseDict
+      // write them, the results reader loads saved ones, tests build them, and the replay prints them as saved. The
+      // season layout's `ownership` is the groups named in a part's files, and the download units' is who owns a
+      // source in the download client.
       "files": [
         "shared/download-plan.ts",
+        "shared/season-parts.ts",
         "server/assessment.ts",
         "server/matching.ts",
         "server/result-model.ts",

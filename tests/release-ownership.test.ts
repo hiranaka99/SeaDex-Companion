@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeResults } from '../server/result-model.js'
-import { partSettled, releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
+import { releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
+import { seasonPart } from '../shared/season-parts.js'
 
 /**
  * Results saved before the assessment decided ownership carry the facts the browser read it from. Loading them gives
@@ -141,7 +142,7 @@ for (const { name, season, releases, ownership } of cases)
 test("a saved result's part is settled by a held release that settles it, its kind deciding where nothing is saved", () => {
   const best = saved({ have: ['Vault'] }, [listed('Vault')])
   assert.deepEqual(best.settled_parts, [''])
-  assert.equal(partSettled(best, ''), true)
+  assert.equal(seasonPart(best, '')?.settled, true)
   const alternative = saved({ have: ['Vault'] }, [listed('Vault', '', { kind: 'alt' })])
   assert.deepEqual(alternative.settled_parts, [], 'A held alternative does not settle the part')
   const accepted = saved({ have: ['Vault'] }, [listed('Vault', '', { kind: 'alt', satisfies: true })])

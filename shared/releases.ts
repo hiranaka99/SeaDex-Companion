@@ -1,4 +1,5 @@
 import { INFO_HASH_PATTERN } from './ids.js'
+import { sameGroup } from './season-parts.js'
 
 /** Identity includes file scope so a refreshed recommendation cannot silently change a selection. */
 export function releaseIdentity(release: {
@@ -338,7 +339,7 @@ function containsAll(outer: number[], inner: number[]): boolean {
  * different torrents are two releases; `lenient` lets the group name decide only for a listing without a torrent, such as a private-tracker copy.
  */
 export function sameRelease(left: Listing, right: Listing, lenient = false): boolean {
-  if (left.releaseGroup.trim().toLowerCase() !== right.releaseGroup.trim().toLowerCase()) return false
+  if (!sameGroup(left.releaseGroup, right.releaseGroup)) return false
   const torrents = (listing: Listing) =>
     (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))
   const leftTorrents = torrents(left)

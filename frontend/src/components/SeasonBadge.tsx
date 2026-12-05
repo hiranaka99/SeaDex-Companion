@@ -1,4 +1,5 @@
-import { partSettled, releaseOwned } from '../../../shared/download-plan'
+import { releaseOwned } from '../../../shared/download-plan'
+import { seasonPart } from '../../../shared/season-parts'
 import type { ResultItem } from '../types'
 import { seasonLabel, seasonStatus } from '../utils'
 import { cx } from '../styles'
@@ -72,7 +73,7 @@ export default function SeasonBadge({
     if (status === 'review') return defaultTone
     const owned = releases.filter(release => (release.part || '') === part && releaseOwned(release))
     // An owned alternative only reads as a shortfall when it does not settle the season.
-    const settles = partSettled(season, part)
+    const settles = seasonPart(season, part)?.settled === true
     if (split && settles) return TONES.best
     if (!settles && owned.some(release => release.kind === 'alt')) return TONES.alt
     return defaultTone

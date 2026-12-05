@@ -1,6 +1,7 @@
 import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
 import type { ExclusionKind, Ownership } from './contracts.js'
+import { groupKey, seasonPart, seasonParts } from './season-parts.js'
 
 export type { Ownership }
 
@@ -58,19 +59,9 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
 export const upgradeAvailable = (season: Pick<RecommendationSeason, 'status' | 'upgrade_available'>): boolean =>
   season.status === 'upgrade' || (season.status === 'partial' && season.upgrade_available === true)
 
-/** Whether the user ignored this release's part of the season. */
-export const partIgnored = (
-  season: Pick<RecommendationSeason, 'excluded_parts'>,
-  release: Pick<RecommendationRelease, 'part'>,
-): boolean => Boolean(season.excluded_parts?.includes(release.part || ''))
-
 /** Whether the user ignored this release's season, or its part of the season. */
-export const releaseIgnored = (
-  season: Pick<RecommendationSeason, 'excluded' | 'excluded_parts'>,
-  release: Pick<RecommendationRelease, 'part'>,
-): boolean => season.excluded === true || partIgnored(season, release)
-
-const groupKey = (group: string) => group.trim().toLowerCase()
+export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>
+  season.excluded === true || Boolean(seasonPart(season, release.part)?.ignored)
 
 /** Why the library holds this listed release, or does not, as the assessment decided it. */
 export const releaseOwnership = (release: Pick<RecommendationRelease, 'ownership'>): Ownership =>
@@ -93,24 +84,6 @@ export function mismatchedGroups(season: Pick<RecommendationSeason, 'releases'>)
     if (releaseOwnership(release) === 'mismatched' && !groups.has(groupKey(release.releaseGroup)))
       groups.set(groupKey(release.releaseGroup), release.releaseGroup)
   return [...groups.values()]
-}
-
-/** Whether this part of the season is a settled part: the library holds a release of it that settles it. */
-export const partSettled = (season: Pick<RecommendationSeason, 'settled_parts'>, part: string | undefined): boolean =>
-  Boolean(season.settled_parts?.includes(part || ''))
-
-/**
- * Whether the library's files of this part are named after the group, holding every episode of it where the library
- * names groups per episode. For a group no listed release of the part stands for, such as after SeaDex changed what
- * it lists; a listed release's own ownership says more.
- */
-export function groupHolds(
-  season: Pick<RecommendationSeason, 'precise_part_ownership' | 'owned_by_part' | 'have'>,
-  part: string | undefined,
-  group: string,
-): boolean {
-  const groups = (part && season.precise_part_ownership ? season.owned_by_part?.[part] : season.have) || []
-  return groups.some(held => groupKey(held) === groupKey(group))
 }
 
 /** Whether bulk download may offer this release: SeaDex's best releases and the preferred target, minus exclusions. */
@@ -138,9 +111,10 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
   if (!upgradeAvailable(season)) return 'no_upgrade'
   if (season.excluded) return 'ignored'
   if (!release || !releaseOffered(release)) return 'not_offered'
-  if (partIgnored(season, release)) return 'ignored_part'
+  const part = seasonPart(season, release.part)
+  if (part?.ignored) return 'ignored_part'
   if (releaseOwned(release)) return 'owned'
-  if (partSettled(season, release.part)) return 'settled'
+  if (part?.settled) return 'settled'
   return undefined
 }
 
@@ -153,12 +127,13 @@ export function wantedParts<R extends RecommendationRelease>(
   season: RecommendationSeason<R>,
 ): { part: string; options: { index: number; release: R }[]; torrent_available: boolean }[] {
   if (!upgradeAvailable(season) || season.excluded) return []
+  const byKey = new Map(seasonParts(season).map(part => [part.key, part]))
   const parts = new Map<string, { index: number; release: R }[]>()
   season.releases.forEach((release, index) => {
-    const part = release.part || ''
-    if (partSettled(season, part) || releaseOwned(release)) return
-    if (!releaseOffered(release) || partIgnored(season, release)) return
-    parts.set(part, [...(parts.get(part) || []), { index, release }])
+    const part = byKey.get(release.part || '')
+    if (!part || part.settled || releaseOwned(release)) return
+    if (!releaseOffered(release) || part.ignored) return
+    parts.set(part.key, [...(parts.get(part.key) || []), { index, release }])
   })
   return [...parts].map(([part, offered]) => {
     // The preferred target leads, so it is the default choice wherever several releases are offered.

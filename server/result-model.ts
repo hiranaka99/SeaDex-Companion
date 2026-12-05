@@ -4,6 +4,7 @@ import { releaseOwned, torrentHashes } from '../shared/download-plan.js'
 import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
+import { groupKey } from '../shared/season-parts.js'
 import { scopeHashes } from './season-scope.js'
 import { replacesCopy } from './matching.js'
 
@@ -94,8 +95,6 @@ interface LegacyRelease {
   /** Holding this release settles its part; absent means its kind decides. */
   satisfies?: boolean
 }
-
-const groupKey = (group: string) => group.trim().toLowerCase()
 
 /**
  * Results saved before the assessment decided ownership carry the facts it was read from in the browser: release

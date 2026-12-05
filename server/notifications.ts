@@ -6,6 +6,7 @@ import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { mismatchedGroups, upgradeAvailable, wantedParts } from '../shared/download-plan.js'
 import { seasonTag } from '../shared/ids.js'
+import { groupKey } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
@@ -52,8 +53,8 @@ function alternativeSummary(result: ResultItem): string {
   for (const release of result.releases) {
     if (release.kind !== 'alt') continue
     const group = release.releaseGroup.trim()
-    if (!group || seen.has(group.toLowerCase())) continue
-    seen.add(group.toLowerCase())
+    if (!group || seen.has(groupKey(group))) continue
+    seen.add(groupKey(group))
     const quality = release.quality.trim()
     parts.push(quality ? `${group} (${quality})` : group)
     if (parts.length >= 3) break

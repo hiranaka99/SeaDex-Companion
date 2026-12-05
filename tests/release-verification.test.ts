@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AssessmentSettings } from '../server/assessment.js'
-import { assessTitle, seasonResult } from './support/assessment.js'
+import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { partOwnership } from '../server/part-ownership.js'
 import { normalizeResults } from '../server/result-model.js'
@@ -68,7 +68,7 @@ const settings = (verify: boolean): AssessmentSettings => ({
 
 function assess(local: LocalSeason, candidates: ReleaseCandidate[], verify = true) {
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item,
       chain: chain([local.episode_count || 0]),
@@ -182,7 +182,7 @@ test('a movie lists every release of a group, and the one the library holds is m
     files: [{ size: 7_222_972_083, episodes: [], group: 'BlackRose' }],
   }
   const assessMovie = (accept_alternatives: boolean) =>
-    seasonResult(
+    assessedSeason(
       assessTitle({
         item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
         chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
@@ -304,7 +304,7 @@ test("in strict mode, holding a group's other best release leaves the target wan
     title: 'Show',
     seasons: { 1: localSeason('Group', [gb(1), gb(1.1)]) },
   }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain([2]),
@@ -336,7 +336,7 @@ test('each part is verified against its own episodes', () => {
   const local = localSeason('Best', [...first, gb(1.2), gb(9)])
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const partRelease = (sizes: number[], letter: string) => candidate('Best', sizes, { info_hashes: [hash(letter)] })
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain([2, 2]),
@@ -369,7 +369,7 @@ test('a movie is verified by the size of its single file', () => {
   })
   const release = candidate('Best', [gb(20)], { source_files: [{ name: 'Movie (2020).mkv', length: gb(20) }] })
   const assessMovie = (local: LocalSeason) =>
-    seasonResult(
+    assessedSeason(
       assessTitle({
         item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
         chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],

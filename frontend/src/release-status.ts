@@ -1,4 +1,5 @@
-import { partSettled, upgradeAvailable } from '../../shared/download-plan.js'
+import { upgradeAvailable } from '../../shared/download-plan.js'
+import { seasonPart } from '../../shared/season-parts.js'
 import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import type { Release, ResultItem } from './types.js'
 import { isUnconfirmedMatch } from './utils.js'
@@ -62,7 +63,7 @@ export function releaseQuality(season: ResultItem, cour?: CourReleases): Quality
   if (!cour && (season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
 
   const groups = cour ? [cour] : releaseCours(season)
-  const ownsBest = groups.length > 0 && groups.every(group => partSettled(season, group.part))
+  const ownsBest = groups.length > 0 && groups.every(group => seasonPart(season, group.part)?.settled === true)
   const confirmedOwnership = cour
     ? season.precise_part_ownership
     : season.status === 'best' && (!groups.some(group => group.part) || season.precise_part_ownership)

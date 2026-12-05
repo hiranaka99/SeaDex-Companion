@@ -10,7 +10,7 @@ import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry 
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import { assessTitle, seasonResult } from './support/assessment.js'
+import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 let created = 0
@@ -114,7 +114,7 @@ function assess(options: {
     ...(options.episodeOrder ? { episode_order: options.episodeOrder } : {}),
     seasons,
   }
-  return seasonResult(
+  return assessedSeason(
     assessTitle({
       item,
       chain: options.chain,
@@ -443,7 +443,7 @@ test('a torrent of only specials, extras and creditless videos beside the season
 test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
   const movies = release('Movies', ['Movie.S01E01.mkv', 'Movie.S01E02.mkv', 'Movie.S01E03.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [entry(0, 100, 1)],
@@ -463,7 +463,7 @@ test('a Radarr movie lists every release of its entry, whatever seasons their fi
   const first = release('First', ['[First] Movie - S01E01.mkv'])
   const second = release('Second', ['[Second] Movie - S02E01.mkv'])
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [entry(0, 100, 1)],
@@ -518,7 +518,7 @@ test("a Radarr movie's pick compares a release that labels one season by its lab
   )
   const plain = release('Plain', ['[Plain] Movie.mkv'], 3 * GB)
   const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: [entry(0, 100, 1)],
@@ -761,7 +761,7 @@ test('a library holding the season but not its bundled special holds the season'
     groups_by_episode: { Thighs: range(1, 23) },
     files: episodes.map((file, index) => ({ size: file.length, episodes: [index + 1], group: 'Thighs' })),
   }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Anime', episodes: seriesEpisodes(erisSeries()), seasons: { 1: local } },
       chain: [entry(1, 100, 11, 12)],
@@ -884,8 +884,8 @@ test("a split season's special goes with the split season whose stretch holds it
     arrUrl: null,
   })
   const bundled = (season: number) =>
-    (row(seasonResult(results, season), 'Batch').bundled_specials || []).map(special => special.episode)
-  assert.deepEqual(seasonResult(results, 2).split_seasons, [1, 2])
+    (row(assessedSeason(results, season), 'Batch').bundled_specials || []).map(special => special.episode)
+  assert.deepEqual(assessedSeason(results, 2).split_seasons, [1, 2])
   assert.deepEqual([bundled(1), bundled(2)], [[1], [2, 3]])
 })
 
@@ -919,11 +919,11 @@ test('a special goes with a season that takes the release, never one whose SeaDe
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
   })
-  const second = row(seasonResult(results, 2), 'Batch')
+  const second = row(assessedSeason(results, 2), 'Batch')
   assert.equal(second.excluded_kind, 'episode_order')
   assert.equal(second.bundled_specials, undefined)
   assert.deepEqual(
-    row(seasonResult(results, 1), 'Batch').bundled_specials?.map(special => special.episode),
+    row(assessedSeason(results, 1), 'Batch').bundled_specials?.map(special => special.episode),
     [1, 2, 3],
   )
 })

@@ -175,6 +175,15 @@ export interface EpisodeMisfit {
   episode_order?: string
 }
 
+/**
+ * What SeaDex offers a part of a season (see `GLOSSARY.md`): releases to judge (`listed`), no entry for the part
+ * (`not_listed`), an entry listing none (`no_releases`), an entry whose releases hold none of the part's episodes
+ * (`none_in_scope`), only releases public-tracker mode leaves out (`private_only`), or only releases the preferences
+ * rule out while the library does not settle the part (`outside_preferences`).
+ */
+export type PartOutcome =
+  'listed' | 'not_listed' | 'no_releases' | 'none_in_scope' | 'private_only' | 'outside_preferences'
+
 export interface ResultItem {
   unseen_changes?: ReleaseChange[]
   key: string

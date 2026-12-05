@@ -1,5 +1,6 @@
 import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
 import type { Ownership } from '../shared/download-plan.js'
+import { groupKey } from '../shared/season-parts.js'
 import type { LocalFile, ReleaseCandidate } from './types.js'
 
 /** What the library holds of one part. */
@@ -47,8 +48,6 @@ export interface PartOwnership {
   /** The release groups the library holds the part by, once their files are compared, in lower case. */
   heldGroups: ReadonlySet<string>
 }
-
-const groupKey = (group: string) => group.trim().toLowerCase()
 
 /**
  * Ownership of one part: why the library holds each of its listed releases, and whether it holds one that settles

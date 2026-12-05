@@ -1,4 +1,5 @@
 import { seasonTag } from '../shared/ids.js'
+import { groupKey } from '../shared/season-parts.js'
 import type {
   ChainEntry,
   ResultItem,
@@ -55,8 +56,6 @@ export const DEFAULT_ASSESSMENT: AssessmentSettings = {
   trackers: DEFAULT_TRACKER_MODE,
 }
 export { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON }
-
-const groupKey = (group: string) => group.trim().toLowerCase()
 
 /** Everything a title's recommendations are computed from. */
 export interface TitleAssessment {

@@ -39,7 +39,7 @@ import {
   startScheduler,
 } from '../server/scheduler.js'
 import { join } from 'node:path'
-import { assessTitle, listedScope, seasonResult } from './support/assessment.js'
+import { assessTitle, listedScope, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
@@ -122,7 +122,7 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
       size: 123,
       files: [{ size: 123, episodes: [], group: 'Best group' }],
     })
-    const result = seasonResult(
+    const result = assessedSeason(
       assessTitle({
         item: items[0],
         chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
@@ -194,7 +194,7 @@ test('multi-season catalog torrents select only the requested season files', asy
 
 test('an unmapped later season cannot inherit the first season recommendation', () => {
   const local = { groups: ['Old group'], size: 100, episode_numbers: [1] }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 2: local } },
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }], episodeCount: 1 }],
@@ -260,7 +260,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   const fields = { url: 'https://seadex.moe/43/', notes: '' }
   const source = seadexEntry([...first, ...second], fields)
   const item = { arr: 'Sonarr' as const, id: 1, title: 'Show', seasons: { 3: local } }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain,
@@ -283,7 +283,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
 
   // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
   for (const filed of [[candidate], first]) {
-    const single = seasonResult(
+    const single = assessedSeason(
       assessTitle({
         item,
         chain,
@@ -296,7 +296,7 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     assert.equal(single.status, 'upgrade')
     assert.equal(single.releases.length, 1)
   }
-  const direct = seasonResult(
+  const direct = assessedSeason(
     assessTitle({
       item: { ...item, seasons: { 2: local } },
       chain,
@@ -981,7 +981,7 @@ test('the title assessment aligns continuous multi-season TVDB splits and sequel
   ])
 
   const results = assessTitle({ item, chain, catalog: best, libraryKey: 'Sonarr:item30', arrUrl: null })
-  const [s1, s2, s3, s4] = [1, 2, 3, 4].map(season => seasonResult(results, season))
+  const [s1, s2, s3, s4] = [1, 2, 3, 4].map(season => assessedSeason(results, season))
 
   assert.equal(s1.anilist_id, 269)
   assert.equal(s1.status, 'upgrade')
@@ -1165,7 +1165,7 @@ test('a whole-season batch with re-released episodes is one release with the sam
   })
   // Holding sam for both cours lists the shared batch as each cour's release.
   const local = { groups: ['sam'], size: 1, episode_count: 22, episode_numbers: episodes(1, 22) }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Dr. STONE', seasons: { 1: local } },
       chain: [
@@ -1248,7 +1248,7 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
     episode_count: 23,
     episode_numbers: Array.from({ length: 23 }, (_, index) => index + 1),
   }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 1: seasonOne, 2: local } },
       chain: [
@@ -1340,7 +1340,7 @@ async function assessLeadingEpisodeSeason(
       ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
     })),
   ]
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
       chain: [

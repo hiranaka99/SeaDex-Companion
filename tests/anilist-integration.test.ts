@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
-import { assessTitle, seasonResult } from './support/assessment.js'
+import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
@@ -66,7 +66,7 @@ const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_,
 test('continuous mappings accept a verified season-specific torrent without requiring preceding episodes', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const candidate = release(numbers(21), 2)
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain(63),
@@ -85,7 +85,7 @@ test('continuous mappings accept a verified season-specific torrent without requ
 test('file counts do not prove absolute episode coverage when there are gaps', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const candidate = release([...numbers(20), ...numbers(21, 41)])
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain(63),
@@ -102,7 +102,7 @@ test('file counts do not prove absolute episode coverage when there are gaps', (
 
 test('partial absolute batches use episode numbers rather than positions within the file list', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain(63),
@@ -123,7 +123,7 @@ test('known Sonarr totals can align continuous seasons when explicit episode lis
     2: { groups: [], size: 0, episode_count: 21 },
     3: { groups: [], size: 0, episode_count: 22 },
   })
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain(63),
@@ -140,7 +140,7 @@ test('known Sonarr totals can align continuous seasons when explicit episode lis
 test('continuous mappings do not offer unverified whole torrents based on file count alone', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const candidate = { ...release(numbers(63)), source_files: undefined, torrent_files: undefined }
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain(63),
@@ -157,7 +157,7 @@ test('continuous mappings do not offer unverified whole torrents based on file c
 test('confirming the same continuous AniList entry manually preserves its season episode offset', () => {
   const item = show({ 1: local(20), 2: local(21), 3: local(22) })
   const entries = chain(63)
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: entries,
@@ -178,7 +178,7 @@ test('a manual match to a different anime does not inherit a continuous season o
   const manual = { ...chain(21)[0], id: 900, ids: [900], parts: [{ id: 900, episodeCount: 21 }] }
   const sources = catalog(release(numbers(63)))
   sources.set(900, seadexEntry([release(numbers(21))], { url: 'https://seadex.moe/900' }))
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain: chain(63),

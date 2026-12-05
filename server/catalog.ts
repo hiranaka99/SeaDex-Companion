@@ -2,6 +2,7 @@ import { loadCatalogPage } from './catalog-client.js'
 import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './episode-map.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
+import { groupKey } from '../shared/season-parts.js'
 import { filesSourceId } from './source-files.js'
 
 /** Trackers SeaDex links with a site-relative path instead of a full address. */
@@ -45,7 +46,7 @@ export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): Re
   const sets = new Map<string, Array<{ members: ReleaseCandidate[]; coverage: LabelledEpisode[] }>>()
   const first = new Map<ReleaseCandidate, LabelledEpisode | undefined>()
   for (const candidate of candidates) {
-    const key = `${candidate.releaseGroup.trim().toLowerCase()}\0${String(candidate.tracker || '')
+    const key = `${groupKey(candidate.releaseGroup)}\0${String(candidate.tracker || '')
       .trim()
       .toLowerCase()}`
     const episodes = labelledEpisodes(candidate)

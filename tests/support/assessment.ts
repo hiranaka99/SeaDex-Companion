@@ -41,7 +41,7 @@ export function listedWhole(release: ReleaseCandidate, episodes: number): Scoped
 }
 
 /** The result of one season the library shows, among a title assessment's. */
-export function seasonResult(results: ResultItem[], season: number): ResultItem {
+export function assessedSeason(results: ResultItem[], season: number): ResultItem {
   const result = results.find(found => found.season === season)
   assert.ok(result, `season ${season} is assessed`)
   return result
@@ -78,7 +78,7 @@ export function listedScope(
     }
   })
   const listed = season * 100 + part
-  const result = seasonResult(
+  const result = assessedSeason(
     assessTitle({
       item,
       chain,
