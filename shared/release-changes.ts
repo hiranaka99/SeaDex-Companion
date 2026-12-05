@@ -1,6 +1,6 @@
 import { isInfoHash } from './ids.js'
 import type { Release, ReleaseChange, ReleaseChangeDetail, ResultItem } from './contracts.js'
-import { upgradeAvailable } from './download-plan.js'
+import { upgradeAvailable } from './season-status.js'
 import { seasonParts, unavailableParts } from './season-parts.js'
 
 export const RELEASE_CHANGE_LABELS: Record<ReleaseChange['kind'], string> = {

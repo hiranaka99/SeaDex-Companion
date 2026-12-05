@@ -1,6 +1,6 @@
 import { HISTORY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
-import { upgradeAvailable } from '../shared/download-plan.js'
+import { upgradeAvailable } from '../shared/season-status.js'
 import { isRecord } from '../shared/guards.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import { describeResultChange, resultIdentity, type ScanComparison } from './scan-comparison.js'
