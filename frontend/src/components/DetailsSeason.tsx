@@ -9,6 +9,7 @@ import DetailsQuality, { QUALITY_ICONS, QUALITY_TONES } from './DetailsQuality'
 import ReleaseDetails from './ReleaseDetails'
 
 import { releaseIdentity } from '../../../shared/releases'
+import { preferencesBlockAPart, privateOnly } from '../../../shared/season-parts'
 import { PREFERENCE_BLOCKED_REASON } from '../../../shared/settings'
 
 export function detailsSeasonName(season: ResultItem): string {
@@ -79,7 +80,7 @@ export default function DetailsSeason({
   const mismatched = mismatchedGroups(r)
   // A season of a matched title is matched on its own; anything else needs the title's match.
   const seasonMatch = r.arr === 'Sonarr' && !!r.season && r.group_id !== null
-  const blockedByPreferences = Boolean(r.preference_blocked) && (r.status === 'missing' || r.status === 'uncovered')
+  const blockedByPreferences = preferencesBlockAPart(r) && (r.status === 'missing' || r.status === 'uncovered')
   const sources = (r.urls?.length ? r.urls : r.url ? [{ label: 'seadex.moe', url: r.url }] : []).filter(
     source => source.label === 'seadex.moe',
   )
@@ -309,7 +310,7 @@ export default function DetailsSeason({
             <p className="mb-3 text-sm text-muted">
               {blockedByPreferences
                 ? 'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.'
-                : r.private_only
+                : privateOnly(r)
                   ? 'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
                   : r.status === 'uncovered'
                     ? 'This season has no releases on SeaDex.'

@@ -2,7 +2,7 @@ import { sourceKeyOf } from '../shared/arr-instances.js'
 import { mismatchedGroups, upgradeAvailable } from '../shared/download-plan.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
-import { groupKey, sameGroup, seasonParts, unavailableParts } from '../shared/season-parts.js'
+import { groupKey, preferencesBlockAPart, sameGroup, unavailableParts } from '../shared/season-parts.js'
 
 const titleKey = (title: string): string =>
   title
@@ -117,10 +117,6 @@ function unavailableNames(result: ResultItem): Set<string> {
   return new Set(unavailableParts(result).map(part => part.name))
 }
 
-/** Some part has releases, but the release preferences rule them all out. */
-const outsidePreferences = (result: ResultItem): boolean =>
-  seasonParts(result).some(part => part.outcome === 'outside_preferences')
-
 /** Human-readable specifics of what changed on seadex.moe between two scans of the same title. */
 export function describeResultChange(previous: ResultItem | null, current: ResultItem): string[] {
   if (!previous) return ['Newly added to your library']
@@ -159,7 +155,7 @@ export function describeResultChange(previous: ResultItem | null, current: Resul
   const mismatched = (result: ResultItem) => mismatchedGroups(result).sort()
   const nowMismatched = mismatched(current).filter(group => !mismatched(previous).includes(group))
   if (nowMismatched.length) details.push(`Your ${nowMismatched.join(', ')} files differ from the listed release`)
-  if (!outsidePreferences(previous) && outsidePreferences(current))
+  if (!preferencesBlockAPart(previous) && preferencesBlockAPart(current))
     details.push('No listed release fits your release preferences')
   if (!details.length) details.push(...describeReleaseChanges(previous, current).map(change => change.description))
   return details.slice(0, 6)

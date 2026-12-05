@@ -4,6 +4,8 @@ import type { PartOutcome, ResultItem } from '../shared/contracts.js'
 import {
   groupKey,
   isUnmatched,
+  preferencesBlockAPart,
+  privateOnly,
   sameGroup,
   seasonAnilistIds,
   seasonPart,
@@ -286,4 +288,92 @@ test('unavailable parts are listed in layout order, those outside the preference
     ],
   )
   assert.deepEqual(unavailableParts(season({ match_status: 'unmatched', anilist_id: null, status: 'missing' })), [])
+})
+
+// Season summaries and partial holders (#161).
+
+describe('what the parts say about the whole season', () => {
+  const unavailable = (...reasons: [string, string][]) =>
+    season({
+      releases: [release('Cour 1')],
+      unavailable_parts: reasons.map(([label, reason]) => ({ label, reason })),
+    })
+  const cases: { name: string; season: ResultItem; blocked: boolean; privateOnly: boolean }[] = [
+    {
+      name: 'every part listed',
+      season: season({ releases: [release('Cour 1')] }),
+      blocked: false,
+      privateOnly: false,
+    },
+    {
+      name: 'a part outside the preferences',
+      season: unavailable(
+        ['Cour 2', 'Not listed on SeaDex'],
+        ['Cour 1', 'No listed release fits your release preferences'],
+      ),
+      blocked: true,
+      privateOnly: false,
+    },
+    {
+      name: 'every unavailable part only on private trackers',
+      season: unavailable(['Cour 2', 'No release on a public tracker'], ['S02', 'No release on a public tracker']),
+      blocked: false,
+      privateOnly: true,
+    },
+    {
+      name: 'a private-only part beside one outside the preferences',
+      season: unavailable(
+        ['Cour 2', 'No release on a public tracker'],
+        ['Cour 1', 'No listed release fits your release preferences'],
+      ),
+      blocked: true,
+      privateOnly: false,
+    },
+    {
+      name: 'a private-only part beside one SeaDex does not list',
+      season: unavailable(['Cour 2', 'No release on a public tracker'], ['Cour 3', 'Not listed on SeaDex']),
+      blocked: false,
+      privateOnly: false,
+    },
+    {
+      name: 'an unmatched season says nothing about its parts',
+      season: season({
+        match_status: 'unmatched',
+        unavailable_parts: [{ label: 'S02', reason: 'No listed release fits your release preferences' }],
+      }),
+      blocked: false,
+      privateOnly: false,
+    },
+  ]
+  for (const { name, season: result, blocked, privateOnly: onlyPrivate } of cases)
+    test(name, () => {
+      assert.equal(preferencesBlockAPart(result), blocked, 'preferences block a part')
+      assert.equal(privateOnly(result), onlyPrivate, 'private only')
+    })
+})
+
+describe('the groups found in some of a part', () => {
+  test('with groups named per episode, a named part lists the groups found in any of its files', () => {
+    const result = season({
+      precise_part_ownership: true,
+      have: ['Whole', 'Some'],
+      owned_by_part: { 'Cour 1': ['Whole'], 'Cour 2': [] },
+      have_by_part: { 'Cour 1': ['Whole', 'Some'], 'Cour 2': ['Some'] },
+      releases: [release('Cour 1'), release('Cour 2')],
+    })
+    assert.deepEqual(seasonPart(result, 'Cour 1')?.partialHolders, ['Whole', 'Some'])
+    assert.deepEqual(seasonPart(result, 'Cour 2')?.partialHolders, ['Some'])
+    assert.deepEqual(seasonPart(result, 'Cour 2')?.holders, [])
+  })
+
+  test('without groups named per episode, and for the unnamed part, they are the groups in the season', () => {
+    const unscoped = season({
+      have: ['Season'],
+      have_by_part: { 'Cour 1': ['Elsewhere'] },
+      releases: [release('Cour 1')],
+    })
+    assert.deepEqual(seasonPart(unscoped, 'Cour 1')?.partialHolders, ['Season'])
+    const whole = season({ precise_part_ownership: true, have: ['Season'], have_by_part: {}, releases: [release()] })
+    assert.deepEqual(seasonPart(whole, '')?.partialHolders, ['Season'])
+  })
 })
