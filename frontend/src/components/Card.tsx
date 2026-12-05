@@ -2,9 +2,9 @@ import { errorMessage } from '../../../shared/errors.js'
 import { useReleaseActions } from '../useReleaseActions'
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
-import { upgradeAvailable } from '../../../shared/download-plan'
-import { preferencesBlockAPart, privateOnly as onlyPrivate, seasonAnilistIds } from '../../../shared/season-parts'
-import { seasonLabel, STATUS_LABEL, cardSizeDelta, formatBytes } from '../utils'
+import { seasonAnilistIds } from '../../../shared/season-parts'
+import { seasonStatus } from '../../../shared/season-status'
+import { seasonLabel, cardSizeDelta, formatBytes } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import * as api from '../api'
 import { buttonBase, cx } from '../styles'
@@ -23,7 +23,7 @@ import LibrarySizeChange from './LibrarySizeChange'
 import DetailsSeason, { detailsSeasonName } from './DetailsSeason'
 import { QUALITY_ICONS } from './DetailsQuality'
 import type { IconName as QualityIconName } from './Icons'
-import { releaseOverview, releaseQuality } from '../release-status'
+import { releaseOverview } from '../release-status'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { STATUS_PRESENTATION } from '../status-presentation'
@@ -108,7 +108,7 @@ function Card({
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
   // An additional instance is named on the card, so the same anime in two libraries can be told apart.
   const namedSource = group.source !== group.arr
-  const st = group.status === 'review' ? 'partial' : group.status || 'upgrade'
+  const status = group.status.kind
 
   useEffect(() => {
     const copy = copyRef.current
@@ -119,7 +119,7 @@ function Card({
     Array.from(copy.children).forEach(child => observer.observe(child))
     update()
     return () => observer.disconnect()
-  }, [group.title, group.status])
+  }, [group.title, status])
 
   useEffect(() => {
     if (!active) {
@@ -143,7 +143,8 @@ function Card({
   const seasonCount = group.seasons.length
   const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
   const changeIds = unseenChanges.map(({ change }) => change.id)
-  const upgradableSeasonCount = group.seasons.filter(upgradeAvailable).length
+  const seasonStatuses = useMemo(() => group.seasons.map(seasonStatus), [group.seasons])
+  const upgradableSeasonCount = seasonStatuses.filter(season => season.upgradeAvailable).length
   const delta = cardSizeDelta(group)
 
   useEffect(() => {
@@ -223,23 +224,13 @@ function Card({
     onRescan()
   }
 
-  // SeaDex does list these seasons; the saved preferences exclude every release, which is not the same as unlisted.
-  const outsidePreferences = group.status === 'missing' && group.seasons.every(preferencesBlockAPart)
-  // Likewise, seasons SeaDex lists only on private trackers are listed, just not in public-tracker mode.
-  const privateOnly = group.status === 'missing' && group.seasons.every(onlyPrivate)
   const statusBadge = (
-    <div className="library-status-badge" data-library-status={group.status}>
+    <div className="library-status-badge" data-library-status={status}>
       <span className="library-status-label">
-        <Icon name={STATUS_PRESENTATION[group.status].icon} size={14} className="shrink-0" />
-        <span>
-          {outsidePreferences
-            ? 'Outside your preferences'
-            : privateOnly
-              ? 'No public release'
-              : STATUS_LABEL[group.status]}
-        </span>
+        <Icon name={STATUS_PRESENTATION[status].icon} size={14} className="shrink-0" />
+        <span>{group.status.label}</span>
       </span>
-      {group.status === 'partial' && upgradableSeasonCount > 0 && (
+      {status === 'partial' && upgradableSeasonCount > 0 && (
         <span className="library-status-upgrades">
           <Icon name="arrow-up" size={13} className="shrink-0" />
           <span>
@@ -260,11 +251,11 @@ function Card({
 
   const overview = releaseOverview(group.seasons, group.arr)
   const unit = group.arr === 'Radarr' ? 'movie' : 'season'
-  const qualities = group.seasons.map(season => releaseQuality(season))
+  const qualities = seasonStatuses.map(season => season.precise)
   const indexesWhere = (keep: (index: number) => boolean) => group.seasons.map((_, index) => index).filter(keep)
   const reviewTargets = indexesWhere(index => qualities[index].kind === 'review')
   const upgradeTargets = indexesWhere(
-    index => upgradeAvailable(group.seasons[index]) && qualities[index].kind !== 'review',
+    index => seasonStatuses[index].upgradeAvailable && qualities[index].kind !== 'review',
   )
   // The summary's button walks the seasons that explain it, in the order the summary names them.
   const action: { targets: number[]; label: string; icon: QualityIconName } | null = reviewTargets.length
@@ -359,11 +350,11 @@ function Card({
     <>
       <article
         data-library-key={group.key}
-        data-library-status={group.status}
-        data-needs-action={group.status === 'review' || upgradableSeasonCount > 0 ? 'true' : 'false'}
+        data-library-status={status}
+        data-needs-action={status === 'review' || upgradableSeasonCount > 0 ? 'true' : 'false'}
         className={cx(CARD_BASE, 'library-card-readable')}
       >
-        <div className={cx('library-card-body', st === 'missing' && 'grayscale')}>
+        <div className={cx('library-card-body', status === 'missing' && 'grayscale')}>
           <div className="library-card-poster">
             <span className="absolute inset-0 grid place-items-center text-muted-dim" aria-hidden="true">
               <Icon name="library" size={32} />
@@ -421,7 +412,6 @@ function Card({
               key={season.key}
               season={season}
               onSelect={() => handleSeasonSelect(seasonIndex)}
-              fallback={st}
               animeTitle={group.title}
               className="rounded-md border px-2 py-1 text-xs font-extrabold"
             />

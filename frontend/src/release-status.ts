@@ -1,39 +1,15 @@
-import { upgradeAvailable } from '../../shared/download-plan.js'
 import {
-  isUnmatched,
   preferencesBlockAPart,
   privateOnly as onlyPrivate,
-  seasonParts,
   type SeasonPart,
   type UnavailablePart,
 } from '../../shared/season-parts.js'
+import { seasonStatus, type PreciseKind } from '../../shared/season-status.js'
 import { PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import type { Release, ResultItem } from './types.js'
 
 /** A part of a season as the status words read it. */
 export type ReleasePart = SeasonPart<Release>
-
-export type ReleaseQuality = 'best' | 'upgrade' | 'partial' | 'review' | 'missing' | 'incomplete'
-export interface QualityStatus {
-  kind: ReleaseQuality
-  label: string
-}
-
-/**
- * The parts a season's status is told from: every named part, listed or not, so a gap in coverage cannot hide, and
- * the unnamed part when SeaDex lists releases for it.
- */
-const statusParts = (season: ResultItem): ReleasePart[] =>
-  seasonParts(season).filter(part => part.key || part.releases.length > 0)
-
-/** How a part SeaDex offers nothing for reads in a status, by its outcome. */
-const UNAVAILABLE: Record<UnavailablePart['outcome'], string> = {
-  not_listed: 'Not on SeaDex',
-  no_releases: 'Not on SeaDex',
-  none_in_scope: 'Not on SeaDex',
-  private_only: 'No public release',
-  outside_preferences: 'Outside your preferences',
-}
 
 /**
  * How the release details say why SeaDex offers a part nothing, by its outcome: of a named part, and of the unnamed
@@ -66,36 +42,16 @@ export function unavailableText(season: ResultItem, part: ReleasePart): string |
   return part.key ? text.named : text.unnamed
 }
 
-/** The status of the season, or of one of its parts. */
-export function releaseQuality(season: ResultItem, part?: ReleasePart): QualityStatus {
-  if (isUnmatched(season)) return { kind: 'review', label: 'Match needs review' }
-  if (part && part.outcome !== 'listed') return { kind: 'missing', label: UNAVAILABLE[part.outcome] }
-  if (!part && (season.status === 'missing' || season.status === 'uncovered')) {
-    // SeaDex does list releases here; the saved preferences rule all of them out.
-    if (preferencesBlockAPart(season)) return { kind: 'missing', label: 'Outside your preferences' }
-    // SeaDex lists releases here, but only on private trackers, which public-tracker mode leaves out.
-    if (onlyPrivate(season)) return { kind: 'missing', label: 'No public release' }
-    return { kind: 'missing', label: 'Not on SeaDex' }
-  }
-  if (!part && season.status === 'partial') return { kind: 'partial', label: 'Partially on SeaDex' }
-  if (!part && (season.missing_episode_count || 0) > 0) return { kind: 'incomplete', label: 'Episodes missing' }
-
-  const parts = part ? [part] : statusParts(season)
-  const ownsBest = parts.length > 0 && parts.every(found => found.settled)
-  // Without groups named per episode, the season's groups cannot confirm that any one part is held.
-  const confirmedOwnership = part
-    ? season.precise_part_ownership
-    : season.status === 'best' && (!parts.some(found => found.key) || season.precise_part_ownership)
-  if (ownsBest && confirmedOwnership) return { kind: 'best', label: 'Best owned' }
-  if (part && !part.releases.some(({ release }) => release.kind === 'best' || release.target))
-    return { kind: 'partial', label: 'No release details' }
-  if (upgradeAvailable(season) && !ownsBest) return { kind: 'upgrade', label: 'Upgrade available' }
-  return { kind: 'partial', label: 'Ownership unconfirmed' }
+/** Why SeaDex offers a season Not on SeaDex nothing, as the release details say it. Undefined for any other season. */
+export function seasonUnavailableText(season: ResultItem): string | undefined {
+  const outcome = seasonStatus(season).unavailable
+  return outcome && DETAILS_UNAVAILABLE[outcome].unnamed
 }
 
 export function releaseOverview(seasons: ResultItem[], arr: string) {
-  const statuses = seasons.map(season => releaseQuality(season))
-  const count = (kind: ReleaseQuality) => statuses.filter(status => status.kind === kind).length
+  const seasonStatuses = seasons.map(seasonStatus)
+  const statuses = seasonStatuses.map(status => status.precise)
+  const count = (kind: PreciseKind) => statuses.filter(status => status.kind === kind).length
   const best = count('best'),
     review = count('review'),
     partial = count('partial'),
@@ -109,12 +65,8 @@ export function releaseOverview(seasons: ResultItem[], arr: string) {
   const privateOnly = seasons.filter(
     (season, index) => statuses[index].kind === 'missing' && !preferencesBlockAPart(season) && onlyPrivate(season),
   ).length
-  const partialCoverage = seasons.filter(
-    (season, index) => season.status === 'partial' && statuses[index].kind === 'partial',
-  ).length
-  const upgrades = seasons.filter(
-    (season, index) => upgradeAvailable(season) && statuses[index].kind !== 'review',
-  ).length
+  const partialCoverage = seasonStatuses.filter(status => status.kind === 'partial').length
+  const upgrades = seasonStatuses.filter(status => status.upgradeAvailable && status.kind !== 'review').length
   const unit = arr === 'Radarr' ? 'movie' : 'season'
   const quantity = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`
   const facts = [

@@ -104,7 +104,7 @@ test('a disconnected second season resolves independently without changing seaso
     ['best', 'upgrade'],
   )
   assert.equal(groupResults(results).length, 1)
-  assert.equal(groupResults(results)[0].status, 'upgrade')
+  assert.equal(groupResults(results)[0].status.kind, 'upgrade')
   assert.equal(
     normalizeResults(results)[1].season_mapping_override,
     true,
@@ -175,7 +175,7 @@ test('a matched season without SeaDex coverage is missing rather than awaiting m
   assert.equal(results[1].anilist_id, 999)
   assert.equal(results[1].status, 'missing')
   assert.equal(results[1].match_status, 'matched')
-  assert.equal(groupResults(results)[0].status, 'partial')
+  assert.equal(groupResults(results)[0].status.kind, 'partial')
 })
 
 test('manual matches still work and stay grouped when the automatic title lookup finds nothing', async () => {

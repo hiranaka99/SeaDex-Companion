@@ -9,10 +9,12 @@ export type {
   Status,
 } from '../../shared/contracts.js'
 import type { ProwlarrCoverage, PublicConfig, ResultItem } from '../../shared/contracts.js'
+import type { StatusKind, TitleStatus } from '../../shared/season-status.js'
 
 /** Settings as the browser holds them; the library adds what Prowlarr's indexers cover once Prowlarr answers. */
 export type Config = PublicConfig & { prowlarr_coverage?: ProwlarrCoverage }
-export type CardStatus = 'upgrade' | 'best' | 'missing' | 'partial' | 'review'
+/** A title's status kind, as the card, the library filter and its sections tell titles apart. */
+export type CardStatus = StatusKind
 
 export type TabId = 'anime' | 'history' | 'config' | 'log'
 
@@ -36,5 +38,6 @@ export interface GroupedCard {
   anilist_id: number | string | null
   arr_url: string | null
   seasons: ResultItem[]
-  status: CardStatus
+  /** How the library describes the title, from the statuses of its seasons. */
+  status: TitleStatus
 }
