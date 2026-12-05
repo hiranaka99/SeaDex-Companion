@@ -170,3 +170,15 @@ export function seasonPart<R extends PartRelease>(
 export function seasonAnilistIds(season: Pick<ResultItem, 'anilist_ids'>): number[] {
   return season.anilist_ids || []
 }
+
+/**
+ * The season's parts that SeaDex offers nothing for, in the order results have always listed them: in layout order,
+ * with the parts outside the release preferences after the others.
+ */
+export function unavailableParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
+  const unavailable = seasonParts(season).filter(part => part.outcome !== 'listed')
+  return [
+    ...unavailable.filter(part => part.outcome !== 'outside_preferences'),
+    ...unavailable.filter(part => part.outcome === 'outside_preferences'),
+  ]
+}

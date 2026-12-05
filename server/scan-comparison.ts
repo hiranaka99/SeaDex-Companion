@@ -2,7 +2,7 @@ import { sourceKeyOf } from '../shared/arr-instances.js'
 import { mismatchedGroups, upgradeAvailable } from '../shared/download-plan.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
-import { groupKey, sameGroup } from '../shared/season-parts.js'
+import { groupKey, sameGroup, seasonParts, unavailableParts } from '../shared/season-parts.js'
 
 const titleKey = (title: string): string =>
   title
@@ -112,9 +112,14 @@ function bestQualitySummary(result: ResultItem): string {
   return [...new Set(qualities)].join(' / ')
 }
 
-function unavailableLabels(result: ResultItem): Set<string> {
-  return new Set((result.unavailable_parts || []).map(part => part.label.trim()).filter(Boolean))
+/** The parts SeaDex offers nothing for, named as history shows them. */
+function unavailableNames(result: ResultItem): Set<string> {
+  return new Set(unavailableParts(result).map(part => part.name))
 }
+
+/** Some part has releases, but the release preferences rule them all out. */
+const outsidePreferences = (result: ResultItem): boolean =>
+  seasonParts(result).some(part => part.outcome === 'outside_preferences')
 
 /** Human-readable specifics of what changed on seadex.moe between two scans of the same title. */
 export function describeResultChange(previous: ResultItem | null, current: ResultItem): string[] {
@@ -145,8 +150,8 @@ export function describeResultChange(previous: ResultItem | null, current: Resul
     const heading = newAlternatives.length === 1 ? 'New alternative' : `New alternatives (${newAlternatives.length})`
     details.push(`${heading}: ${newAlternatives.slice(0, 3).join(', ')}${newAlternatives.length > 3 ? '…' : ''}`)
   }
-  const previousUnavailable = unavailableLabels(previous)
-  const currentUnavailable = unavailableLabels(current)
+  const previousUnavailable = unavailableNames(previous)
+  const currentUnavailable = unavailableNames(current)
   for (const label of previousUnavailable) if (!currentUnavailable.has(label)) details.push(`${label} now covered`)
   for (const label of currentUnavailable)
     if (!previousUnavailable.has(label)) details.push(`${label} no longer available on SeaDex`)
@@ -154,7 +159,7 @@ export function describeResultChange(previous: ResultItem | null, current: Resul
   const mismatched = (result: ResultItem) => mismatchedGroups(result).sort()
   const nowMismatched = mismatched(current).filter(group => !mismatched(previous).includes(group))
   if (nowMismatched.length) details.push(`Your ${nowMismatched.join(', ')} files differ from the listed release`)
-  if (!previous.preference_blocked && current.preference_blocked)
+  if (!outsidePreferences(previous) && outsidePreferences(current))
     details.push('No listed release fits your release preferences')
   if (!details.length) details.push(...describeReleaseChanges(previous, current).map(change => change.description))
   return details.slice(0, 6)
