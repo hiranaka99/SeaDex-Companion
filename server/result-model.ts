@@ -1,10 +1,20 @@
 import { isRecord, asRecord } from '../shared/guards.js'
-import { OWNERSHIPS, type ExclusionKind, type Ownership, type Release, type ResultItem } from '../shared/contracts.js'
+import {
+  OWNERSHIPS,
+  PART_OUTCOMES,
+  type ExclusionKind,
+  type Ownership,
+  type PartOutcome,
+  type PartRecord,
+  type Release,
+  type ResultItem,
+} from '../shared/contracts.js'
 import { releaseOwned, torrentHashes } from '../shared/download-plan.js'
 import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
-import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
-import { groupKey } from '../shared/season-parts.js'
+import { FILES_SOURCE_PATTERN, seasonTag } from '../shared/ids.js'
+import { groupKey, isUnmatched } from '../shared/season-parts.js'
+import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../shared/settings.js'
 import { scopeHashes } from './season-scope.js'
 import { replacesCopy } from './matching.js'
 
@@ -137,6 +147,85 @@ function legacyOwnership(
   ]
 }
 
+/** A part outcome as saved; anything this version does not know reads as an entry listing no releases. */
+const partOutcome = (value: unknown): PartOutcome => PART_OUTCOMES.find(known => known === value) ?? 'no_releases'
+
+/** Part records as saved, each kept only with a label. Whether a part is ignored is applied on read. */
+function savedParts(value: unknown[]): PartRecord[] {
+  return value.flatMap(raw => {
+    if (!isRecord(raw) || typeof raw.label !== 'string') return []
+    const url = trackerUrl(raw.url)
+    const notes = text(raw.notes)
+    const size = raw.local_size
+    return [
+      {
+        label: raw.label,
+        anilist_id: Number.isSafeInteger(raw.anilist_id) ? Number(raw.anilist_id) : null,
+        ...(url ? { url } : {}),
+        outcome: partOutcome(raw.outcome),
+        settled: raw.settled === true,
+        holders: strings(raw.holders),
+        partial_holders: strings(raw.partial_holders),
+        ...(typeof size === 'number' && Number.isFinite(size) && size >= 0 ? { local_size: size } : {}),
+        ...(notes ? { notes } : {}),
+        ignored: false,
+      },
+    ]
+  })
+}
+
+/** The outcome each reason text earlier versions saved for an unavailable part stands for; any other reads as none. */
+const LEGACY_OUTCOMES: Record<string, PartOutcome> = {
+  'Not listed on SeaDex': 'not_listed',
+  'No releases available on SeaDex': 'no_releases',
+  'No release candidates available': 'none_in_scope',
+  [PRIVATE_ONLY_REASON]: 'private_only',
+  [PREFERENCE_BLOCKED_REASON]: 'outside_preferences',
+}
+
+/**
+ * The part records of a result saved before seasons carried them, from its per-part fields keyed by label. Those
+ * spell the unnamed part `''`, except among the SeaDex links (`seadex.moe`) and the unavailable parts (its season tag,
+ * such as `S02`, or `Movie`). Parts are ordered by label as numbers, which is their layout order. The unnamed part is
+ * the whole season, so it is sized as the season; a named part without a saved size stays unknown.
+ */
+function legacyParts(result: ResultItem): PartRecord[] {
+  const unnamed = result.season ? seasonTag(result.season) : 'Movie'
+  const keyOf = (label: string) => (label === 'seadex.moe' || label === 'Movie' || label === unnamed ? '' : label)
+  const keys = new Set<string>([
+    ...Object.keys(result.local_size_by_part || {}),
+    ...Object.keys(result.have_by_part || {}),
+    ...Object.keys(result.owned_by_part || {}),
+    ...Object.keys(result.notes_by_part || {}),
+    ...(result.settled_parts || []),
+    ...result.releases.map(release => release.part || ''),
+    ...(result.urls || []).map(link => keyOf(link.label)),
+    ...(result.unavailable_parts || []).map(unavailable => keyOf(unavailable.label)),
+  ])
+  if (!keys.size) keys.add('')
+  const labels = [...keys].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
+  // Every layout part's entry was saved in layout order, so they go with the parts in order.
+  const ids = result.anilist_ids?.length === labels.length ? result.anilist_ids : undefined
+  return labels.map((label, index) => {
+    const reason = result.unavailable_parts?.find(unavailable => keyOf(unavailable.label) === label)?.reason
+    const url = result.urls?.find(link => keyOf(link.label) === label)?.url
+    const notes = result.notes_by_part?.[label]
+    const size = label ? result.local_size_by_part?.[label] : result.local_size
+    return {
+      label,
+      anilist_id: ids ? ids[index] : labels.length === 1 && !label ? result.anilist_id : null,
+      ...(url ? { url } : {}),
+      outcome: reason === undefined ? 'listed' : (LEGACY_OUTCOMES[reason] ?? 'no_releases'),
+      settled: Boolean(result.settled_parts?.includes(label)),
+      holders: result.owned_by_part?.[label] || [],
+      partial_holders: result.have_by_part?.[label] || [],
+      ...(size === undefined ? {} : { local_size: size }),
+      ...(notes && notes !== '-' ? { notes } : {}),
+      ignored: false,
+    }
+  })
+}
+
 /**
  * Legacy compatibility is confined to loading results, before either API or commands see them. A split season's whole
  * releases are linked again from the seasons read, never taken from what was saved, so results saved under older
@@ -221,7 +310,7 @@ function readResults(value: unknown[]): ResultItem[] {
       const settledParts = Array.isArray(item.settled_parts)
         ? [...new Set(strings(item.settled_parts))]
         : legacyOwnership(item, releases, legacy)
-      return {
+      const result = {
         key: text(item.key) || '',
         group_id: typeof item.group_id === 'number' ? item.group_id : null,
         arr: text(item.arr) || '',
@@ -283,5 +372,9 @@ function readResults(value: unknown[]): ResultItem[] {
           return { label: text(value.label) || '', reason: text(value.reason) || '' }
         }),
       } satisfies ResultItem
+      // An unmatched season says nothing about its parts. Results saved before seasons carried part records have
+      // theirs worked out from the per-part fields, once, here.
+      if (isUnmatched(result)) return result
+      return { ...result, parts: Array.isArray(item.parts) ? savedParts(item.parts) : legacyParts(result) }
     })
 }

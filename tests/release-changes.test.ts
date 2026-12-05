@@ -17,7 +17,7 @@ import { compareScans } from '../server/scan-comparison.js'
 import { groupResults } from '../frontend/src/utils.js'
 import { groupReleaseChanges, latestReleaseChange } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import { seasonResult, type PartFixture } from './support/results.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -30,7 +30,7 @@ const release = (overrides: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...overrides,
 })
-const result = (overrides: Partial<ResultItem> & { parts?: PartFixture[] } = {}): ResultItem =>
+const result = (overrides: SeasonFields = {}): ResultItem =>
   normalizeResults([
     seasonResult({
       key: 'Sonarr:1:1:Group A',

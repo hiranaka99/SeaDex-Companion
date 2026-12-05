@@ -308,6 +308,10 @@ test('when the preferences exclude every release the season offers nothing, but 
   assert.equal(result.best_group, null)
   assert.deepEqual(result.unavailable_parts, [{ label: 'S01', reason: PREFERENCE_BLOCKED_REASON }])
   assert.deepEqual(
+    result.parts?.map(part => [part.label, part.outcome, part.settled]),
+    [['', 'outside_preferences', false]],
+  )
+  assert.deepEqual(
     result.releases.map(release => release.excluded_by),
     ['Over 2 GB per episode', 'Over 2 GB per episode'],
   )
@@ -321,6 +325,28 @@ test('when the preferences exclude every release the season offers nothing, but 
   const owned = assess([remux, privateBest], prefs({ max_episode_gb: 2 }), ['Remux'], 'private')
   assert.equal(owned.status, 'best')
   assert.equal(owned.preference_blocked, undefined)
+  assert.deepEqual(
+    owned.parts?.map(part => [part.label, part.outcome, part.settled]),
+    [['', 'listed', true]],
+    'A part the library settles is never outside the preferences',
+  )
+})
+
+test("a single-part season records its one part: the season's link, size and groups, and no notes when SeaDex gives none", () => {
+  const result = assess([remux, encode], prefs(), ['Old'])
+  assert.deepEqual(result.parts, [
+    {
+      label: '',
+      anilist_id: 42,
+      url: 'https://seadex.moe/42/',
+      outcome: 'listed',
+      settled: false,
+      holders: ['Old'],
+      partial_holders: ['Old'],
+      local_size: 12 * GB,
+      ignored: false,
+    },
+  ])
 })
 
 test('including private trackers is the default, and the two other modes are saved when chosen', () => {
@@ -370,6 +396,10 @@ test('a season SeaDex lists only on private trackers has no public release in pu
   assert.equal(result.preference_blocked, undefined)
   assert.deepEqual(result.releases, [])
   assert.deepEqual(result.unavailable_parts, [{ label: 'S01', reason: PRIVATE_ONLY_REASON }])
+  assert.deepEqual(
+    result.parts?.map(part => [part.label, part.outcome, part.url]),
+    [['', 'private_only', 'https://seadex.moe/42/']],
+  )
   const listed = assess([privateBest], prefs(), undefined, 'private')
   assert.equal(listed.private_only, undefined)
   assert.deepEqual(

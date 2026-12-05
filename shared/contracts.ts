@@ -183,6 +183,40 @@ export interface EpisodeMisfit {
  */
 export type PartOutcome =
   'listed' | 'not_listed' | 'no_releases' | 'none_in_scope' | 'private_only' | 'outside_preferences'
+export const PART_OUTCOMES: readonly PartOutcome[] = [
+  'listed',
+  'not_listed',
+  'no_releases',
+  'none_in_scope',
+  'private_only',
+  'outside_preferences',
+]
+
+/**
+ * One part of a season as its result records it (see "Part" in `GLOSSARY.md`). Read it through the season-parts
+ * reader (`shared/season-parts.ts`), never directly.
+ */
+export interface PartRecord {
+  /** The part's key: its label, `''` for the unnamed part. Never shown. */
+  label: string
+  /** The part's AniList entry; null only in results saved before the entries were recorded. */
+  anilist_id: number | null
+  /** The part's SeaDex page; absent when SeaDex has no entry for the part. */
+  url?: string
+  outcome: PartOutcome
+  /** The library holds a release that settles the part. */
+  settled: boolean
+  /** The release groups holding every episode of the part. */
+  holders: string[]
+  /** The release groups holding some of its episodes. */
+  partial_holders: string[]
+  /** The size of the part's files in the library; absent when it is not known. */
+  local_size?: number
+  /** SeaDex's notes for the part; absent when SeaDex gives none. */
+  notes?: string
+  /** The user ignored the part; set from the ignore rules when results are read. */
+  ignored: boolean
+}
 
 export interface ResultItem {
   unseen_changes?: ReleaseChange[]
@@ -205,6 +239,8 @@ export interface ResultItem {
   missing_episode_count?: number
   upgrade_available?: boolean
   have: string[]
+  /** The season's parts in layout order; none on an unmatched season. */
+  parts?: PartRecord[]
   have_by_part?: Record<string, string[]>
   owned_by_part?: Record<string, string[]>
   /** The settled parts of the season (see `GLOSSARY.md`) by label, `''` for a season's only part. */

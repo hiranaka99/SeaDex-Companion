@@ -131,6 +131,9 @@ function assess(options: {
   )
 }
 
+/** Each part's label and outcome, in layout order. */
+const outcomes = (result: ResultItem) => result.parts?.map(part => [part.label, part.outcome])
+
 const row = (result: ResultItem, group: string, part?: string): Release => {
   const found = result.releases.find(
     candidate => candidate.releaseGroup === group && (part === undefined || candidate.part === part),
@@ -381,6 +384,34 @@ test('a part-sized upload both parts list is listed only for the part whose epis
     [['Cour 1', 'whole torrent']],
   )
   assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'No release candidates available' }])
+  assert.deepEqual(outcomes(result), [
+    ['Cour 1', 'listed'],
+    ['Cour 2', 'none_in_scope'],
+  ])
+})
+
+test("a part whose entry lists no releases is told apart from one whose entry's releases hold none of its episodes", () => {
+  const upload = release('Upload', unlabelled('Upload', range(1, 12)))
+  const result = assess({
+    seasons: { 1: 24 },
+    season: 1,
+    chain: [entry(1, 10, 12, 12)],
+    best: new Map([
+      [10, seadexEntry([upload], { url: 'https://releases.moe/10/' })],
+      [11, seadexEntry([], { url: 'https://releases.moe/11/' })],
+    ]),
+  })
+  assert.deepEqual(outcomes(result), [
+    ['Cour 1', 'listed'],
+    ['Cour 2', 'no_releases'],
+  ])
+  assert.deepEqual(
+    result.parts?.map(part => [part.label, part.anilist_id, part.url]),
+    [
+      ['Cour 1', 10, 'https://releases.moe/10/'],
+      ['Cour 2', 11, 'https://releases.moe/11/'],
+    ],
+  )
 })
 
 test("an entry whose torrents label two seasons, neither of them Sonarr's, lists the releases holding the season's episodes", () => {

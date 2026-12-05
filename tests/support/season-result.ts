@@ -46,6 +46,9 @@ export interface PartFixture {
   anilistId?: number
 }
 
+/** A season result's own fields, and its parts as fixtures. */
+export type SeasonFields = Omit<Partial<ResultItem>, 'parts'> & { parts?: PartFixture[] }
+
 /** How results today give a part's outcome. These go when the season result carries one record per part. */
 const REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
   not_listed: 'Not listed on SeaDex',
@@ -59,7 +62,7 @@ const REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
  * A season result with these parts, in layout order, written as results carry parts today. The other fields are the
  * season's own; the releases stay one flat list, each tagged with its part.
  */
-export function seasonResult({ parts, ...fields }: Partial<ResultItem> & { parts?: PartFixture[] }): ResultItem {
+export function seasonResult({ parts, ...fields }: SeasonFields): ResultItem {
   const result = resultItem({ anilist_id: 1, status: 'upgrade', ...fields })
   if (!parts) return result
   const unnamed = result.season ? `S${String(result.season).padStart(2, '0')}` : 'Movie'

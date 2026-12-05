@@ -489,6 +489,13 @@ describe('release selection and combined cours', () => {
     assert.equal(result.releases[0].torrent_available, true)
     assert.deepEqual(result.unavailable_parts, [{ label: 'Cour 2', reason: 'Not listed on SeaDex' }])
     assert.deepEqual(
+      result.parts?.map(part => [part.label, part.outcome, part.url]),
+      [
+        ['Cour 1', 'listed', 'https://seadex.moe/101/'],
+        ['Cour 2', 'not_listed', undefined],
+      ],
+    )
+    assert.deepEqual(
       wantedParts(result).map(part => part.part),
       ['Cour 1'],
     )
@@ -654,6 +661,13 @@ describe('release selection and combined cours', () => {
       ['Cour 1', 'Cour 2'],
     )
     assert.deepEqual(seasonOne.notes_by_part, { 'Cour 1': 'Cour one note', 'Cour 2': 'Cour two note' })
+    assert.deepEqual(
+      seasonOne.parts?.map(part => [part.label, part.anilist_id, part.notes]),
+      [
+        ['Cour 1', 140960, 'Cour one note'],
+        ['Cour 2', 142838, 'Cour two note'],
+      ],
+    )
     assert.equal(seasonTwo.anilist_id, 158927)
   })
 

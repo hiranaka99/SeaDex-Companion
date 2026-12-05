@@ -33,7 +33,7 @@ import { candidateEntryId } from '../server/usenet-search-terms.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
-import { seasonResult, type PartFixture } from './support/results.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
 const cleanLedger = () => {
@@ -78,7 +78,7 @@ function record(changes: Partial<NewDownloadRecord> = {}) {
 const tracking = (id: string) => findDownloadRecord(id)!.import!
 
 /** The season of the download, a single part; changes replace the season's own fields. */
-function result(changes: Partial<ResultItem> & { parts?: PartFixture[] } = {}): ResultItem {
+function result(changes: SeasonFields = {}): ResultItem {
   return seasonResult({
     key: 'Sonarr:42:1:Best',
     group_id: 42,

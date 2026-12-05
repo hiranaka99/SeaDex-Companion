@@ -5,7 +5,7 @@ import { createScanService } from '../server/scan.js'
 import { currentResults } from '../server/current-results.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { resultItem, seasonResult, seedResults, type PartFixture } from './support/results.js'
+import { resultItem, seasonResult, seedResults, type PartFixture, type SeasonFields } from './support/results.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
 const release = (group: string, changes: Partial<Release> = {}): Release => ({
@@ -19,7 +19,7 @@ const release = (group: string, changes: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...changes,
 })
-const season = (changes: Partial<ResultItem> & { parts?: PartFixture[] } = {}): ResultItem =>
+const season = (changes: SeasonFields = {}): ResultItem =>
   seasonResult({
     key: 'Sonarr:42:1:Best',
     library_key: 'Sonarr:item10',

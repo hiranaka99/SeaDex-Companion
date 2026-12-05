@@ -3,13 +3,10 @@ import { test } from 'node:test'
 import { removeArrTags, syncArrTags, titleTagState } from '../server/arr-tags.js'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from '../server/types.js'
-import { seasonResult, type PartFixture } from './support/results.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 
 const hash = 'a'.repeat(40)
-function season(
-  status: ResultItem['status'],
-  changes: Partial<ResultItem> & { parts?: PartFixture[] } = {},
-): ResultItem {
+function season(status: ResultItem['status'], changes: SeasonFields = {}): ResultItem {
   return seasonResult({
     key: `row-${Math.random()}`,
     group_id: 1,

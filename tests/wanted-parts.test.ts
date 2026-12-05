@@ -5,7 +5,7 @@ import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { groupResults, upgradeSummary } from '../frontend/src/utils.js'
-import { seasonResult, type PartFixture } from './support/results.js'
+import { seasonResult, type PartFixture, type SeasonFields } from './support/results.js'
 import {
   baseConfig,
   installRouter,
@@ -18,8 +18,6 @@ import { downloadClients } from '../server/download-clients.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
-
-type SeasonFields = Partial<ResultItem> & { parts?: PartFixture[] }
 
 const release = (fields: Partial<Release> = {}): Release => ({
   kind: 'best',
