@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { mismatchedGroups } from '../../../shared/download-plan'
+import { mismatchedGroups } from '../../../shared/release-ownership'
 import type { ResultItem } from '../types'
 import { seasonUnavailableText, unavailableText, type ReleasePart } from '../release-status'
 import { buttonBase, cx } from '../styles'

@@ -1,5 +1,5 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
-import { mismatchedGroups } from '../shared/download-plan.js'
+import { mismatchedGroups } from '../shared/release-ownership.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, sameGroup, unavailableParts } from '../shared/season-parts.js'

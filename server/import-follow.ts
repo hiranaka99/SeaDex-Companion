@@ -10,7 +10,7 @@ import {
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
-import { releaseOwned, releaseOwnership } from '../shared/download-plan.js'
+import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'

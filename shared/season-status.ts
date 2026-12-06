@@ -4,7 +4,8 @@
  * and the season-parts reader for the rest; every other reader asks it instead.
  */
 import type { PartOutcome, ResultItem } from './contracts.js'
-import { releaseOwned, type RecommendationRelease } from './download-plan.js'
+import type { RecommendationRelease } from './download-plan.js'
+import { releaseOwned } from './release-ownership.js'
 import {
   isUnmatched,
   preferencesBlockAPart,

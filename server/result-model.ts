@@ -9,7 +9,8 @@ import {
   type Release,
   type ResultItem,
 } from '../shared/contracts.js'
-import { releaseOwned, torrentHashes } from '../shared/download-plan.js'
+import { torrentHashes } from '../shared/download-plan.js'
+import { releaseOwned } from '../shared/release-ownership.js'
 import { sameRelease } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'

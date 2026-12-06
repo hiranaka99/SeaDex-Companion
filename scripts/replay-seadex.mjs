@@ -135,6 +135,7 @@ const { partListing, replayCatalog, replaySplitCatalog, replayTitle } =
   await import('../dist/tests/support/seadex-replay.js')
 const { bundledSpecialLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
+const { seasonStatus } = await import('../dist/shared/season-status.js')
 
 /** AniList's chain for --series, as a scan fetches it. */
 async function seriesChain() {
@@ -364,7 +365,12 @@ async function replayOptions() {
   }
 }
 function printSeason(result) {
-  console.log(`Season ${result.season}: ${result.status}${result.best_group ? ` · best ${result.best_group}` : ''}`)
+  // What the library says of the season, as the season-status module reads it.
+  const status = seasonStatus(result)
+  const upgrade = status.upgradeAvailable && status.kind !== 'upgrade' ? ' · upgrade available' : ''
+  console.log(
+    `Season ${result.season}: ${status.label}${upgrade}${result.best_group ? ` · best ${result.best_group}` : ''}`,
+  )
   for (const line of partListing(result)) console.log(line)
   let heading = null
   for (const release of result.releases) {
