@@ -226,6 +226,10 @@ test('scan history names the parts that became unavailable or covered, the unnam
   const unlisted = season({ status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] })
   assert.deepEqual(describeResultChange(listed, unlisted), ['S01 no longer available on SeaDex'])
   assert.deepEqual(describeResultChange(unlisted, listed), ['Now listed on seadex.moe', 'S01 now covered'])
+  const noReleases = season({ status: 'uncovered', releases: [], parts: [{ outcome: 'no_releases' }] })
+  assert.deepEqual(describeResultChange(noReleases, listed), ['Releases now available on SeaDex', 'S01 now covered'])
+  const savedUncovered = season({ status: 'uncovered', releases: [], parts: undefined })
+  assert.deepEqual(describeResultChange(savedUncovered, listed), ['Releases now available on SeaDex'])
   const split = (outcomes: [PartFixture['outcome'], PartFixture['outcome'], PartFixture['outcome']]) =>
     season({
       status: 'partial',

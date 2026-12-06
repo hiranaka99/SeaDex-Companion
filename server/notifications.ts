@@ -5,7 +5,7 @@ import { fetchWithTimeout, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { mismatchedGroups, wantedParts } from '../shared/download-plan.js'
-import { upgradeAvailable } from '../shared/season-status.js'
+import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
 import { groupKey } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
@@ -26,12 +26,12 @@ export function saveNotified(keys: Set<string>, file = NOTIFIED_FILE): void {
   writeJsonAtomic(file, [...keys].sort())
 }
 
-const DISCORD_EMBED_COLORS: Record<string, number> = {
+const DISCORD_EMBED_COLORS: Record<StatusKind, number> = {
   upgrade: 0xf1c40f,
   partial: 0xe67e22,
   best: 0x57f287,
   missing: 0xed4245,
-  uncovered: 0xed4245,
+  review: 0xed4245,
 }
 
 function truncateText(value: string, limit: number): string {
@@ -88,7 +88,7 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   if (notes && notes !== '-') fields.push({ name: 'Notes', value: truncateText(notes, 1024) })
   const embed: JsonObject = {
     title,
-    color: regression ? 0xed4245 : (DISCORD_EMBED_COLORS[result.status] ?? 0x5865f2),
+    color: regression ? 0xed4245 : DISCORD_EMBED_COLORS[seasonStatus(result).kind],
     author: { name: `SeaDex · ${result.arr ? sourceNameOf(result) : 'Library'}` },
     fields,
     footer: { text: 'seadex.moe' },

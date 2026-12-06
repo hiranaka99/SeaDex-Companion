@@ -6,6 +6,7 @@ import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstanc
 import { libraryItemKey } from './user-rules.js'
 import { wantedParts } from '../shared/download-plan.js'
 import { isUnmatched } from '../shared/season-parts.js'
+import { seasonStatus, STATUS_LABEL } from '../shared/season-status.js'
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
@@ -22,15 +23,17 @@ const EDIT_BATCH = 500
 /**
  * Sonarr and Radarr tag whole titles, so the seasons of a title share one state. A match that
  * needs review outranks everything, because no other status is trustworthy until it is confirmed.
- * Seasons excluded from upgrades neither make a title upgradable nor keep it from being best.
+ * Seasons excluded from upgrades neither make a title upgradable nor keep it from being best. A title is not on
+ * SeaDex when every season reads Not on SeaDex in the library, whatever the ignore rules.
  */
 export function titleTagState(seasons: ResultItem[]): TagState | null {
   if (!seasons.length) return null
   if (seasons.some(isUnmatched)) return 'review'
   if (seasons.some(season => wantedParts(season).length > 0)) return 'upgrade'
-  const counted = seasons.filter(season => !season.excluded)
-  if (counted.length && counted.every(season => season.status === 'best')) return 'best'
-  if (seasons.every(season => season.status === 'missing')) return 'unlisted'
+  const statuses = seasons.map(season => ({ season, status: seasonStatus(season) }))
+  const counted = statuses.filter(({ season }) => !season.excluded)
+  if (counted.length && counted.every(({ status }) => status.kind === 'best')) return 'best'
+  if (statuses.every(({ status }) => status.label === STATUS_LABEL.missing)) return 'unlisted'
   return null
 }
 

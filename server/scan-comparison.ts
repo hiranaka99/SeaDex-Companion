@@ -3,7 +3,7 @@ import { mismatchedGroups } from '../shared/download-plan.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, sameGroup, unavailableParts } from '../shared/season-parts.js'
-import { seasonHistoryStatus } from '../shared/season-status.js'
+import { seasonStatus } from '../shared/season-status.js'
 
 const titleKey = (title: string): string =>
   title
@@ -123,8 +123,9 @@ export function describeResultChange(previous: ResultItem | null, current: Resul
   if (!previous) return ['Newly added to your library']
   const details: string[] = []
   const hasReleases = current.releases.length > 0
-  if (seasonHistoryStatus(previous) === 'missing' && hasReleases)
-    details.push(previous.status === 'uncovered' ? 'Releases now available on SeaDex' : 'Now listed on seadex.moe')
+  const before = seasonStatus(previous)
+  if (before.history === 'missing' && hasReleases)
+    details.push(before.unavailable === 'not_listed' ? 'Now listed on seadex.moe' : 'Releases now available on SeaDex')
   const fromBest = (previous.best_group || '').trim()
   const toBest = (current.best_group || '').trim()
   if (toBest && toBest !== fromBest)
