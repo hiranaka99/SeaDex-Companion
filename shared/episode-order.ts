@@ -1,5 +1,6 @@
 import type { EpisodeMisfit } from './contracts.js'
-import { releaseForbidden, releaseOwned, type RecommendationRelease } from './download-plan.js'
+import { releaseForbidden, type RecommendationRelease } from './download-plan.js'
+import { releaseOwned } from './release-ownership.js'
 
 /** TVDB's episode orders as Sonarr v5 names them in a series' `seasonType`. */
 const ORDER_NAMES: Record<string, string> = {

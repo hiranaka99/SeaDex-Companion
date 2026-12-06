@@ -7,12 +7,8 @@
 // `useReleaseActions.ts`; the tests use an in-memory one.
 
 import { downloadCategory } from '../../shared/arr-instances.js'
-import {
-  normalizeTorrentPath as normalizeFile,
-  releaseForbidden,
-  releaseOwned,
-  releaseOwnership,
-} from '../../shared/download-plan.js'
+import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
+import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'

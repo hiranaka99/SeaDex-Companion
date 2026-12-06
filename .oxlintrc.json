@@ -40,14 +40,14 @@
     "typescript/no-base-to-string": "off",
     // Default sort order is intended for strings; numbers and mixed arrays still need a comparator.
     "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
-    // Ownership is decided once, by server/part-ownership.ts, and read once: a release's in shared/download-plan.ts,
+    // Ownership is decided once, by server/part-ownership.ts, and read once: a release's in shared/release-ownership.ts,
     // a part's in shared/season-parts.ts (see "One eligibility policy" in CODING_STANDARDS.md). A season's part records
     // are read only by the season-parts reader, and the per-part fields saved before them only by the results loader.
     "eslint/no-restricted-properties": [
       "error",
       {
         "property": "ownership",
-        "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
+        "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/release-ownership.ts, the one reading of ownership."
       },
       {
         "property": "have_by_part",
@@ -126,10 +126,10 @@
       }
     },
     {
-      // A release's `ownership` is read by the eligibility policy and written by the pick and releaseDict; the download
+      // A release's `ownership` is read by its one reader and written by the pick and releaseDict; the download
       // units' `ownership` is who owns a source in the download client.
       "files": [
-        "shared/download-plan.ts",
+        "shared/release-ownership.ts",
         "server/matching.ts",
         "server/torrent-units.ts",
         "server/usenet-units.ts"
@@ -260,7 +260,7 @@
           "error",
           {
             "property": "ownership",
-            "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
+            "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/release-ownership.ts, the one reading of ownership."
           },
           {
             "property": "have_by_part",
@@ -319,7 +319,7 @@
           "error",
           {
             "property": "ownership",
-            "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/download-plan.ts, the one reading of ownership."
+            "message": "Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/release-ownership.ts, the one reading of ownership."
           },
           {
             "property": "have_by_part",

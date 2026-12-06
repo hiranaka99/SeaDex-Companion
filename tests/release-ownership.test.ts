@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeResults } from '../server/result-model.js'
-import { releaseOwned, releaseOwnership, type Ownership } from '../shared/download-plan.js'
+import type { Ownership } from '../shared/contracts.js'
+import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { seasonPart } from '../shared/season-parts.js'
 
 /**
