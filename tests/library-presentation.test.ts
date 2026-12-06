@@ -55,7 +55,7 @@ test('library filters survive the URL round trip and ignore anything unrecognise
   const filters = {
     ...DEFAULT_LIBRARY_FILTERS,
     search: 'Vodes & co',
-    status: 'partial' as const,
+    statusFilter: 'partial' as const,
     source: 'Sonarr 4K',
     sort: 'size' as const,
     episodes: true,
