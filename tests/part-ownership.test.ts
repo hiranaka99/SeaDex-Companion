@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { partOwnership, type PartHoldings, type PartListing, type SettlementRule } from '../server/part-ownership.js'
+import {
+  partOwnership,
+  seasonHoldings,
+  type PartHoldings,
+  type PartListing,
+  type SettlementRule,
+} from '../server/part-ownership.js'
 import type { LocalFile, ReleaseCandidate } from '../server/types.js'
 
 const gb = (count: number) => Math.round(count * 1024 ** 3)
@@ -167,7 +173,7 @@ const cases: Case[] = [
 for (const { name, holdings, target, alternatives = [], listing, rule, ownership, settled } of cases)
   test(name, () => {
     const owned = partOwnership(
-      { wholeSeason: true, named: [], partial: [], ...holdings },
+      { wholeSeason: true, named: [], partial: [], size: 0, ...holdings },
       {
         target,
         alternatives,
@@ -187,15 +193,74 @@ for (const { name, holdings, target, alternatives = [], listing, rule, ownership
 
 test('the groups a part is held by leave out a group whose files are its other release, and add a verified one', () => {
   const owned = partOwnership(
-    { files: filesOf('Best', WEB), wholeSeason: true, named: ['Best', 'Other'], partial: ['Best', 'Other'] },
+    { files: filesOf('Best', WEB), wholeSeason: true, named: ['Best', 'Other'], partial: ['Best', 'Other'], size: 0 },
     { target: bd, alternatives: [web], blocked: false, replacedUnreachable: false, isBest: c => Boolean(c.is_best) },
     DEFAULT_RULE,
   )
   assert.deepEqual([...owned.heldGroups], ['other'])
   const verified = partOwnership(
-    { files: filesOf('', BD), wholeSeason: true, named: [], partial: [] },
+    { files: filesOf('', BD), wholeSeason: true, named: [], partial: [], size: 0 },
     { target: bd, alternatives: [], blocked: false, replacedUnreachable: false, isBest: c => Boolean(c.is_best) },
     DEFAULT_RULE,
   )
   assert.deepEqual([...verified.heldGroups], ['best'])
+})
+
+const episodes = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
+
+test('each part is held by the release groups holding its own episodes, and sized by their files', () => {
+  const groups = { ABdex: episodes(1, 12), LostYears: episodes(13, 25), NAN0: [13, 14, 15] }
+  const { holdings, precise } = seasonHoldings(
+    {
+      groups: Object.keys(groups),
+      size: 250,
+      groups_by_episode: groups,
+      sizes_by_episode: Object.fromEntries(episodes(1, 25).map(episode => [episode, 10])),
+    },
+    [
+      { episodeCount: 12, episodeNumbers: episodes(1, 12) },
+      { episodeCount: 13, episodeNumbers: episodes(13, 25) },
+    ],
+  )
+  assert.equal(precise, true)
+  assert.deepEqual(
+    holdings.map(({ named, partial, size, episodeNumbers }) => [named, partial, size, episodeNumbers?.length]),
+    [
+      [['ABdex'], ['ABdex'], 120, 12],
+      [['LostYears'], ['LostYears', 'NAN0'], 130, 13],
+    ],
+  )
+  assert.ok(holdings.every(part => !part.wholeSeason))
+})
+
+test("without groups or sizes per episode, every part is held by the season's groups and given its share of the size", () => {
+  const { holdings, precise } = seasonHoldings({ groups: ['Group'], size: 2500 }, [
+    { episodeCount: 12 },
+    { episodeCount: 13 },
+  ])
+  assert.equal(precise, false)
+  assert.deepEqual(
+    holdings.map(({ named, partial, size }) => [named, partial, size]),
+    [
+      [['Group'], ['Group'], 1200],
+      [['Group'], ['Group'], 1300],
+    ],
+  )
+})
+
+test("a season's only part is the whole season, and takes the season's files and size", () => {
+  const files = filesOf('Best', BD)
+  const { holdings } = seasonHoldings(
+    {
+      groups: ['Best'],
+      size: 999,
+      groups_by_episode: { Best: [1, 2] },
+      sizes_by_episode: { 1: 100, 2: 200 },
+      files,
+    },
+    [{ episodeCount: 2, episodeNumbers: [1, 2] }],
+  )
+  assert.deepEqual(holdings, [
+    { files, episodeNumbers: [1, 2], wholeSeason: true, named: ['Best'], partial: ['Best'], size: 999 },
+  ])
 })

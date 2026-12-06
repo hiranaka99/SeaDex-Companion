@@ -64,6 +64,10 @@ _Avoid_: selected files, scoping (for the concept), narrowing
 A special that a listed release labels as one of Sonarr's (`S00E01`), taken along with the season's or part's own episodes. Of the seasons and parts that list the release, the one whose stretch of Sonarr's absolute numbering holds the special takes it (Eris the Goblin Slayer, absolute 17, goes with Mushoku Tensei Season 1's second part); a special without an absolute number, or one no stretch of theirs holds, goes with the last of them. It shows in the size of what is downloaded, but nothing is judged by it: not the download target, ownership, missing episodes, the per-episode size limit or whether an upgrade is available.
 _Avoid_: extra (that is a file in an extras folder), leading episode (one AniList counts), bonus episode
 
+**Target**:
+The release a part's download goes for: the best release the release preferences, the tracker mode and the episode order allow, or a release on a reachable tracker in place of one Prowlarr cannot reach. A part whose releases are all excluded has no target; SeaDex's own pick is listed in its place.
+_Avoid_: best release (SeaDex's mark, which the target need not carry), pick (alone)
+
 **Excluded release**:
 A listed release that the release preferences, a private tracker Prowlarr cannot reach, or episode numbering that does not fit the series' episode order rule out as a download target. It stays listed and can still be downloaded on its own, unless it was excluded for its episode numbering: Sonarr would import those files onto the wrong episodes.
 _Avoid_: ignored release

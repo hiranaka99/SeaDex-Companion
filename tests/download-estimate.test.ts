@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
 import { mergeComplementaryCandidates } from '../server/catalog.js'
-import { releaseDict } from '../server/matching.js'
 
 const a = 'a'.repeat(40)
 const b = 'b'.repeat(40)
@@ -80,7 +79,7 @@ test('invalid file lengths and unmatched selections cannot produce a verified es
   assert.deepEqual(estimateDownloads([]).torrents, [])
 })
 
-test('release serialization of a selection and complementary merges preserve the complete per-torrent file catalog', () => {
+test('complementary merges preserve the complete per-torrent file catalog', () => {
   const candidate = {
     ...release,
     releaseGroup: 'Group',
@@ -92,8 +91,6 @@ test('release serialization of a selection and complementary merges preserve the
     is_best: true,
     source_files: files,
   }
-  const scoped = { ...candidate, file_count: 1, size: 100, selected_files: [files[0].name] }
-  assert.deepEqual(releaseDict('best', scoped).torrent_files, release.torrent_files)
   const second = {
     ...candidate,
     info_hashes: [b],

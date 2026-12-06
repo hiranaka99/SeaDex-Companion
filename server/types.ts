@@ -207,13 +207,3 @@ export interface SeaDexEntry {
    */
   releases: ReleaseCandidate[]
 }
-export interface ResolvedPart {
-  label: string | null
-  source: SeaDexEntry
-  best: ReleaseCandidate
-  alts: ReleaseCandidate[]
-  /** The saved preferences accept none of the listed releases; `best` is SeaDex's own pick. */
-  blocked?: boolean
-  /** Sonarr episode numbers this part covers, when they are known. */
-  episodeNumbers?: number[]
-}

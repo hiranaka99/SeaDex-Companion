@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
-import { assessTitle as assess, type TitleAssessment } from '../../server/assessment.js'
+import {
+  assessTitle as assess,
+  DEFAULT_ASSESSMENT,
+  type AssessmentSettings,
+  type TitleAssessment,
+} from '../../server/assessment.js'
+import { pickPart, type PartPick, type PickedPart } from '../../server/part-pick.js'
 import type {
   ChainEntry,
+  LocalFile,
   LocalItem,
   LocalSeason,
   ReleaseCandidate,
@@ -38,6 +45,47 @@ export function listedWhole(release: ReleaseCandidate, episodes: number): Scoped
       episode_bytes: release.size / Math.max(1, release.file_count),
     },
   }
+}
+
+/**
+ * The part pick of a part of `episodes` episodes whose SeaDex entry lists `releases`, each taken whole (`listedWhole`).
+ * The part is season 1's only one unless `season` or `label` says otherwise, and the library holds every episode
+ * of it in the files of the `owned` release groups, by name. For tests of the part pick itself; a title assessment
+ * lays out its parts and works out what each takes of a release from the season scope.
+ */
+export function pickWhole(
+  releases: ReleaseCandidate[],
+  episodes: number,
+  options: {
+    settings?: Partial<AssessmentSettings>
+    owned?: string[]
+    files?: LocalFile[]
+    season?: number
+    label?: string
+  } = {},
+): PartPick {
+  const { season = 1, owned = [] } = options
+  return pickPart(
+    {
+      label: options.label ?? null,
+      entry: seadexEntry(releases, { url: 'https://seadex.moe/1/' }),
+      candidates: releases.map(release => listedWhole(release, episodes)),
+      holdings: {
+        ...(options.files ? { files: options.files } : {}),
+        wholeSeason: !options.label,
+        named: owned,
+        partial: owned,
+        size: 0,
+      },
+    },
+    { season, settings: { ...DEFAULT_ASSESSMENT, ...options.settings } },
+  )
+}
+
+/** A part pick of a part with releases to judge; fails the test for a part SeaDex offers nothing to pick from. */
+export function pickedPart(pick: PartPick): PickedPart {
+  assert.ok(pick.picked, `the part has releases to judge, not ${pick.outcome}`)
+  return pick
 }
 
 /** The result of one season the library shows, among a title assessment's. */

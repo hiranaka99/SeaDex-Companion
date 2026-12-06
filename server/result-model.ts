@@ -17,7 +17,7 @@ import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
 import { groupKey, isUnmatched, unnamedPartName } from '../shared/season-parts.js'
 import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../shared/settings.js'
 import { scopeHashes } from './season-scope.js'
-import { replacesCopy } from './matching.js'
+import { replacesCopy } from './part-pick.js'
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []

@@ -13,16 +13,6 @@ export interface SeasonMatch {
   ids: number[]
 }
 
-/** What the library holds of one part. */
-export interface NamedOwnership {
-  /** Release groups holding some of the part's episodes. */
-  have: string[]
-  /** Release groups holding every one of them. */
-  owned: string[]
-  /** The size of the part's files, or a share of the season's size when the library gives none per episode. */
-  size: number
-}
-
 /** A stretch of Sonarr's absolute numbering, from its first number to its last. */
 export interface AbsoluteStretch {
   first: number
@@ -56,7 +46,6 @@ export interface LayoutPart {
    * romaji, and Sonarr's titles for this season alone, as a title for every season names the whole series.
    */
   titles: string[]
-  ownership: NamedOwnership
 }
 
 /**
@@ -77,8 +66,6 @@ export interface SeasonLayout {
   entry: ChainEntry | null
   /** The season's parts in order; none without an entry. */
   parts: LayoutPart[]
-  /** Whether the library's ownership of the parts is known per episode. */
-  preciseOwnership: boolean
   /** Set on a split season. */
   split?: SeasonSplit
   /**
@@ -397,59 +384,6 @@ function partEpisodes(own: number[], parts: ChainPart[], leading: number): (numb
 }
 
 /**
- * What the library holds of each part: by the release groups Sonarr names per episode when it does (`precise`), else
- * the season's groups for every part. A part's size is the size of its episodes' files; without per-episode sizes,
- * a part of several is given its share of the season's size by episode count.
- */
-function namedOwnership(
-  local: LocalSeason,
-  parts: { episodeCount: number; episodeNumbers?: number[] }[],
-): { ownership: NamedOwnership[]; precise: boolean } {
-  const groups: string[] = [...(local.groups || [])]
-  const episodeEntries = Object.entries(local.groups_by_episode || {})
-    .map(
-      ([group, episodes]) =>
-        [group, new Set((episodes as unknown[]).map(Number).filter(episode => episode > 0))] as const,
-    )
-    .filter(([, episodes]) => episodes.size > 0)
-  const precise = episodeEntries.length > 0
-  const episodeSizes = new Map(
-    Object.entries(local.sizes_by_episode || {}).map(([episode, size]) => [Number(episode), Number(size || 0)]),
-  )
-  let offset = 0
-  const ownership = parts.map((part): NamedOwnership => {
-    const count = part.episodeCount
-    const expected = part.episodeNumbers || Array.from({ length: count }, (_, index) => offset + index + 1)
-    offset += count
-    if (!precise) {
-      const sorted = [...groups].sort()
-      return { have: sorted, owned: [...sorted], size: parts.length > 1 ? 0 : Number(local.size || 0) }
-    }
-    return {
-      have: episodeEntries
-        .filter(([, episodes]) => expected.some(episode => episodes.has(episode)))
-        .map(([group]) => group)
-        .sort(),
-      owned: episodeEntries
-        .filter(([, episodes]) => expected.length > 0 && expected.every(episode => episodes.has(episode)))
-        .map(([group]) => group)
-        .sort(),
-      size: expected.reduce((total, episode) => total + (episodeSizes.get(episode) || 0), 0),
-    }
-  })
-  const totalEpisodes = parts.reduce((total, part) => total + part.episodeCount, 0)
-  const localSize = Number(local.size || 0)
-  // The proportional estimate only stands in when per-episode file sizes are unavailable. When they exist, a part
-  // summing to zero is genuinely unowned, so it stays at zero.
-  if (parts.length > 1 && localSize > 0 && totalEpisodes > 0 && !episodeSizes.size) {
-    parts.forEach((part, index) => {
-      if (!ownership[index].size) ownership[index].size = (localSize * part.episodeCount) / totalEpisodes
-    })
-  }
-  return { ownership, precise }
-}
-
-/**
  * Lays out every season the library shows of a title. Sonarr's episodes are read once, from the item's episode list
  * (`sonarrEpisodes`); the seasons the chain is aligned with are those the library shows.
  *
@@ -485,7 +419,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   })
 
   const layOut = (season: number): SeasonLayout => {
-    const local = item.seasons[season]
     const match = matches.get(season)
     const resolved = resolve(season, automatic)
     const sameContinuousEntry =
@@ -496,7 +429,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
         : { entry: match.entry, split: undefined }
       : resolved
     const matched = match ? { match } : {}
-    if (!entry) return { season, ...matched, entry: null, parts: [], preciseOwnership: false, otherSeasons: [] }
+    if (!entry) return { season, ...matched, entry: null, parts: [], otherSeasons: [] }
 
     const anilistParts = entryParts(entry)
     const seasonEpisodes = ownEpisodes(season)
@@ -518,7 +451,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
     }))
-    const { ownership, precise } = namedOwnership(local, counted)
     const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
     const specialAbsolute = new Map(
       episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
@@ -551,7 +483,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
           ...(partLeading.length ? { leading: partLeading } : {}),
         },
         titles: [...new Set([...(part.titles ?? (part.title ? [part.title] : [])), ...seasonTitles])],
-        ownership: ownership[index],
       }
     })
     const ownIds = new Set(anilistParts.map(part => part.id))
@@ -560,7 +491,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       ...matched,
       entry,
       parts,
-      preciseOwnership: precise,
       ...(split ? { split } : {}),
       otherSeasons: otherSeasons.flatMap(other =>
         other.season === season

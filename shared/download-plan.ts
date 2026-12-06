@@ -16,6 +16,9 @@ export const normalizeTorrentPath = (path: string): string =>
 export const torrentHashes = (release: EstimatableRelease): string[] => [
   ...new Set(release.info_hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))),
 ]
+/** The release has a torrent anyone can fetch: a public info hash, which a private-tracker release lacks. */
+export const isDownloadable = (release: Pick<EstimatableRelease, 'info_hashes'>): boolean =>
+  torrentHashes(release).length > 0
 
 export interface RecommendationRelease extends EstimatableRelease {
   kind: 'best' | 'alt'
