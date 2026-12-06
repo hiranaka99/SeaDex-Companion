@@ -365,12 +365,13 @@ async function replayOptions() {
   }
 }
 function printSeason(result) {
-  // What the library says of the season, as the season-status module reads it.
-  const status = seasonStatus(result)
-  const upgrade = status.upgradeAvailable && status.kind !== 'upgrade' ? ' · upgrade available' : ''
-  console.log(
-    `Season ${result.season}: ${status.label}${upgrade}${result.best_group ? ` · best ${result.best_group}` : ''}`,
-  )
+  // What the library says of the season, as the season-status module reads it, and why a season Not on SeaDex is
+  // offered nothing (not_listed, no_releases, none_in_scope, private_only or outside_preferences).
+  const reading = seasonStatus(result)
+  const unavailable = reading.unavailable ? ` (${reading.unavailable})` : ''
+  const upgrade = reading.upgradeAvailable && reading.kind !== 'upgrade' ? ' · upgrade available' : ''
+  const best = result.best_group ? ` · best ${result.best_group}` : ''
+  console.log(`Season ${result.season}: ${reading.label}${unavailable}${upgrade}${best}`)
   for (const line of partListing(result)) console.log(line)
   let heading = null
   for (const release of result.releases) {
