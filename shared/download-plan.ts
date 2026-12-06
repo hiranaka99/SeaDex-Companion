@@ -2,6 +2,7 @@ import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
 import type { ExclusionKind, Ownership, PartRecord } from './contracts.js'
 import { groupKey, seasonPart, seasonParts } from './season-parts.js'
+import { upgradeAvailable } from './season-status.js'
 
 export type { Ownership }
 
@@ -48,13 +49,6 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   parts?: PartRecord[]
   releases: R[]
 }
-
-/**
- * SeaDex lists a better release for this season than the library holds. A fact about the catalog and the
- * library, whatever the user has ignored: the card, the Upgrade filter, history and regressions ask this.
- */
-export const upgradeAvailable = (season: Pick<RecommendationSeason, 'status' | 'upgrade_available'>): boolean =>
-  season.status === 'upgrade' || (season.status === 'partial' && season.upgrade_available === true)
 
 /** Whether the user ignored this release's season, or its part of the season. */
 export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>

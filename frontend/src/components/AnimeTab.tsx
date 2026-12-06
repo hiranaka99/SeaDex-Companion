@@ -14,15 +14,8 @@ import {
 } from 'react'
 import { type ResultItem, type Config, type Status, type GroupedCard, type LibraryFilterRequest } from '../types'
 import { browserSendRoutes } from '../send-routes'
-import {
-  groupResults,
-  seasonLabel,
-  cardSizeDelta,
-  hasCardUpgrade,
-  STATUS_LABEL,
-  formatBytes,
-  upgradeSummary,
-} from '../utils'
+import { groupResults, seasonLabel, cardSizeDelta, formatBytes, upgradeSummary } from '../utils'
+import { STATUS_LABEL } from '../../../shared/season-status'
 
 import { displayDateTime, displayTimeAgo } from '../datetime'
 import Card from './Card'
@@ -312,7 +305,8 @@ export default function AnimeTab({
     }
     return ordered.sort(
       (a, b) =>
-        (sort === 'title' ? 0 : STATUS_RANK[a.status] - STATUS_RANK[b.status]) || TITLE_ORDER.compare(a.title, b.title),
+        (sort === 'title' ? 0 : STATUS_RANK[a.status.kind] - STATUS_RANK[b.status.kind]) ||
+        TITLE_ORDER.compare(a.title, b.title),
     )
   }, [allGroups, sort, showUnseen])
   // Build searchable text once per scan, rather than once per keystroke/filter.
@@ -337,7 +331,8 @@ export default function AnimeTab({
   )
   const matchesStatus = useCallback(
     (group: GroupedCard) =>
-      !statusFilter || (statusFilter === 'upgrade' ? hasCardUpgrade(group) : group.status === statusFilter),
+      !statusFilter ||
+      (statusFilter === 'upgrade' ? group.status.upgradeAvailable : group.status.kind === statusFilter),
     [statusFilter],
   )
   // Status counts honour the two toggles; each toggle counts within the chosen status and the other toggle.
@@ -358,8 +353,8 @@ export default function AnimeTab({
       best: 0,
     }
     for (const group of toggledGroups) {
-      if (group.status !== 'upgrade') counts[group.status]++
-      if (hasCardUpgrade(group)) counts.upgrade++
+      if (group.status.kind !== 'upgrade') counts[group.status.kind]++
+      if (group.status.upgradeAvailable) counts.upgrade++
     }
     return counts
   }, [toggledGroups])
@@ -438,7 +433,7 @@ export default function AnimeTab({
   const statusTotals = useMemo(
     () =>
       groups.reduce<Record<string, number>>((acc, group) => {
-        acc[group.status] = (acc[group.status] || 0) + 1
+        acc[group.status.kind] = (acc[group.status.kind] || 0) + 1
         return acc
       }, {}),
     [groups],
@@ -449,7 +444,7 @@ export default function AnimeTab({
     download: downloadEstimate,
     growth: totalDelta,
   } = useMemo(() => upgradeSummary(groups), [groups])
-  const shownReviews = useMemo(() => groups.filter(group => group.status === 'review').length, [groups])
+  const shownReviews = useMemo(() => groups.filter(group => group.status.kind === 'review').length, [groups])
   const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(cardKey)), [visibleGroups])
   useLibraryMotion(gridRef, motionRevision, active && !loading)
@@ -994,15 +989,15 @@ export default function AnimeTab({
           >
             {visibleGroups.map((group, index) => (
               <Fragment key={cardKey(group)}>
-                {sectionLabels && (index === 0 || visibleGroups[index - 1].status !== group.status) && (
-                  <h2 className="library-section-label" data-status={group.status}>
+                {sectionLabels && (index === 0 || visibleGroups[index - 1].status.kind !== group.status.kind) && (
+                  <h2 className="library-section-label" data-status={group.status.kind}>
                     <Icon
-                      name={STATUS_PRESENTATION[group.status].icon}
+                      name={STATUS_PRESENTATION[group.status.kind].icon}
                       size={15}
-                      className={cx('shrink-0', STATUS_PRESENTATION[group.status].tone)}
+                      className={cx('shrink-0', STATUS_PRESENTATION[group.status.kind].tone)}
                     />
-                    {STATUS_LABEL[group.status]}
-                    <span>{statusTotals[group.status]}</span>
+                    {STATUS_LABEL[group.status.kind]}
+                    <span>{statusTotals[group.status.kind]}</span>
                   </h2>
                 )}
                 <Card

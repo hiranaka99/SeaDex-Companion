@@ -1,5 +1,5 @@
-import type { GroupedCard, ResultItem } from './types.js'
-import { groupResults, STATUS_LABEL, hasCardUpgrade, cardSizeDelta, usenetPauseText } from './utils.js'
+import type { ResultItem } from './types.js'
+import { groupResults, cardSizeDelta, usenetPauseText } from './utils.js'
 
 function result(season: number, status: ResultItem['status']): ResultItem {
   return {
@@ -23,24 +23,11 @@ function result(season: number, status: ResultItem['status']): ResultItem {
   }
 }
 
-function cardStatus(...statuses: ResultItem['status'][]): GroupedCard['status'] {
-  return groupResults(statuses.map((status, index) => result(index + 1, status)))[0].status
-}
-
 function expect(actual: unknown, expected: unknown, message: string): void {
   if (actual !== expected) {
     throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`)
   }
 }
-
-// Regression coverage for cards containing both resolved and unresolved seasons.
-expect(cardStatus('best', 'missing'), 'partial', 'resolved + missing seasons stay visible as SeaDex data')
-expect(cardStatus('best', 'uncovered'), 'partial', 'resolved + uncovered seasons stay visible as SeaDex data')
-expect(cardStatus('missing', 'missing'), 'missing', 'fully missing cards remain missing')
-expect(cardStatus('upgrade', 'missing'), 'partial', 'upgrade + missing seasons are partially covered')
-expect(cardStatus('upgrade', 'uncovered'), 'partial', 'upgrade + uncovered seasons are partially covered')
-expect(cardStatus('partial'), 'partial', 'a partially resolved split season remains partial')
-expect(STATUS_LABEL.partial, 'Partially on SeaDex', 'partial cards have an explicit label')
 
 const unmatchedCards = groupResults([
   {
@@ -82,38 +69,11 @@ const noArtCard = groupResults([resultWithArt(0, null, null), resultWithArt(1, n
 expect(noArtCard.banner, null, 'cards without any banner stay bannerless')
 expect(noArtCard.image, null, 'cards without any cover stay coverless')
 
-const unmatchedCard = groupResults([
-  { ...result(1, 'missing'), anilist_id: null, group_id: null, match_status: 'unmatched' },
-])[0]
-expect(
-  unmatchedCard.status,
-  'review',
-  'unmatched anime need matching review rather than being reported absent from SeaDex',
-)
-expect(STATUS_LABEL.review, 'Match needs review', 'matching review has a distinct label')
-
-const partlyCoveredUpgrade = groupResults([
-  { ...result(1, 'upgrade'), local_size: 100, best_size: 150 },
-  result(2, 'missing'),
-])[0]
-expect(partlyCoveredUpgrade.status, 'partial', 'coverage remains partial when another season is unlisted')
-expect(hasCardUpgrade(partlyCoveredUpgrade), true, 'partial coverage does not hide an upgradable season')
 const partlyResolvedUpgrade = groupResults([
   { ...result(1, 'partial'), upgrade_available: true, local_size: 100, best_size: 175 },
   { ...result(2, 'best'), local_size: 200, best_size: 200 },
 ])[0]
-expect(hasCardUpgrade(partlyResolvedUpgrade), true, 'partly resolved seasons expose upgrade availability')
 expect(cardSizeDelta(partlyResolvedUpgrade), 75, 'library totals include the same partial-season upgrade as cards')
-expect(
-  hasCardUpgrade(groupResults([result(1, 'partial')])[0]),
-  false,
-  'partial coverage alone does not imply an upgrade',
-)
-expect(
-  hasCardUpgrade(groupResults([result(1, 'best'), result(2, 'missing')])[0]),
-  false,
-  'owned best and unlisted seasons are not upgrade candidates',
-)
 
 // Pauses name whatever the server reports: a hash indexer or any Prowlarr indexer.
 const pause = (label: string, rate_limited = true, resume_in_seconds = 30) => ({

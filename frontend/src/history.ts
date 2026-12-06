@@ -1,7 +1,11 @@
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import { parseTimestamp } from '../../shared/datetime-format.js'
-import { upgradeAvailable } from '../../shared/download-plan.js'
-import { savedHistoryStatus, seasonHistoryStatus, type SeasonHistoryStatus } from '../../shared/season-status.js'
+import {
+  savedHistoryStatus,
+  seasonHistoryStatus,
+  upgradeAvailable,
+  type SeasonHistoryStatus,
+} from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
 /** Change types in the order a reader cares about them: actionable first, bookkeeping last. */

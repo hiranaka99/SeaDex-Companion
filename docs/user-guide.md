@@ -58,7 +58,7 @@ In the recommended order, titles are grouped under a heading for each status, wi
 
 | Symbol | Status | Meaning |
 | --- | --- | --- |
-| Magnifier | **Match needs review** | SeaDex Companion needs help identifying the correct anime or season. Until you confirm or correct the match, its season badges read **Match unconfirmed** instead of reporting SeaDex coverage. |
+| Magnifier | **Match needs review** | SeaDex Companion needs help identifying the correct anime or season. Until you confirm or correct the match, its season badges also read **Match needs review** instead of reporting SeaDex coverage. |
 | Up arrow | **Upgrade available** | SeaDex lists a better release than the one you own for at least one season. |
 | Warning | **Partially on SeaDex** | SeaDex lists releases for some seasons or episodes but not others, or ownership could not be confirmed. |
 | Minus | **Not on SeaDex** | There is no matching SeaDex listing, or SeaDex lists the title without any release. |

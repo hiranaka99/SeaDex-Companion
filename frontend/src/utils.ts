@@ -1,10 +1,10 @@
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
-import { upgradeAvailable, wantedParts } from '../../shared/download-plan.js'
-import { isUnmatched } from '../../shared/season-parts.js'
+import { wantedParts } from '../../shared/download-plan.js'
+import { titleStatus, upgradeAvailable } from '../../shared/season-status.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
-import type { CardStatus, GroupedCard, ResultItem } from './types.js'
+import type { GroupedCard, ResultItem } from './types.js'
 
 /** Short explanation for a background Usenet sweep that is waiting on paused providers or Prowlarr indexers. */
 export function usenetPauseText(
@@ -19,28 +19,6 @@ export function usenetPauseText(
   const names = [shown.slice(0, -1).join(', '), shown[shown.length - 1]].filter(Boolean).join(' and ')
   const cause = paused.every(pause => pause.rate_limited) ? 'rate limiting' : 'not responding'
   return `${names} ${paused.length > 1 ? 'are' : 'is'} ${cause}. Resuming in about ${wait}.`
-}
-
-/** Badge text shown on each card banner. */
-export const STATUS_LABEL: Record<CardStatus, string> = {
-  upgrade: 'Upgrade available',
-  best: 'Best owned',
-  missing: 'Not on SeaDex',
-  partial: 'Partially on SeaDex',
-  review: 'Match needs review',
-}
-
-export type SeasonStatus = 'upgrade' | 'best' | 'partial' | 'missing' | 'review'
-
-/**
- * How one season reads on its chip. It follows the same rules as the card status and the Details
- * view: an unconfirmed match is never shown as a SeaDex result, and a season SeaDex lists without
- * any release candidates (`uncovered`) reads as not on SeaDex.
- */
-export function seasonStatus(season: ResultItem): SeasonStatus {
-  if (isUnmatched(season)) return 'review'
-  if (season.status === 'missing' || season.status === 'uncovered') return 'missing'
-  return season.status
 }
 
 /**
@@ -71,10 +49,6 @@ export function providerNames(providers: (string | undefined)[]): string[] {
   return [...new Set(providers)]
     .filter((provider): provider is string => Boolean(provider))
     .map(provider => PROVIDER_LABEL[provider] || provider)
-}
-
-export function hasCardUpgrade(group: GroupedCard): boolean {
-  return group.seasons.some(upgradeAvailable)
 }
 
 /**
@@ -154,7 +128,7 @@ export { resultGroupKey }
  * even when each season maps to its own AniList entry.
  */
 export function groupResults(results: ResultItem[]): GroupedCard[] {
-  const map = new Map<number | string, GroupedCard>()
+  const map = new Map<number | string, Omit<GroupedCard, 'status'>>()
   for (const r of results) {
     const gid = resultGroupKey(r)
     if (!map.has(gid)) {
@@ -171,32 +145,18 @@ export function groupResults(results: ResultItem[]): GroupedCard[] {
         anilist_id: base,
         arr_url: r.arr_url,
         seasons: [],
-        status: 'upgrade',
       })
     }
     map.get(gid)!.seasons.push(r)
   }
 
-  const cards = [...map.values()]
-  for (const g of cards) {
+  return [...map.values()].map(g => {
     g.seasons.sort((a, b) => (a.season || 0) - (b.season || 0))
     // The card inherits its artwork from the first season result, but the
     // first season can have no AniList banner (or cover). Prefer the first
     // season that actually has one so the card still shows artwork.
     g.banner = g.seasons.find(s => s.banner)?.banner ?? g.banner
     g.image = g.seasons.find(s => s.image)?.image ?? g.image
-    // A card is partial whenever SeaDex has usable releases for some seasons
-    // but not all of them. This includes filler entries that exist on the site
-    // without any release candidates: the backend reports those seasons as
-    // missing/uncovered, while resolved seasons remain upgrade/best.
-    const st = g.seasons.map(r => r.status || 'upgrade')
-    const hasUnresolved = st.some(status => status === 'missing' || status === 'uncovered' || status === 'partial')
-    const hasResolved = st.some(status => status === 'upgrade' || status === 'best')
-    if (g.seasons.some(isUnmatched)) g.status = 'review'
-    else if (st.includes('partial') || (hasUnresolved && hasResolved)) g.status = 'partial'
-    else if (hasUnresolved) g.status = 'missing'
-    else if (st.includes('upgrade')) g.status = 'upgrade'
-    else g.status = 'best'
-  }
-  return cards
+    return { ...g, status: titleStatus(g.seasons) }
+  })
 }

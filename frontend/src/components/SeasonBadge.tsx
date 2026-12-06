@@ -1,86 +1,45 @@
-import { releaseOwned } from '../../../shared/download-plan'
-import { preferencesBlockAPart, privateOnly, seasonParts } from '../../../shared/season-parts'
+import { seasonParts } from '../../../shared/season-parts'
+import { partStatus, seasonStatus, type PartKind } from '../../../shared/season-status'
 import type { ResultItem } from '../types'
-import { seasonLabel, seasonStatus } from '../utils'
+import { seasonLabel } from '../utils'
 import { cx } from '../styles'
 import Icon, { type IconName } from './Icons'
 
-const TONES: Record<string, { classes: string; color: string; label: string; icon: IconName }> = {
-  upgrade: {
-    classes: 'border-line-strong bg-accent/15',
-    color: 'var(--color-accent-bright)',
-    label: 'Upgrade available',
-    icon: 'arrow-up',
-  },
-  best: {
-    classes: 'border-good/35 bg-good/12',
-    color: 'var(--color-good)',
-    label: 'Best owned',
-    icon: 'check',
-  },
-  alt: { classes: 'border-bad/35 bg-bad/12', color: 'var(--color-bad)', label: 'Alternative owned', icon: 'info' },
-  missing: {
-    classes: 'border-dashed border-line-strong bg-canvas-soft',
-    color: 'var(--color-muted)',
-    label: 'Not on SeaDex',
-    icon: 'minus',
-  },
-  partial: {
-    classes: 'border-warn/35 bg-warn/12',
-    color: 'var(--color-warn)',
-    label: 'Partially on SeaDex',
-    icon: 'alert',
-  },
+/** The colours and glyph of each reading; the words come from the season-status module. */
+const TONES: Record<PartKind, { classes: string; color: string; icon: IconName }> = {
+  upgrade: { classes: 'border-line-strong bg-accent/15', color: 'var(--color-accent-bright)', icon: 'arrow-up' },
+  best: { classes: 'border-good/35 bg-good/12', color: 'var(--color-good)', icon: 'check' },
+  alt: { classes: 'border-bad/35 bg-bad/12', color: 'var(--color-bad)', icon: 'info' },
+  missing: { classes: 'border-dashed border-line-strong bg-canvas-soft', color: 'var(--color-muted)', icon: 'minus' },
+  partial: { classes: 'border-warn/35 bg-warn/12', color: 'var(--color-warn)', icon: 'alert' },
   // The match itself is in doubt, so the chip says that instead of reporting SeaDex coverage.
-  review: {
-    classes: 'border-warn/45 bg-canvas-soft',
-    color: 'var(--color-warn)',
-    label: 'Match unconfirmed',
-    icon: 'search',
-  },
+  review: { classes: 'border-warn/45 bg-canvas-soft', color: 'var(--color-warn)', icon: 'search' },
 }
-
-const PREFERENCE_BLOCKED = { ...TONES.missing, label: 'Outside your preferences' }
-const PRIVATE_ONLY = { ...TONES.missing, label: 'No public release' }
 
 export default function SeasonBadge({
   season,
-  fallback,
   className,
   animeTitle = season.title,
   onSelect,
 }: {
   season: ResultItem
-  fallback: string
   className: string
   animeTitle?: string
   onSelect?: () => void
 }) {
-  const status = season.status ? seasonStatus(season) : fallback
-  const defaultTone =
-    status === 'missing' && preferencesBlockAPart(season)
-      ? PREFERENCE_BLOCKED
-      : status === 'missing' && privateOnly(season)
-        ? PRIVATE_ONLY
-        : TONES[status] || TONES.upgrade
-  // One segment per part SeaDex lists releases for, in layout order.
-  const parts = seasonParts(season).filter(part => part.releases.length > 0)
-  const split = parts.length > 1
-  const tones = parts.map(part => {
-    // Ownership against an unconfirmed match proves nothing, so every cour keeps the review tone.
-    if (status === 'review') return defaultTone
-    // An owned alternative only reads as a shortfall when it does not settle the season.
-    if (split && part.settled) return TONES.best
-    if (!part.settled && part.releases.some(({ release }) => release.kind === 'alt' && releaseOwned(release)))
-      return TONES.alt
-    return defaultTone
-  })
-  const tone = tones[0] || defaultTone
-  const mixed = tones.some(partTone => partTone !== tone)
+  // One segment per part SeaDex lists releases for, in layout order; the season's own reading without any.
+  const segments = seasonParts(season)
+    .filter(part => part.releases.length > 0)
+    .map(part => ({ part, reading: partStatus(season, part) }))
+  const readings = segments.length ? segments.map(segment => segment.reading) : [seasonStatus(season)]
+  const tones = readings.map(reading => TONES[reading.kind])
+  const tone = tones[0]
+  const mixed = readings.some(reading => reading.kind !== readings[0].kind)
   // Each named part says its name; the unnamed part's segment has no label.
-  const title = split
-    ? parts.map((part, index) => `${part.key ? part.name : ''}: ${tones[index].label}`).join('; ')
-    : tone.label
+  const title =
+    segments.length > 1
+      ? segments.map(({ part, reading }) => `${part.key ? part.name : ''}: ${reading.label}`).join('; ')
+      : readings[0].label
 
   const badgeClass = cx(
     className,
@@ -116,7 +75,7 @@ export default function SeasonBadge({
     >
       <span className="sr-only">{animeTitle} · </span>
       <span className="season-badge-glyphs mr-1 inline-flex items-center gap-0.5" aria-hidden="true">
-        {(tones.length ? tones : [defaultTone]).map((partTone, index) => (
+        {tones.map((partTone, index) => (
           <span key={index} className="inline-flex" style={{ color: partTone.color }}>
             <Icon name={partTone.icon} size={12} />
           </span>
