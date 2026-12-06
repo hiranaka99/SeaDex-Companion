@@ -5,7 +5,8 @@
 import type { Release, ResultItem, WholeRelease } from './contracts.js'
 import type { DownloadProtocol, DownloadSelectionRef } from './download-contracts.js'
 import type { EstimatableRelease } from './download-estimate.js'
-import { releaseForbidden, releaseOwned, torrentHashes } from './download-plan.js'
+import { releaseForbidden, torrentHashes } from './download-plan.js'
+import { releaseOwned } from './release-ownership.js'
 import { releaseIdentity } from './releases.js'
 
 /**

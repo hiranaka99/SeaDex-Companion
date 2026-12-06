@@ -61,15 +61,31 @@ test('a title carries one status: review first, then upgradable, best, and not o
     null,
     'A partly listed title has no single status',
   )
-  assert.equal(
-    titleTagState([season('uncovered')]),
-    null,
-    'Listed on SeaDex without releases is not the same as unlisted',
-  )
   // A season excluded from upgrades neither makes the title upgradable nor keeps it from being best.
   assert.equal(titleTagState([season('best'), season('upgrade', { season: 2, excluded: true })]), 'best')
   assert.equal(titleTagState([season('upgrade', { excluded: true })]), null)
   assert.equal(titleTagState([season('upgrade', { parts: [{ ignored: true }] })]), null)
+})
+
+test('a title is not on SeaDex when every season reads Not on SeaDex in the library', () => {
+  const noReleases = (changes: SeasonFields = {}) =>
+    season('uncovered', { parts: [{ outcome: 'no_releases' }], ...changes })
+  assert.equal(
+    titleTagState([noReleases(), noReleases({ season: 2 })]),
+    'unlisted',
+    'SeaDex entries that list no releases offer nothing',
+  )
+  assert.equal(titleTagState([season('missing'), noReleases({ season: 2 })]), 'unlisted')
+  assert.equal(
+    titleTagState([season('uncovered', { parts: [{ outcome: 'private_only' }] })]),
+    null,
+    'Releases on private trackers only are still on SeaDex',
+  )
+  assert.equal(
+    titleTagState([season('uncovered', { parts: [{ outcome: 'outside_preferences' }] })]),
+    null,
+    'Releases outside the preferences are still on SeaDex',
+  )
 })
 
 interface Call {

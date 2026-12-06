@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupResults, seasonStatus, upgradeDownloadEstimate } from '../frontend/src/utils.js'
-import { releaseQuality } from '../frontend/src/release-status.js'
+import { upgradeDownloadEstimate } from '../frontend/src/utils.js'
 import { displayTimeAgo } from '../frontend/src/datetime.js'
 import { DEFAULT_LIBRARY_FILTERS, libraryFiltersHash, parseLibraryFilters } from '../frontend/src/library-filters.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
@@ -41,22 +40,6 @@ const season = (overrides: SeasonFields = {}): ResultItem =>
     ...overrides,
   })
 
-test('a season chip, its card, and Details agree on what an uncovered season is', () => {
-  const uncovered = season({ status: 'uncovered', releases: [], best_group: null })
-  assert.equal(seasonStatus(uncovered), 'missing')
-  assert.equal(groupResults([uncovered])[0].status, 'missing')
-  assert.equal(releaseQuality(uncovered).label, 'Not on SeaDex')
-})
-
-test('an unconfirmed match never reads as a SeaDex result on its chip or card', () => {
-  const unmatched = season({ status: 'missing', match_status: 'unmatched', anilist_id: null, releases: [] })
-  assert.equal(seasonStatus(unmatched), 'review')
-  assert.equal(groupResults([unmatched])[0].status, 'review')
-  assert.equal(seasonStatus(season({ status: 'missing', anilist_id: null })), 'review')
-  assert.equal(seasonStatus(season({ status: 'best' })), 'best')
-  assert.equal(seasonStatus(season({ status: 'partial' })), 'partial')
-})
-
 test('the download estimate counts each torrent once and reports unknown sizes', () => {
   const shared = release({ info_hashes: ['b'.repeat(40)], size: 5000 })
   const estimate = upgradeDownloadEstimate([
@@ -72,7 +55,7 @@ test('library filters survive the URL round trip and ignore anything unrecognise
   const filters = {
     ...DEFAULT_LIBRARY_FILTERS,
     search: 'Vodes & co',
-    status: 'partial' as const,
+    statusFilter: 'partial' as const,
     source: 'Sonarr 4K',
     sort: 'size' as const,
     episodes: true,

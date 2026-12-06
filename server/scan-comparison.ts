@@ -1,8 +1,9 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
-import { mismatchedGroups, upgradeAvailable } from '../shared/download-plan.js'
+import { mismatchedGroups } from '../shared/release-ownership.js'
 import { describeRegression, describeReleaseChanges } from '../shared/release-changes.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, sameGroup, unavailableParts } from '../shared/season-parts.js'
+import { seasonStatus } from '../shared/season-status.js'
 
 const titleKey = (title: string): string =>
   title
@@ -121,11 +122,10 @@ function unavailableNames(result: ResultItem): Set<string> {
 export function describeResultChange(previous: ResultItem | null, current: ResultItem): string[] {
   if (!previous) return ['Newly added to your library']
   const details: string[] = []
-  // A season with an open upgrade was neither missing nor uncovered, whatever its stored status.
-  const from = upgradeAvailable(previous) ? 'upgrade' : previous.status
   const hasReleases = current.releases.length > 0
-  if (from === 'missing' && hasReleases) details.push('Now listed on seadex.moe')
-  else if (from === 'uncovered' && hasReleases) details.push('Releases now available on SeaDex')
+  const before = seasonStatus(previous)
+  if (before.history === 'missing' && hasReleases)
+    details.push(before.unavailable === 'not_listed' ? 'Now listed on seadex.moe' : 'Releases now available on SeaDex')
   const fromBest = (previous.best_group || '').trim()
   const toBest = (current.best_group || '').trim()
   if (toBest && toBest !== fromBest)

@@ -1,10 +1,12 @@
 import { NOTIFIED_FILE } from './paths.js'
 import { loadStringSet, writeJsonAtomic } from './persistence.js'
 import { describeResultChange, type ScanComparison } from './scan-comparison.js'
-import { fetchWithTimeout, sleep, scanRequests } from './http.js'
+import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { mismatchedGroups, upgradeAvailable, wantedParts } from '../shared/download-plan.js'
+import { wantedParts } from '../shared/download-plan.js'
+import { mismatchedGroups } from '../shared/release-ownership.js'
+import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
 import { groupKey } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
@@ -25,12 +27,12 @@ export function saveNotified(keys: Set<string>, file = NOTIFIED_FILE): void {
   writeJsonAtomic(file, [...keys].sort())
 }
 
-const DISCORD_EMBED_COLORS: Record<string, number> = {
+const DISCORD_EMBED_COLORS: Record<StatusKind, number> = {
   upgrade: 0xf1c40f,
   partial: 0xe67e22,
   best: 0x57f287,
   missing: 0xed4245,
-  uncovered: 0xed4245,
+  review: 0xed4245,
 }
 
 function truncateText(value: string, limit: number): string {
@@ -87,7 +89,7 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   if (notes && notes !== '-') fields.push({ name: 'Notes', value: truncateText(notes, 1024) })
   const embed: JsonObject = {
     title,
-    color: regression ? 0xed4245 : (DISCORD_EMBED_COLORS[result.status] ?? 0x5865f2),
+    color: regression ? 0xed4245 : DISCORD_EMBED_COLORS[seasonStatus(result).kind],
     author: { name: `SeaDex · ${result.arr ? sourceNameOf(result) : 'Library'}` },
     fields,
     footer: { text: 'seadex.moe' },
@@ -127,7 +129,7 @@ export async function sendToDiscord(
       )
       if (!response.ok) {
         const detail = (await response.text()).slice(0, 160)
-        throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`)
+        throw new Error(`${httpStatus(response)}${detail ? `: ${detail}` : ''}`)
       }
       sent += 1
       onSent?.(result)
@@ -191,7 +193,7 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
       },
       30_000,
     )
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) throw new Error(httpStatus(response))
     return true
   } catch (error) {
     log('ERROR', `Discord webhook failed for the import problem of ${problem.title}: ${errorMessage(error)}`)

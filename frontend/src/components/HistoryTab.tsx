@@ -1,29 +1,24 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
-import {
-  type CardStatus,
-  type LibraryFilterRequest,
-  type ResultItem,
-  type ScanHistoryChange,
-  type ScanHistoryEntry,
-} from '../types'
+import { type LibraryFilterRequest, type ResultItem, type ScanHistoryChange, type ScanHistoryEntry } from '../types'
 import Icon from './Icons'
 import { buttonBase, control, cx } from '../styles'
 import { displayDateTime } from '../datetime'
 import { sourceNameOf } from '../../../shared/arr-instances'
 import { STATUS_PRESENTATION } from '../status-presentation'
+import { savedHistoryStatus } from '../../../shared/season-status'
 import {
   changeTypeLabel,
   groupChanges,
   historyDetails,
   historyStatus,
-  historyStatusKind,
-  historyStatusLabel as statusLabel,
   matchesHistoryQuery,
   pluralize,
+  scanStatusTotals,
   scanTimes,
   sectionRows,
   summarizeChanges,
+  upgradeSeasonCount,
   visitDigest,
   type HistoryRow,
 } from '../history'
@@ -60,10 +55,11 @@ const summaryTone: Record<string, string> = {
 }
 /** Header totals open the library with the matching filter; "uncovered" is counted with "missing" there. */
 const totalFilters: Record<string, LibraryFilterRequest> = {
-  upgrade: { status: 'upgrade' },
-  best: { status: 'best' },
-  missing: { status: 'missing' },
-  partial: { status: 'partial' },
+  upgrade: { statusFilter: 'upgrade' },
+  best: { statusFilter: 'best' },
+  missing: { statusFilter: 'missing' },
+  partial: { statusFilter: 'partial' },
+  review: { statusFilter: 'review' },
 }
 const outcomeLabel: Record<string, string> = { failed: 'Failed', partial: 'Partial', cancelled: 'Cancelled' }
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -159,8 +155,10 @@ function TitleLink({
   )
 }
 
-function StatusMark({ status, label, strong }: { status: string; label: string; strong: boolean }) {
-  const glyph = STATUS_PRESENTATION[historyStatusKind(status) as CardStatus]
+/** A status as `historyStatus` reads it: a season-status kind, or a string history does not know and shows bare. */
+function StatusMark({ saved, label, strong }: { saved: string; label: string; strong: boolean }) {
+  const kind = savedHistoryStatus(saved)
+  const glyph = kind && STATUS_PRESENTATION[kind]
   return (
     <span className={cx('inline-flex items-center gap-1', strong && 'font-bold', strong ? glyph?.tone : 'text-muted')}>
       {glyph && <Icon name={glyph.icon} size={13} className={cx('shrink-0', !strong && glyph.tone)} />}
@@ -175,7 +173,7 @@ function StatusLine({ change }: { change: ScanHistoryChange }) {
   if (!status.changed)
     return (
       <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-        <StatusMark status={status.to} label={status.toLabel} strong={false} />
+        <StatusMark saved={status.to} label={status.toLabel} strong={false} />
         <span aria-hidden="true">·</span>
         <span>unchanged</span>
       </p>
@@ -191,7 +189,7 @@ function StatusLine({ change }: { change: ScanHistoryChange }) {
           <span className="sr-only">to</span>
         </>
       )}
-      <StatusMark status={status.to} label={status.toLabel} strong />
+      <StatusMark saved={status.to} label={status.toLabel} strong />
     </p>
   )
 }
@@ -664,13 +662,11 @@ function VisitSummary({
   onShowAttention,
   onOpenLibrary,
 }: VisitSummaryProps) {
-  const digest = useMemo(() => visitDigest(scans, seenId), [scans, seenId])
+  // Once the library has loaded, the digest keeps only what is still true of it.
+  const currentResult = library.known ? library.currentResult : undefined
+  const digest = useMemo(() => visitDigest(scans, seenId, currentResult), [scans, seenId, currentResult])
   if (!digest) return null
-  // Once the library has loaded, keep only what is still true of it.
-  const stillIs = (change: ScanHistoryChange, status: string) =>
-    !library.known || library.currentResult(change)?.status === status
-  const upgrades = digest.upgrades.filter(change => stillIs(change, 'upgrade'))
-  const resolved = digest.resolved.filter(change => stillIs(change, 'best'))
+  const { upgrades, resolved } = digest
   const failed = digest.attention.filter(scan => scan.outcome === 'failed').length
   const incomplete = digest.attention.length - failed
   const newest = digest.scans[0]
@@ -709,7 +705,7 @@ function VisitSummary({
     )
   }
   const calm = !upgrades.length && !resolved.length && !digest.attention.length
-  const upgradeCount = results.filter(result => result.status === 'upgrade').length
+  const upgradeCount = upgradeSeasonCount(results)
   return (
     <section
       aria-labelledby="history-digest-title"
@@ -957,12 +953,7 @@ export default function HistoryTab({
         Object.values(scan.counts || {}).some(count => count > 0),
     )
     if (!last) return []
-    const merged = new Map<string, number>()
-    for (const [status, count] of Object.entries(last.counts)) {
-      const kind = historyStatusKind(status)
-      if (count > 0) merged.set(kind, (merged.get(kind) || 0) + count)
-    }
-    return [...merged].map(([status, count]) => ({ status, count, label: lowerFirst(statusLabel[status] || status) }))
+    return scanStatusTotals(last.counts).map(total => ({ ...total, label: lowerFirst(total.label) }))
   }, [scans])
   const resetFilters = () => {
     setQuery('')
@@ -997,13 +988,13 @@ export default function HistoryTab({
             <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
               <span>As of the last completed scan:</span>
               {totals.map((total, index) => (
-                <span key={total.status} className="inline-flex items-center gap-x-1.5">
-                  {totalFilters[total.status] ? (
+                <span key={total.kind} className="inline-flex items-center gap-x-1.5">
+                  {totalFilters[total.kind] ? (
                     <button
                       type="button"
                       className="touch-target cursor-pointer text-ink underline decoration-line-strong underline-offset-2 hover:text-accent-bright hover:decoration-current"
                       aria-label={`${total.count.toLocaleString()} ${total.label}, show in the library`}
-                      onClick={() => onOpenLibrary(totalFilters[total.status])}
+                      onClick={() => onOpenLibrary(totalFilters[total.kind])}
                     >
                       {total.count.toLocaleString()} {total.label}
                     </button>

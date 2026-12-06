@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { mismatchedGroups } from '../../../shared/download-plan'
+import { mismatchedGroups } from '../../../shared/release-ownership'
 import type { ResultItem } from '../types'
-import { releaseQuality, unavailableText, type ReleasePart } from '../release-status'
+import { seasonUnavailableText, unavailableText, type ReleasePart } from '../release-status'
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
 import Icon from './Icons'
-import DetailsQuality, { QUALITY_ICONS, QUALITY_TONES } from './DetailsQuality'
+import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
 
 import { releaseIdentity } from '../../../shared/releases'
 import { seasonParts } from '../../../shared/season-parts'
+import { partStatus, seasonStatus } from '../../../shared/season-status'
 
 export function detailsSeasonName(season: ResultItem): string {
   return season.arr === 'Radarr' || season.season === 0
@@ -77,17 +78,16 @@ export default function DetailsSeason({
   const unnamed = parts.find(part => !part.key)
   const split = namedParts.length > 0
   const seasonName = detailsSeasonName(r)
-  const quality = releaseQuality(r)
+  const seasonReading = seasonStatus(r)
+  const precise = seasonReading.precise
   const ignored = Boolean(r.excluded)
   const mismatched = mismatchedGroups(r)
   // A season of a matched title is matched on its own; anything else needs the title's match.
   const seasonMatch = r.arr === 'Sonarr' && !!r.season && r.group_id !== null
   // Results without a link per part name only the season's.
   const seadexUrl = parts.some(part => part.url) ? unnamed?.url : r.url || undefined
-  // Why SeaDex offers a season without cours nothing; results saved without the reason say it from the status.
-  const seasonUnavailable =
-    (unnamed && unavailableText(r, unnamed)) ||
-    (r.status === 'uncovered' ? 'This season has no releases on SeaDex.' : 'Not listed on seadex.moe.')
+  // Why SeaDex offers a season without cours nothing.
+  const seasonUnavailable = seasonUnavailableText(r)
   // Parts are ignored only where they have releases for bulk downloads to leave out.
   const ignoredParts = parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name)
   const activeReleases = view.activeReleases.join(',')
@@ -166,7 +166,7 @@ export default function DetailsSeason({
   const matchLabel = seasonMatch
     ? `${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`
     : 'Choose AniList match'
-  const partStatuses = new Map(namedParts.map(part => [part.key, releaseQuality(r, part)]))
+  const partStatuses = new Map(namedParts.map(part => [part.key, partStatus(r, part).precise]))
   const seasonLinks = [
     ...(seadexUrl ? [seadexUrl] : []).map(url => (
       <a
@@ -205,7 +205,7 @@ export default function DetailsSeason({
       tabIndex={-1}
       className="details-season min-w-0"
       aria-label={seasonName}
-      data-needs-review={quality.kind === 'review' || undefined}
+      data-needs-review={precise.kind === 'review' || undefined}
     >
       <details
         className="details-season-disclosure"
@@ -219,12 +219,12 @@ export default function DetailsSeason({
         <summary
           className="details-summary cursor-pointer"
           // A short name for the control; the ownership lines are its description.
-          aria-label={`${seasonName}: ${quality.label}`}
+          aria-label={`${seasonName}: ${precise.label}`}
           aria-describedby={ownershipId}
         >
           <span className="details-summary-title">
             <span className="details-season-name">{seasonName}</span>
-            <DetailsQuality status={quality} />
+            <DetailsReading reading={precise} />
           </span>
           <span id={ownershipId} className="details-summary-body">
             {split && r.precise_part_ownership ? (
@@ -237,9 +237,9 @@ export default function DetailsSeason({
                     return (
                       <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
                         <Icon
-                          name={QUALITY_ICONS[status.kind]}
+                          name={PRECISE_ICONS[status.kind]}
                           size={13}
-                          className={cx('details-owned-cour-glyph', QUALITY_TONES[status.kind])}
+                          className={cx('details-owned-cour-glyph', PRECISE_TONES[status.kind])}
                         />
                         <span className="sr-only">{status.label}, </span>
                         <span className="details-owned-cour-text">
@@ -282,7 +282,7 @@ export default function DetailsSeason({
               to try again.
             </p>
           )}
-          {quality.kind === 'review' && (
+          {precise.kind === 'review' && (
             <div className="details-review-prompt">
               <p className="m-0 text-sm text-ink">
                 {seasonMatch
@@ -310,9 +310,7 @@ export default function DetailsSeason({
               )}
             </div>
           )}
-          {!split && quality.kind !== 'review' && (r.status === 'missing' || r.status === 'uncovered') && (
-            <p className="mb-3 text-sm text-muted">{seasonUnavailable}</p>
-          )}
+          {!split && seasonUnavailable && <p className="mb-3 text-sm text-muted">{seasonUnavailable}</p>}
           {!split && <RecommendationNotes notes={r.notes} />}
           {split && !r.precise_part_ownership && r.have.length > 0 && (
             <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
@@ -330,11 +328,14 @@ export default function DetailsSeason({
               <span className="min-w-0">Free space is checked before anything here is sent.</span>
             </p>
           )}
-          {!split && !unnamed?.releases.length && r.status !== 'missing' && r.status !== 'uncovered' && (
-            <p className="mb-3 text-sm text-muted">
-              No release details are available. Run a new library scan to refresh this title.
-            </p>
-          )}
+          {!split &&
+            !unnamed?.releases.length &&
+            seasonReading.kind !== 'missing' &&
+            seasonReading.kind !== 'review' && (
+              <p className="mb-3 text-sm text-muted">
+                No release details are available. Run a new library scan to refresh this title.
+              </p>
+            )}
           {!!unnamed?.releases.length && <div key="season">{renderReleases(unnamed.releases)}</div>}
           {namedParts.map((part, partIndex) => {
             const partStatus = partStatuses.get(part.key)!
@@ -355,7 +356,7 @@ export default function DetailsSeason({
                 <summary className="details-summary cursor-pointer" aria-label={`${part.name}: ${partStatus.label}`}>
                   <span className="details-summary-title">
                     <span className="details-season-name">{part.name}</span>
-                    <DetailsQuality status={partStatus} />
+                    <DetailsReading reading={partStatus} />
                   </span>
                   {/* The season summary above already names the files of every part. */}
                   {(partIgnored || partManual) && (
@@ -398,7 +399,7 @@ export default function DetailsSeason({
             aria-label={`${seasonName} options`}
           >
             {seasonLinks}
-            {r.arr === 'Sonarr' && !!r.season && quality.kind !== 'review' && (
+            {r.arr === 'Sonarr' && !!r.season && precise.kind !== 'review' && (
               <button
                 type="button"
                 className={cx(

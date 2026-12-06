@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { PartOutcome, Release, ResultItem } from '../shared/contracts.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
-import { releaseOverview, releaseQuality, unavailableText } from '../frontend/src/release-status.js'
+import { releaseOverview, unavailableText } from '../frontend/src/release-status.js'
+import { partStatus, seasonStatus } from '../shared/season-status.js'
 import { seasonResult, type PartFixture } from './support/results.js'
 
 const best: Release = {
@@ -58,9 +59,9 @@ const part = (result: ResultItem, key: string) => {
 }
 
 test('best ownership requires every cour, and a matching alternative cannot imply best', () => {
-  assert.equal(releaseQuality(split).kind, 'upgrade')
-  assert.equal(releaseQuality(split, part(split, 'Cour 1')).kind, 'best')
-  assert.equal(releaseQuality(split, part(split, 'Cour 2')).kind, 'upgrade')
+  assert.equal(seasonStatus(split).precise.kind, 'upgrade')
+  assert.equal(partStatus(split, part(split, 'Cour 1')).precise.kind, 'best')
+  assert.equal(partStatus(split, part(split, 'Cour 2')).precise.kind, 'upgrade')
   const ownsAlternative = seasonResult({
     ...fields,
     status: 'upgrade',
@@ -68,25 +69,25 @@ test('best ownership requires every cour, and a matching alternative cannot impl
     releases: [best, { ...best, kind: 'alt', releaseGroup: 'Other', ownership: 'named' }],
     parts: [{ holders: ['Other'] }],
   })
-  assert.equal(releaseQuality(ownsAlternative).label, 'Upgrade available')
+  assert.equal(seasonStatus(ownsAlternative).precise.label, 'Upgrade available')
 })
 
 test('complete ownership is not inferred from groups found in some cour files', () => {
   const incomplete = splitSeason({}, [splitParts[0], { key: 'Cour 2', holders: [], partialHolders: ['sam'] }])
   assert.deepEqual(part(incomplete, 'Cour 2').partialHolders, ['sam'])
-  assert.equal(releaseQuality(incomplete, part(incomplete, 'Cour 2')).kind, 'upgrade')
+  assert.equal(partStatus(incomplete, part(incomplete, 'Cour 2')).precise.kind, 'upgrade')
   assert.notEqual(releaseOverview([incomplete], 'Sonarr').kind, 'best')
   const unscoped = splitSeason({ precise_part_ownership: false, have: ['sam'] })
-  assert.notEqual(releaseQuality(unscoped, part(unscoped, 'Cour 1')).kind, 'best')
+  assert.notEqual(partStatus(unscoped, part(unscoped, 'Cour 1')).precise.kind, 'best')
   const legacyBest = splitSeason({ precise_part_ownership: false, have: ['sam'], status: 'best' })
-  assert.notEqual(releaseQuality(legacyBest, part(legacyBest, 'Cour 1')).kind, 'best')
+  assert.notEqual(partStatus(legacyBest, part(legacyBest, 'Cour 1')).precise.kind, 'best')
   assert.notEqual(
     releaseOverview([legacyBest], 'Sonarr').kind,
     'best',
     'Legacy season-wide group names do not prove each cour is complete',
   )
   assert.equal(
-    releaseQuality(legacyBest).label,
+    seasonStatus(legacyBest).precise.label,
     'Ownership unconfirmed',
     'Without groups named per episode, ownership is judged from the season and stays unconfirmed',
   )
@@ -107,7 +108,7 @@ test('a complete best alternative for each cour is sufficient, even with multipl
       { key: 'Cour 2', settled: true, holders: ['sam'] },
     ],
   )
-  assert.equal(releaseQuality(owned).label, 'Best owned')
+  assert.equal(seasonStatus(owned).precise.label, 'Best owned')
   assert.equal(releaseOverview([owned], 'Sonarr').title, 'Best release owned')
   const ignored = seasonResult({
     ...owned,
@@ -117,7 +118,7 @@ test('a complete best alternative for each cour is sufficient, even with multipl
       { key: 'Cour 2', settled: true, holders: ['sam'], ignored: true },
     ],
   })
-  assert.equal(releaseQuality(ignored).kind, 'best', 'Exclusions change download scope, not quality')
+  assert.equal(seasonStatus(ignored).precise.kind, 'best', 'Exclusions change download scope, not quality')
 })
 
 test('unavailable cours and their current files stay visible and cannot turn the season green', () => {
@@ -132,17 +133,17 @@ test('unavailable cours and their current files stay visible and cannot turn the
   )
   assert.equal(unavailableText(partial, cours[1]), 'Not listed on SeaDex')
   assert.deepEqual(cours[1].partialHolders, ['Other'])
-  assert.equal(releaseQuality(partial, cours[1]).kind, 'missing')
+  assert.equal(partStatus(partial, cours[1]).precise.kind, 'missing')
   assert.equal(releaseOverview([partial, season], 'Sonarr').kind, 'partial')
 })
 
 test('missing episodes and uncertain mappings override best group names', () => {
   const incomplete = { ...season, missing_episode_count: 2 }
-  assert.equal(releaseQuality(incomplete).kind, 'incomplete')
+  assert.equal(seasonStatus(incomplete).precise.kind, 'incomplete')
   assert.equal(releaseOverview([season, incomplete], 'Sonarr').title, 'Your library has missing episodes')
   const unmatched = { ...season, status: 'upgrade' as const, match_status: 'unmatched' as const }
-  assert.equal(releaseQuality(unmatched).kind, 'review')
-  assert.equal(releaseQuality(unmatched).label, 'Match needs review')
+  assert.equal(seasonStatus(unmatched).precise.kind, 'review')
+  assert.equal(seasonStatus(unmatched).precise.label, 'Match needs review')
   assert.deepEqual(seasonParts(unmatched), [], 'An unmatched season shows no parts')
   const summary = releaseOverview([unmatched, season], 'Sonarr')
   assert.equal(summary.title, '1 season needs a match review')
@@ -155,7 +156,7 @@ test('summaries use movie terminology and do not claim ownership without release
     releaseOverview([movie, { ...movie, key: 'other' }], 'Radarr').title,
     'Best releases owned for all 2 movies',
   )
-  assert.equal(releaseQuality({ ...season, releases: [] }).kind, 'partial')
+  assert.equal(seasonStatus({ ...season, releases: [] }).precise.kind, 'partial')
   const missing = { ...season, status: 'missing' as const, releases: [] }
   assert.equal(releaseOverview([missing], 'Sonarr').title, 'No releases found on SeaDex')
 })
@@ -171,7 +172,7 @@ describe('a part is described by its outcome', () => {
   for (const { outcome, label } of cases)
     test(`${outcome} reads "${label}"`, () => {
       const result = splitSeason({ status: 'partial' }, [splitParts[0], { key: 'Cour 2', outcome }])
-      assert.deepEqual(releaseQuality(result, part(result, 'Cour 2')), { kind: 'missing', label })
+      assert.deepEqual(partStatus(result, part(result, 'Cour 2')).precise, { kind: 'missing', label })
     })
 
   test('a part need not be called a cour to be a part', () => {
@@ -189,13 +190,13 @@ describe('a part is described by its outcome', () => {
       seasonParts(result).map(cour => cour.name),
       ['Part 1', 'Part 2'],
     )
-    assert.equal(releaseQuality(result, part(result, 'Part 2')).label, 'Not on SeaDex')
+    assert.equal(partStatus(result, part(result, 'Part 2')).precise.label, 'Not on SeaDex')
   })
 
   test("a single-part season's unnamed part gives its own outcome", () => {
     const result = seasonResult({ ...fields, status: 'missing', parts: [{ outcome: 'private_only' }] })
-    assert.equal(releaseQuality(result, part(result, '')).label, 'No public release')
-    assert.equal(releaseQuality(result).label, 'No public release')
+    assert.equal(partStatus(result, part(result, '')).precise.label, 'No public release')
+    assert.equal(seasonStatus(result).precise.label, 'No public release')
   })
 })
 
@@ -236,7 +237,7 @@ describe('a season is described by what its parts say', () => {
   for (const { name, outcomes, label, title } of cases)
     test(name, () => {
       const result = missing(outcomes)
-      assert.equal(releaseQuality(result).label, label)
+      assert.equal(seasonStatus(result).precise.label, label)
       assert.equal(releaseOverview([result], 'Sonarr').title, title)
     })
 
@@ -267,8 +268,8 @@ describe('preferences and episode numbering', () => {
         { key: 'Cour 2', settled: true, holders: ['sam'] },
       ],
     )
-    assert.equal(releaseQuality(result, part(result, 'Cour 2')).label, 'Best owned')
-    assert.equal(releaseQuality(result).label, 'Best owned')
+    assert.equal(partStatus(result, part(result, 'Cour 2')).precise.label, 'Best owned')
+    assert.equal(seasonStatus(result).precise.label, 'Best owned')
   })
 
   test('a part whose SeaDex pick is ruled out only for its episode numbering keeps its upgrade', () => {
@@ -278,8 +279,8 @@ describe('preferences and episode numbering', () => {
         { ...best, part: 'Cour 2', excluded_by: 'Episode numbering differs', excluded_kind: 'episode_order' },
       ],
     })
-    assert.equal(releaseQuality(result, part(result, 'Cour 2')).label, 'Upgrade available')
-    assert.equal(releaseQuality(result).label, 'Upgrade available')
+    assert.equal(partStatus(result, part(result, 'Cour 2')).precise.label, 'Upgrade available')
+    assert.equal(seasonStatus(result).precise.label, 'Upgrade available')
   })
 })
 

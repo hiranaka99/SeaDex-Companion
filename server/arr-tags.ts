@@ -1,4 +1,4 @@
-import { api, fetchWithTimeout } from './http.js'
+import { api, fetchWithTimeout, httpStatus } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { arrApiBase, type OutOfScopeItem } from './library.js'
@@ -6,6 +6,7 @@ import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstanc
 import { libraryItemKey } from './user-rules.js'
 import { wantedParts } from '../shared/download-plan.js'
 import { isUnmatched } from '../shared/season-parts.js'
+import { offeredNothing, seasonStatus } from '../shared/season-status.js'
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
@@ -22,15 +23,18 @@ const EDIT_BATCH = 500
 /**
  * Sonarr and Radarr tag whole titles, so the seasons of a title share one state. A match that
  * needs review outranks everything, because no other status is trustworthy until it is confirmed.
- * Seasons excluded from upgrades neither make a title upgradable nor keep it from being best.
+ * Seasons excluded from upgrades neither make a title upgradable nor keep it from being best. A title is not on
+ * SeaDex when SeaDex itself offers every season nothing (not listed, no releases or none in scope), whatever the
+ * ignore rules; a season whose releases the settings leave out is still on SeaDex.
  */
 export function titleTagState(seasons: ResultItem[]): TagState | null {
   if (!seasons.length) return null
   if (seasons.some(isUnmatched)) return 'review'
   if (seasons.some(season => wantedParts(season).length > 0)) return 'upgrade'
-  const counted = seasons.filter(season => !season.excluded)
-  if (counted.length && counted.every(season => season.status === 'best')) return 'best'
-  if (seasons.every(season => season.status === 'missing')) return 'unlisted'
+  const readings = seasons.map(season => ({ season, reading: seasonStatus(season) }))
+  const counted = readings.filter(({ season }) => !season.excluded)
+  if (counted.length && counted.every(({ reading }) => reading.kind === 'best')) return 'best'
+  if (readings.every(({ reading }) => offeredNothing(reading))) return 'unlisted'
   return null
 }
 
@@ -47,7 +51,7 @@ async function arrWrite(
   })
   if (!response.ok) {
     await response.body?.cancel()
-    throw new Error(`${instance.name} rejected ${method} ${new URL(url).pathname} (HTTP ${response.status})`)
+    throw new Error(`${instance.name} rejected ${method} ${new URL(url).pathname} (${httpStatus(response)})`)
   }
   try {
     return (await response.json()) as JsonObject

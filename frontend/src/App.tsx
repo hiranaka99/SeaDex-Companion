@@ -193,7 +193,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   onResultOpened={handleResultOpened}
                   results={library.results}
                   config={libraryConfig}
-                  status={status}
+                  scanStatus={status}
                   lastRun={library.lastRun}
                   onScan={() => void handleScan()}
                   loading={library.resultsLoading}

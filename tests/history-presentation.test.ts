@@ -8,13 +8,16 @@ import {
   historyStatusText,
   matchesHistoryQuery,
   pluralize,
+  scanStatusTotals,
   scanTimes,
   sectionRows,
   summarizeChanges,
+  upgradeSeasonCount,
   visitDigest,
 } from '../frontend/src/history.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
 import type { ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
+import { resultItem } from './support/season-result.js'
 
 const change = (overrides: Partial<ScanHistoryChange> = {}): ScanHistoryChange => ({
   key: 'Sonarr:item1:2',
@@ -67,6 +70,17 @@ test('history uses the library status names and only emphasizes a status that ch
     changed: true,
   })
   assert.equal(historyStatus(change({ type: 'new', from: null, to: 'uncovered' }))?.to, 'missing')
+  assert.equal(historyStatusText(change({ type: 'new', from: null, to: 'review' })), 'Match needs review')
+  assert.equal(historyStatusText(change({ from: 'uncovered', to: 'missing' })), 'Not on SeaDex · unchanged')
+})
+
+test("a scan's status counts read as the library names them, with older saved statuses merged in", () => {
+  assert.deepEqual(scanStatusTotals({ upgrade: 2, best: 0, missing: 3, uncovered: 1, review: 1, unknown: 1 }), [
+    { kind: 'upgrade', count: 2, label: 'Upgrade available' },
+    { kind: 'missing', count: 4, label: 'Not on SeaDex' },
+    { kind: 'review', count: 1, label: 'Match needs review' },
+    { kind: 'unknown', count: 1, label: 'unknown' },
+  ])
 })
 
 test('legacy history without details adds a line only when it names a release or a recommendation edit', () => {
@@ -212,4 +226,36 @@ test('the visit digest nets each title across the scans since the last visit', (
   )
   assert.equal(visitDigest(scans, 'expired')!.scans.length, 4, 'A visit older than the history covers all of it')
   assert.equal(visitDigest([], 'seen'), null)
+})
+
+test('a partial season recorded as an upgrade stays in the digest while it still has one', () => {
+  const scans: ScanHistoryEntry[] = [
+    {
+      id: 'newest',
+      run_at: '2026-11-22 10:00:00',
+      counts: {},
+      changes: [change({ key: 'partial', type: 'upgrade', from: 'partial', to: 'upgrade' })],
+    },
+  ]
+  const partial = (upgrade: boolean) => () =>
+    resultItem({ key: 'partial', status: 'partial', upgrade_available: upgrade, anilist_id: 1 })
+  assert.deepEqual(
+    visitDigest(scans, null, partial(true))!.upgrades.map(entry => entry.key),
+    ['partial'],
+    'The partial season still has an upgrade',
+  )
+  assert.deepEqual(visitDigest(scans, null, partial(false))!.upgrades, [], 'Its upgrade is gone')
+  assert.deepEqual(visitDigest(scans, null, () => undefined)!.upgrades, [], 'It left the library')
+})
+
+test('the upgrade count counts every season with an upgrade available, partial ones too', () => {
+  assert.equal(
+    upgradeSeasonCount([
+      resultItem({ key: 'upgrade', status: 'upgrade', anilist_id: 1 }),
+      resultItem({ key: 'partial', status: 'partial', upgrade_available: true, anilist_id: 2 }),
+      resultItem({ key: 'partial-only', status: 'partial', anilist_id: 3 }),
+      resultItem({ key: 'best', status: 'best', anilist_id: 4 }),
+    ]),
+    2,
+  )
 })

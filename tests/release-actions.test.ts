@@ -12,6 +12,7 @@ import { availabilityKey } from '../frontend/src/usenet-observation.js'
 import { createReleaseActions, type ReleaseActionsPorts, type RowView } from '../frontend/src/release-actions.js'
 import type { DownloadEntry } from '../frontend/src/download-entry.js'
 import type { Config, GroupedCard } from '../frontend/src/types.js'
+import { titleStatus } from '../shared/season-status.js'
 import { seasonResult } from './support/results.js'
 
 // Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
@@ -75,7 +76,7 @@ const cardOf = (seasons: ResultItem[]): GroupedCard => ({
   anilist_id: 1,
   arr_url: null,
   seasons,
-  status: 'upgrade',
+  titleStatus: titleStatus(seasons),
 })
 
 const usenetRow = (

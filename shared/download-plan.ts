@@ -1,7 +1,9 @@
 import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
 import type { ExclusionKind, Ownership, PartRecord } from './contracts.js'
-import { groupKey, seasonPart, seasonParts } from './season-parts.js'
+import { releaseOwned } from './release-ownership.js'
+import { seasonPart, seasonParts } from './season-parts.js'
+import { upgradeAvailable } from './season-status.js'
 
 export type { Ownership }
 
@@ -49,39 +51,9 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   releases: R[]
 }
 
-/**
- * SeaDex lists a better release for this season than the library holds. A fact about the catalog and the
- * library, whatever the user has ignored: the card, the Upgrade filter, history and regressions ask this.
- */
-export const upgradeAvailable = (season: Pick<RecommendationSeason, 'status' | 'upgrade_available'>): boolean =>
-  season.status === 'upgrade' || (season.status === 'partial' && season.upgrade_available === true)
-
 /** Whether the user ignored this release's season, or its part of the season. */
 export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>
   season.excluded === true || Boolean(seasonPart(season, release.part)?.ignored)
-
-/** Why the library holds this listed release, or does not, as the assessment decided it. */
-export const releaseOwnership = (release: Pick<RecommendationRelease, 'ownership'>): Ownership =>
-  release.ownership ?? 'none'
-
-/**
- * Whether the library holds this listed release. A file-size match proves ownership whatever the files are named;
- * a size mismatch disproves it even when the release group name matches, and so does a match with another release
- * by the same group.
- */
-export function releaseOwned(release: Pick<RecommendationRelease, 'ownership'>): boolean {
-  const ownership = releaseOwnership(release)
-  return ownership === 'verified' || ownership === 'named'
-}
-
-/** The release groups whose files of some part of the season differ in size from what SeaDex lists, each once. */
-export function mismatchedGroups(season: Pick<RecommendationSeason, 'releases'>): string[] {
-  const groups = new Map<string, string>()
-  for (const release of season.releases)
-    if (releaseOwnership(release) === 'mismatched' && !groups.has(groupKey(release.releaseGroup)))
-      groups.set(groupKey(release.releaseGroup), release.releaseGroup)
-  return [...groups.values()]
-}
 
 /** Whether bulk download may offer this release: SeaDex's best releases and the preferred target, minus exclusions. */
 export const releaseOffered = (release: Pick<RecommendationRelease, 'kind' | 'target' | 'excluded_by'>): boolean =>

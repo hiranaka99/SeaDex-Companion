@@ -8,6 +8,7 @@ import {
   type ProwlarrIndexer,
 } from './prowlarr.js'
 import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
+import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
 import { fileListSources, resolveUsenetCopies, searchInBackground } from './usenet-copies.js'
@@ -99,9 +100,12 @@ export function usenetSearchSweepEligible(config: Config): boolean {
   return config.prowlarr_background_search && usenetReady && readiness.prowlarr
 }
 
-/** Results the user is most likely to download from are checked first; owned best releases last. */
-const STATUS_PRIORITY: Partial<Record<ResultItem['status'], number>> = { missing: 0, partial: 0, upgrade: 1, best: 3 }
-const statusPriority = (result: ResultItem) => STATUS_PRIORITY[result.status] ?? 2
+/**
+ * Results the user is most likely to download from are checked first: seasons not or partly on SeaDex, then upgrades,
+ * and owned best releases last. A partial season with an upgrade available is checked with the partial ones.
+ */
+const STATUS_PRIORITY: Record<StatusKind, number> = { missing: 0, partial: 0, review: 0, upgrade: 1, best: 2 }
+const statusPriority = (result: ResultItem) => STATUS_PRIORITY[seasonStatus(result).kind]
 
 /**
  * Releases the sweep should check, in priority order, without ignored seasons or parts, and without releases

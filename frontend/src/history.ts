@@ -1,5 +1,6 @@
-import type { ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
+import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import { parseTimestamp } from '../../shared/datetime-format.js'
+import { savedHistoryStatus, seasonHistoryStatus, STATUS_LABEL, upgradeAvailable } from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
 /** Change types in the order a reader cares about them: actionable first, bookkeeping last. */
@@ -135,16 +136,30 @@ export function scanTimes(
   }
 }
 
-/** The library's own status names, so history and the library never describe one state two ways. */
-export const historyStatusLabel: Record<string, string> = {
-  upgrade: 'Upgrade available',
-  best: 'Best owned',
-  missing: 'Not on SeaDex',
-  uncovered: 'Not on SeaDex',
-  partial: 'Partially on SeaDex',
+/**
+ * A status saved in history as the library reads and names it ("uncovered", saved by older scans, reads as Not on
+ * SeaDex), so history and the library never describe one state two ways; a string history does not know is shown as
+ * saved.
+ */
+function savedStatus(saved: string): { kind: string; label: string } {
+  const kind = savedHistoryStatus(saved)
+  return kind ? { kind, label: STATUS_LABEL[kind] } : { kind: saved, label: saved }
 }
-/** History stores the scanner's status; "uncovered" is shown as the library shows it. */
-export const historyStatusKind = (status: string): string => (status === 'uncovered' ? 'missing' : status)
+
+/** A scan's counts of seasons by status, as the library names them, in the scan's order and each kind once. */
+export function scanStatusTotals(
+  counts: Record<string, number>,
+): Array<{ kind: string; count: number; label: string }> {
+  const totals = new Map<string, { kind: string; count: number; label: string }>()
+  for (const [saved, count] of Object.entries(counts)) {
+    if (count <= 0) continue
+    const { kind, label } = savedStatus(saved)
+    const total = totals.get(kind)
+    if (total) total.count += count
+    else totals.set(kind, { kind, count, label })
+  }
+  return [...totals.values()]
+}
 
 export interface HistoryStatus {
   /** The status before this scan, or null when the title is new or the status did not change. */
@@ -158,13 +173,14 @@ export interface HistoryStatus {
 export function historyStatus(change: ScanHistoryChange): HistoryStatus | null {
   const { from, to } = change
   if (change.type === 'removed' || !to) return null
-  const label = (status: string) => historyStatusLabel[status] || status
-  const changed = Boolean(from) && from !== to
+  const before = from ? savedStatus(from) : null
+  const after = savedStatus(to)
+  const changed = !!before && before.kind !== after.kind
   return {
     from: changed ? from : null,
-    fromLabel: changed && from ? label(from) : null,
-    to: historyStatusKind(to),
-    toLabel: label(to),
+    fromLabel: changed && before ? before.label : null,
+    to: after.kind,
+    toLabel: after.label,
     changed: changed || !from,
   }
 }
@@ -214,9 +230,14 @@ const scanNeedsAttention = (scan: ScanHistoryEntry) =>
 
 /**
  * What changed since the reader last opened history, netted per title so a title upgraded and then
- * resolved within the window counts once, as resolved. Scans are newest first.
+ * resolved within the window counts once, as resolved. Scans are newest first. Given the library's current result
+ * for a change, upgrades and resolved seasons are kept only while the library still reads them so.
  */
-export function visitDigest(scans: ScanHistoryEntry[], seenId: string | null): VisitDigest | null {
+export function visitDigest(
+  scans: ScanHistoryEntry[],
+  seenId: string | null,
+  currentResult?: (change: ScanHistoryChange) => ResultItem | undefined,
+): VisitDigest | null {
   if (!scans.length) return null
   const seenIndex = seenId ? scans.findIndex(scan => scan.id === seenId) : -1
   const scope = seenId && seenIndex !== 0 ? 'since-visit' : 'latest'
@@ -237,12 +258,21 @@ export function visitDigest(scans: ScanHistoryEntry[], seenId: string | null): V
     else if (latest.to === 'best' && types.has('resolved')) resolved.push(latest)
     else rest.push(latest)
   }
+  // Given the library, keep only what is still true of it: the season is still in it, with the status recorded.
+  const stillTrue = (change: ScanHistoryChange) => {
+    if (!currentResult) return true
+    const result = currentResult(change)
+    return Boolean(result && change.to && seasonHistoryStatus(result) === savedHistoryStatus(change.to))
+  }
   return {
     scope,
     scans: window,
-    upgrades,
-    resolved,
+    upgrades: upgrades.filter(stillTrue),
+    resolved: resolved.filter(stillTrue),
     attention: window.filter(scanNeedsAttention),
     other: summarizeChanges(rest),
   }
 }
+
+/** The library's seasons with an upgrade available, as the library's Upgrade filter counts them. */
+export const upgradeSeasonCount = (results: ResultItem[]): number => results.filter(upgradeAvailable).length

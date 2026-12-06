@@ -8,6 +8,9 @@ export const ANILIST = 'https://graphql.anilist.co'
 export const scanRequests = new AsyncLocalStorage<AbortSignal>()
 export const sleep = (milliseconds: number) => delay(milliseconds, undefined, { signal: scanRequests.getStore() })
 
+/** An HTTP response's status, as errors name it: `HTTP 404`. */
+export const httpStatus = (response: Response): string => `HTTP ${response.status}`
+
 export async function fetchWithTimeout(url: string, init: RequestInit = {}, timeout = 60_000): Promise<Response> {
   const timeoutSignal = AbortSignal.timeout(timeout)
   const signals = [timeoutSignal, scanRequests.getStore(), init.signal].filter((signal): signal is AbortSignal =>

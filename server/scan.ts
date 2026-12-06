@@ -30,6 +30,7 @@ import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import { prowlarrIndexers, prowlarrSettings, trackerIndexers, type ProwlarrSettings } from './prowlarr.js'
 import { DEFAULT_RELEASE_PREFERENCES, normalizeReleasePreferences, normalizeTrackerMode } from '../shared/settings.js'
 import { trackerKey } from '../shared/send-routes.js'
+import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import type { Config, ScanScope, ScanTrigger, LocalItem, ResultItem, SeaDexEntry } from './types.js'
 
 const trackerKeys = (trackers: readonly string[]): string[] =>
@@ -420,12 +421,12 @@ async function performScan(
       }
     } else
       log('WARNING', `Notifications skipped after partial scan: ${Object.keys(sourceErrors).join(', ')} unavailable`)
-    const statusCounts = finalResults.reduce<Record<string, number>>((counts, result) => {
-      const status = String(result.status || 'unknown')
-      counts[status] = (counts[status] || 0) + 1
+    const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
+      const { kind } = seasonStatus(result)
+      counts[kind] = (counts[kind] || 0) + 1
       return counts
     }, {})
-    const statusDetails = ['upgrade', 'best', 'partial', 'missing', 'uncovered']
+    const statusDetails = (['upgrade', 'best', 'partial', 'missing', 'review'] as const)
       .filter(status => statusCounts[status])
       .map(status => `${statusCounts[status]} ${status}`)
       .join(', ')

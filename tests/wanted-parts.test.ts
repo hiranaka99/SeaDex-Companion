@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { unwantedReason, upgradeAvailable, wantedParts, type UnwantedReason } from '../shared/download-plan.js'
+import { unwantedReason, wantedParts, type UnwantedReason } from '../shared/download-plan.js'
+import { upgradeAvailable } from '../shared/season-status.js'
 import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'

@@ -7,12 +7,8 @@
 // `useReleaseActions.ts`; the tests use an in-memory one.
 
 import { downloadCategory } from '../../shared/arr-instances.js'
-import {
-  normalizeTorrentPath as normalizeFile,
-  releaseForbidden,
-  releaseOwned,
-  releaseOwnership,
-} from '../../shared/download-plan.js'
+import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
+import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
@@ -39,7 +35,8 @@ import {
   type DownloadEntry,
 } from './download-entry.js'
 import { currentDownloadAssociations } from './download-store.js'
-import { releaseQuality, type ReleasePart } from './release-status.js'
+import type { ReleasePart } from './release-status.js'
+import { partStatus, seasonStatus } from '../../shared/season-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
 import {
@@ -1288,7 +1285,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       const wanted = releases.filter(({ release }) => !releaseOwned(release))
       return (
         send.mode === 'torrent_only' &&
-        releaseQuality(item, part).kind === 'upgrade' &&
+        (part ? partStatus(item, part) : seasonStatus(item)).precise.kind === 'upgrade' &&
         wanted.length > 0 &&
         wanted.every(({ release }) => !send.release(item, release, undefined).torrent.open)
       )
