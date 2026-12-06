@@ -215,16 +215,13 @@ export function titleStatus(seasons: readonly StatusSource[]): TitleStatus {
 
 // Scan history (#169).
 
-/** A season's status as scan history records it. */
-export type SeasonHistoryStatus = StatusKind
-
 /**
  * A season's status in scan history: its kind, except that a season with an upgrade available counts as `upgrade`,
  * and a season whose match is unconfirmed as `review`.
  */
-export const seasonHistoryStatus = (season: StatusSource): SeasonHistoryStatus => seasonStatus(season).history
+export const seasonHistoryStatus = (season: StatusSource): StatusKind => seasonStatus(season).history
 
-const SAVED_HISTORY_STATUSES: Record<string, SeasonHistoryStatus> = {
+const SAVED_HISTORY_STATUSES: Record<string, StatusKind> = {
   upgrade: 'upgrade',
   best: 'best',
   partial: 'partial',
@@ -234,4 +231,4 @@ const SAVED_HISTORY_STATUSES: Record<string, SeasonHistoryStatus> = {
 }
 
 /** A status string saved in scan history, read by the same rule: `uncovered`, saved by older scans, is `missing`. */
-export const savedHistoryStatus = (saved: string): SeasonHistoryStatus | undefined => SAVED_HISTORY_STATUSES[saved]
+export const savedHistoryStatus = (saved: string): StatusKind | undefined => SAVED_HISTORY_STATUSES[saved]

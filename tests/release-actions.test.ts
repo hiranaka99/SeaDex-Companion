@@ -76,7 +76,7 @@ const cardOf = (seasons: ResultItem[]): GroupedCard => ({
   anilist_id: 1,
   arr_url: null,
   seasons,
-  status: titleStatus(seasons),
+  titleStatus: titleStatus(seasons),
 })
 
 const usenetRow = (

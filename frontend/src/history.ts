@@ -149,14 +149,14 @@ function savedStatus(saved: string): { kind: string; label: string } {
 /** A scan's counts of seasons by status, as the library names them, in the scan's order and each kind once. */
 export function scanStatusTotals(
   counts: Record<string, number>,
-): Array<{ status: string; count: number; label: string }> {
-  const totals = new Map<string, { status: string; count: number; label: string }>()
+): Array<{ kind: string; count: number; label: string }> {
+  const totals = new Map<string, { kind: string; count: number; label: string }>()
   for (const [saved, count] of Object.entries(counts)) {
     if (count <= 0) continue
     const { kind, label } = savedStatus(saved)
     const total = totals.get(kind)
     if (total) total.count += count
-    else totals.set(kind, { status: kind, count, label })
+    else totals.set(kind, { kind, count, label })
   }
   return [...totals.values()]
 }

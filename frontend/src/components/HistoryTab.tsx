@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
-import {
-  type CardStatus,
-  type LibraryFilterRequest,
-  type ResultItem,
-  type ScanHistoryChange,
-  type ScanHistoryEntry,
-} from '../types'
+import { type LibraryFilterRequest, type ResultItem, type ScanHistoryChange, type ScanHistoryEntry } from '../types'
 import Icon from './Icons'
 import { buttonBase, control, cx } from '../styles'
 import { displayDateTime } from '../datetime'
 import { sourceNameOf } from '../../../shared/arr-instances'
 import { STATUS_PRESENTATION } from '../status-presentation'
+import { savedHistoryStatus } from '../../../shared/season-status'
 import {
   changeTypeLabel,
   groupChanges,
@@ -60,11 +55,11 @@ const summaryTone: Record<string, string> = {
 }
 /** Header totals open the library with the matching filter; "uncovered" is counted with "missing" there. */
 const totalFilters: Record<string, LibraryFilterRequest> = {
-  upgrade: { status: 'upgrade' },
-  best: { status: 'best' },
-  missing: { status: 'missing' },
-  partial: { status: 'partial' },
-  review: { status: 'review' },
+  upgrade: { statusFilter: 'upgrade' },
+  best: { statusFilter: 'best' },
+  missing: { statusFilter: 'missing' },
+  partial: { statusFilter: 'partial' },
+  review: { statusFilter: 'review' },
 }
 const outcomeLabel: Record<string, string> = { failed: 'Failed', partial: 'Partial', cancelled: 'Cancelled' }
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -160,9 +155,10 @@ function TitleLink({
   )
 }
 
-/** A status as `historyStatus` reads it: a season-status kind, or a string history does not know. */
-function StatusMark({ status, label, strong }: { status: string; label: string; strong: boolean }) {
-  const glyph = STATUS_PRESENTATION[status as CardStatus]
+/** A status as `historyStatus` reads it: a season-status kind, or a string history does not know and shows bare. */
+function StatusMark({ saved, label, strong }: { saved: string; label: string; strong: boolean }) {
+  const kind = savedHistoryStatus(saved)
+  const glyph = kind && STATUS_PRESENTATION[kind]
   return (
     <span className={cx('inline-flex items-center gap-1', strong && 'font-bold', strong ? glyph?.tone : 'text-muted')}>
       {glyph && <Icon name={glyph.icon} size={13} className={cx('shrink-0', !strong && glyph.tone)} />}
@@ -177,7 +173,7 @@ function StatusLine({ change }: { change: ScanHistoryChange }) {
   if (!status.changed)
     return (
       <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-        <StatusMark status={status.to} label={status.toLabel} strong={false} />
+        <StatusMark saved={status.to} label={status.toLabel} strong={false} />
         <span aria-hidden="true">·</span>
         <span>unchanged</span>
       </p>
@@ -193,7 +189,7 @@ function StatusLine({ change }: { change: ScanHistoryChange }) {
           <span className="sr-only">to</span>
         </>
       )}
-      <StatusMark status={status.to} label={status.toLabel} strong />
+      <StatusMark saved={status.to} label={status.toLabel} strong />
     </p>
   )
 }
@@ -992,13 +988,13 @@ export default function HistoryTab({
             <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
               <span>As of the last completed scan:</span>
               {totals.map((total, index) => (
-                <span key={total.status} className="inline-flex items-center gap-x-1.5">
-                  {totalFilters[total.status] ? (
+                <span key={total.kind} className="inline-flex items-center gap-x-1.5">
+                  {totalFilters[total.kind] ? (
                     <button
                       type="button"
                       className="touch-target cursor-pointer text-ink underline decoration-line-strong underline-offset-2 hover:text-accent-bright hover:decoration-current"
                       aria-label={`${total.count.toLocaleString()} ${total.label}, show in the library`}
-                      onClick={() => onOpenLibrary(totalFilters[total.status])}
+                      onClick={() => onOpenLibrary(totalFilters[total.kind])}
                     >
                       {total.count.toLocaleString()} {total.label}
                     </button>

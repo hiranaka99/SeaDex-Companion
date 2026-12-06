@@ -13,15 +13,12 @@ import type { StatusKind, TitleStatus } from '../../shared/season-status.js'
 
 /** Settings as the browser holds them; the library adds what Prowlarr's indexers cover once Prowlarr answers. */
 export type Config = PublicConfig & { prowlarr_coverage?: ProwlarrCoverage }
-/** A title's status kind, as the card, the library filter and its sections tell titles apart. */
-export type CardStatus = StatusKind
-
 export type TabId = 'anime' | 'history' | 'config' | 'log'
 
 /** A request from another page to open the library with one status filter applied. */
 export interface LibraryFilterRequest {
   /** Library status filter, e.g. "upgrade" or "best"; empty for none. */
-  status: '' | CardStatus
+  statusFilter: '' | StatusKind
 }
 
 export interface GroupedCard {
@@ -39,5 +36,5 @@ export interface GroupedCard {
   arr_url: string | null
   seasons: ResultItem[]
   /** How the library describes the title, from the statuses of its seasons. */
-  status: TitleStatus
+  titleStatus: TitleStatus
 }
