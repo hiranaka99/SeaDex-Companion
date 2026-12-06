@@ -8,6 +8,7 @@ import {
   historyStatusText,
   matchesHistoryQuery,
   pluralize,
+  scanStatusTotals,
   scanTimes,
   sectionRows,
   summarizeChanges,
@@ -71,6 +72,15 @@ test('history uses the library status names and only emphasizes a status that ch
   assert.equal(historyStatus(change({ type: 'new', from: null, to: 'uncovered' }))?.to, 'missing')
   assert.equal(historyStatusText(change({ type: 'new', from: null, to: 'review' })), 'Match needs review')
   assert.equal(historyStatusText(change({ from: 'uncovered', to: 'missing' })), 'Not on SeaDex · unchanged')
+})
+
+test("a scan's status counts read as the library names them, with older saved statuses merged in", () => {
+  assert.deepEqual(scanStatusTotals({ upgrade: 2, best: 0, missing: 3, uncovered: 1, review: 1, unknown: 1 }), [
+    { status: 'upgrade', count: 2, label: 'Upgrade available' },
+    { status: 'missing', count: 4, label: 'Not on SeaDex' },
+    { status: 'review', count: 1, label: 'Match needs review' },
+    { status: 'unknown', count: 1, label: 'unknown' },
+  ])
 })
 
 test('legacy history without details adds a line only when it names a release or a recommendation edit', () => {

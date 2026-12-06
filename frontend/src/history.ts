@@ -1,11 +1,6 @@
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import { parseTimestamp } from '../../shared/datetime-format.js'
-import {
-  savedHistoryStatus,
-  seasonHistoryStatus,
-  upgradeAvailable,
-  type SeasonHistoryStatus,
-} from '../../shared/season-status.js'
+import { savedHistoryStatus, seasonHistoryStatus, STATUS_LABEL, upgradeAvailable } from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
 /** Change types in the order a reader cares about them: actionable first, bookkeeping last. */
@@ -141,21 +136,30 @@ export function scanTimes(
   }
 }
 
-/** The library's own status names, so history and the library never describe one state two ways. */
-const HISTORY_STATUS_LABEL: Record<SeasonHistoryStatus, string> = {
-  upgrade: 'Upgrade available',
-  best: 'Best owned',
-  partial: 'Partially on SeaDex',
-  missing: 'Not on SeaDex',
-  review: 'Match needs review',
+/**
+ * A status saved in history as the library reads and names it ("uncovered", saved by older scans, reads as Not on
+ * SeaDex), so history and the library never describe one state two ways; a string history does not know is shown as
+ * saved.
+ */
+function savedStatus(saved: string): { kind: string; label: string } {
+  const kind = savedHistoryStatus(saved)
+  return kind ? { kind, label: STATUS_LABEL[kind] } : { kind: saved, label: saved }
 }
-/** A status saved in history, as the library names it; a string history does not know is shown as saved. */
-export const historyStatusLabel = (status: string): string => {
-  const kind = savedHistoryStatus(status)
-  return kind ? HISTORY_STATUS_LABEL[kind] : status
+
+/** A scan's counts of seasons by status, as the library names them, in the scan's order and each kind once. */
+export function scanStatusTotals(
+  counts: Record<string, number>,
+): Array<{ status: string; count: number; label: string }> {
+  const totals = new Map<string, { status: string; count: number; label: string }>()
+  for (const [saved, count] of Object.entries(counts)) {
+    if (count <= 0) continue
+    const { kind, label } = savedStatus(saved)
+    const total = totals.get(kind)
+    if (total) total.count += count
+    else totals.set(kind, { status: kind, count, label })
+  }
+  return [...totals.values()]
 }
-/** A status saved in history as the library reads it: "uncovered", saved by older scans, reads as "missing". */
-export const historyStatusKind = (status: string): string => savedHistoryStatus(status) ?? status
 
 export interface HistoryStatus {
   /** The status before this scan, or null when the title is new or the status did not change. */
@@ -169,13 +173,14 @@ export interface HistoryStatus {
 export function historyStatus(change: ScanHistoryChange): HistoryStatus | null {
   const { from, to } = change
   if (change.type === 'removed' || !to) return null
-  const label = historyStatusLabel
-  const changed = !!from && historyStatusKind(from) !== historyStatusKind(to)
+  const before = from ? savedStatus(from) : null
+  const after = savedStatus(to)
+  const changed = !!before && before.kind !== after.kind
   return {
     from: changed ? from : null,
-    fromLabel: changed && from ? label(from) : null,
-    to: historyStatusKind(to),
-    toLabel: label(to),
+    fromLabel: changed && before ? before.label : null,
+    to: after.kind,
+    toLabel: after.label,
     changed: changed || !from,
   }
 }

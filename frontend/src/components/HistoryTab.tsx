@@ -17,10 +17,9 @@ import {
   groupChanges,
   historyDetails,
   historyStatus,
-  historyStatusKind,
-  historyStatusLabel as statusLabel,
   matchesHistoryQuery,
   pluralize,
+  scanStatusTotals,
   scanTimes,
   sectionRows,
   summarizeChanges,
@@ -161,8 +160,9 @@ function TitleLink({
   )
 }
 
+/** A status as `historyStatus` reads it: a season-status kind, or a string history does not know. */
 function StatusMark({ status, label, strong }: { status: string; label: string; strong: boolean }) {
-  const glyph = STATUS_PRESENTATION[historyStatusKind(status) as CardStatus]
+  const glyph = STATUS_PRESENTATION[status as CardStatus]
   return (
     <span className={cx('inline-flex items-center gap-1', strong && 'font-bold', strong ? glyph?.tone : 'text-muted')}>
       {glyph && <Icon name={glyph.icon} size={13} className={cx('shrink-0', !strong && glyph.tone)} />}
@@ -957,12 +957,7 @@ export default function HistoryTab({
         Object.values(scan.counts || {}).some(count => count > 0),
     )
     if (!last) return []
-    const merged = new Map<string, number>()
-    for (const [status, count] of Object.entries(last.counts)) {
-      const kind = historyStatusKind(status)
-      if (count > 0) merged.set(kind, (merged.get(kind) || 0) + count)
-    }
-    return [...merged].map(([status, count]) => ({ status, count, label: lowerFirst(statusLabel(status)) }))
+    return scanStatusTotals(last.counts).map(total => ({ ...total, label: lowerFirst(total.label) }))
   }, [scans])
   const resetFilters = () => {
     setQuery('')
