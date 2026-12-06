@@ -289,7 +289,7 @@ Add a Discord webhook under **Configuration** to receive upgrade notifications. 
 
 - `seadex-best`: every season is on its best release.
 - `seadex-upgradable`: at least one season can be upgraded.
-- `seadex-unlisted`: SeaDex lists no season of the title.
+- `seadex-unlisted`: every season of the title reads **Not on SeaDex** in the library, including seasons whose SeaDex entry lists no releases. A title whose releases are only on private trackers, or all outside your release preferences, is not tagged.
 - `seadex-review`: the AniList match is not confirmed yet.
 
 A title carries at most one of these tags, and titles in any other state carry none. You can rename each tag, or leave a name empty to skip that status. Only these tags are ever added or removed; your own tags and everything else in Sonarr and Radarr stay untouched. Seasons you excluded from upgrades do not make a title upgradable.
