@@ -135,11 +135,11 @@
       }
     },
     {
-      // A release's `ownership` is read by its one reader and written by the pick and releaseDict; the download units'
+      // A release's `ownership` is read by its one reader and written by the part pick; the download units'
       // `ownership` is who owns a source in the download client.
       "files": [
         "shared/release-ownership.ts",
-        "server/matching.ts",
+        "server/part-pick.ts",
         "server/torrent-units.ts",
         "server/usenet-units.ts"
       ],
@@ -206,7 +206,7 @@
       }
     },
     {
-      // The assessment writes the part records, each release's `ownership` and the season's `status` and
+      // The assessment writes the part records and the season's `status` and
       // `upgrade_available`, from the season layout's parts and the groups named in their files (their `ownership`).
       "files": [
         "server/assessment.ts"

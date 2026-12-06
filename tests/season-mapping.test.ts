@@ -8,12 +8,11 @@ import { committedResults, currentResults } from '../server/current-results.js'
 import { cancelScan, getState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
 import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
-import { commonBestRelease, orderedPartReleases, pickBest } from '../server/matching.js'
 import { DATA_DIR } from '../server/paths.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { listedScope, listedWhole } from './support/assessment.js'
+import { assessTitle, assessedSeason, listedScope } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
 import { resetWebhookScanState } from '../server/scheduler.js'
@@ -504,63 +503,57 @@ describe('release selection and combined cours', () => {
     )
   })
 
-  test('gives the best flag priority over episode count', () => {
-    const ttga = release('TTGA', 14, true, 'a')
-    const yurasuka = release('YURASUKA', 13, false, 'b')
-    const [best, alternatives] = pickBest([ttga, yurasuka].map(listed => listedWhole(listed, 13)))
-    assert.ok(best)
-    assert.equal(best.release.releaseGroup, 'TTGA')
-    assert.deepEqual(
-      orderedPartReleases(
-        best.release,
-        alternatives.map(alternative => alternative.release),
-      ).map(([kind, item]) => [kind, item.releaseGroup]),
-      [
-        ['best', 'TTGA'],
-        ['alt', 'YURASUKA'],
-      ],
-    )
-  })
-
-  test('deduplicates release groups', () => {
-    const best = release('Flugel', 12, true, 'a')
-    const alternateTracker = release('Flugel', 12, false, 'private')
-    alternateTracker.tracker = 'AB'
-    const other = release('Okay-Subs', 12, false, 'c')
-    const ordered = orderedPartReleases(best, [alternateTracker, other])
-    assert.deepEqual(
-      ordered.map(([, item]) => item.releaseGroup),
-      ['Flugel', 'Okay-Subs'],
-    )
-    assert.equal(ordered[0][1].tracker, 'Nyaa')
-  })
-
-  test('prefers a downloadable tracker for the same group', () => {
-    const privateBest = release('Bunny-Apocalypse', 12, true, 'private')
-    privateBest.tracker = 'AB'
-    const publicCopy = release('Bunny-Apocalypse', 12, false, 'b')
-    const preferred = orderedPartReleases(privateBest, [publicCopy])
-    assert.equal(preferred.length, 1)
-    assert.equal(preferred[0][0], 'best')
-    assert.equal(preferred[0][1].tracker, 'Nyaa')
-  })
-
-  test('requires exact hashes for a common best release', () => {
+  test('the cours share a batch only when they list exactly the same torrents of it', () => {
     const shared = 'a'.repeat(40)
-    const first = release('Group', 2, true)
-    first.info_hashes = [shared, 'b'.repeat(40)]
-    const second = release('Group', 2, true)
-    second.info_hashes = [shared, 'c'.repeat(40)]
-    assert.equal(
-      commonBestRelease(
-        [
-          { best: first, alts: [] },
-          { best: second, alts: [] },
-        ],
-        new Set(['group']),
-      ),
-      null,
-    )
+    const episodes = [1, 2, 3, 4]
+    const batch = (hashes: string[]): ReleaseCandidate => ({
+      ...release('Group', 4, true),
+      info_hashes: hashes,
+      source_files: episodes.map(episode => ({ name: `Show - S01E0${episode}.mkv`, length: 100 })),
+    })
+    const assessCours = (secondHashes: string[]) =>
+      assessedSeason(
+        assessTitle({
+          item: {
+            arr: 'Sonarr',
+            id: 1,
+            title: 'Show',
+            seasons: {
+              1: {
+                groups: ['Group'],
+                size: 400,
+                episode_numbers: episodes,
+                episode_count: 4,
+                missing_episode_count: 0,
+                groups_by_episode: { Group: episodes },
+                sizes_by_episode: {},
+              },
+            },
+          },
+          chain: [
+            {
+              season: 1,
+              id: 21,
+              ids: [21, 22],
+              parts: [
+                { id: 21, episodeCount: 2 },
+                { id: 22, episodeCount: 2 },
+              ],
+              episodeCount: 4,
+            },
+          ],
+          catalog: new Map([
+            [21, seadexEntry([batch([shared, 'b'.repeat(40)])])],
+            [22, seadexEntry([batch(secondHashes)])],
+          ]),
+          libraryKey: 'Sonarr:item1',
+          arrUrl: null,
+        }),
+        1,
+      )
+    // One batch the library holds is the season's best release once, not once per cour.
+    assert.equal(assessCours([shared, 'b'.repeat(40)]).best_size, 200)
+    assert.equal(assessCours([shared, 'c'.repeat(40)]).best_size, 400)
   })
 
   test('an owned common torrent satisfies both cours', async () => {

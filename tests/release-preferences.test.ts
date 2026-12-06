@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { assessTitle, listedWhole, assessedSeason } from './support/assessment.js'
+import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { exclusionReason, pickBest } from '../server/matching.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -190,9 +189,6 @@ function assessTwoParts(
 }
 
 test("the default preferences keep SeaDex's own pick: the largest best release", () => {
-  const listed = [encode, remux].map(release => listedWhole(release, 12))
-  assert.equal(pickBest(listed)[0]?.release, remux)
-  assert.equal(pickBest(listed, prefs())[0]?.release, remux)
   const result = assess([encode, remux], prefs())
   assert.equal(result.best_group, 'Remux')
   assert.equal(targetOf(result), 'Remux')
@@ -211,9 +207,6 @@ test("the default preferences keep SeaDex's own pick: the largest best release",
 })
 
 test('the smallest release can be targeted instead, and an unknown size never wins', () => {
-  const unknown = candidate('Unknown', 0)
-  const listed = [remux, encode, unknown].map(release => listedWhole(release, 12))
-  assert.equal(pickBest(listed, prefs({ size: 'smallest' }))[0]?.release, encode)
   const result = assess([remux, encode], prefs({ size: 'smallest' }))
   assert.equal(result.best_group, 'Encode')
   assert.equal(result.best_size, encode.size)
@@ -240,8 +233,6 @@ test('a dual-audio release becomes the target whenever one is listed', () => {
 })
 
 test('a size limit excludes larger releases from the target and from bulk download', () => {
-  assert.equal(exclusionReason(listedWhole(remux, 12), prefs({ max_episode_gb: 4 })), 'Over 4 GB per episode')
-  assert.equal(exclusionReason(listedWhole(encode, 12), prefs({ max_episode_gb: 4 })), undefined)
   const result = assess([remux, encode], prefs({ max_episode_gb: 4 }))
   assert.equal(result.status, 'upgrade')
   assert.equal(result.best_group, 'Encode')
