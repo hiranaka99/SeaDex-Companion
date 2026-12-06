@@ -9,6 +9,7 @@ import type {
   ScopedCandidate,
 } from './types.js'
 import type { PartRecord, TrackerMode } from '../shared/contracts.js'
+import { seasonHoldings } from './part-ownership.js'
 import { pickPart, type PickedPart, type SeasonPick } from './part-pick.js'
 import { scopeTitle } from './season-scope.js'
 import { layoutSeasons, type SeasonLayout, type SeasonMatch } from './season-layout.js'
@@ -142,6 +143,7 @@ function assessSeason(
   }
   const alid = entry.id
   const { parts } = laid
+  const { holdings, precise } = seasonHoldings(local, parts)
   const common: Omit<ResultItem, 'key' | 'status' | 'best_group' | 'best_size' | 'releases'> = {
     group_id: groupId,
     arr: item.arr,
@@ -156,7 +158,7 @@ function assessSeason(
     library_key: libraryKey,
     mapping_override: Boolean(mappingId),
     season_mapping_override: Boolean(match),
-    precise_part_ownership: laid.preciseOwnership,
+    precise_part_ownership: precise,
     local_size: local.size || 0,
     url: null,
     notes: null,
@@ -166,12 +168,15 @@ function assessSeason(
     arr_url: arrUrl,
   }
   // Each part's releases are those of its SeaDex entry that the part lists, as the season scope gives them.
-  const seasonPick: SeasonPick = { season, files: local.files, wholeSeason: parts.length === 1, settings }
+  const seasonPick: SeasonPick = { season, settings }
   const picks = parts.map((part, index) =>
     pickPart(
-      part,
-      catalog.get(part.id),
-      (scopes[index] || []).flatMap(listed => (listed ? [listed] : [])),
+      {
+        label: part.label,
+        entry: catalog.get(part.id),
+        candidates: (scopes[index] || []).flatMap(listed => (listed ? [listed] : [])),
+        holdings: holdings[index],
+      },
       seasonPick,
     ),
   )
@@ -179,18 +184,17 @@ function assessSeason(
   // Each part's record, in layout order.
   const partRecords: PartRecord[] = parts.map((part, index) => {
     const pick = picks[index]
-    const label = part.label || ''
+    const held = holdings[index]
     const notes = pick.picked ? pick.notes : undefined
     return {
-      label,
+      label: part.label || '',
       anilist_id: part.id,
       ...(pick.url ? { url: pick.url } : {}),
       outcome: pick.outcome,
       settled: pick.picked && pick.settled,
-      holders: part.ownership.owned,
-      partial_holders: part.ownership.have,
-      // The unnamed part is the whole season.
-      local_size: label ? part.ownership.size : local.size || 0,
+      holders: held.named,
+      partial_holders: held.partial,
+      local_size: held.size,
       ...(notes ? { notes } : {}),
       ignored: false,
     }

@@ -281,7 +281,7 @@ test('extras and subtitles in a release never count as episode files', () => {
   )
   const owned = (local: LocalSeason) =>
     partOwnership(
-      { files: local.files, episodeNumbers: [1, 2], wholeSeason: true, named: ['Best'], partial: ['Best'] },
+      { files: local.files, episodeNumbers: [1, 2], wholeSeason: true, named: ['Best'], partial: ['Best'], size: 0 },
       { target: release, alternatives: [], blocked: false, replacedUnreachable: false, isBest: () => true },
       { strict: false, acceptAlternatives: false, verify: true },
     )

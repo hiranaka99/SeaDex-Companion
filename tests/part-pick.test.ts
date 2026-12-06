@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pickPart } from '../server/part-pick.js'
 import { DEFAULT_ASSESSMENT, type AssessmentSettings } from '../server/assessment.js'
-import type { LayoutPart } from '../server/season-layout.js'
-import type { ReleaseCandidate, ReleasePreferences } from '../server/types.js'
+import type { ReleaseCandidate, ReleasePreferences, SeaDexEntry } from '../server/types.js'
 import type { TrackerMode } from '../shared/contracts.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
 import { pickedPart, pickWhole } from './support/assessment.js'
@@ -215,25 +214,22 @@ test('a part keeps its upgrade when its releases are excluded for their episode 
 })
 
 test('a part SeaDex offers nothing to pick from says why', () => {
-  const part: LayoutPart = {
+  const season = { season: 1, settings: DEFAULT_ASSESSMENT }
+  const part = (entry: SeaDexEntry | undefined) => ({
     label: 'Cour 2',
-    id: 7,
-    anilistEpisodes: 12,
-    episodeCount: 12,
-    anchor: { season: 1, episodes: [] },
-    titles: [],
-    ownership: { owned: [], have: [], size: 0 },
-  }
-  const season = { season: 1, wholeSeason: false, settings: DEFAULT_ASSESSMENT }
+    entry,
+    candidates: [],
+    holdings: { wholeSeason: false, named: [], partial: [], size: 0 },
+  })
   const entry = seadexEntry([release('Remux', 6)], { url: 'https://seadex.moe/7/' })
-  assert.deepEqual(pickPart(part, undefined, [], season), { picked: false, label: 'Cour 2', outcome: 'not_listed' })
-  assert.deepEqual(pickPart(part, seadexEntry([], { url: 'https://seadex.moe/7/' }), [], season), {
+  assert.deepEqual(pickPart(part(undefined), season), { picked: false, label: 'Cour 2', outcome: 'not_listed' })
+  assert.deepEqual(pickPart(part(seadexEntry([], { url: 'https://seadex.moe/7/' })), season), {
     picked: false,
     label: 'Cour 2',
     outcome: 'no_releases',
     url: 'https://seadex.moe/7/',
   })
-  assert.deepEqual(pickPart(part, entry, [], season), {
+  assert.deepEqual(pickPart(part(entry), season), {
     picked: false,
     label: 'Cour 2',
     outcome: 'none_in_scope',

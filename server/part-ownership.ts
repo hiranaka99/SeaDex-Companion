@@ -1,7 +1,7 @@
 import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
 import type { Ownership } from '../shared/download-plan.js'
 import { groupKey } from '../shared/season-parts.js'
-import type { LocalFile, ReleaseCandidate } from './types.js'
+import type { LocalFile, LocalSeason, ReleaseCandidate } from './types.js'
 
 /** What the library holds of one part. */
 export interface PartHoldings {
@@ -15,6 +15,78 @@ export interface PartHoldings {
   named: string[]
   /** Release groups holding any episode of the part, by the names of the files. */
   partial: string[]
+  /** The size of the part's files in the library: of a season's only part, the season's size. */
+  size: number
+}
+
+/** The episodes of one part of a season, as the season layout gives them. */
+export interface HeldPart {
+  /** The Sonarr episodes the part holds, or AniList's count for it when Sonarr's episodes of the season are unknown. */
+  episodeCount: number
+  /** The part's Sonarr episode numbers in the season, when they are known. */
+  episodeNumbers?: number[]
+}
+
+/**
+ * What the library holds of each part of a season, in the season's order. Release groups hold a part by the groups
+ * Sonarr names per episode when it does (`precise`), else by the season's groups for every part. A part's size is
+ * the size of its episodes' files; without per-episode sizes, a part of several is given its share of the season's
+ * size by episode count. A season's only part is the whole season, and takes the season's size.
+ */
+export function seasonHoldings(
+  local: LocalSeason,
+  parts: readonly HeldPart[],
+): { holdings: PartHoldings[]; precise: boolean } {
+  const groups: string[] = [...(local.groups || [])]
+  const episodeEntries = Object.entries(local.groups_by_episode || {})
+    .map(
+      ([group, episodes]) =>
+        [group, new Set((episodes as unknown[]).map(Number).filter(episode => episode > 0))] as const,
+    )
+    .filter(([, episodes]) => episodes.size > 0)
+  const precise = episodeEntries.length > 0
+  const episodeSizes = new Map(
+    Object.entries(local.sizes_by_episode || {}).map(([episode, size]) => [Number(episode), Number(size || 0)]),
+  )
+  const localSize = Number(local.size || 0)
+  const wholeSeason = parts.length === 1
+  let offset = 0
+  const held = parts.map(part => {
+    const count = part.episodeCount
+    const expected = part.episodeNumbers || Array.from({ length: count }, (_, index) => offset + index + 1)
+    offset += count
+    if (!precise) {
+      const sorted = [...groups].sort()
+      return { named: [...sorted], partial: sorted, size: 0 }
+    }
+    return {
+      named: episodeEntries
+        .filter(([, episodes]) => expected.length > 0 && expected.every(episode => episodes.has(episode)))
+        .map(([group]) => group)
+        .sort(),
+      partial: episodeEntries
+        .filter(([, episodes]) => expected.some(episode => episodes.has(episode)))
+        .map(([group]) => group)
+        .sort(),
+      size: expected.reduce((total, episode) => total + (episodeSizes.get(episode) || 0), 0),
+    }
+  })
+  const totalEpisodes = parts.reduce((total, part) => total + part.episodeCount, 0)
+  // The proportional estimate only stands in when per-episode file sizes are unavailable. When they exist, a part
+  // summing to zero is genuinely unowned, so it stays at zero.
+  if (!wholeSeason && localSize > 0 && totalEpisodes > 0 && !episodeSizes.size) {
+    parts.forEach((part, index) => {
+      if (!held[index].size) held[index].size = (localSize * part.episodeCount) / totalEpisodes
+    })
+  }
+  const holdings = parts.map((part, index): PartHoldings => ({
+    ...(local.files ? { files: local.files } : {}),
+    ...(part.episodeNumbers ? { episodeNumbers: part.episodeNumbers } : {}),
+    wholeSeason,
+    ...held[index],
+    ...(wholeSeason ? { size: localSize } : {}),
+  }))
+  return { holdings, precise }
 }
 
 /** How the part's releases are listed: the pick decides this, ownership does not. */

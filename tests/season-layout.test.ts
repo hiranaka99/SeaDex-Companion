@@ -277,36 +277,6 @@ test('the last part takes the Sonarr episodes the earlier parts leave', () => {
   ])
 })
 
-test('each part is owned by the release groups holding its own episodes', () => {
-  const sizes = Object.fromEntries(range(1, 25).map(episode => [episode, 10]))
-  const groups = { ABdex: range(1, 12), LostYears: range(13, 25), NAN0: [13, 14, 15] }
-  const item = title(series({ season: 1, episodes: 25 }), {
-    library: { 1: { groups: Object.keys(groups), groups_by_episode: groups, sizes_by_episode: sizes } },
-  })
-  const laid = season(layoutSeasons({ item, chain: [entry(1, 1, 12, 13)] }).seasons, 1)
-  assert.equal(laid.preciseOwnership, true)
-  assert.deepEqual(
-    laid.parts.map(part => part.ownership),
-    [
-      { have: ['ABdex'], owned: ['ABdex'], size: 120 },
-      { have: ['LostYears', 'NAN0'], owned: ['LostYears'], size: 130 },
-    ],
-  )
-})
-
-test("a part's size is its share of the season's when the library gives no size per episode", () => {
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: ['Group'], size: 2500 } } }
-  const laid = season(layoutSeasons({ item, chain: [entry(1, 1, 12, 13)] }).seasons, 1)
-  assert.equal(laid.preciseOwnership, false)
-  assert.deepEqual(
-    laid.parts.map(part => [part.episodeCount, part.ownership]),
-    [
-      [12, { have: ['Group'], owned: ['Group'], size: 1200 }],
-      [13, { have: ['Group'], owned: ['Group'], size: 1300 }],
-    ],
-  )
-})
-
 /** The AniList IDs each season of a layout is aligned with. */
 const aligned = (layout: SeasonLayout[]) => layout.map(laid => laid.parts.map(part => part.id))
 

@@ -6,18 +6,24 @@ import { sameRelease } from '../shared/releases.js'
 import { trackerCoverage } from '../shared/send-routes.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
 import type { AssessmentSettings } from './assessment.js'
-import { partOwnership } from './part-ownership.js'
-import type { LayoutPart } from './season-layout.js'
+import { partOwnership, type PartHoldings } from './part-ownership.js'
 import { listedRelease, scopeHashes } from './season-scope.js'
-import type { LocalFile, Release, ReleaseCandidate, ReleasePreferences, ScopedCandidate, SeaDexEntry } from './types.js'
+import type { Release, ReleaseCandidate, ReleasePreferences, ScopedCandidate, SeaDexEntry } from './types.js'
+
+/** One part of a season to pick a target for. */
+export interface PartToPick {
+  label: string | null
+  /** The part's SeaDex entry; undefined when SeaDex has none. */
+  entry: SeaDexEntry | undefined
+  /** The releases of the entry's release list that the part lists, as the season scope gives them, in the entry's order. */
+  candidates: readonly ScopedCandidate[]
+  /** What the library holds of the part (`seasonHoldings`). */
+  holdings: PartHoldings
+}
 
 /** What every part of one Sonarr season is picked with. */
 export interface SeasonPick {
   season: number
-  /** The season's library files, each with its size and episodes; absent when the library reports none. */
-  files?: LocalFile[]
-  /** The part is its season's only one, so every file of the season is the part's. */
-  wholeSeason: boolean
   settings: AssessmentSettings
 }
 
@@ -62,17 +68,13 @@ export interface PickedPart {
 export type PartPick = UnpickedPart | PickedPart
 
 /**
- * Picks one part's target among the releases its SeaDex entry lists, given as the season scope gives them in the
- * entry's order (`candidates`), and judges what the library holds of it. `entry` is the part's SeaDex entry, absent when
- * SeaDex has none.
+ * Picks one part's target among the releases its SeaDex entry lists, and judges the ownership of each of them from
+ * what the library holds of the part.
  */
 export function pickPart(
-  part: LayoutPart,
-  entry: SeaDexEntry | undefined,
-  candidates: readonly ScopedCandidate[],
-  { season, files, wholeSeason, settings }: SeasonPick,
+  { label, entry, candidates, holdings }: PartToPick,
+  { season, settings }: SeasonPick,
 ): PartPick {
-  const { label } = part
   if (!entry) return { picked: false, label, outcome: 'not_listed' }
   const { url } = entry
   if (!entry.releases.length) return { picked: false, label, outcome: 'no_releases', url }
@@ -81,7 +83,7 @@ export function pickPart(
   // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
   // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
   const publicOnly = settings.trackers === 'public'
-  const ownedGroups = new Set(part.ownership.owned.map(groupKey))
+  const ownedGroups = new Set(holdings.named.map(groupKey))
   const publicCandidates = publicOnly ? candidates.filter(({ release }) => isDownloadable(release)) : candidates
   const ownedPrivate = publicOnly
     ? candidates.filter(({ release }) => !isDownloadable(release) && ownedGroups.has(groupKey(release.releaseGroup)))
@@ -154,13 +156,7 @@ export function pickPart(
       [target, displaced].some(chosen => chosen && groupKey(release.releaseGroup) === groupKey(chosen.releaseGroup)))
   // Ownership: release group names, corrected by the file sizes of each listed release.
   const owned = partOwnership(
-    {
-      files,
-      episodeNumbers: part.episodeNumbers,
-      wholeSeason,
-      named: part.ownership.owned,
-      partial: part.ownership.have,
-    },
+    holdings,
     { target, alternatives: alts, blocked, replacedUnreachable: Boolean(replaced), isBest: isBestKind },
     { strict: preferences.strict, acceptAlternatives: preferences.accept_alternatives, verify: settings.verify },
   )

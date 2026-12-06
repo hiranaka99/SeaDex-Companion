@@ -6,7 +6,6 @@ import {
   type TitleAssessment,
 } from '../../server/assessment.js'
 import { pickPart, type PartPick, type PickedPart } from '../../server/part-pick.js'
-import type { LayoutPart } from '../../server/season-layout.js'
 import type {
   ChainEntry,
   LocalFile,
@@ -66,25 +65,20 @@ export function pickWhole(
   } = {},
 ): PartPick {
   const { season = 1, owned = [] } = options
-  const part: LayoutPart = {
-    label: options.label ?? null,
-    id: 1,
-    anilistEpisodes: episodes,
-    episodeCount: episodes,
-    anchor: { season, episodes: [] },
-    titles: [],
-    ownership: { owned, have: owned, size: 0 },
-  }
   return pickPart(
-    part,
-    seadexEntry(releases, { url: 'https://seadex.moe/1/' }),
-    releases.map(release => listedWhole(release, episodes)),
     {
-      season,
-      ...(options.files ? { files: options.files } : {}),
-      wholeSeason: !options.label,
-      settings: { ...DEFAULT_ASSESSMENT, ...options.settings },
+      label: options.label ?? null,
+      entry: seadexEntry(releases, { url: 'https://seadex.moe/1/' }),
+      candidates: releases.map(release => listedWhole(release, episodes)),
+      holdings: {
+        ...(options.files ? { files: options.files } : {}),
+        wholeSeason: !options.label,
+        named: owned,
+        partial: owned,
+        size: 0,
+      },
     },
+    { season, settings: { ...DEFAULT_ASSESSMENT, ...options.settings } },
   )
 }
 
