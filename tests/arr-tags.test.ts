@@ -61,7 +61,7 @@ test('a title carries one status: review first, then upgradable, best, and not o
     null,
     'A partly listed title has no single status',
   )
-  // A season excluded excluded from upgrades neither makes the title upgradable nor keeps it from being best.
+  // A season excluded from upgrades neither makes the title upgradable nor keeps it from being best.
   assert.equal(titleTagState([season('best'), season('upgrade', { season: 2, excluded: true })]), 'best')
   assert.equal(titleTagState([season('upgrade', { excluded: true })]), null)
   assert.equal(titleTagState([season('upgrade', { parts: [{ ignored: true }] })]), null)

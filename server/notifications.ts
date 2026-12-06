@@ -1,7 +1,7 @@
 import { NOTIFIED_FILE } from './paths.js'
 import { loadStringSet, writeJsonAtomic } from './persistence.js'
 import { describeResultChange, type ScanComparison } from './scan-comparison.js'
-import { fetchWithTimeout, sleep, scanRequests } from './http.js'
+import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { wantedParts } from '../shared/download-plan.js'
@@ -129,7 +129,7 @@ export async function sendToDiscord(
       )
       if (!response.ok) {
         const detail = (await response.text()).slice(0, 160)
-        throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`)
+        throw new Error(`${httpStatus(response)}${detail ? `: ${detail}` : ''}`)
       }
       sent += 1
       onSent?.(result)
@@ -193,7 +193,7 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
       },
       30_000,
     )
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) throw new Error(httpStatus(response))
     return true
   } catch (error) {
     log('ERROR', `Discord webhook failed for the import problem of ${problem.title}: ${errorMessage(error)}`)

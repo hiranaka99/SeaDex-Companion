@@ -45,7 +45,7 @@ interface Props {
   onResultOpened: () => void
   results: ResultItem[]
   config: Config | null
-  status: Status
+  scanStatus: Status
   lastRun: string | null
   onScan: () => void
   loading: boolean
@@ -236,7 +236,7 @@ export default function AnimeTab({
   onResultOpened,
   results,
   config,
-  status,
+  scanStatus,
   lastRun,
   onScan,
   loading,
@@ -250,7 +250,7 @@ export default function AnimeTab({
   /** What each release can be sent through; stable so bulk review is not rebuilt each render. */
   const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
-  const { search, source: arr, status: statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
+  const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
   const [reviewingChanges, setReviewingChanges] = useState(false)
   const reviewInFlight = useRef(false)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
@@ -268,7 +268,7 @@ export default function AnimeTab({
   useEffect(() => {
     if (!filterRequest) return
     resetFilters()
-    update('status', filterRequest.status)
+    update('statusFilter', filterRequest.statusFilter)
   }, [filterRequest])
 
   useEffect(() => {
@@ -305,7 +305,7 @@ export default function AnimeTab({
     }
     return ordered.sort(
       (a, b) =>
-        (sort === 'title' ? 0 : STATUS_RANK[a.status.kind] - STATUS_RANK[b.status.kind]) ||
+        (sort === 'title' ? 0 : STATUS_RANK[a.titleStatus.kind] - STATUS_RANK[b.titleStatus.kind]) ||
         TITLE_ORDER.compare(a.title, b.title),
     )
   }, [allGroups, sort, showUnseen])
@@ -332,7 +332,7 @@ export default function AnimeTab({
   const matchesStatus = useCallback(
     (group: GroupedCard) =>
       !statusFilter ||
-      (statusFilter === 'upgrade' ? group.status.upgradeAvailable : group.status.kind === statusFilter),
+      (statusFilter === 'upgrade' ? group.titleStatus.upgradeAvailable : group.titleStatus.kind === statusFilter),
     [statusFilter],
   )
   // Status counts honour the two toggles; each toggle counts within the chosen status and the other toggle.
@@ -353,8 +353,8 @@ export default function AnimeTab({
       best: 0,
     }
     for (const group of toggledGroups) {
-      if (group.status.kind !== 'upgrade') counts[group.status.kind]++
-      if (group.status.upgradeAvailable) counts.upgrade++
+      if (group.titleStatus.kind !== 'upgrade') counts[group.titleStatus.kind]++
+      if (group.titleStatus.upgradeAvailable) counts.upgrade++
     }
     return counts
   }, [toggledGroups])
@@ -433,7 +433,7 @@ export default function AnimeTab({
   const statusTotals = useMemo(
     () =>
       groups.reduce<Record<string, number>>((acc, group) => {
-        acc[group.status.kind] = (acc[group.status.kind] || 0) + 1
+        acc[group.titleStatus.kind] = (acc[group.titleStatus.kind] || 0) + 1
         return acc
       }, {}),
     [groups],
@@ -444,7 +444,7 @@ export default function AnimeTab({
     download: downloadEstimate,
     growth: totalDelta,
   } = useMemo(() => upgradeSummary(groups), [groups])
-  const shownReviews = useMemo(() => groups.filter(group => group.status.kind === 'review').length, [groups])
+  const shownReviews = useMemo(() => groups.filter(group => group.titleStatus.kind === 'review').length, [groups])
   const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(cardKey)), [visibleGroups])
   useLibraryMotion(gridRef, motionRevision, active && !loading)
@@ -488,7 +488,7 @@ export default function AnimeTab({
   const freeBytes = knownSpace.length ? Math.min(...knownSpace.map(location => location.free_bytes!)) : null
   const spaceShort = freeBytes !== null && downloadEstimate.bytes > freeBytes
   const connected = libraryConnected(config)
-  const autoCheckLabel = timeUntilCheck(status.next_check)
+  const autoCheckLabel = timeUntilCheck(scanStatus.next_check)
   const scheduleDescription = describeSchedule(config?.scan_schedule)
   const lastScanLabel = lastRun ? `Last scan ${displayTimeAgo(lastRun)}` : 'No completed scan'
   const statusFilters: { value: LibraryStatusFilter; label: string; icon: IconName; tone: string }[] = [
@@ -557,9 +557,9 @@ export default function AnimeTab({
                 {scheduleDescription} · next in ~{autoCheckLabel}
               </span>
             )}
-            {status.webhook_scan.queued && (
+            {scanStatus.webhook_scan.queued && (
               <span className="text-accent-bright">
-                {status.webhook_scan.sources.length ? 'Webhook scan queued' : 'Library check queued'}
+                {scanStatus.webhook_scan.sources.length ? 'Webhook scan queued' : 'Library check queued'}
               </span>
             )}
           </div>
@@ -573,14 +573,14 @@ export default function AnimeTab({
               hasUpgrades ? 'border-line bg-panel text-ink hover:bg-panel-raised' : 'library-action-emphasis',
             )}
             onClick={onScan}
-            disabled={!connected || status.running || bulk.busy !== null || bulkOperationActive}
+            disabled={!connected || scanStatus.running || bulk.busy !== null || bulkOperationActive}
           >
-            {status.running ? (
+            {scanStatus.running ? (
               <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
             ) : (
               <Icon name="play" size={17} />
             )}
-            <span>{status.running ? 'Scanning…' : 'Scan library'}</span>
+            <span>{scanStatus.running ? 'Scanning…' : 'Scan library'}</span>
           </button>
           <button
             type="button"
@@ -590,7 +590,7 @@ export default function AnimeTab({
               hasUpgrades ? 'library-action-emphasis' : 'border-line bg-panel text-ink hover:bg-panel-raised',
             )}
             onClick={() => openBulkReview('start')}
-            disabled={status.running || bulk.busy !== null || bulkOperationActive || !hasUpgrades}
+            disabled={scanStatus.running || bulk.busy !== null || bulkOperationActive || !hasUpgrades}
           >
             <Icon name="download" size={17} />
             <span>Bulk download</span>
@@ -601,7 +601,7 @@ export default function AnimeTab({
               className="library-cancel-downloads touch-target inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-muted transition-colors hover:bg-bad/10 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50"
               title="Review and cancel downloads that have not finished"
               onClick={() => openBulkReview('cancel')}
-              disabled={status.running || bulk.busy !== null || bulkOperationActive}
+              disabled={scanStatus.running || bulk.busy !== null || bulkOperationActive}
             >
               <Icon name="trash" size={17} />
               <span className="max-[600px]:sr-only">Cancel downloads</span>
@@ -661,7 +661,7 @@ export default function AnimeTab({
             aria-label="Filter by status"
             className={cx(control, 'hidden min-w-0 flex-1 cursor-pointer max-[600px]:block')}
             value={statusFilter}
-            onChange={event => update('status', event.target.value as LibraryStatusFilter)}
+            onChange={event => update('statusFilter', event.target.value as LibraryStatusFilter)}
           >
             {statusFilters.map(filter => (
               <option key={filter.value} value={filter.value}>
@@ -762,7 +762,7 @@ export default function AnimeTab({
                 type="button"
                 className={toggleChip(statusFilter === filter.value)}
                 aria-pressed={statusFilter === filter.value}
-                onClick={() => update('status', filter.value)}
+                onClick={() => update('statusFilter', filter.value)}
               >
                 <Icon name={filter.icon} size={15} className={cx('shrink-0', filter.tone)} />
                 <span>{filter.label}</span>
@@ -848,7 +848,7 @@ export default function AnimeTab({
         )}
       </div>
 
-      {!loading && results.length > 0 && status.settings_changed && !status.running && (
+      {!loading && results.length > 0 && scanStatus.settings_changed && !scanStatus.running && (
         <div
           className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-sm text-ink"
           role="status"
@@ -936,7 +936,7 @@ export default function AnimeTab({
           </span>
         </div>
       )}
-      {(loading || (status.running && results.length === 0)) && <SkeletonCards />}
+      {(loading || (scanStatus.running && results.length === 0)) && <SkeletonCards />}
       {!loading && results.length > 0 && groups.length > 0 && (
         <div ref={resultsRef} className="library-results" tabIndex={-1} role="region" aria-label="Library results">
           {pageCount > 1 && (
@@ -989,17 +989,18 @@ export default function AnimeTab({
           >
             {visibleGroups.map((group, index) => (
               <Fragment key={cardKey(group)}>
-                {sectionLabels && (index === 0 || visibleGroups[index - 1].status.kind !== group.status.kind) && (
-                  <h2 className="library-section-label" data-status={group.status.kind}>
-                    <Icon
-                      name={STATUS_PRESENTATION[group.status.kind].icon}
-                      size={15}
-                      className={cx('shrink-0', STATUS_PRESENTATION[group.status.kind].tone)}
-                    />
-                    {STATUS_LABEL[group.status.kind]}
-                    <span>{statusTotals[group.status.kind]}</span>
-                  </h2>
-                )}
+                {sectionLabels &&
+                  (index === 0 || visibleGroups[index - 1].titleStatus.kind !== group.titleStatus.kind) && (
+                    <h2 className="library-section-label" data-status={group.titleStatus.kind}>
+                      <Icon
+                        name={STATUS_PRESENTATION[group.titleStatus.kind].icon}
+                        size={15}
+                        className={cx('shrink-0', STATUS_PRESENTATION[group.titleStatus.kind].tone)}
+                      />
+                      {STATUS_LABEL[group.titleStatus.kind]}
+                      <span>{statusTotals[group.titleStatus.kind]}</span>
+                    </h2>
+                  )}
                 <Card
                   active={active}
                   openRequested={group.seasons.some(season => season.key === openResultKey)}
@@ -1017,7 +1018,7 @@ export default function AnimeTab({
           </div>
         </div>
       )}
-      {!loading && !loadError && results.length === 0 && !status.running && (
+      {!loading && !loadError && results.length === 0 && !scanStatus.running && (
         <div className="rounded-2xl border border-dashed border-line-strong bg-panel/45 px-6 py-16 text-center">
           <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-bright">
             <Icon name="library" size={26} />

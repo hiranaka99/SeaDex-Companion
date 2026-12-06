@@ -76,10 +76,10 @@ test('history uses the library status names and only emphasizes a status that ch
 
 test("a scan's status counts read as the library names them, with older saved statuses merged in", () => {
   assert.deepEqual(scanStatusTotals({ upgrade: 2, best: 0, missing: 3, uncovered: 1, review: 1, unknown: 1 }), [
-    { status: 'upgrade', count: 2, label: 'Upgrade available' },
-    { status: 'missing', count: 4, label: 'Not on SeaDex' },
-    { status: 'review', count: 1, label: 'Match needs review' },
-    { status: 'unknown', count: 1, label: 'unknown' },
+    { kind: 'upgrade', count: 2, label: 'Upgrade available' },
+    { kind: 'missing', count: 4, label: 'Not on SeaDex' },
+    { kind: 'review', count: 1, label: 'Match needs review' },
+    { kind: 'unknown', count: 1, label: 'unknown' },
   ])
 })
 

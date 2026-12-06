@@ -21,7 +21,7 @@ import MappingDialog from './MappingDialog'
 import SeasonBadge from './SeasonBadge'
 import LibrarySizeChange from './LibrarySizeChange'
 import DetailsSeason, { detailsSeasonName } from './DetailsSeason'
-import { QUALITY_ICONS } from './DetailsQuality'
+import { PRECISE_ICONS } from './DetailsReading'
 import type { IconName as QualityIconName } from './Icons'
 import { releaseOverview } from '../release-status'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
@@ -108,7 +108,7 @@ function Card({
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
   // An additional instance is named on the card, so the same anime in two libraries can be told apart.
   const namedSource = group.source !== group.arr
-  const status = group.status.kind
+  const titleKind = group.titleStatus.kind
 
   useEffect(() => {
     const copy = copyRef.current
@@ -119,7 +119,7 @@ function Card({
     Array.from(copy.children).forEach(child => observer.observe(child))
     update()
     return () => observer.disconnect()
-  }, [group.title, status])
+  }, [group.title, titleKind])
 
   useEffect(() => {
     if (!active) {
@@ -144,7 +144,7 @@ function Card({
   const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
   const changeIds = unseenChanges.map(({ change }) => change.id)
   const seasonStatuses = useMemo(() => group.seasons.map(seasonStatus), [group.seasons])
-  const upgradableSeasonCount = seasonStatuses.filter(season => season.upgradeAvailable).length
+  const upgradableSeasonCount = seasonStatuses.filter(status => status.upgradeAvailable).length
   const delta = cardSizeDelta(group)
 
   useEffect(() => {
@@ -225,12 +225,12 @@ function Card({
   }
 
   const statusBadge = (
-    <div className="library-status-badge" data-library-status={status}>
+    <div className="library-status-badge" data-library-status={titleKind}>
       <span className="library-status-label">
-        <Icon name={STATUS_PRESENTATION[status].icon} size={14} className="shrink-0" />
-        <span>{group.status.label}</span>
+        <Icon name={STATUS_PRESENTATION[titleKind].icon} size={14} className="shrink-0" />
+        <span>{group.titleStatus.label}</span>
       </span>
-      {status === 'partial' && upgradableSeasonCount > 0 && (
+      {titleKind === 'partial' && upgradableSeasonCount > 0 && (
         <span className="library-status-upgrades">
           <Icon name="arrow-up" size={13} className="shrink-0" />
           <span>
@@ -251,11 +251,11 @@ function Card({
 
   const overview = releaseOverview(group.seasons, group.arr)
   const unit = group.arr === 'Radarr' ? 'movie' : 'season'
-  const qualities = seasonStatuses.map(season => season.precise)
+  const preciseReadings = seasonStatuses.map(status => status.precise)
   const indexesWhere = (keep: (index: number) => boolean) => group.seasons.map((_, index) => index).filter(keep)
-  const reviewTargets = indexesWhere(index => qualities[index].kind === 'review')
+  const reviewTargets = indexesWhere(index => preciseReadings[index].kind === 'review')
   const upgradeTargets = indexesWhere(
-    index => seasonStatuses[index].upgradeAvailable && qualities[index].kind !== 'review',
+    index => seasonStatuses[index].upgradeAvailable && preciseReadings[index].kind !== 'review',
   )
   // The summary's button walks the seasons that explain it, in the order the summary names them.
   const action: { targets: number[]; label: string; icon: QualityIconName } | null = reviewTargets.length
@@ -272,7 +272,7 @@ function Card({
         }
       : overview.kind === 'partial' || overview.kind === 'incomplete'
         ? (() => {
-            const targets = indexesWhere(index => qualities[index].kind === overview.kind)
+            const targets = indexesWhere(index => preciseReadings[index].kind === overview.kind)
             if (!targets.length) return null
             return {
               targets,
@@ -280,7 +280,7 @@ function Card({
                 overview.kind === 'incomplete'
                   ? 'Show missing episodes'
                   : `Check ${targets.length === 1 ? unit : `${targets.length} ${unit}s`}`,
-              icon: QUALITY_ICONS[overview.kind],
+              icon: PRECISE_ICONS[overview.kind],
             }
           })()
         : null
@@ -350,11 +350,11 @@ function Card({
     <>
       <article
         data-library-key={group.key}
-        data-library-status={status}
-        data-needs-action={status === 'review' || upgradableSeasonCount > 0 ? 'true' : 'false'}
+        data-library-status={titleKind}
+        data-needs-action={titleKind === 'review' || upgradableSeasonCount > 0 ? 'true' : 'false'}
         className={cx(CARD_BASE, 'library-card-readable')}
       >
-        <div className={cx('library-card-body', status === 'missing' && 'grayscale')}>
+        <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
           <div className="library-card-poster">
             <span className="absolute inset-0 grid place-items-center text-muted-dim" aria-hidden="true">
               <Icon name="library" size={32} />
@@ -615,7 +615,7 @@ function Card({
                       data-quality={overview.kind}
                       aria-label="Release quality summary"
                     >
-                      <Icon name={QUALITY_ICONS[overview.kind]} size={20} className="details-verdict-icon shrink-0" />
+                      <Icon name={PRECISE_ICONS[overview.kind]} size={20} className="details-verdict-icon shrink-0" />
                       <div className="details-verdict-copy min-w-0">
                         <h3 className="m-0 text-base font-extrabold tracking-tight wrap-anywhere">{overview.title}</h3>
                         {verdictFacts && (

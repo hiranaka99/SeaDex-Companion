@@ -128,7 +128,7 @@ export { resultGroupKey }
  * even when each season maps to its own AniList entry.
  */
 export function groupResults(results: ResultItem[]): GroupedCard[] {
-  const map = new Map<number | string, Omit<GroupedCard, 'status'>>()
+  const map = new Map<number | string, Omit<GroupedCard, 'titleStatus'>>()
   for (const r of results) {
     const gid = resultGroupKey(r)
     if (!map.has(gid)) {
@@ -157,6 +157,6 @@ export function groupResults(results: ResultItem[]): GroupedCard[] {
     // season that actually has one so the card still shows artwork.
     g.banner = g.seasons.find(s => s.banner)?.banner ?? g.banner
     g.image = g.seasons.find(s => s.image)?.image ?? g.image
-    return { ...g, status: titleStatus(g.seasons) }
+    return { ...g, titleStatus: titleStatus(g.seasons) }
   })
 }

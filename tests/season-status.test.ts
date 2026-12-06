@@ -525,6 +525,18 @@ describe('why SeaDex offers a season nothing', () => {
       season: saved('uncovered'),
       unavailable: 'no_releases',
     },
+    {
+      name: 'a split season whose one listed cour is outside the release preferences, as its label says',
+      season: season({
+        status: 'missing',
+        releases: [release({ part: 'Cour 1', excluded_by: 'Excluded' })],
+        parts: [
+          { key: 'Cour 1', outcome: 'outside_preferences' },
+          { key: 'Cour 2', outcome: 'not_listed' },
+        ],
+      }),
+      unavailable: 'outside_preferences',
+    },
     { name: 'a season on SeaDex', season: season({ status: 'upgrade' }), unavailable: undefined },
     {
       name: 'a season whose match is unconfirmed',

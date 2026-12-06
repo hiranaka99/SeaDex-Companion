@@ -5,7 +5,7 @@ import { seasonUnavailableText, unavailableText, type ReleasePart } from '../rel
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
 import Icon from './Icons'
-import DetailsQuality, { QUALITY_ICONS, QUALITY_TONES } from './DetailsQuality'
+import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
 
 import { releaseIdentity } from '../../../shared/releases'
@@ -79,7 +79,7 @@ export default function DetailsSeason({
   const split = namedParts.length > 0
   const seasonName = detailsSeasonName(r)
   const seasonReading = seasonStatus(r)
-  const quality = seasonReading.precise
+  const precise = seasonReading.precise
   const ignored = Boolean(r.excluded)
   const mismatched = mismatchedGroups(r)
   // A season of a matched title is matched on its own; anything else needs the title's match.
@@ -205,7 +205,7 @@ export default function DetailsSeason({
       tabIndex={-1}
       className="details-season min-w-0"
       aria-label={seasonName}
-      data-needs-review={quality.kind === 'review' || undefined}
+      data-needs-review={precise.kind === 'review' || undefined}
     >
       <details
         className="details-season-disclosure"
@@ -219,12 +219,12 @@ export default function DetailsSeason({
         <summary
           className="details-summary cursor-pointer"
           // A short name for the control; the ownership lines are its description.
-          aria-label={`${seasonName}: ${quality.label}`}
+          aria-label={`${seasonName}: ${precise.label}`}
           aria-describedby={ownershipId}
         >
           <span className="details-summary-title">
             <span className="details-season-name">{seasonName}</span>
-            <DetailsQuality status={quality} />
+            <DetailsReading reading={precise} />
           </span>
           <span id={ownershipId} className="details-summary-body">
             {split && r.precise_part_ownership ? (
@@ -237,9 +237,9 @@ export default function DetailsSeason({
                     return (
                       <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
                         <Icon
-                          name={QUALITY_ICONS[status.kind]}
+                          name={PRECISE_ICONS[status.kind]}
                           size={13}
-                          className={cx('details-owned-cour-glyph', QUALITY_TONES[status.kind])}
+                          className={cx('details-owned-cour-glyph', PRECISE_TONES[status.kind])}
                         />
                         <span className="sr-only">{status.label}, </span>
                         <span className="details-owned-cour-text">
@@ -282,7 +282,7 @@ export default function DetailsSeason({
               to try again.
             </p>
           )}
-          {quality.kind === 'review' && (
+          {precise.kind === 'review' && (
             <div className="details-review-prompt">
               <p className="m-0 text-sm text-ink">
                 {seasonMatch
@@ -356,7 +356,7 @@ export default function DetailsSeason({
                 <summary className="details-summary cursor-pointer" aria-label={`${part.name}: ${partStatus.label}`}>
                   <span className="details-summary-title">
                     <span className="details-season-name">{part.name}</span>
-                    <DetailsQuality status={partStatus} />
+                    <DetailsReading reading={partStatus} />
                   </span>
                   {/* The season summary above already names the files of every part. */}
                   {(partIgnored || partManual) && (
@@ -399,7 +399,7 @@ export default function DetailsSeason({
             aria-label={`${seasonName} options`}
           >
             {seasonLinks}
-            {r.arr === 'Sonarr' && !!r.season && quality.kind !== 'review' && (
+            {r.arr === 'Sonarr' && !!r.season && precise.kind !== 'review' && (
               <button
                 type="button"
                 className={cx(

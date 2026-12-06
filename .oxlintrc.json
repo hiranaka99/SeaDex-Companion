@@ -583,8 +583,8 @@
       // These read another object's `status`, never a season result's: an HTTP response's, or that of an error or a
       // result made from one, in each; also an AniList error's (anilist), a Prowlarr indexer's (prowlarr), an SABnzbd
       // answer's, queue slot's or job's (sabnzbd, sabnzbd-adapter), an AnimeTosho entry's (animetosho), a download unit's
-      // (download-preflight, download-submit), a Sonarr or Radarr import queue item's (import-follow), a settled
-      // promise's (library), and the season-status module's season readings (arr-tags).
+      // (download-preflight, download-submit), a Sonarr or Radarr import queue item's (import-follow), and a settled
+      // promise's (library).
       "files": [
         "server/http.ts",
         "server/catalog-client.ts",
@@ -592,7 +592,6 @@
         "server/usenet-provider-types.ts",
         "server/integration-tests.ts",
         "server/updates.ts",
-        "server/notifications.ts",
         "server/index.ts",
         "server/anilist.ts",
         "server/qbittorrent.ts",
@@ -603,8 +602,7 @@
         "server/download-preflight.ts",
         "server/download-submit.ts",
         "server/import-follow.ts",
-        "server/library.ts",
-        "server/arr-tags.ts"
+        "server/library.ts"
       ],
       "rules": {
         "eslint/no-restricted-properties": [
@@ -671,10 +669,8 @@
     {
       // These read another object's `status`, never a season result's: an HTTP response's and the Prowlarr search
       // status (api), a download unit's (usenet-review), a bulk review row's or its outcome's (bulk-review,
-      // BulkDownloadDialog, BulkReviewParts), a release row's send status (ReleaseDetails), the scan status the server
-      // reports (App, TopBar, SidebarStatus, OperationCenter, ConfigTab, AnimeTab), the season-status module's readings
-      // and the library's status filter (AnimeTab, Card, DetailsQuality, library-filters), and statuses saved in scan
-      // history (HistoryTab).
+      // BulkDownloadDialog, BulkReviewParts), a release row's send status (ReleaseDetails), and the scan status the
+      // server reports (App, TopBar, SidebarStatus, OperationCenter, ConfigTab).
       "files": [
         "frontend/src/api.ts",
         "frontend/src/usenet-review.ts",
@@ -686,12 +682,7 @@
         "frontend/src/components/TopBar.tsx",
         "frontend/src/components/SidebarStatus.tsx",
         "frontend/src/components/OperationCenter.tsx",
-        "frontend/src/components/ConfigTab.tsx",
-        "frontend/src/components/AnimeTab.tsx",
-        "frontend/src/components/Card.tsx",
-        "frontend/src/components/DetailsQuality.tsx",
-        "frontend/src/library-filters.ts",
-        "frontend/src/components/HistoryTab.tsx"
+        "frontend/src/components/ConfigTab.tsx"
       ],
       "rules": {
         "eslint/no-restricted-properties": [

@@ -35,8 +35,9 @@ export interface SeasonStatus extends Reading {
   /** What scan history records for the season: its kind, or `upgrade` when an upgrade is available. */
   history: StatusKind
   /**
-   * Why SeaDex offers a season Not on SeaDex nothing, as its unnamed part's outcome; a season saved before parts
-   * gave a reason reads as not listed, or as listing no releases where the scan found an entry. Undefined otherwise.
+   * Why a season Not on SeaDex is offered nothing, as its label says: the settings leave out every release SeaDex
+   * lists for a part, or SeaDex itself offers nothing, as its unnamed part's outcome; a season saved before parts gave
+   * a reason reads as not listed, or as listing no releases where the scan found an entry. Undefined otherwise.
    */
   unavailable?: UnavailableOutcome
 }
@@ -84,17 +85,10 @@ function seasonKind(season: StatusSource): StatusKind {
   return status === 'upgrade' || status === 'best' || status === 'partial' ? status : 'missing'
 }
 
-/** The short label of a season Not on SeaDex: why the settings leave nothing, where SeaDex does list releases. */
-function missingLabel(season: StatusSource): string {
-  if (preferencesBlockAPart(season)) return 'Outside your preferences'
-  if (privateOnly(season)) return 'No public release'
-  return STATUS_LABEL.missing
-}
-
-/** The season's short reading. */
+/** The season's short reading: a season Not on SeaDex says why it is offered nothing. */
 function shortReading(season: StatusSource): Reading {
   const kind = seasonKind(season)
-  return { kind, label: kind === 'missing' ? missingLabel(season) : STATUS_LABEL[kind] }
+  return { kind, label: kind === 'missing' ? UNAVAILABLE[unavailableOutcome(season)] : STATUS_LABEL[kind] }
 }
 
 /**
@@ -132,12 +126,31 @@ function preciseReading(season: StatusSource, part?: SeasonPart<StatusRelease>):
   return { kind: 'partial', label: 'Ownership unconfirmed' }
 }
 
-/** Why SeaDex offers a season Not on SeaDex nothing. */
+/** The outcomes of a part, or a season, SeaDex itself offers nothing for: not listed, no releases, none in scope. */
+type OfferedNothing = Extract<UnavailableOutcome, 'not_listed' | 'no_releases' | 'none_in_scope'>
+
+const offersNothing = (outcome: PartOutcome | undefined): outcome is OfferedNothing =>
+  outcome === 'not_listed' || outcome === 'no_releases' || outcome === 'none_in_scope'
+
+/**
+ * Why a season Not on SeaDex is offered nothing, as its label says: the settings leave out every release SeaDex lists
+ * for a part, or SeaDex itself offers nothing, as the unnamed part's outcome says; a season saved before parts gave a
+ * reason reads as not listed, or as listing no releases where the scan found an entry.
+ */
 function unavailableOutcome(season: StatusSource): UnavailableOutcome {
+  if (preferencesBlockAPart(season)) return 'outside_preferences'
+  if (privateOnly(season)) return 'private_only'
   const outcome = seasonParts(season).find(part => !part.key)?.outcome
-  if (outcome && outcome !== 'listed') return outcome
+  if (offersNothing(outcome)) return outcome
   return season.status === 'uncovered' ? 'no_releases' : 'not_listed'
 }
+
+/**
+ * The season is Not on SeaDex because SeaDex itself offers it nothing (it is not listed, or lists no releases or none
+ * in scope), not because the settings leave out the releases it lists.
+ */
+export const offeredNothing = (status: SeasonStatus): boolean =>
+  status.kind === 'missing' && offersNothing(status.unavailable)
 
 /** How the library describes one season. */
 export function seasonStatus(season: StatusSource): SeasonStatus {
@@ -191,27 +204,24 @@ function titleKind(seasons: readonly Reading[]): StatusKind {
 export function titleStatus(seasons: readonly StatusSource[]): TitleStatus {
   const statuses = seasons.map(seasonStatus)
   const kind = titleKind(statuses)
-  // A title Not on SeaDex says why where every season says the same.
-  const labels = new Set(statuses.map(status => status.label))
+  // A title Not on SeaDex says why where every season is offered nothing for the same reason.
+  const [reason, ...others] = new Set(statuses.map(status => status.unavailable))
   return {
     kind,
-    label: kind === 'missing' && labels.size === 1 ? [...labels][0] : STATUS_LABEL[kind],
+    label: kind === 'missing' && reason && others.length === 0 ? UNAVAILABLE[reason] : STATUS_LABEL[kind],
     upgradeAvailable: statuses.some(status => status.upgradeAvailable),
   }
 }
 
 // Scan history (#169).
 
-/** A season's status as scan history records it. */
-export type SeasonHistoryStatus = StatusKind
-
 /**
  * A season's status in scan history: its kind, except that a season with an upgrade available counts as `upgrade`,
  * and a season whose match is unconfirmed as `review`.
  */
-export const seasonHistoryStatus = (season: StatusSource): SeasonHistoryStatus => seasonStatus(season).history
+export const seasonHistoryStatus = (season: StatusSource): StatusKind => seasonStatus(season).history
 
-const SAVED_HISTORY_STATUSES: Record<string, SeasonHistoryStatus> = {
+const SAVED_HISTORY_STATUSES: Record<string, StatusKind> = {
   upgrade: 'upgrade',
   best: 'best',
   partial: 'partial',
@@ -221,4 +231,4 @@ const SAVED_HISTORY_STATUSES: Record<string, SeasonHistoryStatus> = {
 }
 
 /** A status string saved in scan history, read by the same rule: `uncovered`, saved by older scans, is `missing`. */
-export const savedHistoryStatus = (saved: string): SeasonHistoryStatus | undefined => SAVED_HISTORY_STATUSES[saved]
+export const savedHistoryStatus = (saved: string): StatusKind | undefined => SAVED_HISTORY_STATUSES[saved]

@@ -178,7 +178,7 @@ Configure these repository secrets under **Settings â†’ Secrets and variables â†
 Before publishing:
 
 1. Update `package.json` and `frontend/package.json`, including the root package versions in both lockfiles. The UI reads its installed version from `frontend/package.json`.
-2. Write release notes in `docs/releases/v<version>.md`.
+2. Write release notes in `docs/releases/v<version>.md`: fold the draft in `docs/releases/unreleased.md` into them, or rename the draft to that name when it is the whole of the notes, so no draft is left behind.
 3. Run the relevant validation commands above and review the changes.
 4. Commit the changes and push the commit and matching version tag, such as `v2.6.1`.
 5. Publish the GitHub release using that tag and the release notes, then verify the Docker publishing workflow completes successfully.
