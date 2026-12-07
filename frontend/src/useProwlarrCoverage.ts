@@ -39,9 +39,13 @@ export function useProwlarrSearchStatus(
 /**
  * The configuration with what Prowlarr's indexers cover, for the trackers the results list private releases on.
  * Until Prowlarr answers (or when it cannot be reached) nothing is covered, so no download is offered that
- * would only fail.
+ * would only fail. Nothing is asked while `resultsLoaded` is false, so the first read already names the trackers.
  */
-export function useProwlarrCoverage(config: Config | null, results: ResultItem[]): Config | null {
+export function useProwlarrCoverage(
+  config: Config | null,
+  results: ResultItem[],
+  resultsLoaded: boolean,
+): Config | null {
   const trackers = useMemo(
     () =>
       [
@@ -56,7 +60,7 @@ export function useProwlarrCoverage(config: Config | null, results: ResultItem[]
       ].sort(),
     [results],
   )
-  const enabled = prowlarrConfigured(config)
+  const enabled = resultsLoaded && prowlarrConfigured(config)
   const scope = JSON.stringify([enabled, config?.prowlarr_url, config?.prowlarr_key_configured, trackers])
   const [coverage, setCoverage] = useState<{ scope: string; value: Config['prowlarr_coverage'] } | null>(null)
 

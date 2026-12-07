@@ -29,8 +29,9 @@ const SCAN_RESULTS_REFRESH_MS = 10_000
 
 /**
  * Server state the whole app reads: scan status (polled), scan results (reloaded when their
- * revision changes) and configuration. Every response is checked against the request that is
- * current when it arrives, so a slow answer never overwrites a newer one.
+ * revision changes) and configuration. All three are asked for together on mount; the results name
+ * their revision, so the first status poll does not read them again. Every response is checked
+ * against the request that is current when it arrives, so a slow answer never overwrites a newer one.
  */
 export function useLibraryData() {
   const [status, setStatus] = useState<Status>(INITIAL_STATUS)
@@ -50,34 +51,42 @@ export function useLibraryData() {
   const pollTimer = useRef<number | null>(null)
   const pollGeneration = useRef(0)
   const resultsRequest = useRef(0)
+  /** The results read on its way, which a status poll waits for instead of reading the results again. */
+  const pendingResults = useRef<Promise<void> | null>(null)
   const lastLoadedRevision = useRef<string | undefined>(undefined)
   const lastResultsLoad = useRef(0)
   const scanWasRunning = useRef(false)
   const statusInitialized = useRef(false)
   const lastSeenRun = useRef<string | null>(null)
 
-  const loadResults = useCallback(async (generation?: number) => {
+  const loadResults = useCallback((generation?: number) => {
     const request = ++resultsRequest.current
     const current = () =>
       mounted.current &&
       request === resultsRequest.current &&
       (generation === undefined || generation === pollGeneration.current)
-    try {
-      const data = await api.getResults()
-      if (!current()) return
-      api.invalidateDownloadProgress()
-      setResults(data.results || [])
-      setLastRun(data.last_run || null)
-      setResultsError('')
-      return true
-    } catch (error) {
-      if (!current()) return
-      console.error('Failed to load results:', error)
-      setResultsError(error instanceof Error ? error.message : 'Could not load scanned results')
-      return false
-    } finally {
-      if (current()) setResultsLoading(false)
+    const read = async () => {
+      try {
+        const data = await api.getResults()
+        if (!current()) return
+        lastLoadedRevision.current = data.results_revision
+        lastResultsLoad.current = Date.now()
+        setResults(data.results || [])
+        setLastRun(data.last_run || null)
+        setResultsError('')
+      } catch (error) {
+        if (!current()) return
+        console.error('Failed to load results:', error)
+        setResultsError(error instanceof Error ? error.message : 'Could not load scanned results')
+      } finally {
+        if (current()) setResultsLoading(false)
+      }
     }
+    const load = read().finally(() => {
+      if (pendingResults.current === load) pendingResults.current = null
+    })
+    pendingResults.current = load
+    return load
   }, [])
 
   const pollStatus = useCallback(
@@ -106,12 +115,12 @@ export function useLibraryData() {
         setStatus(next)
         setStatusError('')
         setLastStatusUpdate(new Date())
+        // Results still on their way, such as those asked for on mount, may already be of this revision.
+        if (pendingResults.current) await pendingResults.current
+        if (!current()) return
         const resultsChanged = !next.results_revision || next.results_revision !== lastLoadedRevision.current
         const resultsDue = !next.running || Date.now() - lastResultsLoad.current >= SCAN_RESULTS_REFRESH_MS
-        if (resultsChanged && resultsDue && (await loadResults(generation))) {
-          lastLoadedRevision.current = next.results_revision
-          lastResultsLoad.current = Date.now()
-        }
+        if (resultsChanged && resultsDue) await loadResults(generation)
         if (!current()) return
         pollAgainIn(
           next.running ? POLL_SCANNING_MS : next.usenet_prefetch?.running ? POLL_PREFETCHING_MS : POLL_IDLE_MS,
@@ -120,7 +129,6 @@ export function useLibraryData() {
         console.error('Status poll failed:', error)
         if (!current()) return
         setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
-        setResultsLoading(false)
         pollAgainIn(POLL_RETRY_MS)
       }
     },
@@ -137,7 +145,6 @@ export function useLibraryData() {
   const loadConfig = useCallback(async () => {
     try {
       const loaded = await api.getConfig()
-      api.invalidateDownloadProgress()
       setDateTimeFormat(loaded.datetime_format)
       setConfig(loaded)
       setConfigError('')
@@ -151,6 +158,8 @@ export function useLibraryData() {
     mounted.current = true
     const generation = ++pollGeneration.current
     void loadConfig()
+    // The results do not wait for the status: they carry their revision, which the status poll compares.
+    void loadResults()
     void pollStatus(generation)
     const catchUp = () => {
       if (document.hidden) return
@@ -165,7 +174,7 @@ export function useLibraryData() {
       if (pollTimer.current) window.clearTimeout(pollTimer.current)
       document.removeEventListener('visibilitychange', catchUp)
     }
-  }, [loadConfig, pollStatus])
+  }, [loadConfig, loadResults, pollStatus])
 
   /** Asks the server for a scan and shows it as running at once. Rejects when the server refuses. */
   const startScan = useCallback(async () => {
@@ -203,7 +212,6 @@ export function useLibraryData() {
       setScanCancelledDismissed(status.cancelled)
     },
     applySavedConfig: (saved: Config) => {
-      api.invalidateDownloadProgress()
       setDateTimeFormat(saved.datetime_format)
       setConfig(saved)
     },
@@ -211,7 +219,6 @@ export function useLibraryData() {
     clearResults: () => {
       resultsRequest.current += 1
       lastLoadedRevision.current = undefined
-      api.invalidateDownloadProgress()
       setResults([])
       setLastRun(null)
       setStatus(previous => ({

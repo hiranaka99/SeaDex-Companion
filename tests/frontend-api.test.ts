@@ -9,6 +9,7 @@ import {
   getStatus,
   getConfig,
   invalidateDownloadProgress,
+  DOWNLOAD_PROGRESS_INVALIDATED_EVENT,
   getUsenetAvailabilityRevision,
   saveConfig,
   subscribeUsenetAvailability,
@@ -458,5 +459,43 @@ test('provider URL changes rebind availability while repeated config reads prese
     assert.equal(getUsenetAvailabilityRevision(), before + 1)
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+test('a configuration save refreshes download progress only when it changes a download client', async () => {
+  const originalFetch = globalThis.fetch,
+    originalWindow = globalThis.window
+  let invalidations = 0
+  globalThis.window = {
+    dispatchEvent: (event: Event) => {
+      if (event.type === DOWNLOAD_PROGRESS_INVALIDATED_EVENT) invalidations += 1
+      return true
+    },
+  } as unknown as Window & typeof globalThis
+  let saved: Record<string, unknown> = {
+    qbittorrent_url: 'http://qbit.invalid',
+    qbittorrent_user: 'fixture',
+    qbittorrent_pass_configured: true,
+    sabnzbd_url: '',
+    sabnzbd_key_configured: false,
+  }
+  globalThis.fetch = async (_input, init) => {
+    saved = { ...saved, ...(init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}) }
+    return Response.json(saved)
+  }
+  try {
+    await getConfig()
+    assert.equal(invalidations, 0, 'Reading the configuration leaves download progress alone')
+    await saveConfig({ datetime_format: 'YYYY-MM-DD HH:mm:ss' })
+    assert.equal(invalidations, 0, 'Settings no download client reads leave download progress alone')
+    await saveConfig({ qbittorrent_url: 'http://other-qbit.invalid' })
+    assert.equal(invalidations, 1, 'A new qBittorrent address reads download progress again')
+    await saveConfig({ qbittorrent_pass: 'replacement-fixture-password' })
+    assert.equal(invalidations, 2, 'A new password reads download progress again, though one was configured already')
+    await saveConfig({ sabnzbd_url: 'http://sab.invalid' })
+    assert.equal(invalidations, 3, 'A new SABnzbd address reads download progress again')
+  } finally {
+    globalThis.fetch = originalFetch
+    globalThis.window = originalWindow
   }
 })
