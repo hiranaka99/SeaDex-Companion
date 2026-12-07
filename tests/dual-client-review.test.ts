@@ -379,6 +379,74 @@ test('the SABnzbd connection test sends its version, key and category reads at o
   }
 })
 
+test('the SABnzbd connection test reports each failing read in the words it used before the reads ran at once', async () => {
+  const original = globalThis.fetch
+  const cases: [string, (mode: string | null) => Response, string | RegExp][] = [
+    [
+      'an unreachable server',
+      mode => {
+        if (mode === 'version') throw new TypeError('fetch failed')
+        if (mode === 'get_cats') throw new TypeError('fetch failed')
+        return Response.json({ queue: { slots: [] } })
+      },
+      /Could not reach SABnzbd: /,
+    ],
+    [
+      'a failed version check, though the category read failed too',
+      mode => {
+        if (mode === 'version') return Response.json({}, { status: 503 })
+        if (mode === 'get_cats') return Response.json({}, { status: 503 })
+        return Response.json({ queue: { slots: [] } })
+      },
+      'SABnzbd version check failed (HTTP 503)',
+    ],
+    [
+      'a failed key check',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime', 'radarr-anime'] })
+        return Response.json({}, { status: 500 })
+      },
+      'SABnzbd API key check failed (HTTP 500)',
+    ],
+    [
+      'a category list answered with an error',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') return new Response('busy', { status: 500 })
+        return Response.json({ queue: { slots: [] } })
+      },
+      'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories',
+    ],
+    [
+      'a category list that could not be reached',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') throw new TypeError('fetch failed')
+        return Response.json({ queue: { slots: [] } })
+      },
+      'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories',
+    ],
+    [
+      'a missing category',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime'] })
+        return Response.json({ queue: { slots: [] } })
+      },
+      /Connected to SABnzbd 4.3.0, but it has no category named "radarr-anime"/,
+    ],
+  ]
+  try {
+    for (const [name, answer, message] of cases) {
+      globalThis.fetch = async (input: RequestInfo | URL) => answer(new URL(String(input)).searchParams.get('mode'))
+      await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), { message }, name)
+    }
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('the Prowlarr connection test reads its status and indexers at once and reports as before', async t => {
   testUsenetRuntime(t)
   const prowlarr = gatheringFetch(2, url =>
