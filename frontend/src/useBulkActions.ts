@@ -15,6 +15,7 @@ import type { ResultItem } from './types'
 import { groupResults } from './utils'
 import { useBulkOperationRunning, useBulkOperationShown, useBulkReviewRequest } from './useBulkOperation'
 import { errorMessage } from '../../shared/errors.js'
+import { listeners } from './listeners'
 
 type BulkAction = 'start' | 'cancel'
 
@@ -36,17 +37,14 @@ export interface FollowedJob {
 
 function followedJob(): FollowedJob & { set: (job: DownloadJobStatus | null) => void } {
   let current: DownloadJobStatus | null = null
-  const listeners = new Set<() => void>()
+  const readers = listeners()
   return {
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
+    subscribe: readers.subscribe,
     get: () => current,
     set(job) {
       if (job === current) return
       current = job
-      for (const listener of [...listeners]) listener()
+      readers.notify()
     },
   }
 }

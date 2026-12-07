@@ -62,8 +62,10 @@ constructing locale comparison options. These single-run local measurements
 include instrumentation overhead and are not field interaction latency scores.
 
 The collection is now sorted once per scan-result or sort-option change;
-filtering preserves that order. Size sorting computes each title's delta once
-per sort instead of once per comparison. Motion depends on the visible title
+filtering preserves that order. Each title's size delta, like the rest of what
+sorting and filtering read, is worked out once per scan-result change
+(`libraryTitles` in `frontend/src/library-view.ts`) instead of once per
+comparison. Motion depends on the visible title
 keys and their order, so unchanged search results keep their existing observer
 and layout baseline. Changed layouts still animate, including rapid reversal
 and mobile rearrangement; live reduced-motion changes still stop movement.

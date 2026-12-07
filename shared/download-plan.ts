@@ -146,7 +146,7 @@ export interface PlannedTorrent {
  * by `normalize` when the caller already holds a normalizer for the same files.
  */
 export function planTorrents(
-  selections: { release: EstimatableRelease; category: string; label?: string }[],
+  selections: readonly { release: EstimatableRelease; category: string; label?: string }[],
   normalize: (path: string) => string = torrentPathNormalizer(),
 ): PlannedTorrent[] {
   const plan = new Map<string, PlannedTorrent>()

@@ -1,7 +1,9 @@
 import type { GroupedCard, ResultItem } from './types.js'
-import { wantedParts } from '../../shared/download-plan.js'
+import { torrentPathNormalizer, wantedParts } from '../../shared/download-plan.js'
 import { estimateDownloads, type EstimatableRelease } from '../../shared/download-estimate.js'
 import type { LibraryFilters, LibrarySort, LibraryStatusFilter } from './library-filters.js'
+import type { StatusKind } from '../../shared/season-status.js'
+import { latestReleaseChange } from './release-changes.js'
 import { cardSizeDelta, seasonLabel } from './utils.js'
 
 /** A library title with what filtering, sorting and the summary line read, worked out once per results change. */
@@ -21,21 +23,18 @@ export interface LibraryTitle {
   torrents: ReadonlyMap<string, number | null>
   /** The default release of each wanted part, kept to size a torrent shared with other titles. */
   selections: readonly { release: EstimatableRelease; category: string }[]
+  /** Normalizes torrent paths; shared by the titles worked out together and already holding their file names. */
+  normalizePath: (path: string) => string
 }
 
 const TITLE_ORDER = new Intl.Collator(undefined, { sensitivity: 'base' })
 const SIZE_TITLE_ORDER = new Intl.Collator()
-const STATUS_RANK: Record<string, number> = { review: 0, upgrade: 1, partial: 2, missing: 3, best: 4 }
-
-function latestChange(group: GroupedCard): number {
-  let latest = 0
-  for (const season of group.seasons)
-    for (const change of season.unseen_changes || []) latest = Math.max(latest, Date.parse(change.detected_at) || 0)
-  return latest
-}
+const STATUS_RANK: Record<StatusKind, number> = { review: 0, upgrade: 1, partial: 2, missing: 3, best: 4 }
 
 /** The library's titles with their metadata; call it once whenever the grouped results change. */
 export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
+  // One normalizer for every title, so sizing a torrent several titles share meets only file names it already knows.
+  const normalizePath = torrentPathNormalizer()
   return groups.map(group => {
     let wantedPartCount = 0
     let growth = 0
@@ -51,12 +50,15 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
     return {
       group,
       missingEpisodes: group.seasons.some(season => (season.missing_episode_count || 0) > 0),
-      latestChange: latestChange(group),
+      latestChange: latestReleaseChange(group),
       sizeDelta: cardSizeDelta(group),
       wantedPartCount,
       growth,
-      torrents: new Map(estimateDownloads(selections).torrents.map(torrent => [torrent.hash, torrent.bytes])),
+      torrents: new Map(
+        estimateDownloads(selections, [], normalizePath).torrents.map(torrent => [torrent.hash, torrent.bytes]),
+      ),
       selections,
+      normalizePath,
     }
   })
 }
@@ -155,12 +157,12 @@ export function libraryUpgradeSummary(titles: readonly LibraryTitle[]): {
   download: { bytes: number; unknown: number }
   growth: number
 } {
-  let upgradable = 0
+  let withUpgrades = 0
   let growth = 0
   const owners = new Map<string, LibraryTitle[]>()
   for (const title of titles) {
     if (!title.wantedPartCount) continue
-    upgradable++
+    withUpgrades++
     growth += title.growth
     for (const hash of title.torrents.keys()) {
       const holders = owners.get(hash)
@@ -174,13 +176,16 @@ export function libraryUpgradeSummary(titles: readonly LibraryTitle[]): {
     if (holders.length === 1) sizes.set(hash, holders[0].torrents.get(hash)!)
     else for (const holder of holders) shared.add(holder)
   // Titles fetching other files of the same torrent add up to the union of those files.
-  if (shared.size)
-    for (const torrent of estimateDownloads([...shared].flatMap(title => title.selections)).torrents)
+  if (shared.size) {
+    const titlesSharing = [...shared]
+    const selections = titlesSharing.flatMap(title => title.selections)
+    for (const torrent of estimateDownloads(selections, [], titlesSharing[0].normalizePath).torrents)
       if (owners.get(torrent.hash)!.length > 1) sizes.set(torrent.hash, torrent.bytes)
+  }
   let bytes = 0
   let unknown = 0
   for (const size of sizes.values())
     if (size === null) unknown++
     else bytes += size
-  return { titles: upgradable, download: { bytes, unknown }, growth }
+  return { titles: withUpgrades, download: { bytes, unknown }, growth }
 }

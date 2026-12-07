@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { groupResults, upgradeDownloadEstimate } from '../frontend/src/utils.js'
+import { groupResults } from '../frontend/src/utils.js'
 import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../frontend/src/library-view.js'
 import { displayTimeAgo } from '../frontend/src/datetime.js'
 import {
@@ -49,13 +49,22 @@ const season = (overrides: SeasonFields = {}): ResultItem =>
 
 test('the download estimate counts each torrent once and reports unknown sizes', () => {
   const shared = release({ info_hashes: ['b'.repeat(40)], size: 5000 })
-  const estimate = upgradeDownloadEstimate([
-    season({ key: 'one', releases: [shared] }),
-    season({ key: 'two', releases: [shared] }),
-    season({ key: 'three', releases: [release({ info_hashes: ['c'.repeat(40)], size: 0 })] }),
-    season({ key: 'owned', status: 'best', have: ['Group A'], releases: [release({ info_hashes: ['d'.repeat(40)] })] }),
-  ])
-  assert.deepEqual(estimate, { bytes: 5000, unknown: 1 })
+  const summary = libraryUpgradeSummary(
+    libraryTitles(
+      groupResults([
+        season({ key: 'one', releases: [shared] }),
+        season({ key: 'two', releases: [shared] }),
+        season({ key: 'three', releases: [release({ info_hashes: ['c'.repeat(40)], size: 0 })] }),
+        season({
+          key: 'owned',
+          status: 'best',
+          have: ['Group A'],
+          releases: [release({ info_hashes: ['d'.repeat(40)] })],
+        }),
+      ]),
+    ),
+  )
+  assert.deepEqual(summary.download, { bytes: 5000, unknown: 1 })
 })
 
 const change = (id: string, detected_at: string) => ({

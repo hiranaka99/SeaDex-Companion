@@ -805,6 +805,8 @@ test('the time of the last answered status poll reaches only its own readers', (
     publishStatusUpdatedAt(new Date('2026-12-07T09:30:10.000Z'))
     assert.equal(seen.length, 1, 'An unsubscribed reader hears nothing more')
     assert.deepEqual(getStatusUpdatedAt(), new Date('2026-12-07T09:30:10.000Z'))
+    publishStatusUpdatedAt(null)
+    assert.equal(getStatusUpdatedAt(), null, 'Once polling stops, the next session has not been answered yet')
   } finally {
     unsubscribe()
   }

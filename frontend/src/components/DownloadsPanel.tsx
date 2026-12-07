@@ -191,7 +191,7 @@ function EntryRow({
           aria-valuetext={statusText}
           className="h-1.5 overflow-hidden rounded-full bg-panel-raised"
         >
-          <ProgressFill percent={pct} className="bg-accent" />
+          <ProgressFill percent={pct} sliver={false} className="bg-accent" />
         </div>
       )}
       <div className="flex flex-wrap items-center gap-1.5 pb-px text-xs leading-snug tabular-nums">

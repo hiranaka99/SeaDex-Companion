@@ -113,19 +113,11 @@ function releasesByPart<R extends PartRelease>(releases: readonly R[]): Map<stri
   return byPart
 }
 
+/** Reads the season's parts. Every season field it reads, here or in `partView`, is listed in `partsSource`. */
 function readParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
   if (isUnmatched(season)) return []
-  const records = season.parts || []
-  if (records.length === 1) {
-    const [record] = records
-    const releases: IndexedRelease<R>[] = []
-    season.releases.forEach((release, index) => {
-      if ((release.part || '') === record.label) releases.push({ index, release })
-    })
-    return [partView(season, record, releases)]
-  }
   const byPart = releasesByPart(season.releases)
-  return records.map(record => partView(season, record, byPart.get(record.label) || []))
+  return (season.parts || []).map(record => partView(season, record, byPart.get(record.label) || []))
 }
 
 /**
@@ -133,10 +125,11 @@ function readParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonP
  * should a field the parts are read from be replaced, they are read again.
  */
 interface ReadParts {
-  parts: SeasonPart[]
+  parts: readonly SeasonPart[]
   from: readonly unknown[]
 }
 
+/** The fields `readParts` reads; a field missing here would leave a replaced value's parts unread. */
 const partsSource = (season: SeasonPartsSource): readonly unknown[] => [
   season.parts,
   season.releases,
@@ -150,12 +143,15 @@ const partsSource = (season: SeasonPartsSource): readonly unknown[] => [
 
 const readCache = new WeakMap<object, ReadParts>()
 
-/** The season's parts in layout order; none when the season's match needs review. */
-export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
+/**
+ * The season's parts in layout order; none when the season's match needs review. Every caller shares the same
+ * list, so it is frozen.
+ */
+export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>): readonly SeasonPart<R>[] {
   const from = partsSource(season)
   const cached = readCache.get(season)
-  if (cached?.from.every((value, index) => value === from[index])) return cached.parts as SeasonPart<R>[]
-  const parts = readParts(season)
+  if (cached?.from.every((value, index) => value === from[index])) return cached.parts as readonly SeasonPart<R>[]
+  const parts = Object.freeze(readParts(season))
   readCache.set(season, { parts, from })
   return parts
 }

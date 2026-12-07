@@ -1720,6 +1720,17 @@ try {
       'Card reveals and moves animate only transform and opacity',
     )
     await pause(320)
+    await fill('input[type=search]', 'No title matches this')
+    await wait(`!document.querySelector('.library-grid')`)
+    await evaluate(`window.libraryMotionCalls = []`)
+    await fill('input[type=search]', '')
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await pause(50)
+    assert.ok(
+      await evaluate(`window.libraryMotionCalls.some(call => 'opacity' in call.frames[0])`),
+      'Cards back after a search that showed none reveal',
+    )
+    await pause(320)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await pause(100)
     await evaluate(`window.libraryMotionCalls = []`)

@@ -885,7 +885,7 @@ export default function ReleaseDetails({ result: r, release: rel, row, dispatch 
               aria-valuetext={`${overall.phaseSummary} · ${overall.percent.toFixed(1)}%`}
               className="h-1.5 overflow-hidden rounded-full bg-panel-raised"
             >
-              <ProgressFill percent={Math.max(overall.percent, 2)} className="bg-accent" />
+              <ProgressFill percent={overall.percent} className="bg-accent" />
             </div>
           )}
           {(overall.speed > 0 || overall.unknown > 0) && (
@@ -952,10 +952,8 @@ export default function ReleaseDetails({ result: r, release: rel, row, dispatch 
             className="h-1.5 overflow-hidden rounded-full bg-panel-raised"
           >
             <ProgressFill
-              percent={Math.max(
-                percent,
-                transfer.phase === 'queued' || transfer.phase === 'acceptance_unknown' ? 2 : 0,
-              )}
+              percent={percent}
+              sliver={transfer.phase === 'queued' || transfer.phase === 'acceptance_unknown'}
               className="bg-accent"
             />
           </div>

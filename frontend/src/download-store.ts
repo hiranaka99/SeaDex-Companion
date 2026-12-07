@@ -77,6 +77,10 @@ export const getDownloadSnapshot = () => snapshot
 export const getDownloadsBySeason = () => bySeason
 /** Whether any download could be cancelled: a primitive, so a progress-only update changes nothing for its readers. */
 export const hasCancelableDownload = () => cancelable
+/**
+ * The download clients the last answer could not reach. A change to them alone still notifies subscribers, but no
+ * card's downloads change with it, so no card re-renders: a reader that shows them must read them here.
+ */
 export const getUnavailableClients = () => unavailableClients
 
 /** A background tab reads nothing; it catches up as soon as it is shown again. */

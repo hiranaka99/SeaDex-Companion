@@ -154,6 +154,8 @@ The [Docker image workflow](../.github/workflows/docker.yml) builds the producti
 
 The browser smoke test waits for app state, not for time. When a check needs the app's next status poll, it calls `pollStatusNow()`, which fires the poll the app makes when its tab becomes visible instead of waiting out the 10-second idle interval.
 
+To check what re-renders, a smoke check wraps the interaction in `recordRenders(during)`. It returns the components React rendered meanwhile, each named by where it sits on the page: `card <key>` for a library card, `timestamp` for the mobile "Updated …" line, otherwise the element it renders, such as `div.progress-fill`. It reads React's DevTools hook, which `renderRecorder` installs before the app loads and which production builds report to as well.
+
 ## Dependency updates
 
 [Dependabot](https://docs.github.com/code-security/dependabot) is configured in [`.github/dependabot.yml`](../.github/dependabot.yml). Every Monday it checks for new versions and opens pull requests, which run CI like any other pull request:

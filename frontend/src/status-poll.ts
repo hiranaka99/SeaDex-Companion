@@ -1,3 +1,4 @@
+import { listeners } from './listeners.js'
 import type { Status } from './types.js'
 
 /** Compares two JSON values, as a status poll delivers them, by content. */
@@ -21,19 +22,17 @@ export const keepUnchangedStatus = (shown: Status, polled: Status): Status =>
 
 /**
  * When the server last answered a status poll. It lives apart from the status so that only the mobile
- * "Updated …" line re-renders on every poll, never the app shell around it.
+ * "Updated …" line re-renders on every poll, never the app shell around it. Null before the first answer.
  */
 let statusUpdatedAt: Date | null = null
-const statusUpdatedAtReaders = new Set<() => void>()
+const statusUpdatedAtReaders = listeners()
 
-export function publishStatusUpdatedAt(answered: Date): void {
+/** Records when a poll was answered; null forgets it, as when polling stops at sign-out. */
+export function publishStatusUpdatedAt(answered: Date | null): void {
   statusUpdatedAt = answered
-  for (const reader of statusUpdatedAtReaders) reader()
+  statusUpdatedAtReaders.notify()
 }
 
 export const getStatusUpdatedAt = (): Date | null => statusUpdatedAt
 
-export function subscribeStatusUpdatedAt(reader: () => void): () => void {
-  statusUpdatedAtReaders.add(reader)
-  return () => statusUpdatedAtReaders.delete(reader)
-}
+export const subscribeStatusUpdatedAt = statusUpdatedAtReaders.subscribe

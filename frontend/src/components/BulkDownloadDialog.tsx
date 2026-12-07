@@ -332,7 +332,7 @@ function UnavailableRow({ row, locked, dispatch }: { row: BlockedRow; locked: bo
 }
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-const ignoreJob = () => () => {}
+const subscribeToNothing = () => () => {}
 
 export default function BulkDownloadDialog({
   open,
@@ -346,7 +346,7 @@ export default function BulkDownloadDialog({
   onClose,
 }: Props) {
   // A closed review does not follow the job, so a live batch running in the background does not re-render it.
-  const followed = useSyncExternalStore(open ? job.subscribe : ignoreJob, job.get)
+  const followed = useSyncExternalStore(open ? job.subscribe : subscribeToNothing, job.get)
   const { view, dispatch } = useBulkReview(open, { results, sendRoutes, preferTarget, job: followed, busy })
   const cancelRef = useRef<HTMLButtonElement>(null)
   // The store opens the review a layout effect after `open` turns true, so focus follows what it shows.
