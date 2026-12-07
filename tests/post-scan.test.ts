@@ -9,7 +9,8 @@ import { scanRequests } from '../server/http.js'
 import { routeTable } from '../server/router.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, postScanSettled, type ScanDependencies } from '../server/scan.js'
-import { readLogTail } from '../server/logging.js'
+import { recentLog } from '../server/logging.js'
+import { settleJsonWrites } from '../server/persistence.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
 import type { LocalItem } from '../server/types.js'
 import { sendToDiscord } from '../server/notifications.js'
@@ -24,12 +25,12 @@ function scanFixture(overrides: ScanDependencies) {
     localItems: async () => items,
     anilist: stubAniList({ chain: () => [] }),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     onScanFinished: () => {},
     settleImports: () => 0,
     syncArrTags: async () => {},
     autoNotifyNew: async () => 0,
-    recordScanHistory: (comparison, at, _file, trigger, metadata) =>
+    recordScanHistory: async (comparison, at, _file, trigger, metadata) =>
       buildScanHistoryEntry(comparison, at, trigger, metadata),
     ...overrides,
   })
@@ -46,16 +47,22 @@ function deferred<T = void>() {
   return { promise, resolve, reject }
 }
 
-/** Lets every pending callback run, so whatever a scan can do without the test's help is done. */
+/**
+ * Lets every pending callback run, so whatever a scan can do without the test's help is done. A scan commits its
+ * results off the event loop, so the background writes it asks for are waited for too.
+ */
 async function idle(): Promise<void> {
-  for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve))
+  for (let round = 0; round < 3; round++) {
+    for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve))
+    await settleJsonWrites()
+  }
 }
 
 async function withScanState(run: () => Promise<void>): Promise<void> {
   const before = getState()
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await run()
   } finally {
     setState(before)
@@ -149,7 +156,7 @@ test('a failed tag sync or notification run leaves the other done and logs a war
       await postScanSettled()
       assert.deepEqual(done, [failing === 'tags' ? 'notifications' : 'tags'])
       assert.ok(
-        readLogTail().some(line =>
+        recentLog().lines.some(line =>
           line.includes(
             failing === 'tags'
               ? 'Status tags could not be written: tags rejected'
@@ -203,7 +210,7 @@ test('a partial scan writes status tags but sends no notifications, and the earl
     }
     assert.ok(Object.keys(getState().source_errors).length > 0, 'The scan is partial')
     assert.deepEqual(ran, ['tags'])
-    assert.ok(readLogTail().some(line => line.includes('Notifications skipped after partial scan')))
+    assert.ok(recentLog().lines.some(line => line.includes('Notifications skipped after partial scan')))
   }))
 
 test('a scan cancelled while the last one writes its status tags writes and sends nothing', () =>
@@ -264,7 +271,7 @@ test('cancelling after a scan unlocks stops its status tags and notifications', 
     assert.equal(getState().running, false, 'The scan unlocked')
     assert.equal(cancelScan(), true, 'The status tags and notifications can still be cancelled')
     await postScanSettled()
-    const log = readLogTail()
+    const log = recentLog().lines
     assert.ok(log.some(line => line.includes('Status tags were cancelled')))
     assert.ok(log.some(line => line.includes('Scan results were saved, but notifications were cancelled')))
     assert.equal(cancelScan(), false, 'Nothing is left to cancel')

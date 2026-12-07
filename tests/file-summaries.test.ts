@@ -368,7 +368,7 @@ async function readResults(): Promise<{ results: LibraryResult[] }> {
 
 test('the results the browser reads carry each file summary, while the results file and the server keep every file', async () => {
   const privateSource = { id: 'files:' + 'e'.repeat(40), files: [{ name: 'Show - 01.mkv', length: 900 }] }
-  seedResults([
+  await seedResults([
     seasonResult({
       key: 'Sonarr:1:2',
       library_key: 'Sonarr:1',

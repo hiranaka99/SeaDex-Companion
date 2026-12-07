@@ -60,9 +60,9 @@ async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
     anilist: stubAniList({ chain: [entry(100), entry(200, 2)] }),
     seadexBest: async () => new Map([100, 200, 201, 900].map(id => [id, catalog(id)])),
     loadUserRules: () => rules,
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
-    recordScanHistory: (comparison, runAt) => buildScanHistoryEntry(comparison, runAt),
+    recordScanHistory: async (comparison, runAt) => buildScanHistoryEntry(comparison, runAt),
     ...overrides,
   }).run(DEFAULT_CONFIG)
   assert.equal(getState().error, null)
@@ -213,7 +213,7 @@ test('removing a season override restores automatic mapping without affecting ot
   assert.equal(restored[1].season_mapping_override, false)
 })
 
-test('season mappings survive rule reloads and clearing scan caches, including legacy rules', () => {
+test('season mappings survive rule reloads and clearing scan caches, including legacy rules', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'seadex-season-rules-'))
   try {
     const file = join(dir, 'rules.json')
@@ -221,7 +221,7 @@ test('season mappings survive rule reloads and clearing scan caches, including l
     const rules = loadUserRules(file)
     assert.deepEqual(rules.season_mappings, {})
     rules.season_mappings = { 'Sonarr:item10:2': [201, 200] }
-    saveUserRules(rules, file)
+    await saveUserRules(rules, file)
     createAniList({ cacheFile: join(dir, 'cache.json') }).clear()
     clearResults()
     assert.deepEqual(loadUserRules(file), rules)

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { stampedFile } from './file-version.js'
 import { ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
 import { readJson } from './persistence.js'
 import { log } from './logging.js'
@@ -22,6 +23,9 @@ export interface EncryptedSecretsPayload {
 
 const SECRETS_AAD = Buffer.from('seadex-companion:secrets:v1', 'utf8')
 
+/** The key the key file holds, kept until the file changes, so credentials are decrypted without reading it again. */
+const secretKeys = stampedFile(parseSecretKey)
+
 export function loadSecretKey(createIfMissing = false): Buffer {
   if (!existsSync(SECRETS_KEY_FILE)) {
     if (!createIfMissing) {
@@ -37,7 +41,11 @@ export function loadSecretKey(createIfMissing = false): Buffer {
       if (!(error && typeof error === 'object' && 'code' in error) || error.code !== 'EEXIST') throw error
     }
   }
-  const raw = readFileSync(SECRETS_KEY_FILE)
+  return secretKeys.read(SECRETS_KEY_FILE)
+}
+
+function parseSecretKey(file: string): Buffer {
+  const raw = readFileSync(file)
   const text = raw.toString('utf8').trim()
   if (/^[0-9a-f]{64}$/i.test(text)) return Buffer.from(text, 'hex')
   if (/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
@@ -45,9 +53,7 @@ export function loadSecretKey(createIfMissing = false): Buffer {
     if (decoded.length === 32) return decoded
   }
   if (raw.length === 32) return raw
-  throw new Error(
-    `Invalid encryption key in ${SECRETS_KEY_FILE}: expected 32 raw bytes, 64 hex characters, or base64 for 32 bytes`,
-  )
+  throw new Error(`Invalid encryption key in ${file}: expected 32 raw bytes, 64 hex characters, or base64 for 32 bytes`)
 }
 
 export function encryptSecretValues(secrets: SecretValues, key: Buffer): EncryptedSecretsPayload {

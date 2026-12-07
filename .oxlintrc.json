@@ -897,8 +897,12 @@
     {
       "files": ["tests/**"],
       "rules": {
-        // node:test registers top-level test() and describe() calls without awaiting them.
-        "typescript/no-floating-promises": "off",
+        // node:test registers top-level test() and describe() calls without awaiting them; every other promise in a
+        // test is awaited, so a function that turns async cannot leave an unawaited call behind.
+        "typescript/no-floating-promises": [
+          "error",
+          { "allowForKnownSafeCalls": [{ "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }] }
+        ],
         // Test helpers return bags of closures that are destructured, which this rule mistakes for methods.
         "typescript/unbound-method": "off",
         // Tests sort strings and tuples only to compare them with an expected list in a stable order.

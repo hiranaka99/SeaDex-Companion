@@ -9,7 +9,7 @@ import {
   sessionCookie,
   setupAccount,
   updateAccount,
-  verifyLoginCredentials,
+  verifyBasicCredentials,
 } from './auth.js'
 import { createAuthArtworkCache } from './auth-artwork.js'
 import { clientAddress, readJson, sendJson, sendNotModified, tagMatches } from './http-response.js'
@@ -27,7 +27,7 @@ export async function authenticateBasic(request: IncomingMessage): Promise<void>
     : ''
   const separator = decoded.indexOf(':')
   if (separator < 0) throw new AuthError(401, 'SeaDex login credentials required')
-  await verifyLoginCredentials(request, decoded.slice(0, separator), decoded.slice(separator + 1))
+  await verifyBasicCredentials(request, decoded.slice(0, separator), decoded.slice(separator + 1))
 }
 
 /** Answers with the signed-in state and the session cookie that goes with it. */

@@ -173,17 +173,17 @@ test('scan history tells a regression apart from a new upgrade', () => {
   )
 })
 
-test('a regression becomes an unseen change, unless the results are a new baseline', () => {
+test('a regression becomes an unseen change, unless the results are a new baseline', async () => {
   const file = join(DATA_DIR, 'regression-changes.test.json')
   try {
-    recordReleaseChanges(compareScans([season()], [replaced()]), file, '2026-11-25T10:00:00.000Z')
+    await recordReleaseChanges(compareScans([season()], [replaced()]), file, '2026-11-25T10:00:00.000Z')
     const stored = Object.values(loadReleaseChanges(file)).flat()
     assert.deepEqual(
       stored.map(change => [change.kind, change.description, change.detected_at]),
       [['regression', 'Your files changed: Best → Weekly', '2026-11-25T10:00:00.000Z']],
     )
     // A baseline scan adds nothing and keeps what was already waiting for review.
-    recordReleaseChanges(
+    await recordReleaseChanges(
       compareScans([replaced()], [season({ status: 'upgrade', have: ['Third'], local_size: 5 })], {
         settingsChanged: true,
       }),
@@ -196,7 +196,7 @@ test('a regression becomes an unseen change, unless the results are a new baseli
         .map(change => change.id),
       stored.map(change => change.id),
     )
-    recordReleaseChanges(
+    await recordReleaseChanges(
       compareScans(
         [season()],
         [

@@ -1,5 +1,6 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, statSync } from 'node:fs'
-import { fileVersion } from './file-version.js'
+import { randomUUID } from 'node:crypto'
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, statSync, writeSync } from 'node:fs'
+import { mkdir, open, rename, stat } from 'node:fs/promises'
 import { LOG_DIR, LOG_FILE } from './paths.js'
 
 export function timestamp(date = new Date()): string {
@@ -7,68 +8,255 @@ export function timestamp(date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-function rotateLog(): void {
+/** Lines kept in memory for the Server log tab: as many as it can ask for. */
+export const LOG_LINES_KEPT = 2000
+/** A log file this large is rotated before the next line is written. */
+const ROTATE_AT = 5 * 1024 * 1024
+/** Rotated files kept beside the log: `app.log.1` (newest) to `app.log.3`. */
+const ROTATED_FILES = 3
+/** The most of a log file read back to seed the kept lines. */
+const SEED_BYTES = 256 * 1024
+/**
+ * Opens the log for writes at a chosen offset: created when missing, never truncated, and not in append mode, which
+ * would ignore the offset.
+ */
+const WRITE_AT = constants.O_WRONLY | constants.O_CREAT
+
+/** Tells this process's log revisions from another's, so a tag from before a restart never matches. */
+const PROCESS_ID = randomUUID()
+
+/** A version of the log file: its identity (`null` when it does not exist) and its size in bytes. */
+interface FileState {
+  ino: number | null
+  size: number
+}
+
+/** Lines handed to the writer together, and the offset it writes them at, once it has looked at the file. */
+interface Batch {
+  data: Buffer
+  lines: number
+  start: number | null
+}
+
+/**
+ * The newest log lines, oldest first, holding at most twice `LOG_LINES_KEPT` before it is trimmed back. Once seeded
+ * from disk, it holds what the log files hold followed by the lines not yet written to them.
+ */
+let kept: string[] = []
+/** Moves with every line logged and every seed from disk. */
+let sequence = 0
+/** Whether `kept` was seeded from the log files, which happens on the first read. */
+let seeded = false
+/** The log file as the app last saw it: what the writer left, or what a look found; `null` until either. */
+let file: FileState | null = null
+/** Whether the app found the log file other than it last saw it, so the next read seeds the kept lines again. */
+let changedOutside = false
+/** Whether the log directory was made by this process. */
+let directoryReady = false
+/** Lines logged and not yet handed to the writer. */
+let queued: string[] = []
+/** The batch the writer is writing. */
+let writing: Batch | null = null
+/** Whether the writer is running, and whether it is renaming the log files. */
+let draining = false
+let rotating = false
+/** Moves each time the writer starts, so a look at the file it overlapped is ignored. */
+let drains = 0
+/** Whether a look at the log file is under way. */
+let looking = false
+
+const text = (lines: string[]): string => lines.map(line => `${line}\n`).join('')
+
+function stateOf(found: { ino: number; size: number } | undefined): FileState {
+  return { ino: found?.ino ?? null, size: found?.size ?? 0 }
+}
+
+/** Records the log file as found now, noting a change since the app last saw it. */
+function found(state: FileState): void {
+  if (file && (file.ino !== state.ino || file.size !== state.size)) changedOutside = true
+  file = state
+}
+
+async function rotate(): Promise<void> {
+  rotating = true
   try {
-    if (!existsSync(LOG_FILE) || statSync(LOG_FILE).size < 5 * 1024 * 1024) return
-    for (let index = 3; index >= 1; index -= 1) {
+    for (let index = ROTATED_FILES; index >= 1; index -= 1) {
       const source = index === 1 ? LOG_FILE : `${LOG_FILE}.${index - 1}`
-      const target = `${LOG_FILE}.${index}`
-      if (existsSync(source)) renameSync(source, target)
+      await rename(source, `${LOG_FILE}.${index}`).catch((error: unknown) => {
+        // A rotated file not there yet is simply not moved.
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      })
     }
-  } catch {
-    // Logging must never stop the application.
+  } finally {
+    rotating = false
   }
 }
 
-/** Lines this process has written to the log. */
-let sequence = 0
+/**
+ * Writes `batch` at the end of the log file, rotating the file first when it has reached 5 MiB. The batch is written
+ * at the offset where the file ended, rather than appended, so writing it there again leaves the same bytes.
+ */
+async function writeBatch(batch: Batch): Promise<void> {
+  if (!directoryReady) {
+    await mkdir(LOG_DIR, { recursive: true })
+    directoryReady = true
+  }
+  let handle = await open(LOG_FILE, WRITE_AT)
+  try {
+    let current = await handle.stat()
+    found(stateOf(current))
+    if (current.size >= ROTATE_AT) {
+      await handle.close()
+      await rotate()
+      handle = await open(LOG_FILE, WRITE_AT)
+      current = await handle.stat()
+    }
+    batch.start = current.size
+    await handle.write(batch.data, 0, batch.data.length, batch.start)
+    file = { ino: current.ino, size: batch.start + batch.data.length }
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Writes `batch`, and once more when the first attempt failed: the directory or file may have been removed. */
+async function writeBatchOrRetry(batch: Batch): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await writeBatch(batch)
+    } catch (error) {
+      // The next batch, or attempt, makes the directory again.
+      directoryReady = false
+      batch.start = null
+      if (attempt === 2) throw error
+    }
+  }
+}
+
+/** Writes queued lines to the log file, one batch at a time, until none is left. */
+async function drain(): Promise<void> {
+  draining = true
+  drains += 1
+  try {
+    while (queued.length) {
+      const batch: Batch = { data: Buffer.from(text(queued), 'utf8'), lines: queued.length, start: null }
+      queued = []
+      writing = batch
+      // Logging must never stop the application: the lines reached stdout.
+      await writeBatchOrRetry(batch).catch(() => undefined)
+      writing = null
+    }
+  } finally {
+    draining = false
+  }
+}
 
 /**
- * Changes whenever the log tail may have changed: every line written moves the log sequence, and the log file's
- * version covers lines written before a restart and a file rotated or truncated from outside.
+ * Writes what the writer has not, synchronously, as the process exits: the batch under way and every queued line.
+ * They go where the batch under way starts, so if its write still lands afterwards, it writes the same bytes there.
  */
-export function logRevision(): string {
-  return `${sequence}|${fileVersion(LOG_FILE)}`
+function flushOnExit(): void {
+  const rest = Buffer.concat([writing?.data ?? Buffer.alloc(0), Buffer.from(text(queued), 'utf8')])
+  if (!rest.length) return
+  try {
+    mkdirSync(LOG_DIR, { recursive: true })
+    const descriptor = openSync(LOG_FILE, WRITE_AT)
+    try {
+      const start = writing?.start ?? fstatSync(descriptor).size
+      for (let written = 0; written < rest.length;)
+        written += writeSync(descriptor, rest, written, rest.length - written, start + written)
+    } finally {
+      closeSync(descriptor)
+    }
+    queued = []
+    writing = null
+  } catch {
+    /* stdout already has the lines */
+  }
 }
+process.on('exit', flushOnExit)
 
 export function log(level: 'INFO' | 'WARNING' | 'ERROR', message: string): void {
   const line = `${timestamp()} [${level}] ${message}`
   sequence += 1
-  rotateLog()
-  try {
-    mkdirSync(LOG_DIR, { recursive: true })
-    appendFileSync(LOG_FILE, `${line}\n`, 'utf8')
-  } catch {
-    /* stdout is still available */
-  }
+  kept.push(line)
+  if (kept.length > LOG_LINES_KEPT * 2) kept = kept.slice(-LOG_LINES_KEPT)
+  queued.push(line)
+  if (!draining) void drain()
   if (level === 'ERROR') console.error(line)
   else if (level === 'WARNING') console.warn(line)
   else console.log(line)
 }
 
 /**
- * Reads only the tail of the log file (bounded by `limit` bytes) instead of the
- * whole file on every poll. Because the window is anchored to the end of the
- * current file, log rotation (which swaps in a fresh, smaller file) and external
- * truncation are handled automatically without any offset/inode bookkeeping.
- * A partial line at the head of the window is dropped so callers only ever see
- * complete lines.
+ * Seeds the kept lines from the log files: what they held before the writer's current batch, followed by the lines
+ * not yet written. While the writer renames the files, the next read seeds instead.
  */
-export function readLogTail(limit = 256 * 1024): string[] {
+function seed(): void {
+  if (rotating) return
+  const unwritten = queued.length + (writing?.lines ?? 0)
+  const pending = kept.slice(Math.max(0, kept.length - unwritten))
+  kept = [...linesOnDisk(writing?.start ?? Number.POSITIVE_INFINITY), ...pending].slice(-LOG_LINES_KEPT)
+  sequence += 1
+  seeded = true
+  changedOutside = false
+}
+
+/**
+ * The newest lines of the log file up to byte `end`, preceded by those of the newest rotated file when the log holds
+ * fewer than the kept lines, as it does right after a rotation.
+ */
+function linesOnDisk(end: number): string[] {
+  const lines = readLogTail(SEED_BYTES, end)
+  if (lines.length >= LOG_LINES_KEPT) return lines
+  return [...readLogTail(SEED_BYTES, Number.POSITIVE_INFINITY, `${LOG_FILE}.1`), ...lines]
+}
+
+/**
+ * Looks at the log file without blocking the event loop, so a read after it seeds the kept lines again when the file
+ * changed outside the app (replaced, truncated, removed or appended to). A look the writer overlapped is ignored: the
+ * writer looks at the file itself.
+ */
+function lookInBackground(): void {
+  if (looking || draining) return
+  looking = true
+  const since = drains
+  void stat(LOG_FILE)
+    .then(stateOf, () => stateOf(undefined))
+    .then(state => {
+      looking = false
+      if (!draining && since === drains) found(state)
+    })
+}
+
+/**
+ * The newest log lines (oldest first) and a revision that changes whenever they may have. Seeded from disk on the
+ * first read and after the log file changed outside the app; otherwise answered from memory, touching no file.
+ */
+export function recentLog(): { revision: string; lines: readonly string[] } {
+  if (!seeded || changedOutside) seed()
+  else lookInBackground()
+  return { revision: `${PROCESS_ID}|${sequence}|${kept.length}`, lines: kept }
+}
+
+/**
+ * Reads only the tail of a log file (bounded by `limit` bytes, and ending at byte `end` when given) instead of the
+ * whole file. A partial line at the head of the window is dropped so callers only ever see complete lines.
+ */
+export function readLogTail(limit = SEED_BYTES, end = Number.POSITIVE_INFINITY, logFile = LOG_FILE): string[] {
   try {
-    if (!existsSync(LOG_FILE)) return []
-    const size = statSync(LOG_FILE).size
+    const size = Math.min(statSync(logFile, { throwIfNoEntry: false })?.size ?? 0, end)
     if (!size) return []
-    const fd = openSync(LOG_FILE, 'r')
+    const fd = openSync(logFile, 'r')
     try {
       const length = Math.min(limit, size)
       const buffer = Buffer.alloc(length)
       const offset = size - length
       const read = readSync(fd, buffer, 0, length, offset)
-      const text = buffer.subarray(0, read).toString('utf8')
-      if (!text) return []
-      const lines = text.split('\n')
-      // A partial line can only appear at the head (we always stop at EOF).
+      const tail = buffer.subarray(0, read).toString('utf8')
+      if (!tail) return []
+      const lines = tail.split('\n')
+      // A partial line can only appear at the head (we always stop at the window's end).
       if (offset > 0) {
         const previous = Buffer.alloc(1)
         if (readSync(fd, previous, 0, 1, offset - 1) !== 1 || previous[0] !== 10) lines.shift()

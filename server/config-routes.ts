@@ -1,11 +1,11 @@
 import { removeArrTags } from './arr-tags.js'
 import { cachedJson } from './cached-json.js'
-import { configRevision, integrationConfig, loadConfig, publicConfig } from './config.js'
+import { configRevision, integrationConfig, loadConfig, publicConfig, readOnlyConfig } from './config.js'
 import { saveSettings, testSubmittedIntegration } from './config-service.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { arrScopeOptions, isArrService } from './integration-tests.js'
-import { logRevision, readLogTail } from './logging.js'
+import { LOG_LINES_KEPT, recentLog } from './logging.js'
 import { route, type Route } from './router.js'
 import { getState } from './scan-state.js'
 import { scansIdle } from './scan.js'
@@ -16,16 +16,15 @@ import { errorMessage } from '../shared/errors.js'
 import { asRecord } from '../shared/guards.js'
 
 const DEFAULT_LOG_LINES = 500
-const MAX_LOG_LINES = 2000
 
 /** The public configuration, kept serialized and compressed per configuration revision. */
 const publicSettings = cachedJson()
-/** The log tail, kept serialized and compressed per log revision and number of lines. */
+/** The log tail, kept in memory, serialized and compressed per log revision and number of lines. */
 const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
   route('GET', '/api/config', ({ response }) =>
-    publicSettings.send(response, configRevision(), () => publicConfig(loadConfig())),
+    publicSettings.send(response, configRevision(), () => publicConfig(readOnlyConfig())),
   ),
   route('POST', '/api/config', async ({ request, response }) =>
     sendJson(response, 200, publicConfig(saveSettings(await readJson(request)))),
@@ -53,7 +52,7 @@ export const configRoutes: Route[] = [
     // The last scan may still be writing its status tags, and a scan may start while they finish.
     if (!(await scansIdle()))
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
-    const result = await removeArrTags(loadConfig())
+    const result = await removeArrTags(readOnlyConfig())
     const failed = Object.entries(result.errors)
     if (failed.length)
       throw new HttpError(502, failed.map(([name, message]) => `${name}: ${message}`).join('; '), {
@@ -76,9 +75,10 @@ export const configRoutes: Route[] = [
   }),
   route('GET', '/api/logs', ({ response, url }) => {
     const requested = Number.parseInt(url.searchParams.get('lines') || String(DEFAULT_LOG_LINES), 10)
-    const count = Math.max(1, Math.min(Number.isFinite(requested) ? requested : DEFAULT_LOG_LINES, MAX_LOG_LINES))
-    logTail.send(response, `${logRevision()}|${count}`, () => {
-      const lines = readLogTail().slice(-count)
+    const count = Math.max(1, Math.min(Number.isFinite(requested) ? requested : DEFAULT_LOG_LINES, LOG_LINES_KEPT))
+    const recent = recentLog()
+    logTail.send(response, `${recent.revision}|${count}`, () => {
+      const lines = recent.lines.slice(-count)
       return { lines, total: lines.length }
     })
   }),

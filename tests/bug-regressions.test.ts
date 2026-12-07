@@ -26,7 +26,7 @@ import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
 import { qbGetTorrents } from '../server/qbittorrent.js'
-import { readLogTail } from '../server/logging.js'
+import { readLogTail, recentLog } from '../server/logging.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
@@ -393,10 +393,11 @@ test('a configuration saved before hiding was removed loads and saves without it
       JSON.stringify({ sonarr_url: 'http://sonarr', hidden: ['42'], unhide_on_new_best: true }),
     )
     rmSync(LOG_FILE, { force: true })
+    const logged = recentLog().revision
     const config = loadConfig()
     assert.equal(config.sonarr_url, 'http://sonarr')
     assert.ok(!('hidden' in config) && !('unhide_on_new_best' in config))
-    assert.deepEqual(readLogTail(), [], 'The removed keys are dropped without a warning')
+    assert.equal(recentLog().revision, logged, 'The removed keys are dropped without a warning')
     saveConfig(config)
     const stored = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
     assert.equal(stored.sonarr_url, 'http://sonarr')
@@ -405,7 +406,7 @@ test('a configuration saved before hiding was removed loads and saves without it
 })
 
 test('saved results are parsed once and read again whenever the results file changes', async () => {
-  await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], () => {
+  await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], async () => {
     writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
     const first = committedResults().results
     assert.deepEqual(
@@ -413,7 +414,7 @@ test('saved results are parsed once and read again whenever the results file cha
       ['first'],
     )
     assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
-    commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
+    await commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
       ['saved'],
@@ -599,7 +600,7 @@ test('after a restart, a full scan shows the saved results until it publishes it
           return []
         },
       }),
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
     try {
@@ -625,7 +626,7 @@ test('after a restart, a full scan shows the saved results until it publishes it
 
 test('incremental unmatched results retain other library titles throughout the scan', async () => {
   resetRuntimeForTests()
-  seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
+  await seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
   let entered!: () => void, release!: () => void
   const ready = new Promise<void>(resolve => {
     entered = resolve
@@ -646,7 +647,7 @@ test('incremental unmatched results retain other library titles throughout the s
         return []
       },
     }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
   }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2, 3] })
   try {
@@ -664,11 +665,11 @@ test('incremental unmatched results retain other library titles throughout the s
 
 test('notification failure preserves the completed scan instead of restoring stale results', async () => {
   resetRuntimeForTests()
-  seedResults([{ key: 'old', title: 'Old', arr: 'Sonarr' }])
+  await seedResults([{ key: 'old', title: 'Old', arr: 'Sonarr' }])
   await createScanService({
     seadexBest: async () => new Map(),
     localItems: async () => [],
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => {
       throw new Error('Webhook offline')
     },
@@ -739,6 +740,53 @@ test('queued scheduled scans survive restart and clear persistence when absorbed
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).pending, false)
     resetRuntimeForTests()
     resetWebhookScanState()
+  })
+})
+
+test('schedule changes persist across restarts while an idle disabled schedule stays off the disk', async () => {
+  const file = join(DATA_DIR, 'scan_schedule_state.json')
+  const stored = () => JSON.parse(readFileSync(file, 'utf8'))
+  const neverScan = async () => assert.fail('No scan is due')
+  const restart = (config: typeof DEFAULT_CONFIG) => {
+    writeFileSync(CONFIG_FILE, JSON.stringify(config))
+    resetRuntimeForTests()
+    clearInterval(startScheduler())
+  }
+  const disabled = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: false } }
+  const enabled = {
+    ...DEFAULT_CONFIG,
+    scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: true, mode: 'interval' as const, interval_minutes: 30 },
+  }
+  const edited = { ...enabled, scan_schedule: { ...enabled.scan_schedule, interval_minutes: 90 } }
+  await preserveFiles([CONFIG_FILE, file], async () => {
+    rmSync(file, { force: true })
+    resetRuntimeForTests()
+    resetWebhookScanState()
+    const now = Date.now() / 1000
+
+    await processAutocheck(disabled, now, neverScan)
+    assert.deepEqual(stored(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
+
+    await processAutocheck(enabled, now, neverScan)
+    assert.deepEqual(stored(), {
+      signature: JSON.stringify(enabled.scan_schedule),
+      next: now + 30 * 60,
+      pending: false,
+    })
+
+    await processAutocheck(edited, now, neverScan)
+    assert.deepEqual(stored(), { signature: JSON.stringify(edited.scan_schedule), next: now + 90 * 60, pending: false })
+    restart(edited)
+    assert.equal(autocheckState.next, now + 90 * 60)
+
+    await processAutocheck(disabled, now, neverScan)
+    assert.deepEqual(stored(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
+    restart(disabled)
+    assert.equal(autocheckState.signature, JSON.stringify(disabled.scan_schedule))
+    rmSync(file)
+    for (let tick = 1; tick <= 20; tick += 1) await processAutocheck(disabled, now + tick * 5, neverScan)
+    assert.equal(existsSync(file), false)
+    resetRuntimeForTests()
   })
 })
 

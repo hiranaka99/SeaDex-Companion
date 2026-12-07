@@ -177,7 +177,7 @@ async function readResults(): Promise<{ text: string; body: ResultsResponse }> {
 
 /** The library results and the server's own, full results they were projected from. */
 async function slimAndFull(): Promise<{ text: string; slim: LibraryResult[]; full: ResultItem[] }> {
-  seedResults(seasons)
+  await seedResults(seasons)
   const { text, body } = await readResults()
   return { text, slim: body.results, full: currentResults().results }
 }

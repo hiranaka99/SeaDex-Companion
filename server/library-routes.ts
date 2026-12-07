@@ -1,5 +1,5 @@
 import { anilistRuntime } from './anilist.js'
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import { loadScanHistory, scanHistoryRevision } from './history.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
@@ -30,14 +30,22 @@ function requireIdleScan(): void {
   if (getState().running) throw new HttpError(409, 'Wait for the current scan to finish before changing a match')
 }
 
+/** The results changes of these routes, chained so they run one at a time. Never rejects. */
+let resultsChanges: Promise<unknown> = Promise.resolve()
+
 /**
  * Makes a change to what the results read, such as marking release changes reviewed, and answers it with the results
- * revisions just before and after it. The change runs synchronously, so nothing else moves the results in between.
+ * revisions just before and after it. Changes run one at a time, each once the one before it was written, so no
+ * other change of these routes moves the results in between.
  */
-function resultsChange<T extends object>(change: () => T): T & ResultsMutation {
-  const previous = resultsRevision()
-  const answer = change()
-  return { ok: true, ...answer, previous_results_revision: previous, results_revision: resultsRevision() }
+function resultsChange<T extends object>(change: () => Promise<T>): Promise<T & ResultsMutation> {
+  const turn = resultsChanges.then(async () => {
+    const previous = resultsRevision()
+    const answer = await change()
+    return { ok: true as const, ...answer, previous_results_revision: previous, results_revision: resultsRevision() }
+  })
+  resultsChanges = turn.catch(() => undefined)
+  return turn
 }
 
 /** The library results as the browser reads them (`libraryResults`), kept serialized and compressed per results revision. */
@@ -99,7 +107,7 @@ export const libraryRoutes: Route[] = [
           400,
           'Choose 1–20 distinct AniList IDs in episode order, or null to restore automatic matching',
         )
-      setSeasonMapping(libraryKey, season, ids)
+      await setSeasonMapping(libraryKey, season, ids)
       log(
         'INFO',
         `${ids === null ? 'Removed season AniList match' : `Set season AniList match to ${ids.join(', ')}`} for ${libraryKey} season ${season}`,
@@ -109,7 +117,7 @@ export const libraryRoutes: Route[] = [
     const anilistId = data.anilist_id == null ? null : Number(data.anilist_id)
     if (anilistId !== null && (!Number.isInteger(anilistId) || anilistId <= 0))
       throw new HttpError(400, 'A valid AniList ID is required')
-    setTitleMapping(libraryKey, anilistId)
+    await setTitleMapping(libraryKey, anilistId)
     log(
       'INFO',
       `${anilistId === null ? 'Removed manual AniList match' : `Set manual AniList match to ${anilistId}`} for ${libraryKey}`,
@@ -130,10 +138,10 @@ export const libraryRoutes: Route[] = [
     ) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
-    const answer = resultsChange(() => {
-      setExclusion(libraryKey, season, part, excluded)
+    const answer = (await resultsChange(async () => {
+      await setExclusion(libraryKey, season, part, excluded)
       return { excluded }
-    }) satisfies IgnoreRuleChange
+    })) satisfies IgnoreRuleChange
     log(
       'INFO',
       `${excluded ? 'Ignored' : 'Restored'} ${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''} for bulk downloads and notifications`,
@@ -151,7 +159,7 @@ export const libraryRoutes: Route[] = [
     sendJson(
       response,
       200,
-      resultsChange(() => ({ reviewed: reviewReleaseChanges(ids) })) satisfies ReleaseChangeReview,
+      (await resultsChange(async () => ({ reviewed: await reviewReleaseChanges(ids) }))) satisfies ReleaseChangeReview,
     )
   }),
   route('POST', '/api/release-changes/restore', async ({ request, response }) => {
@@ -173,9 +181,9 @@ export const libraryRoutes: Route[] = [
     sendJson(
       response,
       200,
-      resultsChange(() => ({
-        restored: restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[]),
-      })) satisfies ReleaseChangeRestore,
+      (await resultsChange(async () => ({
+        restored: await restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[]),
+      }))) satisfies ReleaseChangeRestore,
     )
   }),
   route('GET', '/api/scanned-data', ({ response }) => {
@@ -198,7 +206,7 @@ export const libraryRoutes: Route[] = [
       results: clearResults(),
     }
     setState({ progress: 0, total: 0, message: 'Idle', error: null })
-    usenetRuntime().resultsChanged(loadConfig(), [], readLedger(), 'scanned data cleared')
+    usenetRuntime().resultsChanged(readOnlyConfig(), [], readLedger(), 'scanned data cleared')
     log(
       'INFO',
       `Scanned data cleared (saved results: ${cleared.results}; AniList cache entries: ${cleared.cacheEntries})`,

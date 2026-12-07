@@ -73,22 +73,22 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
 }
 
 /** What a reader receives when every result is read afresh: the same results committed again, as new objects. */
-function readAfresh(): ResultItem[] {
-  seedResults(library())
+async function readAfresh(): Promise<ResultItem[]> {
+  await seedResults(library())
   return currentResults().results
 }
 
 /** Starts each test from the library with no ignore rules and no unseen changes. */
-function start(changes: Record<string, ReleaseChange[]> = {}): void {
+async function start(changes: Record<string, ReleaseChange[]> = {}): Promise<void> {
   writeFileSync(USER_RULES_FILE, JSON.stringify({ mappings: {}, season_mappings: {}, exclusions: [] }))
   writeFileSync(RELEASE_CHANGES_FILE, JSON.stringify(changes))
-  seedResults(library())
+  await seedResults(library())
 }
 
 const identity = (key: string, season: number | null) => JSON.stringify([key, season ?? 0])
 
 test('ignoring a part through the route reads only its season again, and every other title keeps its object', async () => {
-  start()
+  await start()
   const before = currentResults().results
   const revision = resultsRevision()
   const answer = await post('/api/exclusions', {
@@ -104,26 +104,26 @@ test('ignoring a part through the route reads only its season again, and every o
   assert.equal(seasonPart(after[0], 'Cour 2')?.ignored, true)
   assert.equal(seasonPart(after[0], 'Cour 1')?.ignored, false)
   for (const index of [1, 2, 3]) assert.equal(after[index], before[index], `Result ${index} keeps its object`)
-  assert.deepEqual(after, readAfresh(), 'Readers receive what a full read gives')
+  assert.deepEqual(after, await readAfresh(), 'Readers receive what a full read gives')
 })
 
 test('ignoring and restoring a whole season through the route matches a full read each time', async () => {
-  start()
+  await start()
   await post('/api/exclusions', { library_key: 'Sonarr:item11', season: 1, excluded: true })
   const ignored = currentResults().results
   assert.equal(ignored[2].excluded, true)
-  assert.deepEqual(ignored, readAfresh())
+  assert.deepEqual(ignored, await readAfresh())
 
   const before = currentResults().results
   await post('/api/exclusions', { library_key: 'Sonarr:item11', season: 1, excluded: false })
   const restored = currentResults().results
   assert.equal(restored[2].excluded, false)
   for (const index of [0, 1, 3]) assert.equal(restored[index], before[index], `Result ${index} keeps its object`)
-  assert.deepEqual(restored, readAfresh())
+  assert.deepEqual(restored, await readAfresh())
 })
 
 test('ignoring and restoring through the route answers with the results revisions before and after the rule', async () => {
-  start()
+  await start()
   for (const [season, part, excluded] of [
     [1, 'Cour 2', true],
     [1, 'Cour 2', false],
@@ -143,7 +143,7 @@ test('ignoring and restoring through the route answers with the results revision
 })
 
 test('the library ignores and restores a season or part as the server does, keeping every other title as it was', async () => {
-  start()
+  await start()
   for (const [libraryKey, season, part, ignored, touched] of [
     ['Sonarr:item10', 1, 'Cour 2', true, 0],
     ['Sonarr:item10', 1, '', true, 0],
@@ -170,7 +170,7 @@ test('the library ignores and restores a season or part as the server does, keep
 
 test('reviewing and restoring a change through the routes reads only its season again', async () => {
   const reviewed = change('reviewed')
-  start({
+  await start({
     [identity('Sonarr:item10', 2)]: [reviewed, change('newer', '2026-11-05T12:00:00.000Z')],
     [identity('Radarr:item12', null)]: [change('film')],
   })
@@ -191,7 +191,7 @@ test('reviewing and restoring a change through the routes reads only its season 
     ['newer'],
   )
   for (const index of [0, 2, 3]) assert.equal(afterReview[index], before[index], `Result ${index} keeps its object`)
-  assert.deepEqual(afterReview, readAfresh(), 'Readers receive what a full read gives')
+  assert.deepEqual(afterReview, await readAfresh(), 'Readers receive what a full read gives')
 
   const beforeRestore = currentResults().results
   revision = resultsRevision()
@@ -210,11 +210,11 @@ test('reviewing and restoring a change through the routes reads only its season 
   )
   for (const index of [0, 2, 3])
     assert.equal(afterRestore[index], beforeRestore[index], `Result ${index} keeps its object`)
-  assert.deepEqual(afterRestore, readAfresh(), 'Readers receive what a full read gives')
+  assert.deepEqual(afterRestore, await readAfresh(), 'Readers receive what a full read gives')
 })
 
-test('a rule or change written outside the app is read on the next read', () => {
-  start()
+test('a rule or change written outside the app is read on the next read', async () => {
+  await start()
   assert.equal(currentResults().results[3].excluded, false)
   writeFileSync(
     USER_RULES_FILE,
@@ -226,11 +226,11 @@ test('a rule or change written outside the app is read on the next read', () => 
     currentResults().results[2].unseen_changes?.map(entry => entry.id),
     ['outside'],
   )
-  assert.deepEqual(currentResults().results, readAfresh())
+  assert.deepEqual(currentResults().results, await readAfresh())
 })
 
-test('the rules are not read again while their file is unchanged, even when the release changes move', () => {
-  start()
+test('the rules are not read again while their file is unchanged, even when the release changes move', async () => {
+  await start()
   writeFileSync(
     USER_RULES_FILE,
     JSON.stringify({ mappings: {}, season_mappings: {}, exclusions: ['Sonarr:item11:1:*'] }),

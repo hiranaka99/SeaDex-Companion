@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { nextScanTime } from '../shared/scan-schedule.js'
 import { writeJsonAtomic } from './persistence.js'
 import { DATA_DIR } from './paths.js'
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import { getState, autocheckState } from './scan-state.js'
 import { runScan } from './scan.js'
 import { log } from './logging.js'
@@ -210,6 +210,8 @@ export function refreshAutocheckSchedule(config: Config, now = Date.now() / 1000
   const schedule = config.scan_schedule
   const signature = scheduleSignature(schedule)
   if (!schedule.enabled) {
+    // An idle disabled schedule writes nothing, so NAS drives can spin down.
+    if (autocheckState.signature === signature && autocheckState.next === null && !autocheckState.pending) return
     autocheckState.signature = signature
     autocheckState.next = null
     autocheckState.pending = false
@@ -252,7 +254,7 @@ export async function processAutocheck(
 export function startScheduler(): NodeJS.Timeout {
   restoreAutocheckState()
   try {
-    const config = loadConfig()
+    const config = readOnlyConfig()
     refreshAutocheckSchedule(config)
     skipMissedAutocheck(config, Date.now() / 1000)
   } catch (error) {
@@ -261,7 +263,7 @@ export function startScheduler(): NodeJS.Timeout {
   return setInterval(() => {
     void (async () => {
       try {
-        const config = loadConfig()
+        const config = readOnlyConfig()
         void processImportFollow(config)
         await processAutocheck(config)
         await processWebhookScans(config)

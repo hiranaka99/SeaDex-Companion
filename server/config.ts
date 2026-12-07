@@ -98,10 +98,29 @@ export function sabnzbdApiUrl(config: Config): string {
 }
 
 /**
- * The configuration as last read, kept until the configuration, the encryption key or the legacy secrets
- * file changes. The scheduler and most requests ask for it, and reading it means parsing and decrypting.
+ * The configuration as last read or saved, kept until the configuration, the encryption key or the legacy secrets
+ * file changes. The scheduler and most requests ask for it, and reading it means parsing and decrypting. It is
+ * shared by every read-only reader and never modified: a change replaces it.
  */
-let loadedConfig: { version: string; config: Config } | null = null
+let loadedConfig: { version: string; config: Readonly<Config> } | null = null
+
+/**
+ * In development (the TypeScript source runs as is) and under the test runner, the shared configuration is frozen,
+ * so a reader that modifies it fails there instead of changing what every other reader sees.
+ */
+const freezeShared = process.env.NODE_ENV === 'test' || import.meta.url.endsWith('.ts')
+
+/** The configuration about to be shared, frozen in development and tests, and as it is in production. */
+function freezeOutsideProduction(config: Config): Readonly<Config> {
+  if (freezeShared) deepFreeze(config)
+  return config
+}
+
+function deepFreeze(value: unknown): void {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
+  Object.freeze(value)
+  for (const child of Object.values(value)) deepFreeze(child)
+}
 
 const configFilesVersion = (): string =>
   [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
@@ -114,28 +133,43 @@ export function configRevision(): string {
   return `${currentGeneration()}|${configFilesVersion()}`
 }
 
-/** The saved configuration. Every caller gets its own copy, so changing it never affects another reader. */
-export function loadConfig(): Config {
+/**
+ * The saved configuration, shared with every other caller and never copied: for readers that do not modify it.
+ * Frozen in development and tests; a caller that changes the configuration takes its own copy from `loadConfig`.
+ */
+export function readOnlyConfig(): Readonly<Config> {
   // Taken before reading, so a file replaced during the read is read again next time.
   const version = configFilesVersion()
-  if (loadedConfig?.version !== version) loadedConfig = { version, config: readConfig() }
-  return structuredClone(loadedConfig.config)
+  if (loadedConfig?.version !== version) loadedConfig = { version, config: freezeOutsideProduction(readConfig()) }
+  return loadedConfig.config
+}
+
+/** The saved configuration. Every caller gets its own copy, so changing it never affects another reader. */
+export function loadConfig(): Config {
+  return structuredClone(readOnlyConfig())
+}
+
+type StoredConfig = Partial<Config> & {
+  autocheck_minutes?: number
+  scan_webhook_secret?: string
+  webhook_debounce_seconds?: number
+  _secrets?: EncryptedSecretsPayload | null
 }
 
 function readConfig(): Config {
   const raw = readJson<unknown>(CONFIG_FILE, {}, 'Could not read config')
-  const stored: Partial<Config> & {
-    autocheck_minutes?: number
-    scan_webhook_secret?: string
-    webhook_debounce_seconds?: number
-    _secrets?: EncryptedSecretsPayload | null
-  } = isRecord(raw) ? raw : {}
+  const stored: StoredConfig = isRecord(raw) ? raw : {}
   const encryptedSecrets =
     '_secrets' in stored
       ? stored._secrets
         ? decryptSecretValues(stored._secrets, loadSecretKey())
         : {}
       : loadEncryptedSecrets()
+  return configFrom(stored, encryptedSecrets)
+}
+
+/** The configuration a stored `config.json` and its decrypted credentials stand for. */
+function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Config {
   const plaintextSecrets: Partial<Record<SecretConfigKey, string>> = {}
   for (const key of SECRET_CONFIG_KEYS) {
     if (typeof stored[key] === 'string' && stored[key]) plaintextSecrets[key] = stored[key]
@@ -194,6 +228,11 @@ export function saveConfig(config: Config): void {
   stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(mayCreateKey)) : null
   loadedConfig = null
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
+  // The next read takes what was just written, as reading it back would give it, without decrypting it again.
+  loadedConfig = {
+    version: configFilesVersion(),
+    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
+  }
   forgetSonarrApiRoots()
 }
 
