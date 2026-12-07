@@ -410,6 +410,36 @@ export interface ResultsResponse {
 }
 
 /**
+ * A listed release's complete file lists: what Release details inspect (the file list, per-file sizes, episode ranges,
+ * bundled specials and transfer names). `identity` is the release's `releaseIdentity`, so a reader holding other
+ * results than the manifest was read from takes the lists only for the very release they are about.
+ */
+export interface ReleaseFiles extends Pick<
+  Release,
+  'selected_files' | 'bundled_specials' | 'torrent_files' | 'private_sources'
+> {
+  identity: string
+}
+
+/** One season result's release file lists, in the order of its releases. */
+export interface SeasonFiles {
+  /** The season result's key. */
+  key: string
+  releases: ReleaseFiles[]
+}
+
+/**
+ * A library title's file manifest, as `GET /api/titles/:libraryKey/files` sends it: every season of the title with
+ * the complete file lists of its releases, at one results revision.
+ */
+export interface TitleFiles {
+  library_key: string
+  /** The results revision the manifest was read at. */
+  results_revision: string
+  seasons: SeasonFiles[]
+}
+
+/**
  * The answer to a change of the results made in the library, such as marking release changes reviewed. It names the
  * results revision just before and just after the change: a reader that held the results of the revision before and
  * applied the same change to them holds the results of the revision after, and need not be sent them again.

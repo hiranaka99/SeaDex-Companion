@@ -23,12 +23,15 @@ function SeasonBadge({
   className,
   animeTitle = season.title,
   onSelect,
+  onIntent,
 }: {
   season: ResultItem
   className: string
   animeTitle?: string
   /** Shared by all of a card's badges, so a stable handler lets an unchanged badge skip the card's updates. */
   onSelect?: (season: ResultItem) => void
+  /** With `onSelect`: the pointer rests on the badge or focus reaches it, so Details may open next. Stable too. */
+  onIntent?: () => void
 }) {
   // One segment per part SeaDex lists releases for, in layout order; the season's own reading without any.
   const segments = seasonParts(season)
@@ -61,7 +64,9 @@ function SeasonBadge({
   const Tag = onSelect ? 'button' : 'span'
   return (
     <Tag
-      {...(onSelect ? { type: 'button' as const, onClick: () => onSelect(season) } : {})}
+      {...(onSelect
+        ? { type: 'button' as const, onClick: () => onSelect(season), onPointerEnter: onIntent, onFocus: onIntent }
+        : {})}
       className={cx(
         badgeClass,
         onSelect && 'touch-target cursor-pointer transition-colors hover:border-accent-bright',

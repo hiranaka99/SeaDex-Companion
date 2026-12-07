@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import type { Release, ResultItem } from '../shared/contracts.js'
+import type { Release, ResultItem, TitleFiles } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -15,6 +15,8 @@ import { indexDownloadsBySeason, type DownloadsBySeason } from '../frontend/src/
 import type { Config, GroupedCard } from '../frontend/src/types.js'
 import { titleStatus } from '../shared/season-status.js'
 import { seasonResult } from './support/results.js'
+import { titleFiles } from '../server/title-files.js'
+import type { TitleFilesState } from '../frontend/src/title-files.js'
 
 // Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
 
@@ -46,6 +48,7 @@ const secondBest: Release = { ...publicRelease, releaseGroup: 'Group B', dual_au
 
 const season = (releases: Release[], changes: Partial<ResultItem> = {}): ResultItem => ({
   key: 'show',
+  library_key: 'Sonarr:show',
   group_id: 1,
   arr: 'Sonarr',
   title: 'Show',
@@ -185,7 +188,11 @@ interface WorldOptions {
   outcome?: () => SendOutcome
   availability?: (selection: SelectionInput) => UsenetAvailabilityResult | undefined
   downloads?: DownloadProgress[]
+  /** How the title manifests answer: at once (the default), only when `answerFiles` is called, or with a failure. */
+  files?: FilesMode
 }
+
+type FilesMode = 'answer' | 'hold' | 'fail'
 
 /** The in-memory adapter of the ports: scripted answers, and a record of everything the card asked for. */
 function memoryWorld(options: WorldOptions = {}) {
@@ -200,6 +207,22 @@ function memoryWorld(options: WorldOptions = {}) {
   let holdObservations = false
   const revisionListeners = new Set<() => void>()
   const downloadListeners = new Set<() => void>()
+  const fileListeners = new Set<() => void>()
+  let filesMode: FilesMode = options.files ?? 'answer'
+  /** The results the title manifests are read from, as the server would read them; the card's seasons by default. */
+  let served: ResultItem[] = []
+  const fileStates = new Map<string, TitleFilesState>()
+  const setFiles = (libraryKey: string, state: TitleFilesState) => {
+    fileStates.set(libraryKey, state)
+    for (const listener of [...fileListeners]) listener()
+  }
+  /** Answers a title's manifest as the files mode says. */
+  const answerFiles = (libraryKey: string) => {
+    if (filesMode === 'hold') return setFiles(libraryKey, { state: 'loading' })
+    if (filesMode === 'fail') return setFiles(libraryKey, { state: 'failed', error: 'Manifest unavailable' })
+    const files = titleFiles(served, libraryKey, 'r1')
+    setFiles(libraryKey, files ? { state: 'ready', files } : { state: 'failed', error: 'Library title not found' })
+  }
   const calls = {
     preflight: [] as Parameters<ReleaseActionsPorts['review']['preflightDownload']>[],
     send: [] as Parameters<ReleaseActionsPorts['review']['sendDownload']>[],
@@ -211,6 +234,9 @@ function memoryWorld(options: WorldOptions = {}) {
       verify?: unknown
     }[],
     controls: [] as unknown[][],
+    /** Title manifests asked for, by library key, and those asked for again after a failure. */
+    filesLoaded: [] as string[],
+    filesRetried: [] as string[],
   }
   const notes: { message: string; tone: string }[] = []
   const removals: DownloadEntry[] = []
@@ -269,6 +295,23 @@ function memoryWorld(options: WorldOptions = {}) {
         reloads++
       },
     },
+    files: {
+      get: libraryKey => fileStates.get(libraryKey),
+      load: libraryKey => {
+        if (fileStates.has(libraryKey)) return
+        calls.filesLoaded.push(libraryKey)
+        answerFiles(libraryKey)
+      },
+      retry: libraryKey => {
+        if (fileStates.get(libraryKey)?.state !== 'failed') return
+        calls.filesRetried.push(libraryKey)
+        answerFiles(libraryKey)
+      },
+      subscribe: listener => {
+        fileListeners.add(listener)
+        return () => void fileListeners.delete(listener)
+      },
+    },
     host: {
       notify: (message, tone) => void notes.push({ message, tone }),
       confirmRemove: entry => void removals.push(entry),
@@ -287,6 +330,17 @@ function memoryWorld(options: WorldOptions = {}) {
     setAvailability: (next: WorldOptions['availability'] & {}) => void (answer = next),
     failControls: (message: string | null) => void (failControl = message),
     holdObservations: () => void (holdObservations = true),
+    /** The results the manifests are read from; set before a card opens. */
+    serve: (results: ResultItem[]) => void (served = results),
+    serving: () => served.length > 0,
+    setFilesMode: (mode: FilesMode) => void (filesMode = mode),
+    /** Answers every manifest still on its way, and every later one at once. */
+    answerHeldFiles() {
+      filesMode = 'answer'
+      for (const [libraryKey, state] of fileStates) if (state.state === 'loading') answerFiles(libraryKey)
+    },
+    /** Delivers a manifest of the caller's own making. */
+    deliverFiles: (files: TitleFiles) => setFiles(files.library_key, { state: 'ready', files }),
     bumpRevision() {
       revision++
       for (const listener of [...revisionListeners]) listener()
@@ -297,6 +351,7 @@ function memoryWorld(options: WorldOptions = {}) {
 /** A card with Details open and every season expanded. */
 async function openCard(settings: Config, seasons: ResultItem[], world = memoryWorld()) {
   const group = cardOf(seasons)
+  if (!world.serving()) world.serve(seasons)
   const card = createReleaseActions(world.ports, { group, config: settings })
   await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
   for (const item of seasons) await card.dispatch({ type: 'season', key: item.key, open: true })
@@ -1188,4 +1243,141 @@ test('a release the preferences exclude still offers its single download, but is
     (await openCard(config('torrent_only'), [season([older])])).row().exclusion?.title,
     'Excluded by your release preferences: Ignored tracker.',
   )
+})
+
+// ── The title's file manifest ──
+
+const withSpecial: Release = {
+  ...publicRelease,
+  bundled_specials: [{ episode: 1, title: 'Recap', file: 'Show - 01.mkv' }],
+}
+
+test("Release details show a release and its send at once, and its files once the title's manifest arrives", async () => {
+  const world = memoryWorld({ files: 'hold' })
+  const { row } = await openCard(config('torrent_only'), [season([withSpecial])], world)
+  assert.deepEqual(world.calls.filesLoaded, ['Sonarr:show'], 'Opening Details asks for the title manifest')
+  assert.equal(row().send.label, 'Download release')
+  assert.equal(row().send.enabled, true)
+  assert.equal(row().sizes.download, '1000 B')
+  assert.deepEqual(row().files, { state: 'loading' }, 'Only the file inspection waits')
+  assert.equal(row().send.facts, 'Whole release · to qBittorrent', 'No episode range is claimed before the files')
+  assert.equal(row().bundledSpecials, null)
+
+  world.answerHeldFiles()
+  assert.deepEqual(row().files, {
+    state: 'ready',
+    selected: false,
+    exact: true,
+    bytes: 1000,
+    approximateBytes: 1000,
+    files: [{ name: 'Show - 01.mkv', size: 1000 }],
+    fullRelease: false,
+  })
+  assert.equal(row().send.facts, 'Whole release · Ep 1 · to qBittorrent')
+  assert.equal(row().bundledSpecials, 'Includes the special S00E01 Recap, counted in the download size.')
+})
+
+test('a manifest that failed shows the error in the file inspection only, and Retry asks again', async () => {
+  const world = memoryWorld({ files: 'fail' })
+  const { row, card } = await openCard(config('torrent_only'), [season([publicRelease])], world)
+  assert.deepEqual(row().files, { state: 'failed', error: 'Manifest unavailable' })
+  assert.equal(row().send.enabled, true, 'The release can still be sent')
+
+  world.setFilesMode('answer')
+  assert.equal(await card.dispatch({ type: 'files', work: 'retry' }), true)
+  assert.deepEqual(world.calls.filesRetried, ['Sonarr:show'])
+  assert.equal(row().files?.state, 'ready')
+  assert.equal(await card.dispatch({ type: 'files', work: 'retry' }), false, 'Nothing failed is left to retry')
+})
+
+test('Release details take the file list, episodes, specials and transfer names from the manifest', async () => {
+  const shown = season([withSpecial])
+  // The manifest is the one source of the lists Details inspect: here it lists other files than the results hold.
+  const manifestRelease: Release = {
+    ...withSpecial,
+    bundled_specials: [{ episode: 2, title: 'Picture Drama', file: 'Show - 02.mkv' }],
+    torrent_files: [
+      {
+        hash: 'a'.repeat(40),
+        files: [
+          { name: 'Show - 02.mkv', length: 600 },
+          { name: 'Show - 03.mkv', length: 400 },
+        ],
+      },
+    ],
+  }
+  const singleFile: Release = {
+    ...manifestRelease,
+    torrent_files: [{ hash: 'a'.repeat(40), files: [{ name: 'Show - 02.mkv', length: 700 }] }],
+  }
+  const world = memoryWorld({
+    files: 'hold',
+    downloads: [
+      progress({ record_id: 'r1', title: '', total_size: 0 }),
+      progress({ record_id: 'r2', title: '', total_size: 0 }),
+    ],
+  })
+  world.serve([season([singleFile])])
+  const { row } = await openCard(config('torrent_only'), [shown], world)
+  assert.equal(row().transfers[0].name, null, 'A transfer is not named from the library results')
+  assert.equal(row().overall?.unknown, 2, "The transfers' sizes wait for the manifest")
+  world.answerHeldFiles()
+  // The row is in a client, so it lists no files to inspect, but its transfers are named from the manifest.
+  assert.equal(row().files, null)
+  assert.equal(row().transfers[0].name?.label, 'Show - 02.mkv')
+  assert.equal(row().overall?.total, 1400, "The transfers' sizes come from the manifest's file list")
+  assert.equal(row().bundledSpecials, 'Includes the special S00E02 Picture Drama, counted in the download size.')
+
+  const idle = memoryWorld({ files: 'hold' })
+  idle.serve([season([manifestRelease])])
+  const details = await openCard(config('torrent_only'), [shown], idle)
+  idle.answerHeldFiles()
+  assert.deepEqual(details.row().files?.state === 'ready' && details.row().files, {
+    state: 'ready',
+    selected: false,
+    exact: true,
+    bytes: 1000,
+    approximateBytes: 1000,
+    files: [
+      { name: 'Show - 02.mkv', size: 600 },
+      { name: 'Show - 03.mkv', size: 400 },
+    ],
+    fullRelease: false,
+  })
+  assert.equal(details.row().send.facts, 'Whole release · Eps 2–3 · to qBittorrent')
+})
+
+test('a manifest about other releases than the results shown is not applied to them', async () => {
+  const world = memoryWorld({ files: 'hold' })
+  const shown = season([publicRelease])
+  const { row } = await openCard(config('torrent_only'), [shown], world)
+  const other = titleFiles([season([{ ...publicRelease, info_hashes: ['f'.repeat(40)] }])], 'Sonarr:show', 'r2')!
+  world.deliverFiles(other)
+  assert.deepEqual(row().files, { state: 'loading' }, 'The files wait for the results of that revision')
+  world.deliverFiles(titleFiles([shown], 'Sonarr:show', 'r3')!)
+  assert.equal(row().files?.state, 'ready')
+})
+
+test('a closed card asks for no manifest; Details ask once for each title they show', async () => {
+  const world = memoryWorld()
+  const seasons = [season([publicRelease]), season([publicRelease], { key: 'other', library_key: 'Sonarr:other' })]
+  const group = cardOf(seasons)
+  world.serve(seasons)
+  const card = createReleaseActions(world.ports, { group, config: config('torrent_only') })
+  await card.dispatch({ type: 'sync', group, config: config('torrent_only'), detailsOpen: false })
+  assert.deepEqual(world.calls.filesLoaded, [])
+  await card.dispatch({ type: 'sync', group, config: config('torrent_only'), detailsOpen: true })
+  assert.deepEqual(world.calls.filesLoaded, ['Sonarr:show', 'Sonarr:other'])
+  assert.equal(card.getSnapshot().details!.seasons.other.rows[0].files?.state, 'ready')
+})
+
+test('a manifest arriving rebuilds only the seasons of its title', async () => {
+  const world = memoryWorld({ files: 'hold' })
+  const seasons = [season([publicRelease]), season([publicRelease], { key: 'other', library_key: 'Sonarr:other' })]
+  const { card } = await openCard(config('torrent_only'), seasons, world)
+  const before = card.getSnapshot().details!.seasons
+  world.deliverFiles(titleFiles(seasons, 'Sonarr:other', 'r1')!)
+  const after = card.getSnapshot().details!.seasons
+  assert.equal(after.show, before.show, 'The other title keeps its view')
+  assert.notEqual(after.other, before.other)
 })

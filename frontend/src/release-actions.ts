@@ -3,8 +3,8 @@
 // open (`sync`), and renders its snapshot; the views send commands and never derive a send themselves.
 //
 // The store reaches the outside world only through `ReleaseActionsPorts`: the single review and send, Usenet
-// availability, download progress and controls, and the card itself. The browser's adapter is in
-// `useReleaseActions.ts`; the tests use an in-memory one.
+// availability, download progress and controls, the title file manifests, and the card itself. The browser's adapter
+// is in `useReleaseActions.ts`; the tests use an in-memory one.
 
 import { downloadCategory } from '../../shared/arr-instances.js'
 import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
@@ -39,6 +39,8 @@ import type { ReleasePart } from './release-status.js'
 import { partStatus, seasonStatus } from '../../shared/season-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
+import type { ReleaseFiles, SeasonFiles, TitleFiles } from '../../shared/contracts.js'
+import type { TitleFilesState } from './title-files.js'
 import {
   availabilityErrors,
   availabilityKey,
@@ -150,6 +152,38 @@ const episodesOf = perRelease(rel => episodeRangeLabel(fileScopeOf(rel).files.ma
 /** The same for a split season's whole release. */
 const wholeEpisodesOf = perRelease(rel => episodeRangeLabel(wholeFileScopeOf(rel).files.map(file => file.name)))
 
+/** A title manifest's seasons by result key, worked out once per manifest. */
+const manifestSeasons = new WeakMap<TitleFiles, Map<string, SeasonFiles>>()
+const seasonFilesOf = (files: TitleFiles, key: string): SeasonFiles | undefined => {
+  let seasons = manifestSeasons.get(files)
+  if (!seasons) manifestSeasons.set(files, (seasons = new Map(files.seasons.map(season => [season.key, season]))))
+  return seasons.get(key)
+}
+
+/** Each release with the file lists of a manifest entry, kept per release and entry. */
+const listedReleases = perRelease(() => new WeakMap<ReleaseFiles, Release>())
+/** The release with the complete file lists its title manifest gives it, in place of any the result carries. */
+function listedRelease(rel: Release, entry: ReleaseFiles): Release {
+  const kept = listedReleases(rel)
+  let found = kept.get(entry)
+  if (!found) {
+    found = {
+      ...rel,
+      selected_files: entry.selected_files,
+      bundled_specials: entry.bundled_specials,
+      torrent_files: entry.torrent_files,
+      private_sources: entry.private_sources,
+    }
+    kept.set(entry, found)
+  }
+  return found
+}
+
+/** A release's complete file lists for Release details: on their way, failed, or the release holding them. */
+type ReleaseListing = { state: 'loading' } | { state: 'failed'; error: string } | { state: 'ready'; release: Release }
+
+const LISTING_LOADING: ReleaseListing = Object.freeze({ state: 'loading' })
+
 /** What a release row's download button offers, decided in one place. */
 export interface SendVerdict {
   /** The protocol a send uses. */
@@ -186,6 +220,8 @@ interface SendVerdictInput {
   transfers: DownloadEntry[]
   /** The releases whose buttons lead, from `recommendedReleases`; derived from the result alone otherwise. */
   recommended?: ReadonlySet<number>
+  /** The release with its title manifest's file lists, which name its episodes; null while they are not in. */
+  listed: Release | null
 }
 
 /**
@@ -247,6 +283,7 @@ function sendVerdict({
   availability,
   transfers,
   recommended: leaders = recommendedReleases(r),
+  listed,
 }: SendVerdictInput): SendVerdict {
   const fileScope = fileScopeOf(rel)
   const active = transfers.filter(transfer => transfer.phase !== 'complete')
@@ -296,7 +333,7 @@ function sendVerdict({
               ? 'Re-download'
               : 'Download release'
   // Movies have no episodes; a number in a movie's filename is a version, year or audio layout.
-  const episodes = r.arr === 'Sonarr' ? episodesOf(rel) : null
+  const episodes = r.arr === 'Sonarr' && listed ? episodesOf(listed) : null
   const facts = enabled
     ? [
         protocol === 'usenet' ? 'Whole Usenet source' : fileScope.selected ? fileCount : 'Whole release',
@@ -336,6 +373,7 @@ function wholeReleaseVerdict({
   sendRoute,
   availability,
   transfers,
+  listed,
 }: SendVerdictInput): SendVerdict | null {
   const offered = wholeReleaseOf(r, rel)
   if (!offered) return null
@@ -384,7 +422,7 @@ function wholeReleaseVerdict({
             usenetBytes ? `~${formatBytes(usenetBytes)}` : 'size unknown',
           ]
         : [
-            r.arr === 'Sonarr' ? wholeEpisodesOf(rel) : null,
+            r.arr === 'Sonarr' && listed ? wholeEpisodesOf(listed) : null,
             // Without the torrent's file list there is no count to claim.
             scope.files.length ? `${scope.files.length} file${scope.files.length === 1 ? '' : 's'}` : null,
             scope.exact
@@ -506,10 +544,25 @@ export interface CardHost {
   confirmRemove(entry: DownloadEntry): void
 }
 
+/**
+ * The title file manifests (`title-files.ts`): each library title's complete file lists, which Release details
+ * inspect, kept for the results revision shown.
+ */
+export interface FilesPort {
+  /** The title's manifest; undefined until it is asked for. The same object until it changes. */
+  get(libraryKey: string): TitleFilesState | undefined
+  /** Asks for the title's manifest, unless it is held, on its way, or failed. */
+  load(libraryKey: string): void
+  /** Asks again for a manifest whose request failed. */
+  retry(libraryKey: string): void
+  subscribe(listener: () => void): () => void
+}
+
 export interface ReleaseActionsPorts {
   review: ReviewPort
   usenet: UsenetPort
   downloads: DownloadsPort
+  files: FilesPort
   host: CardHost
 }
 
@@ -536,6 +589,8 @@ export type Command =
   | { type: 'retry' | 'dismiss'; ref: ReleaseRef }
   /** Re-checks the season's Usenet sources, searches Prowlarr for the release, or checks its best search result. */
   | { type: 'usenet'; ref: ReleaseRef; work: 'refresh' | 'search' | 'check' }
+  /** Asks again for the card's title manifests that failed. */
+  | { type: 'files'; work: 'retry' }
   | { type: 'pause' | 'resume' | 'ask-remove'; entry: DownloadEntry }
   /** Removes a download the card's confirmation approved. */
   | { type: 'remove'; entry: DownloadEntry; deleteFiles: boolean }
@@ -675,9 +730,14 @@ export interface RowView {
     usenet: { usable: boolean; title: string }
   } | null
   usenet: UsenetRowView | null
-  /** The release's files, where the row lists them. */
-  files: (ReleaseFileScope & { fullRelease: boolean }) | null
+  /** The release's files, where the row lists them: on their way from the title manifest, failed, or listed. */
+  files: RowFiles | null
 }
+
+export type RowFiles =
+  | { state: 'loading' }
+  | { state: 'failed'; error: string }
+  | ({ state: 'ready'; fullRelease: boolean } & ReleaseFileScope)
 
 export interface ReleaseActions {
   subscribe: (listener: () => void) => () => void
@@ -882,11 +942,27 @@ function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): Ca
   return { seasons: { ...details.seasons, [prompt.key]: { ...season, rows } } }
 }
 
+/** What a row's file inspection shows: the listed release's files, or where its title manifest stands. */
+function rowFiles(listing: ReleaseListing, rel: Release): RowFiles | null {
+  if (listing.state !== 'ready') return listing
+  const scope = fileScopeOf(listing.release)
+  if (!scope.files.length) return null
+  return {
+    state: 'ready',
+    ...scope,
+    // The release as SeaDex lists it, kept because only the selected files download.
+    fullRelease: scope.selected && rel.size > 0 && (!scope.exact || scope.bytes !== rel.size),
+  }
+}
+
 export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardInputs): ReleaseActions {
   let inputs = initial
   let detailsOpen = false
   let routes: { config: Config | null; value: BrowserSendRoutes } | null = null
   let stopRevision: (() => void) | null = null
+  let stopFiles: (() => void) | null = null
+  /** The card's title manifests as the view last read them. */
+  let filesSeen: (TitleFilesState | undefined)[] = []
   const openSeasons = new Set<string>()
   let availability: Record<string, SeasonAvailability> = {}
   const requests = new Map<string, { controller: AbortController; signature: string }>()
@@ -930,6 +1006,39 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     `${ports.usenet.revision()}\u0000${sendRoutes().availabilityFingerprint}\u0000${key}\u0000${identity}`
   const seasonOf = (key: string) => inputs.group.seasons.find(season => season.key === key)
   const observing = () => detailsOpen && sendRoutes().usenetAllowed
+
+  // ── Title manifests ──
+
+  /** The library titles of the card's seasons; results saved without library keys carry their own file lists. */
+  const titleKeys = () => [...new Set(inputs.group.seasons.flatMap(season => season.library_key ?? []))]
+  /** Asks for every manifest of the card that is not held or on its way; `again` also asks again for failed ones. */
+  const requestFiles = (again = false) => {
+    for (const libraryKey of titleKeys()) {
+      if (again && ports.files.get(libraryKey)?.state === 'failed') ports.files.retry(libraryKey)
+      else ports.files.load(libraryKey)
+    }
+  }
+  const onFiles = () => {
+    // A new results revision forgets every manifest, so the open card asks for its own again.
+    requestFiles()
+    const now = titleKeys().map(libraryKey => ports.files.get(libraryKey))
+    if (sameValues(now, filesSeen)) return
+    filesSeen = now
+    changed()
+  }
+  /** The release's complete file lists, from its title's manifest. */
+  const listingOf = (item: ResultItem, index: number): ReleaseListing => {
+    const rel = item.releases[index]
+    if (!item.library_key) return { state: 'ready', release: rel }
+    const manifest = ports.files.get(item.library_key)
+    if (!manifest || manifest.state === 'loading') return LISTING_LOADING
+    if (manifest.state === 'failed') return manifest
+    // A manifest read at another revision lists the files of this very release only; others wait for their results.
+    const entry = seasonFilesOf(manifest.files, item.key)?.releases[index]
+    return entry?.identity === identityOf(rel)
+      ? { state: 'ready', release: listedRelease(rel, entry) }
+      : LISTING_LOADING
+  }
 
   /** The card's owned downloads by season and release, and the ones still worth showing on a closed card. */
   const downloads = () => {
@@ -1072,6 +1181,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     // decides it, and the season's own send then explains why it cannot.
     const sendRoute = send.release(item, rel, rowAvailability, chosen ?? wholeRoute?.protocol)
     const fileScope = fileScopeOf(rel)
+    const listing = listingOf(item, index)
+    const listed = listing.state === 'ready' ? listing.release : null
     const verdictInput: SendVerdictInput = {
       result: item,
       release: rel,
@@ -1081,6 +1192,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       availability: rowAvailability,
       transfers: entries,
       recommended,
+      listed,
     }
     const verdict = sendVerdict(verdictInput)
     const wholeVerdict = wholeRoute ? wholeReleaseVerdict({ ...verdictInput, sendRoute: wholeRoute }) : null
@@ -1199,7 +1311,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           }
         : null
 
-    const catalogByHash = new Map((rel.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog.files]))
+    const catalogByHash = new Map(
+      (listed?.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog.files]),
+    )
     const catalog = (transfer: DownloadEntry) =>
       transfer.source_hash ? catalogByHash.get(transfer.source_hash.toLowerCase()) : undefined
 
@@ -1238,7 +1352,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       leader,
       exclusion: exclusionNote(item, rel),
       wrongEpisodes: wrongEpisodesNote(rel),
-      bundledSpecials: forbidden ? null : bundledSpecialsNote(rel),
+      bundledSpecials: forbidden || !listed ? null : bundledSpecialsNote(listed),
       forbidden,
       manualOnly,
       publicOnly,
@@ -1311,14 +1425,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             }
           : null,
       usenet,
-      files:
-        fileScope.files.length > 0 && !inClient && !complete && protocol !== 'usenet' && !manualOnly
-          ? {
-              ...fileScope,
-              // The release as SeaDex lists it, kept because only the selected files download.
-              fullRelease: fileScope.selected && rel.size > 0 && (!fileScope.exact || fileScope.bytes !== rel.size),
-            }
-          : null,
+      files: inClient || complete || protocol === 'usenet' || manualOnly ? null : rowFiles(listing, rel),
     }
     const failure = failures.get(sendKey(ref))
     if (failure?.identity === identity)
@@ -1397,6 +1504,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const seasonInputs = (item: ResultItem, entries: SeasonDownloads): unknown[] => [
     item,
     entries,
+    item.library_key && ports.files.get(item.library_key),
     sendRoutes(),
     currentSeasonAvailability(item),
     sending,
@@ -1695,11 +1803,19 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     if (opened) {
       detailsOpen = true
       stopRevision = ports.usenet.subscribe(onRevision)
+      stopFiles = ports.files.subscribe(onFiles)
+      // Details opened again after a manifest failed ask for it again.
+      requestFiles(true)
+      filesSeen = titleKeys().map(libraryKey => ports.files.get(libraryKey))
     } else if (closed) {
       // Unanswered prompts end with Details; a running send settles and reports on its own.
       if (prompt) details = withoutPrompt(details, prompt)
       prompt = null
       closeDetails()
+    } else if (inputsChanged && detailsOpen) {
+      // The card may show another title now.
+      requestFiles()
+      filesSeen = titleKeys().map(libraryKey => ports.files.get(libraryKey))
     }
     const loads = reconcile()
     if (inputsChanged || opened || closed) changed()
@@ -1712,6 +1828,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     openSeasons.clear()
     stopRevision?.()
     stopRevision = null
+    stopFiles?.()
+    stopFiles = null
     // Details closed, so this only stops observations; nothing new starts.
     void Promise.all(reconcile())
   }
@@ -1754,6 +1872,12 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           ? load(key, true)
           : load(key, false, command.work === 'search' ? { search: release } : { verify: release }))
         return true
+      }
+      case 'files': {
+        if (!detailsOpen) return false
+        const failed = titleKeys().filter(libraryKey => ports.files.get(libraryKey)?.state === 'failed')
+        for (const libraryKey of failed) ports.files.retry(libraryKey)
+        return failed.length > 0
       }
       case 'pause':
       case 'resume':

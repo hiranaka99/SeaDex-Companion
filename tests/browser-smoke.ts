@@ -25,6 +25,7 @@ import type {
   ScanHistoryEntry,
   SecretConfigKey,
   Status,
+  TitleFiles,
 } from '../shared/contracts.js'
 import type {
   AllDownloadProgress,
@@ -238,6 +239,12 @@ let liveArtworkRequests = 0
 /** While set, the live sign-in artwork answer waits for it; AniList then has nothing to offer. */
 let liveArtworkHeld: Promise<void> | null = null
 let fixtureResults: FixtureItem[] | null = null
+/** The library keys of the title manifests the browser asked for, in order. */
+const titleFilesRequests: string[] = []
+/** While set, the title manifest route waits for it before answering. */
+let titleFilesHeld: Promise<void> | null = null
+/** How many of the next title manifest requests fail. */
+let titleFilesFailures = 0
 let failChangeReview = false
 /** The scripts and library results the fixture served, in order: a script by its file name, the results as 'results'. */
 const loadOrder: string[] = []
@@ -633,6 +640,26 @@ const saved: ConfigUpdate[] = []
 const errors: string[] = []
 /** Paths of stand-in AniList title artwork the browser downloaded. */
 const titleArtRequests: string[] = []
+/** The library results the fixture serves, which its title manifests are read from too. */
+const servedResults = () =>
+  served(
+    fixtureResults ||
+      ([
+        example,
+        {
+          ...example,
+          key: 'Sonarr:item2:1:missing',
+          library_key: 'Sonarr:item2',
+          group_id: null,
+          title: 'Unmatched anime',
+          status: 'missing',
+          match_status: 'unmatched',
+          anilist_id: null,
+          best_group: null,
+          releases: [],
+        },
+      ] satisfies FixtureItem[]),
+  )
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   const path = url.pathname
@@ -722,27 +749,37 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       await resultsHeld
       loadOrder.push('results')
       response = {
-        results: served(
-          fixtureResults ||
-            ([
-              example,
-              {
-                ...example,
-                key: 'Sonarr:item2:1:missing',
-                library_key: 'Sonarr:item2',
-                group_id: null,
-                title: 'Unmatched anime',
-                status: 'missing',
-                match_status: 'unmatched',
-                anilist_id: null,
-                best_group: null,
-                releases: [],
-              },
-            ] satisfies FixtureItem[]),
-        ),
+        results: servedResults(),
         last_run: '2026-10-02 12:00:00',
         results_revision: String(revision),
       } satisfies ResultsResponse
+    } else if (/^\/api\/titles\/[^/]+\/files$/.test(path)) {
+      const libraryKey = decodeURIComponent(path.split('/')[3])
+      titleFilesRequests.push(libraryKey)
+      await titleFilesHeld
+      const seasons = servedResults().filter(result => result.library_key === libraryKey)
+      if (titleFilesFailures > 0) {
+        titleFilesFailures--
+        res.statusCode = 503
+        response = { error: 'Fixture files unavailable' }
+      } else if (!seasons.length) {
+        res.statusCode = 404
+        response = { error: 'Library title not found — run a scan first' }
+      } else
+        response = {
+          library_key: libraryKey,
+          results_revision: String(revision),
+          seasons: seasons.map(season => ({
+            key: season.key,
+            releases: season.releases.map(listed => ({
+              identity: canonicalIdentity(listed),
+              selected_files: listed.selected_files,
+              bundled_specials: listed.bundled_specials,
+              torrent_files: listed.torrent_files,
+              private_sources: listed.private_sources,
+            })),
+          })),
+        } satisfies TitleFiles
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
@@ -2494,6 +2531,66 @@ try {
       )
     }
 
+    {
+      // Release details read their file lists from the title's manifest, fetched as the Details button is reached.
+      titleFilesRequests.length = 0
+      let answerFiles = () => {}
+      titleFilesHeld = new Promise<void>(resolve => (answerFiles = resolve))
+      const detailsButton = `document.querySelector('button[aria-label="Details for Example anime"]')`
+      await evaluate(`${detailsButton}.focus()`)
+      for (let attempt = 0; attempt < 100 && !titleFilesRequests.length; attempt++) await pause(20)
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1'], 'Reaching the Details button prefetches the manifest')
+      await evaluate(`${detailsButton}.click()`)
+      await wait(`document.querySelector('.anime-details-body .release-row')`)
+      assert.ok(
+        await evaluate(
+          `(() => { const row = document.querySelector('.release-row'); return row.querySelector('.release-sizes dd').textContent === '120 B' && row.querySelector('.release-send-facts').textContent.startsWith('1 selected file') && row.querySelector('.release-download-button') && row.querySelector('.release-files-loading')?.textContent === 'Loading files…' && !row.querySelector('details') })()`,
+        ),
+        'Release details show the release and its send at once, and only the files wait',
+      )
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1'], 'Opening Details reuses the request on its way')
+      answerFiles()
+      titleFilesHeld = null
+      await wait(`document.querySelector('.release-row details > summary')`)
+      assert.equal(await evaluate(`document.querySelector('.release-files-loading')`), null)
+      await evaluate(`document.querySelector('.release-row details > summary').click()`)
+      await wait(`document.querySelector('.release-row details').open`)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.release-row ul[aria-label="Example selected files"] li')].map(file => file.textContent)`,
+        ),
+        ['01.mkv120 B'],
+        "Expanding the file list shows the manifest's files",
+      )
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+      await evaluate(`${detailsButton}.click()`)
+      await wait(`document.querySelector('.release-row details > summary')`)
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1'], 'Reopening Details reuses the manifest of this revision')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+
+      // A new results revision fetches the manifest again; a failed request offers a retry that works.
+      titleFilesFailures = 1
+      revision++
+      await pollStatusNow()
+      await evaluate(`${detailsButton}.click()`)
+      await wait(`document.querySelector('.release-row .release-files-failed button')`)
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1', 'Sonarr:item1'], 'A new revision asks once more')
+      assert.ok(
+        await evaluate(
+          `document.querySelector('.release-row .release-files-failed').textContent.includes('Fixture files unavailable') && document.querySelector('.release-row .release-sizes dd').textContent === '120 B'`,
+        ),
+        'A failed manifest leaves the rest of the release in place',
+      )
+      await evaluate(`document.querySelector('.release-row .release-files-failed button').click()`)
+      await wait(`document.querySelector('.release-row details > summary')`)
+      assert.equal(titleFilesRequests.length, 3, 'Retry asks again')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+      console.log('PASS Release details load the title manifest on demand, keep it per revision, and retry a failure')
+    }
+
     await evaluate(
       `(() => { const button = document.querySelector('button[aria-label="Details for Example anime"]'); button.focus(); button.click() })()`,
     )
@@ -2504,6 +2601,7 @@ try {
       ),
       'Details use selected-file bytes rather than the full 200 B release',
     )
+    await wait(`document.querySelector('.release-row details > summary')`)
     await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
       await evaluate(
