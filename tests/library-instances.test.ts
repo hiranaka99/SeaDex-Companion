@@ -11,7 +11,7 @@ import {
   saveConfig,
 } from '../server/config.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { loadLocalLibrary } from '../server/library.js'
+import { DIRECT_READ_LIMIT, loadLocalLibrary } from '../server/library.js'
 import {
   arrInstances,
   configuredArrInstances,
@@ -29,18 +29,22 @@ import { currentResults } from '../server/current-results.js'
 import { getState } from '../server/scan-state.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
+import { seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { cardKey } from '../shared/ids.js'
 import { processWebhookScans, queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { Config, JsonObject, ScanScope, ScanTrigger } from '../server/types.js'
 
-/** Answers Sonarr and Radarr API requests from a table of `host/path?query` routes and records every request. */
+/**
+ * Answers Sonarr and Radarr API requests from a table of `host/path?query` routes and records every request, with
+ * its body when it has one.
+ */
 function serveArr(routes: Record<string, unknown>, calls: string[] = []) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     const route = `${url.host}${url.pathname}${url.search}`
-    calls.push(`${init?.method || 'GET'} ${route}`)
+    calls.push(`${init?.method || 'GET'} ${route}${typeof init?.body === 'string' ? ` ${init.body}` : ''}`)
     const found = route in routes ? route : `${url.host}${url.pathname}` in routes ? `${url.host}${url.pathname}` : null
     if (found === null) return new Response('not found', { status: 404 })
     return Response.json(routes[found])
@@ -83,6 +87,7 @@ const sonarrRoutes = (host: string, shows: JsonObject[], tags: JsonObject[] = []
   [`${host}/api/v3/rootfolder`]: [{ path: '/data/anime' }, { path: '/data/tv' }],
   ...Object.fromEntries(
     shows.flatMap(show => [
+      [`${host}/api/v3/series/${show.id}`, show],
       [`${host}/api/v3/episode?seriesId=${show.id}`, episodes(2)],
       [`${host}/api/v3/episodefile?seriesId=${show.id}`, []],
     ]),
@@ -541,6 +546,204 @@ test('webhook and import scans address the instance they came from', async () =>
     ])
   } finally {
     resetWebhookScanState()
+    resetRuntimeForTests()
+  }
+})
+
+const movie = (id: number, extra: JsonObject = {}) => ({
+  id,
+  title: `Movie ${id}`,
+  titleSlug: `movie-${id}`,
+  inCinemas: aired,
+  tags: [],
+  rootFolderPath: '/movies/anime',
+  path: `/movies/anime/Movie ${id}`,
+  ...extra,
+})
+/** Radarr routes answering the whole movie list and each movie on its own. */
+const radarrRoutes = (host: string, movies: JsonObject[], tags: JsonObject[] = []) => ({
+  [`${host}/api/v3/movie`]: movies,
+  [`${host}/api/v3/tag`]: tags,
+  ...Object.fromEntries(movies.map(film => [`${host}/api/v3/movie/${film.id}`, film])),
+})
+const radarr = (config: Config, changes: Partial<Config> = {}): Config => ({
+  ...config,
+  radarr_url: 'http://radarr',
+  radarr_key: 'key',
+  ...changes,
+})
+
+/** Runs a scan of the given scope against fake Sonarr and Radarr transports; returns every request they received. */
+async function scopedScan(routes: Record<string, unknown>, config: Config, scope: ScanScope): Promise<string[]> {
+  const calls: string[] = []
+  await withFetch(serveArr(routes, calls), () =>
+    createScanService({
+      seadexBest: async () => new Map(),
+      anilist: stubAniList({ chain: [] }),
+      recordReleaseChanges: () => {},
+      autoNotifyNew: async () => 0,
+      recordScanHistory: () => ({}) as never,
+      onScanFinished: () => {},
+    }).run(config, 'manual', scope),
+  )
+  assert.equal(getState().error, null)
+  return calls
+}
+/** Whole-catalog reads among the recorded requests. */
+const catalogReads = (calls: string[]) => calls.filter(call => /\/api\/v3\/(series|movie)$/.test(call))
+/** Library keys of the titles the last scan loaded. */
+const loadedTitles = () => [...new Set(currentResults().results.map(result => result.library_key))].sort()
+
+test('a scoped scan of a few titles reads only those titles from Sonarr and Radarr', async () => {
+  resetRuntimeForTests()
+  seedResults([])
+  const routes = {
+    ...sonarrRoutes('sonarr', [series(10, 'Named Anime'), series(11, 'Other Anime')]),
+    ...radarrRoutes('radarr', [movie(20), movie(21)]),
+  }
+  try {
+    const calls = await scopedScan(routes, radarr(sonarr()), { sonarrIds: [10], radarrIds: [20] })
+    assert.deepEqual(catalogReads(calls), [], 'Neither whole catalog is downloaded')
+    assert.ok(calls.includes('GET sonarr/api/v3/series/10'))
+    assert.ok(calls.includes('GET radarr/api/v3/movie/20'))
+    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
+  } finally {
+    seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+test('a title read on its own is held to the library scope like one read from the whole catalog', async () => {
+  resetRuntimeForTests()
+  seedResults([])
+  const review = { id: 7, label: 'seadex-review' }
+  const routes = {
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Named Anime'), series(11, 'Western Show', { seriesType: 'standard', tags: [7] })],
+      [review],
+    ),
+    ...radarrRoutes(
+      'radarr',
+      [movie(20), movie(21, { tags: [7], rootFolderPath: '/movies/other', path: '/movies/other/Movie 21' })],
+      [review],
+    ),
+    'sonarr/api/v3/series/editor': {},
+    'radarr/api/v3/movie/editor': {},
+  }
+  const config = radarr(
+    sonarr({
+      arr_tags_enabled: true,
+      sonarr_scope: { anime_only: true, include_tags: [], exclude_tags: [], root_folders: [] },
+    }),
+    {
+      radarr_scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: ['/movies/anime'] },
+    },
+  )
+  try {
+    const calls = await scopedScan(routes, config, { sonarrIds: [10, 11], radarrIds: [20, 21] })
+    assert.deepEqual(catalogReads(calls), [])
+    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'], 'Titles outside the scope are not scanned')
+    assert.equal(
+      calls.some(call => call.includes('seriesId=11')),
+      false,
+      'A title outside the scope costs no episode requests',
+    )
+    assert.deepEqual(
+      calls.filter(call => call.startsWith('PUT')),
+      [
+        'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
+        'PUT sonarr/api/v3/series/editor {"seriesIds":[11],"tags":[7],"applyTags":"remove"}',
+        'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
+        'PUT radarr/api/v3/movie/editor {"movieIds":[21],"tags":[7],"applyTags":"remove"}',
+      ],
+      'A status tag left on a title outside the scope is removed',
+    )
+  } finally {
+    seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+test('a named title deleted from Sonarr or Radarr loses its results without failing the scan', async () => {
+  resetRuntimeForTests()
+  seedResults([])
+  const shows = [series(10, 'Named Anime'), series(12, 'Deleted Anime')]
+  const movies = [movie(20), movie(22)]
+  const config = radarr(sonarr())
+  try {
+    await scopedScan({ ...sonarrRoutes('sonarr', shows), ...radarrRoutes('radarr', movies) }, config, {})
+    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Radarr:item22', 'Sonarr:item10', 'Sonarr:item12'])
+    const routes = { ...sonarrRoutes('sonarr', shows), ...radarrRoutes('radarr', movies) } as Record<string, unknown>
+    delete routes['sonarr/api/v3/series/12']
+    delete routes['radarr/api/v3/movie/22']
+    const calls = await scopedScan(routes, config, { sonarrIds: [10, 12], radarrIds: [20, 22] })
+    assert.deepEqual(catalogReads(calls), [])
+    assert.deepEqual(getState().source_errors, {}, 'A deleted title is no integration error')
+    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
+  } finally {
+    seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+test('a scoped scan naming more titles than the direct-read limit reads the whole catalog once', async () => {
+  resetRuntimeForTests()
+  seedResults([])
+  const ids = Array.from({ length: DIRECT_READ_LIMIT + 1 }, (_, index) => index + 1)
+  const routes = {
+    ...sonarrRoutes(
+      'sonarr',
+      ids.map(id => series(id, `Anime ${id}`)),
+    ),
+    ...radarrRoutes(
+      'radarr',
+      ids.map(id => movie(id)),
+    ),
+  }
+  try {
+    const atLimit = await scopedScan(routes, radarr(sonarr()), {
+      sonarrIds: ids.slice(0, DIRECT_READ_LIMIT),
+      radarrIds: ids.slice(0, DIRECT_READ_LIMIT),
+    })
+    assert.deepEqual(catalogReads(atLimit), [], 'Titles up to the limit are read one by one')
+    const calls = await scopedScan(routes, radarr(sonarr()), { sonarrIds: ids, radarrIds: ids })
+    assert.deepEqual(catalogReads(calls), ['GET sonarr/api/v3/series', 'GET radarr/api/v3/movie'].sort())
+    assert.equal(
+      calls.some(call => /\/(series|movie)\/\d+$/.test(call)),
+      false,
+      'No title is read on its own once the catalog is',
+    )
+    assert.equal(loadedTitles().length, ids.length * 2)
+  } finally {
+    seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+test('an additional instance reads the titles a scoped scan names one by one too', async () => {
+  resetRuntimeForTests()
+  seedResults([])
+  const config = applyConfigUpdate(radarr(sonarr()), {
+    arr_instances: [
+      additionalInstance(),
+      additionalInstance({ id: 'films2', kind: 'radarr', name: 'Radarr 2', url: 'http://radarr2/' }),
+    ],
+  })
+  const routes = {
+    ...sonarrRoutes('sonarr', [series(10, 'Primary Anime')]),
+    ...sonarrRoutes('sonarr4k', [series(10, 'Named Anime'), series(11, 'Other Anime')]),
+    ...radarrRoutes('radarr', [movie(20)]),
+    ...radarrRoutes('radarr2', [movie(20), movie(21)]),
+  }
+  try {
+    const calls = await scopedScan(routes, config, { instances: { uhd4k: [10], films2: [21] } })
+    assert.deepEqual(catalogReads(calls), [])
+    assert.ok(calls.includes('GET sonarr4k/api/v3/series/10'))
+    assert.ok(calls.includes('GET radarr2/api/v3/movie/21'))
+    assert.deepEqual(loadedTitles(), ['Radarr@films2:item21', 'Sonarr@uhd4k:item10'])
+  } finally {
+    seedResults([])
     resetRuntimeForTests()
   }
 })

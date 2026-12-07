@@ -124,7 +124,7 @@ Freshness counts from the later of the search and the latest grading. A record i
 
 API keys of additional instances live in the same encrypted payload as the other credentials, under `arr_instance_keys`. The public configuration returns each instance with an empty key and a `key_configured` flag; a blank key in an update keeps the stored one.
 
-A library scope is applied while loading an instance, before any per-title request. Tag labels are resolved to IDs once per load; a scope whose tags cannot be read fails that source rather than scanning everything. Titles outside the scope are returned separately with their tags, only so stale status tags can be removed from them.
+A library scope is applied while loading an instance, before any per-title request. Tag labels are resolved to IDs once per load; a scope whose tags cannot be read fails that source rather than scanning everything. Titles outside the scope are returned separately with their tags, only so stale status tags can be removed from them. A scoped scan (a webhook, an import or a manual rescan of some titles) that names at most `DIRECT_READ_LIMIT` (10) titles of an instance reads each by its ID (`/series/:id`, `/movie/:id`) instead of the whole series or movie list, and holds it to the scope the same way; a title the instance answers with HTTP 404 is left out as the whole list would leave it out, so its results are dropped without an integration error. Only the named titles are then known to be out of scope, so only their stale status tags are removed. A scan naming more titles reads the whole list once.
 
 ## Assessment settings
 
