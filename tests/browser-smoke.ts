@@ -1162,10 +1162,21 @@ const renderRecorder = `(() => {
     for (let node = fiber.return; node; node = node.return) if (node.tag === HOST) return node.stateNode
     return null
   }
+  // A library card's part that renders nothing, or renders outside the card (a dialog), still belongs to that card.
+  const cardAbove = fiber => {
+    for (let node = fiber; node; node = node.return) {
+      let child = node.child
+      while (child && child.tag !== HOST) child = child.child
+      if (child?.stateNode.matches?.('article[data-library-key]')) return child.stateNode
+    }
+    return null
+  }
   const describe = fiber => {
     const element = hostOf(fiber)
     if (!element) return 'detached'
     if (element.closest('.connection-status')) return 'timestamp'
+    const card = element.closest('article[data-library-key]') || cardAbove(fiber)
+    if (card) return 'card ' + card.dataset.libraryKey
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
     return element.tagName.toLowerCase() + (className ? '.' + className : '')
   }
@@ -1967,6 +1978,42 @@ try {
     await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
+
+    // The search box echoes a keystroke before the cards follow it, and the address waits for a pause in typing.
+    assert.deepEqual(
+      await evaluate(
+        `(async () => { const input = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Q'); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => queueMicrotask(resolve)); return [input.value, document.querySelectorAll('.library-grid article').length] })()`,
+      ),
+      ['Q', 3],
+      'The typed character shows before the cards are filtered',
+    )
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    await evaluate(`document.querySelector('input[type=search]').focus()`)
+    for (const character of 'uiet') {
+      await send('Input.insertText', { text: character })
+      await pause(40)
+      assert.equal(await evaluate(`location.hash`), '#anime', 'Typing does not write each keystroke to the address')
+    }
+    assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Quiet')
+    await wait(`location.hash === '#anime?q=Quiet' && ${shownTitles} === 'Quiet anime'`)
+    await send('Input.insertText', { text: ' a' })
+    await evaluate(`${episodesFilter}.click()`)
+    assert.equal(
+      await evaluate(`location.hash`),
+      '#anime?q=Quiet+a&episodes=1',
+      'A filter click writes the address at once, with the search typed so far',
+    )
+    await reload()
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await evaluate(`document.querySelector('input[type=search]').value`), await evaluate(`location.hash`)],
+      ['Quiet a', '#anime?q=Quiet+a&episodes=1'],
+      'Reloading after typing restores the same search',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await fill('input[type=search]', '')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS typing a library search echoes at once, filters the cards and reaches the address after a pause')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
@@ -3776,6 +3823,68 @@ try {
     // The details modal unmounts ~220ms after it hides; a click before that is dropped.
     await wait(`document.querySelectorAll('dialog[open]').length === 0 && !document.querySelector('dialog')`)
     console.log('PASS release identity changes, download errors, and removal of completed torrents')
+
+    {
+      // Browsing a full library page while one download runs: its progress reaches only the card it belongs to.
+      const beforeBrowsing = { fixtureResults, progressMode }
+      fixtureResults = Array.from({ length: 65 }, (_, index) => ({
+        ...example,
+        key: `browse-${index}`,
+        library_key: `Sonarr:browse${index}`,
+        anilist_id: 300 + index,
+        group_id: 300 + index,
+        title: `Browsing anime ${index}`,
+      }))
+      const browsingRecord = (progress: number): DownloadProgress => ({
+        ...progressFor(),
+        record_id: 'record-browsing',
+        title: 'Browsing anime 7',
+        associations: [{ key: 'browse-7', release: 1 }],
+        progress,
+        downloaded: progress * 200,
+      })
+      progressOverrides = { 'record-browsing': browsingRecord(0.5) }
+      revision++
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      const tiedCard = `[...document.querySelectorAll('[aria-label="Library results"] article')].find(card => card.querySelector('h3')?.textContent === 'Browsing anime 7')`
+      const tiedProgress = (percent: number) =>
+        `${tiedCard}?.querySelector('[aria-label="Active downloads"] [role="progressbar"]')?.getAttribute('aria-valuenow') === '${percent}'`
+      const onlyTiedCardDownloads = `[...document.querySelectorAll('[aria-label="Active downloads"]')].every(region => region.closest('article')?.querySelector('h3')?.textContent === 'Browsing anime 7')`
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(50))
+      assert.ok(await evaluate(onlyTiedCardDownloads), 'Only the card of the download shows it')
+      await pause(500)
+      const tiedKey = await evaluate<string>(`${tiedCard}.dataset.libraryKey`)
+      const tickRenders = await recordRenders(async () => {
+        progressOverrides = { 'record-browsing': browsingRecord(0.75) }
+        await refreshDownloadProgress()
+        await wait(tiedProgress(75))
+        await pause(250)
+      })
+      assert.ok(tickRenders.includes(`card ${tiedKey}`), 'The card of the download shows its live progress')
+      assert.deepEqual(
+        [...new Set(tickRenders.filter(where => where !== 'timestamp'))],
+        [`card ${tiedKey}`],
+        'A progress update re-renders only the card of that download',
+      )
+
+      await fill('input[type=search]', 'Browsing anime 7')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+      await wait(tiedProgress(75))
+      await fill('input[type=search]', '')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(75))
+      assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
+
+      progressOverrides = null
+      ;({ fixtureResults, progressMode } = beforeBrowsing)
+      revision++
+      await reload()
+      await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+      console.log('PASS browsing the library while a download runs re-renders only the card of that download')
+    }
 
     const beforeSharedProgress = { fixtureResults, progressMode }
     const sharedRelease = { ...release('Shared current acquisition', 'b'), selected_files: ['01.mkv'] }

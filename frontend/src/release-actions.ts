@@ -34,7 +34,7 @@ import {
   toDownloadEntry,
   type DownloadEntry,
 } from './download-entry.js'
-import { currentDownloadAssociations } from './download-store.js'
+import { currentDownloadAssociations, type DownloadsBySeason } from './download-store.js'
 import type { ReleasePart } from './release-status.js'
 import { partStatus, seasonStatus } from '../../shared/season-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
@@ -464,8 +464,11 @@ export interface UsenetPort {
 
 /** Owned download progress and the pause, resume and remove controls (`download-store.ts`). */
 export interface DownloadsPort {
-  /** Progress rows keyed by download record id; the same object until something changed. */
-  snapshot(): Record<string, DownloadProgress>
+  /**
+   * Progress rows by the season key they are associated with; the same object until something changed, and a row
+   * that did not change keeps its object.
+   */
+  bySeason(): DownloadsBySeason
   subscribe(listener: () => void): () => void
   /** Throws when the client refused. */
   control(recordId: string, action: DownloadAction, deleteFiles: boolean): Promise<void>
@@ -725,6 +728,17 @@ function transferName(
   return null
 }
 
+/** A card's owned downloads, grouped by season and release, as of one download snapshot. */
+interface CardDownloads {
+  index: DownloadsBySeason
+  /** The card's own progress rows, which decide whether anything it shows changed. */
+  own: DownloadProgress[]
+  group: GroupedCard
+  bySeason: Record<string, Record<number, DownloadEntry[]>>
+  /** The downloads still worth showing on a closed card. */
+  active: DownloadEntry[]
+}
+
 /** The combined progress of a release's transfers; SeaDex's file list fills in sizes the client does not know yet. */
 function multiTransferProgress(
   transfers: DownloadEntry[],
@@ -828,16 +842,18 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   let stopDownloads: (() => void) | null = null
   let snapshot: CardSnapshot | null = null
   let frozenDetails: CardSnapshot['details'] = null
-  let grouped: {
-    progress: Record<string, DownloadProgress>
-    group: GroupedCard
-    bySeason: Record<string, Record<number, DownloadEntry[]>>
-    active: DownloadEntry[]
-  } | null = null
+  let grouped: CardDownloads | null = null
+  /** The downloads the snapshot was built from. */
+  let built: CardDownloads | null = null
 
   const changed = () => {
     snapshot = null
     for (const listener of [...listeners]) listener()
+  }
+  /** Tells the card's readers only when one of its own downloads changed. */
+  const downloadsChanged = () => {
+    const before = grouped
+    if (!before || downloads() !== before) changed()
   }
 
   const sendRoutes = () => {
@@ -858,20 +874,29 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
 
   /** The card's owned downloads by season and release, and the ones still worth showing on a closed card. */
   const downloads = () => {
-    const progress = ports.downloads.snapshot()
-    if (grouped?.progress === progress && grouped.group === inputs.group) return grouped
+    const index = ports.downloads.bySeason()
+    if (grouped?.index === index && grouped.group === inputs.group) return grouped
     const seasons = inputs.group.seasons
+    const own = [...new Set(seasons.flatMap(season => index.get(season.key) ?? []))]
+    // Another card's download changed: this card keeps what it had, so it renders nothing.
+    if (
+      grouped?.group === inputs.group &&
+      grouped.own.length === own.length &&
+      grouped.own.every((item, at) => item === own[at])
+    ) {
+      grouped.index = index
+      return grouped
+    }
     const bySeason: Record<string, Record<number, DownloadEntry[]>> = {}
     const active: DownloadEntry[] = []
-    for (const item of Object.values(progress)) {
-      if (!item.associations.some(ref => seasons.some(season => season.key === ref.key))) continue
+    for (const item of own) {
       const entry = toDownloadEntry(item)
       const associations = currentDownloadAssociations(item, seasons)
       for (const ref of associations) ((bySeason[ref.key] ||= {})[ref.release] ||= []).push(entry)
       // A finished download stays on the card until Sonarr or Radarr imported it or the person dealt with it.
       if (item.phase !== 'complete' || !associations.length || importUnsettled(entry)) active.push(entry)
     }
-    grouped = { progress, group: inputs.group, bySeason, active }
+    grouped = { index, own, group: inputs.group, bySeason, active }
     return grouped
   }
 
@@ -1324,8 +1349,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   }
 
   const getSnapshot = (): CardSnapshot => {
-    if (snapshot && grouped?.progress === ports.downloads.snapshot()) return snapshot
-    const { active } = downloads()
+    const current = downloads()
+    if (snapshot && built === current) return snapshot
+    built = current
+    const { active } = current
     snapshot = {
       downloads: { active, busy },
       details: detailsOpen ? buildDetails() : frozenDetails,
@@ -1585,7 +1612,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   return {
     subscribe(listener) {
       listeners.add(listener)
-      stopDownloads ||= ports.downloads.subscribe(changed)
+      stopDownloads ||= ports.downloads.subscribe(downloadsChanged)
       return () => {
         listeners.delete(listener)
         if (listeners.size || !stopDownloads) return

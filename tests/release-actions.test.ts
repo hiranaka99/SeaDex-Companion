@@ -11,6 +11,7 @@ import type { SelectionInput, SendOutcome } from '../frontend/src/api.js'
 import { availabilityKey } from '../frontend/src/usenet-observation.js'
 import { createReleaseActions, type ReleaseActionsPorts, type RowView } from '../frontend/src/release-actions.js'
 import type { DownloadEntry } from '../frontend/src/download-entry.js'
+import { indexDownloadsBySeason, type DownloadsBySeason } from '../frontend/src/download-store.js'
 import type { Config, GroupedCard } from '../frontend/src/types.js'
 import { titleStatus } from '../shared/season-status.js'
 import { seasonResult } from './support/results.js'
@@ -192,7 +193,7 @@ function memoryWorld(options: WorldOptions = {}) {
   let outcome = options.outcome ?? ((): SendOutcome => ({ kind: 'sent', client: 'qbittorrent' }))
   let answer = options.availability ?? (() => undefined)
   let revision = 0
-  let downloads: Record<string, DownloadProgress> = {}
+  let index: DownloadsBySeason = new Map()
   let reloads = 0
   let failControl: string | null = null
   /** Observations stay open until aborted, as a refresh that keeps polling does. */
@@ -214,7 +215,7 @@ function memoryWorld(options: WorldOptions = {}) {
   const notes: { message: string; tone: string }[] = []
   const removals: DownloadEntry[] = []
   const setDownloads = (list: DownloadProgress[]) => {
-    downloads = Object.fromEntries(list.map(item => [item.record_id, item]))
+    index = indexDownloadsBySeason(Object.fromEntries(list.map(item => [item.record_id, item])))
     for (const listener of downloadListeners) listener()
   }
   setDownloads(options.downloads ?? [])
@@ -255,7 +256,7 @@ function memoryWorld(options: WorldOptions = {}) {
       },
     },
     downloads: {
-      snapshot: () => downloads,
+      bySeason: () => index,
       subscribe: listener => {
         downloadListeners.add(listener)
         return () => void downloadListeners.delete(listener)
@@ -791,6 +792,35 @@ test('pause, resume and remove go to the download client, one at a time', async 
     message: 'Could not remove this download. Please retry or open qBittorrent to manage it.',
   })
   assert.deepEqual(world.notes.at(-1), { message: 'Could not remove the download: Client offline', tone: 'error' })
+})
+
+test("a download's progress reaches only the card it belongs to; every other card keeps the snapshot it had", async () => {
+  const other = season([publicRelease], { key: 'other', title: 'Other' })
+  const otherDownload = progress({ record_id: 'r2', associations: [{ key: 'other', release: 0 }], progress: 1 })
+  const world = memoryWorld({ downloads: [progress(), otherDownload] })
+  const settings = config('torrent_only')
+  const cardFor = async (seasons: ResultItem[]) => {
+    const group = cardOf(seasons)
+    const card = createReleaseActions(world.ports, { group, config: settings })
+    await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: false })
+    const renders = { count: 0 }
+    card.subscribe(() => {
+      renders.count++
+    })
+    return { card, renders }
+  }
+  const tied = await cardFor([show])
+  const unrelated = await cardFor([other])
+  const tiedBefore = tied.card.getSnapshot()
+  const unrelatedBefore = unrelated.card.getSnapshot()
+
+  world.setDownloads([progress({ progress: 0.75, downloaded: 750 }), otherDownload])
+
+  assert.equal(unrelated.card.getSnapshot(), unrelatedBefore, 'An unrelated card keeps the very same snapshot')
+  assert.equal(unrelated.renders.count, 0, 'An unrelated card is not told anything changed')
+  assert.ok(tied.renders.count > 0, 'The card of the download is told about its progress')
+  assert.notEqual(tied.card.getSnapshot(), tiedBefore)
+  assert.equal(tied.card.getSnapshot().downloads.active[0].downloaded, 750, 'The card shows live progress')
 })
 
 const GiB = 1024 ** 3

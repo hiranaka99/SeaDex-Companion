@@ -3,6 +3,7 @@ import { errorMessage } from '../../../shared/errors.js'
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -37,8 +38,7 @@ import { preferencesAreDefault } from '../../../shared/settings'
 import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
-import { getDownloadSnapshot, subscribeDownloads } from '../download-store'
-import { isCancelable } from '../../../shared/download-contracts'
+import { hasCancelableDownload, subscribeDownloads } from '../download-store'
 
 interface Props {
   active: boolean
@@ -248,6 +248,8 @@ function AnimeTab({
   const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
   const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
+  // The box echoes each keystroke at once; the cards, counts and summary follow the search a render later.
+  const shownSearch = useDeferredValue(search)
   const [reviewingChanges, setReviewingChanges] = useState(false)
   const reviewInFlight = useRef(false)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
@@ -260,7 +262,7 @@ function AnimeTab({
 
   useEffect(() => {
     if (!openResultKey) setPage(0)
-  }, [search, arr, statusFilter, sort, showUnseen, showEpisodes])
+  }, [shownSearch, arr, statusFilter, sort, showUnseen, showEpisodes])
 
   useEffect(() => {
     if (!filterRequest) return
@@ -302,13 +304,13 @@ function AnimeTab({
   } = useMemo(
     () =>
       libraryView(orderedTitles, {
-        search,
+        search: shownSearch,
         source: arr,
         statusFilter,
         episodes: showEpisodes,
         unseen: showUnseen,
       }),
-    [orderedTitles, search, arr, statusFilter, showEpisodes, showUnseen],
+    [orderedTitles, shownSearch, arr, statusFilter, showEpisodes, showUnseen],
   )
 
   const handleReviewChanges = useCallback(
@@ -402,9 +404,9 @@ function AnimeTab({
 
   // The same rule bulk review applies, so the button is offered exactly when the review has something to show.
   const hasUpgrades = useMemo(() => titles.some(title => title.wantedPartCount > 0), [titles])
-  // Offer cancellation only while a client reports something the review would list.
-  const downloadSnapshot = useSyncExternalStore(subscribeDownloads, getDownloadSnapshot)
-  const hasCancelable = Object.values(downloadSnapshot).some(isCancelable)
+  // Offer cancellation only while a client reports something the review would list. A primitive, so progress-only
+  // updates leave the library page as it is.
+  const hasCancelable = useSyncExternalStore(subscribeDownloads, hasCancelableDownload)
   const [space, setSpace] = useState<api.DownloadSpaceLocation[]>([])
   useEffect(() => {
     if (!active || loading || !hasUpgrades) return
@@ -430,7 +432,7 @@ function AnimeTab({
   ]
   const activeOptions = [arr, showUnseen || sort === 'recommended' ? '' : SORT_LABEL[sort]].filter(Boolean)
   const activeFilters = [
-    search.trim() ? `Search: ${search.trim()}` : '',
+    shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
     ...activeOptions,
     statusFilter ? statusFilters.find(filter => filter.value === statusFilter)?.label : '',
     showEpisodes ? 'Episodes missing' : '',
@@ -765,7 +767,7 @@ function AnimeTab({
           >
             <span className="min-w-0 flex-1 wrap-anywhere">
               {[
-                search.trim() ? `Search: ${search.trim()}` : '',
+                shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
                 ...activeOptions,
                 showEpisodes ? 'Episodes missing' : '',
               ]
