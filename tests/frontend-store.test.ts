@@ -1254,6 +1254,8 @@ test('download polling backs off while nothing downloads and returns to its fast
     return Response.json({ ok: true, downloads: Object.fromEntries(rows.map(row => [row.record_id, row])) })
   }
   invalidateDownloadProgress()
+  // The status the store starts from, reported before it polls.
+  observeActiveDownloads({ count: 0, revision: 'r1', finished: '' })
   const unsubscribe = subscribeDownloads(() => {})
   try {
     await settle()

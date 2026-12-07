@@ -4,10 +4,10 @@
 
 /**
  * What the event stream reports, each as an event of the same name: `status`, the whole status the status endpoint
- * answers; `download_job`, the latest download job as the job endpoint answers it. A new kind of event adds its name
- * here.
+ * answers; `download_job`, the latest download job as the job endpoint answers it; `downloads`, the progress of every
+ * download as the downloads endpoint answers it. A new kind of event adds its name here.
  */
-export type LiveTopic = 'status' | 'download_job'
+export type LiveTopic = 'status' | 'download_job' | 'downloads'
 
 const listeners = new Map<LiveTopic, Set<() => void>>()
 
