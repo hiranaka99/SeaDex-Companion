@@ -130,6 +130,134 @@ describe('qBittorrent torrent controls', () => {
     assert.equal(paths.at(-1), 'http://qb.example/api/v2/torrents/pause')
   })
 
+  test('remembers the legacy control endpoints of a qBittorrent v4 server', async () => {
+    const originalFetch = globalThis.fetch
+    const posts: { path: string; status: number }[] = []
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/auth/login')) return new Response('Ok.')
+      if (url.pathname.endsWith('/torrents/info')) return Response.json([])
+      if (url.pathname.endsWith('/torrents/files'))
+        return Response.json([
+          { index: 0, name: 'Root/Show.S01E01.mkv' },
+          { index: 1, name: 'Root/Show.S01E02.mkv' },
+        ])
+      // qBittorrent v4 knows only /pause and /resume.
+      const status = /\/torrents\/(stop|start)$/.test(url.pathname) ? 404 : 200
+      if (init?.method === 'POST') posts.push({ path: url.pathname.replace('/api/v2/torrents/', ''), status })
+      return new Response(status === 404 ? 'Not Found' : 'Ok.', { status })
+    }
+    const config = {
+      ...DEFAULT_CONFIG,
+      qbittorrent_url: 'http://qb-v4.example',
+      qbittorrent_user: 'admin',
+      qbittorrent_pass: 'secret',
+    }
+    try {
+      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+      assert.deepEqual(
+        posts.map(post => post.path),
+        ['stop', 'pause'],
+        'the first control discovers the legacy endpoint',
+      )
+      posts.length = 0
+      await qbControlTorrents(config, ['a'.repeat(40)], 'resume')
+      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+      await qbAddTorrent(config, `magnet:?xt=urn:btih:${'b'.repeat(40)}`, 'sonarr-anime', ['Show.S01E02.mkv'])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+    assert.deepEqual(
+      posts.filter(post => post.status === 404),
+      [],
+      'later controls and scoped adds go straight to the legacy endpoints',
+    )
+    assert.deepEqual(
+      posts.map(post => post.path),
+      ['resume', 'pause', 'add', 'resume', 'pause', 'filePrio', 'resume'],
+    )
+  })
+
+  test('returns to the modern control endpoints once a remembered legacy endpoint is gone', async () => {
+    const originalFetch = globalThis.fetch
+    const posts: { path: string; status: number }[] = []
+    let upgraded = false
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/auth/login')) return new Response('Ok.')
+      // Before the upgrade the server knows only /pause and /resume, after it only /stop and /start.
+      const legacy = /\/torrents\/(pause|resume)$/.test(url.pathname)
+      const modern = /\/torrents\/(stop|start)$/.test(url.pathname)
+      const status = (upgraded ? legacy : modern) ? 404 : 200
+      if (init?.method === 'POST') posts.push({ path: url.pathname.replace('/api/v2/torrents/', ''), status })
+      return new Response(status === 404 ? 'Not Found' : 'Ok.', { status })
+    }
+    const config = {
+      ...DEFAULT_CONFIG,
+      qbittorrent_url: 'http://qb-upgraded.example',
+      qbittorrent_user: 'admin',
+      qbittorrent_pass: 'secret',
+    }
+    try {
+      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+      upgraded = true
+      posts.length = 0
+      await qbControlTorrents(config, ['a'.repeat(40)], 'resume')
+      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+    assert.deepEqual(posts, [
+      { path: 'resume', status: 404 },
+      { path: 'start', status: 200 },
+      { path: 'stop', status: 200 },
+    ])
+  })
+
+  test('polls for magnet metadata on a tightening ramp', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+    const originalFetch = globalThis.fetch
+    const polls: number[] = []
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/auth/login')) return new Response('Ok.')
+      if (url.pathname.endsWith('/torrents/info')) return Response.json([])
+      if (url.pathname.endsWith('/torrents/files')) {
+        polls.push(Date.now())
+        // The metadata arrives on the ninth look.
+        return Response.json(polls.length < 9 ? [] : [{ index: 0, name: 'Root/Show.S01E01.mkv' }])
+      }
+      return new Response('Ok.')
+    }
+    let settled = false
+    try {
+      const added = qbAddTorrent(
+        {
+          ...DEFAULT_CONFIG,
+          qbittorrent_url: 'http://qb-metadata.example',
+          qbittorrent_user: 'admin',
+          qbittorrent_pass: 'secret',
+        },
+        `magnet:?xt=urn:btih:${'a'.repeat(40)}`,
+        'sonarr-anime',
+        ['Show.S01E01.mkv'],
+      ).finally(() => {
+        settled = true
+      })
+      while (!settled) {
+        await new Promise(resolve => setImmediate(resolve))
+        t.mock.timers.runAll()
+      }
+      await added
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+    assert.deepEqual(
+      polls.slice(1).map((time, index) => time - polls[index]),
+      [100, 150, 250, 400, 600, 1000, 1000, 1000],
+    )
+  })
+
   test('downloads only selected cour files after magnet metadata arrives', async () => {
     const originalFetch = globalThis.fetch
     const requests: { url: string; body: string }[] = []
@@ -180,10 +308,8 @@ describe('qBittorrent torrent controls', () => {
     const priorities = requests.filter(request => request.url.endsWith('/api/v2/torrents/filePrio'))
     assert.deepEqual(
       priorities.map(request => Object.fromEntries(new URLSearchParams(request.body))),
-      [
-        { hash: 'a'.repeat(40), id: '4|9', priority: '0' },
-        { hash: 'a'.repeat(40), id: '9', priority: '1' },
-      ],
+      [{ hash: 'a'.repeat(40), id: '4', priority: '0' }],
+      'only the unselected files are switched off, in one request',
     )
     assert.equal(requests.at(-1)?.url, 'http://qb.example/api/v2/torrents/start')
   })
