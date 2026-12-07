@@ -226,7 +226,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
    * What the client holds of the owned records and the wanted sources, for duplicate protection while reviewing.
    * The client may answer about those only. Never throws.
    */
-  presence(records: OwnedDownloadRecord[], sourceHashes: string[]): Promise<ClientPresence>
+  presence(records: OwnedDownloadRecord[], sources: string[]): Promise<ClientPresence>
   /** Turns the selected releases this client sends into its units: deduplicated, sized and scoped. */
   planUnits(rows: UnitRow[], review: UnitReview): Promise<UnitPlan<U>>
   /** What the ledger keeps about a unit beyond what every unit carries. */

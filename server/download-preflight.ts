@@ -419,14 +419,15 @@ export async function planDownloads(
   const plans = new Map<DownloadProtocol, UnitPlan>(adapters.map((client, index) => [client.protocol, planned[index]]))
   const rowSources = (row: ResolvedRow) => plans.get(row.protocol)?.sources(row) ?? []
 
-  const selectedHashes = new Set(rows.flatMap(rowSources))
-  const records = downloadRecords().filter(record => selectedHashes.has(record.source_hash))
+  const selectedSources = new Set(rows.flatMap(rowSources))
+  const records = downloadRecords().filter(record => selectedSources.has(record.source_hash))
   const unconfirmed = new Set(
     records
       .filter(record => record.state === 'acceptance_unknown' || !record.native_id)
       .map(record => record.source_hash),
   )
-  for (const row of rows) if (rowSources(row).some(hash => unconfirmed.has(hash))) blocks.add(row, 'acceptance_unknown')
+  for (const row of rows)
+    if (rowSources(row).some(source => unconfirmed.has(source))) blocks.add(row, 'acceptance_unknown')
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
   const presences = await everyClient(adapters, async (client): Promise<ClientPresence> =>
