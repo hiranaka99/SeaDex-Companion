@@ -120,6 +120,12 @@ function noteAuthFile(version: string, record?: StoredAuthRecord): AuthFileView 
   return (authFile = { version, record })
 }
 
+/** Whether the auth file, as last seen, holds an account: an absent file has an empty version. */
+const holdsAccount = (file: AuthFileView): boolean => file.version !== ''
+
+/** Whether an account exists now: one stat of the auth file. */
+const accountExists = (): boolean => holdsAccount(checkAuthFile())
+
 /** The auth file as it is on disk now: one stat, and the record dropped when the file changed. */
 function checkAuthFile(): AuthFileView {
   const version = fileVersion(AUTH_FILE)
@@ -131,7 +137,7 @@ function checkAuthFile(): AuthFileView {
  * file removed or replaced by hand (account recovery) for the requests that follow.
  */
 function authFileSeen(): boolean {
-  if (!authFile) return checkAuthFile().version !== ''
+  if (!authFile) return accountExists()
   if (!authFileChecking) {
     authFileChecking = true
     const change = authFileChange
@@ -140,14 +146,21 @@ function authFileSeen(): boolean {
       if (change === authFileChange && authFile?.version !== version) noteAuthFile(version)
     })
   }
-  return authFile.version !== ''
+  return holdsAccount(authFile)
 }
 
 /** The stored account, read from disk only when the file changed since it was last read; null while there is none. */
 function storedAuthRecord(): StoredAuthRecord | null {
   const file = checkAuthFile()
-  if (!file.version) return null
+  if (!holdsAccount(file)) return null
   return (file.record ??= loadAuthRecord())
+}
+
+/** The stored account, or the refusal a sign-in gets while there is none. */
+function accountRecord(): StoredAuthRecord {
+  const record = storedAuthRecord()
+  if (!record) throw new AuthError(409, 'Create the administrator account first')
+  return record
 }
 
 function sameRecord(left: StoredAuthRecord | null, right: StoredAuthRecord): boolean {
@@ -193,9 +206,13 @@ async function verifyPassword(record: StoredAuthRecord, password: string): Promi
   return actualHash.length === expectedHash.length && timingSafeEqual(actualHash, expectedHash)
 }
 
+/** The username and password as submitted, as text: the username without surrounding spaces. */
+function credentialsOf(usernameValue: unknown, passwordValue: unknown): { username: string; password: string } {
+  return { username: String(usernameValue ?? '').trim(), password: String(passwordValue ?? '') }
+}
+
 function validateCredentials(usernameValue: unknown, passwordValue: unknown): { username: string; password: string } {
-  const username = String(usernameValue ?? '').trim()
-  const password = String(passwordValue ?? '')
+  const { username, password } = credentialsOf(usernameValue, passwordValue)
   // oxlint-disable-next-line no-control-regex -- usernames must not contain control characters
   if (username.length < 3 || username.length > 64 || /[\u0000-\u001f\u007f]/.test(username)) {
     throw new AuthError(400, 'Username must be between 3 and 64 characters')
@@ -322,7 +339,7 @@ function checkSetupLimit(address: string): void {
 }
 
 export function authState(request: IncomingMessage): AuthState {
-  const setupRequired = checkAuthFile().version === ''
+  const setupRequired = !accountExists()
   const username = setupRequired ? null : sessionUsername(request)
   return { setup_required: setupRequired, authenticated: username !== null, username }
 }
@@ -344,7 +361,7 @@ async function setupAccountLocked(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  if (checkAuthFile().version) throw new AuthError(409, 'An administrator account already exists')
+  if (accountExists()) throw new AuthError(409, 'An administrator account already exists')
   const address = clientAddress(request)
   checkSetupLimit(address)
   recordSetupAttempt(address)
@@ -383,20 +400,6 @@ function migrateLegacyRecord(verified: LegacyAuthRecord, password: string): Prom
   })
 }
 
-/**
- * Checks a username and password against the stored account, without waiting for other sign-ins, and resolves to
- * the username. A legacy record is migrated once verified. The account is checked again once verification ends, so
- * credentials changed meanwhile are refused: whatever the caller does next with the answer, it does before any
- * later change, which then undoes it.
- */
-export async function verifyLoginCredentials(
-  request: IncomingMessage,
-  usernameValue: unknown,
-  passwordValue: unknown,
-): Promise<string> {
-  return (await verifyAccount(request, usernameValue, passwordValue)).username
-}
-
 function basicFingerprint(username: string, password: string, record: StoredAuthRecord): string {
   return createHmac('sha256', basicKey)
     .update(JSON.stringify([username, password, record.password_hash]))
@@ -414,10 +417,8 @@ export async function verifyBasicCredentials(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<string> {
-  const username = String(usernameValue ?? '').trim()
-  const password = String(passwordValue ?? '')
-  const record = storedAuthRecord()
-  if (!record) throw new AuthError(409, 'Create the administrator account first')
+  const { username, password } = credentialsOf(usernameValue, passwordValue)
+  const record = accountRecord()
   const fingerprint = basicFingerprint(username, password, record)
   const trustedUntil = basicVerified.get(fingerprint)
   if (trustedUntil !== undefined && trustedUntil > Date.now()) {
@@ -431,7 +432,7 @@ export async function verifyBasicCredentials(
   if (verifying) {
     // Credentials the burst's verification refused are verified again, so each refusal counts against the limit.
     if (await verifying) return verifyBasicCredentials(request, usernameValue, passwordValue)
-    return verifyLoginCredentials(request, usernameValue, passwordValue)
+    return (await verifyAccount(request, username, password)).username
   }
   const accepted = Promise.withResolvers<boolean>()
   basicVerifying.set(fingerprint, accepted.promise)
@@ -448,24 +449,27 @@ export async function verifyBasicCredentials(
   }
 }
 
-/** Verifies a sign-in as `verifyLoginCredentials` describes, and resolves to the account record it was checked against. */
+/**
+ * Checks a username and password against the stored account, without waiting for other sign-ins, and resolves to
+ * the account record they were checked against. A legacy record is migrated once verified. The account is checked
+ * again once verification ends, so credentials changed meanwhile are refused: whatever the caller does next with the
+ * answer, it does before any later change, which then undoes it.
+ */
 async function verifyAccount(
   request: IncomingMessage,
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<StoredAuthRecord> {
-  if (!checkAuthFile().version) throw new AuthError(409, 'Create the administrator account first')
+  accountRecord()
   const address = clientAddress(request)
   const endTurn = await admitLogin(address)
   try {
-    const username = String(usernameValue ?? '').trim()
-    const password = String(passwordValue ?? '')
+    const { username, password } = credentialsOf(usernameValue, passwordValue)
     if (username.length > 64 || password.length > 1024) {
       recordFailedLogin(address)
       throw new AuthError(401, 'Invalid username or password')
     }
-    const record = storedAuthRecord()
-    if (!record) throw new AuthError(409, 'Create the administrator account first')
+    const record = accountRecord()
     const validHash = await verifyPassword(record, password)
     if (username !== record.username || !validHash) {
       recordFailedLogin(address)
@@ -485,7 +489,7 @@ export async function login(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  const username = await verifyLoginCredentials(request, usernameValue, passwordValue)
+  const { username } = await verifyAccount(request, usernameValue, passwordValue)
   return { token: createSession(username), username }
 }
 

@@ -110,7 +110,8 @@ let loadedConfig: { version: string; config: Readonly<Config> } | null = null
  */
 const freezeShared = process.env.NODE_ENV === 'test' || import.meta.url.endsWith('.ts')
 
-function share(config: Config): Readonly<Config> {
+/** The configuration about to be shared, frozen in development and tests, and as it is in production. */
+function freezeOutsideProduction(config: Config): Readonly<Config> {
   if (freezeShared) deepFreeze(config)
   return config
 }
@@ -139,7 +140,7 @@ export function configRevision(): string {
 export function readOnlyConfig(): Readonly<Config> {
   // Taken before reading, so a file replaced during the read is read again next time.
   const version = configFilesVersion()
-  if (loadedConfig?.version !== version) loadedConfig = { version, config: share(readConfig()) }
+  if (loadedConfig?.version !== version) loadedConfig = { version, config: freezeOutsideProduction(readConfig()) }
   return loadedConfig.config
 }
 
@@ -230,7 +231,7 @@ export function saveConfig(config: Config): void {
   // The next read takes what was just written, as reading it back would give it, without decrypting it again.
   loadedConfig = {
     version: configFilesVersion(),
-    config: share(configFrom(structuredClone(stored) as StoredConfig, secrets)),
+    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
   }
 }
 
