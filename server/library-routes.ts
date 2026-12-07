@@ -7,6 +7,7 @@ import { log } from './logging.js'
 import { cachedJson } from './cached-json.js'
 import { clearResults, currentResults, resultsRevision, savedResultsInfo } from './current-results.js'
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
+import { resultsView } from './results-view.js'
 import { route, type Route } from './router.js'
 import { titleFiles } from './title-files.js'
 import { getState, setState } from './scan-state.js'
@@ -39,7 +40,7 @@ function resultsChange<T extends object>(change: () => T): T & ResultsMutation {
   return { ok: true, ...answer, previous_results_revision: previous, results_revision: resultsRevision() }
 }
 
-/** The library results, kept serialized and compressed per results revision. */
+/** The library results as the browser reads them (`resultsView`), kept serialized and compressed per results revision. */
 const results = cachedJson()
 /** The file manifest of the title last asked for, kept serialized and compressed per results revision. */
 const manifests = cachedJson()
@@ -49,11 +50,10 @@ const history = cachedJson()
 export const libraryRoutes: Route[] = [
   route('GET', '/api/results', ({ response }) => {
     const revision = resultsRevision()
-    results.send(
-      response,
-      revision,
-      () => ({ ...currentResults(), results_revision: revision }) satisfies ResultsResponse,
-    )
+    results.send(response, revision, () => {
+      const current = currentResults()
+      return { ...current, results: resultsView(current.results), results_revision: revision } satisfies ResultsResponse
+    })
   }),
   route('GET', /^\/api\/titles\/([^/]+)\/files$/, ({ response, params }) => {
     let libraryKey = ''
