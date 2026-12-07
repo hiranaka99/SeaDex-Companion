@@ -321,27 +321,33 @@ export async function sabQueueJobs(
   let incompleteFreeBytes: number | null = null
   let completeFreeBytes: number | null = null
   let readComplete = true
-  for (const chunk of chunkIds(nzoIds)) {
-    try {
+  // Every chunk is asked at once; the answers are taken in chunk order, so the first chunk that reports space wins.
+  const reads = await Promise.allSettled(
+    chunkIds(nzoIds).map(async chunk => {
       const url = buildApiUrl(settings, {
         ...keyParams(settings),
         mode: 'queue',
         nzo_ids: chunk.join(','),
         limit: String(chunk.length),
       })
-      const queue = readSection(
+      return readSection(
         await requestJson(settings, url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
         'queue',
         settings.apiKey,
       )
-      if (queue.paused_all === true) globalPaused = true
-      incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
-      completeFreeBytes ??= gbToBytes(queue.diskspace2)
-      if (!collectJobs(queue.slots, slot => parseQueueSlot(slot, queue), jobs)) readComplete = false
-    } catch {
-      // A failed chunk is never evidence of absence; keep partial results.
+    }),
+  )
+  for (const read of reads) {
+    // A failed chunk is never evidence of absence; keep partial results.
+    if (read.status === 'rejected') {
       readComplete = false
+      continue
     }
+    const queue = read.value
+    if (queue.paused_all === true) globalPaused = true
+    incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
+    completeFreeBytes ??= gbToBytes(queue.diskspace2)
+    if (!collectJobs(queue.slots, slot => parseQueueSlot(slot, queue), jobs)) readComplete = false
   }
   return {
     jobs: [...jobs.values()],
@@ -359,11 +365,12 @@ export async function sabHistoryJobs(
 ): Promise<SabHistoryRead> {
   const jobs = new Map<string, SabHistoryJob>()
   let readComplete = true
-  for (const chunk of chunkIds(nzoIds)) {
-    // Active history first, then the archive, so a live record wins if the
-    // same nzo_id somehow appears in both.
-    for (const archive of [false, true]) {
-      try {
+  const chunks = chunkIds(nzoIds)
+  // Active history and the archive of every chunk are asked at once. Active answers are taken first, so a live
+  // record wins if the same nzo_id somehow appears in both, whichever answer arrives first.
+  const reads = await Promise.allSettled(
+    [false, true].flatMap(archive =>
+      chunks.map(async chunk => {
         const params: Record<string, string> = {
           ...keyParams(settings),
           mode: 'history',
@@ -371,16 +378,16 @@ export async function sabHistoryJobs(
           limit: String(chunk.length),
         }
         if (archive) params.archive = '1'
-        const history = readSection(
+        return readSection(
           await requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
           'history',
           settings.apiKey,
         )
-        if (!collectJobs(history.slots, parseHistorySlot, jobs)) readComplete = false
-      } catch {
-        readComplete = false
-      }
-    }
+      }),
+    ),
+  )
+  for (const read of reads) {
+    if (read.status === 'rejected' || !collectJobs(read.value.slots, parseHistorySlot, jobs)) readComplete = false
   }
   return { jobs: [...jobs.values()], read_complete: readComplete }
 }
