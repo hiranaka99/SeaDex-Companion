@@ -1150,6 +1150,53 @@ const pollStatusNow = async () => {
   assert.ok(statusRequests > before, 'Showing the tab polls the status')
   await pause(250)
 }
+// React reports every commit to a DevTools hook, in production builds too. This one, installed before the app loads,
+// lists the components that rendered while a recording runs, each by where it sits on the page: `timestamp` for the
+// mobile "Updated …" line, otherwise the element it renders (or, rendering nothing, the element it sits in).
+const renderRecorder = `(() => {
+  const PERFORMED_WORK = 1
+  const COMPOSITE = new Set([0, 1, 11, 14, 15])
+  const HOST = 5
+  const hostOf = fiber => {
+    for (let node = fiber; node; node = node.child) if (node.tag === HOST) return node.stateNode
+    for (let node = fiber.return; node; node = node.return) if (node.tag === HOST) return node.stateNode
+    return null
+  }
+  const describe = fiber => {
+    const element = hostOf(fiber)
+    if (!element) return 'detached'
+    if (element.closest('.connection-status')) return 'timestamp'
+    const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
+    return element.tagName.toLowerCase() + (className ? '.' + className : '')
+  }
+  const visit = (fiber, renders) => {
+    for (let node = fiber; node; node = node.sibling) {
+      if (COMPOSITE.has(node.tag) && node.flags & PERFORMED_WORK) renders.push(describe(node))
+      // A subtree React left alone in this commit keeps its children; it rendered nothing.
+      if (!node.alternate || node.alternate.child !== node.child) visit(node.child, renders)
+    }
+  }
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true,
+    renderers: new Map(),
+    inject: () => 1,
+    checkDCE() {},
+    onScheduleFiberRoot() {},
+    onCommitFiberUnmount() {},
+    onPostCommitFiberRoot() {},
+    onCommitFiberRoot(_renderer, root) {
+      if (window.__seadexRenders) visit(root.current.child, window.__seadexRenders)
+    },
+  }
+})()`
+/** The components that rendered while `during` ran, as `renderRecorder` names them. */
+const recordRenders = async (during: () => Promise<void>) => {
+  await evaluate(`window.__seadexRenders = []`)
+  await during()
+  return evaluate<string[]>(
+    `(() => { const renders = window.__seadexRenders; window.__seadexRenders = null; return renders })()`,
+  )
+}
 // Fixture download state changed server-side: re-read progress now instead of waiting for the next poll.
 const refreshDownloadProgress = () =>
   evaluate(`window.dispatchEvent(new Event('seadex:download-progress-invalidated'))`)
@@ -1237,6 +1284,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', event => setTimeout(() => { throw new Error('Content Security Policy blocked ' + event.blockedURI) }))`,
   })
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: renderRecorder })
   const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -1816,6 +1864,44 @@ try {
     await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
+
+    {
+      // Without downloads in flight, only status polls reach the page.
+      const progressBefore = progressMode
+      progressMode = 'absent'
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      await pause(500)
+      const idleRenders = await recordRenders(pollStatusNow)
+      assert.ok(idleRenders.includes('timestamp'), 'The idle poll updates the "Updated" time')
+      assert.deepEqual(
+        idleRenders.filter(where => where !== 'timestamp'),
+        [],
+        'An idle poll that reports no change re-renders nothing but the "Updated" time',
+      )
+
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
+      await pollStatusNow()
+      await wait(`document.body.textContent.includes('Scanning Example anime')`)
+      const scanRenders = await recordRenders(pollStatusNow)
+      assert.ok(scanRenders.includes('timestamp'), 'The scanning poll updates the "Updated" time')
+      assert.deepEqual(
+        scanRenders.filter(where => where !== 'timestamp'),
+        [],
+        'A scanning poll that reports no change re-renders nothing but the "Updated" time',
+      )
+      assert.equal(
+        await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
+        2,
+        'The library keeps its cards while the scan runs',
+      )
+
+      statusOverrides = {}
+      progressMode = progressBefore
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS idle and scanning status polls that report no change re-render only the "Updated" time')
+    }
 
     await evaluate(
       `(() => { const button = document.querySelector('button[aria-label="Details for Example anime"]'); button.focus(); button.click() })()`,

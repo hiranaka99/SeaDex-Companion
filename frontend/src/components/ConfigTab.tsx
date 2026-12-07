@@ -18,7 +18,7 @@ import {
   EMPTY_LIBRARY_SCOPE,
   type ArrTagKey,
 } from '../../../shared/settings'
-import { useEffect, useRef, useState, useId, type SubmitEvent } from 'react'
+import { memo, useEffect, useRef, useState, useId, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { type Config, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
 import * as api from '../api'
@@ -102,7 +102,7 @@ interface Props {
   onSaved: (config: Config) => void
   onScannedDataCleared: () => void
 }
-export default function ConfigTab({
+function ConfigTab({
   active,
   scanDisabled,
   footerTarget,
@@ -1391,3 +1391,6 @@ export default function ConfigTab({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(ConfigTab)
