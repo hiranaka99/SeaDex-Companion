@@ -14,6 +14,7 @@ import { currentGeneration } from './config-generation.js'
 import { fileVersion } from './file-version.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
+import { forgetSonarrApiRoots } from './sonarr-api-roots.js'
 import { log } from './logging.js'
 import { DEFAULT_DATETIME_FORMAT, isValidDateTimeFormat } from '../shared/datetime-format.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
@@ -194,6 +195,7 @@ export function saveConfig(config: Config): void {
   stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(mayCreateKey)) : null
   loadedConfig = null
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
+  forgetSonarrApiRoots()
 }
 
 /** Startup migration only; ordinary configuration reads never write. */
