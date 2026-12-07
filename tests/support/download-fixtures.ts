@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG } from '../../server/config.js'
 import { downloadJobs } from '../../server/download-jobs.js'
 import { resetOwnedRuntime } from '../../server/download-store.js'
 import { resetQbRuntime } from '../../server/qbittorrent.js'
+import { invalidateSabCategories } from '../../server/sabnzbd-adapter.js'
 import { type Config, type Release } from '../../server/types.js'
 import type { UsenetRuntimeOptions } from '../../server/usenet-runtime.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './usenet-runtime.js'
@@ -113,6 +114,7 @@ export type InstalledRouter = (() => void) & { usenet: TestUsenetRuntime }
 export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions = {}): InstalledRouter {
   const original = globalThis.fetch
   resetQbRuntime()
+  invalidateSabCategories()
   resetOwnedRuntime()
   purgeTestDataDir()
   const runtime = testUsenetRuntime(undefined, { fetch: fakeAnimeTosho(state), ...usenet })

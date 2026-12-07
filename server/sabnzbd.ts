@@ -475,15 +475,19 @@ export async function sabMissingCategories(
   wanted: string[],
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<string[] | null> {
-  const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
-  if (!names.length) return []
+  if (!wanted.some(category => category.trim())) return []
   const known = await sabCategories(settings, fetchImpl)
-  if (!known) return null
+  return known && unknownSabCategories(known, wanted)
+}
+
+/** The wanted categories, trimmed and deduplicated, that are not among `known` (compared without case). */
+export function unknownSabCategories(known: string[], wanted: string[]): string[] {
+  const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
   const lower = new Set(known.map(category => category.toLowerCase()))
   return names.filter(category => !lower.has(category.toLowerCase()))
 }
 
-/** Queue-payload disk read without targeting any job; used by preflight reviews. */
+/** Queue-payload disk read without targeting any job; used by reviews whose presence check read no queue. */
 export async function sabDiskSpace(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -503,39 +507,28 @@ export async function sabTestConnection(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<{ version: string }> {
-  let versionResult: JsonResult
-  try {
-    // mode=version needs no API key.
-    versionResult = await requestJson(
-      settings,
-      buildApiUrl(settings, { mode: 'version', output: 'json' }),
-      { method: 'GET' },
-      READ_TIMEOUT_MS,
-      fetchImpl,
+  const read = (params: Record<string, string>) =>
+    requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl).catch(
+      (error: unknown) => {
+        throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
+      },
     )
-  } catch (error) {
-    throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
-  }
+  // mode=version needs no API key. A targeted authenticated queue read proves the key has full API access; an
+  // add-only NZB key answers it with `API Key Incorrect`. Both are read at once; the version answer is judged first.
+  const [versionRead, queueRead] = await Promise.allSettled([
+    read({ mode: 'version', output: 'json' }),
+    read({ ...keyParams(settings), mode: 'queue', limit: '1' }),
+  ])
+  if (versionRead.status === 'rejected') throw versionRead.reason
+  const versionResult = versionRead.value
   const versionText = providerErrorText(versionResult.payload, settings.apiKey)
   if (versionText) throw new SabnzbdError(`Could not reach SABnzbd: ${versionText}`)
   if (!versionResult.ok) throw new SabnzbdError(`SABnzbd version check failed (HTTP ${versionResult.status})`)
   const version = isRecord(versionResult.payload) ? text(versionResult.payload.version).trim() : ''
   if (version === '') throw new SabnzbdError('SABnzbd responded without reporting a version')
 
-  // A targeted authenticated queue read proves the key has full API access;
-  // an add-only NZB key answers this with `API Key Incorrect`.
-  let queueResult: JsonResult
-  try {
-    queueResult = await requestJson(
-      settings,
-      buildApiUrl(settings, { ...keyParams(settings), mode: 'queue', limit: '1' }),
-      { method: 'GET' },
-      READ_TIMEOUT_MS,
-      fetchImpl,
-    )
-  } catch (error) {
-    throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
-  }
+  if (queueRead.status === 'rejected') throw queueRead.reason
+  const queueResult = queueRead.value
   const keyText = providerErrorText(queueResult.payload, settings.apiKey)
   if (keyText) {
     if (isApiKeyRejection(keyText)) throw new SabnzbdAuthError(AUTH_KEY_MESSAGE)
