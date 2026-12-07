@@ -266,8 +266,9 @@ export interface AniListSearchResult {
   cover: string | null
 }
 
-export const searchAniList = (query: string) =>
-  api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`)
+/** Searches AniList for the manual-match dialog; aborting `signal` abandons the search. */
+export const searchAniList = (query: string, signal?: AbortSignal) =>
+  api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`, { signal })
 
 export const setMappingOverride = (libraryKey: string, anilistId: number | null) =>
   api<{ ok: boolean; anilist_id: number | null }>('/api/mapping-overrides', {

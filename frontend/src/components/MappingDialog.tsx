@@ -33,21 +33,30 @@ export default function MappingDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
-  const searchGeneration = useRef(0)
+  /** The search in flight; a newer search, an edit of the query or closing the dialog aborts it. */
+  const pendingSearch = useRef<AbortController | null>(null)
+
+  const abandonSearch = () => {
+    pendingSearch.current?.abort()
+    pendingSearch.current = null
+  }
 
   const search = async (value = query) => {
-    const generation = ++searchGeneration.current
+    abandonSearch()
     if (value.trim().length < 2) {
       setResults([])
       setSearching(false)
       setError('Enter at least two characters')
       return
     }
+    const controller = new AbortController()
+    pendingSearch.current = controller
+    const current = () => pendingSearch.current === controller
     setSearching(true)
     setError('')
     try {
-      const response = await api.searchAniList(value)
-      if (generation === searchGeneration.current) {
+      const response = await api.searchAniList(value, controller.signal)
+      if (current()) {
         const matches = response.results || []
         setResults(matches)
         setSelectedTitles(titles => ({
@@ -56,18 +65,17 @@ export default function MappingDialog({
         }))
       }
     } catch (caught) {
-      if (generation === searchGeneration.current)
-        setError((caught instanceof Error && caught.message) || 'AniList search failed')
+      if (current()) setError((caught instanceof Error && caught.message) || 'AniList search failed')
     } finally {
-      if (generation === searchGeneration.current) setSearching(false)
+      if (current()) {
+        pendingSearch.current = null
+        setSearching(false)
+      }
     }
   }
 
   useEffect(() => {
-    if (!open) {
-      searchGeneration.current += 1
-      return
-    }
+    if (!open) return
     const current = Number(currentAniListId)
     const initialQuery = season && season > 1 ? `${title} Season ${season}` : title
     setQuery(initialQuery)
@@ -77,7 +85,9 @@ export default function MappingDialog({
     setError('')
     window.setTimeout(() => inputRef.current?.focus(), 0)
     void search(initialQuery)
-    // Search only when a fresh dialog opens.
+    // Closing the dialog abandons its search.
+    return abandonSearch
+    // Search only when a fresh dialog opens; the query and selection are the dialog's own from then on.
   }, [open, title, season])
 
   if (!open) return null
@@ -146,7 +156,13 @@ export default function MappingDialog({
                 ref={inputRef}
                 className={cx(control, 'w-full')}
                 value={query}
-                onChange={event => setQuery(event.target.value)}
+                onChange={event => {
+                  if (pendingSearch.current) {
+                    abandonSearch()
+                    setSearching(false)
+                  }
+                  setQuery(event.target.value)
+                }}
                 placeholder="Anime title"
               />
             </label>

@@ -12,6 +12,7 @@ import {
   DOWNLOAD_PROGRESS_INVALIDATED_EVENT,
   getUsenetAvailabilityRevision,
   saveConfig,
+  searchAniList,
   subscribeUsenetAvailability,
   preflightDownload,
   sendDownload,
@@ -500,5 +501,22 @@ test('a configuration save refreshes download progress only when it changes a do
   } finally {
     globalThis.fetch = originalFetch
     globalThis.window = originalWindow
+  }
+})
+
+test('an AniList search can be abandoned: aborting its signal cancels the request', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (_input, init) => {
+    const { promise, reject } = Promise.withResolvers<Response>()
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    return promise
+  }
+  try {
+    const controller = new AbortController()
+    const pending = searchAniList('Frieren', controller.signal)
+    controller.abort()
+    await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })
