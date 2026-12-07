@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, statSync, writeSync } from 'node:fs'
 import { mkdir, open, rename, stat } from 'node:fs/promises'
+import { parseLogLineId, type LogLine } from '../shared/contracts.js'
 import { LOG_DIR, LOG_FILE } from './paths.js'
 
 export function timestamp(date = new Date()): string {
@@ -260,12 +261,6 @@ export function recentLog(): { revision: string; lines: readonly string[]; lastI
   return { revision: `${PROCESS_ID}|${sequence}|${kept.length}`, lines: kept, lastId: lineId(lastNumber()) }
 }
 
-/** One log line with its id, as a live log event carries it. */
-export interface LogLine {
-  id: string
-  line: string
-}
-
 /**
  * The kept lines logged after the line `id` names, oldest first, or null when they are not all kept: the id is older
  * than the oldest kept line, from before a restart or a seed, or not a line id at all (null included). Seeds the kept
@@ -275,10 +270,10 @@ export function logLinesSince(id: string | null): { lines: LogLine[] | null; las
   if (!seeded || changedOutside) seed()
   const last = lastNumber()
   const lastId = lineId(last)
-  const cut = id?.lastIndexOf('.') ?? -1
-  const after = cut < 0 ? Number.NaN : Number(id?.slice(cut + 1))
-  if (id?.slice(0, cut) !== epoch() || !Number.isInteger(after) || after < firstNumber - 1 || after > last)
+  const named = parseLogLineId(id)
+  if (!named || named.epoch !== logEpoch() || named.number < firstNumber - 1 || named.number > last)
     return { lines: null, lastId }
+  const after = named.number
   const lines = kept.slice(after - firstNumber + 1).map((line, index) => ({ id: lineId(after + 1 + index), line }))
   return { lines, lastId }
 }
@@ -293,12 +288,12 @@ const lineListeners = new Set<(line: LogLine) => void>()
 /** Tells this process's line ids from another's; shorter than `PROCESS_ID`, since every live log event carries it. */
 const PROCESS_TAG = randomUUID().slice(0, 8)
 /** The kept lines' numbering: the process, and the seed that numbered them. */
-const epoch = () => `${PROCESS_TAG}.${seeds}`
+const logEpoch = () => `${PROCESS_TAG}.${seeds}`
 /**
  * The id of the kept line numbered `number`: its epoch and its log sequence number, as `<process>.<seed>.<number>`.
  * The id of the line before the first, number 0, stands for "no line yet".
  */
-const lineId = (number: number) => `${epoch()}.${number}`
+const lineId = (number: number) => `${logEpoch()}.${number}`
 const lastNumber = () => firstNumber + kept.length - 1
 
 /**

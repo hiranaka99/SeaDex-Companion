@@ -6,18 +6,13 @@ import { downloadClients } from './download-clients.js'
 import { activeDownloads, progressSnapshot } from './download-progress.js'
 import { latestDownloadJob } from './download-routes.js'
 import { sendEmpty, sendJson } from './http-response.js'
-import { onLiveChange, type LiveTopic } from './live-changes.js'
-import { logLinesSince, onLogLine, type LogLine } from './logging.js'
+import { onLiveChange } from './live-changes.js'
+import { logLinesSince, onLogLine } from './logging.js'
 import { route, type Route } from './router.js'
 import { currentStatus } from './scan-routes.js'
 import { SECURITY_HEADERS } from './security-headers.js'
-import type { Status } from '../shared/contracts.js'
+import { LIVE_HEARTBEAT_MS, type LiveTopic, type LogLine, type Status } from '../shared/contracts.js'
 
-/**
- * How often an open stream carries a `heartbeat` event, so proxies keep it open and the browser finds a stream that
- * stopped delivering (a dead connection, or a proxy holding events back).
- */
-export const HEARTBEAT_MS = 20_000
 /**
  * The most streams one session holds open at once. A browser shares one session among its tabs; a few spare places
  * cover tabs that each hold a stream and a stream being replaced, and a browser over the cap polls instead.
@@ -185,7 +180,7 @@ export function createEventHub({
   changes = {},
   stepped = [],
   ticked = {},
-  heartbeatMs = HEARTBEAT_MS,
+  heartbeatMs = LIVE_HEARTBEAT_MS,
   maxStreams = MAX_STREAMS,
   maxBufferedBytes = MAX_BUFFERED_BYTES,
   maxStreamsPerSession = MAX_STREAMS_PER_SESSION,

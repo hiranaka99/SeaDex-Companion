@@ -7,13 +7,7 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import type { AddressInfo } from 'node:net'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
-import {
-  createEventHub,
-  statusChanges,
-  HEARTBEAT_MS,
-  LOG_REPLAY_LINES,
-  MAX_STREAMS_PER_SESSION,
-} from '../server/event-stream.js'
+import { createEventHub, statusChanges, LOG_REPLAY_LINES, MAX_STREAMS_PER_SESSION } from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
 import { downloadJobs } from '../server/download-jobs.js'
@@ -23,7 +17,7 @@ import { getState, setState } from '../server/scan-state.js'
 import { shutDown } from '../server/shutdown.js'
 import { queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { usenetParts } from '../server/usenet-runtime.js'
-import type { Status } from '../shared/contracts.js'
+import { LIVE_HEARTBEAT_MS, type Status } from '../shared/contracts.js'
 import type { DownloadJobStatus } from '../shared/download-contracts.js'
 import { openEventStream, type OpenEventStream, type StreamedEvent } from './support/event-stream.js'
 import { resultItem } from './support/season-result.js'
@@ -284,17 +278,17 @@ test('an open stream carries a heartbeat event as it opens and every 20 seconds,
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
   await nextStatus(stream)
-  assert.equal(HEARTBEAT_MS, 20_000)
+  assert.equal(LIVE_HEARTBEAT_MS, 20_000)
   assert.ok(stream.received().startsWith('event: heartbeat\n'), 'the heartbeat is the first thing a stream carries')
   assert.deepEqual(
     stream.heartbeats().map(data => (JSON.parse(data) as { interval_ms: number }).interval_ms),
     [20_000],
   )
-  t.mock.timers.tick(HEARTBEAT_MS - 1)
+  t.mock.timers.tick(LIVE_HEARTBEAT_MS - 1)
   await heartbeats(stream, 1)
   t.mock.timers.tick(1)
   await heartbeats(stream, 2)
-  t.mock.timers.tick(HEARTBEAT_MS)
+  t.mock.timers.tick(LIVE_HEARTBEAT_MS)
   await heartbeats(stream, 3)
 })
 
@@ -306,7 +300,7 @@ test('signing out ends the stream at its next heartbeat', async t => {
   await nextStatus(stream)
   const logout = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST', headers: { Cookie: session } })
   assert.equal(logout.status, 200)
-  t.mock.timers.tick(HEARTBEAT_MS)
+  t.mock.timers.tick(LIVE_HEARTBEAT_MS)
   await stream.ended
   assert.equal(stream.heartbeats().length, 1, 'a signed-out stream is sent nothing after its opening heartbeat')
 })

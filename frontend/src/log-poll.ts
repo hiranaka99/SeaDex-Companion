@@ -1,5 +1,6 @@
 import { getLogs } from './api.js'
-import { liveEvents, type LiveEventData, type LiveEvents } from './live-events.js'
+import { parseLogLineId, type LiveEventData } from '../../shared/contracts.js'
+import { liveEvents, type LiveEvents } from './live-events.js'
 import { pollWhileStreamDown, whenShownAfter, type VisiblePoll } from './visible-poll.js'
 
 /** How often the Log page reads the server log while it is shown and the event stream is down. */
@@ -13,18 +14,6 @@ export interface LogPollHandlers {
   failed(error: unknown): void
   /** Whether new lines now arrive over the event stream (true) or by polling (false); told at once and on change. */
   streaming?(live: boolean): void
-}
-
-/** A log line id, `<epoch>.<number>`, split into the epoch and the log sequence number. */
-interface LineId {
-  epoch: string
-  number: number
-}
-
-const parseId = (id: string | undefined): LineId | null => {
-  const cut = id?.lastIndexOf('.') ?? -1
-  const number = Number(id?.slice(cut + 1))
-  return id && cut > 0 && Number.isInteger(number) ? { epoch: id.slice(0, cut), number } : null
 }
 
 type Streamed = { kind: 'log'; data: LiveEventData['log'] } | { kind: 'reset'; data: LiveEventData['log_reset'] }
@@ -44,7 +33,7 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
   let stopped = false
   let shown: string[] = []
   /** The id of the newest line shown, or null when none is known. */
-  let last: LineId | null = null
+  let last: ReturnType<typeof parseLogLineId> = null
   /** Reads under way; streamed lines wait for the last to answer. */
   let reading = 0
   let asked = 0
@@ -62,7 +51,7 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
     try {
       const data = await getLogs(limit)
       if (!stopped && ask === asked) {
-        last = parseId(data.last_id)
+        last = parseLogLineId(data.last_id)
         show((data.lines || []).slice(-limit))
       }
       return true
@@ -92,7 +81,7 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
     if (reading) return void waiting.push(streamed)
     // A read is due; it answers with this line too.
     if (cancelRetry) return
-    const id = parseId(streamed.data.id)
+    const id = parseLogLineId(streamed.data.id)
     // How far the line is past the newest one shown, in the same epoch; null when that cannot be told.
     const ahead = last !== null && id !== null && id.epoch === last.epoch ? id.number - last.number : null
     if (streamed.kind === 'reset') {

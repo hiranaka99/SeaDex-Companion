@@ -1,27 +1,6 @@
-import type { AllDownloadProgress, DownloadJobStatus } from '../../shared/download-contracts.js'
+import { LIVE_HEARTBEAT_MS, type LiveEventData, type LiveEventName } from '../../shared/contracts.js'
 import { listeners } from './listeners.js'
-import type { Status } from './types.js'
 import { whenShownAfter } from './visible-poll.js'
-
-/** What each event of the server's event stream (`/api/events`) carries, by event name. */
-export interface LiveEventData {
-  /** The whole status, as `GET /api/status` answers it. */
-  status: Status
-  /** The latest download job, as `GET /api/download-jobs/latest` answers it: sent as the stream opens and at each change. */
-  download_job: DownloadJobStatus
-  /** Every download's progress, as `GET /api/downloads` answers it; sent while a download is on its way. */
-  downloads: AllDownloadProgress
-  /** One line written to the server log, with its id: `<epoch>.<log sequence number>`. Sent only when asked for. */
-  log: { id: string; line: string }
-  /**
-   * Sent instead of the lines since the stream's last event id when they are not all kept on the server (or it named
-   * none): read the log once. `id` names the newest line, so a client that already holds it reads nothing. Sent only
-   * to a stream that asks for `log`.
-   */
-  log_reset: { id: string }
-}
-
-export type LiveEventName = keyof LiveEventData
 
 /** Every event name the client listens for on the stream. */
 const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads', 'log', 'log_reset']
@@ -54,8 +33,6 @@ const ELECTION_MS = 150
 const BEACON_MS = 1_000
 /** How long a follower hears nothing from its leader before asking whether one is still there. */
 const LEADER_TIMEOUT_MS = 3_000
-/** The heartbeat interval a stream is expected to keep until its first heartbeat names it; the server's own. */
-const HEARTBEAT_MS = 20_000
 /** How much longer than its heartbeat interval a stream may stay silent before it counts as down. */
 const SILENCE_ALLOWED = 1.5
 /** The pause before the first reopen after a stream fails; each failure in a row doubles it. */
@@ -210,7 +187,7 @@ export function createLiveEvents(
   let leaderId: string | null = null
   let heardAt = 0
   /** The heartbeat interval the server named last. */
-  let heartbeatMs = HEARTBEAT_MS
+  let heartbeatMs = LIVE_HEARTBEAT_MS
   /** How many times in a row the stream this tab holds failed. */
   let failures = 0
   let watchdog: number | undefined
