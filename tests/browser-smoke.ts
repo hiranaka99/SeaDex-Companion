@@ -2311,13 +2311,13 @@ try {
       ),
       'Details use selected-file bytes rather than the full 200 B release',
     )
+    await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
       await evaluate(
         `document.querySelector('.release-row').textContent.includes('Full release') && document.querySelector('.release-row').textContent.includes('200 B') && document.querySelector('.release-row').textContent.includes('Download size')`,
       ),
       'The full release size stays separate from the labelled download size',
     )
-    await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
       await evaluate(`document.querySelector('.release-row ul').textContent.includes('01.mkv')`),
       'Selected filenames can be inspected before download',
@@ -2545,6 +2545,13 @@ try {
         await evaluate(`[...document.querySelectorAll('.details-season-disclosure')].every(details => !details.open)`),
         'Seasons start compact',
       )
+      assert.deepEqual(
+        await evaluate(
+          `(() => { const body = document.querySelector('.anime-details-body'); return { parts: body.querySelectorAll('.details-cour').length, releases: body.querySelectorAll('.release-row').length, files: body.querySelectorAll('.release-row ul[aria-label$=" files"] li').length } })()`,
+        ),
+        { parts: 0, releases: 0, files: 0 },
+        'Collapsed seasons hold none of their parts, releases or files',
+      )
       assert.ok(
         await evaluate(
           `[...document.querySelectorAll('.details-season-disclosure > summary')].every(summary => summary.getClientRects().length && summary.textContent.includes('Your release') && summary.querySelector('strong')?.textContent)`,
@@ -2579,6 +2586,26 @@ try {
       assert.ok(
         await evaluate(`document.querySelector('.details-cour .release-row').getClientRects().length > 0`),
         'Cour expansion exposes the real release and download controls',
+      )
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.details-cour')].map(part => ({ releases: part.querySelectorAll('.release-row').length, files: part.querySelectorAll('ul[aria-label$=" files"] li').length }))`,
+        ),
+        [
+          { releases: 1, files: 0 },
+          { releases: 0, files: 0 },
+        ],
+        'An expanded part mounts its releases, a collapsed one none, and file lists wait to be expanded',
+      )
+      await evaluate(`document.querySelector('.details-cour .release-row details > summary').focus()`)
+      await key('Enter')
+      await wait(`document.querySelector('.details-cour .release-row details').open`)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.details-cour .release-row ul[aria-label="sam selected files"] li')].map(file => file.textContent)`,
+        ),
+        ['01.mkv120 B'],
+        'Expanding a file list mounts its files',
       )
       await capture(`details-cour-${width}`)
       await key('Escape')
@@ -2625,6 +2652,40 @@ try {
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
     }
+    // Download activity opens its season and the part holding its release, which mount for it, and leaves the rest.
+    progressOverrides = {
+      'record-part': {
+        ...progressFor(),
+        record_id: 'record-part',
+        source_hash: 'a'.repeat(40),
+        native_id: 'a'.repeat(40),
+        season: 4,
+        part: 'Cour 2',
+        release_group: 'sam',
+        associations: [{ key: 'Sonarr:overview:4', release: 1 }],
+      },
+    }
+    await reload()
+    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+    await click('Details')
+    await wait(`document.querySelectorAll('.details-season-disclosure')[3]?.querySelectorAll('.details-cour')[1]?.open`)
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const seasons = [...document.querySelectorAll('.details-season-disclosure')]; return { seasons: seasons.map(season => season.open), parts: [...seasons[3].querySelectorAll('.details-cour')].map(part => ({ open: part.open, releases: part.querySelectorAll('.release-row').length, progress: part.querySelectorAll('.release-row [role="progressbar"]').length })) } })()`,
+      ),
+      {
+        seasons: [false, false, false, true],
+        parts: [
+          { open: false, releases: 0, progress: 0 },
+          { open: true, releases: 1, progress: 1 },
+          { open: false, releases: 0, progress: 0 },
+        ],
+      },
+      'Download activity opens the season and the part of its release, mounted with their progress',
+    )
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    progressOverrides = null
     fixtureResults[2] = seasonResult({
       ...overviewFields(3, 2),
       status: 'partial',
@@ -2672,6 +2733,7 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
+    await evaluate(`document.querySelectorAll('.details-season-disclosure > summary')[1].click()`)
     assert.ok(
       await evaluate(
         `document.querySelectorAll('.details-season-disclosure')[1].querySelector('.details-season-content').textContent.includes('Not listed on seadex.moe.')`,
@@ -5119,8 +5181,16 @@ try {
       `(() => { const card = [...document.querySelectorAll('article')].find(card => card.textContent.includes(${JSON.stringify(example.title)})); [...card.querySelectorAll('button')].find(button => button.textContent.trim() === 'Details').click() })()`,
     )
     await wait(`document.querySelector('.release-identity')`)
+    // A season mounts its parts, and a part its releases, once it opens.
     await evaluate(
-      `document.querySelectorAll('.details-season-disclosure, .details-cour').forEach(details => { details.open = true })`,
+      `document.querySelectorAll('.details-season-disclosure').forEach(details => { details.open = true })`,
+    )
+    await wait(
+      `[...document.querySelectorAll('.details-season-disclosure')].every(details => details.querySelector('.details-season-content'))`,
+    )
+    await evaluate(`document.querySelectorAll('.details-cour').forEach(details => { details.open = true })`)
+    await wait(
+      `[...document.querySelectorAll('.details-cour')].every(details => details.querySelector('.details-cour-content'))`,
     )
     const releaseGeometry = await evaluate<
       { width: number; scrollWidth: number; groupWidth: number; groupScrollWidth: number; tagWidths: number[] }[]
@@ -5263,6 +5333,10 @@ try {
     await reload()
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
+    await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
+    await evaluate(
+      `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+    )
     await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
     assert.ok(await evaluate(`document.querySelector('a[aria-label^="Season 2 on AniList"]').href.endsWith('/200')`))
     await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
