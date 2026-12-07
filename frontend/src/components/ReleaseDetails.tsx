@@ -836,7 +836,28 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
         </div>
       )}
-      {files && (
+      {/* Only the file inspection waits for the title's manifest; the rest of the row is in from the results. */}
+      {files?.state === 'loading' && (
+        <p className="release-files-loading mt-3 mb-0 flex min-h-8 items-center text-xs text-muted" role="status">
+          Loading files…
+        </p>
+      )}
+      {files?.state === 'failed' && (
+        <div className="release-files-failed mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className="min-w-0 text-muted wrap-anywhere" role="status">
+            Could not load the files: {files.error}
+          </span>
+          <button
+            type="button"
+            className="touch-target cursor-pointer rounded-md font-semibold text-accent-bright hover:underline"
+            aria-label={`Retry loading the ${rel.releaseGroup} files`}
+            onClick={() => void dispatch({ type: 'files', work: 'retry' })}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {files?.state === 'ready' && (
         <LazyDetails
           className="mt-3 min-w-0"
           summary={

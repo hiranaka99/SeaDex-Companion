@@ -7,6 +7,7 @@ import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { groupResults } from '../frontend/src/utils.js'
 import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
+import { libraryResult } from '../server/results-view.js'
 import { seasonResult, type PartFixture, type SeasonFields } from './support/results.js'
 import {
   baseConfig,
@@ -242,8 +243,20 @@ describe('notifications announce wanted parts', () => {
 })
 
 describe('the library summary line follows wanted parts', () => {
+  /** A split season as the library results carry it. */
   const season = (key: string, title: string, fields: SeasonFields = {}) =>
-    split({ key, title, group_id: title.length, arr: 'Sonarr', season: 1, local_size: 500, best_size: 2000, ...fields })
+    libraryResult(
+      split({
+        key,
+        title,
+        group_id: title.length,
+        arr: 'Sonarr',
+        season: 1,
+        local_size: 500,
+        best_size: 2000,
+        ...fields,
+      }),
+    )
 
   test('a title whose remaining parts are all ignored is not counted', () => {
     const groups = groupResults([

@@ -947,12 +947,17 @@ describe('background JSON writes', () => {
   test('a failed write leaves the previous file as it was, and the writes behind it still land', async () => {
     const file = join(scratch(), 'store.json')
     await writeJsonAtomicAsync(file, { kept: true })
+    await assert.rejects(writeJsonAtomicAsync(file, { unwritable: 1n }), TypeError)
+    assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { kept: true })
+    // The write queued behind a failed one starts as soon as the failure settles, so its own temporary file can be
+    // on disk then; the directory is checked again once it has landed.
     const failed = writeJsonAtomicAsync(file, { unwritable: 1n })
     const next = writeJsonAtomicAsync(file, { kept: 'next' })
     await assert.rejects(failed, TypeError)
-    assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
     await next
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { kept: 'next' })
+    assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
   })
 
   test('a write that fails on disk rejects and leaves no temporary file behind', async () => {

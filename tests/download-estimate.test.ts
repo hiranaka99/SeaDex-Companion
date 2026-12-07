@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateDownloads, estimatePlannedDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
+import type { TorrentFiles } from '../shared/file-summaries.js'
 import { planTorrents } from '../shared/download-plan.js'
 import { mergeComplementaryCandidates } from '../server/catalog.js'
 
@@ -11,7 +12,11 @@ const files = [
   { name: 'Show.S01E02.mkv', length: 200 },
   { name: 'extra.txt', length: 50 },
 ]
-const release: EstimatableRelease = { info_hashes: [a], size: 350, torrent_files: [{ hash: a, files }] }
+const release: EstimatableRelease & { torrent_files?: TorrentFiles[] } = {
+  info_hashes: [a],
+  size: 350,
+  torrent_files: [{ hash: a, files }],
+}
 const select = (item: EstimatableRelease) => ({ release: item, category: 'anime' })
 
 test('bulk size counts shared hashes and overlapping file scopes once', () => {

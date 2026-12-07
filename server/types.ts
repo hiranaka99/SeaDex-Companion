@@ -15,7 +15,7 @@ export type {
   PrivateSource,
 } from '../shared/contracts.js'
 import type { BundledSpecial, EpisodeMisfit, ExclusionKind, PrivateSource, ScanTrigger } from '../shared/contracts.js'
-import type { TorrentFiles } from '../shared/download-estimate.js'
+import type { TorrentFiles } from '../shared/file-summaries.js'
 import type { ListedFile } from './episode-map.js'
 
 /** Limits a scan to specific library items. Absent means the whole library. */

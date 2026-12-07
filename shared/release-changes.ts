@@ -11,7 +11,9 @@ export const RELEASE_CHANGE_LABELS: Record<ReleaseChange['kind'], string> = {
   regression: 'No longer the best release',
 }
 
-export function releaseResultIdentity(result: ResultItem): string {
+export function releaseResultIdentity(
+  result: Pick<ResultItem, 'library_key' | 'arr' | 'group_id' | 'anilist_id' | 'title' | 'season'>,
+): string {
   return JSON.stringify([
     result.library_key || `${result.arr}:${result.group_id ?? result.anilist_id ?? result.title}`,
     result.season || 0,

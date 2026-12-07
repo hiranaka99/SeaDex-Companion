@@ -1,5 +1,5 @@
 import type { DownloadMode } from './download-contracts.js'
-import type { TorrentFiles } from './download-estimate.js'
+import type { SummarizedFiles, TorrentFiles, TorrentSummary } from './file-summaries.js'
 
 /**
  * A torrent SeaDex lists on a private tracker, without a public info hash. Its file list identifies it, so a
@@ -21,6 +21,9 @@ export interface PrivateSource {
   /** Every file of the torrent, with exact sizes. */
   files: { name: string; length: number }[]
 }
+
+/** A private-tracker torrent as the library results carry it: its identity, page and summary, without its file list. */
+export interface PrivateSourceSummary extends Omit<PrivateSource, 'files'>, SummarizedFiles {}
 
 export interface AuthState {
   setup_required: boolean
@@ -400,13 +403,64 @@ export interface ArrScopeOptions {
   root_folders: string[]
 }
 
+/**
+ * A listed release as the library results carry it (`LibraryResult`): every torrent and private source reduced to its
+ * file summary and the files of the release's season scope. The complete file lists are in the title's manifest
+ * (`TitleFiles`).
+ */
+export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private_sources'> {
+  torrent_files?: TorrentSummary[]
+  private_sources?: PrivateSourceSummary[]
+}
+
+/**
+ * A season result as the browser reads it, from `GET /api/results`: without what only the server reads (`search_titles`
+ * and complete file lists), each release a `LibraryRelease`. The server keeps the full `ResultItem`.
+ */
+export interface LibraryResult extends Omit<ResultItem, 'releases' | 'search_titles'> {
+  releases: LibraryRelease[]
+}
+
+/** A listed release as either results carry it. */
+export type AnyRelease = Release | LibraryRelease
+
 /** The library results as `GET /api/results` sends them. */
 export interface ResultsResponse {
-  results: ResultItem[]
+  results: LibraryResult[]
   /** When the committed results were computed; null before the first finished scan. */
   last_run: string | null
   /** The revision of these results, as the status reports it, so a status poll can tell they are current. */
   results_revision: string
+}
+
+/**
+ * A listed release's complete file lists: what Release details inspect (the file list, per-file sizes, episode ranges,
+ * bundled specials and transfer names). `identity` is the release's `releaseIdentity`, so a reader holding other
+ * results than the manifest was read from takes the lists only for the very release they are about.
+ */
+export interface ReleaseFiles extends Pick<
+  Release,
+  'selected_files' | 'bundled_specials' | 'torrent_files' | 'private_sources'
+> {
+  identity: string
+}
+
+/** One season result's release file lists, in the order of its releases. */
+export interface SeasonFiles {
+  /** The season result's key. */
+  key: string
+  releases: ReleaseFiles[]
+}
+
+/**
+ * A library title's file manifest, as `GET /api/titles/:libraryKey/files` sends it: every season of the title with
+ * the complete file lists of its releases, at one results revision.
+ */
+export interface TitleFiles {
+  library_key: string
+  /** The results revision the manifest was read at. */
+  results_revision: string
+  seasons: SeasonFiles[]
 }
 
 /**

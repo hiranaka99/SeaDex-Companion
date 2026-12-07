@@ -25,6 +25,7 @@ import type { ChangeResults } from '../useLibraryData'
 import { STATUS_PRESENTATION } from '../status-presentation'
 import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
+import { titleFiles, titleKeysOf } from '../title-files'
 
 interface CardProps {
   active: boolean
@@ -176,6 +177,14 @@ function Card({
     }
   }, [detailsOpen])
 
+  /**
+   * As the pointer rests on or focus reaches an entry to Details: loads their code, and the title manifests their file
+   * lists read, so the files are usually in by the time Details open.
+   */
+  const preloadDetails = useCallback(() => {
+    DetailsSeason.preload()
+    for (const libraryKey of titleKeysOf(group.seasons)) titleFiles.load(libraryKey)
+  }, [group.seasons])
   // Stable while the card's seasons are, so its season badges skip the card's other updates.
   const handleSeasonSelect = useCallback(
     (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
@@ -328,6 +337,7 @@ function Card({
               key={season.key}
               season={season}
               onSelect={handleSeasonSelect}
+              onIntent={preloadDetails}
               animeTitle={group.title}
               className="rounded-md border px-2 py-1 text-xs font-extrabold"
             />
@@ -337,7 +347,7 @@ function Card({
               type="button"
               className="relative cursor-pointer rounded-md border border-line bg-panel-raised px-2 py-1 text-xs font-bold text-muted hover:text-ink"
               onClick={handleOpenDetails}
-              {...preloadOnIntent(DetailsSeason.preload)}
+              {...preloadOnIntent(preloadDetails)}
               title={`View all ${seasonCount} seasons in Details`}
             >
               +{seasonCount - 6}
@@ -442,7 +452,7 @@ function Card({
               type="button"
               aria-label={`Details for ${group.title}`}
               onClick={handleOpenDetails}
-              {...preloadOnIntent(DetailsSeason.preload)}
+              {...preloadOnIntent(preloadDetails)}
             >
               Details <Icon name="chevron-right" size={15} />
             </button>
