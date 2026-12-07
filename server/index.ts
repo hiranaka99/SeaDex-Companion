@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
 import { authRoutes } from './auth-routes.js'
 import { qbEndpointId } from './client-identity.js'
-import { loadConfig, migrateConfig } from './config.js'
+import { migrateConfig, readOnlyConfig } from './config.js'
 import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
@@ -59,7 +59,7 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 
 export function makeServer() {
   migrateConfig()
-  const config = loadConfig()
+  const config = readOnlyConfig()
   // Cached observations and search results stored for other settings are dropped as the stores are read.
   usenetRuntime().configChanged(undefined, config)
   try {
@@ -118,7 +118,7 @@ export function closeServer(server: Server, done: (error?: Error) => void): void
 }
 
 function reportRestoredState(): void {
-  const config = loadConfig()
+  const config = readOnlyConfig()
   const saved = committedResults().results
   log(
     'INFO',
