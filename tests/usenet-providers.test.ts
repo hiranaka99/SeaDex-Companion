@@ -727,6 +727,19 @@ test('The NZB step reads a Newznab error document by its code, also a compressed
   assert.equal((await nzbFailure(bytesResponse(compressed))).code, 'unauthorized')
 })
 
+test('The NZB step classifies error documents as it did before it read NZBs once', async () => {
+  // An error element is read by its code whatever its root, an NZB root included.
+  const inNzb = await nzbFailure(new Response('<nzb><error code="500" description="Request limit reached"/></nzb>'))
+  assert.equal(inNzb.code, 'rate_limited')
+  // A malformed error document was never read by its code: the error check only ever trusted well-formed XML.
+  for (const body of [
+    '<error code="100" description="Invalid key"></errors>',
+    '<error code="100" description="Invalid key">',
+    '<?xml version="1.0"?><!DOCTYPE error><error code="100"/>',
+  ])
+    assert.equal((await nzbFailure(new Response(body))).code, 'invalid_response', body)
+})
+
 test('The NZB step reports anything else as not an NZB, with safe text', async () => {
   const cases: [body: BodyInit, message: RegExp][] = [
     ['<!DOCTYPE html><html><body>gone</body></html>', /DTD or entity/],
@@ -775,7 +788,7 @@ test('readNzbDocument reads nested standard NZBs and a public DTD without fetchi
   assert.deepEqual(readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, NZB_DOCTYPE.replaceAll('"', "'")))), read)
 })
 
-test('readNzbDocument reads an error document by its code only where the root is not an NZB', () => {
+test('readNzbDocument reads an error document by its code only where the error check ever looked', () => {
   const encode = (xml: string) => new TextEncoder().encode(xml)
   const limit = '<?xml version="1.0" encoding="UTF-8"?>\n<error code="500" description="Request limit reached"/>'
   assert.deepEqual(readNzbDocument(encode(limit)), { kind: 'error', error: { code: 500 } })
