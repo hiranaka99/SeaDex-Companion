@@ -1035,6 +1035,7 @@ function AnimeTab({
       <ErrorBoundary resetKey={bulk.confirm} onError={dialogFailed('The download cancellation review')}>
         <BulkCancelDialog
           open={active && bulk.confirm === 'cancel'}
+          results={results}
           busy={bulk.busy === 'cancel'}
           onConfirm={(recordIds, deleteFiles) => void bulk.cancel(recordIds, deleteFiles)}
           onClose={() => {

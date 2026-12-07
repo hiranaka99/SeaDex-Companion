@@ -3,47 +3,53 @@ import { useEffect, useRef, useState } from 'react'
 import { formatBytes } from '../utils'
 import { cx } from '../styles'
 import Icon from './Icons'
-import { getCancelableDownloads, type CancelableDownload } from '../api'
+import { getCancelableDownloads } from '../api'
+import { refreshedCancelList, seedCancelList, type CancelList } from '../bulk-cancel-list'
+import type { ResultItem } from '../types'
 import { clientName, phaseLabel } from '../download-entry'
 import Modal from './Modal'
 import { bulkDialog } from './bulk-dialog-styles'
 
 interface Props {
   open: boolean
+  /** The library results, which name each download by the titles it belongs to. */
+  results: readonly ResultItem[]
   busy: boolean
   onConfirm: (record_ids: string[], deleteFiles: boolean) => void
   onClose: () => void
 }
 
-export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Props) {
-  const [downloads, setDownloads] = useState<CancelableDownload[]>([])
-  const [loading, setLoading] = useState(false)
+export default function BulkCancelDialog({ open, results, busy, onConfirm, onClose }: Props) {
+  const [list, setList] = useState<CancelList>({ items: [], enabled: {}, known: false })
   const [error, setError] = useState('')
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({})
   const [deleteFiles, setDeleteFiles] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
 
+  // Opening lists what the live download store already holds, in the render that opens the dialog, so a known
+  // list never shows a spinner. Only opening seeds it: the rows then follow the server's answer, not the results.
+  const [seededOpen, setSeededOpen] = useState(false)
+  if (open !== seededOpen) {
+    setSeededOpen(open)
+    if (open) {
+      setList(seedCancelList(results))
+      setError('')
+      setDeleteFiles(false)
+    }
+  }
+
+  // The server's answer refreshes the list behind it.
   useEffect(() => {
     if (!open) return
     let active = true
-    setLoading(true)
-    setDownloads([])
-    setError('')
-    setEnabled({})
-    setDeleteFiles(false)
     cancelRef.current?.focus()
     getCancelableDownloads()
       .then(data => {
         if (!active) return
         if (!data.ok) throw new Error(data.error || 'Could not load active downloads')
-        setDownloads(data.items)
-        setEnabled(Object.fromEntries(data.items.map(item => [item.record_id, true])))
+        setList(current => refreshedCancelList(current, data.items))
       })
       .catch((caught: unknown) => {
         if (active) setError((caught instanceof Error && caught.message) || 'Could not load active downloads')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
       })
     return () => {
       active = false
@@ -51,6 +57,12 @@ export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Pro
   }, [open])
 
   if (!open) return null
+
+  const { items: downloads, enabled } = list
+  const setEnabled = (next: (current: Record<string, boolean>) => Record<string, boolean>) =>
+    setList(current => ({ ...current, enabled: next(current.enabled) }))
+  // Only an empty dialog waits for the server; a failed refresh of a listed one keeps its rows.
+  const loading = !list.known && !error
 
   const enabledItems = downloads.filter(item => enabled[item.record_id] !== false)
   const allChecked = downloads.length > 0 && enabledItems.length === downloads.length
@@ -78,18 +90,19 @@ export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Pro
         </header>
 
         <div className={bulkDialog.body}>
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
-              <span className="size-4 animate-spin rounded-full border-2 border-bad/35 border-t-bad" />
-              Loading active downloads…
-            </div>
-          ) : error ? (
+          {error && (
             <div
               className="flex items-start gap-2 rounded-lg border border-bad/35 bg-bad/8 px-4 py-3 text-sm text-bad"
               role="alert"
             >
               <Icon name="alert" size={18} className="mt-0.5 shrink-0" />
               {error}
+            </div>
+          )}
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
+              <span className="size-4 animate-spin rounded-full border-2 border-bad/35 border-t-bad" />
+              Loading active downloads…
             </div>
           ) : downloads.length > 0 ? (
             <>
@@ -104,7 +117,9 @@ export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Pro
                   )}
                   disabled={busy}
                   title={allChecked ? 'Uncheck every active download' : 'Check every active download'}
-                  onClick={() => setEnabled(Object.fromEntries(downloads.map(item => [item.record_id, !allChecked])))}
+                  onClick={() =>
+                    setEnabled(() => Object.fromEntries(downloads.map(item => [item.record_id, !allChecked])))
+                  }
                 >
                   {allChecked ? 'Uncheck all' : 'Check all'}
                 </button>
@@ -157,7 +172,7 @@ export default function BulkCancelDialog({ open, busy, onConfirm, onClose }: Pro
                 })}
               </div>
             </>
-          ) : (
+          ) : error ? null : (
             <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted">
               <Icon name="check" size={26} className="text-good" />
               No active downloads to cancel.
