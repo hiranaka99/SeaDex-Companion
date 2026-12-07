@@ -125,6 +125,100 @@ test('a request without a valid session is refused before its tag is compared', 
   }
 })
 
+const get = (path: string, headers: Record<string, string> = {}) =>
+  fetch(`${server.baseUrl}${path}`, { headers: { Cookie: session, ...headers } })
+
+/** Asserts `path` answers with a weak, revalidated tag and a 304 to it, and returns that tag. */
+async function revalidates(path: string): Promise<string> {
+  const response = await get(path)
+  assert.equal(response.status, 200)
+  const tag = response.headers.get('etag') || ''
+  assert.match(tag, /^W\/"[^"]+"$/)
+  assert.equal(response.headers.get('cache-control'), 'private, no-cache')
+  assert.equal(response.headers.get('vary'), 'Accept-Encoding')
+  const unchanged = await get(path, { 'If-None-Match': tag })
+  assert.equal(unchanged.status, 304)
+  assert.equal(unchanged.headers.get('etag'), tag)
+  assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
+  return tag
+}
+
+/** The answer a browser holding `tag` receives: a new body under a new tag. */
+async function changedSince(path: string, tag: string): Promise<{ tag: string; body: unknown }> {
+  const response = await get(path, { 'If-None-Match': tag })
+  assert.equal(response.status, 200)
+  const next = response.headers.get('etag') || ''
+  assert.notEqual(next, tag)
+  return { tag: next, body: await response.json() }
+}
+
+/** Scan history holding one entry per given ID, as a finished scan writes it. */
+function saveHistory(ids: string[]): void {
+  writeFileSync(
+    join(dataDir, 'scan_history.json'),
+    JSON.stringify({
+      version: 1,
+      scans: ids.map(id => ({ id, run_at: '2026-12-01 12:00:00', trigger: 'manual', counts: {}, changes: [] })),
+    }),
+  )
+}
+
+test('scan history revalidates with 304 and a recorded scan changes its tag', async () => {
+  saveHistory(['first'])
+  const tag = await revalidates('/api/history')
+  saveHistory(['second', 'first'])
+  const { body } = await changedSince('/api/history', tag)
+  assert.deepEqual(
+    (body as { scans: { id: string }[] }).scans.map(scan => scan.id),
+    ['second', 'first'],
+  )
+})
+
+test('configuration revalidates with 304, a save changes its tag, and secrets stay hidden', async () => {
+  const tag = await revalidates('/api/config')
+  const secret = 'sonarr-secret-api-key-0123456789'
+  const save = await fetch(`${server.baseUrl}/api/config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: session },
+    body: JSON.stringify({ sonarr_url: 'http://sonarr.local:8989', sonarr_key: secret }),
+  })
+  assert.equal(save.status, 200)
+  const { tag: saved, body } = await changedSince('/api/config', tag)
+  const config = body as { sonarr_url: string; sonarr_key: string; sonarr_key_configured: boolean }
+  assert.equal(config.sonarr_url, 'http://sonarr.local:8989')
+  assert.equal(config.sonarr_key, '')
+  assert.equal(config.sonarr_key_configured, true)
+  assert.equal(await revalidates('/api/config'), saved)
+  for (const encoding of ['br', 'gzip', 'identity']) {
+    const response = await get('/api/config', { 'Accept-Encoding': encoding })
+    assert.ok(!(await response.text()).includes(secret), `The ${encoding} copy hides the secret`)
+  }
+})
+
+test('server logs revalidate with 304 and a new log line changes their tag', async () => {
+  const tag = await revalidates('/api/logs?lines=500')
+  const shorter = await get('/api/logs?lines=1', { 'If-None-Match': tag })
+  assert.equal(shorter.status, 200, 'A different number of lines is a different answer')
+
+  const login = await fetch(`${server.baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
+  })
+  assert.equal(login.status, 200)
+  const { body } = await changedSince('/api/logs?lines=500', tag)
+  assert.match((body as { lines: string[] }).lines.at(-1) || '', /Login successful: administrator/)
+})
+
+test('history, configuration and logs refuse a request without a session before comparing tags', async () => {
+  for (const path of ['/api/history', '/api/config', '/api/logs']) {
+    const tag = (await get(path)).headers.get('etag') || 'W/"any"'
+    const response = await fetch(`${server.baseUrl}${path}`, { headers: { 'If-None-Match': tag } })
+    assert.equal(response.status, 401)
+    assert.equal(response.headers.get('etag'), null)
+  }
+})
+
 /** A response as it arrives on the wire: its status, headers and the body bytes, still compressed. */
 function rawGet(url: string, acceptEncoding: string) {
   return new Promise<{ headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
