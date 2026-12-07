@@ -5,6 +5,7 @@
 import type { Release, ResultItem, WholeRelease } from './contracts.js'
 import type { DownloadProtocol, DownloadSelectionRef } from './download-contracts.js'
 import type { EstimatableRelease } from './download-estimate.js'
+import { fileSummary, type SummarizedFiles } from './file-summaries.js'
 import { releaseForbidden, torrentHashes } from './download-plan.js'
 import { releaseOwned } from './release-ownership.js'
 import { releaseIdentity } from './releases.js'
@@ -41,22 +42,25 @@ export function wholeReleaseIdentity(release: {
 
 /**
  * The whole release of a split season's listing: the same release without its season scope, so every file of every
- * torrent it lists. Its size is the sum of their file lists when every torrent lists its files, or of a private-tracker
- * release's listed files; otherwise it is unknown (0), never the season's size.
+ * torrent it lists. Its size is the sum of their whole totals when every torrent lists its files, or of a
+ * private-tracker release's sources; otherwise it is unknown (0), never the season's size. The totals come from each
+ * file list's summary, so a release that carries only its season scope's files has the same whole release.
  */
-export function wholeRelease<R extends EstimatableRelease & { private_sources?: { files: { length: number }[] }[] }>(
-  release: R,
-): R {
+export function wholeRelease<R extends EstimatableRelease & { private_sources?: SummarizedFiles[] }>(release: R): R {
   const { selected_files: _selected, ...rest } = release
   const hashes = listedHashes(release)
   const catalogs = hashes.map(hash =>
-    (release.torrent_files || []).find(catalog => catalog.hash.toLowerCase() === hash && catalog.files.length > 0),
+    (release.torrent_files || []).find(
+      catalog => catalog.hash.toLowerCase() === hash && fileSummary(catalog).file_count > 0,
+    ),
   )
-  const privateFiles = hashes.length ? [] : (release.private_sources || []).flatMap(source => source.files)
-  const files = catalogs.every(Boolean) && hashes.length ? catalogs.flatMap(catalog => catalog!.files) : privateFiles
-  const size = files.every(file => Number.isSafeInteger(file.length) && file.length >= 0)
-    ? files.reduce((sum, file) => sum + file.length, 0)
-    : 0
+  const listings: SummarizedFiles[] = hashes.length
+    ? catalogs.every(Boolean)
+      ? (catalogs as SummarizedFiles[])
+      : []
+    : release.private_sources || []
+  const totals = listings.map(listing => fileSummary(listing).total_bytes)
+  const size = totals.every(total => total !== null) ? totals.reduce((sum, total) => sum + total, 0) : 0
   return { ...rest, info_hashes: hashes.length ? hashes : rest.info_hashes, size } as R
 }
 

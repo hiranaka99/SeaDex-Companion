@@ -15,6 +15,7 @@ import { indexDownloadsBySeason, type DownloadsBySeason } from '../frontend/src/
 import type { Config, GroupedCard } from '../frontend/src/types.js'
 import { titleStatus } from '../shared/season-status.js'
 import { seasonResult } from './support/results.js'
+import { seasonScopeView } from '../server/results-view.js'
 
 // Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
 
@@ -1188,4 +1189,84 @@ test('a release the preferences exclude still offers its single download, but is
     (await openCard(config('torrent_only'), [season([older])])).row().exclusion?.title,
     'Excluded by your release preferences: Ignored tracker.',
   )
+})
+
+// ── A release carrying only its season scope's files, with its torrents' summaries (`seasonScopeView`) ──
+
+/** The row of the first release of `result`, once with every file listed and once reduced to its season scope. */
+async function fullAndReduced(result: ResultItem, world: () => ReturnType<typeof memoryWorld> = memoryWorld) {
+  const reducedResult = { ...result, releases: result.releases.map(release => seasonScopeView(release)) }
+  const full = (await openCard(config('torrent_only'), [result], world())).row()
+  const reduced = (await openCard(config('torrent_only'), [reducedResult], world())).row()
+  return { full, reduced }
+}
+
+test("a season's own send and its whole release read the same sizes and counts from the season scope's files", async () => {
+  const { full, reduced } = await fullAndReduced(splitSeason(splitRelease()))
+  assert.deepEqual(reduced.send, full.send)
+  assert.equal(reduced.send.label, 'Download 2 files')
+  assert.deepEqual(reduced.files, full.files)
+  // The whole release's episodes are named only once its every file is known; its count and size already are.
+  assert.deepEqual(wholeOf(reduced), {
+    ...wholeOf(full)!,
+    facts: '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
+  })
+})
+
+test('a private-tracker release reads its sizes and counts from its sources the same way', async () => {
+  const sources = [1, 2, 3, 4].map(number => ({ name: `Show - 0${number}.mkv`, length: 100 * number }))
+  const scoped: Release = {
+    ...privateRelease,
+    selected_files: [sources[1].name, sources[2].name],
+    private_sources: [{ id: 'files:' + 'b'.repeat(40), files: sources }],
+  }
+  const prowlarr = config('torrent_only', { prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'key' })
+  for (const release of [scoped, { ...scoped, selected_files: undefined }]) {
+    const result = season([release])
+    const full = (await openCard(prowlarr, [result])).row()
+    const reduced = (await openCard(prowlarr, [{ ...result, releases: [seasonScopeView(release)] }])).row()
+    assert.deepEqual(reduced.send, full.send)
+    assert.deepEqual(reduced.files, full.files)
+  }
+})
+
+test("a download of several transfers expects each torrent's size from its summary until the client knows it", async () => {
+  const one: Release = { ...splitRelease(), selected_files: [splitFiles[2].name] }
+  const world = () =>
+    memoryWorld({
+      downloads: [
+        // The whole torrent, and this season's one file of it, both before the client has the torrent's metadata.
+        progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '' }),
+        progress({ record_id: 'r2', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
+      ],
+    })
+  const { full, reduced } = await fullAndReduced(splitSeason(one), world)
+  assert.deepEqual(reduced.overall, full.overall)
+  assert.equal(reduced.overall?.total, 7 * GiB)
+  assert.deepEqual(
+    reduced.transfers.map(transfer => transfer.name),
+    full.transfers.map(transfer => transfer.name),
+  )
+})
+
+test("a transfer that also fetches other seasons' files is unknown, not undercounted, until the client knows its size", async () => {
+  const world = () =>
+    memoryWorld({
+      downloads: [
+        progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
+        // Bulk download fetched this season's file and the next season's in one transfer.
+        progress({
+          record_id: 'r2',
+          downloaded: 0,
+          total_size: 0,
+          title: '',
+          scope: [splitFiles[2].name, splitFiles[4].name],
+        }),
+      ],
+    })
+  const one: Release = { ...splitRelease(), selected_files: [splitFiles[2].name] }
+  const { full, reduced } = await fullAndReduced(splitSeason(one), world)
+  assert.equal(full.overall?.total, 3 * GiB)
+  assert.equal(reduced.overall?.total, GiB)
+  assert.equal(reduced.overall?.unknown, 1)
 })

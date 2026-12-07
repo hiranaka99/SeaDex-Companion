@@ -10,7 +10,8 @@ import { downloadCategory } from '../../shared/arr-instances.js'
 import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
-import { estimateDownloads } from '../../shared/download-estimate.js'
+import { estimateDownloads, type TorrentFiles } from '../../shared/download-estimate.js'
+import { fileSummary } from '../../shared/file-summaries.js'
 import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '../../shared/episode-order.js'
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
@@ -94,31 +95,42 @@ export interface ReleaseFileScope {
   bytes: number
   /** An estimate of the whole release when its file list is incomplete. */
   approximateBytes: number | null
+  /** How many files the send covers, known even where `files` does not name each one. */
+  count: number
+  /** `files` names every file the send covers, not only those of the season scope the release carries. */
+  allNamed: boolean
   files: { name: string; size: number | null }[]
 }
 
 function releaseFileScope(rel: Release): ReleaseFileScope {
   const estimate = estimateDownloads([{ release: rel, category: '' }])
-  const privateFiles = rel.torrent_available ? [] : (rel.private_sources || []).flatMap(source => source.files)
+  const privateSources = rel.torrent_available ? [] : rel.private_sources || []
+  const privateSummaries = privateSources.map(fileSummary)
+  const privateFiles = privateSources.flatMap(source => source.files)
   const selectedByKey = new Map((rel.selected_files || []).map(name => [normalizeFile(name), name]))
   const selected = [...selectedByKey.values()]
-  // SeaDex lists a private torrent's files with exact sizes, even without its hash.
-  const privateBytes = privateFiles.length
-    ? (selected.length
-        ? privateFiles.filter(file => selectedByKey.has(normalizeFile(file.name)))
-        : privateFiles
-      ).reduce((sum, file) => sum + file.length, 0)
+  // SeaDex lists a private torrent's files with exact sizes, even without its hash. A season scope's files are listed
+  // by name; the whole torrent's size comes from its summary.
+  const privateTotals = privateSummaries.map(summary => summary.total_bytes)
+  const privateBytes = privateSummaries.some(summary => summary.file_count > 0)
+    ? selected.length
+      ? privateFiles
+          .filter(file => selectedByKey.has(normalizeFile(file.name)))
+          .reduce((sum, file) => sum + file.length, 0)
+      : privateTotals.every(total => total !== null)
+        ? privateTotals.reduce((sum, total) => sum + total, 0)
+        : null
     : null
   const exact =
     privateBytes !== null ||
     (estimate.torrents.length > 0 && estimate.unknown_torrents === 0 && estimate.approximate_torrents === 0)
   const catalogs = new Map<string, { name: string; sizes: number[] }>()
   const hashes = new Set(rel.info_hashes.map(hash => hash.toLowerCase()))
-  const sources = [
+  const listings = [
     ...(rel.torrent_files || []).filter(catalog => hashes.has(catalog.hash.toLowerCase())),
-    ...(privateFiles.length ? [{ hash: '', files: privateFiles }] : []),
+    ...privateSources,
   ]
-  for (const catalog of sources) {
+  for (const catalog of listings) {
     for (const file of catalog.files) {
       const key = normalizeFile(file.name)
       const current = catalogs.get(key) || { name: file.name, sizes: [] }
@@ -127,8 +139,14 @@ function releaseFileScope(rel: Release): ReleaseFileScope {
     }
   }
   const names = selected.length ? selected : [...catalogs.values()].map(file => file.name)
+  // A release may carry only its season scope's files; each list's summary still counts every file it has.
+  const summaries = listings.map(fileSummary)
   return {
     selected: selected.length > 0,
+    count: selected.length ? selected.length : summaries.reduce((sum, summary) => sum + summary.file_count, 0),
+    allNamed:
+      Boolean(selected.length) ||
+      listings.every((listing, index) => listing.files.length === summaries[index].file_count),
     exact,
     bytes: privateBytes ?? estimate.new_bytes,
     approximateBytes:
@@ -147,8 +165,11 @@ const fileScopeOf = perRelease(releaseFileScope)
 const wholeFileScopeOf = perRelease(rel => releaseFileScope(wholeRelease(rel)))
 /** The episodes a torrent send of the release covers, as "Eps 13–24"; null where its files do not all name one. */
 const episodesOf = perRelease(rel => episodeRangeLabel(fileScopeOf(rel).files.map(file => file.name)))
-/** The same for a split season's whole release. */
-const wholeEpisodesOf = perRelease(rel => episodeRangeLabel(wholeFileScopeOf(rel).files.map(file => file.name)))
+/** The same for a split season's whole release; null too while the release carries only its season scope's files. */
+const wholeEpisodesOf = perRelease(rel => {
+  const scope = wholeFileScopeOf(rel)
+  return scope.allNamed ? episodeRangeLabel(scope.files.map(file => file.name)) : null
+})
 
 /** What a release row's download button offers, decided in one place. */
 export interface SendVerdict {
@@ -257,7 +278,7 @@ function sendVerdict({
   const enabled = !inClient && !complete && usable
   const owned = releaseOwned(rel)
   const categoryNote = categoryPhrase(config, r, protocol)
-  const fileCount = `${fileScope.files.length} selected file${fileScope.files.length === 1 ? '' : 's'}`
+  const fileCount = `${fileScope.count} selected file${fileScope.count === 1 ? '' : 's'}`
 
   const reason = complete
     ? `Download completed in ${clientName(transfers[0].client)}`
@@ -291,7 +312,7 @@ function sendVerdict({
             ? 'Re-download on Usenet'
             : 'Download on Usenet'
           : fileScope.selected
-            ? `${owned ? 'Re-download' : 'Download'} ${fileScope.files.length} file${fileScope.files.length === 1 ? '' : 's'}`
+            ? `${owned ? 'Re-download' : 'Download'} ${fileScope.count} file${fileScope.count === 1 ? '' : 's'}`
             : owned
               ? 'Re-download'
               : 'Download release'
@@ -386,7 +407,7 @@ function wholeReleaseVerdict({
         : [
             r.arr === 'Sonarr' ? wholeEpisodesOf(rel) : null,
             // Without the torrent's file list there is no count to claim.
-            scope.files.length ? `${scope.files.length} file${scope.files.length === 1 ? '' : 's'}` : null,
+            scope.count ? `${scope.count} file${scope.count === 1 ? '' : 's'}` : null,
             scope.exact
               ? formatBytes(scope.bytes) || '0 B'
               : scope.approximateBytes !== null
@@ -755,14 +776,12 @@ const PHASE_ORDER: DownloadPhase[] = [
 ]
 
 /** Names a transfer by its file when the selection, SeaDex's file list, or the client knows it. */
-function transferName(
-  transfer: DownloadEntry,
-  files: { name: string }[] | undefined,
-  title: string,
-): TransferView['name'] {
+function transferName(transfer: DownloadEntry, listing: TorrentFiles | undefined, title: string): TransferView['name'] {
   const scope = transfer.scope || []
   if (scope.length === 1) return { label: baseName(scope[0]), path: scope[0] }
-  if (files?.length === 1) return { label: baseName(files[0].name), path: files[0].name }
+  // A torrent of one file is named by it; a release carrying only its season scope's files may list one of many.
+  const only = listing && fileSummary(listing).file_count === 1 ? listing.files[0] : undefined
+  if (only) return { label: baseName(only.name), path: only.name }
   const live = transfer.title.trim()
   if (live && live !== title && !live.startsWith('usenet:') && !HASH_NAME.test(live)) return { label: live, path: live }
   if (scope.length > 1) return { label: `${scope.length} selected files`, path: scope.join('\n') }
@@ -795,14 +814,20 @@ interface CardDownloads {
 /** The combined progress of a release's transfers; SeaDex's file list fills in sizes the client does not know yet. */
 function multiTransferProgress(
   transfers: DownloadEntry[],
-  catalog: (transfer: DownloadEntry) => { name: string; length: number }[] | undefined,
+  catalog: (transfer: DownloadEntry) => TorrentFiles | undefined,
 ): MultiTransferProgress {
   const expectedBytes = (transfer: DownloadEntry) => {
     if (transfer.total_size > 0) return transfer.total_size
-    const files = catalog(transfer)
-    if (!files) return 0
-    const scope = transfer.scope?.length ? new Set(transfer.scope.map(normalizeFile)) : null
-    return files.reduce((sum, file) => sum + (!scope || scope.has(normalizeFile(file.name)) ? file.length : 0), 0)
+    const listing = catalog(transfer)
+    if (!listing) return 0
+    // The whole torrent's size is its summary's; a scope's is that of the files it names. A release carrying only its
+    // season scope's files cannot size a scope that also takes other seasons' files, so that one stays unknown.
+    const summary = fileSummary(listing)
+    if (!transfer.scope?.length) return summary.total_bytes ?? 0
+    const sizes = new Map(listing.files.map(file => [normalizeFile(file.name), file.length]))
+    const scope = [...new Set(transfer.scope.map(normalizeFile))]
+    if (listing.files.length < summary.file_count && scope.some(name => !sizes.has(name))) return 0
+    return scope.reduce((sum, name) => sum + (sizes.get(name) ?? 0), 0)
   }
   let downloaded = 0
   let total = 0
@@ -846,7 +871,7 @@ const scopeSize = (fileScope: ReleaseFileScope) =>
 
 /** "2 selected files · 1.0 GB" or "Whole release · ~3.1 GB". */
 function scopeLabel(fileScope: ReleaseFileScope): string {
-  const count = fileScope.files.length
+  const count = fileScope.count
   return `${fileScope.selected ? `${count} selected file${count === 1 ? '' : 's'}` : 'Whole release'} · ${scopeSize(fileScope)}`
 }
 
@@ -1199,7 +1224,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           }
         : null
 
-    const catalogByHash = new Map((rel.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog.files]))
+    const catalogByHash = new Map((rel.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog]))
     const catalog = (transfer: DownloadEntry) =>
       transfer.source_hash ? catalogByHash.get(transfer.source_hash.toLowerCase()) : undefined
 
@@ -1312,7 +1337,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           : null,
       usenet,
       files:
-        fileScope.files.length > 0 && !inClient && !complete && protocol !== 'usenet' && !manualOnly
+        fileScope.count > 0 && !inClient && !complete && protocol !== 'usenet' && !manualOnly
           ? {
               ...fileScope,
               // The release as SeaDex lists it, kept because only the selected files download.

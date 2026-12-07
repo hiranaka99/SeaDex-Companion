@@ -18,8 +18,12 @@ export interface PrivateSource {
   id: string
   /** The torrent's page on its tracker, when SeaDex links one. */
   page?: string
-  /** Every file of the torrent, with exact sizes. */
+  /** Every file of the torrent, with exact sizes; with a summary, possibly only the files of the season scope. */
   files: { name: string; length: number }[]
+  /** The whole torrent's bytes, as `TorrentFiles.total_bytes` gives a public torrent's. */
+  total_bytes?: number | null
+  /** How many files the whole torrent has, present with `total_bytes`. */
+  file_count?: number
 }
 
 export interface AuthState {
