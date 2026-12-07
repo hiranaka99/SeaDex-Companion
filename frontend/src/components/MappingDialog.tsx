@@ -234,7 +234,14 @@ export default function MappingDialog({
                 disabled={saving || Boolean(season && selected.length >= 20 && !selected.includes(result.id))}
               >
                 {result.cover ? (
-                  <img src={result.cover} alt="" className="h-16 w-11 shrink-0 rounded-md object-cover" />
+                  <img
+                    src={result.cover}
+                    alt=""
+                    width={44}
+                    height={64}
+                    decoding="async"
+                    className="h-16 w-11 shrink-0 rounded-md object-cover"
+                  />
                 ) : (
                   <span className="h-16 w-11 shrink-0 rounded-md bg-canvas-soft" />
                 )}

@@ -568,6 +568,7 @@ const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
 })
 const saved: ConfigUpdate[] = []
 const errors: string[] = []
+const artRequests: string[] = []
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname
   if (path.startsWith('/api/')) {
@@ -974,6 +975,15 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       response = { error: 'Unknown fixture route: ' + path }
     }
     res.end(JSON.stringify(response))
+    return
+  }
+  // Stand-ins for AniList artwork; each request is recorded so checks can tell which images the page fetched.
+  if (path.startsWith('/fixture-art/')) {
+    artRequests.push(path)
+    res.setHeader('Content-Type', 'image/svg+xml')
+    res.end(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="230" height="345"><rect width="230" height="345" fill="#4a6a8a"/><circle cx="115" cy="140" r="70" fill="#e8a44a"/></svg>',
+    )
     return
   }
   const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
@@ -3637,6 +3647,90 @@ try {
     await evaluate(`location.hash='anime'; location.reload()`)
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     console.log('PASS optional first-run setup, source choice, test/save/scan sequence, and expert settings access')
+  }
+
+  // Library artwork: the posters on screen load first, and card backdrops never fetch the full-size banners.
+  {
+    const searchResults = anilistSearchResults
+    fixtureResults = Array.from({ length: 60 }, (_, index) => ({
+      ...example,
+      key: `Sonarr:art${index}:1`,
+      library_key: `Sonarr:art${index}`,
+      group_id: index + 1,
+      anilist_id: index + 1,
+      title: `Artwork title ${String(index).padStart(2, '0')}`,
+      image: `/fixture-art/poster-${index}.svg`,
+      banner: `/fixture-art/banner-${index}.svg`,
+      releases: [release('Example', 'd')],
+    }))
+    anilistSearchResults = [{ ...searchResults[0], cover: '/fixture-art/thumb-1.svg' }]
+    progressMode = 'absent'
+    revision++
+    const posters = `[...document.querySelectorAll('[aria-label="Library results"] .library-card-poster img')]`
+    const sized = (selector: string) =>
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].every(img => Number(img.getAttribute('width')) > 0 && Number(img.getAttribute('height')) > 0 && img.decoding === 'async')`
+    for (const viewport of [
+      { width: 1440, height: 1000, mobile: false },
+      { width: 390, height: 844, mobile: true },
+    ]) {
+      await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1 })
+      artRequests.length = 0
+      await evaluate(`location.hash = 'anime'`)
+      await reload()
+      await wait(`${posters}.length === 60`)
+      await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
+      const onScreen = `${posters}.filter(img => img.getBoundingClientRect().top < innerHeight)`
+      await wait(`${onScreen}.length && ${onScreen}.every(img => img.complete)`)
+      const loading = await evaluate<{ top: number; loading: string; priority: string }[]>(
+        `${posters}.map(img => ({ top: img.getBoundingClientRect().top, loading: img.loading, priority: img.fetchPriority }))`,
+      )
+      for (const poster of loading.filter(poster => poster.top < viewport.height))
+        assert.deepEqual(
+          [poster.loading, poster.priority],
+          ['eager', 'high'],
+          `Posters on screen load first at ${viewport.width}px`,
+        )
+      const further = loading.filter(poster => poster.top > viewport.height * 2)
+      assert.ok(further.length, 'The page has posters further down')
+      for (const poster of further)
+        assert.deepEqual(
+          [poster.loading, poster.priority === 'high'],
+          ['lazy', false],
+          `Posters further down load lazily at ${viewport.width}px`,
+        )
+      assert.ok(
+        await evaluate(sized('.library-card-poster img')),
+        'Posters reserve their size and decode off the main thread',
+      )
+      assert.deepEqual(
+        artRequests.filter(path => path.includes('/banner-')),
+        [],
+        `Card backdrops fetch no banners at ${viewport.width}px`,
+      )
+      await capture(`library-artwork-${viewport.width}`)
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+    await reload()
+    await wait(`${posters}.length === 60`)
+    await click('Details')
+    await wait(`document.querySelector('dialog[open] .anime-details-banner')`)
+    assert.match(
+      await evaluate<string>(`document.querySelector('dialog[open] .anime-details-banner').style.backgroundImage`),
+      /\/fixture-art\/banner-0\.svg/,
+      'Release details still shows the banner',
+    )
+    assert.ok(await evaluate(sized('dialog[open] .anime-details-cover')), 'The details cover reserves its size')
+    await click('Correct match')
+    await wait(`document.querySelectorAll('dialog[open]').length === 2`)
+    const thumbnail = `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-pressed] img')`
+    await wait(thumbnail)
+    assert.equal(await evaluate(`${thumbnail}.getAttribute('src')`), '/fixture-art/thumb-1.svg')
+    assert.ok(await evaluate(sized('dialog[open] button[aria-pressed] img')), 'Search thumbnails reserve their size')
+    await key('Escape')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    anilistSearchResults = searchResults
+    console.log('PASS library posters load first, card backdrops skip banners, and artwork reserves its size')
   }
 
   // Follow-up improvements: verify behavior as well as inner geometry.

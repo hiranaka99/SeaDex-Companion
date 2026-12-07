@@ -1143,6 +1143,11 @@ details[open] > summary .disclosure-chevron {
   height: 100%;
   object-fit: cover;
 }
+/* A poster reused as the backdrop is blurred so its crop reads as color and light, not a second picture. */
+.library-card-backdrop {
+  filter: blur(14px) saturate(1.2);
+  clip-path: inset(0 round var(--radius-lg));
+}
 .library-card-info::before {
   content: '';
   position: absolute;
