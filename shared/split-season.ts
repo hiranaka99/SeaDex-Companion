@@ -61,16 +61,58 @@ export function wholeRelease<R extends EstimatableRelease & { private_sources?: 
 
 type SplitResult = Pick<ResultItem, 'key' | 'season' | 'split_seasons' | 'library_key' | 'releases'>
 
-/** Where the title's split seasons, this one among them, list the same release in the same library instance. */
-function listings<T extends SplitResult>(result: SplitResult, release: Release, results: T[]) {
-  if (!result.library_key || !result.split_seasons?.length) return []
-  const identity = wholeReleaseIdentity(release)
-  return results.flatMap(other => {
-    if (other.library_key !== result.library_key) return []
-    if (other.season === null || !result.split_seasons!.includes(other.season)) return []
-    const index = other.releases.findIndex(candidate => wholeReleaseIdentity(candidate) === identity)
-    return index < 0 ? [] : [{ result: other, season: other.season, index, release: other.releases[index] }]
-  })
+interface Listing<T extends SplitResult> {
+  result: T
+  season: number
+  index: number
+  release: Release
+}
+
+/**
+ * Where split seasons list a release, read from one set of results: each library instance's seasons are gathered once,
+ * and each release's whole-release identity is worked out once, so finding a release's listings reads only the seasons
+ * of its own title and instance.
+ */
+function splitListings<T extends SplitResult>(results: T[]) {
+  const seasonsByLibrary = new Map<string, T[]>()
+  for (const result of results) {
+    if (!result.library_key || result.season === null) continue
+    const seasons = seasonsByLibrary.get(result.library_key)
+    if (seasons) seasons.push(result)
+    else seasonsByLibrary.set(result.library_key, [result])
+  }
+  const identities = new WeakMap<Release, string>()
+  const identity = (release: Release): string => {
+    let known = identities.get(release)
+    if (known === undefined) identities.set(release, (known = wholeReleaseIdentity(release)))
+    return known
+  }
+  // Each season's first listing of every whole release it lists.
+  const positions = new WeakMap<T, Map<string, number>>()
+  const position = (result: T, wanted: string): number => {
+    let index = positions.get(result)
+    if (!index) {
+      index = new Map()
+      for (const [at, release] of result.releases.entries()) {
+        const key = identity(release)
+        if (!index.has(key)) index.set(key, at)
+      }
+      positions.set(result, index)
+    }
+    return index.get(wanted) ?? -1
+  }
+
+  /** Where the title's split seasons, this one among them, list the same release in the same library instance. */
+  return (result: SplitResult, release: Release): Listing<T>[] => {
+    if (!result.library_key || !result.split_seasons?.length) return []
+    const splitSeasons = new Set(result.split_seasons)
+    const wanted = identity(release)
+    return (seasonsByLibrary.get(result.library_key) || []).flatMap(other => {
+      if (!splitSeasons.has(other.season!)) return []
+      const index = position(other, wanted)
+      return index < 0 ? [] : [{ result: other, season: other.season!, index, release: other.releases[index] }]
+    })
+  }
 }
 
 const sortedSeasons = (seasons: number[]): number[] => [...new Set(seasons)].sort((left, right) => left - right)
@@ -80,8 +122,7 @@ const sortedSeasons = (seasons: number[]): number[] => [...new Set(seasons)].sor
  * those whose library already holds it. A release whose numbering does not fit the episode order of any of them has
  * none, because downloading it whole would put that season's files on the wrong episodes.
  */
-function linkedWholeRelease(result: ResultItem, release: Release, results: ResultItem[]): WholeRelease | null {
-  const found = listings(result, release, results)
+function linkedWholeRelease(found: Listing<ResultItem>[]): WholeRelease | null {
   const seasons = sortedSeasons(found.map(listing => listing.season))
   if (seasons.length < 2) return null
   if (found.some(listing => releaseForbidden(listing.release))) return null
@@ -95,13 +136,14 @@ function linkedWholeRelease(result: ResultItem, release: Release, results: Resul
  * again gives the same results, so saved results are re-linked whenever they are read.
  */
 export function linkSplitSeasons<T extends ResultItem>(results: T[]): T[] {
+  const listings = splitListings(results)
   return results.map(result => {
     if (!result.split_seasons?.length && !result.releases.some(release => release.whole_release)) return result
     return {
       ...result,
       releases: result.releases.map(release => {
         const { whole_release: _previous, ...rest } = release
-        const whole = linkedWholeRelease(result, release, results)
+        const whole = linkedWholeRelease(listings(result, release))
         return whole ? { ...rest, whole_release: whole } : rest
       }),
     }
@@ -109,13 +151,17 @@ export function linkSplitSeasons<T extends ResultItem>(results: T[]): T[] {
 }
 
 /**
- * The rows a whole-release send also downloads: the same release on the title's other split seasons, whatever season
- * scope each takes.
+ * The rows a whole-release send of a row of `results` also downloads: the same release on the title's other split
+ * seasons, whatever season scope each takes. The results are read once, for every row asked about.
  */
-export function splitSiblings(result: SplitResult, release: Release, results: SplitResult[]): DownloadSelectionRef[] {
-  return listings(result, release, results)
-    .filter(listing => listing.result.key !== result.key)
-    .map(listing => ({ key: listing.result.key, release: listing.index }))
+export function splitSiblings(
+  results: SplitResult[],
+): (result: SplitResult, release: Release) => DownloadSelectionRef[] {
+  const listings = splitListings(results)
+  return (result, release) =>
+    listings(result, release)
+      .filter(listing => listing.result.key !== result.key)
+      .map(listing => ({ key: listing.result.key, release: listing.index }))
 }
 
 /** A whole release a split season's row offers, and whether every split season it covers already holds it. */

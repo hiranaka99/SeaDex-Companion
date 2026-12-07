@@ -139,16 +139,30 @@ export function sourceNameOf(ref: SourceRef): string {
   return typeof ref.instance_name === 'string' && ref.instance_name ? ref.instance_name : String(ref.arr || 'Unknown')
 }
 
+/** The ID of the instance a library item or scan result came from; empty when it names none. */
+function instanceIdOf(ref: SourceRef): string {
+  return typeof ref.instance === 'string' && ref.instance
+    ? ref.instance
+    : ref.arr === 'Sonarr'
+      ? 'sonarr'
+      : ref.arr === 'Radarr'
+        ? 'radarr'
+        : ''
+}
+
 export function instanceOf(config: InstanceSettings, ref: SourceRef): ArrInstance | undefined {
-  const id =
-    typeof ref.instance === 'string' && ref.instance
-      ? ref.instance
-      : ref.arr === 'Sonarr'
-        ? 'sonarr'
-        : ref.arr === 'Radarr'
-          ? 'radarr'
-          : ''
+  const id = instanceIdOf(ref)
   return id ? findArrInstance(config, id) : undefined
+}
+
+/**
+ * `instanceOf` for many library items or scan results under the same settings: the saved instances are read once, for
+ * every item asked about.
+ */
+export function instanceFinder(config: InstanceSettings): (ref: SourceRef) => ArrInstance | undefined {
+  const byId = new Map<string, ArrInstance>()
+  for (const instance of arrInstances(config)) if (!byId.has(instance.id)) byId.set(instance.id, instance)
+  return ref => byId.get(instanceIdOf(ref))
 }
 
 /** Download-client category of a library instance for the given protocol. */
@@ -168,9 +182,14 @@ export function downloadCategory(
   source: string | SourceRef,
   protocol: DownloadProtocol,
 ): string {
-  const instance = instanceOf(config, typeof source === 'string' ? { arr: source } : source)
-  return instance ? instanceCategory(instance, protocol) : ''
+  return instanceCategoryOf(instanceOf(config, typeof source === 'string' ? { arr: source } : source), protocol)
 }
+
+/** `downloadCategory` of an instance already found: empty when there is none. */
+export const instanceCategoryOf = (
+  instance: Pick<ArrInstance, 'category' | 'sabnzbd_category'> | undefined,
+  protocol: DownloadProtocol,
+): string => (instance ? instanceCategory(instance, protocol) : '')
 
 /** Fields an item or result carries so its instance stays identifiable after a rescan. */
 export function instanceFields(instance: Pick<ArrInstance, 'id' | 'name' | 'primary'>): {

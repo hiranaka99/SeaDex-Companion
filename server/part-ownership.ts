@@ -1,4 +1,4 @@
-import { VIDEO_FILE, sameRelease } from '../shared/releases.js'
+import { VIDEO_FILE, releaseComparison } from '../shared/releases.js'
 import type { Ownership } from '../shared/download-plan.js'
 import { groupKey } from '../shared/season-parts.js'
 import type { LocalFile, LocalSeason, ReleaseCandidate } from './types.js'
@@ -144,7 +144,9 @@ export function partOwnership(holdings: PartHoldings, listing: PartListing, rule
   for (const group of [...verification.mismatched, ...verification.other]) heldGroups.delete(groupKey(group))
   for (const group of verification.verified) heldGroups.add(groupKey(group))
 
-  const filesMatch = (release: ReleaseCandidate) => verification.matches.some(matched => sameRelease(matched, release))
+  // The part's releases are compared with one another again for every release asked about.
+  const same = releaseComparison()
+  const filesMatch = (release: ReleaseCandidate) => verification.matches.some(matched => same(matched, release))
   const ownership = (release: ReleaseCandidate): Ownership => {
     const group = groupKey(release.releaseGroup)
     if (filesMatch(release)) return 'verified'
@@ -156,13 +158,13 @@ export function partOwnership(holdings: PartHoldings, listing: PartListing, rule
     return 'none'
   }
   const replacesUnreachable = (release: ReleaseCandidate) =>
-    listing.replacedUnreachable && sameRelease(release, listing.target, true)
+    listing.replacedUnreachable && same(release, listing.target, true)
   const settles = (release: ReleaseCandidate) =>
     rule.strict && !listing.blocked
-      ? sameRelease(release, listing.target, true)
+      ? same(release, listing.target, true)
       : rule.acceptAlternatives ||
         replacesUnreachable(release) ||
-        candidates.some(listed => listing.isBest(listed) && sameRelease(listed, release, true))
+        candidates.some(listed => listing.isBest(listed) && same(listed, release, true))
   const held = (release: ReleaseCandidate) => ['verified', 'named'].includes(ownership(release))
   return {
     ownership,

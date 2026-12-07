@@ -494,16 +494,17 @@ function leadingFiles(
       ? [{ ...item, special: leading[leading.length - 1] }]
       : [],
   )
+  // The first leading special of each number, as a file labelled `S00E02` names it.
+  const specialByNumber = new Map<number, EpisodeRef>()
+  for (const ref of leading) if (!specialByNumber.has(ref.episode)) specialByNumber.set(ref.episode, ref)
   const labelled = episodeFiles.flatMap(item => {
-    const special = leading.find(ref => item.episode.season === 0 && ref.episode === item.episode.episode)
+    const special = item.episode.season === 0 ? specialByNumber.get(item.episode.episode) : undefined
     return special ? [{ ...item, special }] : []
   })
   const named = seriesFiles([...numberedZero, ...labelled], titles, item => episodeKey(item.special))
-  return new Map(
-    named.flatMap(item =>
-      named.filter(other => other.special === item.special).length === 1 ? [[item.file, item.special] as const] : [],
-    ),
-  )
+  const naming = new Map<EpisodeRef, number>()
+  for (const item of named) naming.set(item.special, (naming.get(item.special) || 0) + 1)
+  return new Map(named.flatMap(item => (naming.get(item.special) === 1 ? [[item.file, item.special] as const] : [])))
 }
 
 /** The season a release labels most of its regular episodes with, preferring the anchor's own; null for none. */
@@ -608,6 +609,11 @@ export function mapEpisodes({
   // The fit is judged on the season the release is read in for the anchor, so a batch's other seasons never
   // exclude it here.
   const primaryFiles = numbered.filter(({ episode }) => episode.season === primary)
+  const held = new Set(
+    placed.flatMap(item =>
+      heldEpisodes(item).flatMap(episode => (episode.season === anchor.season ? [episode.episode] : [])),
+    ),
+  )
   const misfit = episodeMisfit(
     index,
     anchor,
@@ -621,12 +627,7 @@ export function mapEpisodes({
     files: placed,
     taken: whole ? files : taken,
     whole,
-    missing: anchor.episodes.filter(
-      episode =>
-        !placed.some(item =>
-          heldEpisodes(item).some(held => held.season === anchor.season && held.episode === episode),
-        ),
-    ),
+    missing: anchor.episodes.filter(episode => !held.has(episode)),
     ...(misfit ? { misfit: { ...misfit, ...(episodeOrder ? { episode_order: episodeOrder } : {}) } } : {}),
   }
 }

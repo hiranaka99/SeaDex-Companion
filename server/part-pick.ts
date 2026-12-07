@@ -2,7 +2,7 @@ import { groupKey } from '../shared/season-parts.js'
 import type { PartOutcome } from '../shared/contracts.js'
 import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
-import { sameRelease } from '../shared/releases.js'
+import { releaseComparison, sameRelease } from '../shared/releases.js'
 import { trackerCoverage } from '../shared/send-routes.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
 import type { AssessmentSettings } from './assessment.js'
@@ -90,6 +90,7 @@ export function pickPart(
     : []
   if (candidates.length && !publicCandidates.length && !ownedPrivate.length)
     return { picked: false, label, outcome: 'private_only', url }
+  const excludes = preferenceExclusion(preferences)
   const withExclusion = (candidate: ScopedCandidate): ScopedCandidate => {
     const { release } = candidate
     const misfit = release.episode_misfit
@@ -98,12 +99,12 @@ export function pickPart(
         excluded_by: episodeMisfitReason(release.releaseGroup, season, misfit),
         excluded_kind: 'episode_order',
       })
-    const reason = exclusionReason(candidate, preferences)
+    const reason = excludes(candidate)
     return reason ? excluded(candidate, { excluded_by: reason, excluded_kind: 'preferences' }) : candidate
   }
   const eligibleCandidates = (publicCandidates.length ? publicCandidates : ownedPrivate).map(withExclusion)
   // A release whose numbering does not fit is never the target, like any excluded release; another can be.
-  let [selected, alternatives] = pickBest(eligibleCandidates, preferences)
+  let [selected, alternatives] = pickBest(eligibleCandidates, preferences, { excludes })
   // When the preferences or the episode order exclude every release, SeaDex's own pick still shows what the
   // library holds.
   const blocked = !selected && eligibleCandidates.length > 0
@@ -123,6 +124,7 @@ export function pickPart(
     const [replacement] = pickBest(
       eligibleCandidates.filter(candidate => !unreachable(candidate.release)),
       preferences,
+      { excludes },
     )
     if (replacement) {
       // The same release on a covered tracker is listed as one release with the chosen one. Any other pick
@@ -147,6 +149,8 @@ export function pickPart(
   /** The private-tracker release the target replaced because Prowlarr cannot reach its tracker. */
   const displaced = replaced ? alts[alternatives.indexOf(replaced)] : undefined
   const candidatesOfPart = [target, ...alts]
+  // The part's releases are compared with one another again for every row.
+  const same = releaseComparison()
   // SeaDex marks its picks as best; an unmarked listing treats the chosen release as its best.
   // A release that gave way in reachable mode was that choice, so it keeps the kind it has in private mode.
   const anyMarkedBest = candidatesOfPart.some(candidate => candidate.is_best)
@@ -167,18 +171,15 @@ export function pickPart(
   const rows = (sharedBatch?: ReleaseCandidate): Release[] => {
     // A part listed with an owned batch first still lists its target, and as its copy with a torrent.
     const primary = sharedBatch
-      ? candidatesOfPart.find(candidate => sameRelease(candidate, sharedBatch)) || sharedBatch
+      ? candidatesOfPart.find(candidate => same(candidate, sharedBatch)) || sharedBatch
       : target
     const others = primary === target ? alts : [target, ...alts]
-    return distinctReleases(primary, others).map(release =>
+    return distinctReleases(primary, others, same).map(release =>
       releaseDict(isBestKind(release) ? 'best' : 'alt', release, label, url, {
         // A private-tracker release is never a public-tracker mode target, even when it is all the library holds.
         // Nor is the release Prowlarr cannot reach, whose place another release took.
         target:
-          !blocked &&
-          release !== displaced &&
-          sameRelease(release, target, true) &&
-          (!publicOnly || isDownloadable(release)),
+          !blocked && release !== displaced && same(release, target, true) && (!publicOnly || isDownloadable(release)),
         ownership: owned.ownership(release),
       }),
     )
@@ -217,21 +218,26 @@ const excluded = (candidate: ScopedCandidate, release: Partial<ReleaseCandidate>
   release: { ...candidate.release, ...release },
 })
 
-const sameText = (left: unknown, right: unknown) =>
-  String(left || '')
-    .trim()
-    .toLowerCase() ===
-  String(right || '')
+/** A group or tracker name as the preferences compare it: trimmed and in lower case. A missing name is empty. */
+const nameKey = (name: unknown): string =>
+  String(name || '')
     .trim()
     .toLowerCase()
 
-/** Why the saved preferences never target this candidate, judged on what its part takes of it; undefined when they allow it. */
-function exclusionReason({ release, facts }: ScopedCandidate, preferences: ReleasePreferences): string | undefined {
-  if (preferences.ignored_groups.some(group => sameText(group, release.releaseGroup))) return 'Ignored release group'
-  if (preferences.ignored_trackers.some(tracker => sameText(tracker, release.tracker))) return 'Ignored tracker'
-  if (preferences.max_episode_gb > 0 && facts.episode_bytes > preferences.max_episode_gb * 1024 ** 3)
-    return `Over ${preferences.max_episode_gb} GB per episode`
-  return undefined
+/** Why the saved preferences never target a candidate, judged on what its part takes of it; undefined when they allow it. */
+type PreferenceExclusion = (candidate: ScopedCandidate) => string | undefined
+
+/** The preferences' exclusion, with their ignored groups and trackers read once for every candidate it judges. */
+function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusion {
+  const groups = new Set(preferences.ignored_groups.map(nameKey))
+  const trackers = new Set(preferences.ignored_trackers.map(nameKey))
+  return ({ release, facts }) => {
+    if (groups.has(nameKey(release.releaseGroup))) return 'Ignored release group'
+    if (trackers.has(nameKey(release.tracker))) return 'Ignored tracker'
+    if (preferences.max_episode_gb > 0 && facts.episode_bytes > preferences.max_episode_gb * 1024 ** 3)
+      return `Over ${preferences.max_episode_gb} GB per episode`
+    return undefined
+  }
 }
 
 /**
@@ -240,21 +246,23 @@ function exclusionReason({ release, facts }: ScopedCandidate, preferences: Relea
  * over none, then the size of the part's files.
  * With the default preferences this is the largest best release whose numbering fits the series.
  * Returns no target, but every candidate, when the preferences or the episode order exclude them all.
- * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all.
+ * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all. `excludes` is the
+ * preferences' exclusion, where the caller has it already.
  */
 function pickBest(
   candidates: ScopedCandidate[],
   preferences: ReleasePreferences,
-  { seadexPick = false }: { seadexPick?: boolean } = {},
+  { seadexPick = false, excludes }: { seadexPick?: boolean; excludes?: PreferenceExclusion } = {},
 ): [ScopedCandidate | null, ScopedCandidate[]] {
   if (!candidates.length) return [null, []]
   // Excluded releases still decide whether SeaDex flags any release as best, so an alternative never stands in
   // for an excluded best release unless alternatives are accepted.
   const anyFlagged = candidates.some(candidate => candidate.release.is_best)
   const countsAsBest = (candidate: ScopedCandidate) => candidate.release.is_best || !anyFlagged
+  const exclusion = seadexPick ? null : (excludes ?? preferenceExclusion(preferences))
   let pool = candidates.filter(
     candidate =>
-      (seadexPick || (!releaseForbidden(candidate.release) && !exclusionReason(candidate, preferences))) &&
+      (!exclusion || (!releaseForbidden(candidate.release) && !exclusion(candidate))) &&
       (countsAsBest(candidate) || preferences.accept_alternatives),
   )
   if (!pool.length) return [null, [...candidates]]
@@ -280,10 +288,14 @@ function pickBest(
  * The distinct releases of one part, the first one first. Copies of one release on several trackers collapse into
  * the downloadable copy, unless that one does not fit the series' episode order; a group's other releases stay listed.
  */
-function distinctReleases(first: ReleaseCandidate, others: ReleaseCandidate[]): ReleaseCandidate[] {
+function distinctReleases(
+  first: ReleaseCandidate,
+  others: ReleaseCandidate[],
+  same: typeof sameRelease,
+): ReleaseCandidate[] {
   const listings: ReleaseCandidate[] = []
   for (const release of [first, ...others]) {
-    const index = listings.findIndex(listing => sameRelease(listing, release, true))
+    const index = listings.findIndex(listing => same(listing, release, true))
     if (index < 0) listings.push(release)
     else if (
       replacesCopy(release, listings[index], {
