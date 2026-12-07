@@ -3,8 +3,8 @@ import type { ResultItem } from './contracts.js'
 import { rowKey, seasonTag } from './ids.js'
 import { byTitleSeasonPart } from './library-order.js'
 
-/** What a library result lends a cancellation row: the title its associations read as. */
-export type AssociationTitleSource = Pick<ResultItem, 'key' | 'title' | 'season'>
+/** The parts of a library result that name a cancellation row's associations: its key, title and season. */
+export type AssociatedTitle = Pick<ResultItem, 'key' | 'title' | 'season'>
 
 /**
  * The downloads Bulk cancel lists, as the server answers it and as the dialog shows it before that answer lands:
@@ -12,7 +12,7 @@ export type AssociationTitleSource = Pick<ResultItem, 'key' | 'title' | 'season'
  */
 export function cancelableDownloads(
   views: Iterable<DownloadProgress>,
-  results: readonly AssociationTitleSource[],
+  results: readonly AssociatedTitle[],
 ): CancelableDownload[] {
   const byKey = new Map(results.map(result => [result.key, result]))
   const items: CancelableDownload[] = []

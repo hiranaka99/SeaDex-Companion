@@ -231,7 +231,7 @@ async function readClient(
   client: DownloadClientAdapter,
   records: readonly OwnedDownloadRecord[],
   batch: LedgerBatch,
-  active: boolean,
+  queueOnly: boolean,
 ): Promise<ClientRead> {
   const downloads: Record<string, DownloadProgress> = {}
   const live = new Map<string, LiveJob>()
@@ -239,12 +239,12 @@ async function readClient(
   const isBound = (record: OwnedDownloadRecord) =>
     Boolean(record.endpoint && record.endpoint === client.endpointId && record.native_id)
   const bound = records.filter(isBound)
-  let snapshot: ClientSnapshot = { jobs: new Map(), complete: true }
+  let clientState: ClientSnapshot = { jobs: new Map(), complete: true }
   if (bound.length) {
     try {
-      snapshot = active && client.readActive ? await client.readActive(bound) : await client.read(bound)
+      clientState = queueOnly && client.readActive ? await client.readActive(bound) : await client.read(bound)
     } catch (error) {
-      snapshot = { jobs: new Map(), complete: false }
+      clientState = { jobs: new Map(), complete: false }
       log('WARNING', `${client.label} progress read failed: ${errorMessage(error)}`)
     }
   }
@@ -260,34 +260,34 @@ async function readClient(
   let handedOff = 0
   for (let record of bound) {
     const unconfirmed = record.state === 'acceptance_unknown'
-    if (unconfirmed && client.nativeIdIsSourceHash && snapshot.jobs.has(record.source_hash))
+    if (unconfirmed && client.nativeIdIsSourceHash && clientState.jobs.has(record.source_hash))
       record = setDownloadNative(record.id, [record.source_hash]) || record
     if (record.state === 'acceptance_unknown') {
       downloads[record.id] = unconfirmedView(record, client)
       continue
     }
-    const job = snapshot.jobs.get(record.native_id)
+    const job = clientState.jobs.get(record.native_id)
     if (job) {
       downloads[record.id] = liveView(record, job)
       live.set(record.id, job)
       batch.setPhase(record.id, job.phase)
-    } else if (active) {
+    } else if (queueOnly) {
       // Only the working queue was read: the job may have moved on, so nothing is concluded from its absence.
-      downloads[record.id] = snapshot.complete
+      downloads[record.id] = clientState.complete
         ? { ...baseProgress(record), error: client.notControllable }
         : absentView(record, client, false)
-    } else if (snapshot.complete && hasFinished(record)) {
+    } else if (clientState.complete && hasFinished(record)) {
       // Removed after finishing, usually by Sonarr or Radarr once imported. The client and the files are untouched.
       if (nothingLeftToFollow(config, record)) {
         batch.markRemoved(record.id)
         handedOff++
       } else downloads[record.id] = handedOffView(record)
-    } else if (snapshot.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
+    } else if (clientState.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
       // Carried over from the pre-ledger torrent list, or sent long ago: the client never held it while we watched,
       // so there is nothing to warn about. Only our tracking entry is dropped; the client and its files are untouched.
       batch.markRemoved(record.id)
       retired++
-    } else downloads[record.id] = absentView(record, client, snapshot.complete)
+    } else downloads[record.id] = absentView(record, client, clientState.complete)
   }
   if (handedOff)
     log(
@@ -299,7 +299,7 @@ async function readClient(
       'INFO',
       `Stopped tracking ${retired} ${client.jobNoun}(s) that were never seen in ${client.label}; the client was not changed`,
     )
-  return { downloads, live, complete: snapshot.complete }
+  return { downloads, live, complete: clientState.complete }
 }
 
 /**
@@ -308,14 +308,14 @@ async function readClient(
  * (torrents first) whichever answers first; endpoint-mismatched records are reported
  * unbound and are never controlled, and failed reads preserve the persisted last-known phase.
  * The phase changes and hand-offs of the pass are written to the ledger together, once.
- * `active` reads only the clients holding these records, and only their working queues
+ * `queueOnly` reads only the clients holding these records, and only their working queues
  * where a client can read those alone, for the pause and resume that apply there.
  */
 async function readDownloadProgress(
   config: Config,
   records: readonly OwnedDownloadRecord[],
   clients: DownloadClients,
-  active = false,
+  { queueOnly = false }: { queueOnly?: boolean } = {},
 ): Promise<ProgressRead> {
   const downloads: Record<string, DownloadProgress> = {}
   const live = new Map<string, LiveJob>()
@@ -324,13 +324,13 @@ async function readDownloadProgress(
   const reads = await Promise.all(
     Object.values(clients)
       .map(client => ({ client, own: records.filter(record => record.protocol === client.protocol) }))
-      .filter(({ own }) => !active || own.length)
-      .map(async ({ client, own }) => ({ client, read: await readClient(config, client, own, batch, active) })),
+      .filter(({ own }) => !queueOnly || own.length)
+      .map(async ({ client, own }) => ({ client, read: await readClient(config, client, own, batch, queueOnly) })),
   )
   for (const { client, read } of reads) {
     Object.assign(downloads, read.downloads)
     for (const [recordId, job] of read.live) live.set(recordId, job)
-    if (!read.complete && !active) unavailable.push(client.client)
+    if (!read.complete && !queueOnly) unavailable.push(client.client)
   }
   batch.commit()
   // Read last, so a download seen finishing in this pass already reports that it awaits import.
@@ -540,7 +540,7 @@ export async function controlRecord(
   if (record.state === 'acceptance_unknown')
     throw new OwnershipError('Submission status is unknown; check the download client before controlling this record.')
   // Removal may apply to a finished job, so it reads everything; pause and resume apply only to the working queue.
-  const { progress, live } = await readDownloadProgress(config, [record], clients, action !== 'remove')
+  const { progress, live } = await readDownloadProgress(config, [record], clients, { queueOnly: action !== 'remove' })
   const view = progress.downloads[record.id]
   if (!view) throw new OwnershipError('Download record not found.', 404)
   const job = live.get(record.id)
@@ -565,7 +565,7 @@ export async function controlRecord(
     setDownloadPhase(record.id, confirmed.phase)
     return { ok: true, download: withImport(config, liveView(findDownloadRecord(record.id) || record, confirmed)) }
   }
-  const after = await readDownloadProgress(config, [record], clients, true)
+  const after = await readDownloadProgress(config, [record], clients, { queueOnly: true })
   return { ok: true, download: after.progress.downloads[record.id] ?? null }
 }
 
@@ -580,7 +580,8 @@ interface ProgressSnapshot {
   settledAt?: number
 }
 
-let snapshot: ProgressSnapshot | undefined
+/** The progress read the polling views share, while it runs and for a moment after. */
+let sharedProgress: ProgressSnapshot | undefined
 
 function snapshotKey(clients: DownloadClients): string {
   return [currentGeneration(), ...Object.values(clients).map(client => client.endpointId)].join(' ')
@@ -595,19 +596,19 @@ function snapshotKey(clients: DownloadClients): string {
 export function progressSnapshot(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {
   const key = snapshotKey(clients)
   if (
-    snapshot?.key === key &&
-    (snapshot.settledAt === undefined || Date.now() - snapshot.settledAt < PROGRESS_SNAPSHOT_TTL_MS)
+    sharedProgress?.key === key &&
+    (sharedProgress.settledAt === undefined || Date.now() - sharedProgress.settledAt < PROGRESS_SNAPSHOT_TTL_MS)
   )
-    return snapshot.read
+    return sharedProgress.read
   const entry: ProgressSnapshot = { key, read: collectDownloadProgress(config, clients) }
-  snapshot = entry
+  sharedProgress = entry
   // A read dropped while it ran is never kept, and a failed read is never served again.
   entry.read.then(
     () => {
-      if (snapshot === entry) entry.settledAt = Date.now()
+      if (sharedProgress === entry) entry.settledAt = Date.now()
     },
     () => {
-      if (snapshot === entry) snapshot = undefined
+      if (sharedProgress === entry) sharedProgress = undefined
     },
   )
   return entry.read
@@ -615,5 +616,5 @@ export function progressSnapshot(config: Config, clients: DownloadClients): Prom
 
 /** Drops the progress snapshot, including a read still running, so the next request asks the clients. */
 export function invalidateProgressSnapshot(): void {
-  snapshot = undefined
+  sharedProgress = undefined
 }
