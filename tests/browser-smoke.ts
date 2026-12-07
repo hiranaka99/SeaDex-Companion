@@ -1288,6 +1288,8 @@ const renderRecorder = `(() => {
     if (reviewRow) return 'review-row ' + reviewRow.dataset.reviewRow
     const card = element.closest('article[data-library-key]') || cardAbove(fiber)
     if (card) return 'card ' + card.dataset.libraryKey
+    const historyScan = element.closest('[data-history-scan]')
+    if (historyScan) return 'scan ' + historyScan.dataset.historyScan
     const settingsPanel = element.closest('[data-settings-tab]')
     if (settingsPanel) return 'settings-panel ' + settingsPanel.dataset.settingsTab
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
@@ -4419,6 +4421,134 @@ try {
     )
     console.log(
       'PASS collapsed history cards, change summaries, folded removals, paging, and season, scan and reset filters',
+    )
+
+    // A large scan: closed groups mount nothing, a summary count shows its section and one page of it, a card renders
+    // only when it changes, and typed search reaches the address once typing pauses.
+    const historyChange = (
+      key: string,
+      title: string,
+      type: ScanHistoryChange['type'],
+      details: string[] = [],
+    ): ScanHistoryChange => ({
+      key,
+      title,
+      arr: 'Sonarr',
+      season: 1,
+      type,
+      from: type === 'new' ? null : 'best',
+      to: type === 'removed' ? null : type === 'upgrade' ? 'upgrade' : 'best',
+      best_group: null,
+      details,
+    })
+    const edited = ['Group (Nyaa) · Torrent changed']
+    fixtureHistory = [
+      {
+        id: 'big-0',
+        run_at: '2026-11-19 10:00:00',
+        trigger: 'manual',
+        counts: { best: 3 },
+        changes: [
+          historyChange('big-u', 'Big upgrade', 'upgrade'),
+          ...Array.from({ length: 60 }, (_, index) =>
+            historyChange('big-c' + index, 'Edited ' + index, 'changed', edited),
+          ),
+          ...Array.from({ length: 100 }, (_, index) => historyChange('big-n' + index, 'Added ' + index, 'new', edited)),
+          ...Array.from({ length: 8 }, (_, index) => historyChange('big-r' + index, 'Dropped ' + index, 'removed')),
+        ],
+      },
+      {
+        id: 'big-1',
+        run_at: '2026-11-19 09:00:00',
+        trigger: 'manual',
+        counts: { best: 3 },
+        changes: [
+          ...Array.from({ length: 3 }, (_, index) =>
+            historyChange('steady' + index, 'Steady title ' + index, 'upgrade'),
+          ),
+          ...Array.from({ length: 6 }, (_, index) => historyChange('gone' + index, 'Gone title ' + index, 'removed')),
+        ],
+      },
+      {
+        id: 'big-2',
+        run_at: '2026-11-19 08:00:00',
+        trigger: 'manual',
+        counts: { best: 3 },
+        changes: [historyChange('other', 'Other steady', 'upgrade')],
+      },
+    ]
+    await evaluate(
+      `(() => { const root = ${historyRoot}; const select = root.querySelector('select[aria-label="Scans shown"]'); select.value = 'all'; select.dispatchEvent(new Event('change', { bubbles: true })); [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Refresh').click() })()`,
+    )
+    const historyScan = (id: string) => `${historyRoot}.querySelector('[data-history-scan="${id}"]')`
+    const scanRows = (id: string) => `${historyScan(id)}?.querySelectorAll('[data-history-row]').length`
+    await wait(`${historyCards}.length === 3 && ${scanRows('big-0')} === 40`)
+    assert.ok(
+      await evaluate(
+        `[...${historyRoot}.querySelectorAll('[data-history-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
+      ),
+      'Every history row skips its layout while off screen',
+    )
+    await evaluate(
+      `[...${historyScan('big-0')}.querySelectorAll('header button')].find(button => button.textContent.trim() === '100added').click()`,
+    )
+    await wait(`document.activeElement?.tagName === 'H4' && document.activeElement.textContent.startsWith('Added')`)
+    await pause(100)
+    assert.equal(
+      await evaluate(scanRows('big-0')),
+      1 + 60 + 40,
+      'A summary count shows the rows before its section and one page of it, not every row',
+    )
+    assert.ok(
+      await evaluate(
+        `[...${historyScan('big-0')}.querySelectorAll('button')].some(button => button.textContent.includes('remaining') || button.textContent.startsWith('Show'))`,
+      ),
+      'The rest of the scan stays behind "Show more"',
+    )
+    const steadyToggle = `${historyScan('big-1')}.querySelector('[aria-expanded]')`
+    const expandRenders = await recordRenders(async () => {
+      await evaluate(`${steadyToggle}.click()`)
+      await wait(`${steadyToggle}.getAttribute('aria-expanded') === 'true'`)
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`)
+    })
+    assert.deepEqual(
+      [...new Set(expandRenders.filter(name => name.startsWith('scan ')))],
+      ['scan big-1'],
+      'Expanding one scan re-renders that scan alone',
+    )
+    const steadyGroup = `${historyScan('big-1')}.querySelector('details')`
+    assert.equal(
+      await evaluate(`${steadyGroup}.querySelectorAll('li').length`),
+      0,
+      'A closed group of library changes mounts none of its titles',
+    )
+    await evaluate(`${steadyGroup}.querySelector('summary').click()`)
+    await wait(`${steadyGroup}.open && ${steadyGroup}.querySelectorAll('li').length === 6`)
+    await evaluate(`document.querySelector('[placeholder^="Search titles or season"]').focus()`)
+    const hashBeforeTyping = await evaluate<string>(`location.hash`)
+    assert.equal(hashBeforeTyping, '#history')
+    for (const character of 'Steady') {
+      await send('Input.insertText', { text: character })
+      await pause(40)
+      assert.equal(await evaluate(`location.hash`), '#history', 'Typing does not write each keystroke to the address')
+    }
+    await wait(`location.hash === '#history?q=Steady' && ${historyCards}.length === 2`)
+    const narrowRenders = await recordRenders(async () => {
+      await send('Input.insertText', { text: ' title' })
+      await wait(`${historyCards}.length === 1`)
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`)
+    })
+    assert.ok(
+      narrowRenders.length > 0 && !narrowRenders.includes('scan big-1'),
+      "A search that leaves a scan's matching changes alone does not re-render it",
+    )
+    await wait(`location.hash === '#history?q=Steady+title'`)
+    await evaluate(
+      `[...${historyRoot}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Reset filters').click()`,
+    )
+    await wait(`${historyCards}.length === 3`)
+    console.log(
+      'PASS large history scans mount closed groups lazily, bound summary jumps, re-render only changed scans and debounce the address',
     )
     fixtureHistory = readableHistory()
     await evaluate(
