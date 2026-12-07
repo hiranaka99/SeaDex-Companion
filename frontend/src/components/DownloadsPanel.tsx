@@ -1,5 +1,6 @@
 import { formatBytes, formatEta } from '../utils'
 import Icon from './Icons'
+import ProgressFill from './ProgressFill'
 import { cx, downloadTextTone } from '../styles'
 import type { DownloadPhase } from '../api'
 import { clientName, phaseLabel, type DownloadEntry } from '../download-entry'
@@ -190,7 +191,7 @@ function EntryRow({
           aria-valuetext={statusText}
           className="h-1.5 overflow-hidden rounded-full bg-panel-raised"
         >
-          <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: pct + '%' }} />
+          <ProgressFill percent={pct} className="bg-accent" />
         </div>
       )}
       <div className="flex flex-wrap items-center gap-1.5 pb-px text-xs leading-snug tabular-nums">

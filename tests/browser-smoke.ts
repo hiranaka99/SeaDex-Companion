@@ -1544,6 +1544,122 @@ try {
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
     console.log('PASS a page or dialog that cannot be loaded says how to recover')
 
+    // Each viewport mounts only its own chrome; the other one is not kept alive behind `display: none`.
+    const chrome = () =>
+      evaluate<{ sidebar: boolean; resizer: boolean; header: boolean; navigation: boolean; connection: boolean }>(
+        `({ sidebar: Boolean(document.querySelector('aside.sidebar')), resizer: Boolean(document.querySelector('[aria-label="Resize sidebar"]')), header: Boolean(document.querySelector('header.mobile-header')), navigation: Boolean(document.querySelector('nav.mobile-navigation')), connection: Boolean(document.querySelector('.connection-status')) })`,
+      )
+    // Near-opaque surfaces stay legible without paying for a background blur.
+    const surface = (selector: string) =>
+      evaluate<{ blur: string; alpha: number } | null>(
+        `(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return null; const style = getComputedStyle(element); const alpha = style.backgroundColor.match(/[\\/,]\\s*([\\d.]+)\\)$/); return { blur: style.backdropFilter, alpha: alpha ? Number(alpha[1]) : 1 } })()`,
+      )
+    // The download row in a card: the fill covers the share of the track the bar announces.
+    const progressBar = async () => {
+      await pause(600)
+      return evaluate<{ now: number; ratio: number; width: string; transition: string } | null>(
+        `(() => { const bar = [...document.querySelectorAll('[role=progressbar][aria-label^="Download progress"]')].find(bar => bar.getClientRects().length); const fill = bar?.firstElementChild; if (!bar || !fill) return null; return { now: Number(bar.getAttribute('aria-valuenow')), ratio: fill.getBoundingClientRect().width / bar.getBoundingClientRect().width, width: fill.style.width, transition: getComputedStyle(fill).transitionProperty } })()`,
+      )
+    }
+    const assertProgressBar = async (viewport: string) => {
+      const bar = await progressBar()
+      assert.ok(bar, `A download progress bar shows on ${viewport}`)
+      assert.equal(bar.now, 50, `The ${viewport} download announces its progress`)
+      assert.ok(Math.abs(bar.ratio - 0.5) < 0.01, `The ${viewport} progress fill covers half the track (${bar.ratio})`)
+      assert.equal(bar.width, '', `The ${viewport} progress fill keeps its full width and scales instead`)
+      assert.ok(!/\bwidth\b|\ball\b/.test(bar.transition), `The ${viewport} progress fill animates on the compositor`)
+    }
+    const toastText = 'SeaDex Companion was updated to v9.9.9'
+    const toastSelector = '[aria-live="polite"] > [role=status]'
+
+    await reload(`sessionStorage.setItem('seadex:updated-to', '9.9.9')`)
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await wait(
+      `document.querySelector(${JSON.stringify(toastSelector)})?.textContent.includes(${JSON.stringify(toastText)})`,
+    )
+    assert.deepEqual(
+      await chrome(),
+      { sidebar: true, resizer: true, header: false, navigation: false, connection: false },
+      'Desktop mounts the sidebar and resizer, and no mobile chrome',
+    )
+    assert.ok(
+      await evaluate(`Boolean(document.querySelector('.sidebar-selection')?.style.height)`),
+      'The desktop selection marker is placed on the current page',
+    )
+    const desktopToast = await surface(toastSelector)
+    assert.equal(desktopToast?.blur, 'none', 'Desktop toasts have no backdrop blur')
+    assert.ok(desktopToast.alpha >= 0.9, 'Desktop toasts stay near-opaque')
+    await assertProgressBar('desktop')
+
+    // Crossing the breakpoint swaps the chrome live, without a reload, while the toast stays up.
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await wait(`document.querySelector('header.mobile-header') && !document.querySelector('aside.sidebar')`)
+    assert.deepEqual(
+      await chrome(),
+      { sidebar: false, resizer: false, header: true, navigation: true, connection: true },
+      'Mobile mounts the header, bottom navigation and connection status, and no sidebar',
+    )
+    await wait(`document.documentElement.style.getPropertyValue('--mobile-header-height')`)
+    for (const [name, selector] of [
+      ['header', 'header.mobile-header'],
+      ['bottom navigation', 'nav.mobile-navigation'],
+      ['toast', toastSelector],
+    ]) {
+      const style = await surface(selector)
+      assert.equal(style?.blur, 'none', `The mobile ${name} has no backdrop blur`)
+      assert.ok(style.alpha >= 0.9, `The mobile ${name} stays near-opaque`)
+    }
+    await assertProgressBar('mobile')
+    await capture('library-chrome-mobile')
+    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector('aside.sidebar') && !document.querySelector('header.mobile-header')`)
+    assert.deepEqual(
+      await chrome(),
+      { sidebar: true, resizer: true, header: false, navigation: false, connection: false },
+      'Returning to desktop unmounts the mobile chrome again',
+    )
+    assert.ok(
+      await evaluate(`Boolean(document.querySelector('.sidebar-selection')?.style.height)`),
+      'The remounted selection marker is placed on the current page',
+    )
+    assert.equal(
+      await evaluate(`document.documentElement.style.getPropertyValue('--mobile-header-height')`),
+      '',
+      'Desktop reserves no mobile chrome space',
+    )
+
+    // Release details is built from the shared button styles.
+    await click('Details')
+    await wait(`document.querySelector('dialog[open] button')`)
+    // Each button's animated properties; the initial `all` with no duration animates nothing.
+    const buttonTransitions = await evaluate<string[]>(
+      `[...document.querySelectorAll('dialog[open] button')].filter(button => button.getClientRects().length).map(button => { const style = getComputedStyle(button); const durations = style.transitionDuration.split(', '); return style.transitionProperty.split(', ').filter((property, index) => parseFloat(durations[index % durations.length]) > 0).join(', ') })`,
+    )
+    assert.deepEqual(
+      buttonTransitions.filter(transition => transition.split(', ').includes('all')),
+      [],
+      'No button transitions every property',
+    )
+    assert.ok(
+      buttonTransitions.some(transition =>
+        ['color', 'background-color', 'border-color', 'opacity', 'transform'].every(property =>
+          transition.split(', ').includes(property),
+        ),
+      ),
+      `Shared buttons transition color, background, border, opacity and transform (${JSON.stringify(buttonTransitions)})`,
+    )
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    // Focus returns to the card. Release it there: a reorder moving that card would otherwise shift focus and close
+    // the sort popover the next check drives by script.
+    await wait(`document.activeElement?.getAttribute('aria-label')?.startsWith('Details for ')`)
+    await evaluate(`document.activeElement.blur()`)
+    console.log(
+      'PASS viewport-specific chrome switches live, blur-free mobile chrome and toasts, compositor progress bars, and explicit button transitions',
+    )
+
     // Observe real browser animation calls while exercising title continuity.
     // Leave enough vertical room that a late download row cannot change the
     // scrollbar width during this test of card reordering.
@@ -1593,8 +1709,16 @@ try {
       'Typing with the same visible titles does not remeasure cards',
     )
     await evaluate(`window.restoreLibraryGeometry()`)
+    await evaluate(`window.libraryMotionCalls = []`)
     await fill('input[type=search]', '')
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await wait(`window.libraryMotionCalls.some(call => 'opacity' in call.frames[0])`)
+    assert.ok(
+      await evaluate(
+        `window.libraryMotionCalls.every(call => call.frames.every(frame => Object.keys(frame).every(property => ['transform', 'opacity', 'offset', 'easing'].includes(property))))`,
+      ),
+      'Card reveals and moves animate only transform and opacity',
+    )
     await pause(320)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await pause(100)
@@ -2071,6 +2195,8 @@ try {
     )
     await capture('scan-cancelled-desktop')
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    // The mobile operations banner mounts once the viewport crosses the breakpoint.
+    await wait(`document.querySelector('.operation-center [aria-label="Dismiss scan cancellation"]')`)
     assert.ok(
       await evaluate(
         `document.querySelector('.operation-center [aria-label="Dismiss scan cancellation"]').getBoundingClientRect().height >= 44`,
@@ -2118,24 +2244,37 @@ try {
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       await pause(500)
-      const idleRenders = await recordRenders(pollStatusNow)
-      assert.ok(idleRenders.includes('timestamp'), 'The idle poll updates the "Updated" time')
+      // The "Updated" time shows only on a phone, so on desktop a poll that reports no change re-renders nothing.
       assert.deepEqual(
-        idleRenders.filter(where => where !== 'timestamp'),
+        await recordRenders(pollStatusNow),
         [],
-        'An idle poll that reports no change re-renders nothing but the "Updated" time',
+        'On desktop, an idle poll that reports no change re-renders nothing',
       )
 
       statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
       await pollStatusNow()
       await wait(`document.body.textContent.includes('Scanning Example anime')`)
+      assert.deepEqual(
+        await recordRenders(pollStatusNow),
+        [],
+        'On desktop, a scanning poll that reports no change re-renders nothing',
+      )
+      await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+      await wait(`document.querySelector('.connection-status')?.textContent.startsWith('Updated')`)
+      await pause(300)
       const scanRenders = await recordRenders(pollStatusNow)
-      assert.ok(scanRenders.includes('timestamp'), 'The scanning poll updates the "Updated" time')
+      assert.ok(scanRenders.includes('timestamp'), 'On a phone, the scanning poll updates the "Updated" time')
       assert.deepEqual(
         scanRenders.filter(where => where !== 'timestamp'),
         [],
-        'A scanning poll that reports no change re-renders nothing but the "Updated" time',
+        'On a phone, a scanning poll that reports no change re-renders nothing but the "Updated" time',
       )
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
       assert.equal(
         await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
         2,
@@ -2146,7 +2285,9 @@ try {
       progressMode = progressBefore
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
-      console.log('PASS idle and scanning status polls that report no change re-render only the "Updated" time')
+      console.log(
+        'PASS idle and scanning status polls that report no change re-render nothing on desktop and only the "Updated" time on a phone',
+      )
     }
 
     await evaluate(
@@ -4091,8 +4232,9 @@ try {
       await fill('input[type=search]', '')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
       await pause(500)
-      const banner = `document.querySelector('.app-content').textContent`
-      assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The banner shows the running batch')
+      // On desktop the sidebar status is the only operation indicator; the mobile banner is not mounted.
+      const banner = `document.querySelector('.sidebar-status').textContent`
+      assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The sidebar status shows the running batch')
       const held = bulkState
       const tickRenders = await recordRenders(async () => {
         // A unit the client accepted, while the job is still running: a progress-only tick.
@@ -4100,14 +4242,15 @@ try {
         await wait(`${banner}.includes('1 sent')`)
         await pause(250)
       })
-      const indicators = ['div.sidebar-status', 'section.operation-center']
+      const indicators = ['div.sidebar-status']
       assert.deepEqual(
         indicators.filter(where => !tickRenders.includes(where)),
         [],
-        'The progress tick re-renders the sidebar status and the operation banner',
+        'The progress tick re-renders the sidebar status',
       )
+      // The sidebar status's progress bar fills in as part of that indicator.
       assert.deepEqual(
-        tickRenders.filter(where => !indicators.includes(where)),
+        tickRenders.filter(where => !indicators.includes(where) && where !== 'div.progress-fill'),
         [],
         'A progress tick re-renders neither the app shell, the library page nor its cards',
       )
@@ -4792,13 +4935,15 @@ try {
       'Sonarr request failed: ' +
       'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
   }
+  // The sidebar exists only on desktop, so its bounded diagnostics are checked there.
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
   await reload(`location.hash='config'`)
-  await wait(`document.querySelector('[aria-label="Application operations"] details')`)
+  await wait(`document.querySelector('.sidebar-status details')`)
   assert.ok(
-    await evaluate(`!document.querySelector('[aria-label="Application operations"] details').open`),
+    await evaluate(`!document.querySelector('.sidebar-status details').open`),
     'Full diagnostics start collapsed',
   )
-  await evaluate(`document.querySelector('[aria-label="Application operations"] summary').click()`)
+  await evaluate(`document.querySelector('.sidebar-status summary').click()`)
   await pause(100)
   assert.ok(
     await evaluate(
@@ -4813,6 +4958,7 @@ try {
     ),
     'The sidebar keeps scan status visible without scrolling',
   )
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   statusOverrides = {}
   fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
   await reload(`location.hash='anime'`)
@@ -4882,7 +5028,7 @@ try {
           saveBottom: number
           navTop: number | null
         }>(
-          `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
+          `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav?.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
         )
         assert.ok(geometry.saveTop >= geometry.paneBottom, 'Save controls never overlay the scrolling configuration')
         if (geometry.navTop !== null)
@@ -5125,10 +5271,9 @@ try {
   await wait(
     `document.querySelector('.sidebar-status')?.textContent.includes('1 already queued') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
   )
-  assert.equal(
-    await evaluate(`getComputedStyle(document.querySelector('.operation-center')).display`),
-    'none',
-    'Desktop keeps scan and bulk notifications in the sidebar instead of the top banner',
+  assert.ok(
+    await evaluate(`!document.querySelector('.operation-center')`),
+    'Desktop keeps scan and bulk notifications in the sidebar and mounts no top banner',
   )
   assert.ok(
     await evaluate(

@@ -15,6 +15,7 @@ import { useLibraryData } from './useLibraryData'
 import { getStatusUpdatedAt, subscribeStatusUpdatedAt } from './status-poll'
 import { useProwlarrCoverage } from './useProwlarrCoverage'
 import { useSidebar } from './useSidebar'
+import { useMobileLayout } from './useMediaQuery'
 import { whenIdle } from './deferred'
 import { AuthPage, ConfigTab, DEFERRED_PAGES, HistoryTab, LogTab, preloadLikelyParts } from './deferred-parts'
 
@@ -46,6 +47,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
   const library = useLibraryData()
   const bulkRunning = useBulkOperationRunning()
   const toast = useToast()
+  const mobile = useMobileLayout()
   const [openResultKey, setOpenResultKey] = useState<string | null>(null)
   const [libraryFilter, setLibraryFilter] = useState<(LibraryFilterRequest & { id: number }) | null>(null)
   const [configFooterTarget, setConfigFooterTarget] = useState<HTMLDivElement | null>(null)
@@ -141,28 +143,30 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
           className={`app-scroll-pane app-scrollbar relative min-h-0 flex-1 overflow-y-auto px-8 max-[1200px]:px-6 max-[900px]:px-4 ${tab === 'config' ? 'pb-4' : 'pb-14 mobile-content-clearance'} ${tab === 'log' ? 'log-main-pane' : ''}`}
         >
           <div className={`app-content pt-7 ${tab === 'log' ? 'flex h-full min-h-0 flex-col' : ''}`}>
-            <OperationCenter {...operations} onOpenLibrary={openLibrary} />
-            <div
-              className="connection-status mb-4 hidden shrink-0 flex-wrap items-center gap-3 text-xs text-muted max-[900px]:flex"
-              role={library.statusError ? 'alert' : undefined}
-            >
-              {library.statusError ? (
-                <>
-                  <span className="text-bad">
-                    Connection lost: {library.statusError}. Displayed data may be outdated.
-                  </span>
-                  <button
-                    type="button"
-                    className="cursor-pointer font-bold text-accent-bright"
-                    onClick={library.restartPolling}
-                  >
-                    Retry connection
-                  </button>
-                </>
-              ) : (
-                <StatusUpdatedAt />
-              )}
-            </div>
+            {mobile && <OperationCenter {...operations} onOpenLibrary={openLibrary} />}
+            {mobile && (
+              <div
+                className="connection-status mb-4 flex shrink-0 flex-wrap items-center gap-3 text-xs text-muted"
+                role={library.statusError ? 'alert' : undefined}
+              >
+                {library.statusError ? (
+                  <>
+                    <span className="text-bad">
+                      Connection lost: {library.statusError}. Displayed data may be outdated.
+                    </span>
+                    <button
+                      type="button"
+                      className="cursor-pointer font-bold text-accent-bright"
+                      onClick={library.restartPolling}
+                    >
+                      Retry connection
+                    </button>
+                  </>
+                ) : (
+                  <StatusUpdatedAt />
+                )}
+              </div>
+            )}
             <div hidden={tab !== 'anime'}>
               <ErrorBoundary
                 fallback={(error, reset) => <PageErrorFallback error={error} reset={reset} what="The library" />}
