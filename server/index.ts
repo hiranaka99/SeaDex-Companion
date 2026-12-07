@@ -9,7 +9,7 @@ import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
 import { downloadRecords, migrateOwnedDownloads } from './download-store.js'
-import { endEventStream, eventRoutes } from './event-stream.js'
+import { eventHub, eventRoutes } from './event-stream.js'
 import { HttpError } from './http-error.js'
 import { clientAddress, sendJson } from './http-response.js'
 import { LAUNCHER_ENV, READY_MESSAGE } from './launcher.js'
@@ -113,7 +113,7 @@ const closing = new WeakSet<Server>()
 function endConnectionAfter(server: Server, response: ServerResponse): void {
   if (!response.headersSent) response.setHeader('Connection', 'close')
   response.once('finish', () => setImmediate(() => server.closeIdleConnections()))
-  endEventStream(response)
+  eventHub.end(response)
 }
 
 /**

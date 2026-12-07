@@ -92,13 +92,10 @@ export interface EventHubOptions {
    * says it is still current.
    */
   ticked?: Partial<Record<LiveTopic, TickedTopic>>
-  heartbeatMs?: number
   /** The most streams open at once; see `MAX_STREAMS`. */
   maxStreams?: number
   /** The most one stream may hold unsent; see `MAX_BUFFERED_BYTES`. */
   maxBufferedBytes?: number
-  /** The most streams one session holds open at once; see `MAX_STREAMS_PER_SESSION`. */
-  maxStreamsPerSession?: number
 }
 
 /** The server log as the hub reads it; `server/logging.ts` provides it. */
@@ -160,12 +157,12 @@ interface Ticked extends TickedTopic {
  * at once, so no step of it is merged into the next. Each topic is also read again every second while a stream is
  * open, for changes nobody signalled. A new stream is sent every snapshot at once, so it needs no read of its own to
  * begin. A ticked topic (`ticked`) is read on its own clock instead, once per tick for every stream and only while it
- * has something to read. Every stream carries a `heartbeat` event as it opens and every `heartbeatMs`, naming that
+ * has something to read. Every stream carries a `heartbeat` event as it opens and every `LIVE_HEARTBEAT_MS`, naming that
  * interval so the browser knows how long a silent stream may stay open; one whose session has ended is closed at its
  * heartbeat. The opening heartbeat also names the stream (`stream`), so a client that swaps it for another names it
  * in the new one's `replaces` query parameter, and the hub ends it before counting the new one: a swap never counts
  * twice against a cap, however late the server learns the client closed it. Only a stream of the same session is
- * ended so. Streams over `maxStreams`, or over `maxStreamsPerSession` for one session, are refused with a 429,
+ * ended so. Streams over `maxStreams`, or over `MAX_STREAMS_PER_SESSION` for one session, are refused with a 429,
  * which the browser's EventSource does not retry, so that browser polls. Nothing is read or timed while no stream is
  * open.
  *
@@ -180,10 +177,8 @@ export function createEventHub({
   changes = {},
   stepped = [],
   ticked = {},
-  heartbeatMs = LIVE_HEARTBEAT_MS,
   maxStreams = MAX_STREAMS,
   maxBufferedBytes = MAX_BUFFERED_BYTES,
-  maxStreamsPerSession = MAX_STREAMS_PER_SESSION,
 }: EventHubOptions): EventHub {
   /** Each open stream's request, and the id its opening heartbeat names it by. */
   const streams = new Map<ServerResponse, { request: IncomingMessage; id: string }>()
@@ -194,7 +189,7 @@ export function createEventHub({
   const logStreams = new Set<ServerResponse>()
   let stopLines: (() => void) | undefined
   const refused = new WeakSet<ServerResponse>()
-  const topics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
+  const snapshotTopics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
     topic: topic as LiveTopic,
     read,
     stepped: stepped.includes(topic as LiveTopic),
@@ -204,7 +199,7 @@ export function createEventHub({
     readAt: 0,
     timer: undefined,
   }))
-  const clocked: Ticked[] = Object.entries(ticked).map(([topic, source]) => ({
+  const tickedTopics: Ticked[] = Object.entries(ticked).map(([topic, source]) => ({
     ...source,
     topic: topic as LiveTopic,
     sent: undefined,
@@ -225,7 +220,7 @@ export function createEventHub({
   }
   const frame = (event: string, data: string, id?: string) =>
     `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${data}\n\n`
-  const heartbeatFrame = frame('heartbeat', JSON.stringify({ interval_ms: heartbeatMs }))
+  const heartbeatFrame = frame('heartbeat', JSON.stringify({ interval_ms: LIVE_HEARTBEAT_MS }))
   const logFrame = (line: LogLine) => frame('log', JSON.stringify(line), line.id)
   const broadcast = (text: string) => {
     for (const response of streams.keys()) write(response, text)
@@ -269,7 +264,7 @@ export function createEventHub({
     }, wait)
     snapshot.timer.unref()
   }
-  const unlisten = topics.map(snapshot => onLiveChange(snapshot.topic, () => changed(snapshot)))
+  const unlisten = snapshotTopics.map(snapshot => onLiveChange(snapshot.topic, () => changed(snapshot)))
   let closed = false
 
   /**
@@ -290,7 +285,7 @@ export function createEventHub({
         source.sent = data
         source.state = state
         broadcast(frame(source.topic, data))
-        topics.forEach(changed)
+        snapshotTopics.forEach(changed)
       })
       // A failed read is tried again on the next tick.
       .catch(() => {})
@@ -315,12 +310,12 @@ export function createEventHub({
     clearInterval(heartbeat)
     clearInterval(recheck)
     heartbeat = recheck = undefined
-    for (const source of clocked) {
+    for (const source of tickedTopics) {
       clearInterval(source.clock)
       source.clock = undefined
       source.sent = source.state = undefined
     }
-    for (const snapshot of topics) {
+    for (const snapshot of snapshotTopics) {
       clearTimeout(snapshot.timer)
       snapshot.timer = undefined
       // The next stream to open is sent the snapshot afresh.
@@ -369,7 +364,7 @@ export function createEventHub({
       const replacedRequest = replaced && streams.get(replaced)?.request
       if (replaced && replacedRequest && requestToken(replacedRequest) === session) end(replaced)
       const holding = held.get(session) ?? 0
-      if (streams.size >= maxStreams || holding >= maxStreamsPerSession)
+      if (streams.size >= maxStreams || holding >= MAX_STREAMS_PER_SESSION)
         return sendJson(response, 429, { error: 'Too many live event streams' })
       response.writeHead(200, STREAM_HEADERS)
       // Sent now, not with the first event, so the client knows the stream is open even when nothing is sent yet.
@@ -378,26 +373,26 @@ export function createEventHub({
       streams.set(response, { request, id })
       byId.set(id, response)
       held.set(session, holding + 1)
-      write(response, frame('heartbeat', JSON.stringify({ interval_ms: heartbeatMs, stream: id })))
+      write(response, frame('heartbeat', JSON.stringify({ interval_ms: LIVE_HEARTBEAT_MS, stream: id })))
       response.once('close', () => drop(response))
       if (!heartbeat) {
-        heartbeat = setInterval(beat, heartbeatMs)
+        heartbeat = setInterval(beat, LIVE_HEARTBEAT_MS)
         heartbeat.unref()
-        recheck = setInterval(() => topics.forEach(changed), RECHECK_MS)
+        recheck = setInterval(() => snapshotTopics.forEach(changed), RECHECK_MS)
         recheck.unref()
-        for (const source of clocked) {
+        for (const source of tickedTopics) {
           source.clock = setInterval(() => tick(source), source.everyMs)
           source.clock.unref()
         }
       }
-      for (const snapshot of topics) {
+      for (const snapshot of snapshotTopics) {
         const read = readSnapshot(snapshot)
         // Not changed since the other streams were sent it, or not readable now: only the new stream needs it, as it
         // reads now or else as last sent.
         const data = read ? (send(snapshot, read) ? undefined : read.data) : snapshot.sent
         if (data !== undefined) write(response, frame(snapshot.topic, data))
       }
-      for (const source of clocked)
+      for (const source of tickedTopics)
         if (source.sent !== undefined && source.current(source.state)) write(response, frame(source.topic, source.sent))
       if (log && wantsLog(request)) openLog(request, response, log)
     },
@@ -480,9 +475,6 @@ export const eventHub = createEventHub({
   ticked: { downloads: downloadProgressTopic() },
   log: { since: logLinesSince, onLine: onLogLine },
 })
-
-/** Ends the event stream `response` carries, or keeps one from opening on it; see `EventHub.end`. */
-export const endEventStream = (response: ServerResponse): void => eventHub.end(response)
 
 export const eventRoutes: Route[] = [
   route('GET', '/api/events', ({ request, response }) => eventHub.open(request, response)),
