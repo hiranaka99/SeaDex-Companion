@@ -1,4 +1,5 @@
 import type { ScanSchedule } from './contracts.js'
+import { cachedDateTimeFormat } from './datetime-format.js'
 
 type Schedule = Omit<ScanSchedule, 'missed_run'>
 
@@ -6,15 +7,18 @@ type Schedule = Omit<ScanSchedule, 'missed_run'>
 export function nextScanTime(schedule: Schedule, after: number): number | null {
   if (!schedule.enabled) return null
   if (schedule.mode === 'interval') return after + Math.max(1, schedule.interval_minutes) * 60_000
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: schedule.timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  })
+  const formatter = cachedDateTimeFormat(
+    {
+      timeZone: schedule.timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    },
+    'en-US',
+  )
   const localEpoch = (instant: number) => {
     const values = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value]))
     return Date.UTC(
