@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAuthenticated } from './auth.js'
 import { sendEmpty } from './http-response.js'
 import { onLiveChange, type LiveTopic } from './live-changes.js'
+import { logLinesSince, onLogLine, type LogLine } from './logging.js'
 import { route, type Route } from './router.js'
 import { currentStatus } from './scan-routes.js'
 import { SECURITY_HEADERS } from './security-headers.js'
@@ -29,7 +30,17 @@ const STREAM_HEADERS = {
 export interface EventHubOptions {
   /** For each topic, its whole current state: sent when a stream opens and whenever it reads differently. */
   snapshots: Partial<Record<LiveTopic, () => unknown>>
+  /** The server log, for the streams that ask for its lines; without it, none is sent. */
+  log?: LogSource
   heartbeatMs?: number
+}
+
+/** The server log as the hub reads it; `server/logging.ts` provides it. */
+export interface LogSource {
+  /** The lines logged after the line `id` names, or null when they are not all kept, and the newest line's id. */
+  since(id: string | null): { lines: LogLine[] | null; lastId: string }
+  /** Calls `listener` with every line logged from now on; returns the function that stops it. */
+  onLine(listener: (line: LogLine) => void): () => void
 }
 
 /** The open event streams of every server, and what they are sent; see `createEventHub`. */
@@ -59,9 +70,16 @@ interface Snapshot {
  * every second while a stream is open, for changes nobody signalled. A new stream is sent every snapshot at once, so it
  * needs no read of its own to begin. Every stream carries a comment heartbeat, and one whose session has ended is
  * closed then. Nothing is read or timed while no stream is open.
+ *
+ * A stream that asks for log lines (`?log=1`) is sent, after the snapshots, the lines logged since its last event id,
+ * or a `log_reset` when they are not all kept, and then each line as it is logged, as a `log` event whose id is the
+ * line's. The hub hears of new lines only while such a stream is open.
  */
-export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventHubOptions): EventHub {
+export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: EventHubOptions): EventHub {
   const streams = new Map<ServerResponse, IncomingMessage>()
+  /** The streams that asked for log lines, and the function that stops hearing of new lines while any is open. */
+  const logStreams = new Set<ServerResponse>()
+  let stopLines: (() => void) | undefined
   const refused = new WeakSet<ServerResponse>()
   const topics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
     topic: topic as LiveTopic,
@@ -76,7 +94,9 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
   const write = (response: ServerResponse, frame: string) => {
     if (!response.writableEnded) response.write(frame)
   }
-  const frame = (event: string, data: string) => `event: ${event}\ndata: ${data}\n\n`
+  const frame = (event: string, data: string, id?: string) =>
+    `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${data}\n\n`
+  const logFrame = (line: LogLine) => frame('log', JSON.stringify(line), line.id)
   const broadcast = (text: string) => {
     for (const response of streams.keys()) write(response, text)
   }
@@ -108,6 +128,10 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
   for (const snapshot of topics) onLiveChange(snapshot.topic, () => changed(snapshot))
 
   const drop = (response: ServerResponse) => {
+    if (logStreams.delete(response) && !logStreams.size) {
+      stopLines?.()
+      stopLines = undefined
+    }
     if (!streams.delete(response) || streams.size) return
     clearInterval(heartbeat)
     clearInterval(recheck)
@@ -126,6 +150,20 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
     }
     drop(response)
     response.end()
+  }
+  /**
+   * Sends `response` the log lines logged after its last event id, or, when they are not all kept or it names none, a
+   * `log_reset` naming the newest line, so the client reads the log once; then every line as it is logged.
+   */
+  const openLog = (request: IncomingMessage, response: ServerResponse, source: LogSource) => {
+    const replay = source.since(lastEventId(request))
+    if (replay.lines) for (const line of replay.lines) write(response, logFrame(line))
+    else write(response, frame('log_reset', JSON.stringify({ id: replay.lastId }), replay.lastId))
+    logStreams.add(response)
+    stopLines ??= source.onLine(line => {
+      const text = logFrame(line)
+      for (const stream of logStreams) write(stream, text)
+    })
   }
   const beat = () => {
     for (const [response, request] of streams) {
@@ -153,13 +191,37 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
         // Unchanged since the other streams were sent it: only the new stream needs it.
         if (snapshot.sent !== undefined && snapshot.sent === before) write(response, frame(snapshot.topic, before))
       }
+      if (log && wantsLog(request)) openLog(request, response, log)
     },
     end,
   }
 }
 
+/** The query of a stream request, as `?log=1&last_event_id=…`. */
+const query = (request: IncomingMessage) => new URL(request.url ?? '/', 'http://localhost').searchParams
+
+/**
+ * Whether a stream asks for log lines: `?log=1`. A client that comes to want them, or no longer does, opens a new
+ * stream with the new query, passing its last event id as `last_event_id` so no line is missed.
+ */
+const wantsLog = (request: IncomingMessage) => query(request).get('log') === '1'
+
+/**
+ * The id of the last event the client took: the `Last-Event-ID` header the browser sends when it reconnects a stream
+ * by itself, otherwise the `last_event_id` query parameter, since a new `EventSource` cannot send headers. The header
+ * comes first: the browser keeps the URL it first opened, with its older id.
+ */
+function lastEventId(request: IncomingMessage): string | null {
+  const header = request.headers['last-event-id']
+  if (typeof header === 'string' && header) return header
+  return query(request).get('last_event_id') || null
+}
+
 /** The event hub of the running server. */
-export const eventHub = createEventHub({ snapshots: { status: currentStatus } })
+export const eventHub = createEventHub({
+  snapshots: { status: currentStatus },
+  log: { since: logLinesSince, onLine: onLogLine },
+})
 
 /** Ends the event stream `response` carries, or keeps one from opening on it; see `EventHub.end`. */
 export const endEventStream = (response: ServerResponse): void => eventHub.end(response)

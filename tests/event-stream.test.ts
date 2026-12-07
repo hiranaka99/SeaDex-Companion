@@ -10,12 +10,13 @@ import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
 import { HEARTBEAT_MS } from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
+import { LOG_LINES_KEPT, log } from '../server/logging.js'
 import { getState, setState } from '../server/scan-state.js'
 import { shutDown } from '../server/shutdown.js'
 import { queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 import type { Status } from '../shared/contracts.js'
-import { openEventStream, type OpenEventStream } from './support/event-stream.js'
+import { openEventStream, type OpenEventStream, type StreamedEvent } from './support/event-stream.js'
 import { resultItem } from './support/season-result.js'
 
 const PASSWORD = 'correct horse battery staple'
@@ -211,4 +212,128 @@ test('graceful shutdown ends an open stream at once and exits as it does with no
   assert.equal(withStream.code, 0, 'the shutdown did not wait out its deadline')
   assert.ok(withStream.ms < 1_000, `the shutdown took ${withStream.ms} ms`)
   await stream.ended
+})
+
+/** The `log` events and the `log_reset` of a stream that asked for log lines, after the status it opens with. */
+async function nextLogEvent(stream: OpenEventStream, timeoutMs = 500): Promise<StreamedEvent> {
+  for (;;) {
+    const event = await stream.next(timeoutMs)
+    if (event.event !== 'status') return event
+  }
+}
+
+/** The id of the newest log line, as a full read of the log answers it. */
+async function lastLogId(baseUrl: string, session: string): Promise<string> {
+  const read = await fetch(`${baseUrl}/api/logs?lines=1`, { headers: { Cookie: session } })
+  return ((await read.json()) as { last_id: string }).last_id
+}
+
+test('with log lines asked for, a line written on the server arrives as one log event whose id is its sequence number', async t => {
+  const { baseUrl, session } = await serve(t)
+  const stream = await openEventStream(`${baseUrl}/api/events?log=1`, { Cookie: session })
+  t.after(() => stream.close())
+  const reset = await nextLogEvent(stream)
+  assert.equal(reset.event, 'log_reset', 'a stream with no last id is told to read the log once')
+  assert.equal(reset.id, await lastLogId(baseUrl, session))
+
+  log('INFO', 'A line for the live log')
+  const event = await nextLogEvent(stream)
+  assert.equal(event.event, 'log')
+  const line = JSON.parse(event.data) as { id: string; line: string }
+  assert.match(line.line, /\[INFO\] A line for the live log$/)
+  assert.equal(event.id, line.id)
+  assert.equal(event.id, await lastLogId(baseUrl, session), 'the id is the one a full read names for that line')
+  assert.equal(sequenceOf(event.id), sequenceOf(reset.id) + 1, 'the next line has the next sequence number')
+  await assert.rejects(nextLogEvent(stream, 300), /No event arrived/, 'one line is one event')
+})
+
+/** The sequence number a log event id ends with. */
+const sequenceOf = (id: string | undefined): number => Number(id?.slice(id.lastIndexOf('.') + 1))
+
+test('a stream that did not ask for log lines is sent none', async t => {
+  const { baseUrl, session } = await serve(t)
+  const quiet = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => quiet.close())
+  await nextStatus(quiet)
+  log('INFO', 'A line nobody asked for')
+  await assert.rejects(nextLogEvent(quiet, 300), /No event arrived/)
+
+  const asking = await openEventStream(`${baseUrl}/api/events?log=1`, { Cookie: session })
+  t.after(() => asking.close())
+  assert.equal((await nextLogEvent(asking)).event, 'log_reset')
+  log('INFO', 'A line one stream asked for')
+  assert.equal((await nextLogEvent(asking)).event, 'log')
+  await assert.rejects(nextLogEvent(quiet, 300), /No event arrived/, 'only the stream that asked is sent lines')
+  assert.ok(!quiet.received().includes('A line'), 'no log line reached the stream that did not ask')
+})
+
+/** The lines of log events, in the order they arrived, until none arrives for 300 ms. */
+async function loggedLines(stream: OpenEventStream): Promise<string[]> {
+  const lines: string[] = []
+  for (;;) {
+    let event: StreamedEvent
+    try {
+      event = await nextLogEvent(stream, 300)
+    } catch {
+      return lines
+    }
+    assert.equal(event.event, 'log')
+    lines.push((JSON.parse(event.data) as { line: string }).line.replace(/^.*\] /, ''))
+  }
+}
+
+test('reconnecting with Last-Event-ID replays exactly the lines written since, in order', async t => {
+  const { baseUrl, session } = await serve(t)
+  const first = await openEventStream(`${baseUrl}/api/events?log=1`, { Cookie: session })
+  await nextLogEvent(first)
+  log('INFO', 'Replay one')
+  const taken = await nextLogEvent(first)
+  first.close()
+  for (const name of ['two', 'three', 'four']) log('INFO', `Replay ${name}`)
+
+  const byHeader = await openEventStream(`${baseUrl}/api/events?log=1`, {
+    Cookie: session,
+    'Last-Event-ID': taken.id as string,
+  })
+  t.after(() => byHeader.close())
+  assert.deepEqual(await loggedLines(byHeader), ['Replay two', 'Replay three', 'Replay four'])
+
+  // A new EventSource cannot send headers: it names the id in the query instead. The header, when sent, comes first.
+  const byQuery = await openEventStream(
+    `${baseUrl}/api/events?log=1&last_event_id=${encodeURIComponent(taken.id as string)}`,
+    { Cookie: session },
+  )
+  t.after(() => byQuery.close())
+  assert.deepEqual(await loggedLines(byQuery), ['Replay two', 'Replay three', 'Replay four'])
+  log('INFO', 'Replay five')
+  assert.deepEqual(await loggedLines(byQuery), ['Replay five'], 'then each new line, once')
+  assert.deepEqual(await loggedLines(byHeader), ['Replay five'])
+})
+
+test('an id the log no longer holds, or one from before a restart, is answered with a log_reset', async t => {
+  const { baseUrl, session } = await serve(t)
+  const newest = await lastLogId(baseUrl, session)
+  const epoch = newest.slice(0, newest.lastIndexOf('.'))
+  const resetFor = async (id: string) => {
+    const stream = await openEventStream(`${baseUrl}/api/events?log=1`, { Cookie: session, 'Last-Event-ID': id })
+    try {
+      const event = await nextLogEvent(stream)
+      assert.equal(event.event, 'log_reset', `${id} is answered with a reset`)
+      assert.deepEqual(JSON.parse(event.data), { id: await lastLogId(baseUrl, session) })
+      await assert.rejects(nextLogEvent(stream, 300), /No event arrived/, 'and no lines')
+    } finally {
+      stream.close()
+    }
+  }
+  await resetFor(`0123abcd.1.${sequenceOf(newest)}`)
+  await resetFor('not an id')
+
+  // Twice the kept lines makes the log drop the older half, the first line included.
+  t.mock.method(console, 'log', () => undefined)
+  log('INFO', 'The oldest line')
+  const oldest = await lastLogId(baseUrl, session)
+  for (let line = 0; line < LOG_LINES_KEPT * 2; line++) log('INFO', `Filler ${line}`)
+  t.mock.restoreAll()
+  await resetFor(oldest)
+  assert.ok(oldest.startsWith(`${epoch}.`), 'the line was numbered in the same epoch')
 })
