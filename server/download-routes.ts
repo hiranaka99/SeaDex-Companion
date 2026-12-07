@@ -1,4 +1,4 @@
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import { currentGeneration } from './config-generation.js'
 import { downloadClients } from './download-clients.js'
 import { downloadJobs } from './download-jobs.js'
@@ -100,7 +100,7 @@ export const downloadRoutes: Route[] = [
   route('POST', '/api/download_bulk/preflight', async ({ request, response }) => {
     const body = await readJson(request)
     const kind = reviewKind(body.review)
-    const config = loadConfig()
+    const config = readOnlyConfig()
     const { review } = await buildDownloadPlan(config, parseSelections(body.selections), {
       results: currentResults().results,
       clients: downloadClients(config),
@@ -112,7 +112,7 @@ export const downloadRoutes: Route[] = [
   route('POST', '/api/usenet/availability', async ({ request, response }) => {
     const body = await readJson(request)
     const selections = parseSelections(body.selections)
-    const config = loadConfig()
+    const config = readOnlyConfig()
     const results = await usenetAvailability(config, selections, currentResults().results, {
       refresh: body.refresh === true,
       search: rowList(body.search),
@@ -137,7 +137,7 @@ export const downloadRoutes: Route[] = [
     const plan = readPlan(body, 'single')
     const release = claimOperation(busy)
     try {
-      const config = loadConfig()
+      const config = readOnlyConfig()
       const { job, completion } = await acceptDownloadPlan(
         config,
         plan,
@@ -165,7 +165,7 @@ export const downloadRoutes: Route[] = [
     const plan = readPlan(body, 'bulk')
     const release = claimOperation(busy)
     try {
-      const config = loadConfig()
+      const config = readOnlyConfig()
       const { job, completion } = await acceptDownloadPlan(
         config,
         plan,
@@ -192,7 +192,7 @@ export const downloadRoutes: Route[] = [
   }),
   // What Prowlarr's indexers can find, so private-tracker downloads are only offered where they can work.
   route('GET', '/api/prowlarr/coverage', async ({ url, response }) => {
-    const settings = prowlarrSettings(loadConfig())
+    const settings = prowlarrSettings(readOnlyConfig())
     if (!settings) return sendJson(response, 200, { ok: true, coverage: { trackers: [], usenet: false } })
     const trackers = (url.searchParams.get('trackers') || '')
       .split(',')
@@ -207,7 +207,7 @@ export const downloadRoutes: Route[] = [
   }),
   // What a background search of the current results would cost, and what the latest sweep found. Never waits for Prowlarr.
   route('GET', '/api/prowlarr/search-status', async ({ response }) =>
-    sendJson(response, 200, { ok: true, status: usenetSearchStatus(loadConfig(), currentResults().results) }),
+    sendJson(response, 200, { ok: true, status: usenetSearchStatus(readOnlyConfig(), currentResults().results) }),
   ),
   route('GET', '/api/download_bulk/status', sendJob(undefined)),
   route('GET', '/api/download-jobs', sendJob(undefined)),
@@ -215,22 +215,22 @@ export const downloadRoutes: Route[] = [
   route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),
   // Every open tab polls this; concurrent and back-to-back polls share one read of the clients.
   route('GET', '/api/downloads', async ({ response }) => {
-    const config = loadConfig()
+    const config = readOnlyConfig()
     sendJson(response, 200, await throughClient(() => progressSnapshot(config, downloadClients(config))))
   }),
   route('GET', '/api/download-space', async ({ response }) => {
-    const config = loadConfig()
+    const config = readOnlyConfig()
     sendJson(response, 200, { ok: true, locations: await downloadSpace(config, downloadClients(config)) })
   }),
   route('GET', '/api/downloads/cancelable', async ({ response }) => {
-    const config = loadConfig()
+    const config = readOnlyConfig()
     sendJson(response, 200, await throughClient(() => listCancelable(config, downloadClients(config))))
   }),
   route('POST', '/api/downloads/cancel', async ({ request, response }) => {
     const body = await readJson(request)
     const release = claimOperation('A bulk operation is running; wait for it to finish before cancelling')
     try {
-      const config = loadConfig()
+      const config = readOnlyConfig()
       sendJson(
         response,
         200,
@@ -248,7 +248,7 @@ export const downloadRoutes: Route[] = [
     if (!recordId) throw new HttpError(400, 'A download record id is required', { ok: false })
     let result
     try {
-      const config = loadConfig()
+      const config = readOnlyConfig()
       result = await controlRecord(
         config,
         recordId,

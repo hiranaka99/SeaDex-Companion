@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
 import { authRoutes } from './auth-routes.js'
 import { qbEndpointId } from './client-identity.js'
-import { loadConfig, migrateConfig } from './config.js'
+import { migrateConfig, readOnlyConfig } from './config.js'
 import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
@@ -15,6 +15,7 @@ import { LAUNCHER_ENV, READY_MESSAGE, RESTART_EXIT_CODE } from './launcher.js'
 import { libraryRoutes } from './library-routes.js'
 import { onRestartRequest } from './lifecycle.js'
 import { log } from './logging.js'
+import { settleJsonWrites } from './persistence.js'
 import { anilistRuntime } from './anilist.js'
 import { DATA_DIR, STATIC_DIR } from './paths.js'
 import { committedResults } from './current-results.js'
@@ -59,7 +60,7 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 
 export function makeServer() {
   migrateConfig()
-  const config = loadConfig()
+  const config = readOnlyConfig()
   // Cached observations and search results stored for other settings are dropped as the stores are read.
   usenetRuntime().configChanged(undefined, config)
   try {
@@ -118,7 +119,7 @@ export function closeServer(server: Server, done: (error?: Error) => void): void
 }
 
 function reportRestoredState(): void {
-  const config = loadConfig()
+  const config = readOnlyConfig()
   const saved = committedResults().results
   log(
     'INFO',
@@ -150,10 +151,12 @@ function main(): void {
       process.exit(restart ? RESTART_EXIT_CODE : 1)
     }, 10_000)
     deadline.unref()
-    closeServer(server, error => {
-      clearTimeout(deadline)
+    const finish = async (error?: Error) => {
       if (error) log('ERROR', `Shutdown failed: ${error.message}`)
       else log('INFO', 'Server stopped')
+      // Results, rules, release changes and history written in the background land before the process exits.
+      await settleJsonWrites()
+      clearTimeout(deadline)
       try {
         downloadJobs.flush()
       } catch (error) {
@@ -166,7 +169,8 @@ function main(): void {
       }
       const usenetSaved = usenet.flush()
       process.exit(restart ? RESTART_EXIT_CODE : error || !usenetSaved ? 1 : 0)
-    })
+    }
+    closeServer(server, error => void finish(error))
   }
   if (process.env[LAUNCHER_ENV] === '1') onRestartRequest(() => shutdown('restart', true))
   process.once('SIGINT', () => shutdown('SIGINT'))

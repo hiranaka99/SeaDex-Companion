@@ -35,9 +35,9 @@ function scanFixture(overrides: ScanDependencies) {
   return createScanService({
     seadexBest: async () => new Map(),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
-    recordScanHistory: (comparison, at, _file, trigger, metadata) =>
+    recordScanHistory: async (comparison, at, _file, trigger, metadata) =>
       buildScanHistoryEntry(comparison, at, trigger, metadata),
     ...overrides,
   })
@@ -76,7 +76,7 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     assert.equal(currentResults().results.length, 100)
@@ -119,7 +119,7 @@ test('a running scan publishes each title once and keeps the results it already 
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     assert.deepEqual(
@@ -168,7 +168,7 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     assert.deepEqual(assessed, ['Anime 1', 'Anime 2'])
@@ -268,7 +268,7 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     const state = { ...getState(), ...currentResults() }
     assert.equal(state.error, null)
@@ -342,7 +342,7 @@ test('unrelated fully manual matches are batched without inferring a continuous 
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     assert.deepEqual(batches, [[1, 2]])
@@ -379,14 +379,14 @@ test('a failed metadata batch preserves the previous scan results and failure ou
         throw new Error('Batch unavailable')
       },
     }),
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, at, _file, trigger, metadata) => {
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, at, _file, trigger, metadata) => {
       outcome = metadata?.outcome
       return buildScanHistoryEntry(comparison, at, trigger, metadata)
     },
   })
   try {
-    seedResults([{ key: 'existing', title: 'Existing' }], 'previous successful scan')
+    await seedResults([{ key: 'existing', title: 'Existing' }], 'previous successful scan')
     const previous = committedResults()
     await service.run(DEFAULT_CONFIG)
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
@@ -431,8 +431,8 @@ test('scan history records torrent replacements once and ignores private-tracker
           ),
         ],
       ]),
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, at, _file, trigger, metadata) => {
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, at, _file, trigger, metadata) => {
       const entry = buildScanHistoryEntry(comparison, at, trigger, metadata)
       history.push(entry)
       return entry
@@ -440,7 +440,7 @@ test('scan history records torrent replacements once and ignores private-tracker
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(config)
     assert.equal(getState().error, null)
     assert.equal(history[0].changes[0].type, 'new')
@@ -461,7 +461,7 @@ test('scan history records torrent replacements once and ignores private-tracker
     await service.run(config)
     assert.deepEqual(history[4].changes, [])
 
-    seedResults((JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results)
+    await seedResults((JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results)
     await service.run(config)
     assert.deepEqual(history[5].changes, [], 'Reloading the saved baseline must not repeat the replacement')
   } finally {
@@ -482,7 +482,7 @@ test('AniList metadata is written when a scan ends instead of after every title'
       localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
     })
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject

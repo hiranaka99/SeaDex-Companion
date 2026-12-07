@@ -1,7 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { randomUUID } from 'node:crypto'
 import { RELEASE_CHANGES_FILE } from './paths.js'
-import { readJson, writeJsonAtomic } from './persistence.js'
+import { readJson, writeJsonAtomicAsync } from './persistence.js'
 import { stampedFile } from './file-version.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import type { ScanComparison } from './scan-comparison.js'
@@ -40,10 +40,21 @@ export function loadReleaseChanges(file = RELEASE_CHANGES_FILE): ChangeStore {
   return changeFiles.read(file)
 }
 
-/** Writes the store, and keeps it as the store the next read returns. */
-function saveReleaseChanges(file: string, store: ChangeStore): void {
-  writeJsonAtomic(file, store)
-  changeFiles.wrote(file, store)
+/**
+ * Changes the store as the writes before this one left it, off the event loop: `change` answers the new store, or
+ * none to leave the file alone, and a result. Changes are applied one at a time, so two made at once never lose
+ * either. A written store is the store the next read returns. Resolves with `change`'s result; a failed write
+ * rejects and leaves the previous store.
+ */
+async function changeReleaseChanges<Result>(
+  file: string,
+  change: (stored: ChangeStore) => { store?: ChangeStore; result: Result },
+): Promise<Result> {
+  let outcome: { store?: ChangeStore; result: Result } | undefined
+  const stamp = await writeJsonAtomicAsync(file, () => (outcome = change(loadReleaseChanges(file))).store)
+  if (!outcome) throw new Error('The unseen release changes were not read')
+  if (stamp !== null && outcome.store) changeFiles.wrote(file, outcome.store, stamp)
+  return outcome.result
 }
 
 function parseReleaseChanges(file: string): ChangeStore {
@@ -66,24 +77,25 @@ export function recordReleaseChanges(
   comparison: ScanComparison,
   file = RELEASE_CHANGES_FILE,
   detectedAt = new Date().toISOString(),
-): void {
-  const stored = loadReleaseChanges(file)
-  const next: ChangeStore = {}
-  for (const season of comparison.seasons) {
-    if (!season.previous) continue
-    const additions = comparison.baseline
-      ? []
-      : [...season.releaseChanges, ...(season.regression ? [season.regression] : [])].map(change => ({
-          ...change,
-          id: randomUUID(),
-          detected_at: detectedAt,
-        }))
-    const earlier = stored[releaseResultIdentity(season.previous)] || []
-    // A season with nothing new keeps its stored list, so readers can tell it was left alone.
-    const changes = additions.length ? [...earlier, ...additions] : earlier
-    if (changes.length) next[releaseResultIdentity(season.current)] = changes
-  }
-  if (JSON.stringify(next) !== JSON.stringify(stored)) saveReleaseChanges(file, next)
+): Promise<void> {
+  return changeReleaseChanges(file, stored => {
+    const next: ChangeStore = {}
+    for (const season of comparison.seasons) {
+      if (!season.previous) continue
+      const additions = comparison.baseline
+        ? []
+        : [...season.releaseChanges, ...(season.regression ? [season.regression] : [])].map(change => ({
+            ...change,
+            id: randomUUID(),
+            detected_at: detectedAt,
+          }))
+      const earlier = stored[releaseResultIdentity(season.previous)] || []
+      // A season with nothing new keeps its stored list, so readers can tell it was left alone.
+      const changes = additions.length ? [...earlier, ...additions] : earlier
+      if (changes.length) next[releaseResultIdentity(season.current)] = changes
+    }
+    return { store: JSON.stringify(next) !== JSON.stringify(stored) ? next : undefined, result: undefined }
+  })
 }
 
 /** A season's unseen changes in the store; none when it has none. */
@@ -92,18 +104,18 @@ export function unseenReleaseChanges(store: ChangeStore, result: ResultItem): Re
 }
 
 /** Acknowledge explicit event IDs so a concurrent scan cannot clear a newer event. */
-export function reviewReleaseChanges(ids: string[], file = RELEASE_CHANGES_FILE): number {
-  const reviewed = new Set(ids),
-    stored = loadReleaseChanges(file)
-  let count = 0
-  const next: ChangeStore = {}
-  for (const [key, changes] of Object.entries(stored)) {
-    const remaining = changes.filter(change => !reviewed.has(change.id))
-    count += changes.length - remaining.length
-    if (remaining.length) next[key] = remaining.length === changes.length ? changes : remaining
-  }
-  if (count) saveReleaseChanges(file, next)
-  return count
+export function reviewReleaseChanges(ids: string[], file = RELEASE_CHANGES_FILE): Promise<number> {
+  const reviewed = new Set(ids)
+  return changeReleaseChanges(file, stored => {
+    let count = 0
+    const next: ChangeStore = {}
+    for (const [key, changes] of Object.entries(stored)) {
+      const remaining = changes.filter(change => !reviewed.has(change.id))
+      count += changes.length - remaining.length
+      if (remaining.length) next[key] = remaining.length === changes.length ? changes : remaining
+    }
+    return { store: count ? next : undefined, result: count }
+  })
 }
 
 /**
@@ -113,16 +125,17 @@ export function reviewReleaseChanges(ids: string[], file = RELEASE_CHANGES_FILE)
 export function restoreReleaseChanges(
   entries: { key: string; change: ReleaseChange }[],
   file = RELEASE_CHANGES_FILE,
-): number {
-  const stored = { ...loadReleaseChanges(file) }
-  const present = new Set(Object.values(stored).flatMap(changes => changes.map(change => change.id)))
-  let count = 0
-  for (const { key, change } of entries) {
-    if (present.has(change.id)) continue
-    present.add(change.id)
-    stored[key] = [...(stored[key] || []), change].sort((a, b) => a.detected_at.localeCompare(b.detected_at))
-    count++
-  }
-  if (count) saveReleaseChanges(file, stored)
-  return count
+): Promise<number> {
+  return changeReleaseChanges(file, current => {
+    const stored = { ...current }
+    const present = new Set(Object.values(stored).flatMap(changes => changes.map(change => change.id)))
+    let count = 0
+    for (const { key, change } of entries) {
+      if (present.has(change.id)) continue
+      present.add(change.id)
+      stored[key] = [...(stored[key] || []), change].sort((a, b) => a.detected_at.localeCompare(b.detected_at))
+      count++
+    }
+    return { store: count ? stored : undefined, result: count }
+  })
 }

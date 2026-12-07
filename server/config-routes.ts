@@ -1,6 +1,6 @@
 import { removeArrTags } from './arr-tags.js'
 import { cachedJson } from './cached-json.js'
-import { configRevision, integrationConfig, loadConfig, publicConfig } from './config.js'
+import { configRevision, integrationConfig, loadConfig, publicConfig, readOnlyConfig } from './config.js'
 import { saveSettings, testSubmittedIntegration } from './config-service.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
@@ -23,7 +23,7 @@ const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
   route('GET', '/api/config', ({ response }) =>
-    publicSettings.send(response, configRevision(), () => publicConfig(loadConfig())),
+    publicSettings.send(response, configRevision(), () => publicConfig(readOnlyConfig())),
   ),
   route('POST', '/api/config', async ({ request, response }) =>
     sendJson(response, 200, publicConfig(saveSettings(await readJson(request)))),
@@ -50,7 +50,7 @@ export const configRoutes: Route[] = [
   route('POST', '/api/arr-tags/remove', async ({ response }) => {
     if (getState().running)
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
-    const result = await removeArrTags(loadConfig())
+    const result = await removeArrTags(readOnlyConfig())
     const failed = Object.entries(result.errors)
     if (failed.length)
       throw new HttpError(502, failed.map(([name, message]) => `${name}: ${message}`).join('; '), {

@@ -753,8 +753,8 @@ test('results saved under an earlier season scope make the next scan a baseline'
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
-    recordScanHistory: () => ({}) as never,
-    recordReleaseChanges: comparison => {
+    recordScanHistory: async () => ({}) as never,
+    recordReleaseChanges: async comparison => {
       baselines.push(comparison.baseline && !comparison.firstScan)
     },
   })
@@ -765,13 +765,13 @@ test('results saved under an earlier season scope make the next scan a baseline'
     const { results } = currentResults()
     assert.ok(results.length)
     // The private-mode signature results were saved with before the season scope had a version.
-    commitResults(results, new Date().toISOString(), { assessment: `[${preferences},true]` })
+    await commitResults(results, new Date().toISOString(), { assessment: `[${preferences},true]` })
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     // The version before the current one listed, selected or picked other releases.
-    commitResults(currentResults().results, new Date().toISOString(), {
+    await commitResults(currentResults().results, new Date().toISOString(), {
       assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]`,
     })
     resetRuntimeForTests()
@@ -828,8 +828,8 @@ test('results saved before seasons carried part records work without a scan, and
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
-    recordScanHistory: () => ({}) as never,
-    recordReleaseChanges: comparison => {
+    recordScanHistory: async () => ({}) as never,
+    recordReleaseChanges: async comparison => {
       comparisons.push(comparison)
     },
   })
@@ -895,13 +895,13 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
-    recordScanHistory: () => ({}) as never,
+    recordScanHistory: async () => ({}) as never,
     prowlarrIndexers: async (_settings, _fetch, fresh) => {
       reads.push(fresh)
       if (!indexers) throw new Error('Prowlarr is not answering')
       return indexers
     },
-    recordReleaseChanges: comparison => {
+    recordReleaseChanges: async comparison => {
       // A baseline because the settings changed; a first scan is one anyway.
       baseline = comparison.baseline && !comparison.firstScan
     },
