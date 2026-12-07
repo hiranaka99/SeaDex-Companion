@@ -12,6 +12,7 @@ import { currentGeneration } from './config-generation.js'
 import type { StoredPlan } from './download-plans.js'
 import { planDownloads } from './download-preflight.js'
 import { downloadJobs } from './download-jobs.js'
+import { invalidateProgressSnapshot } from './download-progress.js'
 import {
   addDownloadRecord,
   markDownloadRemoved,
@@ -292,6 +293,8 @@ async function submitUnit(
       selections: unit.selections,
     })
     if (storageError) throw storageError
+  } finally {
+    invalidateProgressSnapshot()
   }
 }
 
@@ -337,6 +340,8 @@ async function widenUnit(
       selections: unit.selections,
     })
     if (storageError) throw storageError
+  } finally {
+    invalidateProgressSnapshot()
   }
 }
 

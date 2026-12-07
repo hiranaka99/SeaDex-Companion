@@ -27,6 +27,7 @@ import {
   type DownloadClients,
   type LiveJob,
 } from './download-client-types.js'
+import { currentGeneration } from './config-generation.js'
 import { currentResults } from './current-results.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
@@ -212,14 +213,21 @@ interface ProgressRead {
   live: Map<string, LiveJob>
 }
 
-/** Reads one client once and projects each of its records onto the shared progress view. */
+/** What one client read says about that client's records. */
+interface ClientRead {
+  downloads: Record<string, DownloadProgress>
+  live: Map<string, LiveJob>
+  complete: boolean
+}
+
+/** Reads one client once and projects each of its records onto the progress view. */
 async function readClient(
   config: Config,
   client: DownloadClientAdapter,
   records: OwnedDownloadRecord[],
-  downloads: Record<string, DownloadProgress>,
-  live: Map<string, LiveJob>,
-): Promise<boolean> {
+): Promise<ClientRead> {
+  const downloads: Record<string, DownloadProgress> = {}
+  const live = new Map<string, LiveJob>()
   if (await client.adoptUnconfirmed?.(records)) records = records.map(record => findDownloadRecord(record.id) || record)
   const isBound = (record: OwnedDownloadRecord) =>
     Boolean(record.endpoint && record.endpoint === client.endpointId && record.native_id)
@@ -279,13 +287,14 @@ async function readClient(
       'INFO',
       `Stopped tracking ${retired} ${client.jobNoun}(s) that were never seen in ${client.label}; the client was not changed`,
     )
-  return snapshot.complete
+  return { downloads, live, complete: snapshot.complete }
 }
 
 /**
  * Record-keyed live state for every app-owned acquisition. Reads each configured
- * client once per call; endpoint-mismatched records are reported unbound and are
- * never controlled, and failed reads preserve the persisted last-known phase.
+ * client once per call, all of them at once, and reports them in client order
+ * (torrents first) whichever answers first; endpoint-mismatched records are reported
+ * unbound and are never controlled, and failed reads preserve the persisted last-known phase.
  */
 async function readDownloadProgress(
   config: Config,
@@ -295,15 +304,20 @@ async function readDownloadProgress(
   const downloads: Record<string, DownloadProgress> = {}
   const live = new Map<string, LiveJob>()
   const unavailable: DownloadClient[] = []
-  for (const client of Object.values(clients)) {
-    const complete = await readClient(
-      config,
+  const reads = await Promise.all(
+    Object.values(clients).map(async client => ({
       client,
-      records.filter(record => record.protocol === client.protocol),
-      downloads,
-      live,
-    )
-    if (!complete) unavailable.push(client.client)
+      read: await readClient(
+        config,
+        client,
+        records.filter(record => record.protocol === client.protocol),
+      ),
+    })),
+  )
+  for (const { client, read } of reads) {
+    Object.assign(downloads, read.downloads)
+    for (const [recordId, job] of read.live) live.set(recordId, job)
+    if (!read.complete) unavailable.push(client.client)
   }
   // Read last, so a download seen finishing in this pass already reports that it awaits import.
   for (const view of Object.values(downloads)) {
@@ -365,13 +379,18 @@ async function removeRecord(
   if (!view.capabilities.remove)
     throw new OwnershipError(view.error || 'This download cannot be removed in its current state.')
   // A download the client no longer holds only leaves the ledger. Files stay untouched.
-  if (job) await client.remove(record.native_id, deleteFiles && view.capabilities.remove_files, job)
-  markDownloadRemoved(record.id)
+  try {
+    if (job) await client.remove(record.native_id, deleteFiles && view.capabilities.remove_files, job)
+    markDownloadRemoved(record.id)
+  } finally {
+    invalidateProgressSnapshot()
+  }
 }
 
 /**
- * Removes app-owned acquisitions only. Records bound to a different client endpoint
- * are refused; completed downloads are left for the per-item control surface.
+ * Removes app-owned acquisitions only, after a fresh client read rather than the progress
+ * snapshot. Records bound to a different client endpoint are refused; completed downloads
+ * are left for the per-item control surface.
  */
 export async function cancelRecords(
   config: Config,
@@ -412,7 +431,7 @@ export async function cancelRecords(
   return { ok: failures.length === 0, removed, failures }
 }
 
-/** Single-record controls use the saved ownership and a fresh client read. */
+/** Single-record controls use the saved ownership and a fresh client read, never the progress snapshot. */
 export async function controlRecord(
   config: Config,
   recordId: string,
@@ -428,6 +447,7 @@ export async function controlRecord(
   // An unconfirmed submission is only forgotten; the client is never touched, so nothing it holds is lost.
   if (record.state === 'acceptance_unknown' && action === 'remove') {
     markDownloadRemoved(record.id)
+    invalidateProgressSnapshot()
     client.forgotten?.(record.id)
     log(
       'INFO',
@@ -446,7 +466,60 @@ export async function controlRecord(
   if (action === 'remove') await removeRecord(client, record, view, job, deleteFiles)
   else {
     if (!job?.active) throw new OwnershipError(view.error || client.notControllable)
-    await client.control(record.native_id, action)
+    try {
+      await client.control(record.native_id, action)
+    } finally {
+      invalidateProgressSnapshot()
+    }
   }
   return { ok: true }
+}
+
+/** How long a finished progress read answers later requests, so several open tabs do not each ask the clients. */
+export const PROGRESS_SNAPSHOT_TTL_MS = 1_250
+
+interface ProgressSnapshot {
+  /** The settings generation and client endpoints the read was made against. */
+  key: string
+  read: Promise<AllDownloadProgress>
+  /** When the read finished; unset while it runs. */
+  settledAt?: number
+}
+
+let snapshot: ProgressSnapshot | undefined
+
+function snapshotKey(clients: DownloadClients): string {
+  return [currentGeneration(), ...Object.values(clients).map(client => client.endpointId)].join(' ')
+}
+
+/**
+ * Progress for the polling views. A request that arrives while a read runs shares it, and a read that finished
+ * less than `PROGRESS_SNAPSHOT_TTL_MS` ago answers without asking the clients again. Controls, submissions and
+ * cancellations drop the snapshot (`invalidateProgressSnapshot`), and anything that acts on the clients reads
+ * them afresh instead.
+ */
+export function progressSnapshot(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {
+  const key = snapshotKey(clients)
+  if (
+    snapshot?.key === key &&
+    (snapshot.settledAt === undefined || Date.now() - snapshot.settledAt < PROGRESS_SNAPSHOT_TTL_MS)
+  )
+    return snapshot.read
+  const entry: ProgressSnapshot = { key, read: collectDownloadProgress(config, clients) }
+  snapshot = entry
+  // A read dropped while it ran is never kept, and a failed read is never served again.
+  entry.read.then(
+    () => {
+      if (snapshot === entry) entry.settledAt = Date.now()
+    },
+    () => {
+      if (snapshot === entry) snapshot = undefined
+    },
+  )
+  return entry.read
+}
+
+/** Drops the progress snapshot, including a read still running, so the next request asks the clients. */
+export function invalidateProgressSnapshot(): void {
+  snapshot = undefined
 }

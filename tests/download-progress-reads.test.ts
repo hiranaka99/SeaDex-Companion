@@ -1,0 +1,242 @@
+// How download progress is read: every client at once, one read for concurrent callers, and a short-lived snapshot.
+import assert from 'node:assert/strict'
+import { mock, test } from 'node:test'
+import type { DownloadClients, LiveJob } from '../server/download-client-types.js'
+import { consumePlan } from '../server/download-plans.js'
+import { buildDownloadPlan } from '../server/download-preflight.js'
+import {
+  PROGRESS_SNAPSHOT_TTL_MS,
+  cancelRecords,
+  collectDownloadProgress,
+  controlRecord,
+  invalidateProgressSnapshot,
+  progressSnapshot,
+} from '../server/download-progress.js'
+import { acceptDownloadPlan } from '../server/download-submit.js'
+import type { ResultItem } from '../server/types.js'
+import { addDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
+import { memoryDownloadClients } from './support/download-clients.js'
+import { HASH, baseConfig, purgeTestDataDir, releaseFixture, resultFixture } from './support/download-fixtures.js'
+
+const downloading: LiveJob = {
+  phase: 'downloading',
+  state: 'downloading',
+  progress: 0.5,
+  downloaded: 500,
+  total_size: 1000,
+  speed: 10,
+  capabilities: { pause: true, resume: false, remove: true, remove_files: true },
+  active: true,
+}
+
+async function withLedger(run: () => Promise<void>): Promise<void> {
+  const originalFetch = globalThis.fetch
+  invalidateProgressSnapshot()
+  resetOwnedRuntime()
+  purgeTestDataDir()
+  globalThis.fetch = () => Promise.reject(new Error('unexpected HTTP request'))
+  try {
+    await run()
+  } finally {
+    globalThis.fetch = originalFetch
+    resetOwnedRuntime()
+    purgeTestDataDir()
+  }
+}
+
+/** A torrent and a Usenet download, each held by its in-memory client. */
+function twoDownloads() {
+  const memory = memoryDownloadClients({
+    torrent: { jobs: new Map([[HASH, downloading]]) },
+    usenet: { jobs: new Map([['nzo-1', { ...downloading, phase: 'paused', state: 'Paused' }]]) },
+  })
+  const torrent = addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint: memory.torrent.adapter.endpointId,
+    native_id: HASH,
+    state: 'accepted',
+    source_hash: HASH,
+    category: 'sonarr-anime',
+  })
+  const usenet = addDownloadRecord({
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    endpoint: memory.usenet.adapter.endpointId,
+    native_id: 'nzo-1',
+    state: 'accepted',
+    source_hash: 'b'.repeat(40),
+    category: 'sonarr-anime',
+  })
+  return { memory, torrent, usenet }
+}
+
+/**
+ * Wraps each client's read so it answers only once `open` reads are waiting at the same time, the Usenet client
+ * first. Counts every read the clients are asked for.
+ */
+function heldReads(clients: DownloadClients, open: number): { clients: DownloadClients; reads: () => number } {
+  let count = 0
+  let held: (() => void)[] = []
+  const hold = (client: DownloadClients['torrent']): DownloadClients['torrent'] => ({
+    ...client,
+    read: records => {
+      count++
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`only ${held.length} of ${open} reads were open at once`)), 500)
+        held.push(() => {
+          clearTimeout(timer)
+          resolve(client.read(records))
+        })
+        if (held.length === open) {
+          const releasing = held.reverse()
+          held = []
+          for (const release of releasing) release()
+        }
+      })
+    },
+  })
+  return { clients: { torrent: hold(clients.torrent), usenet: hold(clients.usenet) }, reads: () => count }
+}
+
+test('progress asks every client at once and reports torrents before Usenet, as one client after the other would', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory, torrent, usenet } = twoDownloads()
+    // The first read saves each download's phase; the reads compared below change nothing.
+    await collectDownloadProgress(config, memory.clients)
+    const expected = await collectDownloadProgress(config, memory.clients)
+    assert.deepEqual(Object.keys(expected.downloads), [torrent.id, usenet.id])
+
+    const held = heldReads(memory.clients, 2)
+    const progress = await collectDownloadProgress(config, held.clients)
+    assert.equal(held.reads(), 2)
+    assert.deepEqual(progress, expected)
+    assert.deepEqual(Object.keys(progress.downloads), [torrent.id, usenet.id])
+    assert.equal(progress.downloads[usenet.id].phase, 'paused')
+  })
+})
+
+test('clients that cannot be read are named torrent first, whichever answers first', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory } = twoDownloads()
+    memory.torrent.readComplete = false
+    memory.usenet.readComplete = false
+    const progress = await collectDownloadProgress(config, heldReads(memory.clients, 2).clients)
+    assert.deepEqual(progress.unavailable_clients, ['qbittorrent', 'sabnzbd'])
+  })
+})
+
+test('progress requests that arrive while a read runs share that read', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory, torrent } = twoDownloads()
+    const held = heldReads(memory.clients, 2)
+    const answers = await Promise.all([1, 2, 3].map(() => progressSnapshot(config, held.clients)))
+    assert.equal(held.reads(), 2, 'One read of each client for all three requests')
+    for (const answer of answers) assert.equal(answer.downloads[torrent.id].phase, 'downloading')
+  })
+})
+
+test('a progress request soon after a read is answered from that read, and a later one asks the clients again', async () => {
+  await withLedger(async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    try {
+      const config = baseConfig()
+      const { memory, torrent } = twoDownloads()
+      const held = heldReads(memory.clients, 1)
+      assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'downloading')
+      memory.torrent.jobs.set(HASH, { ...downloading, phase: 'paused', state: 'pausedDL' })
+
+      mock.timers.tick(PROGRESS_SNAPSHOT_TTL_MS - 1)
+      assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'downloading')
+      assert.equal(held.reads(), 2, 'Served from the snapshot')
+
+      mock.timers.tick(1)
+      assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'paused')
+      assert.equal(held.reads(), 4)
+    } finally {
+      mock.timers.reset()
+    }
+  })
+})
+
+test('a control or a cancellation drops the snapshot, so the next progress request shows its effect', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory, torrent, usenet } = twoDownloads()
+    assert.equal((await progressSnapshot(config, memory.clients)).downloads[torrent.id].phase, 'downloading')
+
+    await controlRecord(config, torrent.id, 'pause', false, memory.clients)
+    assert.equal((await progressSnapshot(config, memory.clients)).downloads[torrent.id].phase, 'paused')
+
+    await cancelRecords(config, [usenet.id], false, memory.clients)
+    assert.deepEqual(Object.keys((await progressSnapshot(config, memory.clients)).downloads), [torrent.id])
+
+    await controlRecord(config, torrent.id, 'remove', false, memory.clients)
+    assert.deepEqual((await progressSnapshot(config, memory.clients)).downloads, {})
+  })
+})
+
+test('a submission drops the snapshot, so the next progress request lists the new download', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const memory = memoryDownloadClients()
+    assert.deepEqual((await progressSnapshot(config, memory.clients)).downloads, {})
+
+    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
+      results,
+      clients: memory.clients,
+    })
+    const { completion } = await acceptDownloadPlan(
+      config,
+      consumePlan(built.plan.id)!,
+      undefined,
+      results,
+      memory.clients,
+    )
+    await completion
+    const listed = Object.values((await progressSnapshot(config, memory.clients)).downloads)
+    assert.deepEqual(
+      listed.map(view => [view.source_hash, view.phase]),
+      [[HASH, 'downloading']],
+    )
+  })
+})
+
+test('removal and cancellation act on a fresh client read, never on the snapshot', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory, torrent, usenet } = twoDownloads()
+    const snapshot = await progressSnapshot(config, memory.clients)
+    assert.ok(snapshot.downloads[torrent.id].capabilities.remove && snapshot.downloads[usenet.id].capabilities.remove)
+    // Both downloads leave their clients after the snapshot was taken.
+    memory.torrent.jobs.clear()
+    memory.usenet.jobs.clear()
+
+    await controlRecord(config, torrent.id, 'remove', true, memory.clients)
+    await cancelRecords(config, [usenet.id], true, memory.clients)
+    assert.deepEqual(memory.torrent.removed, [], 'A torrent the client no longer holds is never sent a deletion')
+    assert.deepEqual(memory.usenet.removed, [], 'A job the client no longer holds is never sent a deletion')
+  })
+})
+
+test('a read dropped while it runs is not kept for later requests', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory, torrent } = twoDownloads()
+    const held = heldReads(memory.clients, 2)
+    const running = progressSnapshot(config, held.clients)
+    invalidateProgressSnapshot()
+    memory.torrent.jobs.set(HASH, { ...downloading, phase: 'paused', state: 'pausedDL' })
+    const [first, second] = await Promise.all([running, progressSnapshot(config, held.clients)])
+    assert.equal(held.reads(), 4)
+    assert.equal(first.downloads[torrent.id].phase, 'paused')
+    assert.equal(second.downloads[torrent.id].phase, 'paused')
+    assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'paused')
+    assert.equal(held.reads(), 4, 'The read that started after the drop is the one kept')
+  })
+})
