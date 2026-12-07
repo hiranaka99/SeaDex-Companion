@@ -428,9 +428,9 @@ test('the same anime in two instances stays two results, two cards, and two sour
     anilist: stubAniList({
       chain: [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
     }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
-    recordScanHistory: () => ({}) as never,
+    recordScanHistory: async () => ({}) as never,
     onScanFinished: () => {},
   }
   try {
@@ -585,9 +585,9 @@ async function scopedScan(routes: Record<string, unknown>, config: Config, scope
     await createScanService({
       seadexBest: async () => new Map(),
       anilist: stubAniList({ chain: [] }),
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
-      recordScanHistory: () => ({}) as never,
+      recordScanHistory: async () => ({}) as never,
       onScanFinished: () => {},
     }).run(config, 'manual', scope)
     // Status tags are written after the scan unlocks.
@@ -603,7 +603,7 @@ const loadedTitles = () => [...new Set(currentResults().results.map(result => re
 
 test('a scoped scan of a few titles reads only those titles from Sonarr and Radarr', async () => {
   resetRuntimeForTests()
-  seedResults([])
+  await seedResults([])
   const routes = {
     ...sonarrRoutes('sonarr', [series(10, 'Named Anime'), series(11, 'Other Anime')]),
     ...radarrRoutes('radarr', [movie(20), movie(21)]),
@@ -615,14 +615,14 @@ test('a scoped scan of a few titles reads only those titles from Sonarr and Rada
     assert.ok(calls.includes('GET radarr/api/v3/movie/20'))
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
   } finally {
-    seedResults([])
+    await seedResults([])
     resetRuntimeForTests()
   }
 })
 
 test('a title read on its own is held to the library scope like one read from the whole catalog', async () => {
   resetRuntimeForTests()
-  seedResults([])
+  await seedResults([])
   const review = { id: 7, label: 'seadex-review' }
   const routes = {
     ...sonarrRoutes(
@@ -668,14 +668,14 @@ test('a title read on its own is held to the library scope like one read from th
       'A status tag left on a title outside the scope is removed',
     )
   } finally {
-    seedResults([])
+    await seedResults([])
     resetRuntimeForTests()
   }
 })
 
 test('a named title deleted from Sonarr or Radarr loses its results without failing the scan', async () => {
   resetRuntimeForTests()
-  seedResults([])
+  await seedResults([])
   const shows = [series(10, 'Named Anime'), series(12, 'Deleted Anime')]
   const movies = [movie(20), movie(22)]
   const config = radarr(sonarr())
@@ -690,14 +690,14 @@ test('a named title deleted from Sonarr or Radarr loses its results without fail
     assert.deepEqual(getState().source_errors, {}, 'A deleted title is no integration error')
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
   } finally {
-    seedResults([])
+    await seedResults([])
     resetRuntimeForTests()
   }
 })
 
 test('a scoped scan naming more titles than the direct-read limit reads the whole catalog once', async () => {
   resetRuntimeForTests()
-  seedResults([])
+  await seedResults([])
   const ids = Array.from({ length: DIRECT_READ_LIMIT + 1 }, (_, index) => index + 1)
   const routes = {
     ...sonarrRoutes(
@@ -724,14 +724,14 @@ test('a scoped scan naming more titles than the direct-read limit reads the whol
     )
     assert.equal(loadedTitles().length, ids.length * 2)
   } finally {
-    seedResults([])
+    await seedResults([])
     resetRuntimeForTests()
   }
 })
 
 test('an additional instance reads the titles a scoped scan names one by one too', async () => {
   resetRuntimeForTests()
-  seedResults([])
+  await seedResults([])
   const config = applyConfigUpdate(radarr(sonarr()), {
     arr_instances: [
       additionalInstance(),
@@ -751,7 +751,7 @@ test('an additional instance reads the titles a scoped scan names one by one too
     assert.ok(calls.includes('GET radarr2/api/v3/movie/21'))
     assert.deepEqual(loadedTitles(), ['Radarr@films2:item21', 'Sonarr@uhd4k:item10'])
   } finally {
-    seedResults([])
+    await seedResults([])
     resetRuntimeForTests()
   }
 })
@@ -847,7 +847,7 @@ test("a scan's status-tag sync reuses the tags its library load read", async () 
       await createScanService({
         seadexBest: async () => new Map(),
         anilist: stubAniList({ chain: [] }),
-        recordReleaseChanges: () => {},
+        recordReleaseChanges: async () => {},
         autoNotifyNew: async () => 0,
         recordScanHistory: () => ({}) as never,
         onScanFinished: () => {},

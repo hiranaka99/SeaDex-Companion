@@ -3,7 +3,7 @@ import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { withArrApi } from './library.js'
 import { configuredArrInstances, parseLibraryKey, type ArrInstance } from '../shared/arr-instances.js'
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import {
   beginLedgerBatch,
   downloadRecords,
@@ -99,7 +99,7 @@ export interface SettleDependencies {
 }
 
 const settleDefaults: SettleDependencies = {
-  rejectCandidate: (sourceId, entryId) => rejectSearchCandidate(loadConfig(), sourceId, entryId),
+  rejectCandidate: (sourceId, entryId) => rejectSearchCandidate(readOnlyConfig(), sourceId, entryId),
 }
 
 /**

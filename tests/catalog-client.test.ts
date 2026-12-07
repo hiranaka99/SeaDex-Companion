@@ -461,14 +461,14 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
     ],
     anilist: stubAniList({ chain: () => [{ season: 1, id: 2, ids: [2], parts: [{ id: 2, episodeCount: 1 }] }] }),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
-    recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       buildScanHistoryEntry(comparison, runAt, trigger, metadata),
   })
   try {
     setState({ error: null })
-    seedResults([])
+    await seedResults([])
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
     const first = currentResults().results
@@ -496,7 +496,7 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
     )
   } finally {
     setState(before)
-    seedResults([])
+    await seedResults([])
   }
 })
 
@@ -538,12 +538,12 @@ test('scan cancellation interrupts catalog backoff and the library loading along
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage }),
     localItems: library.load,
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
   })
   try {
-    seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+    await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
     const previous = committedResults()
     const pending = service.run(DEFAULT_CONFIG)
     await ready
@@ -558,7 +558,7 @@ test('scan cancellation interrupts catalog backoff and the library loading along
     assert.deepEqual(history?.changes, [], 'A cancelled scan compares the previous results with themselves')
   } finally {
     setState(before)
-    seedResults([])
+    await seedResults([])
   }
 })
 
@@ -574,12 +574,12 @@ test('exhausted catalog retries stop the library loading alongside, preserve pre
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage: client.loadPage }),
     localItems: library.load,
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
   })
   try {
-    seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+    await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
     const previous = committedResults()
     await service.run(DEFAULT_CONFIG, 'scheduled')
     assert.equal(client.calls(), 3)
@@ -594,7 +594,7 @@ test('exhausted catalog retries stop the library loading alongside, preserve pre
     assert.deepEqual(history?.changes, [])
   } finally {
     setState(before)
-    seedResults([])
+    await seedResults([])
   }
 })
 

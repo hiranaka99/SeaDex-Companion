@@ -328,7 +328,7 @@ describe('release selection and combined cours', () => {
           return []
         },
       }),
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
 
@@ -361,7 +361,7 @@ describe('release selection and combined cours', () => {
       localItems: async () => {
         throw new Error('Sonarr unavailable')
       },
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
     assert.deepEqual(committedResults(), previous, 'A failed scan commits nothing')
@@ -370,7 +370,7 @@ describe('release selection and combined cours', () => {
   })
 
   test('preserves prior results when a scan is cancelled', async () => {
-    seedResults([{ key: 'old', title: 'Preserved' }], 'before')
+    await seedResults([{ key: 'old', title: 'Preserved' }], 'before')
     const previous = committedResults()
     let releaseScan!: () => void
     const blocked = new Promise<void>(resolve => {
@@ -382,7 +382,7 @@ describe('release selection and combined cours', () => {
         return new Map()
       },
       localItems: async () => [],
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
     assert.equal(cancelScan(), true)
@@ -394,7 +394,7 @@ describe('release selection and combined cours', () => {
   })
 
   test('retains unscanned titles during an incremental webhook scan', async () => {
-    seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
+    await seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
     await createScanService({
       seadexBest: async () => new Map(),
       localItems: async (_config, scope) => {
@@ -402,7 +402,7 @@ describe('release selection and combined cours', () => {
         return [{ arr: 'Sonarr', id: 2, title: 'New', seasons: { 1: { groups: [], size: 0 } } }]
       },
       anilist: stubAniList({ chain: [] }),
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2] })
     assert.deepEqual(
@@ -412,7 +412,7 @@ describe('release selection and combined cours', () => {
   })
 
   test('preserves results from an unavailable integration', async () => {
-    seedResults([{ key: 'radarr-old', library_key: 'Radarr:item1', title: 'Movie', arr: 'Radarr' }])
+    await seedResults([{ key: 'radarr-old', library_key: 'Radarr:item1', title: 'Movie', arr: 'Radarr' }])
     const originalFetch = globalThis.fetch
     globalThis.fetch = async (input: string | URL | Request) => {
       if (String(input).includes('radarr')) return new Response('offline', { status: 503 })
@@ -422,7 +422,7 @@ describe('release selection and combined cours', () => {
     try {
       await createScanService({
         seadexBest: async () => new Map(),
-        recordReleaseChanges: () => {},
+        recordReleaseChanges: async () => {},
         autoNotifyNew: async () => 0,
       }).run({
         ...DEFAULT_CONFIG,
@@ -708,7 +708,7 @@ async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], ite
     seadexBest: async () => best,
     localItems: async () => items,
     anilist: stubAniList({ chain }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
   }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
 }

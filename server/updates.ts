@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync } from 'node:fs'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { stampedFile } from './file-version.js'
 import { HttpError } from './http-error.js'
 import { api } from './http.js'
 import {
@@ -70,6 +72,15 @@ interface ReleaseCheck {
 
 const managed = () => process.env[LAUNCHER_ENV] === '1'
 const imageRoot = () => process.env[IMAGE_ROOT_ENV] || BASE_DIR
+
+let imageVersionRead: { root: string; version: string } | null = null
+
+/** The Docker image's own version. The image never changes while it runs, so its package file is read once. */
+function imageVersion(): string {
+  const root = imageRoot()
+  if (imageVersionRead?.root !== root) imageVersionRead = { root, version: packageVersion(root) }
+  return imageVersionRead.version
+}
 
 function imageRuntime(): RuntimeIdentity | null {
   const value = readJsonFile(join(imageRoot(), RUNTIME_IDENTITY_FILE))
@@ -206,9 +217,12 @@ async function cachedRelease(fresh = false): Promise<ReleaseCheck> {
   return updateCheckInFlight
 }
 
-/** The last failed install, while it still explains why the app is older than the release. */
-function lastFailure(): BundleFailure | null {
-  const value = readJsonFile(failureFile(DATA_DIR)) as Partial<BundleFailure> | null
+/**
+ * The last failed install, while it still explains why the app is older than the release. The file is parsed again
+ * only when the launcher replaces or removes it.
+ */
+const failureRecord = stampedFile((file): BundleFailure | null => {
+  const value = readJsonFile(file) as Partial<BundleFailure> | null
   if (!value || typeof value.version !== 'string' || compareVersions(value.version, APP_VERSION) <= 0) return null
   return {
     version: value.version,
@@ -216,14 +230,14 @@ function lastFailure(): BundleFailure | null {
     reason: String(value.reason || ''),
     at: String(value.at || ''),
   }
-}
+})
 
 export function updateStatus(): UpdateStatus {
   return {
     current: APP_VERSION,
-    image: packageVersion(imageRoot()),
+    image: imageVersion(),
     managed: managed(),
-    last_failure: lastFailure(),
+    last_failure: failureRecord.read(failureFile(DATA_DIR)),
   }
 }
 
@@ -239,8 +253,8 @@ export async function checkForUpdates(): Promise<UpdateInfo> {
 }
 
 /** Lays out a verified bundle beside the active one; the launcher switches on restart. */
-function stageBundle(manifest: UpdateManifest, archive: Buffer): void {
-  const entries = unpackTarGz(archive)
+async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<void> {
+  const entries = await unpackTarGz(archive)
   const files = new Map(entries.map(entry => [entry.path, entry.data]))
   for (const entry of entries) {
     const top = entry.path.split('/')[0]
@@ -257,15 +271,13 @@ function stageBundle(manifest: UpdateManifest, archive: Buffer): void {
   const target = bundleDir(DATA_DIR, manifest.version)
   const staging = join(updatesDir(DATA_DIR), `.staging-${manifest.version}-${randomBytes(4).toString('hex')}`)
   try {
-    for (const entry of entries) {
-      const path = join(staging, ...entry.path.split('/'))
-      mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, entry.data)
-    }
-    rmSync(target, { recursive: true, force: true })
-    renameSync(staging, target)
+    const paths = entries.map(entry => join(staging, ...entry.path.split('/')))
+    for (const dir of new Set(paths.map(path => dirname(path)))) await mkdir(dir, { recursive: true })
+    for (const [index, path] of paths.entries()) await writeFile(path, entries[index].data)
+    await rm(target, { recursive: true, force: true })
+    await rename(staging, target)
   } catch (error) {
-    rmSync(staging, { recursive: true, force: true })
+    await rm(staging, { recursive: true, force: true })
     throw error
   }
 }
@@ -304,7 +316,7 @@ export async function installUpdate(): Promise<{ version: string }> {
     )
       throw new HttpError(502, 'The downloaded update did not match its checksum; nothing was changed')
     try {
-      stageBundle(manifest, archive)
+      await stageBundle(manifest, archive)
     } catch (error) {
       throw new HttpError(502, `Could not install the update: ${errorMessage(error)}`)
     }

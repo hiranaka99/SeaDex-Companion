@@ -73,7 +73,7 @@ export interface AniListStubOptions {
     targets: AniListWarmTargets,
     onLookup?: (title: string, done: number, total: number) => void,
   ) => void | Promise<void>
-  onFlush?: () => boolean
+  onSave?: () => boolean
 }
 
 /** Lightweight AniList stub for non-AniList scan tests that do not exercise GraphQL or caching. */
@@ -106,6 +106,6 @@ export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
       const groupId = chain[0]?.id ?? request.mappingId ?? options.cachedIds?.[request.title] ?? firstManualId ?? null
       return { chain, matches, groupId }
     },
-    flush: () => options.onFlush?.() ?? false,
+    save: async () => options.onSave?.() ?? false,
   }
 }

@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
 import { authRoutes } from './auth-routes.js'
 import { qbEndpointId } from './client-identity.js'
-import { loadConfig, migrateConfig } from './config.js'
+import { migrateConfig, readOnlyConfig } from './config.js'
 import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
 import { downloadRecords, migrateOwnedDownloads } from './download-store.js'
 import { HttpError } from './http-error.js'
 import { clientAddress, sendJson } from './http-response.js'
-import { LAUNCHER_ENV, READY_MESSAGE, RESTART_EXIT_CODE } from './launcher.js'
+import { LAUNCHER_ENV, READY_MESSAGE } from './launcher.js'
 import { libraryRoutes } from './library-routes.js'
 import { onRestartRequest } from './lifecycle.js'
 import { log } from './logging.js'
@@ -20,6 +20,7 @@ import { DATA_DIR, STATIC_DIR } from './paths.js'
 import { committedResults } from './current-results.js'
 import { routeTable } from './router.js'
 import { scanRoutes } from './scan-routes.js'
+import { shutDown } from './shutdown.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
 import { staticFiles } from './static-files.js'
@@ -59,7 +60,7 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 
 export function makeServer() {
   migrateConfig()
-  const config = loadConfig()
+  const config = readOnlyConfig()
   // Cached observations and search results stored for other settings are dropped as the stores are read.
   usenetRuntime().configChanged(undefined, config)
   try {
@@ -118,7 +119,7 @@ export function closeServer(server: Server, done: (error?: Error) => void): void
 }
 
 function reportRestoredState(): void {
-  const config = loadConfig()
+  const config = readOnlyConfig()
   const saved = committedResults().results
   log(
     'INFO',
@@ -136,7 +137,7 @@ function main(): void {
   const scheduler = startScheduler()
   const server = makeServer()
   let shuttingDown = false
-  // A restart exits with the launcher's restart code whatever else fails, so the
+  // A restart exits with the launcher's restart code whatever else fails (`shutDown`), so the
   // launcher starts the newly installed version instead of stopping the container.
   const shutdown = (signal: string, restart = false) => {
     if (shuttingDown) return
@@ -145,28 +146,26 @@ function main(): void {
     clearInterval(scheduler)
     // No sweep starts more lookups while the server finishes the requests under way.
     usenet.shutdown()
-    const deadline = setTimeout(() => {
-      log('ERROR', 'Graceful shutdown timed out')
-      process.exit(restart ? RESTART_EXIT_CODE : 1)
-    }, 10_000)
-    deadline.unref()
-    closeServer(server, error => {
-      clearTimeout(deadline)
-      if (error) log('ERROR', `Shutdown failed: ${error.message}`)
-      else log('INFO', 'Server stopped')
-      try {
-        downloadJobs.flush()
-      } catch (error) {
-        log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
-      }
-      try {
-        anilistRuntime().flush()
-      } catch (error) {
-        log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
-      }
-      const usenetSaved = usenet.flush()
-      process.exit(restart ? RESTART_EXIT_CODE : error || !usenetSaved ? 1 : 0)
-    })
+    shutDown(
+      {
+        close: done => closeServer(server, done),
+        flush: () => {
+          try {
+            downloadJobs.flush()
+          } catch (error) {
+            log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
+          }
+          try {
+            anilistRuntime().flush()
+          } catch (error) {
+            log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
+          }
+          return usenet.flush()
+        },
+        exit: code => process.exit(code),
+      },
+      restart,
+    )
   }
   if (process.env[LAUNCHER_ENV] === '1') onRestartRequest(() => shutdown('restart', true))
   process.once('SIGINT', () => shutdown('SIGINT'))

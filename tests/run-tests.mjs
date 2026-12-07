@@ -25,11 +25,19 @@ const dataDir = mkdtempSync(join(tmpdir(), 'seadex-tests-'))
 try {
   const files = chosen.map(file => join('dist', 'tests', file))
   const quiet = reporter.length > 0
-  const child = spawn(process.execPath, ['--test', '--experimental-test-isolation=none', ...reporter, ...files], {
-    env: { ...process.env, DATA_DIR: dataDir },
-    stdio: quiet ? ['inherit', 'pipe', 'pipe'] : 'inherit',
-    windowsHide: true,
-  })
+  // A test still waiting after 30 seconds (the slowest take about 2) fails by name, and the run then exits even if a
+  // timer or server it left behind would keep the process alive, so a stuck test cannot hang the whole run.
+  const hangGuard = ['--test-timeout=30000', '--test-force-exit']
+  const child = spawn(
+    process.execPath,
+    ['--test', '--experimental-test-isolation=none', ...hangGuard, ...reporter, ...files],
+    {
+      // NODE_ENV=test makes the server freeze what it shares with read-only readers, so a test that modifies it fails.
+      env: { ...process.env, DATA_DIR: dataDir, NODE_ENV: 'test' },
+      stdio: quiet ? ['inherit', 'pipe', 'pipe'] : 'inherit',
+      windowsHide: true,
+    },
+  )
   if (quiet) {
     // A line `server/logging.ts` writes ("2026-11-28 12:00:00 [INFO] …"), which can follow the reporter's dots.
     const appLog = /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[(?:INFO|WARNING|ERROR)\] .*$/

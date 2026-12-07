@@ -1258,7 +1258,7 @@ test('the availability response and the review carry no download reference, no k
   const results = [privateRow('Alpha'), privateRow('Beta')]
   const rows = [row('Alpha'), row('Beta')]
   storeConfig(t, config())
-  seedResults(results)
+  await seedResults(results)
   t.after(() => seedResults([]))
 
   const availability = async (work: Record<string, unknown> = {}) => {
