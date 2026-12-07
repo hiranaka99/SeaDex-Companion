@@ -1,3 +1,4 @@
+import { liveChanged } from './live-changes.js'
 import type { ScanState } from './types.js'
 
 export const scanState: ScanState = {
@@ -17,8 +18,10 @@ export const autocheckState: { next: number | null; signature: string; pending: 
   pending: false,
 }
 
+/** Changes the scan state, and tells the event stream the status changed. */
 export function setState(values: Partial<ScanState>): void {
   Object.assign(scanState, values)
+  liveChanged('status')
 }
 
 export function getState(): ScanState {

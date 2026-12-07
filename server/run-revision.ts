@@ -14,10 +14,14 @@ export interface RunRevision {
   current(): string
 }
 
-export function runRevision(): RunRevision {
+/** A new revision at 0; `bumped`, when given, is called after every bump, as to tell others of the change. */
+export function runRevision(bumped?: () => void): RunRevision {
   let count = 0
   return {
-    bump: () => void (count += 1),
+    bump: () => {
+      count += 1
+      bumped?.()
+    },
     current: () => `${bootId}:${count}`,
   }
 }

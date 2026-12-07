@@ -48,6 +48,34 @@ function settingsChangedSinceScan(): boolean {
   return settingsFlag.changed
 }
 
+/** What the status endpoint answers and every `status` event of the event stream carries. */
+export function currentStatus(): Status {
+  const state = getState()
+  return {
+    running: state.running,
+    progress: state.progress,
+    total: state.total,
+    message: state.message,
+    error: state.error,
+    cancelled: state.cancelled,
+    trigger: state.trigger,
+    source_errors: state.source_errors,
+    last_run: committedLastRun(),
+    next_check: autocheckState.next,
+    usenet_prefetch: usenetPrefetchProgress(),
+    results_revision: resultsRevision(),
+    settings_changed: !state.running && settingsChangedSinceScan(),
+    webhook_scan: {
+      queued: webhookScanState.dueAt !== null,
+      due_at: webhookScanState.dueAt,
+      sources: [...webhookScanState.sources],
+    },
+    // Read from memory, so the polling views learn of downloads and bulk jobs without asking the clients.
+    active_downloads: activeDownloads(),
+    active_download_job_id: downloadJobs.activeId(),
+  } satisfies Status
+}
+
 /** The scan scope of the title a library key names, or null when no instance or saved result knows the title. */
 function titleScope(config: Config, libraryKey: string): ScanScope | null {
   if (!currentResults().results.some(result => result.library_key === libraryKey)) return null
@@ -87,32 +115,7 @@ export function createScanRoutes(
       },
       'public',
     ),
-    route('GET', '/api/status', ({ response }) => {
-      const state = getState()
-      sendJson(response, 200, {
-        running: state.running,
-        progress: state.progress,
-        total: state.total,
-        message: state.message,
-        error: state.error,
-        cancelled: state.cancelled,
-        trigger: state.trigger,
-        source_errors: state.source_errors,
-        last_run: committedLastRun(),
-        next_check: autocheckState.next,
-        usenet_prefetch: usenetPrefetchProgress(),
-        results_revision: resultsRevision(),
-        settings_changed: !state.running && settingsChangedSinceScan(),
-        webhook_scan: {
-          queued: webhookScanState.dueAt !== null,
-          due_at: webhookScanState.dueAt,
-          sources: [...webhookScanState.sources],
-        },
-        // Read from memory, so the polling views learn of downloads and bulk jobs without asking the clients.
-        active_downloads: activeDownloads(),
-        active_download_job_id: downloadJobs.activeId(),
-      } satisfies Status)
-    }),
+    route('GET', '/api/status', ({ response }) => sendJson(response, 200, currentStatus())),
     route('POST', '/api/scan', async ({ request, response }) => {
       // A library key scans that one title, as after a manual match fix; without one the whole library is scanned.
       const { library_key: libraryKey } = await readJson(request)
