@@ -9,6 +9,36 @@ export type IntegrationService = Service | `arr:${string}`
 /** The settings form: the saved configuration, edited in place. */
 export type ConfigDraft = Partial<Config>
 
+/** Changes one setting of the draft. */
+export type DraftSetter = <K extends keyof ConfigDraft>(name: K, value: ConfigDraft[K]) => void
+
+/** Equal as JSON would have them: by value, with properties set to undefined left out. */
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) !== Array.isArray(right)) return false
+  const defined = (value: object) => Object.entries(value).filter(([, item]) => item !== undefined)
+  const leftEntries = defined(left)
+  const rightValues = new Map(defined(right))
+  return (
+    leftEntries.length === rightValues.size &&
+    leftEntries.every(([key, item]) => rightValues.has(key) && sameValue(item, rightValues.get(key)))
+  )
+}
+
+/**
+ * Whether a draft still holds the saved settings. Settings left untouched keep their objects, so only the ones
+ * edited are compared by value: a keystroke never serializes the whole form.
+ */
+export const sameDraft = (saved: ConfigDraft, draft: ConfigDraft): boolean => sameValue(saved, draft)
+
+/** The settings one part of the form shows, and only those. */
+export function pickDraft<K extends keyof ConfigDraft>(draft: ConfigDraft, keys: readonly K[]): Pick<ConfigDraft, K> {
+  const slice = {} as Pick<ConfigDraft, K>
+  for (const key of keys) slice[key] = draft[key]
+  return slice
+}
+
 interface ServiceDefinition {
   label: string
   /** Settings named after this prefix belong to the service; changing one voids its last connection test. */
