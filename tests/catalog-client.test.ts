@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createCatalogClient } from '../server/catalog-client.js'
-import { seadexBest } from '../server/catalog.js'
+import { privateTrackers, seadexBest } from '../server/catalog.js'
+import { labelledEpisodes } from '../server/episode-map.js'
 import { filesSourceId } from '../server/source-files.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
@@ -11,6 +12,7 @@ import { createScanService } from '../server/scan.js'
 import { committedResults, currentResults } from '../server/current-results.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 const pageData = (totalPages = 1, id = 42) => ({ totalPages, items: [{ alID: id }] })
 
@@ -529,4 +531,66 @@ test('a private-tracker release is identified by every file of its torrent', asy
     },
   ])
   assert.equal(visible.private_sources, undefined, 'A torrent with its info hash is no private source')
+})
+
+/**
+ * The catalog of `readCatalog`, with every reading of an upload's file names recorded by the first letter of its info
+ * hash, and the episodes read as file names give them.
+ */
+async function readCatalogCounting(entries: Record<number, ReturnType<typeof listedTorrent>[]>) {
+  const read: string[] = []
+  const catalog = await seadexBest({
+    loadPage: async () => ({
+      totalPages: 1,
+      items: Object.entries(entries).map(([alID, trs]) => ({ alID: Number(alID), expand: { trs } })),
+    }),
+    labelledEpisodes: release => {
+      read.push(release.source_files?.[0]?.name.at(-5) ?? '?')
+      return labelledEpisodes(release)
+    },
+  })
+  return { catalog, read }
+}
+
+test('an entry merges its complementary uploads when a title first reads it, reading file names only where uploads may complement', async () => {
+  const { catalog, read } = await readCatalogCounting({
+    1: [
+      listedTorrent('a'.repeat(40), ['Show S01E01 a.mkv']),
+      listedTorrent('b'.repeat(40), ['Show S01E02 b.mkv']),
+      listedTorrent('c'.repeat(40), ['Show S01E01 c.mkv'], { releaseGroup: 'Alone' }),
+      listedTorrent('d'.repeat(40), ['Show S01E01 d.mkv'], { tracker: 'Other' }),
+    ],
+    2: [listedTorrent('e'.repeat(40), ['Show S01E01 e.mkv']), listedTorrent('f'.repeat(40), ['Show S01E02 f.mkv'])],
+  })
+  assert.deepEqual(read, [], 'Loading the catalog reads no file names')
+  const releases = catalog.get(1)!.releases
+  assert.deepEqual(
+    releases.map(release => release.info_hashes.map(hash => hash[0]).join('')),
+    ['ab', 'c', 'd'],
+  )
+  assert.deepEqual(read, ['a', 'b'], 'Only the uploads of one group on one tracker are read')
+  assert.equal(catalog.get(1)!.releases, releases, 'The entry is merged once')
+  assert.deepEqual(read, ['a', 'b'], 'Entry 2, which no title read, is never merged')
+})
+
+test("the catalog's private trackers are those its merged releases name, read without merging where uploads tell", async () => {
+  const { catalog, read } = await readCatalogCounting({
+    // Two private uploads of AB merge into one private release.
+    1: [
+      listedTorrent('<redacted>', ['Show S01E01 a.mkv'], { tracker: 'AB' }),
+      listedTorrent('<redacted>', ['Show S01E02 b.mkv'], { tracker: 'AB' }),
+      listedTorrent('c'.repeat(40), ['Show S01E01 c.mkv'], { tracker: 'Nyaa' }),
+    ],
+    // A private upload complementing a public one makes one public release; overlapping ones stay apart.
+    2: [
+      listedTorrent('<redacted>', ['Show S01E01 d.mkv'], { tracker: 'Mixed' }),
+      listedTorrent('e'.repeat(40), ['Show S01E02 e.mkv'], { tracker: 'Mixed' }),
+      listedTorrent('<redacted>', ['Show S01E01 f.mkv'], { tracker: 'Apart' }),
+      listedTorrent('0'.repeat(40), ['Show S01E01 g.mkv'], { tracker: 'Apart' }),
+    ],
+  })
+  assert.deepEqual(privateTrackers(catalog.get(1)!), ['ab'])
+  assert.deepEqual(read, [], 'Uploads that are all private or all public need no file names read')
+  assert.deepEqual(privateTrackers(catalog.get(2)!), ['apart'])
+  assert.deepEqual(privateTrackers(seadexEntry(catalog.get(2)!.releases)), ['apart'])
 })
