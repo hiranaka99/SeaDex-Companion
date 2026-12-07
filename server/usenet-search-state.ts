@@ -10,7 +10,7 @@ import type {
   UsenetHashAvailability,
   UsenetProof,
 } from '../shared/usenet-contracts.js'
-import type { SearchRecord, StoredCandidate } from './usenet-search-store.js'
+import type { PeekedCandidate, PeekedRecord } from './usenet-search-store.js'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -59,7 +59,7 @@ const SENT_AUTOMATICALLY: ReadonlySet<UsenetProof> = new Set<UsenetProof>(['exac
  * How a stored candidate counts right now. `graded`: its NZB was read and is no proof, or cannot be read at
  * all, which is the post's fault. `blocked`: its indexer could not send it, and may be asked again later.
  */
-export function standing(candidate: StoredCandidate, now: number): Standing {
+export function standing(candidate: PeekedCandidate, now: number): Standing {
   if (candidate.rejected) return 'rejected'
   const check = candidate.check
   if (!check) return 'unchecked'
@@ -69,11 +69,11 @@ export function standing(candidate: StoredCandidate, now: number): Standing {
 }
 
 /** When a candidate's NZB was graded; 0 when it never was. */
-const gradedAt = (candidate: StoredCandidate): number =>
+const gradedAt = (candidate: PeekedCandidate): number =>
   candidate.check && !candidate.check.unavailable ? candidate.check.at : 0
 
 /** When a record's source was last searched or one of its NZBs graded, whichever is later. */
-export const lastCheckedAt = (record: SearchRecord): number =>
+export const lastCheckedAt = (record: PeekedRecord): number =>
   Math.max(record.searched_at, ...record.candidates.map(gradedAt))
 
 /**
@@ -94,7 +94,7 @@ export const lastCheckedAt = (record: SearchRecord): number =>
  * retry time passed; `ask` then names only those indexers.
  */
 export function searchRecordState(
-  record: SearchRecord | undefined,
+  record: PeekedRecord | undefined,
   now: number,
   enabled?: readonly { id: number }[],
 ): SearchRecordState {
@@ -160,7 +160,7 @@ function isoTime(time: number): string | undefined {
 }
 
 /** A stored candidate for the browser: what was learned about it, and never its download reference. */
-function publicCandidate(candidate: StoredCandidate, now: number): UsenetCandidate {
+function publicCandidate(candidate: PeekedCandidate, now: number): UsenetCandidate {
   const check = candidate.check
   const graded = check && !check.unavailable ? check : undefined
   const failed = check?.unavailable && now < check.unavailable.retry_at ? check.unavailable : undefined
@@ -185,7 +185,7 @@ function publicCandidate(candidate: StoredCandidate, now: number): UsenetCandida
 }
 
 /** A checked candidate as the row the planner sends. */
-export function matchAvailability(sourceId: string, candidate: StoredCandidate): UsenetHashAvailability {
+export function matchAvailability(sourceId: string, candidate: PeekedCandidate): UsenetHashAvailability {
   return {
     hash: sourceId,
     state: 'available',
@@ -220,7 +220,7 @@ export const failedAvailability = (
   providers_failed: ['prowlarr'],
 })
 
-function noMatchText(record: SearchRecord, now: number): string {
+function noMatchText(record: PeekedRecord, now: number): string {
   if (!record.candidates.length) return 'Prowlarr found no Usenet post that could be this release.'
   const found = plural(record.candidates.length, 'possible NZB')
   return record.candidates.some(candidate => standing(candidate, now) === 'unchecked')
@@ -252,7 +252,7 @@ export interface RecordRowContext {
  * source, otherwise the state with every candidate for the user to judge.
  */
 export function recordAvailability(
-  record: SearchRecord,
+  record: PeekedRecord,
   derived: SearchRecordState,
   now: number,
   { waiting, silent }: RecordRowContext = {},

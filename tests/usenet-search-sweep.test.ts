@@ -17,6 +17,7 @@ import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
 import { autocheckState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
+import { countRecordCopies } from './support/record-copies.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { usenetPrefetchProgress, usenetSearchStatus } from '../server/usenet-prefetch.js'
@@ -505,7 +506,9 @@ test('the search status reports eligible and pending sources and the latest summ
   t.after(() => seedResults([]))
   fake.calls.length = 0
 
+  const copies = countRecordCopies(t)
   const answer = await searchStatusRoute()
+  assert.equal(copies(), 0, 'the stored records are read in place, not copied')
   assert.equal(answer.status, 200)
   const body = JSON.parse(answer.text) as { ok: boolean; status: ProwlarrSearchStatus }
   assert.deepEqual(body, {

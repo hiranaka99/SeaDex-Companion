@@ -161,6 +161,23 @@ test('records are copied on the way in and out, so a caller cannot change stored
   assert.equal(store.size, 1)
 })
 
+test('peek reads the stored record itself, without a copy, and follows the next put', t => {
+  const store = workspace(t).open()
+  assert.equal(store.peek(FINGERPRINT, SOURCE), undefined)
+  store.put(record())
+  const seen = store.peek(FINGERPRINT, SOURCE)
+  assert.deepEqual(seen, record())
+  assert.equal(store.peek(FINGERPRINT, SOURCE), seen, 'two reads give the same object: nothing was copied')
+  assert.notEqual(store.get(FINGERPRINT, SOURCE), seen, 'a caller that may change the record still gets a copy')
+  assert.equal(store.peek(OTHER_FINGERPRINT, SOURCE), undefined)
+
+  const changed = store.get(FINGERPRINT, SOURCE)!
+  changed.retry_at = SEARCHED_AT + HOUR
+  store.put(changed)
+  assert.equal(store.peek(FINGERPRINT, SOURCE)?.retry_at, SEARCHED_AT + HOUR)
+  assert.equal(seen?.retry_at, 0, 'a record read earlier is not changed by a later put')
+})
+
 test('a proven candidate, its check, a rejection and the sweep summary survive a restart', async t => {
   const { open } = workspace(t)
   const store = open()

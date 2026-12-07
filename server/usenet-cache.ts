@@ -1,11 +1,11 @@
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
-import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { DATA_DIR } from './paths.js'
+import { connectionSha256 } from './fingerprint-memo.js'
 import { log } from './logging.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { safeText } from './indexer-http.js'
@@ -55,9 +55,7 @@ export function usenetCacheAbsorbedJournalFile(file: string): string {
 }
 
 export function providerFingerprint(provider: UsenetProvider, settings: ProviderSettings): string {
-  return createHash('sha256')
-    .update(JSON.stringify([provider, settings.baseUrl.replace(/\/+$/, ''), settings.apiKey || '']))
-    .digest('hex')
+  return connectionSha256(JSON.stringify([provider, settings.baseUrl.replace(/\/+$/, ''), settings.apiKey || '']))
 }
 
 export function usenetCacheKey(provider: UsenetProvider, fingerprint: string, hash: string): string {
