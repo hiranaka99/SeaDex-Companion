@@ -3766,11 +3766,23 @@ try {
 
     await click('Configuration')
     await wait(`document.querySelector('input[name=sonarr_url]')`)
+    await wait(`document.body.textContent.includes('2 saved results')`)
+    const scannedDataReads = () => apiRequests.filter(request => request.path === '/api/scanned-data').length
+    const scannedDataReadsBefore = scannedDataReads()
     await fill('input[name=sonarr_url]', 'http://draft.local')
     await wait(`document.body.textContent.includes('Unsaved changes')`)
     await click('Scan history')
     await click('Configuration')
     assert.equal(await evaluate(`document.querySelector('input[name=sonarr_url]').value`), 'http://draft.local')
+    await pollStatusNow()
+    assert.equal(
+      scannedDataReads(),
+      scannedDataReadsBefore,
+      'Returning to Configuration with the same results reads no scanned-data info',
+    )
+    revision++
+    await pollStatusNow()
+    assert.equal(scannedDataReads(), scannedDataReadsBefore + 1, 'New results read the scanned-data info once')
     await click('Save configuration')
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
     assert.equal(last(saved).sonarr_url, 'http://draft.local')
