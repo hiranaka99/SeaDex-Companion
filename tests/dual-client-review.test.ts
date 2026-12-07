@@ -84,9 +84,9 @@ function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof mee
           },
         }
       },
-      async presence(records) {
+      async presence(records, sourceHashes) {
         await arrive('presence')
-        return await client.presence(records)
+        return await client.presence(records, sourceHashes)
       },
       async unknownCategories(categories) {
         await arrive('unknownCategories')

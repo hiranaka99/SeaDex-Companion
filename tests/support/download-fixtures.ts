@@ -126,9 +126,9 @@ export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions =
       if (url.includes('/auth/login')) return new Response('Ok.', { status: 200 })
       if (url.includes('/torrents/info?hashes=')) {
         if (!state.qbAddBody && body) state.qbAddBody = body
-        const wanted = decodeURIComponent(url.split('hashes=')[1] || '')
-        const matches = (state.qbTorrents || []).filter(
-          (torrent: { hash?: string }) => String(torrent.hash || '') === wanted,
+        const wanted = decodeURIComponent(url.split('hashes=')[1] || '').split('|')
+        const matches = (state.qbTorrents || []).filter((torrent: { hash?: string }) =>
+          wanted.includes(String(torrent.hash || '')),
         )
         return Response.json(matches)
       }

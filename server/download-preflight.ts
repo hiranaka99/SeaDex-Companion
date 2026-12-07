@@ -431,7 +431,7 @@ export async function planDownloads(
 
   const presences = await everyClient(adapters, async (client): Promise<ClientPresence> =>
     sendable(client.protocol).length || records.some(record => record.protocol === client.protocol)
-      ? await client.presence(records)
+      ? await client.presence(records, sendable(client.protocol).flatMap(rowSources))
       : { ids: new Set(), complete: false },
   )
   const presence = new Map(adapters.map((client, index) => [client.protocol, presences[index]]))

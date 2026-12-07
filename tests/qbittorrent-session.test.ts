@@ -118,7 +118,13 @@ describe('qBittorrent session cookies', () => {
       paths.push(url.pathname)
       if (url.pathname.endsWith('/torrents/info')) return Response.json([], { headers })
       if (url.pathname.endsWith('/torrents/files'))
-        return Response.json([{ index: 0, name: 'episode.mkv' }], { headers })
+        return Response.json(
+          [
+            { index: 0, name: 'episode.mkv' },
+            { index: 1, name: 'other.mkv' },
+          ],
+          { headers },
+        )
       if (url.pathname.endsWith('/torrents/stop')) return new Response('Not Found', { status: 404, headers })
       return new Response('Ok.', { headers })
     }
@@ -127,7 +133,7 @@ describe('qBittorrent session cookies', () => {
     await qbControlTorrents(config, [hash], 'pause')
     await qbControlTorrents(config, [hash], 'resume')
     await qbControlTorrents(config, [hash], 'remove', false)
-    assert.equal(paths.filter(path => path.endsWith('/filePrio')).length, 2)
+    assert.equal(paths.filter(path => path.endsWith('/filePrio')).length, 1)
     assert.equal(
       paths.filter(path => path.endsWith('/pause')).length,
       2,
