@@ -91,9 +91,9 @@ function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof mee
         await arrive('unknownCategories')
         return (await client.unknownCategories?.(categories)) ?? null
       },
-      async diskChecks(units) {
+      async diskChecks(units, presence) {
         await arrive('diskChecks')
-        return await client.diskChecks(units)
+        return await client.diskChecks(units, presence)
       },
       async freeSpace(categories) {
         await arrive('freeSpace')

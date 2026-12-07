@@ -244,7 +244,11 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
    * Clients without it remove one job at a time.
    */
   removeMany?(removals: JobRemoval[]): Promise<RemovalOutcome[]>
-  diskChecks(units: U[]): Promise<DiskSpaceCheck[]>
+  /**
+   * Free space where the units would land. `presence` is this client's answer to the same review's presence stage, so
+   * a client may reuse what the reads behind it reported instead of reading again.
+   */
+  diskChecks(units: U[], presence: ClientPresence): Promise<DiskSpaceCheck[]>
   /** Free space for the configured destinations of this client; empty when unconfigured, failures reported as entries. */
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>
   /** Categories the client does not know, or null when its list could not be read. */

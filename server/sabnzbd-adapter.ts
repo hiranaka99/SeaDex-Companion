@@ -27,6 +27,7 @@ import {
   OwnershipError,
   spaceVerdict,
   unitSizing,
+  type ClientPresence,
   type DownloadClientAdapter,
   type DownloadSpaceLocation,
   type LiveJob,
@@ -117,25 +118,26 @@ const UNCONFIRMED_RETRY_MS = 60_000
 /** When each unconfirmed submission was last looked up by name, so progress polls do not repeat the search. */
 const unconfirmedAttempts = new Map<string, number>()
 
+/** The free space the queue read behind each presence answer reported, for the same review's disk checks. */
+const presenceSpace = new WeakMap<ClientPresence, SabSpace>()
+
 export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit> {
   const { endpointId } = sabEndpoint(config)
   const identity = { protocol: 'usenet', client: 'sabnzbd', endpointId } as const
   const settings = sabSettings(config)
-  /** The free space the presence check's queue read reported, which the review's disk checks then reuse. */
-  let queueSpace: SabSpace | null = null
-
   /**
    * SABnzbd reports one figure per folder, not per category, so every category shares both checks. The figures
-   * come from the queue the presence check just read, or from a queue read of their own when it read none.
+   * come from the queue read behind the review's `presence` answer, or from a queue read of their own when that
+   * answer read no queue.
    */
-  async function diskChecks(units: UsenetUnit[]): Promise<DiskSpaceCheck[]> {
+  async function diskChecks(units: UsenetUnit[], presence: ClientPresence): Promise<DiskSpaceCheck[]> {
     const categories = [...new Set(units.map(unit => unit.category))]
     const { required, uncertain, unsized } = unitSizing(units)
     let free: SabSpace = { incomplete_free_bytes: null, complete_free_bytes: null }
     let reason: string | undefined
     try {
       if (!settings) throw new Error('SABnzbd is not configured')
-      free = queueSpace ?? (await sabDiskSpace(settings))
+      free = presenceSpace.get(presence) ?? (await sabDiskSpace(settings))
       if (free.incomplete_free_bytes === null && free.complete_free_bytes === null)
         reason = 'SABnzbd did not report free space for its folders.'
     } catch (error) {
@@ -269,19 +271,19 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
             record.native_id,
         )
         .map(record => record.native_id)
-      queueSpace = null
       if (!ids.length) return { ids: new Set(), complete: true }
       if (!settings) return { ids: new Set(), complete: false }
       const [queue, history] = await Promise.all([sabQueueJobs(settings, ids), sabHistoryJobs(settings, ids)])
-      if (queue.incomplete_free_bytes !== null || queue.complete_free_bytes !== null)
-        queueSpace = {
-          incomplete_free_bytes: queue.incomplete_free_bytes,
-          complete_free_bytes: queue.complete_free_bytes,
-        }
-      return {
+      const answer: ClientPresence = {
         ids: new Set([...queue.jobs, ...history.jobs].map(job => job.nzo_id)),
         complete: queue.read_complete && history.read_complete,
       }
+      if (queue.incomplete_free_bytes !== null || queue.complete_free_bytes !== null)
+        presenceSpace.set(answer, {
+          incomplete_free_bytes: queue.incomplete_free_bytes,
+          complete_free_bytes: queue.complete_free_bytes,
+        })
+      return answer
     },
     planUnits: async (rows, review) => planUsenetUnits(config, identity, rows, review),
     recordFields: unit => (unit.send.entryId ? { entry_id: unit.send.entryId } : {}),

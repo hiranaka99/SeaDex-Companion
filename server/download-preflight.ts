@@ -368,10 +368,14 @@ function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
   }
 }
 
-async function collectDiskChecks(clients: DownloadClients, newUnits: SubmissionUnit[]): Promise<DiskSpaceCheck[]> {
+async function collectDiskChecks(
+  clients: DownloadClients,
+  newUnits: SubmissionUnit[],
+  presenceOf: (protocol: DownloadProtocol) => ClientPresence,
+): Promise<DiskSpaceCheck[]> {
   const checks = await everyClient(Object.values(clients), async client => {
     const units = newUnits.filter(unit => unit.protocol === client.protocol)
-    return units.length ? await client.diskChecks(units) : []
+    return units.length ? await client.diskChecks(units, presenceOf(client.protocol)) : []
   })
   return checks.flat()
 }
@@ -468,7 +472,7 @@ export async function planDownloads(
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
-  const disk_space = await collectDiskChecks(clients, newUnits)
+  const disk_space = await collectDiskChecks(clients, newUnits, presenceOf)
   return {
     units: all,
     selections: rows.map(row => ({
