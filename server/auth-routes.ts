@@ -12,7 +12,7 @@ import {
   verifyLoginCredentials,
 } from './auth.js'
 import { createAuthArtworkCache } from './auth-artwork.js'
-import { clientAddress, readJson, sendJson } from './http-response.js'
+import { clientAddress, readJson, sendJson, sendNotModified, tagMatches } from './http-response.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
 import { route, type Route, type RouteContext } from './router.js'
@@ -49,7 +49,14 @@ export const authRoutes: Route[] = [
   route(
     'GET',
     '/api/auth/artwork',
-    async ({ response }) => sendJson(response, 200, { covers: await authArtwork.get() }),
+    async ({ request, response }) => {
+      const covers = await authArtwork.get()
+      // An empty answer means AniList was unavailable: let the next page load ask again.
+      if (!covers.length) return sendJson(response, 200, { covers })
+      const headers = { 'Cache-Control': 'public, max-age=3600', ETag: `W/"${authArtwork.updatedAt().toString(36)}"` }
+      if (tagMatches(request.headers['if-none-match'], headers.ETag)) return sendNotModified(response, headers)
+      sendJson(response, 200, { covers }, headers)
+    },
     'public',
   ),
   route(

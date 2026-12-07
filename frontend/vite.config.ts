@@ -11,6 +11,9 @@ export default defineConfig({
   build: {
     outDir: '../static',
     emptyOutDir: true,
+    // Imported files such as the font and brand icons stay separate content-hashed files the browser keeps as
+    // immutable, instead of inline copies that grow the script and are downloaded again with every release.
+    assetsInlineLimit: 0,
   },
   server: {
     // For `npm run dev`: proxy API calls to the TypeScript backend.

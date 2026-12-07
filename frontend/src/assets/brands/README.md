@@ -11,4 +11,4 @@ Official service artwork is bundled locally, without recoloring or runtime reque
 - amenzb.png: [AmeNZB 192px favicon](https://amenzb.moe/favicon-192.png).
 - discord.svg: [Discord blurple symbol](https://discord.com/branding), downloaded from https://cdn.prod.website-files.com/6257adef93867e50d84d30e2/66e3d80db9971f10a9757c99_Symbol.svg.
 
-Visible artwork is not altered; only unrendered leftovers are stripped (SABnzbd's off-canvas stroke path). Brand marks remain the property of their respective owners.
+Visible artwork is not altered; only unrendered leftovers are stripped (SABnzbd's off-canvas stroke path), and the Prowlarr logo is minified with SVGO at three-decimal precision, which leaves its rendering unchanged. Brand marks remain the property of their respective owners.
