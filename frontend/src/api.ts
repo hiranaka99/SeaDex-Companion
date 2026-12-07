@@ -42,8 +42,9 @@ import type {
   ProwlarrCoverage,
   ProwlarrSearchStatus,
   ReleaseChange,
+  ResultsResponse,
 } from '../../shared/contracts.js'
-import type { AuthState, Config, ResultItem, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
+import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
 export const DOWNLOAD_ACTIONS = ['pause', 'resume', 'remove'] as const
@@ -134,6 +135,7 @@ export const getProwlarrSearchStatus = () =>
 export const getConfig = () =>
   api<Config>('/api/config').then(config => {
     rememberAvailabilityConfig(config)
+    downloadClientScope = downloadClientFingerprint(config)
     return config
   })
 
@@ -155,8 +157,34 @@ export const saveConfig = (cfg: ConfigUpdate) =>
       cfg.clear_secrets?.some(key => key === 'amenzb_key' || key === 'sabnzbd_key' || key === 'prowlarr_key'),
     )
     rememberAvailabilityConfig(config, credentialsChanged)
+    rememberDownloadClients(config, cfg)
     return config
   })
+
+/** The settings download progress is read with: each download client's address and sign-in. */
+const DOWNLOAD_CLIENT_SETTINGS = ['qbittorrent_url', 'qbittorrent_user', 'sabnzbd_url'] as const
+const DOWNLOAD_CLIENT_SECRETS = ['qbittorrent_pass', 'sabnzbd_key'] as const
+const downloadClientFingerprint = (config: Config): string =>
+  JSON.stringify([
+    ...DOWNLOAD_CLIENT_SETTINGS.map(key => config[key]),
+    ...DOWNLOAD_CLIENT_SECRETS.map(key => config[`${key}_configured`]),
+  ])
+let downloadClientScope: string | null = null
+
+/**
+ * Reads download progress again after a save that changed a download client, so it shows what the clients now
+ * hold. Other settings leave it to its own polling; a new or cleared password counts as a change even when one
+ * was configured before.
+ */
+function rememberDownloadClients(config: Config, update: ConfigUpdate) {
+  const scope = downloadClientFingerprint(config)
+  const changed = downloadClientScope !== scope
+  downloadClientScope = scope
+  const credentialsChanged = DOWNLOAD_CLIENT_SECRETS.some(
+    key => update[key]?.trim() || update.clear_secrets?.includes(key),
+  )
+  if (changed || credentialsChanged) invalidateDownloadProgress()
+}
 
 /** `arr:<id>` addresses an additional Sonarr or Radarr instance. */
 export type IntegrationService =
@@ -190,7 +218,7 @@ export const getUpdateStatus = () => api<UpdateStatus>('/api/update/status', {},
 export const installUpdate = () =>
   api<{ ok: boolean; version: string; restarting: boolean }>('/api/update/install', { method: 'POST' }, 6 * 60_000)
 
-export const getResults = () => api<{ results: ResultItem[]; last_run: string | null }>('/api/results')
+export const getResults = () => api<ResultsResponse>('/api/results')
 
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 

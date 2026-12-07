@@ -12,7 +12,7 @@ import { getState, setState } from './scan-state.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
-import type { ReleaseChange, ScannedDataInfo } from '../shared/contracts.js'
+import type { ReleaseChange, ResultsResponse, ScannedDataInfo } from '../shared/contracts.js'
 
 /** Matches feed the running scan, so they only change between scans. */
 function requireIdleScan(): void {
@@ -25,7 +25,14 @@ const results = cachedJson()
 const history = cachedJson()
 
 export const libraryRoutes: Route[] = [
-  route('GET', '/api/results', ({ response }) => results.send(response, resultsRevision(), currentResults)),
+  route('GET', '/api/results', ({ response }) => {
+    const revision = resultsRevision()
+    results.send(
+      response,
+      revision,
+      () => ({ ...currentResults(), results_revision: revision }) satisfies ResultsResponse,
+    )
+  }),
   route('GET', '/api/history', ({ response }) =>
     history.send(response, scanHistoryRevision(), () => ({ scans: loadScanHistory() })),
   ),
