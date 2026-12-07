@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  currentResultLookup,
   groupChanges,
+  historyQueryMatcher,
+  HISTORY_ROW_PAGE,
+  summaryJumpLimit,
   historyDetails,
   changeTypeLabel,
   historyStatus,
@@ -158,6 +162,77 @@ test('history search matches titles and season tokens', () => {
   assert.equal(matchesHistoryQuery(change(), 'Season 2'), true)
   assert.equal(matchesHistoryQuery(change(), 's03'), false)
   assert.equal(matchesHistoryQuery(change(), 'other'), false)
+})
+
+test('a search is read once into a matcher that agrees with matching each change', () => {
+  const changes = [
+    change(),
+    change({ key: 'other', title: 'Other show', season: 3 }),
+    change({ key: 'movie', title: 'Example movie', season: 0 }),
+  ]
+  for (const query of ['', '   ', '  EXAMPLE ', 's02', 'Season 2', 'season3', 's03', 'other', 'nothing'])
+    assert.deepEqual(
+      changes.map(historyQueryMatcher(query) ?? (() => true)),
+      changes.map(entry => matchesHistoryQuery(entry, query)),
+      'Query ' + JSON.stringify(query),
+    )
+  assert.equal(historyQueryMatcher('  '), null, 'A blank search filters nothing')
+  assert.deepEqual(changes.map(historyQueryMatcher('S03')!), [false, true, false])
+  assert.deepEqual(changes.map(historyQueryMatcher(' example ')!), [true, false, true])
+})
+
+test('scan summaries count every change type in one pass over the changes', () => {
+  const types = ['removed', 'new', 'upgrade', 'changed', 'unknown', 'removed', 'regression', 'resolved', 'removed']
+  const changes = types.map((type, index) => change({ key: 'k' + index, type: type as ScanHistoryChange['type'] }))
+  let reads = 0
+  const counted = new Proxy(changes, {
+    get(target, property, receiver) {
+      if (typeof property === 'string' && /^\d+$/.test(property)) reads++
+      return Reflect.get(target, property, receiver)
+    },
+  })
+  assert.deepEqual(
+    summarizeChanges(counted).map(item => item.type + ':' + item.count),
+    ['regression:1', 'upgrade:1', 'resolved:1', 'changed:1', 'new:1', 'removed:3'],
+    'Unknown types are left out and the rest keep the reading order',
+  )
+  assert.equal(reads, changes.length, 'Each change is read once')
+})
+
+test('a summary count shows its section and one page of it, never every row', () => {
+  const upgrades = Array.from({ length: 30 }, (_, index) => change({ key: 'u' + index, type: 'upgrade' }))
+  const updated = Array.from({ length: 200 }, (_, index) => change({ key: 'c' + index }))
+  const added = Array.from({ length: 100 }, (_, index) =>
+    change({ key: 'n' + index, type: 'new', from: null, details: ['Group (Nyaa) · Torrent changed'] }),
+  )
+  const rows = groupChanges([...added, ...updated, ...upgrades])
+  assert.equal(HISTORY_ROW_PAGE, 40)
+  assert.equal(summaryJumpLimit(rows, 'upgrade', 40), 40, 'A section already shown keeps the limit')
+  assert.equal(summaryJumpLimit(rows, 'changed', 40), 40, 'A section that starts within the limit keeps it')
+  assert.equal(summaryJumpLimit(rows, 'new', 40), 230 + 40, 'The rows before the section and one page of it')
+  assert.equal(summaryJumpLimit(rows, 'new', 300), 300, 'A larger limit is never shrunk')
+  assert.equal(summaryJumpLimit(rows.slice(0, 250), 'new', 40), 250, 'Never past the last row')
+  assert.equal(summaryJumpLimit(rows, 'removed', 40), 40, 'A type with no section keeps the limit')
+})
+
+test('a change finds its current library result by key, library item, then source and title', () => {
+  const byKey = resultItem({ key: 'Sonarr:item1:2', arr: 'Sonarr', title: 'Example anime', season: 2 })
+  const byLibrary = resultItem({
+    key: 'moved',
+    library_key: 'Sonarr:lib:7',
+    arr: 'Sonarr',
+    title: 'Renamed',
+    season: 1,
+  })
+  const byTitle = resultItem({ key: 'retitled', arr: 'Sonarr', title: 'Example anime', season: 3 })
+  const movie = resultItem({ key: 'movie', arr: 'Radarr', title: 'Example anime', season: null })
+  const lookup = currentResultLookup([byKey, byLibrary, byTitle, movie])
+  assert.equal(lookup(change()), byKey)
+  assert.equal(lookup(change({ key: 'gone', library_key: 'Sonarr:lib:7', season: 1 })), byLibrary)
+  assert.equal(lookup(change({ key: 'gone', library_key: 'Sonarr:lib:7', title: 'Unknown', season: 2 })), undefined)
+  assert.equal(lookup(change({ key: 'gone', season: 3 })), byTitle)
+  assert.equal(lookup(change({ key: 'gone', arr: 'Sonarr:', title: 'anime', season: 3 })), undefined)
+  assert.equal(lookup(change({ key: 'gone', arr: 'Radarr', season: 0 })), undefined, 'A movie result has no season')
 })
 
 test('scan times name the day and the recent age', () => {
