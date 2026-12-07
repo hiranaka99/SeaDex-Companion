@@ -1,7 +1,7 @@
 /**
  * Runs `work` on the items in their order, at most `limit` at a time, and resolves once every item started has
- * settled. No further item is started once `stopped` answers true. `work` handles its own failures: one that throws
- * rejects the whole run at once, with items still running.
+ * settled. No further item is started once `stopped` answers true. `work` handles its own failures: once one throws,
+ * no further item is started, and the run rejects with that first error when the items still running have settled.
  */
 export async function forEachBounded<T>(
   items: readonly T[],
@@ -10,13 +10,19 @@ export async function forEachBounded<T>(
   stopped: () => boolean = () => false,
 ): Promise<void> {
   let next = 0
+  let failure: { error: unknown } | undefined
   const lane = async () => {
-    while (!stopped() && next < items.length) {
+    while (!failure && !stopped() && next < items.length) {
       const index = next++
-      await work(items[index], index)
+      try {
+        await work(items[index], index)
+      } catch (error) {
+        failure ??= { error }
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
+  if (failure) throw failure.error
 }
 
 /**
