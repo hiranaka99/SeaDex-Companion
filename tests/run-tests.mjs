@@ -26,7 +26,8 @@ try {
   const files = chosen.map(file => join('dist', 'tests', file))
   const quiet = reporter.length > 0
   const child = spawn(process.execPath, ['--test', '--experimental-test-isolation=none', ...reporter, ...files], {
-    env: { ...process.env, DATA_DIR: dataDir },
+    // NODE_ENV=test makes the server freeze what it shares with read-only readers, so a test that modifies it fails.
+    env: { ...process.env, DATA_DIR: dataDir, NODE_ENV: 'test' },
     stdio: quiet ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     windowsHide: true,
   })

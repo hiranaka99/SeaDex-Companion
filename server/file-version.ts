@@ -2,12 +2,12 @@ import { statSync } from 'node:fs'
 
 /**
  * Identifies one version of a file on disk: its identity, modification and change times and size, or empty when it
- * does not exist. A file replaced takes a new identity, and one written in place moves its times, its size or both.
+ * does not exist. A file replaced takes a new identity, and one written in place moves its times, its size or both. A missing file costs no exception.
  */
 export function fileVersion(file: string): string {
   try {
-    const stat = statSync(file)
-    return `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
+    const stat = statSync(file, { throwIfNoEntry: false })
+    return stat ? `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` : ''
   } catch {
     return ''
   }

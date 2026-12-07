@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { nextScanTime } from '../shared/scan-schedule.js'
 import { writeJsonAtomic } from './persistence.js'
 import { DATA_DIR } from './paths.js'
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import { getState, autocheckState } from './scan-state.js'
 import { runScan } from './scan.js'
 import { log } from './logging.js'
@@ -254,7 +254,7 @@ export async function processAutocheck(
 export function startScheduler(): NodeJS.Timeout {
   restoreAutocheckState()
   try {
-    const config = loadConfig()
+    const config = readOnlyConfig()
     refreshAutocheckSchedule(config)
     skipMissedAutocheck(config, Date.now() / 1000)
   } catch (error) {
@@ -263,7 +263,7 @@ export function startScheduler(): NodeJS.Timeout {
   return setInterval(() => {
     void (async () => {
       try {
-        const config = loadConfig()
+        const config = readOnlyConfig()
         void processImportFollow(config)
         await processAutocheck(config)
         await processWebhookScans(config)
