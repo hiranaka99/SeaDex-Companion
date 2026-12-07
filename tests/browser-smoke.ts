@@ -5288,6 +5288,55 @@ try {
     'Log rows fit the narrow viewport',
   )
   console.log('PASS log severity styling, level counts, search, and recovery from empty results')
+
+  // Leaving the log for another page and coming back keeps what the reader had on screen.
+  const logRequests = () => apiRequests.filter(request => request.path === '/api/logs')
+  await evaluate(`${levelButton('Warnings & errors')}.click()`)
+  await evaluate(
+    `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'qbittorrent'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+  )
+  await wait(`document.querySelectorAll('.log-entry').length === 1`)
+  await evaluate(`location.hash = 'anime'`)
+  await wait(`document.querySelector('[aria-label="Library results"]')?.getClientRects().length`)
+  const logReadsWhileAway = logRequests().length
+  await pause(3500)
+  assert.equal(logRequests().length, logReadsWhileAway, 'The log does not poll while another page is open')
+  await evaluate(
+    `(() => { window.__logSkeleton = false; window.__logSkeletonWatch = new MutationObserver(() => { if (document.querySelector('.log-view .skeleton')) window.__logSkeleton = true }); window.__logSkeletonWatch.observe(document.body, { subtree: true, childList: true }) })()`,
+  )
+  await evaluate(`location.hash = 'log'`)
+  await wait(`document.querySelector('section.log-view')?.getClientRects().length`)
+  for (let attempt = 0; attempt < 100 && logRequests().length === logReadsWhileAway; attempt++) await pause(20)
+  assert.ok(logRequests().length > logReadsWhileAway, 'Returning to the log reads new lines at once')
+  await pause(250)
+  assert.equal(
+    await evaluate(`(() => { window.__logSkeletonWatch.disconnect(); return window.__logSkeleton })()`),
+    false,
+    'Returning to the log shows the loaded lines, not a loading skeleton',
+  )
+  assert.equal(
+    await evaluate(`${levelButton('Warnings & errors')}.getAttribute('aria-pressed')`),
+    'true',
+    'The level filter survives the page switch',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('input[name="log-search"]').value`),
+    'qbittorrent',
+    'The search survives the page switch',
+  )
+  assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 1, 'The filtered lines stay shown')
+  // A background browser tab skips reads; showing it again catches up at once instead of on the next 3-second tick.
+  const answeredLogReads = () => logRequests().filter(request => request.answered).length
+  const settled = answeredLogReads()
+  for (let attempt = 0; attempt < 250 && answeredLogReads() === settled; attempt++) await pause(20)
+  const afterTick = logRequests().length
+  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+  for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
+  assert.ok(logRequests().length > afterTick, 'Showing the browser tab again reads new log lines at once')
+  await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
+  await evaluate(`${levelButton('All')}.click()`)
+  await wait(`document.querySelectorAll('.log-entry').length === 3`)
+  console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
   await evaluate(`location.hash = 'config'`)
   await wait(`document.querySelector('input[name=sonarr_url]')`)
   await capture('follow-up-landscape-config')

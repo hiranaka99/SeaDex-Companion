@@ -244,14 +244,16 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                 </ErrorBoundary>
               </div>
             )}
-            {tab === 'log' && (
-              <ErrorBoundary
-                fallback={(error, reset) => <PageErrorFallback error={error} reset={reset} what="The server log" />}
-              >
-                <Suspense fallback={pageLoading}>
-                  <LogTab active={tab === 'log'} />
-                </Suspense>
-              </ErrorBoundary>
+            {visited.has('log') && (
+              <div hidden={tab !== 'log'} className="flex min-h-0 flex-1 flex-col">
+                <ErrorBoundary
+                  fallback={(error, reset) => <PageErrorFallback error={error} reset={reset} what="The server log" />}
+                >
+                  <Suspense fallback={pageLoading}>
+                    <LogTab active={tab === 'log'} />
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
             )}
           </div>
         </div>
