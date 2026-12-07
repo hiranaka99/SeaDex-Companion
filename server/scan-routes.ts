@@ -6,7 +6,13 @@ import { currentGeneration } from './config-generation.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendEmpty, sendJson } from './http-response.js'
 import { log } from './logging.js'
-import { committedResults, currentResults, loadResultSettings, resultsRevision } from './current-results.js'
+import {
+  committedLastRun,
+  currentResults,
+  loadResultSettings,
+  resultsFileVersion,
+  resultsRevision,
+} from './current-results.js'
 import { route, type Route } from './router.js'
 import { resultSettingsChanged, runScan } from './scan.js'
 import { autocheckState, cancelScan, getState, setState } from './scan-state.js'
@@ -25,10 +31,11 @@ import { errorMessage } from '../shared/errors.js'
 import type { Status } from '../shared/contracts.js'
 import type { Config, ScanScope, ScanTrigger } from './types.js'
 
-// Reading the saved results on every status poll would be wasteful; the answer only changes with results or settings.
+// Reading the saved results on every status poll would be wasteful; the answer only changes with the saved results
+// or the settings. Ignore rules and reviewed release changes leave both alone, so they do not ask for it again.
 let settingsFlag: { key: string; changed: boolean } | null = null
 function settingsChangedSinceScan(): boolean {
-  const key = `${resultsRevision()}:${currentGeneration()}`
+  const key = `${resultsFileVersion()}:${currentGeneration()}`
   if (settingsFlag?.key !== key) {
     let changed = false
     try {
@@ -91,7 +98,7 @@ export function createScanRoutes(
         cancelled: state.cancelled,
         trigger: state.trigger,
         source_errors: state.source_errors,
-        last_run: committedResults().last_run,
+        last_run: committedLastRun(),
         next_check: autocheckState.next,
         usenet_prefetch: usenetPrefetchProgress(),
         results_revision: resultsRevision(),

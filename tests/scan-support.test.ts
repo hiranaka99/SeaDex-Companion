@@ -129,7 +129,7 @@ describe('scanned data maintenance', () => {
 
       assert.deepEqual(cleared, { cacheEntries: 0, results: 2 })
       assert.deepEqual(JSON.parse(readFileSync(cacheFile, 'utf8')), {})
-      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { results: [], last_run: null })
+      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, count: 0, results: [] })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: true })
       assert.deepEqual(savedResultsInfo(), {
         results: 0,
@@ -216,7 +216,7 @@ describe('scanned data info', () => {
       value: { cleared: 2, info: { results: 0, last_run: null, valid: true } },
       parses: 0,
     })
-    assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { results: [], last_run: null })
+    assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, count: 0, results: [] })
   })
 })
 
