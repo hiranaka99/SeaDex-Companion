@@ -217,12 +217,15 @@ test('a confirmed single send is reported as sent to the client that took it', a
   assert.deepEqual(posted, [{ plan_id: 'one-shot-plan', acknowledge: { whole_source: true, disk_space: true } }])
 })
 
-test('a refused single send is reported as rejected with the server reason', async () => {
+test('a single send of a plan that expired or was already used is reported as expired', async () => {
   const expired = {
     ok: false,
     error: 'This review has expired or was already used. Re-run the review before submitting.',
   }
-  assert.deepEqual((await sendAnswered(expired, 410)).outcome, { kind: 'rejected', reason: expired.error })
+  assert.deepEqual((await sendAnswered(expired, 410)).outcome, { kind: 'expired', reason: expired.error })
+})
+
+test('a refused single send is reported as rejected with the server reason', async () => {
   const failed = {
     ...receipt,
     ok: false,
