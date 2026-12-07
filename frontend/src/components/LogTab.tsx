@@ -104,13 +104,15 @@ function LogTab({ active }: Props) {
     let timer = 0
     let current = true
     let loaded = false
+    let reading = false
     const load = async () => {
-      // After the first read, a background tab reads nothing; the next tick after it is shown catches up.
+      // After the first read, a background tab reads nothing; it catches up as soon as it is shown again.
       if (document.hidden && loaded) {
         timer = window.setTimeout(load, 3000)
         return
       }
       loaded = true
+      reading = true
       try {
         const data = await api.getLogs(LOG_LIMIT)
         if (current) {
@@ -121,16 +123,24 @@ function LogTab({ active }: Props) {
       } catch (caught) {
         if (current) setError(caught instanceof Error ? caught.message : 'Could not load logs')
       } finally {
+        reading = false
         if (current) {
           setLoading(false)
           timer = window.setTimeout(load, 3000)
         }
       }
     }
+    const catchUp = () => {
+      if (document.hidden || reading) return
+      window.clearTimeout(timer)
+      void load()
+    }
     void load()
+    document.addEventListener('visibilitychange', catchUp)
     return () => {
       current = false
       window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', catchUp)
     }
   }, [active, retry])
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])

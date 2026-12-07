@@ -3,35 +3,34 @@ import * as api from './api'
 import type { ProwlarrSearchStatus } from '../../shared/contracts'
 import type { Config, ResultItem } from './types'
 import { prowlarrConfigured } from './send-routes'
+import { searchStatusReader } from './prowlarr-search-status'
 
 /**
  * What a background search of the current library would cost and what the latest one found, for the Prowlarr
- * settings. Read again whenever `refresh` changes. Nothing is reported while Prowlarr is off or does not answer.
+ * settings. Read when the settings show it, and again only when `refresh` or the configuration changes: showing
+ * the settings again reuses the last read. Nothing is reported while Prowlarr is off or does not answer.
  */
 export function useProwlarrSearchStatus(
   config: Config | null,
   active: boolean,
   refresh = '',
 ): ProwlarrSearchStatus | null {
-  const enabled = active && prowlarrConfigured(config)
+  const [read] = useState(searchStatusReader)
+  const enabled = prowlarrConfigured(config)
+  // A status read for another Prowlarr connection is not shown; one read before a save keeps showing until the next.
   const scope = JSON.stringify([enabled, config?.prowlarr_url, config?.prowlarr_key_configured, config?.download_mode])
-  const [status, setStatus] = useState<{ scope: string; value: ProwlarrSearchStatus } | null>(null)
+  const [status, setStatus] = useState<{ scope: string; value: ProwlarrSearchStatus | null } | null>(null)
 
   useEffect(() => {
-    if (!enabled) return
+    if (!active || !enabled) return
     let current = true
-    api
-      .getProwlarrSearchStatus()
-      .then(value => {
-        if (current) setStatus(typeof value?.pending_sources === 'number' ? { scope, value } : null)
-      })
-      .catch(() => {
-        if (current) setStatus(null)
-      })
+    void read(config, refresh).then(value => {
+      if (current) setStatus({ scope, value })
+    })
     return () => {
       current = false
     }
-  }, [scope, refresh])
+  }, [active, enabled, config, refresh, read, scope])
 
   return enabled && status?.scope === scope ? status.value : null
 }

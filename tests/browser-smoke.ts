@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
+  ActiveDownloads,
   ConfigUpdate,
   PublicArrInstance,
   IgnoreRuleChange,
@@ -253,6 +254,8 @@ const exclusionRequests: { library_key: string; season: number | null; part: str
 let exclusionHeld: Promise<void> | null = null
 let failExclusion = false
 let fixtureHistory: ScanHistoryEntry[] | null = null
+/** While set, the history route waits for it before answering. */
+let historyHeld: Promise<void> | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
   description: 'Best release changed: Old group → New group',
@@ -483,6 +486,22 @@ let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
+/** What the fixture's download clients hold now, as a progress read reports it. */
+const fixtureDownloads = (): Record<string, DownloadProgress> => ({
+  ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
+  // The server derives its cancellation list from this same progress read.
+  ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
+})
+/** The phases `movingPhase` counts active; the shared module itself does not load in this script. */
+const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing', 'unpacking', 'post_processing'])
+/** The status's download indicators, as the server derives them from its ledger: its revision follows every phase. */
+const activeFixtureDownloads = (): ActiveDownloads => {
+  const downloads = Object.values(fixtureDownloads())
+  return {
+    count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
+    revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+  }
+}
 let holdNextAvailability = false
 let releaseAvailability: (() => void) | null = null
 /** Lets the held availability response go out. */
@@ -687,6 +706,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           last_run: '2026-10-02 12:00:00',
           next_check: null,
           webhook_scan: { queued: false, due_at: null, sources: [] },
+          active_downloads: activeFixtureDownloads(),
+          active_download_job_id: bulkState.finished ? null : bulkState.id,
           ...statusOverrides,
         } satisfies Status
     } else if (path === '/api/results') {
@@ -791,14 +812,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         } satisfies IgnoreRuleChange
       }
     } else if (path === '/api/downloads')
-      response = {
-        ok: true,
-        downloads: {
-          ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
-          // The server derives its cancellation list from this same progress read.
-          ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
-        },
-      } satisfies AllDownloadProgress
+      response = { ok: true, downloads: fixtureDownloads() } satisfies AllDownloadProgress
     else if (path === '/api/logs') {
       if (logFailure) {
         res.statusCode = 503
@@ -1069,7 +1083,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
     else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
-    else if (path === '/api/history')
+    else if (path === '/api/history') {
+      await historyHeld
       response = {
         scans:
           fixtureHistory ||
@@ -1094,7 +1109,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
             },
           ] satisfies ScanHistoryEntry[]),
       }
-    else if (path === '/api/anilist/search') response = { results: anilistSearchResults }
+    } else if (path === '/api/anilist/search') response = { results: anilistSearchResults }
     else if (path === '/api/mapping-overrides') {
       const mapping = body as MappingOverrideRequest
       mappingRequests.push(mapping)
@@ -3768,11 +3783,23 @@ try {
 
     await click('Configuration')
     await wait(`document.querySelector('input[name=sonarr_url]')`)
+    await wait(`document.body.textContent.includes('2 saved results')`)
+    const scannedDataReads = () => apiRequests.filter(request => request.path === '/api/scanned-data').length
+    const scannedDataReadsBefore = scannedDataReads()
     await fill('input[name=sonarr_url]', 'http://draft.local')
     await wait(`document.body.textContent.includes('Unsaved changes')`)
     await click('Scan history')
     await click('Configuration')
     assert.equal(await evaluate(`document.querySelector('input[name=sonarr_url]').value`), 'http://draft.local')
+    await pollStatusNow()
+    assert.equal(
+      scannedDataReads(),
+      scannedDataReadsBefore,
+      'Returning to Configuration with the same results reads no scanned-data info',
+    )
+    revision++
+    await pollStatusNow()
+    assert.equal(scannedDataReads(), scannedDataReadsBefore + 1, 'New results read the scanned-data info once')
     await click('Save configuration')
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
     assert.equal(last(saved).sonarr_url, 'http://draft.local')
@@ -3868,6 +3895,46 @@ try {
     console.log(
       'PASS settings typing re-renders only the active panel, schedule times keep focus, and confirmation dialogs mount on demand',
     )
+
+    // Switching settings tabs keeps the strip's one ResizeObserver, slides the indicator on the compositor, and
+    // reuses Prowlarr's search status; a save reads it again.
+    const configBeforeTabs = config
+    config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
+    await reload(`location.hash='config'`)
+    await wait(`document.querySelector('.settings-tab-indicator')`)
+    const searchStatusReads = () => apiRequests.filter(request => request.path === '/api/prowlarr/search-status').length
+    const readsBeforeTabs = searchStatusReads()
+    await evaluate(
+      `(() => { window.__tabStripObserves = 0; const observe = ResizeObserver.prototype.observe; ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('[role=tablist], .settings-tabs-scroller')) window.__tabStripObserves += 1; return observe.call(this, target, options) } })()`,
+    )
+    await openSettingsTab('Downloads')
+    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs; attempt++) await pause(20)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 1, 'The Downloads settings read the search status')
+    for (const label of ['Library sources', 'Downloads', 'Notifications', 'Downloads']) await openSettingsTab(label)
+    await pause(400)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 1, 'Switching settings tabs reads the search status once')
+    assert.equal(await evaluate(`window.__tabStripObserves`), 0, 'Switching settings tabs keeps the one ResizeObserver')
+    const indicator = await evaluate<{
+      transition: string
+      left: string
+      width: string
+      transform: string
+      gap: number
+    }>(
+      `(() => { const bar = document.querySelector('.settings-tab-indicator'); const tab = document.querySelector('[role=tab][aria-selected=true]').getBoundingClientRect(); const box = bar.getBoundingClientRect(); const style = getComputedStyle(bar); return { transition: style.transitionProperty, left: bar.style.left, width: style.width, transform: bar.style.transform, gap: Math.max(Math.abs(box.left - tab.left), Math.abs(box.right - tab.right)) } })()`,
+    )
+    assert.equal(indicator.transition, 'transform', 'The indicator animates its transform only')
+    assert.equal(indicator.left, '', 'The indicator is not placed by left')
+    assert.match(indicator.transform, /^translateX\([\d.]+px\) scaleX\([\d.]+\)$/, 'The indicator moves by transform')
+    assert.ok(indicator.gap <= 1, `The indicator spans the selected tab (${indicator.gap}px off)`)
+    await fill('input[name=sonarr_url]', 'http://tabs.local')
+    await click('Save configuration')
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 1; attempt++) await pause(20)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 2, 'Saving the configuration reads the search status again')
+    config = configBeforeTabs
+    await reload(`location.hash='config'`)
+    console.log('PASS settings tabs keep one ResizeObserver, slide by transform, and reuse the search status')
 
     // Download delivery: method choice, SABnzbd client, and Usenet source cards.
     await wait(`document.querySelector('input[name=download_mode]')`)
@@ -4179,6 +4246,66 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     console.log('PASS action-first history details and unchanged-status context on desktop and mobile')
 
+    // Scan history keeps what it shows while no scan runs, and reads the history again once after a scan.
+    const historyReadsSince = (start: number) =>
+      apiRequests.slice(start).filter(request => request.path === '/api/history').length
+    const historyDigestShown = `Boolean(document.querySelector('[aria-labelledby="history-digest-title"]')?.getClientRects().length)`
+    const historyRowsShown = `[...document.querySelectorAll('article [data-history-row]')].some(row => row.getClientRects().length)`
+    let historyRequestsBefore = apiRequests.length
+    for (let round = 0; round < 2; round++) {
+      await click('Library')
+      await click('Scan history')
+      assert.ok(
+        await evaluate(`${historyDigestShown} && ${historyRowsShown}`),
+        'Scan history shows its visit summary and scans as soon as it opens',
+      )
+    }
+    await pause(300)
+    assert.equal(
+      historyReadsSince(historyRequestsBefore),
+      0,
+      'Returning to Scan history with no scan in between reads no history',
+    )
+    await click('Library')
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    statusOverrides = { last_run: '2026-10-03 09:00:00' }
+    await pollStatusNow()
+    let releaseHistoryRead = () => {}
+    historyHeld = new Promise(resolve => {
+      releaseHistoryRead = resolve
+    })
+    historyRequestsBefore = apiRequests.length
+    await click('Scan history')
+    for (let attempt = 0; attempt < 150 && !historyReadsSince(historyRequestsBefore); attempt++) await pause(20)
+    assert.equal(historyReadsSince(historyRequestsBefore), 1, 'Returning to Scan history after a scan reads it again')
+    assert.ok(
+      await evaluate(
+        `${historyDigestShown} && ${historyRowsShown} && !document.querySelector('[aria-label="Loading scan history"]')`,
+      ),
+      'The visit summary and scans stay shown while the history reloads',
+    )
+    releaseHistoryRead()
+    historyHeld = null
+    for (
+      let attempt = 0;
+      attempt < 150 &&
+      !apiRequests.slice(historyRequestsBefore).find(request => request.path === '/api/history')?.answered;
+      attempt++
+    )
+      await pause(20)
+    await click('Library')
+    await click('Scan history')
+    await pause(300)
+    assert.equal(historyReadsSince(historyRequestsBefore), 1, 'A finished scan reads Scan history again only once')
+    statusOverrides = {}
+    await pollStatusNow()
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
+    await wait(
+      `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
+    )
+    console.log('PASS Scan history reopens without reading again until a scan finishes, keeping its summary meanwhile')
+
     const historyRoot = `[...document.querySelectorAll('h1')].find(heading => heading.textContent === 'Scan history').closest('section')`
     const historyCards = `[...${historyRoot}.querySelectorAll('article')]`
     fixtureHistory = [
@@ -4333,8 +4460,11 @@ try {
       'An errored row announces itself',
     )
     progressMode = 'complete'
+    // Nothing moves while a download is in error, so the client is read at the idle pace; a refresh reads it now.
+    await refreshDownloadProgress()
     await wait(`!document.querySelector('[aria-label="Active downloads"]')`)
     progressMode = 'absent'
+    await refreshDownloadProgress()
     await click('Scan history')
     await click('Example anime')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Correct match')`)
@@ -5370,6 +5500,55 @@ try {
     'Log rows fit the narrow viewport',
   )
   console.log('PASS log severity styling, level counts, search, and recovery from empty results')
+
+  // Leaving the log for another page and coming back keeps what the reader had on screen.
+  const logRequests = () => apiRequests.filter(request => request.path === '/api/logs')
+  await evaluate(`${levelButton('Warnings & errors')}.click()`)
+  await evaluate(
+    `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'qbittorrent'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+  )
+  await wait(`document.querySelectorAll('.log-entry').length === 1`)
+  await evaluate(`location.hash = 'anime'`)
+  await wait(`document.querySelector('[aria-label="Library results"]')?.getClientRects().length`)
+  const logReadsWhileAway = logRequests().length
+  await pause(3500)
+  assert.equal(logRequests().length, logReadsWhileAway, 'The log does not poll while another page is open')
+  await evaluate(
+    `(() => { window.__logSkeleton = false; window.__logSkeletonWatch = new MutationObserver(() => { if (document.querySelector('.log-view .skeleton')) window.__logSkeleton = true }); window.__logSkeletonWatch.observe(document.body, { subtree: true, childList: true }) })()`,
+  )
+  await evaluate(`location.hash = 'log'`)
+  await wait(`document.querySelector('section.log-view')?.getClientRects().length`)
+  for (let attempt = 0; attempt < 100 && logRequests().length === logReadsWhileAway; attempt++) await pause(20)
+  assert.ok(logRequests().length > logReadsWhileAway, 'Returning to the log reads new lines at once')
+  await pause(250)
+  assert.equal(
+    await evaluate(`(() => { window.__logSkeletonWatch.disconnect(); return window.__logSkeleton })()`),
+    false,
+    'Returning to the log shows the loaded lines, not a loading skeleton',
+  )
+  assert.equal(
+    await evaluate(`${levelButton('Warnings & errors')}.getAttribute('aria-pressed')`),
+    'true',
+    'The level filter survives the page switch',
+  )
+  assert.equal(
+    await evaluate(`document.querySelector('input[name="log-search"]').value`),
+    'qbittorrent',
+    'The search survives the page switch',
+  )
+  assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 1, 'The filtered lines stay shown')
+  // A background browser tab skips reads; showing it again catches up at once instead of on the next 3-second tick.
+  const answeredLogReads = () => logRequests().filter(request => request.answered).length
+  const settled = answeredLogReads()
+  for (let attempt = 0; attempt < 250 && answeredLogReads() === settled; attempt++) await pause(20)
+  const afterTick = logRequests().length
+  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+  for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
+  assert.ok(logRequests().length > afterTick, 'Showing the browser tab again reads new log lines at once')
+  await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
+  await evaluate(`${levelButton('All')}.click()`)
+  await wait(`document.querySelectorAll('.log-entry').length === 3`)
+  console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
   await evaluate(`location.hash = 'config'`)
   await wait(`document.querySelector('input[name=sonarr_url]')`)
   await capture('follow-up-landscape-config')

@@ -240,6 +240,10 @@ export function createDownloadJobStore(
     active(): boolean {
       return jobs.some(job => !job.finished)
     },
+    /** The ID of the job still running, or null when none runs. */
+    activeId(): string | null {
+      return jobs.find(job => !job.finished)?.id ?? null
+    },
     begin(
       targets: DownloadSelection[],
       units: UnitSeed[],
