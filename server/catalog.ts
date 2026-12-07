@@ -1,4 +1,10 @@
-import { checkCatalogFreshness, loadCatalogPage, readFreshness, type CatalogFreshness } from './catalog-client.js'
+import {
+  checkCatalogFreshness,
+  loadCatalogPage,
+  readFreshness,
+  type CatalogFreshness,
+  type CollectionFreshness,
+} from './catalog-client.js'
 import { scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
@@ -189,26 +195,26 @@ function readPage(data: JsonObject): ListedEntry[] {
 const catalogFreshness = new WeakMap<Map<number, SeaDexEntry>, CatalogFreshness>()
 
 /**
- * Whether SeaDex still has the catalog `previous` was downloaded as: its latest entry update and its entry count are
- * unchanged. A catalog whose pages did not give them, or a check that fails, is never taken as current.
+ * SeaDex's freshness now: the torrents', and the entries' too when `withEntries`, asked at once. Undefined when
+ * either check fails, which never fails the scan: the catalog is downloaded and is not taken as current next time.
  */
-async function stillCurrent(previous: Map<number, SeaDexEntry>, check: typeof checkCatalogFreshness): Promise<boolean> {
-  const held = catalogFreshness.get(previous)
-  if (!held) return false
+async function currentFreshness(
+  check: typeof checkCatalogFreshness,
+  withEntries: boolean,
+): Promise<{ entries?: CollectionFreshness; torrents: CollectionFreshness } | undefined> {
   try {
-    const current = await check()
-    if (current.updated === held.updated && current.count === held.count) {
-      log('INFO', `SeaDex catalog unchanged since it was loaded (${held.count} entries); reusing it`)
-      return true
-    }
-    return false
+    const [entries, torrents] = await Promise.all([withEntries ? check('entries') : undefined, check('torrents')])
+    return { entries, torrents }
   } catch (error) {
     // Only the scan's own cancellation stops the scan; any other failure downloads the catalog as before.
     scanRequests.getStore()?.throwIfAborted()
     log('WARNING', `SeaDex catalog freshness could not be checked (${errorMessage(error)}); downloading it`)
-    return false
+    return undefined
   }
 }
+
+const sameFreshness = (left: CollectionFreshness | undefined, right: CollectionFreshness) =>
+  left?.updated === right.updated && left.count === right.count
 
 /** The uploads of a catalog entry no title has read yet, which reading its releases merges. */
 const unmerged = new WeakMap<SeaDexEntry, ReleaseCandidate[]>()
@@ -257,7 +263,9 @@ export function privateTrackers(entry: SeaDexEntry): string[] {
 
 /**
  * SeaDex's catalog of best releases by AniList ID. Given `previous`, a catalog this downloaded before, it first asks
- * SeaDex whether that catalog is still current and answers it unchanged if so, instead of downloading every page.
+ * SeaDex whether that catalog is still current (its entries and its torrents unchanged) and answers it unchanged if
+ * so, instead of downloading every page. Freshness is only asked of the SeaDex the pages come from: a catalog read
+ * from given pages (`loadPage`) is checked only with a given `checkFreshness`.
  */
 export async function seadexBest(
   dependencies: {
@@ -268,8 +276,20 @@ export async function seadexBest(
   } = {},
 ): Promise<Map<number, SeaDexEntry>> {
   const loadPage = dependencies.loadPage ?? loadCatalogPage
-  const { previous } = dependencies
-  if (previous && (await stillCurrent(previous, dependencies.checkFreshness ?? checkCatalogFreshness))) return previous
+  const check = dependencies.checkFreshness ?? (dependencies.loadPage ? undefined : checkCatalogFreshness)
+  const held = dependencies.previous && catalogFreshness.get(dependencies.previous)
+  // Asked before any page is read, so a torrent changed during the download is seen by the next check. The entries
+  // are only asked to compare with a held catalog: a download takes theirs from its pages.
+  const current = check ? await currentFreshness(check, Boolean(held)) : undefined
+  if (
+    held &&
+    current &&
+    sameFreshness(current.entries, held.entries) &&
+    sameFreshness(current.torrents, held.torrents)
+  ) {
+    log('INFO', `SeaDex catalog unchanged since it was loaded (${held.entries.count} entries); reusing it`)
+    return dependencies.previous!
+  }
   // The first page gives the page count; the others load at once and are read back in page order, so the catalog
   // is the one loading them one after another gives.
   const first = await loadPage(1)
@@ -281,12 +301,14 @@ export async function seadexBest(
   const entries = pages.flat()
   // The latest update among the entries the pages listed, as they were read: an entry updated during the download
   // after its page was read keeps its earlier time here, so the next freshness check sees the change.
-  const freshness = entries.every(listed => listed.updated)
+  const entryFreshness = entries.every(listed => listed.updated)
     ? readFreshness(
         entries.reduce((latest, listed) => (listed.updated > latest ? listed.updated : latest), ''),
         first.totalItems,
       )
     : undefined
+  const freshness: CatalogFreshness | undefined =
+    entryFreshness && current ? { entries: entryFreshness, torrents: current.torrents } : undefined
   const listings = new Map<number, { notes: string; uploads: ReleaseCandidate[] }>()
   for (const listed of entries) {
     // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
