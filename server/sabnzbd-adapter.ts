@@ -103,7 +103,7 @@ interface SabSpace {
  * How long a category list SABnzbd reported answers for the categories it holds. A category missing from the list is
  * always looked up again: the user may just have created it.
  */
-const CATEGORY_LIST_TTL_MS = 30_000
+const CATEGORY_LIST_TTL_MS = 15_000
 /** The category list each SABnzbd endpoint reported last, and when. */
 const categoryLists = new Map<string, { categories: string[]; readAt: number }>()
 
