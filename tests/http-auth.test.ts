@@ -5,7 +5,7 @@ import crypto, { scryptSync } from 'node:crypto'
 import { once } from 'node:events'
 import fs, { rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { syncBuiltinESMExports } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
 import { closeServer, makeServer } from '../server/index.js'
@@ -179,4 +179,145 @@ test('concurrent sign-ins verify in parallel, and a legacy record is migrated on
   assert.match(String(migrated.password_hash), /^\$argon2id\$/)
   const after = await post(`${baseUrl}/api/auth/login`, { username: 'legacy-admin', password: PASSWORD })
   assert.equal(after.status, 200, 'The migrated record accepts the same password')
+})
+
+const argon2: {
+  hash: (password: string) => Promise<string>
+  verify: (hashed: string, password: string) => Promise<boolean>
+} = createRequire(import.meta.url)('@node-rs/argon2')
+
+/**
+ * Runs `body` while each Argon2id verification holds its answer until `width` verifications have started (or a
+ * moment has passed), and reports how many ran in all and how many at once.
+ */
+async function watchingArgon2<T>(
+  width: number,
+  body: (runs: { total: () => number; mostAtOnce: () => number }) => Promise<T>,
+): Promise<T> {
+  const original = argon2.verify
+  let total = 0
+  let running = 0
+  let most = 0
+  const started = Promise.withResolvers<void>()
+  argon2.verify = async (hashed, password) => {
+    total++
+    running++
+    most = Math.max(most, running)
+    if (total >= width) started.resolve()
+    setTimeout(started.resolve, 1_500).unref()
+    try {
+      const result = await original(hashed, password)
+      await started.promise
+      return result
+    } finally {
+      running--
+    }
+  }
+  try {
+    return await body({ total: () => total, mostAtOnce: () => most })
+  } finally {
+    argon2.verify = original
+  }
+}
+
+function webhook(baseUrl: string, username: string, password: string): Promise<Response> {
+  return post(
+    `${baseUrl}/api/webhooks/sonarr`,
+    { eventType: 'Download', series: { id: 42 } },
+    { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
+  )
+}
+
+test('a webhook burst verifies the password once, beside a sign-in that does not wait for it', async t => {
+  const baseUrl = await serve(t)
+  assert.equal((await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })).status, 201)
+  await watchingArgon2(2, async runs => {
+    const burst = Array.from({ length: 24 }, () => webhook(baseUrl, 'administrator', PASSWORD))
+    const login = post(`${baseUrl}/api/auth/login`, { username: 'administrator', password: PASSWORD })
+    const statuses = (await Promise.all(burst)).map(response => response.status)
+    assert.deepEqual(statuses, Array<number>(24).fill(204))
+    assert.equal((await login).status, 200)
+    assert.equal(runs.total(), 2, 'One verification for the burst and one for the sign-in')
+    assert.equal(runs.mostAtOnce(), 2, 'The sign-in verifies while the burst does')
+  })
+})
+
+/** Creates the administrator account and has one webhook verify its credentials, so they are trusted. */
+async function setupWithTrustedWebhook(baseUrl: string): Promise<string> {
+  const setup = await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })
+  assert.equal(setup.status, 201)
+  assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
+  return cookie(setup)
+}
+
+test('changing the password or username ends the trust in webhook credentials', async t => {
+  const baseUrl = await serve(t)
+  const session = await setupWithTrustedWebhook(baseUrl)
+  const newPassword = 'a brand new passphrase'
+  const changed = await post(
+    `${baseUrl}/api/auth/account`,
+    { username: 'administrator', current_password: PASSWORD, new_password: newPassword },
+    { Cookie: session },
+  )
+  assert.equal(changed.status, 200)
+  assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 401, 'The old password is refused')
+  assert.equal((await webhook(baseUrl, 'administrator', newPassword)).status, 204)
+
+  const renamed = await post(
+    `${baseUrl}/api/auth/account`,
+    { username: 'operator', current_password: newPassword },
+    { Cookie: cookie(changed) },
+  )
+  assert.equal(renamed.status, 200)
+  assert.equal((await webhook(baseUrl, 'administrator', newPassword)).status, 401, 'The old username is refused')
+  assert.equal((await webhook(baseUrl, 'operator', newPassword)).status, 204)
+})
+
+test('removing or replacing the auth file by hand ends the trust in webhook credentials', async t => {
+  const baseUrl = await serve(t)
+  await setupWithTrustedWebhook(baseUrl)
+  rmSync(AUTH_FILE)
+  assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 409, 'No account is left to verify against')
+
+  const replacement = 'the replacement passphrase'
+  writeFileSync(
+    AUTH_FILE,
+    JSON.stringify({ version: 2, username: 'administrator', password_hash: await argon2.hash(replacement) }),
+  )
+  await watchingArgon2(1, async runs => {
+    assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 401, 'The old password is refused')
+    assert.equal(runs.total(), 1, 'The old password is verified against the replaced file')
+  })
+  assert.equal((await webhook(baseUrl, 'administrator', replacement)).status, 204)
+})
+
+test('wrong webhook passwords are verified every time and count against the sign-in limit', async t => {
+  const baseUrl = await serve(t)
+  await setupWithTrustedWebhook(baseUrl)
+  const now = Date.now()
+  await watchingArgon2(1, async runs => {
+    for (let attempt = 0; attempt < 5; attempt++)
+      assert.equal((await webhook(baseUrl, 'administrator', 'a wrong password')).status, 401)
+    assert.equal(runs.total(), 5)
+    assert.equal((await webhook(baseUrl, 'administrator', 'a wrong password')).status, 429)
+    assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 429, 'Trusted credentials wait too')
+    assert.equal(runs.total(), 5, 'A refused address verifies nothing')
+  })
+  // Once the window has passed, the address may sign in again, which also clears it for the tests that follow.
+  t.mock.method(Date, 'now', () => now + 16 * 60 * 1000)
+  assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
+})
+
+test('webhook credentials are trusted for five minutes', async t => {
+  const baseUrl = await serve(t)
+  await setupWithTrustedWebhook(baseUrl)
+  const now = Date.now()
+  await watchingArgon2(1, async runs => {
+    t.mock.method(Date, 'now', () => now + 4 * 60 * 1000)
+    assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
+    assert.equal(runs.total(), 0, 'Still trusted after four minutes')
+    t.mock.method(Date, 'now', () => now + 5 * 60 * 1000 + 1_000)
+    assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
+    assert.equal(runs.total(), 1, 'Verified again once five minutes have passed')
+  })
 })

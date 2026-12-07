@@ -1,8 +1,9 @@
 import { isRecord } from '../shared/guards.js'
 import { writeJsonAtomic } from './persistence.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-import { Algorithm, hash, verify } from '@node-rs/argon2'
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+// Called through the module object, so a test can count the verifications a request runs.
+import argon2, { Algorithm } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileVersion, fileVersionAsync } from './file-version.js'
@@ -17,6 +18,8 @@ const SESSION_COOKIE = 'seadex_session'
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_ATTEMPTS_PER_WINDOW = 5
+/** How long webhook Basic credentials, once verified, are accepted without verifying them again. */
+const BASIC_TRUST_MS = 5 * 60 * 1000
 const ARGON2_OPTIONS = {
   algorithm: Algorithm.Argon2id,
   memoryCost: 19_456,
@@ -104,8 +107,16 @@ let authFile: AuthFileView | undefined
 let authFileChange = 0
 let authFileChecking = false
 
+/** Keys the fingerprints of verified Basic credentials; made anew by each process, so a restart trusts none. */
+const basicKey = randomBytes(32)
+/** Fingerprints of Basic credentials verified against the auth file as last seen, with when each stops being trusted. */
+const basicVerified = new Map<string, number>()
+/** Verifications of Basic credentials under way, by fingerprint, each resolving to whether they were accepted. */
+const basicVerifying = new Map<string, Promise<boolean>>()
+
 function noteAuthFile(version: string, record?: StoredAuthRecord): AuthFileView {
   authFileChange += 1
+  basicVerified.clear()
   return (authFile = { version, record })
 }
 
@@ -167,7 +178,7 @@ function deriveLegacyPassword(password: string, salt: Buffer): Promise<Buffer> {
 }
 
 async function createAuthRecord(username: string, password: string): Promise<AuthRecord> {
-  return { version: 2, username, password_hash: await hash(password, ARGON2_OPTIONS) }
+  return { version: 2, username, password_hash: await argon2.hash(password, ARGON2_OPTIONS) }
 }
 
 function saveAuthRecord(record: AuthRecord): void {
@@ -176,7 +187,7 @@ function saveAuthRecord(record: AuthRecord): void {
 }
 
 async function verifyPassword(record: StoredAuthRecord, password: string): Promise<boolean> {
-  if (record.version === 2) return verify(record.password_hash, password)
+  if (record.version === 2) return argon2.verify(record.password_hash, password)
   const actualHash = await deriveLegacyPassword(password, Buffer.from(record.salt, 'base64'))
   const expectedHash = Buffer.from(record.password_hash, 'base64')
   return actualHash.length === expectedHash.length && timingSafeEqual(actualHash, expectedHash)
@@ -383,6 +394,66 @@ export async function verifyLoginCredentials(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<string> {
+  return (await verifyAccount(request, usernameValue, passwordValue)).username
+}
+
+function basicFingerprint(username: string, password: string, record: StoredAuthRecord): string {
+  return createHmac('sha256', basicKey)
+    .update(JSON.stringify([username, password, record.password_hash]))
+    .digest('base64url')
+}
+
+/**
+ * Checks webhook Basic credentials like a sign-in, and resolves to the username. Credentials verified in the last
+ * five minutes are accepted without verifying them again, as long as the auth file has not changed since; a burst of
+ * the same credentials verifies them once. Only a keyed fingerprint of accepted credentials is kept, never the
+ * password. Refused credentials are verified, and counted against the per-address limit, every time.
+ */
+export async function verifyBasicCredentials(
+  request: IncomingMessage,
+  usernameValue: unknown,
+  passwordValue: unknown,
+): Promise<string> {
+  const username = String(usernameValue ?? '').trim()
+  const password = String(passwordValue ?? '')
+  const record = storedAuthRecord()
+  if (!record) throw new AuthError(409, 'Create the administrator account first')
+  const fingerprint = basicFingerprint(username, password, record)
+  const trustedUntil = basicVerified.get(fingerprint)
+  if (trustedUntil !== undefined && trustedUntil > Date.now()) {
+    const address = clientAddress(request)
+    checkLoginLimit(address)
+    loginLimits.delete(address)
+    return record.username
+  }
+  basicVerified.delete(fingerprint)
+  const verifying = basicVerifying.get(fingerprint)
+  if (verifying) {
+    // Credentials the burst's verification refused are verified again, so each refusal counts against the limit.
+    if (await verifying) return verifyBasicCredentials(request, usernameValue, passwordValue)
+    return verifyLoginCredentials(request, usernameValue, passwordValue)
+  }
+  const accepted = Promise.withResolvers<boolean>()
+  basicVerifying.set(fingerprint, accepted.promise)
+  try {
+    const verified = await verifyAccount(request, username, password)
+    basicVerified.set(basicFingerprint(username, password, verified), Date.now() + BASIC_TRUST_MS)
+    accepted.resolve(true)
+    return verified.username
+  } catch (error: unknown) {
+    accepted.resolve(false)
+    throw error
+  } finally {
+    basicVerifying.delete(fingerprint)
+  }
+}
+
+/** Verifies a sign-in as `verifyLoginCredentials` describes, and resolves to the account record it was checked against. */
+async function verifyAccount(
+  request: IncomingMessage,
+  usernameValue: unknown,
+  passwordValue: unknown,
+): Promise<StoredAuthRecord> {
   if (!checkAuthFile().version) throw new AuthError(409, 'Create the administrator account first')
   const address = clientAddress(request)
   const endTurn = await admitLogin(address)
@@ -403,7 +474,7 @@ export async function verifyLoginCredentials(
     loginLimits.delete(address)
     const verified = record.version === 1 ? await migrateLegacyRecord(record, password) : record
     if (!verified || !sameRecord(storedAuthRecord(), verified)) throw new AuthError(401, 'Invalid username or password')
-    return record.username
+    return verified
   } finally {
     endTurn()
   }
