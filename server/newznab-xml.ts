@@ -118,9 +118,14 @@ export function findNewznabError(document: unknown): NewznabError | null {
   return scanForError(document, 0)
 }
 
+/** Whether a body is looked at as a Newznab error document at all: a small one that starts with markup. */
+function mayBeErrorDocument(bytes: Uint8Array): boolean {
+  return bytes.length > 0 && bytes.length <= LOOKUP_MAX_BYTES && bytes[0] === 0x3c
+}
+
 /** Cheap guard for NZB bodies that are really a Newznab error document. */
 export function detectXmlError(bytes: Uint8Array): NewznabError | null {
-  if (bytes.length === 0 || bytes.length > LOOKUP_MAX_BYTES || bytes[0] !== 0x3c) return null
+  if (!mayBeErrorDocument(bytes)) return null
   let document: unknown
   try {
     document = parseNewznabXml(decodeText(bytes))
@@ -188,8 +193,8 @@ function nzbFile(file: unknown): NzbFile {
 /**
  * The one reading of an NZB body: decoded once, validated and parsed once, and its files read in the same
  * walk that validates them. Only the standard public DTD is accepted, and it never reaches the XML parser.
- * A document whose root is not `<nzb>` is looked at as a Newznab error document, under the conditions
- * `detectXmlError` reads one: a body of at most `LOOKUP_MAX_BYTES` that starts with `<` and declares nothing.
+ * The document is first looked at as a Newznab error document, under the conditions `detectXmlError` reads one:
+ * a body of at most `LOOKUP_MAX_BYTES` that starts with `<` and declares nothing, with an error element anywhere.
  * Anything else that is not an NZB is thrown as an `Error` whose message says why.
  *
  * Every `<file>` gives the name and decoded size its subject discloses and the sum of its segment bytes. A
@@ -212,12 +217,10 @@ export function readNzbDocument(bytes: Uint8Array): NzbDocument {
   } catch {
     throw new Error('NZB response was not valid XML')
   }
+  // An error element is read by its code whatever the root, as `detectXmlError` reads one.
+  const error = !declaration && mayBeErrorDocument(bytes) ? findNewznabError(document) : null
+  if (error) return { kind: 'error', error }
   const roots = isRecord(document) ? Object.keys(document).filter(key => !key.startsWith('?')) : []
-  if (roots.length !== 1 || roots[0] !== 'nzb') {
-    const error =
-      !declaration && bytes.length <= LOOKUP_MAX_BYTES && bytes[0] === 0x3c ? findNewznabError(document) : null
-    if (error) return { kind: 'error', error }
-  }
   const nzb = isRecord(document) ? document.nzb : undefined
   if (roots.length !== 1 || roots[0] !== 'nzb' || !isRecord(nzb))
     throw new Error('NZB response had the wrong root element')

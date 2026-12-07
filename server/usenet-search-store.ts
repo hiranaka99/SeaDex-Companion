@@ -5,7 +5,7 @@
 // or a key.
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -17,7 +17,7 @@ import { FILES_SOURCE_PATTERN, INFO_HASH_PATTERN } from '../shared/ids.js'
 import type { UsenetFailureCode, UsenetProof } from '../shared/usenet-contracts.js'
 import { log } from './logging.js'
 import { NZB_STORE_DIR, USENET_SEARCH_FILE } from './paths.js'
-import { readJson, writeJsonAtomic } from './persistence.js'
+import { readJson, replaceFileOffLoop, writeJsonAtomic } from './persistence.js'
 import { safeText } from './indexer-http.js'
 import { NZB_MAX_BYTES } from './usenet-provider-types.js'
 
@@ -1030,24 +1030,14 @@ export class UsenetSearchStore {
   private async compact(): Promise<void> {
     if (this.changes === this.saved) return
     const { generation, changes, sequence } = this
-    // Apart from the temporary file of `flush`, which can run while this write is under way.
-    const temporary = `${this.file}.compact.tmp`
     try {
       const text = JSON.stringify(this.snapshot(this.now()))
-      await mkdir(dirname(this.file), { recursive: true })
-      await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
-      await chmod(temporary, 0o600)
       // A reset, or a flush that wrote newer state, makes this snapshot one that must not land.
-      if (generation !== this.generation || this.saved >= changes) {
-        await rm(temporary, { force: true })
-        return
-      }
-      // Renamed synchronously, so no flush lands between the check above and the rename.
-      renameSync(temporary, this.file)
+      const current = () => generation === this.generation && this.saved < changes
+      if (!(await replaceFileOffLoop(this.file, text, current))) return
       this.saved = changes
       if (this.sequence === sequence) this.removeJournal()
     } catch (error) {
-      await rm(temporary, { force: true }).catch(() => undefined)
       // A reset store is one whose process is gone: it neither reports nor retries.
       if (generation !== this.generation) return
       log('ERROR', `Usenet search store could not be persisted: ${errorMessage(error)}`)

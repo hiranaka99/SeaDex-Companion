@@ -36,8 +36,6 @@ export function sameFiles(actual: SourceFile[], expected: SourceFile[]): boolean
   return true
 }
 
-export type { NzbFile }
-
 /**
  * Every `<file>` of an NZB, read by `readNzbDocument`: the name and decoded size its subject discloses, and
  * the sum of its segment bytes. For NZB bytes kept earlier; a fetched NZB comes with its files already read.

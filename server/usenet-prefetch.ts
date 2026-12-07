@@ -12,7 +12,7 @@ import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
-import { fileListSources, resolveUsenetCopies, searchInBackground, sourceRoutes } from './usenet-copies.js'
+import { fileListSources, resolveUsenetCopies, searchInBackground, sourceLookups } from './usenet-copies.js'
 import { usenetParts } from './usenet-runtime.js'
 import { backgroundSearchesSpent, searchSnapshot, type UsenetSourceOutcome } from './usenet-search.js'
 import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../shared/contracts.js'
@@ -150,14 +150,14 @@ function searchItems(
   results: ResultItem[],
   hashState: (hash: string) => UsenetUnitState | undefined,
 ): SearchItem[] {
-  const routes = sourceRoutes(config)
+  const lookups = sourceLookups(config)
   const byKey = new Map(results.map(result => [result.key, result]))
   const seen = new Set<string>()
   const items: SearchItem[] = []
   for (const entry of plan) {
     const result = byKey.get(entry.key)
     for (const release of entry.releases) {
-      for (const source of fileListSources(config, release, hashState, routes)) {
+      for (const source of fileListSources(config, release, hashState, lookups)) {
         if (seen.has(source.id)) continue
         seen.add(source.id)
         items.push({ source, release, result })
@@ -179,6 +179,13 @@ async function sweepIndexers(config: Config): Promise<ProwlarrIndexer[] | { erro
   }
 }
 
+/** What each stage of one sweep runs with: the sweep, whether this sweep still owns its progress, and the settings. */
+interface SweepRun {
+  sweep: SweepParts
+  ownsProgress: () => boolean
+  config: Config
+}
+
 async function runSweep(
   sweep: SweepParts,
   epoch: number,
@@ -188,6 +195,7 @@ async function runSweep(
   stages: { hashes: boolean; search: boolean },
 ): Promise<void> {
   const ownsProgress = () => epoch === sweep.epoch
+  const run: SweepRun = { sweep, ownsProgress, config }
   const plan = prefetchPlan(results)
   const releases = plan.reduce((total, entry) => total + entry.releases.length, 0)
   if (!releases || !ownsProgress()) return
@@ -200,7 +208,7 @@ async function runSweep(
       const started = sweep.now()
       sweep.progress = { running: true, checked: 0, total: releases }
       log('INFO', `Usenet availability prefetch started (${releases} releases; ${reason})`)
-      const checked = await hashStage(sweep, ownsProgress, config, plan, results, states)
+      const checked = await hashStage(run, plan, results, states)
       if (!ownsProgress()) return
       log(
         'INFO',
@@ -223,7 +231,7 @@ async function runSweep(
       const snapshot = searchSnapshot(config, item.source.id)
       return snapshot.stale && !snapshot.running
     })
-    if (due.length) await searchStage(sweep, ownsProgress, config, due, listed, hashProgress)
+    if (due.length) await searchStage(run, due, listed, hashProgress)
   } catch {
     if (ownsProgress()) log('WARNING', 'Usenet availability prefetch failed')
   } finally {
@@ -238,9 +246,7 @@ async function runSweep(
  * after it. Returns the number of releases checked.
  */
 async function hashStage(
-  sweep: SweepParts,
-  ownsProgress: () => boolean,
-  config: Config,
+  { sweep, ownsProgress, config }: SweepRun,
   plan: ReturnType<typeof prefetchPlan>,
   results: ResultItem[],
   states: Map<string, UsenetUnitState>,
@@ -248,7 +254,7 @@ async function hashStage(
   const total = plan.reduce((sum, entry) => sum + entry.releases.length, 0)
   const byKey = new Map(results.map(result => [result.key, result]))
   // What the settings allow is read once for the stage, not for each entry.
-  const routes = sourceRoutes(config)
+  const lookups = sourceLookups(config)
   let checked = 0
   await forEachBounded(
     plan,
@@ -258,7 +264,7 @@ async function hashStage(
       const answers = await resolveUsenetCopies(
         config,
         entry.releases.map(release => ({ release, result, intent: 'sweep' as const })),
-        routes,
+        lookups,
       )
       if (!ownsProgress()) return
       for (const answer of answers) for (const hash of answer.hashes) if (hash.hash) states.set(hash.hash, hash.state)
@@ -294,9 +300,7 @@ function countOutcome(tally: Tally, outcome: UsenetSourceOutcome): void {
  * what its sources still running find is not counted.
  */
 async function searchStage(
-  sweep: SweepParts,
-  ownsProgress: () => boolean,
-  config: Config,
+  { sweep, ownsProgress, config }: SweepRun,
   due: SearchItem[],
   indexers: ProwlarrIndexer[],
   hashProgress: { checked: number; total: number },

@@ -29,7 +29,8 @@ import {
   type ProwlarrSearchResult,
   type ProwlarrSettings,
 } from './prowlarr.js'
-import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbFile, type NzbGrade, type SourceFile } from './source-files.js'
+import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbGrade, type SourceFile } from './source-files.js'
+import type { NzbFile } from './newznab-xml.js'
 import type { Config, PrivateSource } from './types.js'
 import { safeText } from './indexer-http.js'
 import { FlightTable, LookupEpoch, LookupGuardTimeout, WarningThrottle, type Running } from './lookup-flights.js'
@@ -610,7 +611,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   if (!indexers.length) return { ...NOTHING, complete: true, unconfigured: NO_USENET_INDEXER }
 
   const startedAt = parts().now()
-  const before = parts().store.get(fingerprint, source.id)
+  const before = parts().store.peek(fingerprint, source.id)
   const due =
     refresh || !before ? indexers.map(indexer => indexer.id) : searchRecordState(before, startedAt, indexers).ask
   const runs = indexers
@@ -815,14 +816,23 @@ function checkOf(grade: NzbGrade, at: number, sha256: string): StoredCheck {
   }
 }
 
-/** Writes a candidate's check before anything else happens, so a fetch is never spent twice after a crash. */
-function saveCheck(fingerprint: string, sourceId: string, entryId: string, check: StoredCheck | undefined): void {
-  const record = parts().store.get(fingerprint, sourceId)
+/**
+ * Writes a candidate's check before anything else happens, so a fetch is never spent twice after a crash. Work
+ * that awaited something since it last checked it is still current passes the store it started with.
+ */
+function saveCheck(
+  fingerprint: string,
+  sourceId: string,
+  entryId: string,
+  check: StoredCheck | undefined,
+  store = parts().store,
+): void {
+  const record = store.get(fingerprint, sourceId)
   const candidate = record?.candidates.find(entry => entry.entry_id === entryId)
   if (!record || !candidate) return
   if (check) candidate.check = check
   else delete candidate.check
-  parts().store.put(record, { durable: true })
+  store.put(record, { durable: true })
 }
 
 /** Calibration: the ratios of exact matches say what a correct post looks like on this installation's indexers. */
@@ -995,8 +1005,11 @@ async function runVerify(
     const at = parts().now()
     if (step.kind === 'fetched') {
       const grade = gradeNzb(step.files, source.files)
-      const sha256 = await parts().store.storeNzb(step.nzb)
-      saveCheck(fingerprint, source.id, candidate.entry_id, checkOf(grade, at, sha256))
+      const { store } = parts()
+      const sha256 = await store.storeNzb(step.nzb)
+      // The connection or the runtime may have changed while the file was written.
+      if (cancelled()) return VERIFY_CANCELLED
+      saveCheck(fingerprint, source.id, candidate.entry_id, checkOf(grade, at, sha256), store)
       logGrade(indexer, grade)
       parts().failures.delete(key)
       continue
@@ -1238,8 +1251,11 @@ export async function searchNzbBytes(
   // Another file under the same entry: it is sent only when it proves as much as the one that was checked.
   const grade = files?.length ? gradeNzb(step.files, files) : undefined
   if (grade) {
-    const kept = await parts().store.storeNzb(step.nzb, sha256)
-    saveCheck(fingerprint, sourceId, entryId, checkOf(grade, parts().now(), kept))
+    const { store, now } = parts()
+    const kept = await store.storeNzb(step.nzb, sha256)
+    // The connection or the runtime may have changed while the file was written.
+    if (!current()) throw new Error(NZB_UNKNOWN)
+    saveCheck(fingerprint, sourceId, entryId, checkOf(grade, now(), kept), store)
     logGrade(candidate.indexer, grade)
     if (grade.proof === check.proof) return step.nzb
   } else saveCheck(fingerprint, sourceId, entryId, undefined)

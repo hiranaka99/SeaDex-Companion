@@ -64,7 +64,8 @@ export interface LookupPacing {
   transientFailuresBeforePause: number
 }
 
-const DEFAULT_PACING: LookupPacing = {
+/** The pacing a scheduler is not given otherwise: the hash indexers' (`HASH_LOOKUP_PACING` in `usenet.ts`). */
+export const DEFAULT_PACING: Readonly<LookupPacing> = {
   concurrency: 4,
   foregroundReserved: 1,
   foregroundMinIntervalMs: 250,
