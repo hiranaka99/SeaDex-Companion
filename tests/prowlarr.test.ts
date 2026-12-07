@@ -17,7 +17,7 @@ import {
   testProwlarr,
   trackerIndexers,
 } from '../server/prowlarr.js'
-import { trackerTorrentId } from '../server/private-sources.js'
+import { resolvePrivateTorrent, trackerTorrentId } from '../server/private-sources.js'
 import { resolveSource } from '../server/usenet-search.js'
 import { cleanSearchTitle, searchTitles } from '../server/search-titles.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -126,7 +126,9 @@ function prowlarrConfig(overrides: Partial<Config> = {}): Config {
 interface FakeState {
   calls: string[]
   indexers?: unknown[]
-  torrentResults?: () => unknown[]
+  /** The torrent results of one search; `searchGate` holds the answer back until it settles. */
+  torrentResults?: (query: string) => unknown[]
+  searchGate?: (query: string) => Promise<void>
   usenetResults?: () => unknown[]
   torrents?: Record<string, Buffer>
   nzbs?: Record<string, string>
@@ -201,7 +203,11 @@ function fakeProwlarr(state: FakeState): typeof fetch {
       if (pathname === '/api/v1/system/status') return Response.json({ appName: 'Prowlarr', version: '1.30.2' })
       if (pathname === '/api/v1/indexer') return Response.json(state.indexers ?? INDEXERS)
       // Torrent indexers are searched together through the JSON API, each Usenet indexer through its Newznab endpoint.
-      if (pathname === '/api/v1/search') return Response.json(state.torrentResults?.() || [])
+      if (pathname === '/api/v1/search') {
+        const query = url.searchParams.get('query') || ''
+        await state.searchGate?.(query)
+        return Response.json(state.torrentResults?.(query) || [])
+      }
       const newznab = pathname.match(/^\/(\d+)\/api$/)
       if (newznab) return newznabFeed(state.usenetResults?.() || [], Number(newznab[1]))
       const download = pathname.match(/^\/(\d+)\/download$/)
@@ -1219,6 +1225,128 @@ test('a private-tracker torrent the app added for one split season is widened by
     assert.equal(widened.id, added.id)
     assert.equal(widened.scope, undefined)
     assert.equal(widened.source_alias, source.id)
+  } finally {
+    restore()
+  }
+})
+
+// --- Private-tracker search speed ---------------------------------------------------
+
+/** Torrent searches held until the test releases them, and the most that were under way at once. */
+function heldSearches() {
+  const waiting: { query: string; release: () => void }[] = []
+  let running = 0
+  let most = 0
+  return {
+    waiting,
+    get most() {
+      return most
+    },
+    async gate(query: string) {
+      running++
+      most = Math.max(most, running)
+      await new Promise<void>(release => waiting.push({ query, release }))
+      running--
+    },
+  }
+}
+
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (let turn = 0; turn < 200; turn++) {
+    if (done()) return
+    await nextTurn()
+  }
+  assert.fail(`never ${what}`)
+}
+
+const searches = (state: FakeState) => state.calls.filter(call => call.includes('/api/v1/search')).length
+/** A source whose SeaDex page names the torrent group but no torrent. */
+const withoutId = { ...source, page: 'https://animebytes.tv/torrents.php?id=3140' }
+const TITLES = ['Show', 'Show Second', 'Show Third', 'Show Fourth', 'Show Fifth']
+
+test('without a torrent ID, the titles of a private-tracker release are searched at once and their results merged', async () => {
+  const real = torrentFile()
+  const decoy = torrentFile([FILES[0], { name: 'other.mkv', length: FILES[1].length }])
+  const decoyResult = result({ guid: 'decoy', downloadUrl: `${PROWLARR}/1/download?apikey=${KEY}&link=decoy&file=x` })
+  const held = heldSearches()
+  const state: FakeState = {
+    calls: [],
+    torrents: { real: real.bytes, decoy: decoy.bytes },
+    searchGate: query => held.gate(query),
+    // Two titles find the same decoy; the real torrent turns up under the third.
+    torrentResults: query =>
+      query === 'Show Second' ? [decoyResult] : query === 'Show Third' ? [decoyResult, result({ guid: 'real' })] : [],
+  }
+  const restore = install(state)
+  try {
+    const lookup = resolvePrivateTorrent(prowlarrConfig(), withoutId, {
+      titles: TITLES,
+      releaseGroup: 'Vault',
+      tracker: 'AB',
+    })
+    await until(() => held.waiting.length === 4, 'sent four searches at once')
+    assert.deepEqual(held.waiting.map(search => search.query).sort(), TITLES.slice(0, 4).sort())
+    for (const search of held.waiting) search.release()
+    const found = await lookup
+    assert.equal(found.kind, 'match')
+    assert.equal(found.kind === 'match' && found.hash, real.hash)
+    assert.equal(searches(state), 4, 'at most four titles are searched')
+    // The decoy both titles found is one candidate, checked once.
+    assert.equal(state.calls.filter(call => call.includes('link=decoy')).length, 1)
+    assert.equal(state.calls.filter(call => call.includes('link=real')).length, 1)
+  } finally {
+    restore()
+  }
+})
+
+test("with a torrent ID, a private-tracker release's titles are searched in turn until the ID turns up", async () => {
+  const real = torrentFile()
+  const state: FakeState = {
+    calls: [],
+    torrents: { real: real.bytes },
+    torrentResults: query =>
+      query === 'Show Second'
+        ? [result({ guid: 'https://animebytes.tv/torrent/951508/group', infoUrl: source.page })]
+        : [],
+  }
+  const restore = install(state)
+  try {
+    const found = await resolvePrivateTorrent(prowlarrConfig(), source, {
+      titles: TITLES,
+      releaseGroup: 'Vault',
+      tracker: 'AB',
+    })
+    assert.equal(found.kind === 'match' && found.hash, real.hash)
+    assert.equal(searches(state), 2)
+  } finally {
+    restore()
+  }
+})
+
+test('up to four private-tracker lookups search at once', async () => {
+  const held = heldSearches()
+  const state: FakeState = { calls: [], searchGate: query => held.gate(query), torrentResults: () => [] }
+  const restore = install(state)
+  try {
+    const lookups = [0, 1, 2, 3, 4].map(index =>
+      resolvePrivateTorrent(
+        prowlarrConfig(),
+        { ...withoutId, id: `${source.id}-${index}` },
+        { titles: [`Show ${index}`], releaseGroup: 'Vault', tracker: 'AB' },
+      ),
+    )
+    await until(() => held.waiting.length === 4, 'started four lookups')
+    for (let turn = 0; turn < 20; turn++) await nextTurn()
+    assert.equal(held.waiting.length, 4, 'the fifth lookup waits for a free slot')
+    held.waiting[0].release()
+    await until(() => held.waiting.length === 5, 'started the fifth lookup')
+    for (const search of held.waiting.slice(1)) search.release()
+    const found = await Promise.all(lookups)
+    assert.deepEqual(
+      found.map(lookup => lookup.kind),
+      ['no_match', 'no_match', 'no_match', 'no_match', 'no_match'],
+    )
+    assert.equal(held.most, 4)
   } finally {
     restore()
   }
