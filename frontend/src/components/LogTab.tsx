@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
 import { copyText } from '../clipboard'
 import Icon from './Icons'
@@ -77,7 +77,7 @@ function downloadText(text: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export default function LogTab({ active }: Props) {
+function LogTab({ active }: Props) {
   const [lines, setLines] = useState<string[]>([])
   const [filter, setFilter] = useState<LogFilter>('all')
   const [search, setSearch] = useState('')
@@ -430,3 +430,6 @@ export default function LogTab({ active }: Props) {
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(LogTab)

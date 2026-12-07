@@ -22,13 +22,11 @@ export function useHashTab() {
     return () => window.removeEventListener('hashchange', navigate)
   }, [])
 
-  const changeTab = useCallback(
-    (next: TabId) => {
-      if (next !== tab) window.location.hash = next
-      setTab(next)
-    },
-    [tab],
-  )
+  // Stable across tab changes, so the memoized pages and top bar it is handed to do not re-render for it.
+  const changeTab = useCallback((next: TabId) => {
+    if (next !== readTab()) window.location.hash = next
+    setTab(next)
+  }, [])
 
   return { tab, changeTab, visited: visited.current }
 }
