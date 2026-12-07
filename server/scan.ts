@@ -99,21 +99,25 @@ export function resultSettingsChanged(
   return saved.settings?.library !== undefined && saved.settings.library !== librarySignature(config)
 }
 
-// Scans of single titles (webhooks, import checks) reuse a recent catalog instead of downloading it again.
+// Scans of single titles (webhooks, import checks, manual match fixes) reuse a recent catalog instead of downloading it again.
 const CATALOG_REUSE_MS = 15 * 60_000
-let recentCatalog: { loadedAt: number; catalog: Map<number, SeaDexEntry> } | null = null
-let catalogExpiry: NodeJS.Timeout | undefined
-async function loadCatalog(load: typeof seadexBest, reuse: boolean): Promise<Map<number, SeaDexEntry>> {
-  if (load !== seadexBest) return load()
-  if (reuse && recentCatalog && Date.now() - recentCatalog.loadedAt < CATALOG_REUSE_MS) return recentCatalog.catalog
-  const catalog = await load()
-  recentCatalog = { loadedAt: Date.now(), catalog }
-  clearTimeout(catalogExpiry)
-  catalogExpiry = setTimeout(() => {
-    recentCatalog = null
-  }, CATALOG_REUSE_MS)
-  catalogExpiry.unref?.()
-  return catalog
+type CatalogLoader = (reuse: boolean) => Promise<Map<number, SeaDexEntry>>
+/** One scan service's catalog loads: a scan of single titles takes the catalog loaded in the last 15 minutes. */
+function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoader {
+  let recent: { loadedAt: number; catalog: Map<number, SeaDexEntry> } | null = null
+  let expiry: NodeJS.Timeout | undefined
+  return async reuse => {
+    if (reuse && recent && now() - recent.loadedAt < CATALOG_REUSE_MS) return recent.catalog
+    const catalog = await load()
+    recent = { loadedAt: now(), catalog }
+    // The catalog is large; it is let go once no scan can reuse it.
+    clearTimeout(expiry)
+    expiry = setTimeout(() => {
+      recent = null
+    }, CATALOG_REUSE_MS)
+    expiry.unref?.()
+    return catalog
+  }
 }
 
 /**
@@ -161,12 +165,18 @@ export interface ScanDependencies {
   recordScanHistory?: typeof recordScanHistory
   /** Lists Prowlarr's indexers, which decide the private trackers reachable-tracker mode can target. */
   prowlarrIndexers?: typeof prowlarrIndexers
+  /** The clock that decides whether a scan of single titles can reuse the last catalog. */
+  now?: () => number
 }
 
-/** Resolve dependencies once; overrides never disable another subsystem. */
+/**
+ * Resolve dependencies once; overrides never disable another subsystem. Each service keeps its own recent
+ * catalog, which its scans of single titles reuse for 15 minutes.
+ */
 export function createScanService(overrides: ScanDependencies = {}) {
   const dependencies = {
     seadexBest,
+    now: Date.now,
     recordReleaseChanges,
     autoNotifyNew,
     loadUserRules,
@@ -185,11 +195,14 @@ export function createScanService(overrides: ScanDependencies = {}) {
         })
       : loadLocalLibrary,
   }
+  const loadCatalog = catalogLoader(dependencies.seadexBest, dependencies.now)
   return {
     async run(config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> {
       const controller = new AbortController()
       if (!beginScan(controller)) throw new Error('Scan already running')
-      return scanRequests.run(controller.signal, () => performScan(config, dependencies, trigger, scope, controller))
+      return scanRequests.run(controller.signal, () =>
+        performScan(config, { ...dependencies, loadCatalog }, trigger, scope, controller),
+      )
     },
   }
 }
@@ -204,6 +217,7 @@ async function performScan(
   dependencies: Omit<Required<Omit<ScanDependencies, 'localItems' | 'anilist'>>, never> & {
     anilist?: AniListScanner
     loadLibrary: typeof loadLocalLibrary
+    loadCatalog: CatalogLoader
   },
   trigger: ScanTrigger,
   scope: ScanScope,
@@ -232,7 +246,7 @@ async function performScan(
       message: 'Loading SeaDex best releases…',
     })
     stage = 'loading the SeaDex catalog'
-    const best = await loadCatalog(dependencies.seadexBest, scoped)
+    const best = await dependencies.loadCatalog(scoped)
     log('INFO', `SeaDex catalog loaded: ${best.size} best-release entr${best.size === 1 ? 'y' : 'ies'}`)
     setState({ message: 'Loading local library…' })
     stage = 'loading the Sonarr/Radarr library'

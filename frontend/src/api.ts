@@ -293,7 +293,18 @@ export const setExclusion = (libraryKey: string, season: number | null, part: st
 
 export const getLogs = (lines = 500) => api<{ lines: string[]; total: number }>(`/api/logs?lines=${lines}`)
 
-export const startScan = () => api<{ ok: boolean; error?: string }>('/api/scan', { method: 'POST' })
+/** Starts a scan of the whole library, or of the one title a library key names. */
+export const startScan = (libraryKey?: string) =>
+  api<{ ok: boolean; error?: string }>(
+    '/api/scan',
+    libraryKey === undefined
+      ? { method: 'POST' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ library_key: libraryKey }),
+        },
+  )
 
 export const cancelScan = () => api<{ ok: boolean; error?: string }>('/api/scan/cancel', { method: 'POST' })
 

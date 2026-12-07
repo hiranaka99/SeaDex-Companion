@@ -5206,6 +5206,7 @@ try {
     await wait(`document.querySelectorAll('dialog[open]').length === 1`)
     assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: [200, 201] })
     assert.ok(scanRequests.length > beforeSave, 'Saving a season mapping starts a scan')
+    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Saving a match rescans only that title')
     await key('Escape')
 
     fixtureResults[1] = {
@@ -5226,9 +5227,12 @@ try {
     await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
     await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`), 2)
+    const beforeRestore = scanRequests.length
     await click('Use automatic match')
     await wait(`document.querySelectorAll('dialog[open]').length === 1`)
     assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: null })
+    assert.equal(scanRequests.length, beforeRestore + 1, 'Restoring automatic matching starts a scan')
+    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Restoring a match rescans only that title')
     await key('Escape')
   }
   console.log('PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px')

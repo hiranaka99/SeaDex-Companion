@@ -31,7 +31,8 @@ interface CardProps {
   group: GroupedCard
   config: Config | null
   onRulesChanged: () => Promise<void>
-  onRescan: () => void
+  /** Rescans the title a library key names. */
+  onRescan: (libraryKey: string) => void
   reviewingChanges: boolean
   onReviewChanges: (ids: string[]) => Promise<void>
 }
@@ -195,11 +196,11 @@ function Card({
     setMappingOpen(false)
     toast.show(
       anilistIds
-        ? `AniList match saved${mappingSeason ? ` for ${detailsSeasonName(mappingSeason)}` : ''}; rescanning library`
-        : 'Automatic AniList matching restored; rescanning library',
+        ? `AniList match saved${mappingSeason ? ` for ${detailsSeasonName(mappingSeason)}` : ''}; rescanning this title`
+        : 'Automatic AniList matching restored; rescanning this title',
       'success',
     )
-    onRescan()
+    onRescan(libraryKey)
   }
 
   const statusBadge = (

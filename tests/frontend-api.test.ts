@@ -16,6 +16,7 @@ import {
   subscribeUsenetAvailability,
   preflightDownload,
   sendDownload,
+  startScan,
   usenetAvailability,
 } from '../frontend/src/api.js'
 import type { DownloadProtocol } from '../frontend/src/api.js'
@@ -502,6 +503,25 @@ test('a configuration save refreshes download progress only when it changes a do
     globalThis.fetch = originalFetch
     globalThis.window = originalWindow
   }
+})
+
+test('a scan of one title names its library key, and a library scan names none', async () => {
+  const originalFetch = globalThis.fetch
+  const posted: { path: string; body: unknown }[] = []
+  globalThis.fetch = async (input, init) => {
+    posted.push({ path: String(input), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) })
+    return Response.json({ ok: true })
+  }
+  try {
+    await startScan('Sonarr@uhd4k:item3')
+    await startScan()
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  assert.deepEqual(posted, [
+    { path: '/api/scan', body: { library_key: 'Sonarr@uhd4k:item3' } },
+    { path: '/api/scan', body: undefined },
+  ])
 })
 
 test('an AniList search can be abandoned: aborting its signal cancels the request', async () => {
