@@ -86,6 +86,12 @@ export function tagMatches(header: string | undefined, tag: string): boolean {
   return header.split(',').some(candidate => candidate.trim() === '*' || bare(candidate) === bare(tag))
 }
 
+/** A cached copy is still current: no body, only the headers that keep it fresh. */
+export function sendNotModified(response: ServerResponse, headers: Record<string, string>): void {
+  response.writeHead(304, { ...SECURITY_HEADERS, ...headers })
+  response.end()
+}
+
 /** A bodiless success or redirect-free acknowledgement. */
 export function sendEmpty(response: ServerResponse, status: number): void {
   response.writeHead(status, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' })

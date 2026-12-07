@@ -229,6 +229,8 @@ The current results keep the parsed and normalized results file until its inode,
 
 The server keeps idle connections open for 65 seconds (`headersTimeout` 66 seconds), longer than the 10-second status poll, so a click after a pause reuses the open connection instead of reconnecting. Shutdown closes idle keep-alive connections at once and waits only for requests under way, so a restart is not held up by an open browser tab.
 
+`/api/auth/artwork` lets browsers keep its covers for an hour (`Cache-Control: public, max-age=3600`) with a weak `ETag` from when the covers last came from AniList, and answers a matching `If-None-Match` with a 304. An empty answer, after AniList failed, stays `no-store`. The sign-in screen mounts its artwork gallery only on viewports wide enough to show it, so phones download no artwork. On desktop the bundled WebP covers under `frontend/public/auth-art/` load only once live covers fail, come back empty, or have not arrived within 2.5 seconds.
+
 The History, Configuration, and Log pages are separate chunks loaded on first use and fetched ahead of time while the browser is idle. A chunk that cannot be fetched, for example in a tab left open across an update, shows the page error with a reload action.
 
 The status, download-progress, and log polls read nothing while the tab is hidden and read at once when it is shown again. The download store keeps its snapshot object when an answer repeats the previous one, so cards re-render only when a download changed.

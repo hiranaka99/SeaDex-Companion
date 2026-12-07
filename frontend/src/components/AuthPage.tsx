@@ -1,18 +1,21 @@
-import { type SubmitEvent, useEffect, useId, useState } from 'react'
+import { type SubmitEvent, useId, useState, useSyncExternalStore } from 'react'
 import * as api from '../api'
 import type { AuthState } from '../types'
 import { buttonPrimary, control } from '../styles'
+import AuthGallery, { AUTH_GALLERY_MEDIA } from './AuthGallery'
 import Icon from './Icons'
 
 interface Props {
   setupRequired: boolean
   onAuthenticated: (state: AuthState) => void
 }
-const fallbackArtwork = [
-  ['/auth-art/rezero.jpg', '/auth-art/spy-family.jpg', '/auth-art/horimiya.jpg'],
-  ['/auth-art/beastars.png', '/auth-art/slime.jpg', '/auth-art/tomo.jpg'],
-  ['/auth-art/horimiya.jpg', '/auth-art/rezero.jpg', '/auth-art/slime.jpg'],
-]
+/** Phones never mount the gallery, so they download no artwork at all. */
+function subscribeGalleryMedia(onChange: () => void): () => void {
+  const media = window.matchMedia(AUTH_GALLERY_MEDIA)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
+const galleryMediaMatches = () => window.matchMedia(AUTH_GALLERY_MEDIA).matches
 
 export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [username, setUsername] = useState('')
@@ -22,44 +25,9 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [busy, setBusy] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmation, setShowConfirmation] = useState(false)
-  const [artPaused, setArtPaused] = useState(false)
-  const [artwork, setArtwork] = useState(fallbackArtwork)
   const id = useId()
   const mismatch = error === 'Passwords do not match'
-
-  useEffect(() => {
-    const controller = new AbortController()
-    // Optional artwork never gates the form or its bundled covers.
-    if (!window.matchMedia('(min-width: 900px) and (min-width: 50rem)').matches) return
-    void fetch('/api/auth/artwork', { signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) return
-        const data = await response.json()
-        if (!Array.isArray(data.covers)) return
-        const covers = data.covers
-          .filter(
-            (src: unknown): src is string =>
-              typeof src === 'string' && src.startsWith('https://s4.anilist.co/file/anilistcdn/media/anime/cover/'),
-          )
-          .slice(0, 18)
-        if (covers.length < 3 || controller.signal.aborted) return
-        for (let i = covers.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1))
-          ;[covers[i], covers[j]] = [covers[j], covers[i]]
-        }
-        setArtwork(
-          [0, 1, 2].map(column => {
-            const items = covers.filter((_: string, index: number) => index % 3 === column)
-            while (items.length < 3) items.push(...items)
-            return items
-          }),
-        )
-      })
-      .catch(() => {
-        /* Offline: keep local artwork. */
-      })
-    return () => controller.abort()
-  }, [])
+  const wide = useSyncExternalStore(subscribeGalleryMedia, galleryMediaMatches)
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -210,45 +178,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
           )}
         </div>
       </section>
-      <aside className="auth-gallery" aria-label="Anime artwork">
-        <div className="auth-art-wall" data-paused={artPaused} aria-hidden="true">
-          {artwork.map((column, index) => (
-            <div className="auth-art-column" key={index}>
-              <div className="auth-art-track">
-                {[0, 1].map(copy => (
-                  <div className="auth-art-sequence" key={copy}>
-                    {column.map((src, imageIndex) => (
-                      <img
-                        src={src}
-                        alt=""
-                        width="230"
-                        height="345"
-                        decoding="async"
-                        key={src + imageIndex}
-                        onError={event => {
-                          const image = event.currentTarget
-                          const fallback = fallbackArtwork[index][imageIndex % fallbackArtwork[index].length]
-                          if (image.getAttribute('src') !== fallback) image.src = fallback
-                        }}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <button
-          className="auth-motion-toggle"
-          type="button"
-          onClick={() => setArtPaused(value => !value)}
-          aria-pressed={artPaused}
-          aria-label={artPaused ? 'Resume artwork animation' : 'Pause artwork animation'}
-        >
-          <Icon name={artPaused ? 'play' : 'pause'} size={16} />
-          <span>{artPaused ? 'Resume artwork' : 'Pause artwork'}</span>
-        </button>
-      </aside>
+      {wide && <AuthGallery />}
     </main>
   )
 }

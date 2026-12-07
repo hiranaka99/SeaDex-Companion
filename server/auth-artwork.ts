@@ -95,5 +95,9 @@ export function createAuthArtworkCache(cacheFile: string, options: { fetch?: typ
         })
       return pending
     },
+    /** When the covers last came from AniList; changes exactly when the covers do. */
+    updatedAt(): number {
+      return updatedAt
+    },
   }
 }
