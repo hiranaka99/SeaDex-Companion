@@ -1,14 +1,30 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { HttpError } from '../server/http-error.js'
-import { activeFile, bundleDir, failureFile, readActiveBundle, updatesDir } from '../server/launcher.js'
+import {
+  activeFile,
+  bundleDir,
+  failureFile,
+  readActiveBundle,
+  updatesDir,
+  writeJsonAtomic,
+} from '../server/launcher.js'
 import { DATA_DIR } from '../server/paths.js'
 import {
   UPDATE_MANIFEST_ASSET,
@@ -17,7 +33,14 @@ import {
   type RuntimeIdentity,
 } from '../server/runtime-identity.js'
 import { packTarGz, unpackTarGz } from '../server/tar.js'
-import { APP_VERSION, checkForUpdates, installPlan, installUpdate, resetUpdateCheck } from '../server/updates.js'
+import {
+  APP_VERSION,
+  checkForUpdates,
+  installPlan,
+  installUpdate,
+  resetUpdateCheck,
+  updateStatus,
+} from '../server/updates.js'
 
 const runtime: RuntimeIdentity = {
   format: 1,
@@ -41,22 +64,23 @@ function withFirstName(archive: Buffer, name: string, type = '0'): Buffer {
 }
 
 describe('update bundle archives', () => {
-  test('round-trip regular files, including long nested paths', () => {
+  test('round-trip regular files, including long nested paths', async () => {
     const long = `static/assets/${'x'.repeat(120)}/chunk.js`
     const entries = [
       { path: 'package.json', data: Buffer.from('{"version":"1.2.3"}') },
       { path: long, data: Buffer.alloc(1500, 7) },
       { path: 'dist/server/empty.js', data: Buffer.alloc(0) },
     ]
-    assert.deepEqual(unpackTarGz(packTarGz(entries)), entries)
+    assert.deepEqual(await unpackTarGz(packTarGz(entries)), entries)
   })
 
-  test('refuse paths outside the bundle and non-file entries', () => {
+  test('refuse paths outside the bundle, non-file entries and data that is not an archive', async () => {
     const archive = packTarGz([{ path: 'aaaaaaa', data: Buffer.from('x') }])
     for (const name of ['../escape', '/etc/passwd', 'dist/../../escape', 'C:/windows']) {
-      assert.throws(() => unpackTarGz(withFirstName(archive, name)), /Unsafe archive path/, name)
+      await assert.rejects(unpackTarGz(withFirstName(archive, name)), /Unsafe archive path/, name)
     }
-    assert.throws(() => unpackTarGz(withFirstName(archive, 'link', '2')), /Unsupported archive entry/)
+    await assert.rejects(unpackTarGz(withFirstName(archive, 'link', '2')), /Unsupported archive entry/)
+    await assert.rejects(unpackTarGz(Buffer.from('not gzip')), /incorrect header check/)
     assert.throws(() => packTarGz([{ path: '../escape', data: Buffer.alloc(0) }]), /Unsafe archive path/)
   })
 })
@@ -127,14 +151,26 @@ describe('installing an update from a release', () => {
   }
   const env = { launcher: process.env.SEADEX_LAUNCHER, imageRoot: process.env.SEADEX_IMAGE_ROOT }
 
-  function release(options: { runtime?: RuntimeIdentity; corrupt?: boolean; withManifest?: boolean } = {}) {
+  function release(
+    options: {
+      runtime?: RuntimeIdentity
+      corrupt?: boolean
+      withManifest?: boolean
+      extra?: boolean
+      packageVersion?: string
+    } = {},
+  ) {
     const version = '9.9.9'
     const bundleRuntime = options.runtime ?? runtime
     const archive = packTarGz([
-      { path: 'package.json', data: Buffer.from(JSON.stringify({ version, type: 'module' })) },
+      {
+        path: 'package.json',
+        data: Buffer.from(JSON.stringify({ version: options.packageVersion ?? version, type: 'module' })),
+      },
       { path: 'runtime.json', data: Buffer.from(JSON.stringify(bundleRuntime)) },
       { path: 'dist/server/index.js', data: Buffer.from('// server\n') },
       { path: 'static/index.html', data: Buffer.from('<!doctype html>') },
+      ...(options.extra ? [{ path: 'secrets.txt', data: Buffer.from('x') }] : []),
     ])
     const manifest = {
       format: 1,
@@ -166,6 +202,9 @@ describe('installing an update from a release', () => {
       return response
     }
   }
+
+  /** What an install left in the updates folder. */
+  const staged = () => (existsSync(updatesDir(DATA_DIR)) ? readdirSync(updatesDir(DATA_DIR)) : [])
 
   beforeEach(() => {
     writeFileSync(join(imageRoot, 'package.json'), JSON.stringify({ version: APP_VERSION }))
@@ -208,6 +247,51 @@ describe('installing an update from a release', () => {
     })
     assert.equal(existsSync(activeFile(DATA_DIR)), false)
     assert.equal(existsSync(bundleDir(DATA_DIR, '9.9.9')), false)
+  })
+
+  test('reads the image version once, since the image never changes', () => {
+    assert.equal(updateStatus().image, APP_VERSION)
+    writeFileSync(join(imageRoot, 'package.json'), JSON.stringify({ version: '0.0.1' }))
+    assert.equal(updateStatus().image, APP_VERSION)
+  })
+
+  test('reports a failed update the launcher records after status was first read', () => {
+    assert.equal(updateStatus().last_failure, null)
+    const failure = { version: '9.9.9', restored: APP_VERSION, reason: 'stopped before it finished starting', at: 'a' }
+    writeJsonAtomic(failureFile(DATA_DIR), failure)
+    assert.deepEqual(updateStatus().last_failure, failure)
+    const later = { ...failure, version: '9.9.10', at: 'b' }
+    writeJsonAtomic(failureFile(DATA_DIR), later)
+    assert.deepEqual(updateStatus().last_failure, later)
+    rmSync(failureFile(DATA_DIR))
+    assert.equal(updateStatus().last_failure, null)
+  })
+
+  test('refuses a bundle with files it does not expect, leaving nothing behind', async () => {
+    release({ extra: true })
+    await assert.rejects(installUpdate(), (error: unknown) => {
+      assert.ok(error instanceof HttpError)
+      assert.equal(error.status, 502)
+      assert.match(error.message, /Unexpected file in update package: secrets\.txt/)
+      return true
+    })
+    assert.equal(existsSync(activeFile(DATA_DIR)), false)
+    assert.deepEqual(staged(), [])
+  })
+
+  test('refuses a bundle whose version does not match the release', async () => {
+    release({ packageVersion: '9.9.8' })
+    await assert.rejects(installUpdate(), /version does not match the release/)
+    assert.equal(existsSync(activeFile(DATA_DIR)), false)
+    assert.deepEqual(staged(), [])
+  })
+
+  test('replaces an earlier copy of the same version', async () => {
+    release()
+    mkdirSync(join(bundleDir(DATA_DIR, '9.9.9'), 'stale'), { recursive: true })
+    await installUpdate()
+    assert.equal(existsSync(join(bundleDir(DATA_DIR, '9.9.9'), 'stale')), false)
+    assert.equal(readFileSync(join(bundleDir(DATA_DIR, '9.9.9'), 'static', 'index.html'), 'utf8'), '<!doctype html>')
   })
 
   test('requires a new image when the release needs a different runtime', async () => {
