@@ -110,10 +110,22 @@ export type AniListScanner = Pick<AniList, 'warm' | 'resolveTitle' | 'flush'>
 
 /**
  * Which lane a request takes: `interactive` searches from the manual-match dialog start at once while
- * AniList's quota allows; `batch` requests (scan lookups, metadata and relation fetches) stay paced and
+ * AniList's quota allows; `paced` requests (scan title lookups, metadata and relation fetches) stay paced and
  * serialized.
  */
-type RequestLane = 'interactive' | 'batch'
+type RequestLane = 'interactive' | 'paced'
+
+/** One GraphQL request on its way: what it asks, how its answer reads, its lane, and the attempts it has made. */
+interface PendingRequest {
+  payload: JsonObject
+  /** A `search` answers a not-found with no entries; a `batch` must answer with a page of media. */
+  kind: 'search' | 'batch'
+  lane: RequestLane
+  attempt: number
+}
+
+/** What a request that skipped the queue answers when it must wait its turn after all. */
+const REJOIN_QUEUE = Symbol('rejoin queue')
 
 interface SourceAdapter {
   search(query: string, rawQuery: string, lane: RequestLane): Promise<JsonObject[]>
@@ -186,13 +198,25 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     return Math.min(3000 * 2 ** attempt, 60_000)
   }
 
-  async function perform(payload: JsonObject, kind: 'search' | 'batch', lane: RequestLane): Promise<JsonObject[]> {
+  /**
+   * Sends one request, retrying it up to six attempts in all. A request that skipped the queue (`queued` false)
+   * keeps skipping it only while the quota has room: once it would have to wait, as after a 429, it answers
+   * `REJOIN_QUEUE` so its next attempt waits its turn behind the paced queue instead of beside its head.
+   */
+  async function perform(pending: PendingRequest, queued: boolean): Promise<JsonObject[] | typeof REJOIN_QUEUE> {
+    const { payload, kind, lane } = pending
     const label = `${kind} `
     let lastError = 'unknown error'
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (; pending.attempt < 6; pending.attempt++) {
+      const attempt = pending.attempt
       scanRequests.getStore()?.throwIfAborted()
-      const wait = delayBeforeStart(lane)
-      if (wait > 0) await pause(wait)
+      if (!queued && !hasHeadroom()) return REJOIN_QUEUE
+      for (let wait = delayBeforeStart(lane); wait > 0;) {
+        const heldUntil = blockedUntil
+        await pause(wait)
+        // A 429 another request met during the wait holds this one back too.
+        wait = blockedUntil > heldUntil ? delayBeforeStart(lane) : 0
+      }
       lastStarted = now()
       if (remaining !== null) remaining--
       let response: Response
@@ -262,9 +286,18 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     throw new Error(`AniList ${label}request failed after 6 attempts: ${lastError}`)
   }
 
-  function request(payload: JsonObject, kind: 'search' | 'batch', lane: RequestLane): Promise<JsonObject[]> {
+  async function request(payload: JsonObject, kind: PendingRequest['kind'], lane: RequestLane): Promise<JsonObject[]> {
+    const pending: PendingRequest = { payload, kind, lane, attempt: 0 }
     // An interactive search with quota to spare skips the queue; everything else waits its turn.
-    if (lane === 'interactive' && hasHeadroom()) return perform(payload, kind, lane)
+    if (lane === 'interactive' && hasHeadroom()) {
+      const answer = await perform(pending, false)
+      if (answer !== REJOIN_QUEUE) return answer
+    }
+    return inTurn(pending)
+  }
+
+  /** Performs the request once every request queued before it is done. */
+  function inTurn(pending: PendingRequest): Promise<JsonObject[]> {
     const previous = tail
     let unlock!: () => void
     const current = new Promise<void>(resolve => {
@@ -276,7 +309,7 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
         // Queued searches and scans share one rate limit. Cancelled queued scans leave
         // promptly without allowing later queued requests to overtake the queue.
         await waitForTurn(previous, scanRequests.getStore())
-        return await perform(payload, kind, lane)
+        return (await perform(pending, true)) as JsonObject[]
       } finally {
         unlock()
       }
@@ -285,7 +318,7 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
 
   return {
     search: (title, query, lane) => request({ query, variables: { t: title } }, 'search', lane),
-    batch: ids => request({ query: BATCH_QUERY, variables: { ids } }, 'batch', 'batch'),
+    batch: ids => request({ query: BATCH_QUERY, variables: { ids } }, 'batch', 'paced'),
   }
 }
 
@@ -622,7 +655,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
     for (const candidate of searchCandidates(title)) {
       let results: JsonObject[]
       try {
-        results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'batch')
+        results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'paced')
       } catch (error) {
         // A failed recheck keeps the earlier match rather than failing the title.
         if (cached && !scanRequests.getStore()?.aborted) return cached

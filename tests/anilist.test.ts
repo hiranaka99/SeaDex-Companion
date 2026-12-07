@@ -700,6 +700,84 @@ test('after a 429, interactive searches wait out Retry-After behind the paced qu
   ])
 })
 
+/** A clock whose sleeps run out in time order, so waits that overlap end when they would. */
+function timeline(start = 10_000) {
+  let clock = start
+  const timers: Array<{ at: number; resolve: () => void }> = []
+  const settle = async () => {
+    for (let round = 0; round < 10; round++) await new Promise(resolve => setImmediate(resolve))
+  }
+  return {
+    now: () => clock,
+    sleep: (delay: number) => new Promise<void>(resolve => timers.push({ at: clock + delay, resolve })),
+    settle,
+    /** Lets every wait run out, earliest first, until nothing is waiting. */
+    async run(): Promise<void> {
+      for (await settle(); timers.length; await settle()) {
+        timers.sort((a, b) => a.at - b.at)
+        const next = timers.shift()!
+        clock = Math.max(clock, next.at)
+        next.resolve()
+      }
+    },
+  }
+}
+
+test('an interactive search rate-limited outside the queue retries in its turn, not together with the queue', async t => {
+  const time = timeline()
+  const starts: Array<[string, number]> = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: time.now,
+    sleep: time.sleep,
+    fetch: async (_url, init) => {
+      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', time.now()])
+      if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
+      return mediaResponse(init, quotaHeaders(60))
+    },
+  })
+  await runtime.warm({ ids: [1] })
+  const search = runtime.search('Show')
+  await time.settle()
+  const warming = runtime.warm({ ids: [2] })
+  await time.run()
+  await Promise.all([search, warming])
+  assert.deepEqual(starts, [
+    ['batch', 10_000],
+    ['search', 10_000],
+    ['search', 16_000],
+    ['batch', 18_100],
+  ])
+})
+
+test('a 429 that arrives while a queued request waits out its pacing holds that request back too', async t => {
+  const time = timeline()
+  const starts: Array<[string, number]> = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: time.now,
+    sleep: time.sleep,
+    fetch: async (_url, init) => {
+      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', time.now()])
+      if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
+      return mediaResponse(init, quotaHeaders(60))
+    },
+  })
+  await runtime.warm({ ids: [1] })
+  const warming = runtime.warm({ ids: [2] })
+  await time.settle()
+  const search = runtime.search('Show')
+  await time.run()
+  await Promise.all([search, warming])
+  assert.deepEqual(starts, [
+    ['batch', 10_000],
+    ['search', 10_000],
+    ['batch', 16_000],
+    // Behind the batch, and with quota left once the backoff is over, the search need not wait out the pacing.
+    ['search', 16_000],
+  ])
+})
+
 test('a rate-limited interactive search retries at the reset time AniList gives', async t => {
   const clock = clockFixture()
   const starts: number[] = []
