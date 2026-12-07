@@ -1773,7 +1773,21 @@ test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200
     },
     SEARCH_PACING,
   )
-  const outcome = await settleOnFakeClock(t.mock.timers, resolveSource(config(), SOURCE, TERMS, { limit: 3 }))
+  // Storing an NZB takes real time, not fake time: the clock waits for it.
+  const store = usenet.runtime.searchStore
+  const storeNzb = store.storeNzb.bind(store)
+  let storing = 0
+  t.mock.method(store, 'storeNzb', async (...args: Parameters<typeof storeNzb>) => {
+    storing++
+    try {
+      return await storeNzb(...args)
+    } finally {
+      storing--
+    }
+  })
+  const outcome = await settleOnFakeClock(t.mock.timers, resolveSource(config(), SOURCE, TERMS, { limit: 3 }), {
+    busy: () => storing > 0,
+  })
   assert.equal(outcome.fetched, 3)
   assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
   const spacing = asked.slice(1).map((at, index) => at - asked[index])
