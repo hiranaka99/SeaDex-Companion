@@ -20,7 +20,8 @@ export function acceptedEncoding(header: string | string[] | undefined): Content
 }
 
 /**
- * Compresses a body off the main thread. `fast` suits a response built for one request; `small` spends
+ * Compresses a body off the main thread. `fast` suits a response built for one request: Brotli quality 2
+ * and gzip level 2 keep most of the saving on repetitive JSON for a fraction of the time. `small` spends
  * more time on a file that is compressed once and served many times.
  */
 export function compress(body: Buffer, encoding: ContentEncoding, effort: 'fast' | 'small'): Promise<Buffer> {
@@ -31,12 +32,12 @@ export function compress(body: Buffer, encoding: ContentEncoding, effort: 'fast'
         body,
         {
           params: {
-            [constants.BROTLI_PARAM_QUALITY]: effort === 'small' ? constants.BROTLI_MAX_QUALITY : 4,
+            [constants.BROTLI_PARAM_QUALITY]: effort === 'small' ? constants.BROTLI_MAX_QUALITY : 2,
             [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
           },
         },
         done,
       )
-    else gzip(body, { level: effort === 'small' ? 9 : 6 }, done)
+    else gzip(body, { level: effort === 'small' ? 9 : 2 }, done)
   })
 }

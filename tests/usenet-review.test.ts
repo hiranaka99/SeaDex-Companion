@@ -20,7 +20,7 @@ import { downloadRecords, resetOwnedRuntime } from '../server/download-store.js'
 import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
-import { matchRoute } from '../server/router.js'
+import { routeTable } from '../server/router.js'
 import { autocheckState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
@@ -1239,7 +1239,7 @@ async function post(path: string, body: unknown): Promise<{ status: number; text
     },
   } as unknown as ServerResponse
   const url = new URL(`http://companion.test${path}`)
-  await matchRoute(downloadRoutes, 'POST', url.pathname)!.route.handle({ request, response, url, params: [] })
+  await routeTable(downloadRoutes).match('POST', url.pathname)!.route.handle({ request, response, url, params: [] })
   return answer
 }
 
