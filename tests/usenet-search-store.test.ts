@@ -13,6 +13,7 @@ import {
   type StoredCandidate,
   type StoredCheck,
   type UsenetSearchStoreOptions,
+  usenetSearchJournalFile,
 } from '../server/usenet-search-store.js'
 import type { UsenetSearchSummary } from '../shared/contracts.js'
 
@@ -141,6 +142,149 @@ test('a fetch recorded with a durable put is on disk before put returns, a searc
   assert.equal(open().get(FINGERPRINT, PRIVATE_SOURCE), undefined)
   assert.equal(store.flush(), true)
   assert.deepEqual(open().get(FINGERPRINT, PRIVATE_SOURCE), record(PRIVATE_SOURCE))
+})
+
+/** The snapshot as it stands on disk, or null when none was written. */
+const snapshotOf = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
+
+test('a grab count, a check, a rejection and a removal are journaled before they return, without a snapshot rewrite', t => {
+  const { file, open } = workspace(t)
+  const journal = usenetSearchJournalFile(file)
+  const now = Date.now()
+  const seeded = open()
+  seeded.put(record(THIRD_SOURCE, undefined, { fingerprint: OTHER_FINGERPRINT }))
+  assert.equal(seeded.flush(), true)
+  const before = snapshotOf(file)
+
+  const store = open()
+  store.put(record())
+  store.countFetch(FINGERPRINT, 1, now)
+  const found = store.get(FINGERPRINT, SOURCE)!
+  found.candidates[0].check = checked(now)
+  store.put(found, { durable: true })
+  found.candidates[0].rejected = { at: now, reason: 'import_mismatch' }
+  store.put(found, { durable: true })
+  assert.equal(store.retainFingerprint(FINGERPRINT), 1)
+  assert.equal(snapshotOf(file), before, 'the snapshot is not rewritten')
+  assert.equal(fs.existsSync(journal), true)
+  if (process.platform !== 'win32') assert.equal(fs.statSync(journal).mode & 0o777, 0o600)
+
+  // The process is killed here: the next one reads the snapshot and replays the journal over it.
+  const afterCrash = open()
+  assert.deepEqual(afterCrash.get(FINGERPRINT, SOURCE), found)
+  assert.deepEqual(afterCrash.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
+  assert.deepEqual(afterCrash.records(OTHER_FINGERPRINT), [], 'the removal is replayed too')
+  assert.equal(afterCrash.size, 1)
+})
+
+test('a torn last journal line is skipped, the rest is replayed, and the next append is not lost to it', t => {
+  const { file, open } = workspace(t)
+  const now = Date.now()
+  const store = open()
+  const saved = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
+  store.put(saved, { durable: true })
+  store.countFetch(FINGERPRINT, 1, now)
+  // Killed in the middle of the next append.
+  fs.appendFileSync(usenetSearchJournalFile(file), '{"seq":3,"put":{"source_id":"')
+
+  const restarted = open()
+  assert.deepEqual(restarted.get(FINGERPRINT, SOURCE), saved)
+  assert.deepEqual(restarted.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
+  const next = record(PRIVATE_SOURCE, [candidate(2, 'b', { check: checked(now, undefined, 'probable') })])
+  restarted.put(next, { durable: true })
+
+  const again = open()
+  assert.deepEqual(again.get(FINGERPRINT, PRIVATE_SOURCE), next)
+  assert.deepEqual(again.get(FINGERPRINT, SOURCE), saved)
+  assert.deepEqual(again.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
+})
+
+test('a journal left behind by an interrupted compaction does not roll back the newer snapshot', t => {
+  const { file, open } = workspace(t)
+  const journal = usenetSearchJournalFile(file)
+  const now = Date.now()
+  const store = open()
+  store.put(record(SOURCE, [candidate(1, 'a', { check: checked(now, undefined, 'probable') })]), { durable: true })
+  store.countFetch(FINGERPRINT, 1, now)
+  const leftover = fs.readFileSync(journal)
+  const newer = record(SOURCE, [candidate(1, 'a', { check: checked(now + MINUTE) })])
+  store.put(newer, { durable: true })
+  assert.equal(store.flush(), true)
+  assert.equal(fs.existsSync(journal), false, 'the rewrite removes the journal it absorbed')
+
+  // Killed after the snapshot was renamed into place, before the journal it absorbed was removed.
+  fs.writeFileSync(journal, leftover)
+  const restarted = open()
+  assert.deepEqual(restarted.get(FINGERPRINT, SOURCE), newer)
+  assert.deepEqual(restarted.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 }, 'a fetch is not counted twice')
+})
+
+test('a journal that cannot be appended to makes the store write its snapshot at once', t => {
+  const { file, logged, open } = workspace(t)
+  // A directory where the journal belongs refuses every append.
+  fs.mkdirSync(usenetSearchJournalFile(file))
+  const now = Date.now()
+  const store = open()
+  const saved = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
+  store.put(saved, { durable: true })
+  assert.deepEqual(open().get(FINGERPRINT, SOURCE), saved)
+  store.countFetch(FINGERPRINT, 1, now)
+  assert.deepEqual(open().usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
+  assert.equal(
+    logged.some(line => line.includes('journal could not be written')),
+    true,
+  )
+  assert.equal(
+    logged.some(line => /ZW5jcnlwdGVk|\[Group\]/.test(line)),
+    false,
+    'no log line carries a link or a title',
+  )
+})
+
+test('the periodic compaction writes the snapshot in the background and removes the journal it absorbed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { file, open } = workspace(t)
+  const journal = usenetSearchJournalFile(file)
+  const now = Date.now()
+  const store = open()
+  const checkedFirst = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
+  store.put(checkedFirst, { durable: true })
+  store.countFetch(FINGERPRINT, 1, now)
+  store.countSearch(FINGERPRINT, 1, now)
+
+  t.mock.timers.tick(30_000)
+  assert.equal(fs.existsSync(file), false, 'the snapshot is not written on the timer tick itself')
+  // A check made while the compaction runs is journaled after the snapshot was taken.
+  const checkedNext = record(PRIVATE_SOURCE, [candidate(2, 'b', { check: checked(now, undefined, 'probable') })])
+  store.put(checkedNext, { durable: true })
+  await store.settled()
+  assert.equal(fs.existsSync(journal), true, 'a journal holding newer entries is kept')
+  const afterCrash = open()
+  assert.deepEqual(afterCrash.get(FINGERPRINT, SOURCE), checkedFirst)
+  assert.deepEqual(afterCrash.get(FINGERPRINT, PRIVATE_SOURCE), checkedNext)
+  assert.deepEqual(afterCrash.usage(FINGERPRINT, 1, now), { searches: 1, fetches: 1 }, 'each count once')
+
+  t.mock.timers.tick(30_000)
+  await store.settled()
+  assert.equal(fs.existsSync(journal), false)
+  assert.deepEqual(open().records(FINGERPRINT).length, 2)
+  assert.deepEqual(fs.readdirSync(join(file, '..')).sort(), ['usenet_search.json'], 'no temporary file is left')
+})
+
+test('a synchronous flush during a compaction is not overwritten by the older snapshot', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { file, open } = workspace(t)
+  const store = open()
+  store.put(record())
+  t.mock.timers.tick(30_000)
+  store.setSummary(SUMMARY, FINGERPRINT)
+  assert.equal(store.flush(), true, 'graceful shutdown writes at once')
+  assert.deepEqual(open().summary(), SUMMARY)
+  // The compaction that started before the flush ends, and drops what it wrote.
+  await store.settled()
+  assert.deepEqual(open().summary(), SUMMARY)
+  assert.deepEqual(open().get(FINGERPRINT, SOURCE), record())
+  assert.deepEqual(fs.readdirSync(join(file, '..')).sort(), ['usenet_search.json'])
 })
 
 test('records are copied on the way in and out, so a caller cannot change stored state by accident', t => {
@@ -299,7 +443,7 @@ test('a file of another version, shape or broken JSON starts empty with a warnin
   assert.deepEqual(open().get(FINGERPRINT, SOURCE), record(), 'the next write replaces the unusable file')
 })
 
-test('the stored file holds only allow-listed fields, no key, and is private to the user', t => {
+test('the stored file and its journal hold only allow-listed fields, no key, and are private to the user', t => {
   const { file, logged, open } = workspace(t)
   const store = open()
   const leaking = {
@@ -322,18 +466,24 @@ test('the stored file holds only allow-listed fields, no key, and is private to 
     } as SearchRecord,
     { durable: true },
   )
+  const journal = usenetSearchJournalFile(file)
+  const journaled = fs.readFileSync(journal, 'utf8')
+  if (process.platform !== 'win32') assert.equal(fs.statSync(journal).mode & 0o777, 0o600)
+  assert.equal(store.flush(), true)
   const text = fs.readFileSync(file, 'utf8')
-  assert.equal(text.includes('secret'), false)
-  assert.equal(/api_?key/i.test(text), false)
-  for (const field of ['download_path', 'guid', 'settings', 'baseUrl', '"nzb"'])
-    assert.equal(text.includes(field), false, `${field} is not persisted`)
+  for (const persisted of [journaled, text]) {
+    assert.equal(persisted.includes('secret'), false)
+    assert.equal(/api_?key/i.test(persisted), false)
+    for (const field of ['download_path', 'guid', 'settings', 'baseUrl', '"nzb"'])
+      assert.equal(persisted.includes(field), false, `${field} is not persisted`)
+  }
 
   const cleaned = candidate(1, 'a', { title: 'Show b 01 /b' })
   delete cleaned.info_url
   const withoutLink = candidate(1, 'c')
   delete withoutLink.info_url
   assert.deepEqual(store.get(FINGERPRINT, SOURCE)?.candidates, [cleaned, withoutLink])
-  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), ['records', 'usage', 'version'])
+  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), ['journal_seq', 'records', 'usage', 'version'])
   assert.equal(logged.length, 1, 'the candidate holding a whole download address is left out with a warning')
   assert.equal(
     logged.some(line => /secret|prowlarr\.test|Show|ZW5j/.test(line)),
@@ -589,7 +739,11 @@ test('usage counters add up within 24 hours, age out afterwards and survive a re
   store.countSearch(OTHER_FINGERPRINT, 7, start)
   assert.equal(fs.existsSync(file), false, 'a search count waits for the batched write')
   store.countFetch(FINGERPRINT, 7, start + 20 * MINUTE)
-  assert.deepEqual(open().usage(FINGERPRINT, 7, start + HOUR), { searches: 2, fetches: 1 }, 'a fetch count is durable')
+  assert.deepEqual(
+    open().usage(FINGERPRINT, 7, start + HOUR),
+    { searches: 0, fetches: 1 },
+    'a fetch count is durable, search counts wait for the batched write',
+  )
 
   assert.deepEqual(store.usage(FINGERPRINT, 7, start + 30 * MINUTE), { searches: 2, fetches: 1 })
   assert.deepEqual(store.usage(FINGERPRINT, 8, start + 30 * MINUTE), { searches: 1, fetches: 0 })
