@@ -566,18 +566,20 @@ test('an unproven NZB is sent only after the person confirms it, and too little 
   ])
   assert.deepEqual(world.notes, [])
 
+  assert.deepEqual(
+    world.calls.preflight.map(call => [call[0], call[1]]),
+    [
+      [
+        [{ key: 'show', release: 1, identity: releaseIdentity(privateRelease), protocol: 'usenet', nzb: 'nzb-7' }],
+        'single',
+      ],
+    ],
+    'The chosen NZB is reviewed once, as a single review',
+  )
+
   await card.dispatch({ type: 'confirm', prompt: held.id })
   assert.equal(row(1).prompt, null)
-  assert.deepEqual(
-    world.calls.preflight.at(-1)![0],
-    [{ key: 'show', release: 1, identity: releaseIdentity(privateRelease), protocol: 'usenet', nzb: 'nzb-7' }],
-    'Send anyway repeats the held send, chosen NZB included',
-  )
-  assert.deepEqual(
-    world.calls.preflight.map(call => call[1]),
-    world.calls.preflight.map(() => 'single'),
-    'A release row is reviewed as a single review',
-  )
+  assert.equal(world.calls.preflight.length, 1, 'Send anyway sends the plan already reviewed, without a second review')
   assert.deepEqual(world.calls.send, [['plan-1', 'usenet', { whole_source: true, disk_space: true }]])
   assert.deepEqual(world.notes, [{ message: 'Sent S01 · Group A to SABnzbd · 100 B free', tone: 'success' }])
 })
@@ -594,6 +596,100 @@ test('a client that reports no free space holds the send as unknown, and a cance
   assert.equal(row(0).prompt, null)
   assert.equal(await card.dispatch({ type: 'confirm', prompt: held!.id }), false)
   assert.equal(world.calls.send.length, 0, 'A cancelled hold cannot be sent anyway')
+})
+
+test('Send anyway on a plan that expired reviews the release afresh, asking again while space is still short', async () => {
+  let plans = 0
+  const low = () =>
+    preflight({ plan_id: `plan-${++plans}`, disk_space: [disk({ free_bytes: 100, sufficient: false })] })
+  const world = memoryWorld({ review: low })
+  const { card, row } = await openCard(config('torrent_only'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  const held = row(0).prompt!
+  assert.equal(held.kind, 'low_space')
+
+  world.setOutcome(() => ({ kind: 'expired', reason: 'This review has expired or was already used.' }))
+  await card.dispatch({ type: 'confirm', prompt: held.id })
+  assert.deepEqual(
+    world.calls.send.map(call => call[0]),
+    ['plan-1'],
+    'Only the expired plan was submitted',
+  )
+  assert.equal(world.calls.preflight.length, 2, 'The release is reviewed afresh')
+  const again = row(0).prompt
+  assert.equal(again?.kind, 'low_space', 'Its acknowledgements are reset, so short space asks again')
+  assert.notEqual(again?.id, held.id)
+  assert.equal(row(0).failure, null)
+  assert.equal(world.reloads(), 0, 'Nothing reached a client, so progress is not read again')
+
+  world.setOutcome(() => ({ kind: 'sent', client: 'qbittorrent' }))
+  await card.dispatch({ type: 'confirm', prompt: again.id })
+  assert.deepEqual(
+    world.calls.send.map(call => call[0]),
+    ['plan-1', 'plan-2'],
+    'Send anyway then sends the fresh plan',
+  )
+  assert.equal(world.calls.preflight.length, 2)
+  assert.equal(world.reloads(), 1)
+})
+
+test('an expired plan reviewed afresh with enough space sends without asking', async () => {
+  let plans = 0
+  const world = memoryWorld({
+    review: () =>
+      preflight({
+        plan_id: `plan-${++plans}`,
+        disk_space: [plans === 1 ? disk({ free_bytes: 100, sufficient: false }) : disk()],
+      }),
+  })
+  const { card, row } = await openCard(config('torrent_only'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  let expire = true
+  world.setOutcome(() =>
+    expire ? ((expire = false), { kind: 'expired', reason: 'expired' }) : { kind: 'sent', client: 'qbittorrent' },
+  )
+  await card.dispatch({ type: 'confirm', prompt: row(0).prompt!.id })
+  assert.deepEqual(
+    world.calls.send.map(call => call[0]),
+    ['plan-1', 'plan-2'],
+  )
+  assert.equal(row(0).prompt, null)
+  assert.deepEqual(world.notes, [{ message: 'Sent S01 · Group A to qBittorrent · 4.9 KB free', tone: 'success' }])
+  assert.equal(world.reloads(), 1)
+})
+
+test('progress is read again only after a send reached the client, not when it was blocked or held', async () => {
+  const world = memoryWorld({
+    review: () =>
+      preflight({
+        blocked: [{ key: 'show', release: 0, code: 'invalid', reason: 'Excluded by your release preferences' }],
+      }),
+  })
+  const { card, row } = await openCard(config('torrent_only'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(row(0).failure?.message, 'Excluded by your release preferences')
+  assert.equal(world.reloads(), 0, 'A blocked send reaches no client')
+
+  world.setReview(() => preflight({ units: [] }))
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(world.reloads(), 0, 'Nothing left to send reaches no client')
+
+  world.setReview(() => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] }))
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  const held = row(0).prompt!
+  assert.equal(world.reloads(), 0, 'A send held for a decision reaches no client')
+  await card.dispatch({ type: 'cancel', prompt: held.id })
+  assert.equal(world.reloads(), 0, 'Nor does one cancelled before it was submitted')
+
+  world.setReview(() => preflight())
+  world.setOutcome(() => ({ kind: 'rejected', reason: 'qBittorrent refused it' }))
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(row(0).failure?.message, 'qBittorrent refused it')
+  assert.equal(world.reloads(), 1, 'A submitted send that failed still reads progress again')
+
+  world.setOutcome(() => ({ kind: 'sent', client: 'qbittorrent' }))
+  await card.dispatch({ type: 'retry', ref: ref(0) })
+  assert.equal(world.reloads(), 2, 'So does one that succeeded')
 })
 
 test('a send the client never confirmed asks the person to check that client, and Try again repeats it', async () => {
@@ -931,9 +1027,9 @@ test('a whole-release send asks for the whole release, also when it is sent anyw
   }
   assert.deepEqual(
     world.calls.preflight.map(call => call[0]),
-    [[asked], [asked]],
+    [[asked]],
   )
-  assert.equal(world.calls.send.length, 1)
+  assert.deepEqual(world.calls.send, [['plan-1', 'torrent', { whole_source: true, disk_space: true }]])
 })
 
 const misfitRelease: Release = {
