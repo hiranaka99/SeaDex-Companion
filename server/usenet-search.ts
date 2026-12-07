@@ -8,7 +8,6 @@
 // The Prowlarr key and download references never reach a log line, an error message or an availability
 // row. Titles and indexer names are cleaned before they are stored or shown.
 
-import { createHash } from 'node:crypto'
 import { formatDateTime } from '../shared/datetime-format.js'
 import { isInfoHash } from '../shared/ids.js'
 import { VIDEO_FILE } from '../shared/releases.js'
@@ -52,6 +51,7 @@ import {
   type SearchedIndexer,
   type StoredCandidate,
   type StoredCheck,
+  nzbSha256,
 } from './usenet-search-store.js'
 import {
   CANDIDATE_LIMIT,
@@ -976,7 +976,7 @@ async function runVerify(
     const at = parts().now()
     if (step.kind === 'fetched') {
       const grade = gradeNzb(step.files, source.files)
-      const sha256 = parts().store.storeNzb(step.nzb)
+      const sha256 = await parts().store.storeNzb(step.nzb)
       saveCheck(fingerprint, source.id, candidate.entry_id, checkOf(grade, at, sha256))
       logGrade(indexer, grade)
       parts().failures.delete(key)
@@ -1211,15 +1211,16 @@ export async function searchNzbBytes(
   if (step.kind === 'failed')
     throw new Error(`The checked NZB could not be fetched again (${step.failure.message}). Re-run the review.`)
   if (step.kind !== 'fetched' || !current()) throw new Error(NZB_UNKNOWN)
-  const sha256 = createHash('sha256').update(step.nzb).digest('hex')
+  const sha256 = nzbSha256(step.nzb)
   if (sha256 === check.nzb_sha256) {
-    parts().store.storeNzb(step.nzb)
+    await parts().store.storeNzb(step.nzb, sha256)
     return step.nzb
   }
   // Another file under the same entry: it is sent only when it proves as much as the one that was checked.
   const grade = files?.length ? gradeNzb(step.files, files) : undefined
   if (grade) {
-    saveCheck(fingerprint, sourceId, entryId, checkOf(grade, parts().now(), parts().store.storeNzb(step.nzb)))
+    const kept = await parts().store.storeNzb(step.nzb, sha256)
+    saveCheck(fingerprint, sourceId, entryId, checkOf(grade, parts().now(), kept))
     logGrade(candidate.indexer, grade)
     if (grade.proof === check.proof) return step.nzb
   } else saveCheck(fingerprint, sourceId, entryId, undefined)

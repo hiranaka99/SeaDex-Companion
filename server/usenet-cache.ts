@@ -1,8 +1,10 @@
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
+import { errorMessage } from '../shared/errors.js'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { DATA_DIR } from './paths.js'
 import { log } from './logging.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
@@ -45,6 +47,11 @@ export interface UsenetCacheRecord {
 
 export function usenetCacheJournalFile(file: string): string {
   return `${file.replace(/\.json$/, '')}.journal.jsonl`
+}
+
+/** The journal a compaction set aside: it is removed once a snapshot holding it is on disk. */
+export function usenetCacheAbsorbedJournalFile(file: string): string {
+  return `${file.replace(/\.json$/, '')}.journal.absorbed.jsonl`
 }
 
 export function providerFingerprint(provider: UsenetProvider, settings: ProviderSettings): string {
@@ -168,8 +175,11 @@ function storedRecord(value: unknown): UsenetCacheRecord | undefined {
 /**
  * Provider observations persist as an atomic snapshot plus an append-only
  * journal. Each successful observation is appended synchronously before it is
- * exposed, so it survives a process killed without shutdown hooks; the
- * snapshot is rewritten in batches and on shutdown, which truncates the journal.
+ * exposed, so it survives a process killed without shutdown hooks. The
+ * snapshot is rewritten in batches by `compact`, off the event loop, and by
+ * `flush` on shutdown. A rewrite first sets the journal aside, so
+ * observations made while it runs go to a fresh journal, and removes the
+ * set-aside journal once the snapshot holding it is on disk.
  */
 export class PersistentUsenetCache {
   private records = new Map<string, UsenetCacheRecord>()
@@ -177,10 +187,15 @@ export class PersistentUsenetCache {
   private loaded = false
   private dirty = false
   private timer?: NodeJS.Timeout
+  private compacting?: Promise<boolean>
+  /** Bumped by every snapshot write, so a compaction overtaken by a newer write discards its own. */
+  private generation = 0
   private readonly journal: string
+  private readonly absorbed: string
 
   constructor(private readonly file = USENET_CACHE_FILE) {
     this.journal = usenetCacheJournalFile(file)
+    this.absorbed = usenetCacheAbsorbedJournalFile(file)
   }
 
   private restore(record: UsenetCacheRecord, journaled: boolean): void {
@@ -210,15 +225,14 @@ export class PersistentUsenetCache {
         }
     }
     let journaled = 0
-    if (existsSync(this.journal)) {
+    // A journal set aside by an interrupted compaction is older than the current one, so it replays first.
+    for (const journal of [this.absorbed, this.journal]) {
+      if (!existsSync(journal)) continue
       let lines: string[] = []
       try {
-        lines = readFileSync(this.journal, 'utf8').split('\n')
+        lines = readFileSync(journal, 'utf8').split('\n')
       } catch (error) {
-        log(
-          'WARNING',
-          `Usenet cache journal could not be read: ${error instanceof Error ? error.message : 'unknown error'}`,
-        )
+        log('WARNING', `Usenet cache journal could not be read: ${errorMessage(error)}`)
       }
       for (const line of lines) {
         if (!line.trim()) continue
@@ -286,10 +300,7 @@ export class PersistentUsenetCache {
     try {
       appendFileSync(this.journal, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
     } catch (error) {
-      log(
-        'WARNING',
-        `Usenet cache journal could not be written: ${error instanceof Error ? error.message : 'unknown error'}`,
-      )
+      log('WARNING', `Usenet cache journal could not be written: ${errorMessage(error)}`)
       this.flush()
     }
   }
@@ -341,32 +352,116 @@ export class PersistentUsenetCache {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      this.flush()
+      void this.compact()
     }, delay)
     this.timer.unref?.()
   }
 
-  /** Rewrite the snapshot and truncate the journal it now contains. */
-  flush(): boolean {
+  /**
+   * Sets the journal aside before a snapshot write, appending it to one an earlier write left behind.
+   * True when a set-aside journal exists for the snapshot to absorb.
+   */
+  private setJournalAside(): boolean {
+    try {
+      if (existsSync(this.journal)) {
+        if (existsSync(this.absorbed)) {
+          appendFileSync(this.absorbed, readFileSync(this.journal), { mode: 0o600 })
+          rmSync(this.journal, { force: true })
+        } else renameSync(this.journal, this.absorbed)
+      }
+      return existsSync(this.absorbed)
+    } catch (error) {
+      // Both journals stay and replay over the new snapshot; only newer records apply.
+      log('WARNING', `Usenet cache journal could not be set aside: ${errorMessage(error)}`)
+      return false
+    }
+  }
+
+  private removeAbsorbed(): void {
+    try {
+      rmSync(this.absorbed, { force: true })
+    } catch (error) {
+      log('WARNING', `Usenet cache journal could not be truncated: ${errorMessage(error)}`)
+    }
+  }
+
+  private snapshot(): unknown {
+    return { version: 1, records: [...this.persisted.values()] }
+  }
+
+  /**
+   * The batched rewrite: writes the snapshot off the event loop and removes the journal it absorbed.
+   * Resolves false, and retries after a minute, when the write fails. Never rejects.
+   */
+  compact(): Promise<boolean> {
     clearTimeout(this.timer)
     this.timer = undefined
-    if (!this.dirty) return true
-    try {
-      writeJsonAtomic(this.file, { version: 1, records: [...this.persisted.values()] }, false, 0o600)
-      this.dirty = false
-    } catch (error) {
-      log('ERROR', `Usenet cache could not be persisted: ${error instanceof Error ? error.message : 'unknown error'}`)
+    if (this.compacting) {
+      if (this.dirty) this.schedule(COMPACT_DELAY_MS)
+      return this.compacting
+    }
+    if (!this.dirty) return Promise.resolve(true)
+    const compaction = this.writeSnapshot().finally(() => {
+      if (this.compacting === compaction) this.compacting = undefined
+    })
+    this.compacting = compaction
+    return compaction
+  }
+
+  private async writeSnapshot(): Promise<boolean> {
+    // Everything up to the first await runs at once, so the snapshot and the journal set aside agree.
+    const generation = ++this.generation
+    const absorbed = this.setJournalAside()
+    const body = JSON.stringify(this.snapshot())
+    this.dirty = false
+    const temporary = `${this.file}.compact.tmp`
+    const failed = async (error: unknown) => {
+      await rm(temporary, { force: true }).catch(() => undefined)
+      if (generation !== this.generation) return true
+      log('ERROR', `Usenet cache could not be persisted: ${errorMessage(error)}`)
+      this.dirty = true
       this.schedule(WRITE_RETRY_MS)
       return false
     }
     try {
-      rmSync(this.journal, { force: true })
+      await mkdir(dirname(this.file), { recursive: true })
+      await writeFile(temporary, body, { encoding: 'utf8', mode: 0o600 })
+      await chmod(temporary, 0o600)
     } catch (error) {
-      log(
-        'WARNING',
-        `Usenet cache journal could not be truncated: ${error instanceof Error ? error.message : 'unknown error'}`,
-      )
+      return failed(error)
     }
+    // A flush or a reset since this began made this snapshot stale: it must not replace a newer one.
+    if (generation !== this.generation) {
+      await rm(temporary, { force: true }).catch(() => undefined)
+      return true
+    }
+    try {
+      // Synchronous, so no other write can land between the check above and the rename.
+      renameSync(temporary, this.file)
+    } catch (error) {
+      return failed(error)
+    }
+    if (absorbed) this.removeAbsorbed()
+    return true
+  }
+
+  /** Rewrite the snapshot now, synchronously, as on shutdown, and remove the journal it now contains. */
+  flush(): boolean {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    if (!this.dirty && !this.compacting) return true
+    this.generation++
+    const absorbed = this.setJournalAside()
+    try {
+      writeJsonAtomic(this.file, this.snapshot(), false, 0o600)
+      this.dirty = false
+    } catch (error) {
+      log('ERROR', `Usenet cache could not be persisted: ${errorMessage(error)}`)
+      this.dirty = true
+      this.schedule(WRITE_RETRY_MS)
+      return false
+    }
+    if (absorbed) this.removeAbsorbed()
     return true
   }
 
@@ -374,6 +469,9 @@ export class PersistentUsenetCache {
   reset(restoreFromDisk = false): void {
     clearTimeout(this.timer)
     this.timer = undefined
+    // A compaction still in flight belongs to the process this stands for; it must not land.
+    this.generation++
+    this.compacting = undefined
     this.records.clear()
     this.persisted.clear()
     this.loaded = !restoreFromDisk
