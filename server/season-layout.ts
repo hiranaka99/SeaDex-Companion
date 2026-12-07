@@ -219,13 +219,13 @@ function alignSeasons(
         1,
         continuous ? done : plan(season + 1, step + 1, skipped),
       )
-      // Several entries in a row for the season.
+      // Several entries in a row for the season, their episodes added up as they are taken.
+      let total = current.count
+      let grouped = true
       for (let length = 2; step + length <= steps.length; length++) {
-        const merged = steps.slice(step, step + length)
-        const grouped = merged.slice(1).every(other => other.continues)
-        const total = merged.every(other => other.count !== null)
-          ? merged.reduce((sum, other) => sum + (other.count ?? 0), 0)
-          : null
+        const added = steps[step + length - 1]
+        grouped &&= added.continues
+        total = total === null || added.count === null ? null : total + added.count
         const over = total === null ? 0 : total - count
         const score =
           total !== null && over === 0
@@ -236,7 +236,12 @@ function alignSeasons(
                 ? closeness(count, total)
                 : 0
         if (score)
-          offer(score + keepsGroup(step + length), { steps: merged }, 1, plan(season + 1, step + length, skipped))
+          offer(
+            score + keepsGroup(step + length),
+            { steps: steps.slice(step, step + length) },
+            1,
+            plan(season + 1, step + length, skipped),
+          )
       }
       // One entry split across several seasons, whose episodes add up to it exactly.
       if (current.count !== null) {
@@ -276,21 +281,21 @@ function alignSeasons(
  * Which entry of the automatic chain a Sonarr season is, by aligning the seasons the library shows with the chain's
  * entries by episode count (`alignSeasons`): one entry split across several seasons (a split season), several
  * entries in one season, one entry per season, an entry TVDB files as specials left out, or no entry at all.
- * The seasons aligned are those the library shows from season 1 on without a gap; a season after a gap has none.
- * A title that does not show season 1 is matched season by season. `count` gives a shown season's Sonarr episodes,
- * and `leading` the leading episodes Sonarr's absolute numbers show for a season of an AniList count.
+ * The seasons aligned are those the library shows from season 1 on without a gap (`unbroken`); a season after a gap
+ * has none. A title that does not show season 1 is matched season by season. `count` gives a shown season's Sonarr
+ * episodes, and `alignment` the unbroken seasons aligned with a chain.
  */
 function resolveSeason(
   shown: number[],
+  unbroken: number[],
   count: (season: number) => number,
   season: number,
   chain: ChainEntry[],
-  leading: (season: number, anilistEpisodes: number) => number,
+  alignment: (chain: ChainEntry[]) => Map<number, AlignedSeason>,
 ): ResolvedSeason {
   if (season === 0) return { entry: chain[0] }
   if (shown[0] !== 1 || !shown.includes(season)) return { entry: chain.find(entry => entry.season === season) }
-  const unbroken = shown.filter((number, index) => number === index + 1)
-  const aligned = alignSeasons(unbroken.map(count), chain, leading).get(season)
+  const aligned = alignment(chain).get(season)
   if (!aligned || !unbroken.includes(season)) return { entry: undefined }
   if ('split' in aligned) {
     const { part, entry } = aligned.split
@@ -351,14 +356,16 @@ function matchedChain(
  * and Sonarr's absolute numbering puts k specials directly before the season's first episode. None when either does
  * not hold. A special without an absolute number is never a leading episode, and the library reader gives a special
  * none when the series' regular episodes do not carry Sonarr's own absolute numbers (`seriesEpisodes`).
+ * `byAbsolute` gives the series' specials by their absolute numbers.
  */
-function leadingSpecials(episodes: SonarrEpisode[], own: SonarrEpisode[], anilistEpisodes: number): EpisodeRef[] {
+function leadingSpecials(
+  byAbsolute: ReadonlyMap<number, SonarrEpisode>,
+  own: SonarrEpisode[],
+  anilistEpisodes: number,
+): EpisodeRef[] {
   const leading = anilistEpisodes - own.length
   const start = own[0]?.absolute
   if (!own.length || leading <= 0 || !start) return []
-  const byAbsolute = new Map(
-    episodes.flatMap(episode => (episode.season === 0 && episode.absolute ? [[episode.absolute, episode]] : [])),
-  )
   const before = Array.from({ length: leading }, (_, index) => byAbsolute.get(start - leading + index))
   return before.every(special => special !== undefined)
     ? before.map(special => ({ season: special.season, episode: special.episode }))
@@ -396,20 +403,43 @@ function partEpisodes(own: number[], parts: ChainPart[], leading: number): (numb
 export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutInput): TitleLayout {
   const episodes = sonarrEpisodes(item)
   const regular = regularEpisodes(episodes)
-  // A season's own episodes: of Sonarr's season of specials, its specials.
-  const ownEpisodes = (season: number) =>
-    episodes
-      .filter(episode => episode.season === season && episode.episode > 0)
-      .sort((left, right) => left.episode - right.episode)
+  // Each season's own episodes in episode order: of Sonarr's season of specials, its specials.
+  const bySeason = new Map<number, SonarrEpisode[]>()
+  for (const episode of episodes) {
+    if (!(episode.episode > 0)) continue
+    const own = bySeason.get(episode.season)
+    if (own) own.push(episode)
+    else bySeason.set(episode.season, [episode])
+  }
+  for (const own of bySeason.values()) own.sort((left, right) => left.episode - right.episode)
+  const ownEpisodes = (season: number) => bySeason.get(season) ?? []
+  const specialsByAbsolute = new Map(
+    episodes.flatMap(episode => (episode.season === 0 && episode.absolute ? [[episode.absolute, episode]] : [])),
+  )
+  const specialAbsolute = new Map(
+    episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
+  )
   const shownSeasons = Object.keys(item.seasons || {})
     .map(Number)
     .sort((left, right) => left - right)
   const shown = shownSeasons.filter(season => Number.isInteger(season) && season > 0)
+  const unbroken = shown.filter((number, index) => number === index + 1)
   const count = (season: number) => ownEpisodes(season).length
   // The leading episodes Sonarr's absolute numbers show for a regular season of an AniList count.
   const leadingOf = (season: number, anilistEpisodes: number) =>
-    item.arr === 'Sonarr' ? leadingSpecials(episodes, ownEpisodes(season), anilistEpisodes).length : 0
-  const resolve = (season: number, entries: ChainEntry[]) => resolveSeason(shown, count, season, entries, leadingOf)
+    item.arr === 'Sonarr' ? leadingSpecials(specialsByAbsolute, ownEpisodes(season), anilistEpisodes).length : 0
+  // The unbroken seasons are aligned once with each chain they are resolved against, however many seasons are.
+  const alignments = new Map<ChainEntry[], Map<number, AlignedSeason>>()
+  const alignment = (entries: ChainEntry[]) => {
+    let aligned = alignments.get(entries)
+    if (!aligned) {
+      aligned = alignSeasons(unbroken.map(count), entries, leadingOf)
+      alignments.set(entries, aligned)
+    }
+    return aligned
+  }
+  const resolve = (season: number, entries: ChainEntry[]) =>
+    resolveSeason(shown, unbroken, count, season, entries, alignment)
   const automatic = shownSeasons.every(season => matches.has(season))
     ? matchedChain(shownSeasons, resolve, matches)
     : chain
@@ -438,7 +468,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const leading = split
       ? []
       : leadingSpecials(
-          episodes,
+          specialsByAbsolute,
           own,
           anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
         )
@@ -452,9 +482,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
     }))
     const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
-    const specialAbsolute = new Map(
-      episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
-    )
     const seasonTitles = (item.alternate_titles || [])
       .filter(alternate => alternate.season === season)
       .map(alternate => alternate.title)
