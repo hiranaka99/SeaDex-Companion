@@ -1,6 +1,6 @@
 import { getLogs } from './api.js'
 import { liveEvents, type LiveEventData, type LiveEvents } from './live-events.js'
-import { visiblePoll, whenShownAfter, type VisiblePoll } from './visible-poll.js'
+import { pollWhileStreamDown, whenShownAfter, type VisiblePoll } from './visible-poll.js'
 
 /** How often the Log page reads the server log while it is shown and the event stream is down. */
 export const LOG_POLL_MS = 3000
@@ -50,7 +50,6 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
   let asked = 0
   let waiting: Streamed[] = []
   let cancelRetry: (() => void) | null = null
-  let polling: VisiblePoll | null = null
 
   const show = (lines: string[]) => {
     shown = lines
@@ -107,36 +106,29 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
     }
     catchUp()
   }
-  const follow = () => {
-    if (stopped) return
-    const live = events.connected()
-    handlers.streaming?.(live)
-    if (live) {
-      polling?.stop()
-      polling = null
-      return
-    }
-    cancelRetry?.()
-    cancelRetry = null
-    polling ??= visiblePoll(async () => {
-      await read()
-      return stopped ? null : LOG_POLL_MS
-    })
-  }
   const stopLines = events.subscribe('log', data => take({ kind: 'log', data }))
   const stopResets = events.subscribe('log_reset', data => take({ kind: 'reset', data }))
-  const stopConnection = events.subscribeConnection(follow)
-  follow()
-  return {
-    // While the stream is connected, the next line is the fresh answer a restart would ask for.
-    restart: () => polling?.restart(),
-    stop() {
-      stopped = true
-      polling?.stop()
-      polling = null
+  const polling = pollWhileStreamDown(
+    events,
+    async () => {
+      await read()
+      return stopped ? null : LOG_POLL_MS
+    },
+    live => {
+      handlers.streaming?.(live)
+      // Polling reads at once, so a catch-up read waiting to be tried again is not needed.
+      if (live) return
       cancelRetry?.()
       cancelRetry = null
-      stopConnection()
+    },
+  )
+  return {
+    restart: () => polling.restart(),
+    stop() {
+      stopped = true
+      polling.stop()
+      cancelRetry?.()
+      cancelRetry = null
       stopResets()
       stopLines()
     },

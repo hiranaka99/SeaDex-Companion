@@ -2,7 +2,7 @@ import { getStatus } from './api.js'
 import { listeners } from './listeners.js'
 import { liveEvents, type LiveEvents } from './live-events.js'
 import type { Status } from './types.js'
-import { visiblePoll, type VisiblePoll } from './visible-poll.js'
+import { pollWhileStreamDown, type VisiblePoll } from './visible-poll.js'
 
 const POLL_SCANNING_MS = 1500
 const POLL_PREFETCHING_MS = 4000
@@ -48,7 +48,6 @@ export function statusPoll<T>(handlers: StatusPollHandlers<T>, events: LiveEvent
       return handlers.failed(error, asked) ? POLL_RETRY_MS : null
     }
   }
-  let polling: VisiblePoll | null = null
   let stopped = false
   let waiting: Status | null = null
   let taking = false
@@ -66,29 +65,18 @@ export function statusPoll<T>(handlers: StatusPollHandlers<T>, events: LiveEvent
     }
     taking = false
   }
-  const follow = () => {
-    if (stopped) return
-    if (events.connected()) {
-      polling?.stop()
-      polling = null
-    } else polling ??= visiblePoll(read)
-  }
   const stopEvents = events.subscribe('status', status => {
     waiting = status
     void take()
   })
-  const stopConnection = events.subscribeConnection(follow)
-  follow()
+  const polling = pollWhileStreamDown(events, read)
   // Polling reads at once; a stream already connected sent its status before this listened, so it is read once here.
   if (events.connected()) void read()
   return {
-    // While the stream is connected, the next event is the fresh answer a restart would ask for.
-    restart: () => polling?.restart(),
+    restart: () => polling.restart(),
     stop() {
       stopped = true
-      polling?.stop()
-      polling = null
-      stopConnection()
+      polling.stop()
       stopEvents()
     },
   }
