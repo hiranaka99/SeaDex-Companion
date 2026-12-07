@@ -1,6 +1,6 @@
 import { isRecord } from '../shared/guards.js'
 import { existsSync } from 'node:fs'
-import { arrBaseUrl } from './arr-urls.js'
+import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
   decryptSecretValues,
@@ -14,7 +14,6 @@ import { currentGeneration } from './config-generation.js'
 import { fileVersion } from './file-version.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
-import { forgetSonarrApiRoots } from './sonarr-api-roots.js'
 import { log } from './logging.js'
 import { DEFAULT_DATETIME_FORMAT, isValidDateTimeFormat } from '../shared/datetime-format.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'

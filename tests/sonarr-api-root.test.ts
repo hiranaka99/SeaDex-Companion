@@ -2,13 +2,15 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
+import { sonarrApiUrl } from '../server/arr-urls.js'
 import { DEFAULT_CONFIG, saveConfig } from '../server/config.js'
+import { scanRequests } from '../server/http.js'
 import { localItems } from '../server/library.js'
 import { testIntegration } from '../server/integration-tests.js'
 
 /** A Sonarr with one series, counting how often its API root is asked for the version it advertises. */
 async function sonarr(version = 'v5') {
-  const fixture = { version, rootReads: 0 }
+  const fixture = { version, rootReads: 0, rootAnswered: Promise.resolve() }
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://fixture')
     const json = (data: unknown) => {
@@ -17,13 +19,14 @@ async function sonarr(version = 'v5') {
     }
     if (url.pathname === '/api') {
       fixture.rootReads++
-      return json({ current: fixture.version, deprecated: [] })
+      return void fixture.rootAnswered.then(() => json({ current: fixture.version, deprecated: [] }))
     }
     const prefix = `/api/${fixture.version}`
     if (!url.pathname.startsWith(`${prefix}/`)) return void response.writeHead(404).end()
     const route = url.pathname.slice(prefix.length)
     if (route === '/system/status') return json({ appName: 'Sonarr', version: '5.0.0' })
     if (route === '/series') return json([{ id: 10, title: 'Example', titleSlug: 'example', seasons: [] }])
+    if (route === '/series/10') return json({ id: 10, title: 'Example', titleSlug: 'example', seasons: [] })
     if (route === '/episode' || route === '/episodefile') return json([])
     response.writeHead(404).end()
   })
@@ -98,4 +101,28 @@ test('an unsupported Sonarr API version is an error every time it is asked for',
   await assert.rejects(connect, /Unsupported Sonarr API version: v99/)
   await assert.rejects(connect, /Unsupported Sonarr API version: v99/)
   assert.equal(fixture.rootReads, 2)
+})
+
+test('a title Sonarr no longer has, read by its ID, leaves the remembered API root as it is', async () => {
+  await using fixture = await sonarr()
+  await localItems(fixture.config, { sonarrIds: [10] })
+  // A webhook scan for a series deleted from Sonarr reads it by its ID and finds it missing.
+  assert.deepEqual(await localItems(fixture.config, { sonarrIds: [99] }), [])
+  await localItems(fixture.config, { sonarrIds: [10] })
+  assert.equal(fixture.rootReads, 1)
+})
+
+test('cancelling one caller leaves a shared API-root lookup to the others', async () => {
+  await using fixture = await sonarr()
+  let answer!: () => void
+  fixture.rootAnswered = new Promise<void>(resolve => (answer = resolve))
+  const scan = new AbortController()
+  const cancelled = scanRequests.run(scan.signal, () => sonarrApiUrl(fixture.config.sonarr_url, 'key'))
+  const other = sonarrApiUrl(fixture.config.sonarr_url, 'key')
+  await new Promise(resolve => setTimeout(resolve, 50))
+  scan.abort()
+  await assert.rejects(cancelled, { name: 'AbortError' })
+  answer()
+  assert.equal(await other, `${fixture.config.sonarr_url}/api/v5`)
+  assert.equal(fixture.rootReads, 1)
 })

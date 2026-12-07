@@ -6,7 +6,7 @@ import { sabSettings } from './client-identity.js'
 import { USENET_PROVIDERS } from './usenet-providers.js'
 import { api, fetchWithTimeout } from './http.js'
 import { ARR_NAMES, findArrInstance, type ArrInstance } from '../shared/arr-instances.js'
-import { arrApiBase } from './library.js'
+import { withArrApi } from './library.js'
 import { qbTestConnection } from './qbittorrent.js'
 import { sabMissingCategories, sabTestConnection } from './sabnzbd.js'
 import { testProwlarr } from './prowlarr.js'
@@ -28,12 +28,13 @@ function arrInstanceFor(config: Config, service: string): ArrInstance {
 /** Tags and root folders an instance offers, for choosing a library scope. Read-only. */
 export async function arrScopeOptions(config: Config, service: string): Promise<ArrScopeOptions> {
   const instance = arrInstanceFor(config, service)
-  const base = await arrApiBase(instance)
   const followRedirects = instance.kind === 'sonarr'
-  const [tags, folders] = await Promise.all([
-    api(`${base}/tag`, instance.key, {}, followRedirects) as Promise<JsonObject[]>,
-    api(`${base}/rootfolder`, instance.key, {}, followRedirects) as Promise<JsonObject[]>,
-  ])
+  const [tags, folders] = await withArrApi(instance, base =>
+    Promise.all([
+      api(`${base}/tag`, instance.key, {}, followRedirects) as Promise<JsonObject[]>,
+      api(`${base}/rootfolder`, instance.key, {}, followRedirects) as Promise<JsonObject[]>,
+    ]),
+  )
   const texts = (items: unknown, field: string) => [
     ...new Set((Array.isArray(items) ? items : []).map(item => String(item?.[field] || '').trim()).filter(Boolean)),
   ]
@@ -49,8 +50,9 @@ export async function arrScopeOptions(config: Config, service: string): Promise<
 export async function testIntegration(config: Config, service: string): Promise<string> {
   if (isArrService(service)) {
     const instance = arrInstanceFor(config, service)
-    const base = await arrApiBase(instance)
-    const status = (await api(`${base}/system/status`, instance.key, {}, instance.kind === 'sonarr')) as {
+    const status = (await withArrApi(instance, base =>
+      api(`${base}/system/status`, instance.key, {}, instance.kind === 'sonarr'),
+    )) as {
       appName?: unknown
       instanceName?: unknown
       version?: unknown

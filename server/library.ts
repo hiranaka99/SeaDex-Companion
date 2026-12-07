@@ -1,6 +1,6 @@
 import { errorMessage } from '../shared/errors.js'
 import { api, apiResource } from './http.js'
-import { arrBaseUrl, arrApiUrl, sonarrApiUrl } from './arr-urls.js'
+import { arrBaseUrl, arrApiUrl, withSonarrApi } from './arr-urls.js'
 import { log } from './logging.js'
 import {
   configuredArrInstances,
@@ -27,9 +27,15 @@ interface InstanceLibrary {
   tags?: InstanceTags
 }
 
-/** API root of an instance; Sonarr advertises its current API version. */
-export async function arrApiBase(instance: Pick<ArrInstance, 'kind' | 'url' | 'key'>): Promise<string> {
-  return instance.kind === 'sonarr' ? sonarrApiUrl(instance.url, instance.key) : arrApiUrl(instance.url)
+/**
+ * Runs `read` against the API root of an instance; Sonarr advertises its current API version, which is asked for
+ * again after a read fails with HTTP 404.
+ */
+export async function withArrApi<T>(
+  instance: Pick<ArrInstance, 'kind' | 'url' | 'key'>,
+  read: (base: string) => Promise<T>,
+): Promise<T> {
+  return instance.kind === 'sonarr' ? withSonarrApi(instance.url, instance.key, read) : read(arrApiUrl(instance.url))
 }
 
 export function scopeIds(scope: ScanScope, instance: Pick<ArrInstance, 'id'>): number[] | undefined {
@@ -186,11 +192,10 @@ async function mapLimited<Item, Result>(
   return results
 }
 
-async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<InstanceLibrary> {
+async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]): Promise<InstanceLibrary> {
   const items: LocalItem[] = [],
     outOfScope: OutOfScopeItem[] = [],
     now = Date.now()
-  const base = await sonarrApiUrl(instance.url, instance.key)
   const [{ titles: series, whole }, tags] = await Promise.all([
     readTitles(instance, base, ids),
     scopeTags(instance, base),
@@ -398,11 +403,10 @@ function episodeOrder(base: string, show: JsonObject): string | undefined {
   return order ? order.slice(0, 40) : undefined
 }
 
-async function radarrItems(instance: ArrInstance, ids?: number[]): Promise<InstanceLibrary> {
+async function radarrItems(instance: ArrInstance, base: string, ids?: number[]): Promise<InstanceLibrary> {
   const items: LocalItem[] = [],
     outOfScope: OutOfScopeItem[] = [],
     now = Date.now()
-  const base = arrApiUrl(instance.url)
   const [{ titles: movies, whole }, tags] = await Promise.all([
     readTitles(instance, base, ids),
     scopeTags(instance, base),
@@ -457,7 +461,9 @@ async function radarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
 }
 
 const loadInstance = (instance: ArrInstance, ids?: number[]) =>
-  instance.kind === 'sonarr' ? sonarrItems(instance, ids) : radarrItems(instance, ids)
+  withArrApi(instance, base =>
+    instance.kind === 'sonarr' ? sonarrItems(instance, base, ids) : radarrItems(instance, base, ids),
+  )
 
 export async function localItems(config: Config, scope: ScanScope = {}): Promise<LocalItem[]> {
   return (
