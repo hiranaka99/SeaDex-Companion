@@ -10,7 +10,6 @@ import {
   changeTypeLabel,
   historyStatus,
   historyStatusText,
-  matchesHistoryQuery,
   pluralize,
   scanStatusTotals,
   scanTimes,
@@ -157,25 +156,22 @@ test('scan summaries lead with actionable change types and pluralize counts', ()
 })
 
 test('history search matches titles and season tokens', () => {
-  assert.equal(matchesHistoryQuery(change(), '  EXAMPLE '), true)
-  assert.equal(matchesHistoryQuery(change(), 's02'), true)
-  assert.equal(matchesHistoryQuery(change(), 'Season 2'), true)
-  assert.equal(matchesHistoryQuery(change(), 's03'), false)
-  assert.equal(matchesHistoryQuery(change(), 'other'), false)
+  const matches = (query: string) => historyQueryMatcher(query)!(change())
+  assert.equal(matches('  EXAMPLE '), true)
+  assert.equal(matches('s02'), true)
+  assert.equal(matches('Season 2'), true)
+  assert.equal(matches('season2'), true)
+  assert.equal(matches('s03'), false)
+  assert.equal(matches('other'), false)
 })
 
-test('a search is read once into a matcher that agrees with matching each change', () => {
+test('a search is read once into a matcher, and a blank one filters nothing', () => {
   const changes = [
     change(),
     change({ key: 'other', title: 'Other show', season: 3 }),
     change({ key: 'movie', title: 'Example movie', season: 0 }),
   ]
-  for (const query of ['', '   ', '  EXAMPLE ', 's02', 'Season 2', 'season3', 's03', 'other', 'nothing'])
-    assert.deepEqual(
-      changes.map(historyQueryMatcher(query) ?? (() => true)),
-      changes.map(entry => matchesHistoryQuery(entry, query)),
-      'Query ' + JSON.stringify(query),
-    )
+  assert.equal(historyQueryMatcher(''), null)
   assert.equal(historyQueryMatcher('  '), null, 'A blank search filters nothing')
   assert.deepEqual(changes.map(historyQueryMatcher('S03')!), [false, true, false])
   assert.deepEqual(changes.map(historyQueryMatcher(' example ')!), [true, false, true])

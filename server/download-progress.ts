@@ -18,6 +18,7 @@ import {
   downloadRecords,
   downloadRows,
   findDownloadRecord,
+  finishedRevision,
   ledgerRevision,
   markDownloadRemoved,
   setDownloadNative,
@@ -220,7 +221,7 @@ export function activeDownloads(): ActiveDownloads {
   for (const record of downloadRecords())
     if (record.last_phase ? movingPhase(record.last_phase) : record.state === 'accepted' && !isStaleUnobserved(record))
       count++
-  return { count, revision: ledgerRevision() }
+  return { count, revision: ledgerRevision(), finished: finishedRevision() }
 }
 
 interface ProgressRead {
@@ -355,8 +356,10 @@ async function readDownloadProgress(
   }
 }
 
+/** Every download's progress, with the ledger revision the read left behind. */
 export async function collectDownloadProgress(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {
-  return (await readDownloadProgress(config, downloadRecords(), clients)).progress
+  const { progress } = await readDownloadProgress(config, downloadRecords(), clients)
+  return { ...progress, revision: ledgerRevision() }
 }
 
 export async function listCancelable(config: Config, clients: DownloadClients): Promise<CancelableDownloads> {

@@ -1,4 +1,5 @@
 import { memo, useId } from 'react'
+import { buttonBase, cx } from '../../styles'
 import type { ProwlarrSearchStatus, SecretConfigKey } from '../../../../shared/contracts'
 import { DEFAULT_TRACKER_MODE } from '../../../../shared/settings'
 import Icon from '../Icons'
@@ -49,6 +50,8 @@ interface Props {
   configured: Record<Service, boolean>
   connections: ConnectionStates
   searchStatus: ProwlarrSearchStatus | null
+  /** Reads the search status again, as when a search ran outside the app. */
+  onRefreshSearchStatus: () => void
   set: DraftSetter
   onClearSecret: (name: SecretConfigKey) => void
   onTest: (service: IntegrationService) => Promise<boolean>
@@ -62,6 +65,7 @@ function DownloadsPanel({
   configured,
   connections,
   searchStatus,
+  onRefreshSearchStatus,
   set,
   onClearSecret,
   onTest,
@@ -368,6 +372,16 @@ function DownloadsPanel({
                     </ul>
                   </div>
                 )}
+                <div>
+                  <button
+                    type="button"
+                    className={cx(buttonBase, 'border-line bg-panel text-ink')}
+                    onClick={onRefreshSearchStatus}
+                  >
+                    <Icon name="refresh" size={15} />
+                    Refresh search status
+                  </button>
+                </div>
               </div>
             )}
           </IntegrationCard>

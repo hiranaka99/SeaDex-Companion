@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import { observeActiveDownloadJob } from './bulk-job-store'
 import { observeActiveDownloads } from './download-store'
-import { invalidateDownloadSpace, observeDownloadSpace } from './download-space'
+import { downloadSpace } from './download-space'
 import { setDateTimeFormat } from './datetime'
-import { keepUnchangedStatus, publishStatusUpdatedAt } from './status-poll'
-import { visiblePoll, type VisiblePoll } from './visible-poll'
+import { keepUnchangedStatus, publishStatusUpdatedAt, statusPoll } from './status-poll'
+import type { VisiblePoll } from './visible-poll'
 import type { Config, ResultItem, Status } from './types'
 import type { ResultsMutation } from '../../shared/contracts'
 
@@ -23,15 +23,18 @@ const INITIAL_STATUS: Status = {
   webhook_scan: { queued: false, due_at: null, sources: [] },
 }
 
-const POLL_SCANNING_MS = 1500
-const POLL_PREFETCHING_MS = 4000
-const POLL_IDLE_MS = 10_000
-const POLL_RETRY_MS = 3000
 /**
  * A running scan publishes results after every title. The whole list is reloaded this often at most,
  * and once more when the scan ends; reloading it for every title would download the library hundreds of times.
  */
 const SCAN_RESULTS_REFRESH_MS = 10_000
+
+/** What a status read notes as it begins: its generation, and the result changes sent by then. */
+interface StatusAsked {
+  generation: number
+  changesBefore: number
+  changing: boolean
+}
 
 /** Shows a change to the results at once and makes it on the server: `changeResults` of `useLibraryData`. */
 export type ChangeResults = <T extends ResultsMutation>(
@@ -121,57 +124,55 @@ export function useLibraryData() {
   )
 
   /**
-   * Reads the status once and answers when to read it next; null once this read is no longer the current one.
-   * `visiblePoll` runs it, so a background tab asks nothing after its first answer and polls at once when shown.
+   * Takes the status one read answered; false once this read is no longer the current one. `statusPoll` runs it, so a
+   * background tab asks nothing after its first answer and polls at once when shown.
    */
-  const pollStatus = useCallback(
-    async (generation: number): Promise<number | null> => {
+  const takeStatus = useCallback(
+    async (polled: Status, { generation, changesBefore, changing }: StatusAsked): Promise<boolean> => {
       const current = () => mounted.current && generation === pollGeneration.current
-      try {
-        const changesBefore = changesSent.current
-        const changing = changesPending.current > 0
-        const { active_downloads: activeDownloads, active_download_job_id: activeJob, ...next } = await api.getStatus()
-        if (!current()) return null
-        // The download and bulk-job stores poll for these themselves; kept out of the status, a download changing
-        // phase re-renders nothing that reads it.
-        observeActiveDownloads(activeDownloads)
-        observeActiveDownloadJob(activeJob)
-        // The Library's free space is kept for a minute; a download sent, completed or removed reads it again.
-        observeDownloadSpace(activeDownloads)
-        const crossedChange = changing || changesSent.current !== changesBefore
-        if (next.running || !next.cancelled) setScanCancelledDismissed(false)
-        if (next.running || next.error || next.cancelled) setScanCompleted(null)
-        const completedSinceLastPoll =
-          statusInitialized.current && Boolean(next.last_run) && next.last_run !== lastSeenRun.current
-        if ((scanWasRunning.current || completedSinceLastPoll) && !next.running && !next.error && !next.cancelled)
-          setScanCompleted(next.last_run || 'just now')
-        scanWasRunning.current = next.running
-        // A finished scan reads the Library's free space again, whichever browser tab started it.
-        if (statusInitialized.current && next.last_run !== lastSeenRun.current) invalidateDownloadSpace()
-        lastSeenRun.current = next.last_run
-        statusInitialized.current = true
-        // A poll that reports nothing new keeps the status shown, so nothing that reads it re-renders.
-        setStatus(shown => keepUnchangedStatus(shown, next))
-        setStatusError('')
-        publishStatusUpdatedAt(new Date())
-        // Results still on their way, such as those asked for on mount, may already be of this revision.
-        if (pendingResults.current) await pendingResults.current
-        if (!current()) return null
-        const resultsChanged =
-          !crossedChange && (!next.results_revision || next.results_revision !== lastLoadedRevision.current)
-        const resultsDue = !next.running || Date.now() - lastResultsLoad.current >= SCAN_RESULTS_REFRESH_MS
-        if (resultsChanged && resultsDue) await loadResults(generation)
-        if (!current()) return null
-        return next.running ? POLL_SCANNING_MS : next.usenet_prefetch?.running ? POLL_PREFETCHING_MS : POLL_IDLE_MS
-      } catch (error) {
-        console.error('Status poll failed:', error)
-        if (!current()) return null
-        setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
-        return POLL_RETRY_MS
-      }
+      const { active_downloads: activeDownloads, active_download_job_id: activeJob, ...next } = polled
+      if (!current()) return false
+      // The download and bulk-job stores poll for these themselves; kept out of the status, a download changing
+      // phase re-renders nothing that reads it.
+      observeActiveDownloads(activeDownloads)
+      observeActiveDownloadJob(activeJob)
+      // The Library's free space is kept for a minute; a download completed or removed reads it again.
+      downloadSpace.observeDownloads(activeDownloads)
+      const crossedChange = changing || changesSent.current !== changesBefore
+      if (next.running || !next.cancelled) setScanCancelledDismissed(false)
+      if (next.running || next.error || next.cancelled) setScanCompleted(null)
+      const completedSinceLastPoll =
+        statusInitialized.current && Boolean(next.last_run) && next.last_run !== lastSeenRun.current
+      if ((scanWasRunning.current || completedSinceLastPoll) && !next.running && !next.error && !next.cancelled)
+        setScanCompleted(next.last_run || 'just now')
+      scanWasRunning.current = next.running
+      // A finished scan reads the Library's free space again, whichever browser tab started it.
+      if (statusInitialized.current && next.last_run !== lastSeenRun.current) downloadSpace.invalidate()
+      lastSeenRun.current = next.last_run
+      statusInitialized.current = true
+      // A poll that reports nothing new keeps the status shown, so nothing that reads it re-renders.
+      setStatus(shown => keepUnchangedStatus(shown, next))
+      setStatusError('')
+      publishStatusUpdatedAt(new Date())
+      // Results still on their way, such as those asked for on mount, may already be of this revision.
+      if (pendingResults.current) await pendingResults.current
+      if (!current()) return false
+      const resultsChanged =
+        !crossedChange && (!next.results_revision || next.results_revision !== lastLoadedRevision.current)
+      const resultsDue = !next.running || Date.now() - lastResultsLoad.current >= SCAN_RESULTS_REFRESH_MS
+      if (resultsChanged && resultsDue) await loadResults(generation)
+      return current()
     },
     [loadResults],
   )
+
+  /** Takes a failed status read; false once this read is no longer the current one. */
+  const statusFailed = useCallback((error: unknown, { generation }: StatusAsked): boolean => {
+    console.error('Status poll failed:', error)
+    if (!mounted.current || generation !== pollGeneration.current) return false
+    setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
+    return true
+  }, [])
 
   /** Drops the pending poll and starts a fresh polling chain right away. */
   const restartPolling = useCallback(() => poll.current?.restart(), [])
@@ -194,7 +195,15 @@ export function useLibraryData() {
     // The results do not wait for the status: they carry their revision, which the status poll compares.
     void loadResults()
     // Each read is a generation of its own, so the answer of one a restart superseded changes nothing.
-    const polling = visiblePoll(() => pollStatus(++pollGeneration.current))
+    const polling = statusPoll<StatusAsked>({
+      asking: () => ({
+        generation: ++pollGeneration.current,
+        changesBefore: changesSent.current,
+        changing: changesPending.current > 0,
+      }),
+      answered: takeStatus,
+      failed: statusFailed,
+    })
     poll.current = polling
     return () => {
       mounted.current = false
@@ -204,7 +213,7 @@ export function useLibraryData() {
       // The next session, after signing in again, has not been answered yet.
       publishStatusUpdatedAt(null)
     }
-  }, [loadConfig, loadResults, pollStatus])
+  }, [loadConfig, loadResults, takeStatus, statusFailed])
 
   /**
    * Asks the server for a scan of the library, or of the one title a library key names, and shows it as running
@@ -279,7 +288,7 @@ export function useLibraryData() {
 
   const applySavedConfig = useCallback((saved: Config) => {
     // Saved clients, categories or download mode may name other destinations, so free space is read again.
-    invalidateDownloadSpace()
+    downloadSpace.invalidate()
     setDateTimeFormat(saved.datetime_format)
     setConfig(saved)
   }, [])

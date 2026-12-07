@@ -39,7 +39,7 @@ import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
-import { readDownloadSpace } from '../download-space'
+import { downloadSpace } from '../download-space'
 import type { ChangeResults } from '../useLibraryData'
 
 interface Props {
@@ -426,7 +426,8 @@ function AnimeTab({
   useEffect(() => {
     if (!active || loading || !hasUpgrades) return
     let current = true
-    readDownloadSpace()
+    downloadSpace
+      .read()
       .then(locations => current && setSpace(locations))
       .catch(() => current && setSpace([]))
     return () => {

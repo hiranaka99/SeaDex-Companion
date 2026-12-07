@@ -124,11 +124,6 @@ export function historyQueryMatcher(query: string): ((change: ScanHistoryChange)
   return change => change.title.toLowerCase().includes(text)
 }
 
-/** A search matches the title, or a season token such as "S02" or "season 2". */
-export function matchesHistoryQuery(change: ScanHistoryChange, query: string): boolean {
-  return historyQueryMatcher(query)?.(change) ?? true
-}
-
 /** Lookup keys joined by a character no title, source or key contains. */
 const lookupKey = (...parts: Array<string | number | null | undefined>) => parts.map(String).join('\u0000')
 

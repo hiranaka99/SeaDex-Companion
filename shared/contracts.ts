@@ -467,6 +467,11 @@ export interface ActiveDownloads {
   count: number
   /** Changes whenever a download is sent, changes phase, or is removed, so a reader can tell to read progress again. */
   revision: string
+  /**
+   * Changes only when a download completes (first reaches complete or seeding) or is removed: what can change the
+   * free space of its destination, while sending one or a change of phase on its way cannot.
+   */
+  finished: string
 }
 
 export interface UsenetPrefetchProgress {

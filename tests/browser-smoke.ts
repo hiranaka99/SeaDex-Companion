@@ -494,12 +494,19 @@ const fixtureDownloads = (): Record<string, DownloadProgress> => ({
 })
 /** The phases `movingPhase` counts active; the shared module itself does not load in this script. */
 const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing', 'unpacking', 'post_processing'])
-/** The status's download indicators, as the server derives them from its ledger: its revision follows every phase. */
+/**
+ * The status's download indicators, as the server derives them from its ledger: its revision follows every phase, and
+ * its finished revision the downloads that completed.
+ */
 const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
   return {
     count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
     revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+    finished: downloads
+      .filter(item => item.phase === 'complete' || item.phase === 'seeding')
+      .map(item => item.record_id)
+      .join(' '),
   }
 }
 let holdNextAvailability = false
@@ -1298,6 +1305,8 @@ const renderRecorder = `(() => {
     if (card) return 'card ' + card.dataset.libraryKey
     const historyScan = element.closest('[data-history-scan]')
     if (historyScan) return 'scan ' + historyScan.dataset.historyScan
+    // A part of a settings panel that follows the draft's unsaved changes, apart from the panel around it.
+    if (element.closest('[data-follows-draft]')) return 'draft-state'
     const settingsPanel = element.closest('[data-settings-tab]')
     if (settingsPanel) return 'settings-panel ' + settingsPanel.dataset.settingsTab
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
@@ -3842,7 +3851,7 @@ try {
     console.log('PASS pending settings save protects newer edits')
 
     // Typing and toggling re-render only the panel being edited; the six other panels stay mounted and untouched.
-    // The first keystroke makes the draft unsaved, which other panels show, so the recording starts after it.
+    // The first keystroke makes the draft unsaved, which re-renders only the parts that show it.
     const settingsPanelsRendered = (renders: string[]) =>
       [...new Set(renders.filter(where => where.startsWith('settings-panel ')))].sort()
     assert.equal(
@@ -3850,17 +3859,19 @@ try {
       7,
       'Every settings panel stays mounted',
     )
-    await fill('input[name=sonarr_url]', 'http://typing.local')
-    await wait(`document.body.textContent.includes('Unsaved changes')`)
+    assert.ok(!(await evaluate<boolean>(`document.body.textContent.includes('Unsaved changes')`)))
     const typingRenders = await recordRenders(async () => {
+      await fill('input[name=sonarr_url]', 'http://typing.local')
+      await wait(`document.body.textContent.includes('Unsaved changes')`)
       await fill('input[name=sonarr_url]', 'http://typing.local/library')
       await pause(100)
     })
     assert.deepEqual(
       settingsPanelsRendered(typingRenders),
       ['settings-panel library'],
-      'Typing in a library field re-renders the library panel alone',
+      'Typing in a library field, from the first keystroke on, re-renders the library panel alone',
     )
+    assert.ok(typingRenders.includes('draft-state'), 'The status-tag removal follows the unsaved draft')
     await openSettingsTab('Notifications')
     const discordSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Discord notifications')`
     const toggleRenders = await recordRenders(async () => {
@@ -3922,9 +3933,15 @@ try {
     )
 
     // Switching settings tabs keeps the strip's one ResizeObserver, slides the indicator on the compositor, and
-    // reuses Prowlarr's search status; a save reads it again.
+    // reuses Prowlarr's search status; a save, a results change and the refresh button read it again.
     const configBeforeTabs = config
-    config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
+    config = {
+      ...config,
+      download_mode: 'choose',
+      prowlarr_enabled: true,
+      prowlarr_url: 'http://prowlarr.local',
+      prowlarr_key_configured: true,
+    }
     await reload(`location.hash='config'`)
     await wait(`document.querySelector('.settings-tab-indicator')`)
     const searchStatusReads = () => apiRequests.filter(request => request.path === '/api/prowlarr/search-status').length
@@ -3957,9 +3974,20 @@ try {
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
     for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 1; attempt++) await pause(20)
     assert.equal(searchStatusReads(), readsBeforeTabs + 2, 'Saving the configuration reads the search status again')
+    revision++
+    await pollStatusNow()
+    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 2; attempt++) await pause(20)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 3, 'A results change reads the search status again')
+    await pollStatusNow()
+    assert.equal(searchStatusReads(), readsBeforeTabs + 3, 'A status poll with the same results reads nothing')
+    await click('Refresh search status')
+    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 3; attempt++) await pause(20)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 4, 'Refreshing reads the search status again')
     config = configBeforeTabs
     await reload(`location.hash='config'`)
-    console.log('PASS settings tabs keep one ResizeObserver, slide by transform, and reuse the search status')
+    console.log(
+      'PASS settings tabs keep one ResizeObserver, slide by transform, and reuse the search status until it changes',
+    )
 
     // Download delivery: method choice, SABnzbd client, and Usenet source cards.
     await wait(`document.querySelector('input[name=download_mode]')`)
@@ -4373,10 +4401,27 @@ try {
     await awayAndBack('log')
     assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'A finished scan reads free space again once')
 
-    // A download completing or being removed changes the status's active-downloads revision.
+    // A download sent or changing phase on its way changes the ledger revision only, and reads no free space.
+    const finishedBefore = activeFixtureDownloads().finished
     await showPage('history')
     spaceRequestsBefore = apiRequests.length
-    statusOverrides = { ...statusOverrides, active_downloads: { count: 0, revision: 'fixture-download-removed' } }
+    statusOverrides = {
+      ...statusOverrides,
+      active_downloads: { count: 1, revision: 'fixture-download-moving', finished: finishedBefore },
+    }
+    await pollStatusNow()
+    await showPage('anime')
+    await pause(200)
+    await awayAndBack('history')
+    assert.equal(spaceReadsSince(spaceRequestsBefore), 0, 'A download changing phase reads no free space')
+
+    // A download completing or being removed changes the status's finished revision.
+    await showPage('history')
+    spaceRequestsBefore = apiRequests.length
+    statusOverrides = {
+      ...statusOverrides,
+      active_downloads: { count: 0, revision: 'fixture-download-removed', finished: 'fixture-download-removed' },
+    }
     await pollStatusNow()
     await showPage('anime')
     await settleSpaceRead(spaceRequestsBefore)

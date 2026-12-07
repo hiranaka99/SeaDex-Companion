@@ -18,11 +18,11 @@
  */
 import { normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
-import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileVersion } from './file-version.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
+import { runRevision } from './run-revision.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
@@ -49,13 +49,8 @@ interface SavedResults {
 
 /** The running scan's snapshot, or null when readers see the committed results. */
 let published: ResultItem[] | null = null
-/** Moves with every publish, commit, discard and clear. */
-let revisionCount = 0
-/**
- * Tells this run's revisions from an earlier run's. The count starts again at 0 on every start and a scan's snapshot
- * never reaches disk, so without it a revision from before a restart could name different results.
- */
-const bootId = randomUUID()
+/** Moves with every publish, commit, discard and clear, and with a restart, since a scan's snapshot never reaches disk. */
+const revisions = runRevision()
 
 /**
  * The parsed results file, kept until the file changes. It can take tens of milliseconds to parse and normalize,
@@ -102,7 +97,7 @@ let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] 
  * the results file replaced, the user rules or unseen release changes written, or the server restarted.
  */
 export function resultsRevision(): string {
-  return `${bootId}:${revisionCount}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
+  return `${revisions.current()}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
 }
 
 /** What a result's view depends on besides the result itself. */
@@ -165,14 +160,14 @@ export function committedResults(): ResultsView {
  */
 export function publishResults(snapshot: ResultItem[]): void {
   published = snapshot
-  revisionCount += 1
+  revisions.bump()
 }
 
 /** Drops a snapshot that will not be committed, as when a scan fails or is cancelled. */
 export function discardPublishedResults(): void {
   if (!published) return
   published = null
-  revisionCount += 1
+  revisions.bump()
 }
 
 /**
@@ -194,7 +189,7 @@ export function commitResults(results: readonly unknown[], lastRun: string, sett
     value: { count: saved.results.length, last_run: lastRun, valid: true, ...(settings ? { settings } : {}) },
   }
   published = null
-  revisionCount += 1
+  revisions.bump()
 }
 
 function loadSaved(): SavedResults | null {
@@ -289,7 +284,7 @@ export function clearResults(): number {
   resultViews = new WeakMap()
   arrayViews = new WeakMap()
   published = null
-  revisionCount += 1
+  revisions.bump()
   writeJsonAtomic(RESULTS_FILE, { results: [], last_run: null }, true)
   savedMetadata = { stamp: fileVersion(RESULTS_FILE), value: { count: 0, last_run: null, valid: true } }
   return cleared

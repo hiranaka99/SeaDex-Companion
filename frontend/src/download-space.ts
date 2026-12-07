@@ -10,8 +10,8 @@ export interface DownloadSpaceCache {
   /** Drops the answer kept, including one still on its way, so the next read asks the clients again. */
   invalidate(): void
   /**
-   * Takes the active-downloads summary a status poll reports. A new revision means a download was sent, changed phase
-   * (completing among others) or was removed, so the free space kept may be out of date.
+   * Takes the active-downloads summary a status poll reports. A new finished revision means a download completed or
+   * was removed, so the free space kept may be out of date; one sent or changing phase on its way changes nothing.
    */
   observeDownloads(active: ActiveDownloads | undefined): void
 }
@@ -22,7 +22,7 @@ export interface DownloadSpaceCache {
  */
 export function downloadSpaceCache(now: () => number = Date.now): DownloadSpaceCache {
   let last: { at: number; answer: Promise<DownloadSpaceLocation[]> } | null = null
-  let revision: string | undefined
+  let finished: string | undefined
   const invalidate = () => {
     last = null
   }
@@ -30,8 +30,8 @@ export function downloadSpaceCache(now: () => number = Date.now): DownloadSpaceC
     invalidate,
     observeDownloads(active) {
       if (!active) return
-      if (revision !== undefined && revision !== active.revision) invalidate()
-      revision = active.revision
+      if (finished !== undefined && finished !== active.finished) invalidate()
+      finished = active.finished
     },
     read() {
       if (last && now() - last.at < DOWNLOAD_SPACE_TTL_MS) return last.answer
@@ -47,10 +47,8 @@ export function downloadSpaceCache(now: () => number = Date.now): DownloadSpaceC
   }
 }
 
-const shared = downloadSpaceCache()
-/** Free space for the Library, shared by every visit: see `downloadSpaceCache`. */
-export const readDownloadSpace = () => shared.read()
-/** A scan completed or the configuration was saved: the next Library visit reads free space again. */
-export const invalidateDownloadSpace = () => shared.invalidate()
-/** The active-downloads summary of a status poll; a new revision reads free space again on the next visit. */
-export const observeDownloadSpace = (active: ActiveDownloads | undefined) => shared.observeDownloads(active)
+/**
+ * The Library's free space, shared by every visit. The status poll hands it each active-downloads summary and
+ * invalidates it when a scan completes; a saved configuration invalidates it too.
+ */
+export const downloadSpace = downloadSpaceCache()

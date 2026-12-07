@@ -67,6 +67,11 @@ let loaded = false
 let serialized = ''
 /** Each record as last answered, so a record that did not change keeps its object. */
 let serializedRecords = new Map<string, string>()
+/**
+ * The ledger revision the last read answered with. Reading saves the phases it saw, which moves the ledger, so a
+ * status naming this revision reports the store's own read, not a change to read again.
+ */
+let readRevision: string | undefined
 /** Cancels the wait for the next read; undefined while a read is on its way or nothing polls. */
 let cancelWait: (() => void) | undefined
 let polling = false
@@ -116,6 +121,7 @@ export function refreshDownloads(): Promise<void> {
     .then(all => {
       if (current !== generation) return
       loaded = true
+      if (all.revision) readRevision = all.revision
       // Every card reads this snapshot, so an unchanged answer keeps the same object and renders nothing.
       const next = JSON.stringify([all.downloads, all.unavailable_clients])
       if (next === serialized) return
@@ -179,7 +185,8 @@ function schedule(): void {
         polling = false
         return
       }
-      const delay = wakeRequested ? 0 : pollDelay()
+      // A wake for the revision this read answered with was a wake for this read.
+      const delay = wakeRequested && reported?.revision !== readRevision ? 0 : pollDelay()
       wakeRequested = false
       cancelWait = whenShownAfter(delay, schedule)
     })
@@ -187,11 +194,12 @@ function schedule(): void {
 
 /**
  * Takes the downloads a status poll reports. A changed ledger (a download sent, finished or removed, from any tab)
- * is read at once, as is a download reported active while the store polls at its idle pace.
+ * is read at once, unless the store's own last read made the change, as is a download reported active while the
+ * store polls at its idle pace.
  */
 export function observeActiveDownloads(active: ActiveDownloads | undefined): void {
   if (!active) return
-  const changed = reported !== undefined && reported.revision !== active.revision
+  const changed = reported !== undefined && reported.revision !== active.revision && active.revision !== readRevision
   const quickening = active.count > 0 && !anythingMoving()
   reported = active
   if (!polling || !(changed || quickening)) return
