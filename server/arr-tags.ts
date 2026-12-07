@@ -1,7 +1,8 @@
 import { api, fetchWithTimeout, httpStatus } from './http.js'
 import { log } from './logging.js'
+import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
-import { arrApiBase, type OutOfScopeItem } from './library.js'
+import { arrApiBase, readTags, type InstanceTags, type OutOfScopeItem } from './library.js'
 import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstance } from '../shared/arr-instances.js'
 import { libraryItemKey } from './user-rules.js'
 import { wantedParts } from '../shared/download-plan.js'
@@ -60,18 +61,6 @@ async function arrWrite(
   }
 }
 
-async function loadTags(instance: ArrInstance, base: string): Promise<Map<string, number>> {
-  const tags = (await api(`${base}/tag`, instance.key, {}, instance.kind === 'sonarr')) as JsonObject[]
-  return new Map(
-    (Array.isArray(tags) ? tags : []).map(tag => [
-      String(tag.label || '')
-        .trim()
-        .toLowerCase(),
-      Number(tag.id),
-    ]),
-  )
-}
-
 async function applyTag(
   instance: ArrInstance,
   base: string,
@@ -96,6 +85,8 @@ export interface TagSyncInput {
   outOfScope: OutOfScopeItem[]
   results: ResultItem[]
   sourceErrors: Record<string, string>
+  /** The tags the scan already read, by instance ID; an instance missing here has its tags read. */
+  tags?: Record<string, InstanceTags>
 }
 
 /**
@@ -110,32 +101,34 @@ export async function syncArrTags(config: Config, input: TagSyncInput): Promise<
   const seasonsByTitle = new Map<string, ResultItem[]>()
   for (const result of input.results) {
     if (!result.library_key) continue
-    seasonsByTitle.set(result.library_key, [...(seasonsByTitle.get(result.library_key) || []), result])
+    const seasons = seasonsByTitle.get(result.library_key)
+    if (seasons) seasons.push(result)
+    else seasonsByTitle.set(result.library_key, [result])
   }
-  for (const instance of configuredArrInstances(config)) {
-    if (input.sourceErrors[instance.name]) continue
+  const instances = configuredArrInstances(config)
+  // Instances are written at the same time, each catching its own failures; a cancelled scan is passed on once
+  // every instance has settled.
+  await forEachBounded(instances, instances.length, async instance => {
+    if (input.sourceErrors[instance.name]) return
     const items = input.items.filter(item => sourceKeyOf(item) === instanceSourceKey(instance))
     const outOfScope = input.outOfScope.filter(item => item.instance === instance.id)
-    if (!items.length && !outOfScope.length) continue
+    if (!items.length && !outOfScope.length) return
     try {
       const base = await arrApiBase(instance)
-      const tagIds = await loadTags(instance, base)
+      const tagIds = input.tags?.[instance.id] ?? (await readTags(instance, base))
+      const stateOf = new Map(
+        items.map(item => [Number(item.id), titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
+      )
       let added = 0,
         removed = 0
       for (const state of states) {
         const label = config[TAG_SETTINGS[state]]
         let tagId = tagIds.get(label)
-        const wanted = new Set(
-          items
-            .filter(item => titleTagState(seasonsByTitle.get(libraryItemKey(item)) || []) === state)
-            .map(item => Number(item.id)),
-        )
         const carries = (tags: number[] | undefined) => tagId !== undefined && Boolean(tags?.includes(tagId))
-        const add = items
-          .filter(item => wanted.has(Number(item.id)) && !carries(item.tags))
-          .map(item => Number(item.id))
+        const wanted = (item: LocalItem) => stateOf.get(Number(item.id)) === state
+        const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => Number(item.id))
         const remove = [
-          ...items.filter(item => !wanted.has(Number(item.id)) && carries(item.tags)).map(item => Number(item.id)),
+          ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => Number(item.id)),
           ...outOfScope.filter(item => carries(item.tags)).map(item => item.id),
         ]
         if (add.length && tagId === undefined) {
@@ -154,7 +147,7 @@ export async function syncArrTags(config: Config, input: TagSyncInput): Promise<
       if (error instanceof DOMException && error.name === 'AbortError') throw error
       log('WARNING', `Status tags could not be written to ${instance.name}: ${errorMessage(error)}`)
     }
-  }
+  })
 }
 
 /** Removes every configured status tag from every title, for people who turn the feature off. */
@@ -164,12 +157,14 @@ export async function removeArrTags(config: Config): Promise<{ removed: number; 
     .filter(Boolean)
   const errors: Record<string, string> = {}
   let removed = 0
-  for (const instance of configuredArrInstances(config)) {
+  const instances = configuredArrInstances(config)
+  // Instances are cleared at the same time, each reporting its own failure.
+  await forEachBounded(instances, instances.length, async instance => {
     try {
       const base = await arrApiBase(instance)
-      const tagIds = await loadTags(instance, base)
+      const tagIds = await readTags(instance, base)
       const managed = labels.map(label => tagIds.get(label)).filter((id): id is number => id !== undefined)
-      if (!managed.length) continue
+      if (!managed.length) return
       const titles = (await api(
         `${base}/${instance.kind === 'sonarr' ? 'series' : 'movie'}`,
         instance.key,
@@ -186,7 +181,7 @@ export async function removeArrTags(config: Config): Promise<{ removed: number; 
     } catch (error) {
       errors[instance.name] = errorMessage(error)
     }
-  }
+  })
   log(
     Object.keys(errors).length ? 'WARNING' : 'INFO',
     `Status tags removed from ${removed} title(s)${Object.keys(errors).length ? `; failed for ${Object.keys(errors).join(', ')}` : ''}`,

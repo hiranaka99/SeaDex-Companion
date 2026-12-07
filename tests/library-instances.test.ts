@@ -648,13 +648,14 @@ test('a title read on its own is held to the library scope like one read from th
       false,
       'A title outside the scope costs no episode requests',
     )
+    // Sonarr and Radarr are tagged at the same time, so their writes interleave.
     assert.deepEqual(
-      calls.filter(call => call.startsWith('PUT')),
+      calls.filter(call => call.startsWith('PUT')).sort(),
       [
-        'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
-        'PUT sonarr/api/v3/series/editor {"seriesIds":[11],"tags":[7],"applyTags":"remove"}',
         'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
         'PUT radarr/api/v3/movie/editor {"movieIds":[21],"tags":[7],"applyTags":"remove"}',
+        'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
+        'PUT sonarr/api/v3/series/editor {"seriesIds":[11],"tags":[7],"applyTags":"remove"}',
       ],
       'A status tag left on a title outside the scope is removed',
     )
@@ -809,6 +810,54 @@ test('a library load reads titles and scope tags at the same time and returns th
       calls.some(call => call.startsWith('GET sonarr4k/api/v3/tag')),
       false,
     )
+  }
+})
+
+test("a scan's status-tag sync reuses the tags its library load read", async () => {
+  resetRuntimeForTests()
+  const config = sonarr({
+    sonarr_scope: { anime_only: false, include_tags: ['seadex'], exclude_tags: [], root_folders: [] },
+    arr_tags_enabled: true,
+  })
+  const calls: string[] = []
+  const routes = {
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Kept Anime', { tags: [5] })],
+      [
+        { id: 5, label: 'seadex' },
+        { id: 6, label: 'seadex-best' },
+        { id: 7, label: 'seadex-upgradable' },
+        { id: 8, label: 'seadex-unlisted' },
+        { id: 9, label: 'seadex-review' },
+      ],
+    ),
+    'sonarr/api/v3/series/editor': [],
+  }
+  try {
+    await withFetch(serveArr(routes, calls), () =>
+      createScanService({
+        seadexBest: async () => new Map(),
+        anilist: stubAniList({ chain: [] }),
+        recordReleaseChanges: () => {},
+        autoNotifyNew: async () => 0,
+        recordScanHistory: () => ({}) as never,
+        onScanFinished: () => {},
+      }).run(config),
+    )
+    assert.equal(getState().error, null)
+    assert.equal(
+      calls.filter(call => call === 'GET sonarr/api/v3/tag').length,
+      1,
+      'The tags read for the library scope serve the status tags too',
+    )
+    assert.equal(
+      calls.some(call => call.startsWith('PUT sonarr/api/v3/series/editor')),
+      true,
+      'The status tag is still written',
+    )
+  } finally {
+    resetRuntimeForTests()
   }
 })
 
