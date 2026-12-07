@@ -238,7 +238,8 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
 
 /**
  * Runs `body` with a store holding `rows`, whose control requests wait for the answer `body` gives them through
- * `answer`; `controls` counts the control requests and `reads` the progress reads after the first.
+ * `answer`, oldest request first; `controls` counts the control requests and `reads` the progress reads after the
+ * first. Progress reads answer with `rows` as they are at the time.
  */
 async function withControlledStore(
   rows: DownloadProgress[],
@@ -253,14 +254,14 @@ async function withControlledStore(
     originalFetch = globalThis.fetch
   globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
     typeof globalThis
-  let answer!: (value: Response) => void
+  const waiting: ((value: Response) => void)[] = []
   let controls = 0
   let reads = 0
   globalThis.fetch = async input => {
     if (String(input) === '/api/download_control') {
       controls++
       return new Promise<Response>(resolve => {
-        answer = resolve
+        waiting.push(resolve)
       })
     }
     reads++
@@ -272,7 +273,7 @@ async function withControlledStore(
     await reloadDownloads()
     const readsBefore = reads
     await body({
-      answer: response => answer(response),
+      answer: response => waiting.shift()?.(response),
       controls: () => controls,
       reads: () => reads - readsBefore,
       notified: () => notified,
@@ -368,6 +369,63 @@ test('progress reads answered while a control is pending do not undo what the ca
     assert.equal(getDownloadSnapshot()[live.record_id].phase, 'paused')
     await reloadDownloads()
     assert.equal(getDownloadSnapshot()[live.record_id].phase, 'downloading', 'Once answered, reads apply again')
+  })
+})
+
+test('a second control on the same download keeps showing until it is answered, whatever the first one answers', async () => {
+  const live = controlled('usenet:live')
+  const rows = [live]
+  await withControlledStore(rows, async port => {
+    const pause = controlDownload(live.record_id, 'pause')
+    const resume = controlDownload(live.record_id, 'resume')
+    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The newest control shows')
+    await settle()
+    assert.equal(port.controls(), 2)
+    const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
+    port.answer(Response.json({ ok: true, download: paused }))
+    await pause
+    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The pending Resume still shows')
+    rows[0] = paused
+    await refreshDownloads()
+    assert.equal(
+      getDownloadSnapshot()[live.record_id].phase,
+      'downloading',
+      'A read that saw the client paused does not undo the pending Resume',
+    )
+    const resumed = controlled(live.record_id, { downloaded: 60 })
+    port.answer(Response.json({ ok: true, download: resumed }))
+    await resume
+    assert.deepEqual(getDownloadSnapshot()[live.record_id], resumed, 'The newest answer is adopted')
+  })
+})
+
+test('a refused second control returns the download to what the first control answered', async () => {
+  const live = controlled('usenet:live')
+  await withControlledStore([live], async port => {
+    const pause = controlDownload(live.record_id, 'pause')
+    const resume = controlDownload(live.record_id, 'resume')
+    await settle()
+    const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
+    port.answer(Response.json({ ok: true, download: paused }))
+    await pause
+    port.answer(Response.json({ ok: false, error: 'This job is not in the SABnzbd queue anymore.' }, { status: 409 }))
+    await assert.rejects(resume, /not in the SABnzbd queue/)
+    assert.deepEqual(getDownloadSnapshot()[live.record_id], paused, 'The download shows as the Pause left it')
+  })
+})
+
+test('a refused first control leaves the newer pending control showing', async () => {
+  const live = controlled('usenet:live')
+  await withControlledStore([live], async port => {
+    const pause = controlDownload(live.record_id, 'pause')
+    const remove = controlDownload(live.record_id, 'remove', false)
+    await settle()
+    port.answer(Response.json({ ok: false, error: 'SABnzbd pause failed' }, { status: 502 }))
+    await assert.rejects(pause, /pause failed/)
+    assert.equal(getDownloadSnapshot()[live.record_id], undefined, 'The pending Remove still hides the download')
+    port.answer(Response.json({ ok: true, download: null }))
+    await remove
+    assert.equal(getDownloadSnapshot()[live.record_id], undefined)
   })
 })
 
