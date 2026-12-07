@@ -12,9 +12,9 @@ type Loader<Props> = () => Promise<{ default: ComponentType<Props> }>
  * Code fetched separately from the library, which is what almost every visit opens, so it is neither parsed nor run
  * before the library shows. `preload` fetches it ahead of its first use, and `ready` resolves once it has arrived.
  * Once the code has arrived it renders like any other component, with no placeholder; one rendered before that
- * suspends, and one that cannot be fetched throws a `ChunkLoadError` saying how to recover.
+ * suspends, and one that cannot be fetched throws a `ChunkLoadError` naming it by `label` and saying how to recover.
  */
-export function deferred<Props extends object>(load: Loader<Props>, what = 'This page') {
+export function deferred<Props extends object>(load: Loader<Props>, label = 'This page') {
   let Loaded: ComponentType<Props> | undefined
   let request: Promise<{ default: ComponentType<Props> }> | undefined
   const fetchCode = () =>
@@ -25,7 +25,7 @@ export function deferred<Props extends object>(load: Loader<Props>, what = 'This
       },
       () => {
         request = undefined
-        throw new ChunkLoadError(`${what} could not be loaded. Reload to get the current version of SeaDex Companion.`)
+        throw new ChunkLoadError(`${label} could not be loaded. Reload to get the current version of SeaDex Companion.`)
       },
     ))
   const Deferred = lazy(fetchCode)
@@ -65,8 +65,8 @@ interface DialogProps {
  * in, so mounting it closed fetches nothing and opening it shows it complete rather than through a placeholder. A
  * dialog whose code cannot be fetched closes and says how to recover.
  */
-export function deferredDialog<Props extends DialogProps>(load: Loader<Props>, what: string) {
-  const Part = deferred(load, what)
+export function deferredDialog<Props extends DialogProps>(load: Loader<Props>, label: string) {
+  const Part = deferred(load, label)
   function Dialog(props: Props) {
     const [ready, setReady] = useState(Part.isReady)
     const toast = useToast()

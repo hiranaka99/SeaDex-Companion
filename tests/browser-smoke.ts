@@ -226,7 +226,7 @@ let saveDelay = 0
 let progressMode: ProgressMode = 'downloading'
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
 /** Paths of bundled fallback sign-in art the browser downloaded. */
-const authArtRequests: string[] = []
+const signInArtRequests: string[] = []
 let liveArtworkRequests = 0
 /** While set, the live sign-in artwork answer waits for it; AniList then has nothing to offer. */
 let liveArtworkHeld: Promise<void> | null = null
@@ -587,7 +587,8 @@ const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
 })
 const saved: ConfigUpdate[] = []
 const errors: string[] = []
-const artRequests: string[] = []
+/** Paths of stand-in AniList title artwork the browser downloaded. */
+const titleArtRequests: string[] = []
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   const path = url.pathname
@@ -1014,10 +1015,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     res.end(JSON.stringify(response))
     return
   }
-  if (path.startsWith('/auth-art/')) authArtRequests.push(path)
+  if (path.startsWith('/auth-art/')) signInArtRequests.push(path)
   // Stand-ins for AniList artwork; each request is recorded so checks can tell which images the page fetched.
   if (path.startsWith('/fixture-art/')) {
-    artRequests.push(path)
+    titleArtRequests.push(path)
     res.setHeader('Content-Type', 'image/svg+xml')
     res.end(
       '<svg xmlns="http://www.w3.org/2000/svg" width="230" height="345"><rect width="230" height="345" fill="#4a6a8a"/><circle cx="115" cy="140" r="70" fill="#e8a44a"/></svg>',
@@ -3943,7 +3944,7 @@ try {
       { width: 390, height: 844, mobile: true },
     ]) {
       await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1 })
-      artRequests.length = 0
+      titleArtRequests.length = 0
       await evaluate(`location.hash = 'anime'`)
       await reload()
       await wait(`${posters}.length === 60`)
@@ -3972,7 +3973,7 @@ try {
         'Posters reserve their size and decode off the main thread',
       )
       assert.deepEqual(
-        artRequests.filter(path => path.includes('/banner-')),
+        titleArtRequests.filter(path => path.includes('/banner-')),
         [],
         `Card backdrops fetch no banners at ${viewport.width}px`,
       )
@@ -4775,7 +4776,7 @@ try {
   await wait(`document.querySelector('input[name=password]')`)
   // Longer than the sign-in screen waits for live artwork before it falls back.
   await pause(3000)
-  assert.deepEqual([...authArtRequests], [], 'A phone downloads no fallback sign-in art')
+  assert.deepEqual([...signInArtRequests], [], 'A phone downloads no fallback sign-in art')
   assert.equal(liveArtworkRequests, 0, 'A phone does not ask for live sign-in art')
   assert.ok(await evaluate(`!document.querySelector('.auth-gallery')`), 'A phone shows no artwork gallery')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
@@ -4799,7 +4800,7 @@ try {
     await pause(50)
   }
   assert.ok(
-    authArtRequests.length > 0 && authArtRequests.every(path => path.endsWith('.webp')),
+    signInArtRequests.length > 0 && signInArtRequests.every(path => path.endsWith('.webp')),
     'Fallback sign-in art is WebP',
   )
   console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')

@@ -6,8 +6,6 @@ import { SECURITY_HEADERS } from './security-headers.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
 
-export { SECURITY_HEADERS }
-
 const MAX_BODY_BYTES = 1024 * 1024
 
 export function clientAddress(request: IncomingMessage): string {

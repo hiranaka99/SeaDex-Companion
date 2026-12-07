@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, request as httpRequest } from 'node:http'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { cachedJson } from '../server/cached-json.js'
+import { rawGet } from './support/http-client.js'
 import { startServer, type ServerProcess } from './support/server-process.js'
 
 let server: ServerProcess
@@ -237,20 +238,6 @@ test('history, configuration and logs refuse a request without a session before 
     assert.equal(response.headers.get('etag'), null)
   }
 })
-
-/** A response as it arrives on the wire: its status, headers and the body bytes, still compressed. */
-function rawGet(url: string, acceptEncoding: string) {
-  return new Promise<{ headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
-    const request = httpRequest(url, { headers: { 'Accept-Encoding': acceptEncoding } }, response => {
-      const chunks: Buffer[] = []
-      response.on('data', (chunk: Buffer) => chunks.push(chunk))
-      response.once('end', () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }))
-      response.once('error', reject)
-    })
-    request.once('error', reject)
-    request.end()
-  })
-}
 
 test('concurrent requests at one revision share one serialized and compressed copy', async () => {
   let revision = 'first'

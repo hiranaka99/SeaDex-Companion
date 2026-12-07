@@ -48,12 +48,12 @@ export function routeTable(routes: Route[]): RouteTable {
       patterns.push({ route: candidate, path: candidate.path, order })
       return
     }
-    const fixedKey = key(candidate.method, candidate.path)
+    const fixedKey = routeKey(candidate.method, candidate.path)
     if (!fixed.has(fixedKey)) fixed.set(fixedKey, { route: candidate, order })
   })
   return {
     match(method, path) {
-      const exact = fixed.get(key(method, path))
+      const exact = fixed.get(routeKey(method, path))
       for (const candidate of patterns) {
         if (exact && candidate.order > exact.order) break
         if (candidate.route.method !== method) continue
@@ -65,6 +65,7 @@ export function routeTable(routes: Route[]): RouteTable {
   }
 }
 
-function key(method: string, path: string): string {
+/** The key a fixed-path route is indexed under. */
+function routeKey(method: string, path: string): string {
   return `${method} ${path}`
 }

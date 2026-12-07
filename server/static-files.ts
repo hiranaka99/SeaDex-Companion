@@ -3,7 +3,8 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
 import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { acceptedEncoding, compress, COMPRESS_MIN_BYTES, type ContentEncoding } from './compression.js'
-import { SECURITY_HEADERS, tagMatches } from './http-response.js'
+import { tagMatches } from './http-response.js'
+import { SECURITY_HEADERS } from './security-headers.js'
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
