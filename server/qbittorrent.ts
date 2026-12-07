@@ -13,6 +13,10 @@ interface QbConnection {
   pending: Promise<JsonObject[]> | null
   revision: number
   locks: Map<string, Promise<void>>
+  /** Recent storage readings by requested categories, so a review and its confirmation read storage once. */
+  storage: Map<string, { promise: Promise<QbStorageReading>; timestamp: number }>
+  /** This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. */
+  pathApiUnsupported: boolean
 }
 const connections = new Map<string, QbConnection>()
 const endpointLocks = new Map<string, Map<string, Promise<void>>>()
@@ -25,7 +29,15 @@ function connectionFor(config: Config): QbConnection {
   if (!connection) {
     const locks = endpointLocks.get(base) || new Map<string, Promise<void>>()
     endpointLocks.set(base, locks)
-    connection = { session: null, cache: null, pending: null, revision: 0, locks }
+    connection = {
+      session: null,
+      cache: null,
+      pending: null,
+      revision: 0,
+      locks,
+      storage: new Map(),
+      pathApiUnsupported: false,
+    }
     connections.set(key, connection)
   }
   return connection
@@ -493,57 +505,80 @@ export interface QbStorageLocation {
   reason?: string
 }
 
-/** Read space on qBittorrent's host, never on the Companion container's filesystem. */
+interface QbStorageReading {
+  locations: QbStorageLocation[]
+  /** Every request answered; a reading with a failed one is answered but not kept, so the next review tries again. */
+  complete: boolean
+}
+
+/** How long a storage reading answers again: long enough to span a review and its confirmation. */
+const QB_STORAGE_TTL_MS = 10_000
+
+/**
+ * Read space on qBittorrent's host, never on the Companion container's filesystem. A complete reading is reused for
+ * the same categories for a few seconds, and saving settings discards it.
+ */
 export async function qbGetDownloadStorage(config: Config, categories: string[]): Promise<QbStorageLocation[]> {
   if (!categories.length) return []
+  const connection = connectionFor(config)
+  const key = JSON.stringify(categories)
+  const cached = connection.storage.get(key)
+  if (cached && Date.now() - cached.timestamp < QB_STORAGE_TTL_MS)
+    return structuredClone((await cached.promise).locations)
+  const entry = { timestamp: Date.now(), promise: readDownloadStorage(config, connection, categories) }
+  connection.storage.set(key, entry)
+  const forget = () => {
+    if (connection.storage.get(key) === entry) connection.storage.delete(key)
+  }
+  const reading = await entry.promise.catch((error: unknown) => {
+    forget()
+    throw error
+  })
+  if (!reading.complete) forget()
+  return structuredClone(reading.locations)
+}
+
+async function readDownloadStorage(
+  config: Config,
+  connection: QbConnection,
+  categories: string[],
+): Promise<QbStorageReading> {
+  let complete = true
   const read = async (path: string): Promise<JsonObject> => {
     const response = await qbRequest(config, path, {}, { timeoutMs: 5_000 })
     if (!response.ok) throw new Error(`qBittorrent storage check returned HTTP ${response.status}`)
     return (await response.json()) as JsonObject
   }
-  let preferences: JsonObject
-  let categoryPaths: JsonObject = {}
-  let defaultFree: number | null = null
+  const unavailable = (reason: string) => ({
+    locations: categories.map(category => ({ category, path: null, free_bytes: null, reason })),
+    complete: false,
+  })
   const bytes = (value: unknown): number | null => {
     if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value.trim()))) return null
     const parsed = Number(value)
     return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
   }
-  try {
-    preferences = await read('/api/v2/app/preferences')
-  } catch {
-    return categories.map(category => ({
-      category,
-      path: null,
-      free_bytes: null,
-      reason: 'Could not read qBittorrent download paths.',
-    }))
-  }
+  // Category paths are only needed when qBittorrent applies them, which the preferences tell; asking for both at
+  // once costs one small request when they are not.
+  const settled = <T>(promise: Promise<T>) =>
+    promise.then(
+      value => ({ ok: true as const, value }),
+      () => ({ ok: false as const }),
+    )
+  const [preferencesRead, categoriesRead] = await Promise.all([
+    settled(read('/api/v2/app/preferences')),
+    categories.some(Boolean) ? settled(read('/api/v2/torrents/categories')) : null,
+  ])
+  if (!preferencesRead.ok) return unavailable('Could not read qBittorrent download paths.')
+  const preferences = preferencesRead.value
   if (typeof preferences.auto_tmm_enabled !== 'boolean')
-    return categories.map(category => ({
-      category,
-      path: null,
-      free_bytes: null,
-      reason: 'Could not determine qBittorrent save-path settings.',
-    }))
-  try {
-    defaultFree = bytes((await read('/api/v2/sync/maindata?rid=0')).server_state?.free_space_on_disk)
-  } catch {
-    /* optional on older clients */
-  }
+    return { ...unavailable('Could not determine qBittorrent save-path settings.'), complete: true }
   const usesCategoryPaths =
     preferences.auto_tmm_enabled === true || preferences.use_category_paths_in_manual_mode === true
-  if (usesCategoryPaths && categories.some(Boolean)) {
-    try {
-      categoryPaths = await read('/api/v2/torrents/categories')
-    } catch {
-      return categories.map(category => ({
-        category,
-        path: null,
-        free_bytes: null,
-        reason: 'Could not read qBittorrent category paths.',
-      }))
-    }
+  let categoryPaths: JsonObject = {}
+  if (usesCategoryPaths && categoriesRead) {
+    if (!categoriesRead.ok) return unavailable('Could not read qBittorrent category paths.')
+    categoryPaths = categoriesRead.value
   }
   const locations: QbStorageLocation[] = []
   for (const category of categories) {
@@ -579,37 +614,48 @@ export async function qbGetDownloadStorage(config: Config, categories: string[])
     const paths = [savePath, ...(preferences.temp_path_enabled ? [String(preferences.temp_path || '')] : [])]
     for (const path of new Set(paths)) locations.push({ category, path: path || null, free_bytes: null })
   }
-  const freeByPath = new Map<string, number | null>()
-  let pathApiUnsupported = false
+
+  const freeAtPath = async (path: string): Promise<number | null> => {
+    if (connection.pathApiUnsupported) return null
+    try {
+      const response = await qbRequest(
+        config,
+        `/api/v2/app/getFreeSpaceAtPath?path=${encodeURIComponent(path)}`,
+        {},
+        { timeoutMs: 5_000 },
+      )
+      // Older qBittorrent has no per-path free space; remember that instead of asking on every review.
+      if (response.status === 404 || response.status === 405) connection.pathApiUnsupported = true
+      else if (!response.ok) complete = false
+      return response.ok ? bytes(await response.text()) : null
+    } catch {
+      complete = false
+      return null
+    }
+  }
+  const uniquePaths = [...new Set(locations.flatMap(location => (location.path ? [location.path] : [])))]
+  const free = await Promise.all(uniquePaths.map(freeAtPath))
+  const freeByPath = new Map(uniquePaths.map((path, index) => [path, free[index]]))
+  // The state dump reports free space only for the default save path, and can be megabytes on a large client, so it
+  // is read only when that path is wanted and its own check gave no answer.
+  const defaultPath = String(preferences.save_path || '')
+  if (freeByPath.get(defaultPath) === null) {
+    try {
+      freeByPath.set(defaultPath, bytes((await read('/api/v2/sync/maindata?rid=0')).server_state?.free_space_on_disk))
+    } catch {
+      complete = false
+    }
+  }
   for (const location of locations) {
     if (!location.path) {
       location.reason = 'qBittorrent did not report a download path.'
       continue
     }
-    if (!freeByPath.has(location.path)) {
-      let free: number | null = null
-      if (!pathApiUnsupported) {
-        try {
-          const response = await qbRequest(
-            config,
-            `/api/v2/app/getFreeSpaceAtPath?path=${encodeURIComponent(location.path)}`,
-            {},
-            { timeoutMs: 5_000 },
-          )
-          if (response.status === 404 || response.status === 405) pathApiUnsupported = true
-          if (response.ok) free = bytes(await response.text())
-        } catch {
-          /* continue with default-path fallback */
-        }
-      }
-      if (free === null && location.path === String(preferences.save_path || '')) free = defaultFree
-      freeByPath.set(location.path, free)
-    }
-    location.free_bytes = freeByPath.get(location.path)!
+    location.free_bytes = freeByPath.get(location.path) ?? null
     if (location.free_bytes === null)
       location.reason = 'This qBittorrent client could not report free space for this path.'
   }
-  return locations
+  return { locations, complete }
 }
 
 export type QbTorrentAction = 'pause' | 'resume' | 'remove'
@@ -645,6 +691,7 @@ export function resetQbRuntime(): void {
 
 export function invalidateQbSnapshots(): void {
   for (const connection of connections.values()) {
+    connection.storage.clear()
     connection.cache = null
     connection.pending = null
     connection.revision += 1

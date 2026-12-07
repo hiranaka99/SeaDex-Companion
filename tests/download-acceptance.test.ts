@@ -3,7 +3,7 @@
 // Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
 import assert from 'node:assert/strict'
 // static imports continue below
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { downloadCategory } from '../shared/arr-instances.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
@@ -29,6 +29,16 @@ import {
   installRouter,
   animetoshoMatch,
 } from './support/download-fixtures.js'
+
+/** Moves the clock on whenever called, so the storage reading a review took has expired, as it does seconds later. */
+function storageClock(t: TestContext): () => void {
+  const now = Date.now.bind(Date)
+  let offset = 0
+  t.mock.method(Date, 'now', () => now() + offset)
+  return () => {
+    offset += 60_000
+  }
+}
 
 test('torrent and Usenet categories are separated for Sonarr and Radarr', async () => {
   const cleanup = installRouter({
@@ -67,9 +77,10 @@ test('torrent and Usenet categories are separated for Sonarr and Radarr', async 
   }
 })
 
-test('live disk and whole-source acknowledgements are checked before any intent or client mutation', async () => {
+test('live disk and whole-source acknowledgements are checked before any intent or client mutation', async t => {
   const state: RouterState = { calls: [] }
   const cleanup = installRouter(state)
+  const later = storageClock(t)
   try {
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
@@ -81,6 +92,7 @@ test('live disk and whole-source acknowledgements are checked before any intent 
     assert.ok('review' in built)
     assert.equal(built.plan.requires_space_ack, false)
     state.qbFreeBytes = '0'
+    later()
     await assert.rejects(
       acceptDownloadPlan(config, consumePlan(built.plan.id)!, undefined, results, downloadClients(config)),
       /disk space/,
@@ -315,9 +327,10 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
   }
 })
 
-test('approximate payloads fit only with headroom and each SABnzbd folder retains its unknown report', async () => {
+test('approximate payloads fit only with headroom and each SABnzbd folder retains its unknown report', async t => {
   const state: RouterState = { calls: [], animetosho: animetoshoMatch, sabDisk: { diskspace1: '931.5' } }
   const cleanup = installRouter(state)
+  const later = storageClock(t)
   try {
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
@@ -349,6 +362,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
       'Ample space confirms an approximate torrent',
     )
     state.qbFreeBytes = String(qb.review.disk_space[0].required_bytes + 1)
+    later()
     const tight = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
       kind: 'single',
       results: approximateResults,
@@ -360,6 +374,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
       'An estimate that barely fits stays unconfirmed',
     )
     state.qbFreeBytes = '0'
+    later()
     const insufficient = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
       kind: 'single',
       results: approximateResults,
