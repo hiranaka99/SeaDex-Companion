@@ -217,6 +217,12 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   /** Fresh state of owned records bound to this endpoint. Throws when the client cannot be read at all. */
   read(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
   /**
+   * Fresh state of owned records still in the client's working queue, where pause and resume apply, when that is
+   * cheaper to read than everything `read` covers. A job missing from it may have moved on, so its absence never
+   * proves the job gone.
+   */
+  readActive?(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
+  /**
    * What the client holds of the owned records and the wanted sources, for duplicate protection while reviewing.
    * The client may answer about those only. Never throws.
    */
@@ -229,7 +235,8 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
   /** User-facing text when a failed submission may still have been accepted; null when it certainly was not. */
   ambiguity(error: unknown): string | null
-  control(nativeId: string, action: 'pause' | 'resume'): Promise<void>
+  /** Pauses or resumes a job; resolves with its state when the client confirmed the control by reading it back. */
+  control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
   remove(nativeId: string, removeFiles: boolean, job: LiveJob | undefined): Promise<void>
   /**
    * Removes several jobs the client holds at once, with fewer requests than one `remove` each. Reports how each

@@ -246,9 +246,10 @@ export const downloadRoutes: Route[] = [
     const body = await readJson(request)
     const recordId = typeof body.record_id === 'string' ? body.record_id.trim() : ''
     if (!recordId) throw new HttpError(400, 'A download record id is required', { ok: false })
+    let result
     try {
       const config = loadConfig()
-      await controlRecord(
+      result = await controlRecord(
         config,
         recordId,
         String(body.action || ''),
@@ -260,6 +261,6 @@ export const downloadRoutes: Route[] = [
       log('ERROR', `Download control failed: ${errorMessage(error)}`)
       throw new HttpError(502, errorMessage(error), { ok: false })
     }
-    sendJson(response, 200, { ok: true })
+    sendJson(response, 200, result)
   }),
 ]

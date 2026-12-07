@@ -579,6 +579,8 @@ interface ProgressRouter {
   malformedQueue?: boolean
   malformedHistory?: boolean
   controls: { url: string; body: string }[]
+  /** SABnzbd read modes in request order (`queue`, `history`), when a test follows what a control reads. */
+  sabReads?: string[]
 }
 
 function installProgressRouter(state: ProgressRouter): () => void {
@@ -598,10 +600,17 @@ function installProgressRouter(state: ProgressRouter): () => void {
     }
     if (url.hostname === 'sab-ledger.test') {
       const mode = url.searchParams.get('mode')
-      if (url.searchParams.get('name')) {
+      const name = url.searchParams.get('name')
+      if (name) {
         state.controls.push({ url: url.href, body: String(init?.body || '') })
+        // SABnzbd applies a pause, resume or deletion to the job's queue slot.
+        const slot = state.queue?.find(job => job.nzo_id === url.searchParams.get('value'))
+        if (slot && name === 'pause') slot.status = 'Paused'
+        if (slot && name === 'resume') slot.status = 'Downloading'
+        if (slot && mode === 'queue' && name === 'delete') state.queue = state.queue!.filter(job => job !== slot)
         return Response.json({ status: true })
       }
+      if (mode) state.sabReads?.push(mode)
       if (mode === 'queue') {
         if (state.sabQueueError) throw new TypeError('SABnzbd queue offline')
         return Response.json({ queue: state.malformedQueue ? {} : { slots: state.queue || [] } })
@@ -1174,6 +1183,71 @@ test('unfinished forced, queued, and metadata torrent states expose pause', asyn
       (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id].capabilities.pause,
       false,
     )
+  } finally {
+    restore()
+  }
+})
+
+test('SABnzbd pause and resume read only the queue and answer with the updated download', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    queue: [{ nzo_id: 'live-nzo', status: 'Downloading', mb: '1000', mbleft: '500', percentage: '50' }],
+    history: [],
+    controls: [],
+    sabReads: [],
+  }
+  const restore = installProgressRouter(state)
+  try {
+    const record = addDownloadRecord({
+      protocol: 'usenet',
+      client: 'sabnzbd',
+      endpoint: sabEndpoint(config).endpointId,
+      native_id: 'live-nzo',
+      state: 'accepted',
+      source_hash: h1,
+      category: 'anime',
+    })
+    const paused = await controlRecord(config, record.id, 'pause', false, downloadClients(config))
+    assert.deepEqual(state.sabReads, ['queue', 'queue'], 'One read finds the job, one confirms the pause')
+    assert.equal(paused.download?.record_id, record.id)
+    assert.equal(paused.download?.phase, 'paused')
+    assert.deepEqual(paused.download?.capabilities, { pause: false, resume: true, remove: true, remove_files: true })
+    state.sabReads = []
+    const resumed = await controlRecord(config, record.id, 'resume', false, downloadClients(config))
+    assert.deepEqual(state.sabReads, ['queue', 'queue'])
+    assert.equal(resumed.download?.phase, 'downloading')
+    assert.equal(findDownloadRecord(record.id)?.last_phase, 'downloading', 'The confirmed phase is saved')
+    const removed = await controlRecord(config, record.id, 'remove', false, downloadClients(config))
+    assert.equal(removed.download, null, 'A removed download is no longer followed')
+  } finally {
+    restore()
+  }
+})
+
+test('a job that already left the SABnzbd queue cannot be paused and is still followed', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    queue: [],
+    history: [{ nzo_id: 'done-nzo', status: 'Completed', loaded: false }],
+    controls: [],
+  }
+  const restore = installProgressRouter(state)
+  try {
+    const record = addDownloadRecord({
+      protocol: 'usenet',
+      client: 'sabnzbd',
+      endpoint: sabEndpoint(config).endpointId,
+      native_id: 'done-nzo',
+      state: 'accepted',
+      source_hash: h1,
+      category: 'anime',
+    })
+    setDownloadPhase(record.id, 'complete')
+    await assert.rejects(controlRecord(config, record.id, 'pause', false, downloadClients(config)), /queue/)
+    assert.equal(state.controls.length, 0)
+    assert.ok(findDownloadRecord(record.id), 'A queue-only read never proves the job gone')
   } finally {
     restore()
   }
