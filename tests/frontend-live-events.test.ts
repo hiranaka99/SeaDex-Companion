@@ -1111,6 +1111,28 @@ test('reading log events swaps the stream for one that asks for them, resuming a
   stopConnection()
 })
 
+test('a stream swapped for another, or opened again after it failed, names the stream it replaces', t => {
+  const clock = useFakeTimers(t)
+  const { events, latest } = fakeLiveEvents()
+  const stopStatus = events.subscribe('status', () => undefined)
+  latest().openSilently()
+  latest().send('heartbeat', { interval_ms: 20_000, stream: 'first' })
+  const stopLog = events.subscribe('log', () => undefined)
+  assert.equal(
+    latest().url,
+    '/api/events?opt_in=log&replaces=first',
+    'so the server ends it before counting the new one',
+  )
+
+  latest().openSilently()
+  latest().send('heartbeat', { interval_ms: 20_000, stream: 'second' })
+  latest().fail(false)
+  clock.run(1000)
+  assert.equal(latest().url, '/api/events?opt_in=log&replaces=second')
+  stopLog()
+  stopStatus()
+})
+
 /**
  * A stand-in server log the Log page reads through `/api/logs`: lines numbered from 1 in epoch `e.0`, so line `n` has
  * id `e.0.n`. A read waits while `held` is set.

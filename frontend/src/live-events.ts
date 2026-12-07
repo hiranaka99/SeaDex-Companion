@@ -137,13 +137,15 @@ const openChannel = (): LiveChannel | null =>
     : new BroadcastChannel(CHANNEL_NAME)
 
 /**
- * The address of the event stream: it asks for the opt-in events in `optIns`, and for the events after `lastEventId`
- * when it resumes another stream (the browser sends `Last-Event-ID` only when it reconnects a stream by itself).
+ * The address of the event stream: it asks for the opt-in events in `optIns`, for the events after `lastEventId` when it
+ * resumes another stream (the browser sends `Last-Event-ID` only when it reconnects a stream by itself), and names the
+ * stream it `replaces`, which the server ends before it counts the new one against its per-session cap.
  */
-export function eventStreamUrl(optIns: readonly string[], lastEventId: string): string {
+export function eventStreamUrl(optIns: readonly string[], lastEventId: string, replaces = ''): string {
   const query = new URLSearchParams()
   if (optIns.length) query.set('opt_in', [...optIns].sort().join(','))
   if (lastEventId) query.set('last_event_id', lastEventId)
+  if (replaces) query.set('replaces', replaces)
   const text = query.toString()
   return text ? `/api/events?${text}` : '/api/events'
 }
@@ -157,7 +159,8 @@ export function eventStreamUrl(optIns: readonly string[], lastEventId: string): 
  * (a dead connection, or a proxy that started buffering). A failed stream is closed, never left to the browser's own
  * reconnect, and opened again after a pause the page spends shown: one second, doubling with each failure in a row up
  * to a minute, and back to one second once a stream has delivered a heartbeat after connecting. The readers poll
- * meanwhile.
+ * meanwhile. Each stream the tab opens names the last one the server named to it (in its opening heartbeat) as the
+ * stream it replaces, so the server never counts a swapped or failed stream against its cap beside the new one.
  *
  * The tabs of an origin share one stream over a `BroadcastChannel`, so several tabs never use up the browser's six
  * connections per server. A tab that wants the stream claims it; a tab already holding it answers, and among tabs
@@ -202,6 +205,8 @@ export function createLiveEvents(
   let paused = false
   let subscribed = 0
   let lastEventId = ''
+  /** The id the server named the last stream this tab opened by, for the next one to replace. */
+  let streamId = ''
   let leaderId: string | null = null
   let heardAt = 0
   /** The heartbeat interval the server named last. */
@@ -260,7 +265,7 @@ export function createLiveEvents(
   const openStream = () => {
     closeStream()
     const asked = wantedOptIns()
-    const opened = open(eventStreamUrl(asked, lastEventId))
+    const opened = open(eventStreamUrl(asked, lastEventId, streamId))
     if (!opened) return
     stream = opened
     streamOptIns = asked.join(',')
@@ -273,8 +278,9 @@ export function createLiveEvents(
       // A stream that stayed connected until its next heartbeat works: its next failure pauses only briefly.
       if (connected) failures = 0
       try {
-        const named = (JSON.parse(String((event as MessageEvent).data)) as { interval_ms?: unknown }).interval_ms
-        if (typeof named === 'number' && named > 0) heartbeatMs = named
+        const beat = JSON.parse(String((event as MessageEvent).data)) as { interval_ms?: unknown; stream?: unknown }
+        if (typeof beat.interval_ms === 'number' && beat.interval_ms > 0) heartbeatMs = beat.interval_ms
+        if (typeof beat.stream === 'string') streamId = beat.stream
       } catch {
         /* the interval named last still holds */
       }

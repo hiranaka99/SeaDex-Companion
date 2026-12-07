@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAuthenticated, requestToken } from './auth.js'
 import { readOnlyConfig } from './config.js'
@@ -148,7 +149,10 @@ interface Ticked extends TickedTopic {
  * begin. A ticked topic (`ticked`) is read on its own clock instead, once per tick for every stream and only while it
  * has something to read. Every stream carries a `heartbeat` event as it opens and every `heartbeatMs`, naming that
  * interval so the browser knows how long a silent stream may stay open; one whose session has ended is closed at its
- * heartbeat. Streams over `maxStreams`, or over `maxStreamsPerSession` for one session, are refused with a 429,
+ * heartbeat. The opening heartbeat also names the stream (`stream`), so a client that swaps it for another names it
+ * in the new one's `replaces` query parameter, and the hub ends it before counting the new one: a swap never counts
+ * twice against a cap, however late the server learns the client closed it. Only a stream of the same session is
+ * ended so. Streams over `maxStreams`, or over `maxStreamsPerSession` for one session, are refused with a 429,
  * which the browser's EventSource does not retry, so that browser polls. Nothing is read or timed while no stream is
  * open.
  *
@@ -166,7 +170,9 @@ export function createEventHub({
   maxStreams = MAX_STREAMS,
   maxStreamsPerSession = MAX_STREAMS_PER_SESSION,
 }: EventHubOptions): EventHub {
-  const streams = new Map<ServerResponse, IncomingMessage>()
+  /** Each open stream's request, and the id its opening heartbeat names it by. */
+  const streams = new Map<ServerResponse, { request: IncomingMessage; id: string }>()
+  const byId = new Map<string, ServerResponse>()
   /** How many streams each session holds open, by session token. */
   const held = new Map<string | null, number>()
   /** The streams that asked for log lines, and the function that stops hearing of new lines while any is open. */
@@ -263,9 +269,10 @@ export function createEventHub({
       stopLines?.()
       stopLines = undefined
     }
-    const request = streams.get(response)
-    if (!request || !streams.delete(response)) return
-    const session = requestToken(request)
+    const stream = streams.get(response)
+    if (!stream || !streams.delete(response)) return
+    byId.delete(stream.id)
+    const session = requestToken(stream.request)
     const count = (held.get(session) ?? 1) - 1
     if (count) held.set(session, count)
     else held.delete(session)
@@ -310,7 +317,7 @@ export function createEventHub({
     })
   }
   const beat = () => {
-    for (const [response, request] of streams) {
+    for (const [response, { request }] of streams) {
       // Signing out or replacing the account ends the session; its streams end with it.
       if (!isAuthenticated(request)) end(response)
       else write(response, heartbeatFrame)
@@ -321,15 +328,22 @@ export function createEventHub({
     open(request, response) {
       if (closed || refused.has(response)) return sendEmpty(response, 503)
       const session = requestToken(request)
+      // A client swapping its stream for another names the one it replaces, which is ended first, so a swap never
+      // counts twice against the cap however soon the server learns that the client closed it.
+      const replaced = byId.get(query(request).get('replaces') ?? '')
+      const replacedRequest = replaced && streams.get(replaced)?.request
+      if (replaced && replacedRequest && requestToken(replacedRequest) === session) end(replaced)
       const holding = held.get(session) ?? 0
       if (streams.size >= maxStreams || holding >= maxStreamsPerSession)
         return sendJson(response, 429, { error: 'Too many live event streams' })
       response.writeHead(200, STREAM_HEADERS)
       // Sent now, not with the first event, so the client knows the stream is open even when nothing is sent yet.
       response.flushHeaders()
-      streams.set(response, request)
+      const id = randomUUID()
+      streams.set(response, { request, id })
+      byId.set(id, response)
       held.set(session, holding + 1)
-      write(response, heartbeatFrame)
+      write(response, frame('heartbeat', JSON.stringify({ interval_ms: heartbeatMs, stream: id })))
       response.once('close', () => drop(response))
       if (!heartbeat) {
         heartbeat = setInterval(beat, heartbeatMs)

@@ -241,8 +241,8 @@ test('an open stream carries a heartbeat event as it opens and every 20 seconds,
   assert.equal(HEARTBEAT_MS, 20_000)
   assert.ok(stream.received().startsWith('event: heartbeat\n'), 'the heartbeat is the first thing a stream carries')
   assert.deepEqual(
-    stream.heartbeats().map(data => JSON.parse(data)),
-    [{ interval_ms: 20_000 }],
+    stream.heartbeats().map(data => (JSON.parse(data) as { interval_ms: number }).interval_ms),
+    [20_000],
   )
   t.mock.timers.tick(HEARTBEAT_MS - 1)
   await heartbeats(stream, 1)
@@ -345,6 +345,36 @@ test('a session holds four streams at most; another is refused until one closes,
   }
   streams.push(again as OpenEventStream)
   assert.equal(again?.status, 200, 'a closed stream frees its place')
+})
+
+/** The id the opening heartbeat of `stream` names it by. */
+const streamId = (stream: OpenEventStream): string => (JSON.parse(stream.heartbeats()[0]) as { stream: string }).stream
+
+test('a stream that replaces another of its session ends it first, so a swap never counts against the cap', async t => {
+  const { baseUrl, session } = await serve(t)
+  const streams: OpenEventStream[] = []
+  t.after(() => streams.forEach(stream => stream.close()))
+  for (let opened = 0; opened < MAX_STREAMS_PER_SESSION; opened++) {
+    streams.push(await openEventStream(`${baseUrl}/api/events`, { Cookie: session }))
+    await streams.at(-1)?.next()
+  }
+  const replaced = streams[0]
+  assert.equal(typeof streamId(replaced), 'string', 'the opening heartbeat names the stream')
+
+  const other = await signIn(baseUrl)
+  const foreign = await openEventStream(`${baseUrl}/api/events?replaces=${streamId(streams[1])}`, { Cookie: other })
+  streams.push(foreign)
+  assert.equal(foreign.status, 200)
+  const theirs = await openEventStream(`${baseUrl}/api/events?replaces=${streamId(foreign)}`, { Cookie: session })
+  await assertRefused(theirs)
+
+  const swap = await openEventStream(`${baseUrl}/api/events?opt_in=log&replaces=${streamId(replaced)}`, {
+    Cookie: session,
+  })
+  streams.push(swap)
+  assert.equal(swap.status, 200, 'the replacement is not refused')
+  await replaced.ended
+  assert.notEqual(streamId(swap), streamId(replaced))
 })
 
 test('a hub holds no more streams than its total cap, whatever the sessions', async t => {
