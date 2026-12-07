@@ -888,6 +888,45 @@ test('the protocol a row picked holds for both of its sends until availability c
   assert.equal(row().send.protocol, 'torrent', 'A new availability revision forgets the pick')
 })
 
+test('picking a protocol rebuilds only the season of that row; every other season keeps its view', async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  const other = season([publicRelease], { key: 'other', title: 'Other', season: 2 })
+  const { card, row } = await openCard(config('choose'), [season([publicRelease]), other], world)
+  const before = card.getSnapshot().details!
+
+  await card.dispatch({ type: 'pick', ref: ref(0), protocol: 'usenet' })
+  const after = card.getSnapshot().details!
+  assert.equal(row().send.protocol, 'usenet')
+  assert.notEqual(after.seasons.show, before.seasons.show, 'The picked season shows the pick')
+  assert.equal(after.seasons.other, before.seasons.other, 'An untouched season is the very view it was')
+})
+
+test("a season's live Usenet answer rebuilds only that season; every other season keeps its view", async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  const other = season([publicRelease], { key: 'other', title: 'Other', season: 2 })
+  const { card, row } = await openCard(config('choose'), [season([publicRelease]), other], world)
+  const before = card.getSnapshot().details!
+
+  world.setAvailability(everyRelease(usenetRow('no_match')))
+  await card.dispatch({ type: 'usenet', ref: ref(0), work: 'refresh' })
+  const after = card.getSnapshot().details!
+  assert.notEqual(row().usenet?.label, before.seasons.show.rows[0].usenet?.label, 'The refreshed season shows it')
+  assert.equal(after.seasons.other, before.seasons.other, 'An untouched season is the very view it was')
+})
+
+test("a download's progress rebuilds only the season it belongs to; every other season keeps its view", async () => {
+  const other = season([publicRelease], { key: 'other', title: 'Other', season: 2 })
+  const otherDownload = progress({ record_id: 'r2', associations: [{ key: 'other', release: 0 }] })
+  const world = memoryWorld({ downloads: [progress(), otherDownload] })
+  const { card, row } = await openCard(config('torrent_only'), [season([publicRelease]), other], world)
+  const before = card.getSnapshot().details!
+
+  world.setDownloads([progress({ progress: 0.75, downloaded: 750 }), otherDownload])
+  const after = card.getSnapshot().details!
+  assert.equal(row().transfers[0].entry.downloaded, 750, 'The season of the download shows its progress')
+  assert.equal(after.seasons.other, before.seasons.other, 'An untouched season is the very view it was')
+})
+
 test('pause, resume and remove go to the download client, one at a time', async () => {
   const world = memoryWorld({ downloads: [progress()] })
   const { card } = await openCard(config('torrent_only'), [show], world)
