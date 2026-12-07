@@ -1,3 +1,4 @@
+import { isValidTimeZone } from '../shared/datetime-format.js'
 import type { Config, JsonObject } from './types.js'
 
 export const DEFAULT_SCAN_SCHEDULE: Config['scan_schedule'] = {
@@ -48,11 +49,8 @@ export function normalizeScanSchedule(value: unknown, legacyMinutes?: number): C
   )
     throw new Error('scan_schedule.weekdays must contain unique days from 0 to 6')
   const timezone = typeof source.timezone === 'string' && source.timezone ? source.timezone : 'UTC'
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format()
-  } catch {
-    if (requestedEnabled && mode !== 'interval') throw new Error('scan_schedule.timezone must be a valid IANA timezone')
-  }
+  if (requestedEnabled && mode !== 'interval' && !isValidTimeZone(timezone))
+    throw new Error('scan_schedule.timezone must be a valid IANA timezone')
   if (requestedEnabled && mode !== 'interval' && !times.length)
     throw new Error('scan_schedule.times must contain at least one HH:MM time')
   if (requestedEnabled && mode === 'weekly' && !weekdays.length)
