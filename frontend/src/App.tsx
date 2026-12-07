@@ -1,3 +1,4 @@
+import { formatLocaleTime } from '../../shared/datetime-format.js'
 import { errorMessage } from '../../shared/errors.js'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import TopBar from './components/TopBar'
@@ -31,7 +32,7 @@ const pageLoading = (
 /** The mobile "Updated …" line, the only part of the shell that re-renders on every status poll. */
 function StatusUpdatedAt() {
   const updatedAt = useSyncExternalStore(subscribeStatusUpdatedAt, getStatusUpdatedAt)
-  return updatedAt && <span>Updated {updatedAt.toLocaleTimeString()}</span>
+  return updatedAt && <span>Updated {formatLocaleTime(updatedAt)}</span>
 }
 
 interface AuthenticatedAppProps {
@@ -209,6 +210,8 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       results={library.results}
                       resultsLoading={library.resultsLoading}
                       resultsError={library.resultsError}
+                      lastRun={status.last_run}
+                      scanRunning={status.running}
                       scanDisabled={busy}
                       onScan={runScan}
                       onOpenResult={handleOpenHistoryResult}
@@ -244,14 +247,16 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                 </ErrorBoundary>
               </div>
             )}
-            {tab === 'log' && (
-              <ErrorBoundary
-                fallback={(error, reset) => <PageErrorFallback error={error} reset={reset} what="The server log" />}
-              >
-                <Suspense fallback={pageLoading}>
-                  <LogTab active={tab === 'log'} />
-                </Suspense>
-              </ErrorBoundary>
+            {visited.has('log') && (
+              <div hidden={tab !== 'log'} className="flex min-h-0 flex-1 flex-col">
+                <ErrorBoundary
+                  fallback={(error, reset) => <PageErrorFallback error={error} reset={reset} what="The server log" />}
+                >
+                  <Suspense fallback={pageLoading}>
+                    <LogTab active={tab === 'log'} />
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
             )}
           </div>
         </div>

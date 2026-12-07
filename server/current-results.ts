@@ -18,11 +18,11 @@
  */
 import { normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
-import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileVersion } from './file-version.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
+import { runRevision } from './run-revision.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
@@ -49,21 +49,30 @@ interface SavedResults {
 
 /** The running scan's snapshot, or null when readers see the committed results. */
 let published: ResultItem[] | null = null
-/** Moves with every publish, commit, discard and clear. */
-let revisionCount = 0
-/**
- * Tells this run's revisions from an earlier run's. The count starts again at 0 on every start and a scan's snapshot
- * never reaches disk, so without it a revision from before a restart could name different results.
- */
-const bootId = randomUUID()
+/** Moves with every publish, commit, discard and clear, and with a restart, since a scan's snapshot never reaches disk. */
+const revisions = runRevision()
 
 /**
  * The parsed results file, kept until the file changes. It can take tens of milliseconds to parse and normalize,
  * and a commit puts what it wrote here instead of reading it back.
  */
 let savedResults: { stamp: string; value: SavedResults | null } | null = null
-/** The settings signatures and result count of the results file, kept until the file changes. */
-let savedSettings: { stamp: string; value: { count: number; settings?: ResultSettings } } | null = null
+/** What the results file holds besides the results themselves. */
+interface SavedMetadata {
+  /** How many results the file holds. */
+  count: number
+  last_run: string | null
+  /** Whether the file is missing or holds results of the saved shape. */
+  valid: boolean
+  settings?: ResultSettings
+}
+
+/**
+ * The results file's metadata, kept until the file changes. Configuration and the status poll ask for it often, and
+ * the file can be many megabytes: it is parsed again only after it changed, and a commit or clear puts what it wrote
+ * here instead of reading it back.
+ */
+let savedMetadata: { stamp: string; value: SavedMetadata } | null = null
 /** A result's view, with what it was read under: the rules and changes, and what they said of this result. */
 interface ResultView {
   rules: UserRules
@@ -88,7 +97,7 @@ let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] 
  * the results file replaced, the user rules or unseen release changes written, or the server restarted.
  */
 export function resultsRevision(): string {
-  return `${bootId}:${revisionCount}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
+  return `${revisions.current()}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
 }
 
 /** What a result's view depends on besides the result itself. */
@@ -151,14 +160,14 @@ export function committedResults(): ResultsView {
  */
 export function publishResults(snapshot: ResultItem[]): void {
   published = snapshot
-  revisionCount += 1
+  revisions.bump()
 }
 
 /** Drops a snapshot that will not be committed, as when a scan fails or is cancelled. */
 export function discardPublishedResults(): void {
   if (!published) return
   published = null
-  revisionCount += 1
+  revisions.bump()
 }
 
 /**
@@ -175,9 +184,12 @@ export function commitResults(results: readonly unknown[], lastRun: string, sett
   const stamp = fileVersion(RESULTS_FILE)
   savedResults = { stamp, value: saved }
   // The status poll asks for these right after a scan; they are known here without reading the file back.
-  savedSettings = { stamp, value: { count: saved.results.length, ...(settings ? { settings } : {}) } }
+  savedMetadata = {
+    stamp,
+    value: { count: saved.results.length, last_run: lastRun, valid: true, ...(settings ? { settings } : {}) },
+  }
   published = null
-  revisionCount += 1
+  revisions.bump()
 }
 
 function loadSaved(): SavedResults | null {
@@ -217,58 +229,63 @@ function settingsOf(saved: JsonObject): { settings?: ResultSettings } {
   }
 }
 
+/** The results file's metadata, parsed again only after the file changed. */
+function loadMetadata(): SavedMetadata {
+  // Stamped before reading, so a file replaced during the read is read again next time.
+  const stamp = fileVersion(RESULTS_FILE)
+  if (savedMetadata?.stamp !== stamp) savedMetadata = { stamp, value: readMetadata() }
+  return savedMetadata.value
+}
+
+function readMetadata(): SavedMetadata {
+  if (!existsSync(RESULTS_FILE)) return { count: 0, last_run: null, valid: true }
+  let saved: unknown
+  try {
+    saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8'))
+  } catch {
+    return { count: 0, last_run: null, valid: false }
+  }
+  if (!isRecord(saved) || !Array.isArray(saved.results)) return { count: 0, last_run: null, valid: false }
+  return {
+    count: saved.results.length,
+    last_run: typeof saved.last_run === 'string' ? saved.last_run : null,
+    valid: saved.last_run == null || typeof saved.last_run === 'string',
+    ...settingsOf(saved),
+  }
+}
+
 /**
  * The settings signatures of the saved results, without normalizing the results themselves. The file is only
  * parsed again after it changed: the answer is asked for whenever results, rules or reviewed changes move.
  */
 export function loadResultSettings(): { count: number; settings?: ResultSettings } {
-  const stamp = fileVersion(RESULTS_FILE)
-  if (savedSettings?.stamp !== stamp) savedSettings = { stamp, value: readResultSettings() }
-  return savedSettings.value
+  const { count, settings } = loadMetadata()
+  return { count, ...(settings ? { settings } : {}) }
 }
 
-function readResultSettings(): { count: number; settings?: ResultSettings } {
-  const saved = readFile()
-  if (!saved) return { count: 0 }
-  return { count: saved.results.length, ...settingsOf(saved) }
-}
-
+/**
+ * How many results the results file holds, when they were computed, and whether the file holds results of the
+ * saved shape (a missing file does). The file is only parsed again after it changed.
+ */
 export function savedResultsInfo(): {
   results: number
   last_run: string | null
   valid: boolean
 } {
-  let saved: JsonObject | null = null
-  const resultsExists = existsSync(RESULTS_FILE)
-  let resultsValid = true
-  try {
-    if (resultsExists) saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as JsonObject
-  } catch {
-    resultsValid = false
-  }
-  const resultsShapeValid =
-    !resultsExists ||
-    (saved !== null &&
-      typeof saved === 'object' &&
-      Array.isArray(saved.results) &&
-      (saved.last_run == null || typeof saved.last_run === 'string'))
-  return {
-    results: Array.isArray(saved?.results) ? saved.results.length : 0,
-    last_run: typeof saved?.last_run === 'string' ? saved.last_run : null,
-    valid: resultsValid && resultsShapeValid,
-  }
+  const { count, last_run, valid } = loadMetadata()
+  return { results: count, last_run, valid }
 }
 
 /** Empties the saved and the current results, and returns how many results the file held. The scan state is the
  * caller's to reset. */
 export function clearResults(): number {
-  const info = savedResultsInfo()
+  const cleared = loadMetadata().count
   savedResults = null
-  savedSettings = null
   resultViews = new WeakMap()
   arrayViews = new WeakMap()
   published = null
-  revisionCount += 1
+  revisions.bump()
   writeJsonAtomic(RESULTS_FILE, { results: [], last_run: null }, true)
-  return info.results
+  savedMetadata = { stamp: fileVersion(RESULTS_FILE), value: { count: 0, last_run: null, valid: true } }
+  return cleared
 }

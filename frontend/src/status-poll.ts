@@ -1,5 +1,43 @@
+import { getStatus } from './api.js'
 import { listeners } from './listeners.js'
 import type { Status } from './types.js'
+import { visiblePoll, type VisiblePoll } from './visible-poll.js'
+
+const POLL_SCANNING_MS = 1500
+const POLL_PREFETCHING_MS = 4000
+const POLL_IDLE_MS = 10_000
+const POLL_RETRY_MS = 3000
+
+/** How long to wait before the next status read: shorter while a scan or a background search runs. */
+const statusPollDelay = (polled: Status): number =>
+  polled.running ? POLL_SCANNING_MS : polled.usenet_prefetch?.running ? POLL_PREFETCHING_MS : POLL_IDLE_MS
+
+/** What the app does with each status read. `T` is what a read notes as it begins, handed back with its outcome. */
+export interface StatusPollHandlers<T> {
+  /** A read begins: notes what its answer is to be compared with. */
+  asking(): T
+  /** Takes the status a read answered; resolves false once that read is no longer the current one, which stops polling. */
+  answered(polled: Status, asked: T): Promise<boolean>
+  /** Takes a failed read; false once that read is no longer the current one, which stops polling. */
+  failed(error: unknown, asked: T): boolean
+}
+
+/**
+ * Polls the scan status: every ten seconds while the server is idle, faster while a scan or a background search runs,
+ * and again soon after a failed read. After the first read a background tab reads nothing and leaves no timer
+ * waiting, and showing it reads at once (see `visiblePoll`).
+ */
+export function statusPoll<T>(handlers: StatusPollHandlers<T>): VisiblePoll {
+  return visiblePoll(async () => {
+    const asked = handlers.asking()
+    try {
+      const polled = await getStatus()
+      return (await handlers.answered(polled, asked)) ? statusPollDelay(polled) : null
+    } catch (error) {
+      return handlers.failed(error, asked) ? POLL_RETRY_MS : null
+    }
+  })
+}
 
 /** Compares two JSON values, as a status poll delivers them, by content. */
 function sameValue(left: unknown, right: unknown): boolean {

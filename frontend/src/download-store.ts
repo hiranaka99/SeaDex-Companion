@@ -1,7 +1,9 @@
 import { rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
-import { isCancelable, type DownloadProgress } from '../../shared/download-contracts.js'
+import { isCancelable, movingPhase, type DownloadProgress } from '../../shared/download-contracts.js'
+import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
+import { whenShownAfter } from './visible-poll.js'
 import type { ResultItem } from './types.js'
 
 /** Attach records only where their source and effective file scope still cover the recommendation. */
@@ -65,7 +67,13 @@ let loaded = false
 let serialized = ''
 /** Each record as last answered, so a record that did not change keeps its object. */
 let serializedRecords = new Map<string, string>()
-let timer: number | undefined
+/**
+ * The ledger revision the last read answered with. Reading saves the phases it saw, which moves the ledger, so a
+ * status naming this revision reports the store's own read, not a change to read again.
+ */
+let readRevision: string | undefined
+/** Cancels the wait for the next read; undefined while a read is on its way or nothing polls. */
+let cancelWait: (() => void) | undefined
 let polling = false
 let generation = 0
 let pending: Promise<void> | undefined
@@ -105,11 +113,6 @@ export const getUnavailableClients = () => unavailableClients
 /** Whether the snapshot holds a server answer, so an empty snapshot means no downloads rather than none read yet. */
 export const downloadsLoaded = () => loaded
 
-/** A background tab reads nothing; it catches up as soon as it is shown again. */
-// `document?.hidden` would throw where `document` is not declared at all, as in the Node tests.
-// oxlint-disable-next-line typescript/prefer-optional-chain
-const pageHidden = () => typeof document !== 'undefined' && document.hidden
-
 export function refreshDownloads(): Promise<void> {
   if (pending) return pending
   const current = generation
@@ -118,6 +121,7 @@ export function refreshDownloads(): Promise<void> {
     .then(all => {
       if (current !== generation) return
       loaded = true
+      if (all.revision) readRevision = all.revision
       // Every card reads this snapshot, so an unchanged answer keeps the same object and renders nothing.
       const next = JSON.stringify([all.downloads, all.unavailable_clients])
       if (next === serialized) return
@@ -152,21 +156,60 @@ export function refreshDownloads(): Promise<void> {
   return request
 }
 
+/** The pace while a download moves, so its progress shows as it goes. */
 const POLL_MS = 3000
+/** The pace while nothing moves; the status poll wakes the store as soon as a download is sent or changes. */
+const IDLE_POLL_MS = 30_000
 
+/** The downloads the last status poll reported, if one did. */
+let reported: ActiveDownloads | undefined
+/** Set when the status asked for a read while one was already on its way: the next read follows at once. */
+let wakeRequested = false
+
+/** Whether a download is on its way, as the status reports it or as the last read showed it. */
+const anythingMoving = (): boolean =>
+  (reported?.count ?? 0) > 0 || Object.values(snapshot).some(item => movingPhase(item.phase))
+
+const pollDelay = () => (anythingMoving() ? POLL_MS : IDLE_POLL_MS)
+
+/**
+ * Reads now, then waits for the next read. The first read goes ahead even in the background, so a tab opened there is
+ * ready when it is shown; after it, a hidden page leaves no timer waiting and reads as soon as it is shown again.
+ */
 function schedule(): void {
-  timer = undefined
-  // The first read goes ahead even in the background, so a tab opened there is ready when it is shown.
-  if (pageHidden() && serialized) {
-    timer = window.setTimeout(schedule, POLL_MS)
-    return
-  }
+  cancelWait = undefined
   void refreshDownloads()
     .catch(() => {})
     .finally(() => {
-      if (listeners.size) timer = window.setTimeout(schedule, POLL_MS)
-      else polling = false
+      if (!listeners.size) {
+        polling = false
+        return
+      }
+      // A wake for the revision this read answered with was a wake for this read.
+      const delay = wakeRequested && reported?.revision !== readRevision ? 0 : pollDelay()
+      wakeRequested = false
+      cancelWait = whenShownAfter(delay, schedule)
     })
+}
+
+/**
+ * Takes the downloads a status poll reports. A changed ledger (a download sent, finished or removed, from any tab)
+ * is read at once, unless the store's own last read made the change, as is a download reported active while the
+ * store polls at its idle pace.
+ */
+export function observeActiveDownloads(active: ActiveDownloads | undefined): void {
+  if (!active) return
+  const changed = reported !== undefined && reported.revision !== active.revision && active.revision !== readRevision
+  const quickening = active.count > 0 && !anythingMoving()
+  reported = active
+  if (!polling || !(changed || quickening)) return
+  if (cancelWait === undefined) {
+    // A read is on its way and may predate the change.
+    wakeRequested = true
+    return
+  }
+  cancelWait()
+  schedule()
 }
 
 export function subscribeDownloads(listener: () => void): () => void {
@@ -177,9 +220,9 @@ export function subscribeDownloads(listener: () => void): () => void {
   }
   return () => {
     listeners.delete(listener)
-    if (!listeners.size && timer !== undefined) {
-      window.clearTimeout(timer)
-      timer = undefined
+    if (!listeners.size && cancelWait !== undefined) {
+      cancelWait()
+      cancelWait = undefined
       polling = false
     }
   }
@@ -293,8 +336,4 @@ if (typeof window !== 'undefined')
     generation += 1
     pending = undefined
     if (listeners.size) void refreshDownloads().catch(() => {})
-  })
-if (typeof document !== 'undefined')
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && listeners.size) void refreshDownloads().catch(() => {})
   })

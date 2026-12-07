@@ -1,6 +1,7 @@
 import { FILES_SOURCE_PATTERN, normalizeInfoHash, normalizeSourceId, rowKey } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
 import { randomUUID } from 'node:crypto'
+import { runRevision } from './run-revision.js'
 import { join } from 'node:path'
 import { DATA_DIR, DOWNLOAD_RECORDS_FILE, OWNED_TORRENTS_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
@@ -132,6 +133,10 @@ interface Ledger {
 }
 
 let ledger: Ledger | null = null
+/** Moves with every ledger publication: it names one ledger state of this server run. */
+const publications = runRevision()
+/** Moves when a download completes or is removed, the changes that can free or fill its destination's disk. */
+const finishes = runRevision()
 
 const now = () => new Date().toISOString()
 
@@ -456,6 +461,7 @@ function freeze<T>(value: T): T {
 
 function publish(file: RecordFile): Ledger {
   freeze(file)
+  publications.bump()
   return { file, byId: new Map(file.records.map(record => [record.id, record])) }
 }
 
@@ -493,6 +499,13 @@ const phaseChange =
   }
 
 const removalChange: RecordChange = (record, at) => (record.removed_at ? null : { removed_at: at })
+
+/** Whether a phase is one a download reaches once it has all its data: it then holds its full size on disk. */
+const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'complete' || phase === 'seeding'
+
+/** Whether a change to a record completes or removes its download. */
+const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecord): boolean =>
+  (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))
 
 const importChange =
   (change: Partial<ImportTracking>): RecordChange =>
@@ -545,6 +558,7 @@ export function beginLedgerBatch(): LedgerBatch {
       }
       if (!changed.size) return []
       save([...changed.values()])
+      if ([...changed.values()].some(record => finishesDownload(byId.get(record.id)!, record))) finishes.bump()
       return [...changed.keys()].map(id => current().byId.get(id)!)
     },
   }
@@ -657,6 +671,18 @@ export function widenDownloadRecord(
 /** The record with this ID, removed or not, as the ledger holds it: frozen, so it cannot be changed by accident. */
 export function findDownloadRecord(id: string): OwnedDownloadRecord | null {
   return current().byId.get(id) ?? null
+}
+
+/** Changes when a download completes or is removed, and with nothing else the ledger records. */
+export function finishedRevision(): string {
+  current()
+  return finishes.current()
+}
+
+/** Changes whenever the ledger does: a download sent, its phase or import changed, or its record removed. */
+export function ledgerRevision(): string {
+  current()
+  return publications.current()
 }
 
 /** The records without a removal audit, as the ledger holds them: frozen, so they cannot be changed by accident. */

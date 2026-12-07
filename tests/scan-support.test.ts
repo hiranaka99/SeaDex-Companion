@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, test } from 'node:test'
+import { beforeEach, describe, mock, test } from 'node:test'
 import { applyUserRulesToResults, setExclusion } from '../server/user-rules.js'
 import { arrApiUrl, arrBaseUrl } from '../server/arr-urls.js'
 import { decryptSecretValues, encryptSecretValues } from '../server/config-secrets.js'
@@ -140,6 +140,83 @@ describe('scanned data maintenance', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
+  })
+})
+
+describe('scanned data info', () => {
+  /** What `action` returns, and how many JSON texts it parsed on the way. */
+  const parsing = <Value>(action: () => Value): { value: Value; parses: number } => {
+    const parse = mock.method(JSON, 'parse')
+    try {
+      return { value: action(), parses: parse.mock.callCount() }
+    } finally {
+      parse.mock.restore()
+    }
+  }
+
+  test('answers repeated requests for an unchanged results file without parsing it again', () => {
+    writeFileSync(
+      RESULTS_FILE,
+      JSON.stringify({ results: [{ key: 'one' }, { key: 'two' }, { key: 'three' }], last_run: 'earlier' }),
+      'utf8',
+    )
+    const first = parsing(savedResultsInfo)
+    assert.deepEqual(first.value, { results: 3, last_run: 'earlier', valid: true })
+    assert.equal(first.parses, 1, 'A changed file is parsed once')
+
+    for (let request = 0; request < 3; request++)
+      assert.deepEqual(parsing(savedResultsInfo), {
+        value: { results: 3, last_run: 'earlier', valid: true },
+        parses: 0,
+      })
+  })
+
+  test('knows the results a scan commits without reading the file back', () => {
+    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'old' }], last_run: 'before' }), 'utf8')
+    assert.equal(savedResultsInfo().results, 1)
+
+    const commit = parsing(() => {
+      seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
+      return savedResultsInfo()
+    })
+    assert.deepEqual(commit, { value: { results: 2, last_run: '2026-12-01T00:00:00.000Z', valid: true }, parses: 0 })
+  })
+
+  test('reads a results file changed outside the app once', () => {
+    seedResults([resultItem({ key: 'one' })], '2026-12-01T00:00:00.000Z')
+    assert.equal(savedResultsInfo().results, 1)
+
+    writeFileSync(
+      RESULTS_FILE,
+      JSON.stringify({ results: [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }], last_run: 'restored' }),
+      'utf8',
+    )
+    assert.deepEqual(parsing(savedResultsInfo), {
+      value: { results: 4, last_run: 'restored', valid: true },
+      parses: 1,
+    })
+    assert.equal(parsing(savedResultsInfo).parses, 0, 'The changed file is not parsed twice')
+
+    writeFileSync(RESULTS_FILE, '{"results": [', 'utf8')
+    assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: false })
+    writeFileSync(RESULTS_FILE, JSON.stringify({ results: {}, last_run: 'restored' }), 'utf8')
+    assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: false })
+    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'a' }], last_run: 5 }), 'utf8')
+    assert.deepEqual(savedResultsInfo(), { results: 1, last_run: null, valid: false })
+    rmSync(RESULTS_FILE)
+    assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: true })
+  })
+
+  test('counts and forgets cleared results without parsing an unchanged file', () => {
+    seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
+    assert.equal(savedResultsInfo().results, 2)
+
+    const clear = parsing(() => ({ cleared: clearResults(), info: savedResultsInfo() }))
+    assert.deepEqual(clear, {
+      value: { cleared: 2, info: { results: 0, last_run: null, valid: true } },
+      parses: 0,
+    })
+    assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { results: [], last_run: null })
   })
 })
 
