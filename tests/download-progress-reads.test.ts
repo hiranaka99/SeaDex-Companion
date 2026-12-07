@@ -14,7 +14,7 @@ import {
 } from '../server/download-progress.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { ResultItem } from '../server/types.js'
-import { addDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
+import { addDownloadRecord, ledgerRevision, resetOwnedRuntime } from '../server/download-store.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import { HASH, baseConfig, purgeTestDataDir, releaseFixture, resultFixture } from './support/download-fixtures.js'
 
@@ -114,6 +114,19 @@ test('progress asks every client at once and reports torrents before Usenet, as 
     assert.deepEqual(progress, expected)
     assert.deepEqual(Object.keys(progress.downloads), [torrent.id, usenet.id])
     assert.equal(progress.downloads[usenet.id].phase, 'paused')
+  })
+})
+
+test('a progress read names the ledger revision it leaves, so the phases it saved are not news to its reader', async () => {
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory } = twoDownloads()
+    const sent = ledgerRevision()
+    const first = await collectDownloadProgress(config, memory.clients)
+    assert.notEqual(first.revision, sent, 'The first read saves the phase of each download')
+    assert.equal(first.revision, ledgerRevision(), 'and names the ledger as it left it')
+    const again = await collectDownloadProgress(config, memory.clients)
+    assert.equal(again.revision, first.revision, 'A read that changes nothing names the same revision')
   })
 })
 

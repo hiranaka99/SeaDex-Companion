@@ -11,9 +11,16 @@ import {
  * instead of formatting raw server strings.
  */
 let activeFormat = DEFAULT_DATETIME_FORMAT
+/** The active format without seconds, worked out once whenever the format is set. */
+let activeMinuteFormat = minuteFormat(DEFAULT_DATETIME_FORMAT)
+
+function minuteFormat(format: string): string {
+  return format.replace(/[:.]?s{1,2}/g, '') || format
+}
 
 export function setDateTimeFormat(format: string | undefined | null): void {
   activeFormat = format && isValidDateTimeFormat(format) ? format : DEFAULT_DATETIME_FORMAT
+  activeMinuteFormat = minuteFormat(activeFormat)
 }
 
 export function currentDateTimeFormat(): string {
@@ -29,9 +36,7 @@ export function displayDateTime(value: string | null | undefined): string {
 /** The configured format without seconds, for timestamps where minute precision is all a person needs. */
 export function displayDateTimeMinutes(value: string | null | undefined): string {
   const date = parseTimestamp(value)
-  if (!date) return value ?? ''
-  const format = activeFormat.replace(/[:.]?s{1,2}/g, '')
-  return formatDateTime(date, format || activeFormat)
+  return date ? formatDateTime(date, activeMinuteFormat) : (value ?? '')
 }
 
 /** "5 min ago", "3 h ago", "2 days ago"; falls back to the configured format beyond a week. */

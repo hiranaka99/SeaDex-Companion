@@ -1,5 +1,5 @@
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
-import { parseTimestamp } from '../../shared/datetime-format.js'
+import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
 import { savedHistoryStatus, seasonHistoryStatus, STATUS_LABEL, upgradeAvailable } from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
@@ -19,14 +19,20 @@ export const changeTypeLabel: Record<string, string> = Object.fromEntries(
   changeTypeOrder.map(type => [type, CHANGE_TYPE_NAMES[type]]),
 )
 
+/** Each change type's place in the reading order, looked up once per change. */
+const CHANGE_TYPE_RANK = new Map<string, number>(changeTypeOrder.map((type, index) => [type, index]))
+const changeRank = (type: string) => CHANGE_TYPE_RANK.get(type) ?? changeTypeOrder.length
+
+/** How many changes of each known type there are, in the reading order, counted in one pass over the changes. */
 export function summarizeChanges(changes: ScanHistoryChange[]): Array<{ type: string; count: number; label: string }> {
-  return changeTypeOrder
-    .map(type => ({
-      type,
-      count: changes.filter(change => change.type === type).length,
-      label: CHANGE_TYPE_NAMES[type].toLowerCase(),
-    }))
-    .filter(entry => entry.count > 0)
+  const counts = changeTypeOrder.map(() => 0)
+  for (const change of changes) {
+    const rank = CHANGE_TYPE_RANK.get(change.type)
+    if (rank !== undefined) counts[rank]++
+  }
+  return changeTypeOrder.flatMap((type, rank) =>
+    counts[rank] ? [{ type, count: counts[rank], label: CHANGE_TYPE_NAMES[type].toLowerCase() }] : [],
+  )
 }
 
 export function pluralize(count: number, singular: string, plural = singular + 's'): string {
@@ -50,17 +56,17 @@ const isBareLibraryChange = (change: ScanHistoryChange) =>
  * a first scan or a library reset does not bury the changes that matter.
  */
 export function groupChanges(changes: ScanHistoryChange[], threshold = 5): HistoryRow[] {
-  const rank = (change: ScanHistoryChange) => {
-    const index = changeTypeOrder.indexOf(change.type)
-    return index < 0 ? changeTypeOrder.length : index
-  }
   const ordered = changes
-    .map((change, index) => ({ change, index }))
-    .sort((a, b) => rank(a.change) - rank(b.change) || a.index - b.index)
+    .map((change, index) => ({ change, index, rank: changeRank(change.type) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map(entry => entry.change)
+  const bareOf = { new: [] as ScanHistoryChange[], removed: [] as ScanHistoryChange[] }
+  for (const change of ordered)
+    if ((change.type === 'new' || change.type === 'removed') && isBareLibraryChange(change))
+      bareOf[change.type].push(change)
   const groupOf = new Map<ScanHistoryChange, Extract<HistoryRow, { kind: 'group' }>>()
   for (const type of ['new', 'removed'] as const) {
-    const bare = ordered.filter(change => change.type === type && isBareLibraryChange(change))
+    const bare = bareOf[type]
     if (bare.length < threshold) continue
     const group = { kind: 'group' as const, type, changes: bare }
     for (const change of bare) groupOf.set(change, group)
@@ -90,13 +96,55 @@ export function sectionRows(rows: HistoryRow[]): Array<{ type: string; rows: His
   return sections
 }
 
-/** A search matches the title, or a season token such as "S02" or "season 2". */
-export function matchesHistoryQuery(change: ScanHistoryChange, query: string): boolean {
+/** How many rows of an expanded scan show at first, and how many more each "Show more" adds. */
+export const HISTORY_ROW_PAGE = 40
+
+/**
+ * The row limit that shows a summary count's section: the rows before it and one page of its own, or the current
+ * limit when that already reaches the section. Never more rows than there are.
+ */
+export function summaryJumpLimit(rows: HistoryRow[], type: string, limit: number, page = HISTORY_ROW_PAGE): number {
+  const start = rows.findIndex(row => historyRowType(row) === type)
+  if (start < 0 || start < limit) return limit
+  return Math.max(limit, Math.min(rows.length, start + page))
+}
+
+/**
+ * A search read once into a test of each change: the title, or a season token such as "S02" or "season 2". A blank
+ * search filters nothing and gives null.
+ */
+export function historyQueryMatcher(query: string): ((change: ScanHistoryChange) => boolean) | null {
   const text = query.trim().toLowerCase()
-  if (!text) return true
+  if (!text) return null
   const season = /^(?:s|season\s*)(\d{1,3})$/.exec(text)
-  if (season) return change.season === Number(season[1])
-  return change.title.toLowerCase().includes(text)
+  if (season) {
+    const number = Number(season[1])
+    return change => change.season === number
+  }
+  return change => change.title.toLowerCase().includes(text)
+}
+
+/** Lookup keys joined by a character no title, source or key contains. */
+const lookupKey = (...parts: Array<string | number | null | undefined>) => parts.map(String).join('\u0000')
+
+/**
+ * A history change's current library result: the season with the change's key, else the same library item's season,
+ * else the season of that source with the same title. The first result of each wins.
+ */
+export function currentResultLookup(results: ResultItem[]): (change: ScanHistoryChange) => ResultItem | undefined {
+  const byKey = new Map<string, ResultItem>()
+  const byTitle = new Map<string, ResultItem>()
+  const byLibrary = new Map<string, ResultItem>()
+  for (const result of results) {
+    const identity = lookupKey(result.arr, result.title, result.season)
+    if (result.library_key) byLibrary.set(lookupKey(result.library_key, result.season), result)
+    if (!byKey.has(result.key)) byKey.set(result.key, result)
+    if (!byTitle.has(identity)) byTitle.set(identity, result)
+  }
+  return change =>
+    byKey.get(change.key) ||
+    (change.library_key ? byLibrary.get(lookupKey(change.library_key, change.season)) : undefined) ||
+    byTitle.get(lookupKey(change.arr, change.title, change.season))
 }
 
 export function scanTimes(
@@ -112,7 +160,7 @@ export function scanTimes(
       ? 'Today'
       : days === 1
         ? 'Yesterday'
-        : date.toLocaleDateString(undefined, {
+        : formatLocaleDateTime(date, {
             weekday: 'short',
             day: 'numeric',
             month: 'short',
@@ -131,7 +179,7 @@ export function scanTimes(
   return {
     dayKey: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
     dayLabel,
-    time: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+    time: formatLocaleDateTime(date, { hour: '2-digit', minute: '2-digit' }),
     age,
   }
 }

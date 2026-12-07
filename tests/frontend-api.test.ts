@@ -99,22 +99,16 @@ test('download-store subscribers share polling and unsubscribe independently', a
   }
 })
 
-test('an unchanged download answer keeps the snapshot and notifies nobody, and a hidden page does not poll', async () => {
+// How a hidden page stops polling is covered in the frontend store tests.
+test('an unchanged download answer keeps the snapshot and notifies nobody', async () => {
   const originalFetch = globalThis.fetch,
-    originalWindow = globalThis.window,
-    originalDocument = globalThis.document
-  let tick!: () => void
+    originalWindow = globalThis.window
   globalThis.window = {
-    setTimeout: (callback: () => void) => {
-      tick = callback
-      return 1
-    },
+    setTimeout: () => 1,
     clearTimeout: () => {},
   } as unknown as Window & typeof globalThis
-  let reads = 0,
-    speed = 10
+  let speed = 10
   globalThis.fetch = async () => {
-    reads += 1
     return Response.json({ ok: true, downloads: { 't:record': { record_id: 't:record', speed, associations: [] } } })
   }
   let notified = 0
@@ -132,22 +126,11 @@ test('an unchanged download answer keeps the snapshot and notifies nobody, and a
     await refreshDownloads()
     assert.equal(notified, 2)
     assert.notEqual(getDownloadSnapshot(), first)
-
     await new Promise(resolve => setImmediate(resolve))
-    const before = reads
-    globalThis.document = { hidden: true } as unknown as Document
-    tick()
-    await new Promise(resolve => setImmediate(resolve))
-    assert.equal(reads, before, 'A hidden page keeps its timer but reads nothing')
-    globalThis.document = { hidden: false } as unknown as Document
-    tick()
-    await refreshDownloads()
-    assert.equal(reads, before + 1, 'Polling resumes once the page is shown')
   } finally {
     unsubscribe()
     globalThis.fetch = originalFetch
     globalThis.window = originalWindow
-    globalThis.document = originalDocument
     invalidateDownloadProgress()
   }
 })

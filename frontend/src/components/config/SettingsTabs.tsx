@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import Icon, { type IconName } from '../Icons'
 import { cx } from '../../styles'
 
@@ -14,6 +14,9 @@ export const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: IconName }
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'maintenance', label: 'Maintenance', icon: 'hard-drive' },
 ]
+
+/** The indicator's own width, which `scaleX` stretches to the selected tab's, so it moves on the compositor alone. */
+const INDICATOR_WIDTH = 100
 
 export const settingsTabId = (base: string, tab: SettingsTabId) => `${base}-tab-${tab}`
 export const settingsPanelId = (base: string, tab: SettingsTabId) => `${base}-panel-${tab}`
@@ -38,25 +41,34 @@ export function SettingsTabs({
   const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null)
   const [edges, setEdges] = useState({ start: true, end: true })
   const tabElement = (tab: SettingsTabId) => document.getElementById(settingsTabId(base, tab))
-  const measureEdges = () => {
+  // Scrolling fires this every frame; the strip re-renders only when an edge fade turns on or off.
+  const measureEdges = useCallback(() => {
     const box = scroller.current
-    if (box) setEdges({ start: box.scrollLeft <= 1, end: box.scrollLeft + box.clientWidth >= box.scrollWidth - 1 })
-  }
+    if (!box) return
+    const start = box.scrollLeft <= 1
+    const end = box.scrollLeft + box.clientWidth >= box.scrollWidth - 1
+    setEdges(previous => (previous.start === start && previous.end === end ? previous : { start, end }))
+  }, [])
+  const measure = useCallback(() => {
+    const tab = list.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (tab) {
+      const left = tab.offsetLeft
+      const width = tab.offsetWidth
+      setIndicator(previous => (previous?.left === left && previous.width === width ? previous : { left, width }))
+    }
+    measureEdges()
+  }, [measureEdges])
 
+  // One observer for the strip's lifetime follows its size; selecting a tab only measures again.
   useLayoutEffect(() => {
     const element = list.current
     if (!element) return
-    const measure = () => {
-      const tab = element.querySelector<HTMLElement>('[aria-selected="true"]')
-      if (tab) setIndicator({ left: tab.offsetLeft, width: tab.offsetWidth })
-      measureEdges()
-    }
-    measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     if (scroller.current) observer.observe(scroller.current)
     return () => observer.disconnect()
-  }, [active])
+  }, [measure])
+  useLayoutEffect(measure, [active, measure])
 
   // On a narrow strip, bring the selected tab into view by scrolling the strip only, never the page.
   useLayoutEffect(() => {
@@ -140,8 +152,11 @@ export function SettingsTabs({
         {indicator && (
           <span
             aria-hidden="true"
-            className="settings-tab-indicator pointer-events-none absolute bottom-0 h-0.5 rounded-full bg-accent"
-            style={{ left: indicator.left, width: indicator.width }}
+            className="settings-tab-indicator pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-accent"
+            style={{
+              width: INDICATOR_WIDTH,
+              transform: `translateX(${indicator.left}px) scaleX(${indicator.width / INDICATOR_WIDTH})`,
+            }}
           />
         )}
       </div>
