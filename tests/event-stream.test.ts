@@ -10,11 +10,13 @@ import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
 import { HEARTBEAT_MS } from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
+import { downloadJobs } from '../server/download-jobs.js'
 import { getState, setState } from '../server/scan-state.js'
 import { shutDown } from '../server/shutdown.js'
 import { queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 import type { Status } from '../shared/contracts.js'
+import type { DownloadJobStatus } from '../shared/download-contracts.js'
 import { openEventStream, type OpenEventStream } from './support/event-stream.js'
 import { resultItem } from './support/season-result.js'
 
@@ -68,12 +70,22 @@ test('the event stream is proxy-safe, never compressed, and opens with the statu
   assert.deepEqual(JSON.parse(first.data), polled)
 })
 
+/**
+ * The data of the next event named `name`, which must arrive within `timeoutMs`; events of other topics before it are
+ * passed over, since each topic is sent as its own state changes.
+ */
+async function nextOf(stream: OpenEventStream, name: string, timeoutMs: number): Promise<unknown> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const event = await stream.next(Math.max(1, deadline - Date.now()))
+    if (event.event === name) return JSON.parse(event.data)
+  }
+}
+
 /** The next `status` event's status, which must arrive within half a second. */
 async function nextStatus(stream: OpenEventStream): Promise<Status> {
   // Sooner than the stream reads the status again on its own, so only the change itself can have sent it.
-  const event = await stream.next(500)
-  assert.equal(event.event, 'status')
-  return JSON.parse(event.data) as Status
+  return (await nextOf(stream, 'status', 500)) as Status
 }
 
 test("a scan's progress, phases and completion arrive as status events in order", async t => {
@@ -139,6 +151,76 @@ test('webhook scan queue changes arrive as status events', async t => {
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: false, due_at: null, sources: [] })
   queueImportScan({ id: 'sonarr' }, 7, 2_000)
   assert.equal((await nextStatus(stream)).webhook_scan.queued, true)
+})
+
+/** One unit of a bulk download, ready to begin. */
+const jobUnit = (index: number) => {
+  const hash = index.toString(16).padStart(40, '0')
+  return {
+    unit_id: `torrent:${hash}`,
+    protocol: 'torrent' as const,
+    source_hash: hash,
+    label: `Unit ${index}`,
+    selections: [{ key: 'show-1', release: 0 }],
+  }
+}
+
+/** The next `download_job` event's job; it is sent as the job changes, long before the stream would read it again. */
+const nextJob = async (stream: OpenEventStream) => (await nextOf(stream, 'download_job', 200)) as DownloadJobStatus
+
+/** Finishes whatever download job a test left running, so the next one can begin. */
+function finishRunningJob(): void {
+  const running = downloadJobs.activeId()
+  if (running) downloadJobs.finish(running)
+}
+
+test("a bulk download's acceptance, each unit completion and its finish arrive as download_job events in order", async t => {
+  const { baseUrl, session } = await serve(t)
+  t.after(finishRunningJob)
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  const latest = await (await fetch(`${baseUrl}/api/download-jobs/latest`, { headers: { Cookie: session } })).json()
+  assert.deepEqual(await nextJob(stream), latest, 'a stream opens with the latest job, as the job endpoint answers it')
+
+  const units = [jobUnit(1), jobUnit(2), jobUnit(3)]
+  const job = downloadJobs.begin([{ key: 'show-1', release: 0 }], units)
+  const accepted = await nextJob(stream)
+  assert.deepEqual(accepted, { ok: true, ...job })
+  downloadJobs.added(job.id, units[1].unit_id, { native_id: units[1].source_hash })
+  downloadJobs.failure(job.id, { ...units[0], code: 'client', error: 'refused' })
+  downloadJobs.added(job.id, units[2].unit_id)
+  const steps = [await nextJob(stream), await nextJob(stream), await nextJob(stream)]
+  assert.deepEqual(
+    steps.map(step => [step.pending.length, step.added.map(unit => unit.label), step.failures.length]),
+    [
+      [2, ['Unit 2'], 0],
+      [1, ['Unit 2'], 1],
+      [0, ['Unit 2', 'Unit 3'], 1],
+    ],
+    'one event per unit completion, none merged with the next',
+  )
+  assert.ok(steps.every(step => step.id === job.id && !step.finished))
+  const finished = downloadJobs.finish(job.id)
+  assert.deepEqual(await nextJob(stream), { ok: true, ...finished })
+  await assert.rejects(
+    nextOf(stream, 'download_job', 300),
+    /No event arrived/,
+    'a job that stops changing sends no more',
+  )
+})
+
+test('a stream that opens while a job runs is sent that job, and follows it to its finish', async t => {
+  const { baseUrl, session } = await serve(t)
+  t.after(finishRunningJob)
+  const units = [jobUnit(4)]
+  const job = downloadJobs.begin([{ key: 'show-1', release: 0 }], units)
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  assert.deepEqual(await nextJob(stream), { ok: true, ...job })
+  downloadJobs.added(job.id, units[0].unit_id)
+  assert.equal((await nextJob(stream)).added.length, 1)
+  downloadJobs.finish(job.id)
+  assert.equal((await nextJob(stream)).finished, true)
 })
 
 /** Resolves once `stream` has received `text` in all, giving the event loop a moment to deliver it. */

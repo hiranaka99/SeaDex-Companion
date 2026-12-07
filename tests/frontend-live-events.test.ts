@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settle, setTimeout as pause } from 'node:timers/promises'
+import type { DownloadJobStatus } from '../frontend/src/api.js'
+import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createLiveEvents, type EventSourceLike, type LiveEventName } from '../frontend/src/live-events.js'
 import { statusPoll } from '../frontend/src/status-poll.js'
 import type { Status } from '../frontend/src/types.js'
@@ -211,6 +213,203 @@ test('status events are taken one at a time, and only the latest of those that a
     assert.deepEqual(taken, ['Read', 'first', 'third'])
   } finally {
     poll.stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+/** A bulk download job of three units, `settled` of them sent. */
+const bulkJob = (id: string, settled: number): DownloadJobStatus => {
+  const units = [1, 2, 3].map(index => ({
+    unit_id: `torrent:${index}`,
+    protocol: 'torrent' as const,
+    source_hash: String(index),
+    label: `Unit ${index}`,
+    selections: [{ key: 'show-1', release: 0 }],
+  }))
+  return {
+    ok: true,
+    id,
+    finished: settled === units.length,
+    pending: units.slice(settled),
+    added: units.slice(0, settled),
+    failures: [],
+    existing: [],
+    targets: [{ key: 'show-1', release: 0 }],
+  }
+}
+
+/** Answers each job read with `jobs`, by the ID read or `latest`, and lists the paths read. */
+function fakeJobReads(jobs: Record<string, DownloadJobStatus>) {
+  const paths: string[] = []
+  globalThis.fetch = async input => {
+    const path = String(input)
+    paths.push(path)
+    return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
+  }
+  return paths
+}
+
+/** The ID, units sent and finish of each job a watcher saw, in order. */
+const progress = (job: DownloadJobStatus) => `${job.id}:${job.added.length}${job.finished ? ':finished' : ''}`
+
+test('download_job events reach the bulk-job store as poll answers do, and a repeated event notifies nobody', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const paths = fakeJobReads({ latest: bulkJob('earlier-job', 3) })
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const seen: string[] = []
+  const stop = store.watchDownloadJob(job => seen.push(progress(job)))
+  try {
+    await settle()
+    assert.deepEqual(paths, ['/api/download-jobs/latest'], 'the latest job is read at once, before the stream connects')
+    latest().open()
+    latest().send('download_job', bulkJob('earlier-job', 3))
+    // A job another tab or browser started arrives as events, and is shown until it finishes.
+    latest().send('download_job', bulkJob('other-tab-job', 0))
+    store.observeActiveDownloadJob('other-tab-job')
+    latest().send('download_job', bulkJob('other-tab-job', 1))
+    latest().send('download_job', bulkJob('other-tab-job', 1))
+    latest().send('download_job', bulkJob('other-tab-job', 2))
+    latest().send('download_job', bulkJob('other-tab-job', 3))
+    latest().send('download_job', bulkJob('other-tab-job', 3))
+    await settle()
+    assert.deepEqual(seen, [
+      'earlier-job:3:finished',
+      'other-tab-job:0',
+      'other-tab-job:1',
+      'other-tab-job:2',
+      'other-tab-job:3:finished',
+    ])
+    assert.equal(paths.length, 1, 'nothing is read while the stream is connected')
+    assert.deepEqual(clock.delays(), [])
+  } finally {
+    stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('while the event stream is connected the bulk-job store polls nothing, and polls the job it followed when it drops', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const jobs: Record<string, DownloadJobStatus> = { latest: bulkJob('running-job', 0) }
+  const paths = fakeJobReads(jobs)
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const seen: string[] = []
+  const stop = store.watchDownloadJob(job => seen.push(progress(job)))
+  try {
+    await settle()
+    assert.deepEqual(clock.delays(), [700], 'a running job is polled while the stream is not connected')
+    latest().open()
+    assert.deepEqual(clock.delays(), [], 'a connected stream leaves no poll waiting')
+    latest().send('download_job', bulkJob('running-job', 1))
+    clock.runAll()
+    await settle()
+    assert.equal(paths.length, 1, 'nothing is read while the stream is connected')
+
+    jobs['running-job'] = bulkJob('running-job', 2)
+    latest().fail(false)
+    await settle()
+    assert.deepEqual(paths.slice(1), ['/api/download-jobs/running-job'], 'a dropped stream reads the job it followed')
+    assert.deepEqual(clock.delays(), [700], 'and polls it on')
+
+    latest().open()
+    assert.deepEqual(clock.delays(), [])
+    jobs['running-job'] = bulkJob('running-job', 3)
+    latest().fail(true)
+    await settle()
+    assert.equal(paths.length, 3, 'a stream closed for good leaves the job polled')
+    assert.deepEqual(clock.delays(), [], 'until it finishes')
+    assert.deepEqual(seen, ['running-job:0', 'running-job:1', 'running-job:2', 'running-job:3:finished'])
+  } finally {
+    stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a download_job event outdates a job read asked before it', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  globalThis.window = fakeTimers().window
+  let answer: (job: DownloadJobStatus) => void = () => undefined
+  globalThis.fetch = () => new Promise(resolve => (answer = job => resolve(Response.json(job))))
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const seen: string[] = []
+  const stop = store.watchDownloadJob(job => seen.push(progress(job)))
+  try {
+    latest().open()
+    latest().send('download_job', bulkJob('running-job', 2))
+    answer(bulkJob('running-job', 1))
+    await settle()
+    await settle()
+    assert.deepEqual(seen, ['running-job:2'], 'the read answered after the event shows nothing older')
+  } finally {
+    stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a job read on its way when the stream connects is still shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  let answer: (job: DownloadJobStatus) => void = () => undefined
+  globalThis.fetch = () => new Promise(resolve => (answer = job => resolve(Response.json(job))))
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const seen: string[] = []
+  const stop = store.watchDownloadJob(job => seen.push(progress(job)))
+  try {
+    // A tab that shares another tab's stream is not sent the job that stream opened with.
+    latest().open()
+    answer(bulkJob('running-job', 1))
+    await settle()
+    await settle()
+    assert.deepEqual(seen, ['running-job:1'])
+    assert.deepEqual(clock.delays(), [], 'and nothing more is polled while the stream is connected')
+  } finally {
+    stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a job followed after its events arrived resolves without a read', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  globalThis.window = fakeTimers().window
+  const paths = fakeJobReads({ latest: bulkJob('earlier-job', 3) })
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const stop = store.watchDownloadJob(() => undefined)
+  try {
+    await settle()
+    latest().open()
+    // The stream can carry a whole job before the request that started it is answered.
+    for (const settled of [0, 1, 2, 3]) latest().send('download_job', bulkJob('new-job', settled))
+    const followed: string[] = []
+    const finished = await store.followDownloadJob('new-job', job => followed.push(progress(job)))
+    assert.equal(progress(finished), 'new-job:3:finished')
+    assert.deepEqual(followed, ['new-job:3:finished'])
+
+    const next = store.followDownloadJob('next-job', job => followed.push(progress(job)))
+    latest().send('download_job', bulkJob('next-job', 0))
+    latest().send('download_job', bulkJob('next-job', 3))
+    assert.equal(progress(await next), 'next-job:3:finished')
+    assert.deepEqual(paths, ['/api/download-jobs/latest'], 'a followed job is read only while the stream is down')
+  } finally {
+    stop()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }
@@ -620,6 +819,43 @@ test('a refused stream is asked for again when the tab is shown, while the statu
     assert.equal(reads, polled + 1, 'and the status read at once')
   } finally {
     poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a bulk-job update made while the tab was hidden is shown at once when it is shown again', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  const jobs: Record<string, DownloadJobStatus> = { latest: bulkJob('running-job', 0) }
+  const paths = fakeJobReads(jobs)
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const seen: string[] = []
+  const stop = store.watchDownloadJob(job => seen.push(progress(job)))
+  try {
+    await settle()
+    latest().open()
+    latest().send('download_job', bulkJob('running-job', 1))
+    page.hide()
+    jobs['running-job'] = bulkJob('running-job', 2)
+    clock.runAll()
+    await settle()
+    assert.equal(paths.length, 1, 'a hidden tab reads nothing')
+    assert.deepEqual(clock.delays(), [])
+
+    page.show()
+    await settle()
+    assert.deepEqual(paths.slice(1), ['/api/download-jobs/running-job'], 'showing it reads the job at once')
+    assert.deepEqual(seen, ['running-job:0', 'running-job:1', 'running-job:2'])
+    latest().open()
+    assert.deepEqual(clock.delays(), [], 'and nothing more is polled once the stream is back')
+  } finally {
+    stop()
     page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch

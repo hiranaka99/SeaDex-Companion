@@ -528,6 +528,27 @@ const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus()
 const sendStatusEvent = () => {
   for (const stream of eventStreams) stream.write(statusEvent())
 }
+/** The fixture's latest bulk job as one event of the stream. */
+const downloadJobEvent = () => `event: download_job
+data: ${JSON.stringify(bulkState)}
+
+`
+/** Sends the fixture's latest bulk job to every open event stream, as the server does at each change to the job. */
+const sendDownloadJobEvent = () => {
+  for (const stream of eventStreams) stream.write(downloadJobEvent())
+}
+/**
+ * Sends the fixture's download progress to every open event stream, as the server does when a read finds it changed,
+ * with the ledger revision the status names so the status does not send the page to read it again.
+ */
+const sendDownloadsEvent = () => {
+  const progress = { ok: true, downloads: fixtureDownloads(), revision: activeFixtureDownloads().revision }
+  for (const stream of eventStreams)
+    stream.write(`event: downloads
+data: ${JSON.stringify(progress satisfies AllDownloadProgress)}
+
+`)
+}
 /** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
@@ -742,8 +763,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       })
       eventStreams.add(res)
       res.once('close', () => eventStreams.delete(res))
-      // Like the server, a new stream is sent the status at once.
+      // Like the server, a new stream is sent the status and the latest bulk job at once.
       res.write(statusEvent())
+      res.write(downloadJobEvent())
       return
     } else if (path === '/api/results') {
       resultRequests++
@@ -2707,6 +2729,59 @@ try {
       console.log(
         'PASS a hidden tab closes the event stream and asks nothing, and showing it resumes the stream and catches up',
       )
+    }
+
+    {
+      // With the event stream served, a bulk download started in another browser arrives over it: its progress and
+      // its outcome show as they happen, and the library reads no job meanwhile.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The latest job read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const requestsBefore = apiRequests.length
+      const before = bulkState
+      const streamedUnit = (index: number): DownloadUnitEntry => ({
+        unit_id: `torrent:${String(index).repeat(40)}`,
+        protocol: 'torrent',
+        source_hash: String(index).repeat(40),
+        label: `Streamed release ${index}`,
+        selections: [{ key: 'streamed', release: 0 }],
+      })
+      const units = [streamedUnit(1), streamedUnit(2)]
+      const operations = `(document.querySelector('[aria-label="Application operations"]')?.textContent ?? '')`
+      bulkState = {
+        ...before,
+        id: 'streamed-job',
+        finished: false,
+        pending: units,
+        added: [],
+        existing: [],
+        failures: [],
+      }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('0 sent · 2 pending')`)
+      // A running job is polled every 700 ms while the stream is down.
+      await pause(1000)
+      bulkState = { ...bulkState, pending: units.slice(1), added: units.slice(0, 1) }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('1 sent · 1 pending')`)
+      bulkState = { ...bulkState, finished: true, pending: [], added: units }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('2 sent') && !${operations}.includes('pending')`)
+      assert.deepEqual(
+        apiRequests.slice(requestsBefore).filter(request => request.path.startsWith('/api/download-jobs')),
+        [],
+        'While the event stream is connected the library reads no bulk job',
+      )
+      bulkState = before
+      eventStreamServed = false
+      endEventStreams()
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS bulk download progress and its outcome arrive over the event stream with no job polls')
     }
 
     await evaluate(
@@ -5029,6 +5104,31 @@ try {
       if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
       await wait(tiedProgress(75))
       assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
+
+      // With the event stream served, the download's progress arrives over it and the page polls no progress.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(75))
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The progress read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const progressReadsBefore = asked('/api/downloads').length
+      progressOverrides = { 'record-browsing': browsingRecord(0.9) }
+      sendDownloadsEvent()
+      await wait(tiedProgress(90))
+      // A moving download is polled every 3 seconds.
+      await pause(3500)
+      assert.equal(
+        asked('/api/downloads').length,
+        progressReadsBefore,
+        'While the event stream is connected the page polls no download progress',
+      )
+      eventStreamServed = false
+      endEventStreams()
+      console.log('PASS a download’s progress arrives over the event stream, with no progress polls')
 
       progressOverrides = null
       ;({ fixtureResults, progressMode } = beforeBrowsing)
