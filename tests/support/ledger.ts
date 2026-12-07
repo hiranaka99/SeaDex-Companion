@@ -35,3 +35,19 @@ export async function countLedgerWrites<T>(work: () => T | Promise<T>): Promise<
     syncBuiltinESMExports()
   }
 }
+
+/** Runs `work` with every atomic write of the acquisition ledger file failing, as on a full disk. */
+export async function withFailingLedgerWrites<T>(work: () => T | Promise<T>): Promise<T> {
+  const write = fs.writeFileSync
+  fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
+    if (String(path).endsWith('owned_downloads.json.tmp')) throw new Error('ledger disk full')
+    return Reflect.apply(write, fs, [path, ...args])
+  }) as typeof fs.writeFileSync
+  syncBuiltinESMExports()
+  try {
+    return await work()
+  } finally {
+    fs.writeFileSync = write
+    syncBuiltinESMExports()
+  }
+}
