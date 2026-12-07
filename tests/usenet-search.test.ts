@@ -15,7 +15,8 @@ import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { LookupScheduler, ProviderPausedError, type LookupPacing } from '../server/usenet-scheduler.js'
 import { searchRecordState } from '../server/usenet-search-state.js'
 import type { SearchRecord, StoredCandidate, StoredCheck } from '../server/usenet-search-store.js'
-import { runJob } from './support/lookup-jobs.js'
+import { settleOnFakeClock } from './support/fake-clock.js'
+import { holdJob, runJob } from './support/lookup-jobs.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import {
   cancelSourceCheck,
@@ -26,6 +27,7 @@ import {
   resolveSource,
   searchNzbBytes,
   searchSnapshot,
+  SEARCH_PACING,
   searchSource,
   usenetSearchPauses,
   verifySource,
@@ -983,16 +985,18 @@ test('a hash lookup still gets a slot while every indexer search hangs', async t
       return feed(indexerId)
     },
   })
-  const pending = ['One', 'Two', 'Three', 'Four'].map(tag => searchSource(config(), release(tag), terms(tag)))
-  await until(() => searches(fake).length === 3)
+  const pending = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'].map(tag =>
+    searchSource(config(), release(tag), terms(tag)),
+  )
+  await until(() => searches(fake).length === 6)
   for (let turn = 0; turn < 20; turn++) await nextTurn()
-  assert.equal(searches(fake).length, 3, 'three searches hold every slot of the search scheduler')
+  assert.equal(searches(fake).length, 6, 'six searches hold every slot of the search scheduler')
 
   const hashes = config({ animetosho_enabled: true, amenzb_enabled: false })
   const state = await resolveUsenetHash(hashes, 'c'.repeat(40))
   assert.equal(state.state, 'no_match')
   assert.deepEqual(state.providers_checked, ['animetosho'])
-  assert.equal(searches(fake).length, 3)
+  assert.equal(searches(fake).length, 6)
 
   hang.open()
   for (const outcome of await Promise.all(pending)) assert.equal(outcome.availability.state, 'no_match')
@@ -1038,25 +1042,27 @@ test('a caller that starts waiting promotes a background search of the same sour
       return feed(indexerId, [{ title: `[Vault] ${query.get('q')}`, link: 'post', size: 1.08 }])
     },
   })
-  const queued = ['Alpha', 'Beta'].map(tag => searchSource(config(), release(tag), terms(tag), { background: true }))
-  await until(() => searches(fake).length === 2)
-  // Background work never takes the last slot, so this one waits behind the two that hang.
+  const queued = ['Alpha', 'Beta', 'Gamma', 'Delta'].map(tag =>
+    searchSource(config(), release(tag), terms(tag), { background: true }),
+  )
+  await until(() => searches(fake).length === 4)
+  // Background work never takes the two reserved slots, so this one waits behind the four that hang.
   const background = searchSource(config(), SOURCE, TERMS, { background: true })
   for (let turn = 0; turn < 20; turn++) await nextTurn()
-  assert.equal(searches(fake).length, 2)
+  assert.equal(searches(fake).length, 4)
 
   const waited = await searchSource(config(), SOURCE, TERMS)
   assert.equal(waited.availability.state, 'unverified')
   assert.deepEqual(
     searches(fake).map(query => query.get('q')),
-    ['Vault Alpha', 'Vault Beta', 'Vault Show'],
+    ['Vault Alpha', 'Vault Beta', 'Vault Gamma', 'Vault Delta', 'Vault Show'],
   )
   assert.deepEqual((await background).availability, waited.availability)
   // The promoted search is one someone waits for: it is paced, not counted.
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches, 2)
+  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches, 4)
   hang.open()
   await Promise.all(queued)
-  assert.equal(searches(fake).length, 3, 'one set of requests for the shared source')
+  assert.equal(searches(fake).length, 5, 'one set of requests for the shared source')
 })
 
 // --- Verify stage -------------------------------------------------------------------
@@ -1695,8 +1701,65 @@ test('records of sources that left the results are pruned with their NZBs', asyn
 
 // --- Scheduler ----------------------------------------------------------------------
 
+test('the finder runs six indexer requests at once and keeps two of them for foreground work', async t => {
+  setup(t, {}, SEARCH_PACING)
+  const scheduler = usenet.runtime.searchScheduler
+  const background = [10, 11, 12, 13, 14, 15].map(id => holdJob(scheduler, `prowlarr:${id}`, { background: true }))
+  await nextTurn()
+  assert.deepEqual(
+    background.map(job => job.startedAt() > 0),
+    [true, true, true, true, false, false],
+    'background work never takes the two reserved slots',
+  )
+  const foreground = [20, 21, 22].map(id => holdJob(scheduler, `prowlarr:${id}`))
+  await nextTurn()
+  assert.deepEqual(
+    foreground.map(job => job.startedAt() > 0),
+    [true, true, false],
+    'foreground work takes the reserved slots',
+  )
+  for (const job of [...background, ...foreground]) await job.finish()
+})
+
+test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200 ms apart', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: AT })
+  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
+    title: `[Vault] Show ${index + 1}`,
+    link,
+    size: 1.08 + index * 0.02,
+  }))
+  const bodies: Record<string, typeof EXACT_NZB> = {
+    probable: PROBABLE_NZB,
+    size_only: SIZE_ONLY_NZB,
+    unverified: OTHER_NZB,
+  }
+  const asked: number[] = []
+  const fake = setup(
+    t,
+    {
+      search: indexerId => {
+        asked.push(Date.now())
+        return feed(indexerId, posts)
+      },
+      download: (_indexerId, link) => {
+        asked.push(Date.now())
+        return new Response(bodies[link])
+      },
+    },
+    SEARCH_PACING,
+  )
+  const outcome = await settleOnFakeClock(t.mock.timers, resolveSource(config(), SOURCE, TERMS, { limit: 3 }))
+  assert.equal(outcome.fetched, 3)
+  assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
+  const spacing = asked.slice(1).map((at, index) => at - asked[index])
+  assert.ok(
+    spacing.every(gap => gap >= 200 && gap < 500),
+    `the indexer was asked ${spacing.join(', ')} ms apart`,
+  )
+})
+
 test('a pause set from outside holds a channel back without widening its spacing or its next backoff', async () => {
-  const scheduler = new LookupScheduler({ minIntervalMs: 2_000, pauseBaseMs: 30_000 })
+  const scheduler = new LookupScheduler({ backgroundMinIntervalMs: 2_000, pauseBaseMs: 30_000 })
   scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
   const until = Date.now() + 5_000
   scheduler.pause('prowlarr:7', until, 'server')

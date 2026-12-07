@@ -81,6 +81,18 @@ const NOT_SET_UP = 'Prowlarr is not set up.'
 const NO_USENET_INDEXER = 'Prowlarr has no Usenet indexer.'
 const NZB_UNKNOWN = 'The NZB found through Prowlarr is no longer known. Re-run the review before submitting.'
 const NZB_CHANGED = 'The NZB changed since it was checked. Re-run the review before submitting.'
+/**
+ * How Prowlarr's Usenet indexers are paced. Six slots let a search reach every indexer of a usual setup in one
+ * wave, and two of them are kept for foreground work so a sweep never holds up a Find on Usenet or a review. A
+ * healthy indexer takes foreground requests 200 ms apart and sweeps 2 seconds apart; rate limiting holds both
+ * to the widened spacing.
+ */
+export const SEARCH_PACING = {
+  concurrency: 6,
+  foregroundReserved: 2,
+  foregroundMinIntervalMs: 200,
+  backgroundMinIntervalMs: 2_000,
+} satisfies Partial<LookupPacing>
 
 /**
  * What the Prowlarr finder runs on: its scheduler, store, clock and fetch, and the searches and checks under
@@ -126,10 +138,7 @@ export class SearchParts {
   }) {
     this.now = options.now
     this.fetch = options.fetch
-    this.scheduler = new LookupScheduler(
-      { concurrency: 3, foregroundReserved: 1, minIntervalMs: 2_000, ...options.pacing },
-      this.now,
-    )
+    this.scheduler = new LookupScheduler({ ...SEARCH_PACING, ...options.pacing }, this.now)
     this.store = new UsenetSearchStore(options.searchFile, options.nzbDir, { now: this.now })
   }
 

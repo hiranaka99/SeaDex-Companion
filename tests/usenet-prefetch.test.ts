@@ -4,11 +4,12 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { bumpGeneration } from '../server/config-generation.js'
 import { prefetchPlan, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
-import { resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
+import { HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import { retryAfterMs } from '../server/indexer-http.js'
 import type { Release, ResultItem } from '../server/types.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
+import { settleOnFakeClock } from './support/fake-clock.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
@@ -78,7 +79,7 @@ function isolation(
 ): TestUsenetRuntime {
   const usenet = testUsenetRuntime(t, {
     fetch: (input, init) => send(input, init),
-    pacing: { hashes: { minIntervalMs: intervalMs, ...options.pacing } },
+    pacing: { hashes: { foregroundMinIntervalMs: intervalMs, backgroundMinIntervalMs: intervalMs, ...options.pacing } },
     sweep: options.sweep,
   })
   t.after(() => {
@@ -160,6 +161,25 @@ test('provider requests are spaced by the configured minimum interval', async t 
   assert.equal(marks.length, 3)
   assert.ok(marks[1] - marks[0] >= 70, `second request started too early: ${marks[1] - marks[0]}ms`)
   assert.ok(marks[2] - marks[1] >= 70, `third request started too early: ${marks[2] - marks[1]}ms`)
+})
+
+test('Release details of six uncached releases asks a healthy indexer 250 ms apart, while a sweep keeps 2 seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
+  isolation(t, 0, { pacing: HASH_LOOKUP_PACING })
+  const marks: number[] = []
+  send = async () => {
+    marks.push(Date.now())
+    return new Response('nope', { status: 404 })
+  }
+  const spacing = () => marks.slice(1).map((mark, index) => mark - marks[index])
+  const opened = [1, 2, 3, 4, 5, 6].map(index => resolveUsenetHash(config(), hexHash(index)))
+  await settleOnFakeClock(t.mock.timers, Promise.all(opened))
+  assert.deepEqual(spacing(), [250, 250, 250, 250, 250])
+
+  marks.length = 0
+  const swept = [7, 8, 9].map(index => resolveUsenetHash(config(), hexHash(index), false, true))
+  await settleOnFakeClock(t.mock.timers, Promise.all(swept))
+  assert.deepEqual(spacing(), [2_000, 2_000])
 })
 
 test('interactive lookups overtake queued background lookups', async t => {

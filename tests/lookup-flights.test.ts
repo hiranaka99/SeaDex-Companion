@@ -30,7 +30,12 @@ test('a lookup already running for a key is joined instead of started again', as
 
 test('a foreground caller joining a background lookup promotes the requests it waits on', async () => {
   // Every slot is reserved for foreground work, so a background request only starts once promoted.
-  const scheduler = new LookupScheduler({ concurrency: 1, foregroundReserved: 1, minIntervalMs: 0 })
+  const scheduler = new LookupScheduler({
+    concurrency: 1,
+    foregroundReserved: 1,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+  })
   const table = new FlightTable<string>()
   let started = false
   const flight = table.start('source', { background: true }, running =>
