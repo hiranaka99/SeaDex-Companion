@@ -24,6 +24,12 @@ export const HEARTBEAT_MS = 20_000
 export const MAX_STREAMS_PER_SESSION = 4
 /** The most streams the server holds open at once, over every session. */
 export const MAX_STREAMS = 32
+/**
+ * The most a stream may hold unsent, past what the connection itself buffers. A client that reads its stream takes
+ * each event as it comes, so only one that stopped reading (a frozen tab, a stalled connection) falls this far behind;
+ * its stream is ended rather than kept growing, and the client reopens it after the last event it took.
+ */
+export const MAX_BUFFERED_BYTES = 1024 * 1024
 /** The least time between two events of one topic not stepped; changes in between are sent together in the later one. */
 const EVENT_SPACING_MS = 50
 /**
@@ -88,6 +94,8 @@ export interface EventHubOptions {
   heartbeatMs?: number
   /** The most streams open at once; see `MAX_STREAMS`. */
   maxStreams?: number
+  /** The most one stream may hold unsent; see `MAX_BUFFERED_BYTES`. */
+  maxBufferedBytes?: number
   /** The most streams one session holds open at once; see `MAX_STREAMS_PER_SESSION`. */
   maxStreamsPerSession?: number
 }
@@ -168,6 +176,7 @@ export function createEventHub({
   ticked = {},
   heartbeatMs = HEARTBEAT_MS,
   maxStreams = MAX_STREAMS,
+  maxBufferedBytes = MAX_BUFFERED_BYTES,
   maxStreamsPerSession = MAX_STREAMS_PER_SESSION,
 }: EventHubOptions): EventHub {
   /** Each open stream's request, and the id its opening heartbeat names it by. */
@@ -198,8 +207,13 @@ export function createEventHub({
   let heartbeat: NodeJS.Timeout | undefined
   let recheck: NodeJS.Timeout | undefined
 
+  /** Writes `frame` to `response`, ending the stream instead once its client has fallen too far behind to take it. */
   const write = (response: ServerResponse, frame: string) => {
-    if (!response.writableEnded) response.write(frame)
+    if (response.writableEnded || response.destroyed) return
+    response.write(frame)
+    if (response.writableLength <= maxBufferedBytes) return
+    drop(response)
+    response.destroy()
   }
   const frame = (event: string, data: string, id?: string) =>
     `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${data}\n\n`

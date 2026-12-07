@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { rmSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
@@ -428,6 +428,49 @@ test('a closed hub ends its streams, refuses new ones and reads nothing more on 
   liveChanged('status')
   await new Promise(resolve => setTimeout(resolve, 100))
   assert.equal(reads, before, 'a closed hub no longer hears signals')
+})
+
+test('a stream whose client stops reading is ended once more than the hub allows waits to be sent to it', async t => {
+  let job = 0
+  const hub = createEventHub({
+    // Each event a small share of what a stream may hold unsent, as the server's events are, so a client that reads
+    // never holds that much even while the server is yet to hear its writes went out.
+    snapshots: { download_job: () => ({ job: ++job, padding: 'x'.repeat(16 * 1024) }) },
+    stepped: ['download_job'],
+    maxBufferedBytes: 256 * 1024,
+  })
+  const answered: ServerResponse[] = []
+  const server = createServer((request, response) => {
+    answered.push(response)
+    hub.open(request, response)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+  const reading = await openEventStream(url)
+  const stalled = request(url)
+  stalled.on('error', () => {})
+  stalled.end()
+  const [stalledResponse] = (await once(stalled, 'response')) as [IncomingMessage]
+  stalledResponse.on('error', () => {})
+  // A client that stops reading, as a browser tab frozen with its connection still open.
+  stalledResponse.pause()
+  t.after(async () => {
+    hub.close()
+    reading.close()
+    stalled.destroy()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  const [, stalledStream] = answered
+  // Enough to fill what the connection buffers on both sides, and then the hub's allowance.
+  for (let change = 0; change < 4000 && !stalledStream.destroyed; change++) {
+    liveChanged('download_job')
+    await reading.next()
+  }
+  assert.ok(stalledStream.destroyed, 'the stream the client stopped reading was ended')
+  liveChanged('download_job')
+  assert.equal((await reading.next()).event, 'download_job', 'and a stream read as it arrives stays open')
 })
 
 /** The next `log` or `log_reset` event of a stream that asked for log lines, past the snapshots it is also sent. */
