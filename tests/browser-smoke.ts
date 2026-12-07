@@ -498,6 +498,41 @@ const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing'
  * The status's download indicators, as the server derives them from its ledger: its revision follows every phase, and
  * its finished revision the downloads that completed.
  */
+/** The status the fixture reports, by a poll or as a status event. */
+const fixtureStatus = (): Status =>
+  ({
+    results_revision: String(revision),
+    running: false,
+    progress: 0,
+    total: 0,
+    message: 'Idle',
+    error: null,
+    cancelled: false,
+    trigger: null,
+    source_errors: {},
+    last_run: '2026-10-02 12:00:00',
+    next_check: null,
+    webhook_scan: { queued: false, due_at: null, sources: [] },
+    active_downloads: activeFixtureDownloads(),
+    active_download_job_id: bulkState.finished ? null : bulkState.id,
+    ...statusOverrides,
+  }) satisfies Status
+
+/** Whether the fixture serves the event stream; otherwise `/api/events` is not found and the page polls. */
+let eventStreamServed = false
+/** The event streams the fixture holds open. */
+const eventStreams = new Set<ServerResponse>()
+/** The fixture's status as one event of the stream. */
+const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus())}\n\n`
+/** Sends the fixture's status to every open event stream, as the server does when the status changes. */
+const sendStatusEvent = () => {
+  for (const stream of eventStreams) stream.write(statusEvent())
+}
+/** Ends every open event stream, as a dropped connection does. */
+const endEventStreams = () => {
+  for (const stream of eventStreams) stream.end()
+  eventStreams.clear()
+}
 const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
   return {
@@ -699,24 +734,17 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       if (statusFailure) {
         res.statusCode = 503
         response = { error: 'Fixture server unavailable' }
-      } else
-        response = {
-          results_revision: String(revision),
-          running: false,
-          progress: 0,
-          total: 0,
-          message: 'Idle',
-          error: null,
-          cancelled: false,
-          trigger: null,
-          source_errors: {},
-          last_run: '2026-10-02 12:00:00',
-          next_check: null,
-          webhook_scan: { queued: false, due_at: null, sources: [] },
-          active_downloads: activeFixtureDownloads(),
-          active_download_job_id: bulkState.finished ? null : bulkState.id,
-          ...statusOverrides,
-        } satisfies Status
+      } else response = fixtureStatus()
+    } else if (path === '/api/events' && eventStreamServed) {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+      })
+      eventStreams.add(res)
+      res.once('close', () => eventStreams.delete(res))
+      // Like the server, a new stream is sent the status at once.
+      res.write(statusEvent())
+      return
     } else if (path === '/api/results') {
       resultRequests++
       await resultsHeld
@@ -2492,6 +2520,60 @@ try {
       console.log(
         'PASS idle and scanning status polls that report no change re-render nothing on desktop and only the "Updated" time on a phone',
       )
+    }
+
+    {
+      // With the event stream served, scan progress arrives over it and the library polls no status meanwhile.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // A status read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const polledBefore = statusRequests
+      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime', trigger: 'manual' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Streamed anime')`)
+      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Next streamed anime' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Next streamed anime')`)
+      // Showing the tab would poll at once, and a running scan is polled every 1.5 seconds.
+      await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+      await pause(2000)
+      assert.equal(statusRequests, polledBefore, 'While the event stream is connected the library polls no status')
+
+      // The stream drops and cannot come back: the library polls the status again at once.
+      eventStreamServed = false
+      statusOverrides = { ...statusOverrides, message: 'Scanning Polled anime' }
+      endEventStreams()
+      await wait(`document.body.textContent.includes('Scanning Polled anime')`)
+      assert.ok(statusRequests > polledBefore, 'A dropped event stream resumes status polling')
+      console.log(
+        'PASS scan progress arrives over the event stream with no status polls, and polling resumes when it drops',
+      )
+
+      // With the events endpoint blocked, the library shows scan progress by polling.
+      eventStreamServed = true
+      await send('Network.enable')
+      await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime', trigger: 'manual' }
+      const requestsBefore = apiRequests.length
+      await reload()
+      await wait(`document.body.textContent.includes('Scanning Blocked anime')`)
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Still polled anime' }
+      await wait(`document.body.textContent.includes('Scanning Still polled anime')`)
+      assert.ok(
+        !apiRequests.slice(requestsBefore).some(request => request.path === '/api/events'),
+        'The blocked event stream never reached the server',
+      )
+      await send('Network.setBlockedURLs', { urls: [] })
+      await send('Network.disable')
+      eventStreamServed = false
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS with the event stream blocked the library still shows scan progress by polling')
     }
 
     await evaluate(
@@ -6519,6 +6601,7 @@ try {
     await once(browser, 'exit')
   }
   browser.stderr.destroy()
+  endEventStreams()
   await new Promise(resolve => server.close(resolve))
   // The browser can briefly retain profile handles after its main process exits.
   try {

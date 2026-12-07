@@ -43,9 +43,9 @@ export type ChangeResults = <T extends ResultsMutation>(
 ) => Promise<T>
 
 /**
- * Server state the whole app reads: scan status (polled), scan results (reloaded when their
- * revision changes) and configuration. All three are asked for together on mount; the results name
- * their revision, so the first status poll does not read them again. Every response is checked
+ * Server state the whole app reads: scan status (from the server's event stream, polled while it is not connected),
+ * scan results (reloaded when their revision changes) and configuration. All three are asked for together on mount;
+ * the results name their revision, so the first status read does not read them again. Every response is checked
  * against the request that is current when it arrives, so a slow answer never overwrites a newer one.
  *
  * A change the library makes to the results, such as marking release changes reviewed, goes through
@@ -124,8 +124,9 @@ export function useLibraryData() {
   )
 
   /**
-   * Takes the status one read answered; false once this read is no longer the current one. `statusPoll` runs it, so a
-   * background tab asks nothing after its first answer and polls at once when shown.
+   * Takes the status one read or status event answered; false once it is no longer the current one. `statusPoll` runs
+   * it, so while the event stream is connected each event is taken as it arrives, and otherwise a background tab asks
+   * nothing after its first answer and polls at once when shown.
    */
   const takeStatus = useCallback(
     async (polled: Status, { generation, changesBefore, changing }: StatusAsked): Promise<boolean> => {
@@ -174,7 +175,7 @@ export function useLibraryData() {
     return true
   }, [])
 
-  /** Drops the pending poll and starts a fresh polling chain right away. */
+  /** Drops the pending poll and starts a fresh polling chain right away; while the event stream is connected, nothing. */
   const restartPolling = useCallback(() => poll.current?.restart(), [])
 
   const loadConfig = useCallback(async () => {
