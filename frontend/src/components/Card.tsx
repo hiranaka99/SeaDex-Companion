@@ -22,6 +22,7 @@ import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { STATUS_PRESENTATION } from '../status-presentation'
 import TitleDetails, { detailsSectionId, jumpToDetails, POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
+import { watchOverflow } from '../overflow-watch'
 
 interface CardProps {
   active: boolean
@@ -80,12 +81,7 @@ function Card({
   useEffect(() => {
     const copy = copyRef.current
     if (!copy) return
-    const update = () => setCopyOverflows(copy.scrollHeight > copy.clientHeight + 1)
-    const observer = new ResizeObserver(update)
-    observer.observe(copy)
-    Array.from(copy.children).forEach(child => observer.observe(child))
-    update()
-    return () => observer.disconnect()
+    return watchOverflow(copy, setCopyOverflows)
   }, [group.title, titleKind])
 
   const handleOpenDetails = useCallback(() => {
