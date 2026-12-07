@@ -2,6 +2,7 @@ import { errorMessage } from '../shared/errors.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import timers from 'node:timers/promises'
 import { log } from './logging.js'
+import { forgetSonarrApiRootOf } from './sonarr-api-roots.js'
 
 export const SEADEX = 'https://seadex.moe/api'
 export const ANILIST = 'https://graphql.anilist.co'
@@ -19,7 +20,10 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
     Boolean(signal),
   )
   const signal = AbortSignal.any(signals)
-  return fetch(url, { ...init, redirect: 'manual', signal })
+  const response = await fetch(url, { ...init, redirect: 'manual', signal })
+  // A Sonarr that no longer has the API version it advertised, as after an upgrade, is asked for it again.
+  if (response.status === 404) forgetSonarrApiRootOf(url)
+  return response
 }
 
 /** What an API read takes: its URL, the API key, the request, and whether redirects to the same origin are followed. */
