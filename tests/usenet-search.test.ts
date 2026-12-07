@@ -1748,6 +1748,46 @@ test('a changed Prowlarr connection leaves no record, no stored NZB and no runni
   await assert.rejects(searchNzbBytes(changed, SOURCE.id, entryOf('first')), /no longer known/)
 })
 
+/** Has the runtime in use replaced by a new one, on the same paths, while it stores its next NZB. */
+function restartWhileStoring(): void {
+  const store = usenet.runtime.searchStore
+  const storeNzb = store.storeNzb.bind(store)
+  store.storeNzb = (bytes, sha) => {
+    const stored = storeNzb(bytes, sha)
+    usenet.restart()
+    return stored
+  }
+}
+
+test('a check whose runtime was replaced while its NZB was stored is discarded, not saved into the new one', async t => {
+  setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(EXACT_NZB) })
+  await searchSource(config(), SOURCE, TERMS)
+  assert.equal(usenet.runtime.flush(), true)
+  restartWhileStoring()
+  const outcome = await verifySource(config(), SOURCE, { limit: 1 })
+  assert.equal(outcome.cancelled, true)
+  assert.ok(record(), 'the new runtime read the record from disk')
+  assert.deepEqual(
+    record()!.candidates.map(candidate => candidate.check),
+    [undefined, undefined],
+  )
+})
+
+test('an NZB fetched again for a submission is not graded into a runtime that replaced its own', async t => {
+  let body = EXACT_NZB
+  setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(body) })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  const checked = record()!.candidates[0].check
+  assert.equal(checked?.proof, 'exact')
+  assert.equal(usenet.runtime.flush(), true)
+  fs.rmSync(usenet.paths.nzbs, { recursive: true, force: true })
+  // Other bytes that grade the same: stored under another hash, they would replace the check.
+  body = new TextEncoder().encode(`${new TextDecoder().decode(EXACT_NZB)}<!-- served by Geek -->`)
+  restartWhileStoring()
+  await assert.rejects(searchNzbBytes(config(), SOURCE.id, entryOf('first'), SOURCE.files), /no longer known/)
+  assert.deepEqual(record()!.candidates[0].check, checked)
+})
+
 test('records of sources that left the results are pruned with their NZBs', async t => {
   setup(
     t,
