@@ -3,6 +3,7 @@ import { errorMessage } from '../../../shared/errors.js'
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -247,6 +248,8 @@ function AnimeTab({
   const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
   const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
+  // The box echoes each keystroke at once; the cards, counts and summary follow the search a render later.
+  const shownSearch = useDeferredValue(search)
   const [reviewingChanges, setReviewingChanges] = useState(false)
   const reviewInFlight = useRef(false)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
@@ -259,7 +262,7 @@ function AnimeTab({
 
   useEffect(() => {
     if (!openResultKey) setPage(0)
-  }, [search, arr, statusFilter, sort, showUnseen, showEpisodes])
+  }, [shownSearch, arr, statusFilter, sort, showUnseen, showEpisodes])
 
   useEffect(() => {
     if (!filterRequest) return
@@ -301,13 +304,13 @@ function AnimeTab({
   } = useMemo(
     () =>
       libraryView(orderedTitles, {
-        search,
+        search: shownSearch,
         source: arr,
         statusFilter,
         episodes: showEpisodes,
         unseen: showUnseen,
       }),
-    [orderedTitles, search, arr, statusFilter, showEpisodes, showUnseen],
+    [orderedTitles, shownSearch, arr, statusFilter, showEpisodes, showUnseen],
   )
 
   const handleReviewChanges = useCallback(
@@ -429,7 +432,7 @@ function AnimeTab({
   ]
   const activeOptions = [arr, showUnseen || sort === 'recommended' ? '' : SORT_LABEL[sort]].filter(Boolean)
   const activeFilters = [
-    search.trim() ? `Search: ${search.trim()}` : '',
+    shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
     ...activeOptions,
     statusFilter ? statusFilters.find(filter => filter.value === statusFilter)?.label : '',
     showEpisodes ? 'Episodes missing' : '',
@@ -764,7 +767,7 @@ function AnimeTab({
           >
             <span className="min-w-0 flex-1 wrap-anywhere">
               {[
-                search.trim() ? `Search: ${search.trim()}` : '',
+                shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
                 ...activeOptions,
                 showEpisodes ? 'Episodes missing' : '',
               ]
