@@ -132,6 +132,9 @@ interface Ledger {
 }
 
 let ledger: Ledger | null = null
+/** Counts ledger publications; with the boot ID it names one ledger state of this server run. */
+let publications = 0
+const bootId = randomUUID()
 
 const now = () => new Date().toISOString()
 
@@ -456,6 +459,7 @@ function freeze<T>(value: T): T {
 
 function publish(file: RecordFile): Ledger {
   freeze(file)
+  publications += 1
   return { file, byId: new Map(file.records.map(record => [record.id, record])) }
 }
 
@@ -657,6 +661,12 @@ export function widenDownloadRecord(
 /** The record with this ID, removed or not, as the ledger holds it: frozen, so it cannot be changed by accident. */
 export function findDownloadRecord(id: string): OwnedDownloadRecord | null {
   return current().byId.get(id) ?? null
+}
+
+/** Changes whenever the ledger does: a download sent, its phase or import changed, or its record removed. */
+export function ledgerRevision(): string {
+  current()
+  return `${bootId}:${publications}`
 }
 
 /** The records without a removal audit, as the ledger holds them: frozen, so they cannot be changed by accident. */

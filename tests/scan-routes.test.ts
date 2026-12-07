@@ -8,6 +8,9 @@ import { createScanRoutes } from '../server/scan-routes.js'
 import { getState, setState } from '../server/scan-state.js'
 import type { ScanScope, ScanTrigger } from '../server/types.js'
 import { seasonResult, seedResults } from './support/results.js'
+import { addDownloadRecord, markDownloadRemoved, setDownloadPhase } from '../server/download-store.js'
+import { downloadJobs } from '../server/download-jobs.js'
+import type { Status } from '../shared/contracts.js'
 
 /** Posts a manual scan request with `body` to the scan route, and returns what it answered and every scan it started. */
 async function postScan(body?: unknown) {
@@ -78,4 +81,73 @@ test('a malformed or unknown library key is refused and starts no scan', async (
     assert.deepEqual(answer.started, [], `${libraryKey} starts no scan`)
     assert.equal(answer.running, false)
   }
+})
+
+/** What the status route answers now. */
+async function getStatus(): Promise<Status> {
+  let body: Status | undefined
+  const response = {
+    writeHead: () => {},
+    end: (data: Buffer) => {
+      body = JSON.parse(data.toString('utf8')) as Status
+    },
+  } as unknown as ServerResponse
+  const url = new URL('http://companion.test/api/status')
+  await routeTable(createScanRoutes())
+    .match('GET', url.pathname)!
+    .route.handle({ request: Readable.from([]) as never, response, url, params: [] })
+  return body!
+}
+
+test('the status reports how many downloads are active and changes its download revision with the ledger', async () => {
+  const before = await getStatus()
+  assert.equal(typeof before.active_downloads?.count, 'number')
+  const record = addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint: 'status-test',
+    state: 'accepted',
+    source_hash: 'e'.repeat(40),
+    category: 'anime',
+  })
+  try {
+    const sent = await getStatus()
+    assert.equal(sent.active_downloads?.count, before.active_downloads!.count + 1, 'a sent download is active')
+    assert.notEqual(sent.active_downloads?.revision, before.active_downloads?.revision)
+    setDownloadPhase(record.id, 'downloading')
+    const downloading = await getStatus()
+    assert.equal(downloading.active_downloads?.count, before.active_downloads!.count + 1)
+    setDownloadPhase(record.id, 'complete')
+    const complete = await getStatus()
+    assert.equal(complete.active_downloads?.count, before.active_downloads!.count, 'a finished download is not active')
+    assert.notEqual(complete.active_downloads?.revision, downloading.active_downloads?.revision)
+    markDownloadRemoved(record.id)
+    const removed = await getStatus()
+    assert.notEqual(removed.active_downloads?.revision, complete.active_downloads?.revision)
+  } finally {
+    markDownloadRemoved(record.id)
+  }
+})
+
+test('the status names the bulk download job while it runs, and no job once it finished', async () => {
+  downloadJobs.restore()
+  assert.equal((await getStatus()).active_download_job_id, null)
+  const job = downloadJobs.begin(
+    [{ key: 'show-1', release: 0 }],
+    [
+      {
+        unit_id: 'torrent:status',
+        protocol: 'torrent',
+        source_hash: 'f'.repeat(40),
+        label: 'Show',
+        selections: [{ key: 'show-1', release: 0 }],
+      },
+    ],
+  )
+  try {
+    assert.equal((await getStatus()).active_download_job_id, job.id)
+  } finally {
+    downloadJobs.finish(job.id)
+  }
+  assert.equal((await getStatus()).active_download_job_id, null)
 })

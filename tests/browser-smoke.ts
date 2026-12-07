@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
+  ActiveDownloads,
   ConfigUpdate,
   PublicArrInstance,
   IgnoreRuleChange,
@@ -485,6 +486,22 @@ let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
+/** What the fixture's download clients hold now, as a progress read reports it. */
+const fixtureDownloads = (): Record<string, DownloadProgress> => ({
+  ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
+  // The server derives its cancellation list from this same progress read.
+  ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
+})
+/** The phases `movingPhase` counts active; the shared module itself does not load in this script. */
+const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing', 'unpacking', 'post_processing'])
+/** The status's download indicators, as the server derives them from its ledger: its revision follows every phase. */
+const activeFixtureDownloads = (): ActiveDownloads => {
+  const downloads = Object.values(fixtureDownloads())
+  return {
+    count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
+    revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+  }
+}
 let holdNextAvailability = false
 let releaseAvailability: (() => void) | null = null
 /** Lets the held availability response go out. */
@@ -689,6 +706,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           last_run: '2026-10-02 12:00:00',
           next_check: null,
           webhook_scan: { queued: false, due_at: null, sources: [] },
+          active_downloads: activeFixtureDownloads(),
+          active_download_job_id: bulkState.finished ? null : bulkState.id,
           ...statusOverrides,
         } satisfies Status
     } else if (path === '/api/results') {
@@ -793,14 +812,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         } satisfies IgnoreRuleChange
       }
     } else if (path === '/api/downloads')
-      response = {
-        ok: true,
-        downloads: {
-          ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
-          // The server derives its cancellation list from this same progress read.
-          ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
-        },
-      } satisfies AllDownloadProgress
+      response = { ok: true, downloads: fixtureDownloads() } satisfies AllDownloadProgress
     else if (path === '/api/logs') {
       if (logFailure) {
         res.statusCode = 503
@@ -1278,6 +1290,8 @@ const renderRecorder = `(() => {
     if (card) return 'card ' + card.dataset.libraryKey
     const historyScan = element.closest('[data-history-scan]')
     if (historyScan) return 'scan ' + historyScan.dataset.historyScan
+    const settingsPanel = element.closest('[data-settings-tab]')
+    if (settingsPanel) return 'settings-panel ' + settingsPanel.dataset.settingsTab
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
     return element.tagName.toLowerCase() + (className ? '.' + className : '')
   }
@@ -3804,6 +3818,86 @@ try {
     saveDelay = 0
     console.log('PASS pending settings save protects newer edits')
 
+    // Typing and toggling re-render only the panel being edited; the six other panels stay mounted and untouched.
+    // The first keystroke makes the draft unsaved, which other panels show, so the recording starts after it.
+    const settingsPanelsRendered = (renders: string[]) =>
+      [...new Set(renders.filter(where => where.startsWith('settings-panel ')))].sort()
+    assert.equal(
+      await evaluate(`document.querySelectorAll('[data-settings-tab]').length`),
+      7,
+      'Every settings panel stays mounted',
+    )
+    await fill('input[name=sonarr_url]', 'http://typing.local')
+    await wait(`document.body.textContent.includes('Unsaved changes')`)
+    const typingRenders = await recordRenders(async () => {
+      await fill('input[name=sonarr_url]', 'http://typing.local/library')
+      await pause(100)
+    })
+    assert.deepEqual(
+      settingsPanelsRendered(typingRenders),
+      ['settings-panel library'],
+      'Typing in a library field re-renders the library panel alone',
+    )
+    await openSettingsTab('Notifications')
+    const discordSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Discord notifications')`
+    const toggleRenders = await recordRenders(async () => {
+      await evaluate(`${discordSwitch}.click()`)
+      await wait(`${discordSwitch}.getAttribute('aria-checked') === 'true'`)
+      await pause(100)
+    })
+    assert.deepEqual(
+      settingsPanelsRendered(toggleRenders),
+      ['settings-panel notifications'],
+      'Toggling a notification setting re-renders the notifications panel alone',
+    )
+    await evaluate(`${discordSwitch}.click()`)
+    await fill('input[name=sonarr_url]', 'http://next.local')
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+
+    // A schedule time keeps its input, and with it focus and the cursor, while it is edited.
+    await openSettingsTab('Automation')
+    const scheduleSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic scans')`
+    await evaluate(`${scheduleSwitch}.click()`)
+    await wait(`[...document.querySelectorAll('select')].some(select => select.value === 'interval')`)
+    const scheduleMode = `[...document.querySelectorAll('select')].find(select => select.querySelector('option[value=daily]'))`
+    await evaluate(
+      `(() => { const select = ${scheduleMode}; select.value = 'daily'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
+    )
+    await wait(`document.querySelector('input[aria-label="Scan time"]')?.value === '03:00'`)
+    await evaluate(
+      `(() => { window.__scheduleTime = document.querySelector('input[aria-label="Scan time"]'); window.__scheduleTime.focus() })()`,
+    )
+    await fill('input[aria-label="Scan time"]', '04:30')
+    await wait(`document.querySelector('input[aria-label="Scan time"]').value === '04:30'`)
+    assert.ok(
+      await evaluate(
+        `window.__scheduleTime.isConnected && document.activeElement === window.__scheduleTime && document.querySelector('input[aria-label="Scan time"]') === window.__scheduleTime`,
+      ),
+      'Editing a schedule time keeps focus in the same input',
+    )
+    await fill('input[aria-label="Scan time"]', '03:00')
+    await fill('input[placeholder="America/New_York"]', 'UTC')
+    await evaluate(
+      `(() => { const select = ${scheduleMode}; select.value = 'interval'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
+    )
+    await evaluate(`${scheduleSwitch}.click()`)
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+
+    // The confirmation dialogs are mounted only while they are open.
+    await openSettingsTab('Library sources')
+    assert.equal(
+      await evaluate(`document.querySelectorAll('dialog').length`),
+      0,
+      'No confirmation dialog is in the page before one is opened',
+    )
+    await evaluate(`document.querySelector('[aria-label="Clear stored sonarr key"]').click()`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Clear stored credential?')`)
+    await click('Cancel')
+    await wait(`document.querySelectorAll('dialog').length === 0`)
+    console.log(
+      'PASS settings typing re-renders only the active panel, schedule times keep focus, and confirmation dialogs mount on demand',
+    )
+
     // Switching settings tabs keeps the strip's one ResizeObserver, slides the indicator on the compositor, and
     // reuses Prowlarr's search status; a save reads it again.
     const configBeforeTabs = config
@@ -4496,8 +4590,11 @@ try {
       'An errored row announces itself',
     )
     progressMode = 'complete'
+    // Nothing moves while a download is in error, so the client is read at the idle pace; a refresh reads it now.
+    await refreshDownloadProgress()
     await wait(`!document.querySelector('[aria-label="Active downloads"]')`)
     progressMode = 'absent'
+    await refreshDownloadProgress()
     await click('Scan history')
     await click('Example anime')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Correct match')`)
