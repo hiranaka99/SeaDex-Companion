@@ -88,8 +88,9 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
         } else if (!previous) {
           animation = card.animate(
             [
-              { opacity: 0.72, clipPath: 'inset(0 0 12px 0 round 14px)' },
-              { opacity: 1, clipPath: 'inset(0 round 14px)' },
+              // Compositor-only properties: a reveal never repaints or re-lays out the card.
+              { opacity: 0.72, transform: 'translateY(12px)' },
+              { opacity: 1, transform: 'translateY(0)' },
             ],
             { duration: 180, delay: Math.min(revealIndex++ * 18, 72), easing: EASE, fill: 'backwards' },
           )

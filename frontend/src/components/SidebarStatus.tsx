@@ -4,6 +4,7 @@ import { displayDateTime } from '../datetime'
 import { usenetPauseText } from '../utils'
 import { sweepProgress } from '../usenet-review'
 import Icon from './Icons'
+import ProgressFill from './ProgressFill'
 import { bulkOperationSummary, bulkOperationTitle, isScanNoticeVisible } from './OperationCenter'
 import { useBulkOperation } from '../useBulkOperation'
 
@@ -193,10 +194,7 @@ export default function SidebarStatus({
           </div>
           {status.running && (
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <div
-                className="h-full rounded-full bg-accent transition-[width] duration-500"
-                style={{ width: `${Math.max(progress, status.total ? 2 : 0)}%` }}
-              />
+              <ProgressFill percent={Math.max(progress, status.total ? 2 : 0)} className="bg-accent" />
             </div>
           )}
           {status.running && (
@@ -310,10 +308,7 @@ export default function SidebarStatus({
           </div>
           {bulk.phase === 'running' && bulk.total > 0 && (
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <div
-                className="h-full rounded-full bg-linear-to-r from-accent to-good transition-[width] duration-500"
-                style={{ width: `${Math.max(bulkProgress, 2)}%` }}
-              />
+              <ProgressFill percent={Math.max(bulkProgress, 2)} className="bg-linear-to-r from-accent to-good" />
             </div>
           )}
           {onReviewBulk && (
@@ -368,10 +363,7 @@ export default function SidebarStatus({
             </span>
           </div>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-panel-raised">
-            <div
-              className="h-full rounded-full bg-sky transition-[width] duration-500"
-              style={{ width: `${Math.max(usenetProgress, 2)}%` }}
-            />
+            <ProgressFill percent={Math.max(usenetProgress, 2)} className="bg-sky" />
           </div>
           <div className="mt-1 text-[0.6875rem] text-muted-dim">{usenetPauseText(usenet!.paused) ?? sweep!.detail}</div>
         </div>

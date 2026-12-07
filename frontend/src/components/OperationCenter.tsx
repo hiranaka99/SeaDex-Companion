@@ -4,8 +4,10 @@ import { displayDateTime } from '../datetime'
 import { usenetPauseText } from '../utils'
 import { sweepProgress } from '../usenet-review'
 import Icon from './Icons'
+import ProgressFill from './ProgressFill'
 import type { BulkOperationState } from '../bulk-operation'
 import { useBulkOperation } from '../useBulkOperation'
+import { useMobileLayout } from '../useMediaQuery'
 
 interface Props {
   status: Status
@@ -49,7 +51,7 @@ export function bulkOperationSummary(bulk: BulkOperationState): string {
   return bulk.phase === 'error' ? 'Review the error details before retrying.' : bulk.message
 }
 
-/** Mobile operations banner (<= 900px); on desktop all operation notices render in SidebarStatus. */
+/** Mobile operations banner (below 900px), mounted only there; on desktop all operation notices render in SidebarStatus. */
 export default function OperationCenter({
   status,
   scanCompleted,
@@ -61,12 +63,13 @@ export default function OperationCenter({
   onDismissScan,
 }: Props) {
   const bulkOperation = useBulkOperation()
+  const mobile = useMobileLayout()
   const bulk = bulkOperation.operation
   const onDismissBulk = bulkOperation.dismiss
   const onReviewBulk = bulkOperation.reviewAvailable ? bulkOperation.requestReview : undefined
   const scanVisible = isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)
   const usenet = status.usenet_prefetch
-  if (!scanVisible && !bulk && !usenet?.running) return null
+  if (!mobile || (!scanVisible && !bulk && !usenet?.running)) return null
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
   const bulkProgress = bulk?.total ? Math.min(100, Math.round((bulk.settled / bulk.total) * 100)) : 0
   /** The hash lookups, then the Prowlarr search that follows them. */
@@ -74,7 +77,7 @@ export default function OperationCenter({
 
   return (
     <section
-      className="operation-center sticky top-0 z-40 mb-5 hidden divide-y divide-line rounded-card border border-line bg-canvas-soft px-4 max-[900px]:block"
+      className="operation-center sticky top-0 z-40 mb-5 divide-y divide-line rounded-card border border-line bg-canvas-soft px-4"
       aria-label="Application operations"
     >
       {scanVisible && (
@@ -197,10 +200,7 @@ export default function OperationCenter({
           )}
           {status.running && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <div
-                className="h-full rounded-full bg-accent transition-[width] duration-500"
-                style={{ width: `${Math.max(progress, status.total ? 2 : 0)}%` }}
-              />
+              <ProgressFill percent={Math.max(progress, status.total ? 2 : 0)} className="bg-accent" />
             </div>
           )}
         </div>
@@ -219,9 +219,9 @@ export default function OperationCenter({
             </span>
           </div>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-panel-raised">
-            <div
-              className="h-full rounded-full bg-sky transition-[width] duration-500"
-              style={{ width: `${Math.max(sweep.total ? Math.round((sweep.checked / sweep.total) * 100) : 0, 2)}%` }}
+            <ProgressFill
+              percent={Math.max(sweep.total ? Math.round((sweep.checked / sweep.total) * 100) : 0, 2)}
+              className="bg-sky"
             />
           </div>
           {usenetPauseText(usenet.paused) && (
@@ -307,10 +307,7 @@ export default function OperationCenter({
           )}
           {bulk.phase === 'running' && bulk.total > 0 && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <div
-                className="h-full rounded-full bg-linear-to-r from-accent to-good transition-[width] duration-500"
-                style={{ width: `${Math.max(bulkProgress, 2)}%` }}
-              />
+              <ProgressFill percent={Math.max(bulkProgress, 2)} className="bg-linear-to-r from-accent to-good" />
             </div>
           )}
         </div>

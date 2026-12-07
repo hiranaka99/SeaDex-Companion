@@ -57,7 +57,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               key={item.id}
               role={item.tone === 'error' ? 'alert' : 'status'}
               className={cx(
-                'pointer-events-auto flex animate-rise items-start gap-3 rounded-xl border bg-panel-raised/95 px-4 py-3 text-sm text-ink shadow-card backdrop-blur-xl',
+                'pointer-events-auto flex animate-rise items-start gap-3 rounded-xl border bg-panel-raised/95 px-4 py-3 text-sm text-ink shadow-card',
                 item.tone === 'success' && 'border-good/35',
                 item.tone === 'error' && 'border-bad/35',
                 item.tone === 'info' && 'border-accent/35',

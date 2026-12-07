@@ -3,6 +3,7 @@ import type { Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel } from '../utils'
 import { buttonBase, cx, downloadTextTone } from '../styles'
 import Icon from './Icons'
+import ProgressFill from './ProgressFill'
 import { DownloadActions, ImportStatusLine } from './DownloadsPanel'
 import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '../download-entry'
 import type { DownloadProtocol } from '../api'
@@ -884,10 +885,7 @@ export default function ReleaseDetails({ result: r, release: rel, row, dispatch 
               aria-valuetext={`${overall.phaseSummary} · ${overall.percent.toFixed(1)}%`}
               className="h-1.5 overflow-hidden rounded-full bg-panel-raised"
             >
-              <div
-                className="h-full rounded-full bg-accent transition-[width] duration-500"
-                style={{ width: `${Math.max(overall.percent, 2)}%` }}
-              />
+              <ProgressFill percent={Math.max(overall.percent, 2)} className="bg-accent" />
             </div>
           )}
           {(overall.speed > 0 || overall.unknown > 0) && (
@@ -953,11 +951,12 @@ export default function ReleaseDetails({ result: r, release: rel, row, dispatch 
             aria-valuetext={`${phaseLabel(transfer.phase)} · ${percent.toFixed(1)}%`}
             className="h-1.5 overflow-hidden rounded-full bg-panel-raised"
           >
-            <div
-              className="h-full rounded-full bg-accent transition-[width] duration-500"
-              style={{
-                width: `${Math.max(percent, transfer.phase === 'queued' || transfer.phase === 'acceptance_unknown' ? 2 : 0)}%`,
-              }}
+            <ProgressFill
+              percent={Math.max(
+                percent,
+                transfer.phase === 'queued' || transfer.phase === 'acceptance_unknown' ? 2 : 0,
+              )}
+              className="bg-accent"
             />
           </div>
         )}
