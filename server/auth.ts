@@ -5,6 +5,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { Algorithm, hash, verify } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
 import { dirname, join } from 'node:path'
+import { fileVersion, fileVersionAsync } from './file-version.js'
 import { DATA_DIR } from './paths.js'
 import { HttpError } from './http-error.js'
 import { clientAddress } from './http-response.js'
@@ -86,8 +87,61 @@ function saveSessions(): void {
 
 const sessions = loadSessions()
 const loginLimits = new Map<string, LoginLimit>()
+/** Sign-ins from each address still being verified, each settling once its outcome is recorded. */
+const loginsVerifying = new Map<string, Set<Promise<void>>>()
 const setupLimits = new Map<string, LoginLimit>()
+/** Taken by whatever writes the auth file: setup, an account change and the migration of a legacy record. */
 let accountQueue: Promise<void> = Promise.resolve()
+
+/** What the app last saw of the auth file: its version, empty while it does not exist, and once read its record. */
+interface AuthFileView {
+  version: string
+  record?: StoredAuthRecord
+}
+
+let authFile: AuthFileView | undefined
+/** Moves with every change of the auth file the app sees or makes, so a check started before it is ignored. */
+let authFileChange = 0
+let authFileChecking = false
+
+function noteAuthFile(version: string, record?: StoredAuthRecord): AuthFileView {
+  authFileChange += 1
+  return (authFile = { version, record })
+}
+
+/** The auth file as it is on disk now: one stat, and the record dropped when the file changed. */
+function checkAuthFile(): AuthFileView {
+  const version = fileVersion(AUTH_FILE)
+  return authFile?.version === version ? authFile : noteAuthFile(version)
+}
+
+/**
+ * Whether the auth file existed when last seen, without touching the disk. A check in the background notices a
+ * file removed or replaced by hand (account recovery) for the requests that follow.
+ */
+function authFileSeen(): boolean {
+  if (!authFile) return checkAuthFile().version !== ''
+  if (!authFileChecking) {
+    authFileChecking = true
+    const change = authFileChange
+    void fileVersionAsync(AUTH_FILE).then(version => {
+      authFileChecking = false
+      if (change === authFileChange && authFile?.version !== version) noteAuthFile(version)
+    })
+  }
+  return authFile.version !== ''
+}
+
+/** The stored account, read from disk only when the file changed since it was last read; null while there is none. */
+function storedAuthRecord(): StoredAuthRecord | null {
+  const file = checkAuthFile()
+  if (!file.version) return null
+  return (file.record ??= loadAuthRecord())
+}
+
+function sameRecord(left: StoredAuthRecord | null, right: StoredAuthRecord): boolean {
+  return left?.username === right.username && left.password_hash === right.password_hash
+}
 
 async function withAccountLock<T>(operation: () => Promise<T>): Promise<T> {
   const previous = accountQueue
@@ -118,6 +172,7 @@ async function createAuthRecord(username: string, password: string): Promise<Aut
 
 function saveAuthRecord(record: AuthRecord): void {
   writeJsonAtomic(AUTH_FILE, record, true, 0o600)
+  noteAuthFile(fileVersion(AUTH_FILE), record)
 }
 
 async function verifyPassword(record: StoredAuthRecord, password: string): Promise<boolean> {
@@ -169,8 +224,8 @@ function requestToken(request: IncomingMessage): string | null {
   return null
 }
 
-function authenticatedUsername(request: IncomingMessage): string | null {
-  if (!existsSync(AUTH_FILE)) return null
+/** The username of the request's live session, whether or not the account still exists. */
+function sessionUsername(request: IncomingMessage): string | null {
   const token = requestToken(request)
   if (!token) return null
   const session = sessions.get(token)
@@ -190,16 +245,41 @@ function createSession(username: string): string {
   return token
 }
 
-function checkLoginLimit(address: string): void {
-  const now = Date.now()
+function failedLogins(address: string): number {
   const limit = loginLimits.get(address)
-  if (!limit || limit.resetAt <= now) {
+  if (!limit || limit.resetAt <= Date.now()) {
     loginLimits.delete(address)
-    return
+    return 0
   }
-  if (limit.attempts >= LOGIN_ATTEMPTS_PER_WINDOW) {
-    const minutes = Math.max(1, Math.ceil((limit.resetAt - now) / 60_000))
-    throw new AuthError(429, `Too many login attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`)
+  return limit.attempts
+}
+
+function checkLoginLimit(address: string): void {
+  if (failedLogins(address) < LOGIN_ATTEMPTS_PER_WINDOW) return
+  const minutes = Math.max(1, Math.ceil((loginLimits.get(address)!.resetAt - Date.now()) / 60_000))
+  throw new AuthError(429, `Too many login attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`)
+}
+
+/**
+ * Waits until a sign-in from `address` may be verified, and resolves to the call that ends its turn once its outcome
+ * is recorded. Sign-ins verify in parallel, but those still being verified count against the limit as if they were
+ * going to fail: a burst of wrong passwords cannot run past it, while correct ones beyond it wait their turn.
+ */
+async function admitLogin(address: string): Promise<() => void> {
+  for (;;) {
+    checkLoginLimit(address)
+    const verifying = loginsVerifying.get(address) ?? new Set<Promise<void>>()
+    if (failedLogins(address) + verifying.size < LOGIN_ATTEMPTS_PER_WINDOW) {
+      const turn = Promise.withResolvers<void>()
+      verifying.add(turn.promise)
+      loginsVerifying.set(address, verifying)
+      return () => {
+        verifying.delete(turn.promise)
+        if (loginsVerifying.get(address) === verifying && !verifying.size) loginsVerifying.delete(address)
+        turn.resolve()
+      }
+    }
+    await Promise.race(verifying)
   }
 }
 
@@ -231,13 +311,13 @@ function checkSetupLimit(address: string): void {
 }
 
 export function authState(request: IncomingMessage): AuthState {
-  const setupRequired = !existsSync(AUTH_FILE)
-  const username = setupRequired ? null : authenticatedUsername(request)
+  const setupRequired = checkAuthFile().version === ''
+  const username = setupRequired ? null : sessionUsername(request)
   return { setup_required: setupRequired, authenticated: username !== null, username }
 }
 
 export function isAuthenticated(request: IncomingMessage): boolean {
-  return authenticatedUsername(request) !== null
+  return authFileSeen() && sessionUsername(request) !== null
 }
 
 export async function setupAccount(
@@ -253,7 +333,7 @@ async function setupAccountLocked(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  if (existsSync(AUTH_FILE)) throw new AuthError(409, 'An administrator account already exists')
+  if (checkAuthFile().version) throw new AuthError(409, 'An administrator account already exists')
   const address = clientAddress(request)
   checkSetupLimit(address)
   recordSetupAttempt(address)
@@ -267,43 +347,66 @@ async function setupAccountLocked(
       throw new AuthError(409, 'An administrator account already exists')
     throw error
   }
+  noteAuthFile(fileVersion(AUTH_FILE), record)
   setupLimits.delete(address)
+  // Sessions of an account removed by hand end with it; the new session is saved with them gone.
   sessions.clear()
-  saveSessions()
   return { token: createSession(username), username }
 }
 
+/** The last legacy record migrated, by its hash, and the record that replaced it. */
+let lastMigration: { from: string; to: AuthRecord } | undefined
+
+/**
+ * Rewrites a legacy record verified with `password` as Argon2id, once however many sign-ins verified it, and
+ * resolves to the record that replaced it, or null when something else rewrote it meanwhile.
+ */
+function migrateLegacyRecord(verified: LegacyAuthRecord, password: string): Promise<AuthRecord | null> {
+  return withAccountLock(async () => {
+    if (lastMigration?.from === verified.password_hash) return lastMigration.to
+    if (!sameRecord(storedAuthRecord(), verified)) return null
+    const record = await createAuthRecord(verified.username, password)
+    saveAuthRecord(record)
+    lastMigration = { from: verified.password_hash, to: record }
+    return record
+  })
+}
+
+/**
+ * Checks a username and password against the stored account, without waiting for other sign-ins, and resolves to
+ * the username. A legacy record is migrated once verified. The account is checked again once verification ends, so
+ * credentials changed meanwhile are refused: whatever the caller does next with the answer, it does before any
+ * later change, which then undoes it.
+ */
 export async function verifyLoginCredentials(
   request: IncomingMessage,
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<string> {
-  return withAccountLock(() => verifyLoginCredentialsLocked(request, usernameValue, passwordValue))
-}
-
-async function verifyLoginCredentialsLocked(
-  request: IncomingMessage,
-  usernameValue: unknown,
-  passwordValue: unknown,
-): Promise<string> {
-  if (!existsSync(AUTH_FILE)) throw new AuthError(409, 'Create the administrator account first')
+  if (!checkAuthFile().version) throw new AuthError(409, 'Create the administrator account first')
   const address = clientAddress(request)
-  checkLoginLimit(address)
-  const username = String(usernameValue ?? '').trim()
-  const password = String(passwordValue ?? '')
-  if (username.length > 64 || password.length > 1024) {
-    recordFailedLogin(address)
-    throw new AuthError(401, 'Invalid username or password')
+  const endTurn = await admitLogin(address)
+  try {
+    const username = String(usernameValue ?? '').trim()
+    const password = String(passwordValue ?? '')
+    if (username.length > 64 || password.length > 1024) {
+      recordFailedLogin(address)
+      throw new AuthError(401, 'Invalid username or password')
+    }
+    const record = storedAuthRecord()
+    if (!record) throw new AuthError(409, 'Create the administrator account first')
+    const validHash = await verifyPassword(record, password)
+    if (username !== record.username || !validHash) {
+      recordFailedLogin(address)
+      throw new AuthError(401, 'Invalid username or password')
+    }
+    loginLimits.delete(address)
+    const verified = record.version === 1 ? await migrateLegacyRecord(record, password) : record
+    if (!verified || !sameRecord(storedAuthRecord(), verified)) throw new AuthError(401, 'Invalid username or password')
+    return record.username
+  } finally {
+    endTurn()
   }
-  const record = loadAuthRecord()
-  const validHash = await verifyPassword(record, password)
-  if (username !== record.username || !validHash) {
-    recordFailedLogin(address)
-    throw new AuthError(401, 'Invalid username or password')
-  }
-  if (record.version === 1) saveAuthRecord(await createAuthRecord(record.username, password))
-  loginLimits.delete(address)
-  return record.username
 }
 
 export async function login(
@@ -311,10 +414,8 @@ export async function login(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  return withAccountLock(async () => {
-    const username = await verifyLoginCredentialsLocked(request, usernameValue, passwordValue)
-    return { token: createSession(username), username }
-  })
+  const username = await verifyLoginCredentials(request, usernameValue, passwordValue)
+  return { token: createSession(username), username }
 }
 
 export async function updateAccount(
@@ -332,11 +433,11 @@ async function updateAccountLocked(
   usernameValue: unknown,
   newPasswordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  const activeUsername = authenticatedUsername(request)
-  if (!activeUsername) throw new AuthError(401, 'Authentication required')
+  if (!isAuthenticated(request)) throw new AuthError(401, 'Authentication required')
   const currentPassword = String(currentPasswordValue ?? '')
   if (!currentPassword) throw new AuthError(400, 'Current password is required')
-  const current = loadAuthRecord()
+  const current = storedAuthRecord()
+  if (!current) throw new AuthError(401, 'Authentication required')
   if (!(await verifyPassword(current, currentPassword))) {
     throw new AuthError(401, 'Current password is incorrect')
   }
