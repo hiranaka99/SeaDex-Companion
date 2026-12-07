@@ -294,6 +294,29 @@ test('settling the imports of several downloads writes the ledger once', async (
   assert.equal((await countLedgerWrites(() => settleImports([holdingBest()]))).writes, 0)
 })
 
+test('each download is settled by the results of its own title and season', () => {
+  const season = (key: string, number: number) => ({ key, season: number, part: '', group: 'Best' })
+  const first = record({ library: [season('Sonarr:item10', 1)] })
+  const second = record({ source_hash: 'b'.repeat(40), library: [season('Sonarr:item10', 2)] })
+  const both = record({
+    source_hash: 'c'.repeat(40),
+    library: [season('Sonarr:item10', 1), season('Sonarr:item10', 2)],
+  })
+  const elsewhere = record({ source_hash: 'd'.repeat(40), library: [season('Sonarr:item11', 1)] })
+  for (const download of [first, second, both, elsewhere]) setDownloadPhase(download.id, 'complete')
+  const results = [
+    result({ library_key: 'Sonarr:item11', season: 2, have: ['Best'] }),
+    holdingBest(),
+    result({ key: 'Sonarr:42:2:Best', season: 2 }),
+    holdingBest({ key: 'Sonarr:42:2:Best', season: 2 }),
+  ]
+  assert.equal(settleImports(results), 1, 'The first result of a season is the one that counts')
+  assert.deepEqual(
+    [first, second, both, elsewhere].map(download => tracking(download.id).state),
+    ['imported', 'pending', 'pending', 'pending'],
+  )
+})
+
 test('a follow-up pass over several downloads writes the ledger once', async () => {
   const { state, tick } = harness(Date.now())
   const downloads = [record(), record({ source_hash: 'b'.repeat(40) })]
@@ -391,6 +414,55 @@ test('each instance is asked about its own downloads, and failures wait instead 
   await tick()
   assert.deepEqual(state.scans, ['uhd4k:7'])
   assert.equal(tracking(orphan.id).state, 'pending', 'A download of a removed instance is left alone')
+})
+
+test('the queues of several instances are read together, and one failing leaves the others settled', async () => {
+  const start = Date.now()
+  const { state } = harness(start)
+  const sonarr = record()
+  const uhd = record({
+    source_hash: 'c'.repeat(40),
+    library: [{ key: 'Sonarr@uhd4k:item7', season: 1, part: '', group: 'Best' }],
+  })
+  setDownloadPhase(sonarr.id, 'complete')
+  setDownloadPhase(uhd.id, 'complete')
+  state.now += 3 * MINUTE
+  let inFlight = 0
+  let mostInFlight = 0
+  const failing = new Set(['uhd4k'])
+  const queues: Record<string, ArrQueueItem[]> = {
+    sonarr: [{ downloadId: hash, state: 'importBlocked', status: 'warning', messages: ['No files found'] }],
+    uhd4k: [],
+  }
+  const dependencies: FollowDependencies = {
+    readProgress: async () => {},
+    readQueue: async instance => {
+      inFlight += 1
+      mostInFlight = Math.max(mostInFlight, inFlight)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      inFlight -= 1
+      if (failing.has(instance.id)) throw new Error('HTTP 503')
+      return queues[instance.id]
+    },
+    requestScan: (instance, itemId) => state.scans.push(`${instance.id}:${itemId}`),
+    notify: async () => true,
+    scanRunning: () => false,
+    now: () => state.now,
+  }
+  await followImports(config, dependencies)
+  assert.equal(mostInFlight, 2, 'Both queues are read at the same time')
+  assert.deepEqual([tracking(sonarr.id).state, tracking(sonarr.id).message], ['blocked', 'No files found'])
+  assert.deepEqual(
+    [tracking(uhd.id).state, tracking(uhd.id).rescans],
+    ['pending', undefined],
+    'An unreadable queue decides nothing',
+  )
+  failing.clear()
+  state.now += 6 * MINUTE
+  mostInFlight = 0
+  await followImports(config, dependencies)
+  assert.deepEqual(state.scans, ['uhd4k:7'], 'The failed instance is read again once its wait is over')
+  assert.equal(tracking(sonarr.id).state, 'blocked')
 })
 
 test('import problems are only sent when that notification is enabled', async () => {

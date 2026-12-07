@@ -2,16 +2,16 @@
  * The current results: the one owner of the scan results every reader sees, in memory and in
  * `last_results.json`.
  *
- * A scan publishes its growing snapshot while it runs and commits its results when it finishes; clearing
- * scanned data empties both. Two reads answer every caller:
+ * A scan adds each title's results while it runs and commits them when it finishes; clearing scanned data empties
+ * both. Two reads answer every caller:
  *
  * - `currentResults()`: what the library shows. The running scan's snapshot, otherwise the committed results.
  * - `committedResults()`: the results of the last finished scan, as saved. The Usenet sweep, its cache retention,
  *   notifications, status tags and the next scan's comparison read these, never a scan's partial snapshot.
  *
  * Both reads apply the user's ignore rules (`excluded` on a season, `ignored` on each part record) and the unseen
- * release changes (`unseen_changes`) as they stand now. Only what readers receive says what is ignored: a commit
- * passes the results through `normalizeResults`, which keeps no ignore flag and no unseen change, so a stored result
+ * release changes (`unseen_changes`) as they stand now. Only what readers receive says what is ignored: every result
+ * committed has passed through `normalizeResults`, which keeps no ignore flag and no unseen change, so a stored result
  * never carries a stale ignore flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so readers must
  * not modify them. A result keeps its read object until its own flags or unseen changes move, so a rule or review
  * reads only the seasons it touches again.
@@ -47,8 +47,17 @@ interface SavedResults {
   settings?: ResultSettings
 }
 
-/** The running scan's snapshot, or null when readers see the committed results. */
-let published: ResultItem[] | null = null
+/**
+ * The running scan's results: the committed results it keeps, then each title's, normalized as they were added.
+ * `snapshot` is the copy readers were last given. Readers see the committed results until the first title is added
+ * (`shown`).
+ */
+interface RunningScan {
+  results: ResultItem[]
+  snapshot: ResultItem[] | null
+  shown: boolean
+}
+let running: RunningScan | null = null
 /** Moves with every publish, commit, discard and clear. */
 let revisionCount = 0
 /**
@@ -133,7 +142,7 @@ function sameFlags(a: boolean[] | null, b: boolean[] | null): boolean {
 export function currentResults(): ResultsView {
   const committed = loadSaved()
   return {
-    results: view(published ?? committed?.results ?? []),
+    results: view(running?.shown ? scanSnapshot(running) : (committed?.results ?? [])),
     last_run: committed?.last_run ?? null,
   }
 }
@@ -144,39 +153,80 @@ export function committedResults(): ResultsView {
   return { results: view(committed?.results ?? []), last_run: committed?.last_run ?? null }
 }
 
+/** A running scan's results, from `beginScanResults`. */
+export interface ScanResults {
+  /** Normalizes one title's results and adds them; the next read shows them in place of the committed results. */
+  add(results: readonly unknown[]): void
+  /** The results kept and added so far, as readers see them on their next read. */
+  results(): ResultItem[]
+  /** Commits the results as they are, already normalized, like `commitResults`. */
+  commit(lastRun: string, settings?: ResultSettings): void
+}
+
 /**
- * Shows a running scan's snapshot in place of the committed results. The snapshot must have passed through
- * `normalizeResults`, which the scan does once per title rather than for the whole snapshot each time, and a
- * published array must never change afterwards: publish a new one instead.
+ * Starts a scan's results with the committed results `keep` accepts, which are normalized already and kept as they
+ * are. Each title's results are normalized once as they are added, and readers get a copy only when they read after a
+ * title was added, so a scan copies its growing results once per read rather than once per title. A copy readers hold
+ * never changes.
  */
-export function publishResults(snapshot: ResultItem[]): void {
-  published = snapshot
-  revisionCount += 1
+export function beginScanResults(keep: (result: ResultItem) => boolean): ScanResults {
+  discardPublishedResults()
+  const scan: RunningScan = { results: (loadSaved()?.results ?? []).filter(keep), snapshot: null, shown: false }
+  running = scan
+  const ensureRunning = () => {
+    if (running !== scan) throw new Error('These scan results were committed or discarded')
+  }
+  return {
+    add(results) {
+      ensureRunning()
+      for (const result of normalizeResults(results)) scan.results.push(result)
+      scan.shown = true
+      revisionCount += 1
+    },
+    results() {
+      ensureRunning()
+      return scanSnapshot(scan)
+    },
+    commit(lastRun, settings) {
+      ensureRunning()
+      saveResults({ results: scanSnapshot(scan), last_run: lastRun, ...(settings ? { settings } : {}) })
+    },
+  }
 }
 
-/** Drops a snapshot that will not be committed, as when a scan fails or is cancelled. */
+/** The copy readers get of a scan's results: the last one, unless titles were added since. */
+function scanSnapshot(scan: RunningScan): ResultItem[] {
+  if (scan.snapshot?.length !== scan.results.length) scan.snapshot = scan.results.slice()
+  return scan.snapshot
+}
+
+/** Drops a scan's results that will not be committed, as when a scan fails or is cancelled. */
 export function discardPublishedResults(): void {
-  if (!published) return
-  published = null
-  revisionCount += 1
+  if (!running) return
+  const { shown } = running
+  running = null
+  if (shown) revisionCount += 1
 }
 
 /**
- * Writes a finished scan's results, normalized, with the signatures of the settings they were computed under, and
- * makes them the current and committed results. When the write fails, nothing changes.
+ * Writes results, normalized, with the signatures of the settings they were computed under, and makes them the
+ * current and committed results. When the write fails, nothing changes. A scan commits through `beginScanResults`
+ * instead, as its results are normalized already.
  */
 export function commitResults(results: readonly unknown[], lastRun: string, settings?: ResultSettings): void {
-  const saved: SavedResults = {
-    results: normalizeResults(results),
-    last_run: lastRun,
-    ...(settings ? { settings } : {}),
-  }
+  saveResults({ results: normalizeResults(results), last_run: lastRun, ...(settings ? { settings } : {}) })
+}
+
+function saveResults(saved: SavedResults): void {
   writeJsonAtomic(RESULTS_FILE, saved)
   const stamp = fileVersion(RESULTS_FILE)
   savedResults = { stamp, value: saved }
   // The status poll asks for these right after a scan; they are known here without reading the file back.
-  savedSettings = { stamp, value: { count: saved.results.length, ...(settings ? { settings } : {}) } }
-  published = null
+  savedSettings = {
+    stamp,
+    value: { count: saved.results.length, ...(saved.settings ? { settings: saved.settings } : {}) },
+  }
+  running = null
   revisionCount += 1
 }
 
@@ -267,7 +317,7 @@ export function clearResults(): number {
   savedSettings = null
   resultViews = new WeakMap()
   arrayViews = new WeakMap()
-  published = null
+  running = null
   revisionCount += 1
   writeJsonAtomic(RESULTS_FILE, { results: [], last_run: null }, true)
   return info.results
