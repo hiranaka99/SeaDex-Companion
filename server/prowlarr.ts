@@ -292,6 +292,10 @@ export class ProwlarrIndexerList {
   private readonly lists = new Map<string, { at: number; indexers: ProwlarrIndexer[] }>()
   /** Connections whose list is being read in the background for `known`. */
   private readonly refreshes = new Set<string>()
+  /** Reads under way through the runtime's fetch, per connection, which later callers join. */
+  private readonly reading = new Map<string, Promise<ProwlarrIndexer[]>>()
+  /** Bumped by `forget`: a read started before then neither caches its list nor is joined. */
+  private epoch = 0
   private readonly now: () => number
   private readonly fetch: typeof fetch
 
@@ -302,7 +306,8 @@ export class ProwlarrIndexerList {
 
   /**
    * Enabled indexers, cached briefly so one review does not list them once per release. `fresh` reads the list
-   * again; `fetchImpl` replaces the runtime's fetch, for a connection test.
+   * again; `fetchImpl` replaces the runtime's fetch, for a connection test. Callers that read through the
+   * runtime's fetch while a read of the same connection is under way share that read, failure included.
    */
   async read(
     settings: ProwlarrSettings,
@@ -312,10 +317,24 @@ export class ProwlarrIndexerList {
     const key = prowlarrFingerprint(settings)
     const cached = this.lists.get(key)
     if (!fresh && cached && this.now() - cached.at < INDEXER_TTL_MS) return cached.indexers
+    // A read through another fetch sends its own request.
+    if (fetchImpl !== this.fetch) return await this.request(settings, key, fetchImpl)
+    const shared = this.reading.get(key)
+    if (shared) return await shared
+    const promise = this.request(settings, key, fetchImpl).finally(() => {
+      if (this.reading.get(key) === promise) this.reading.delete(key)
+    })
+    this.reading.set(key, promise)
+    return await promise
+  }
+
+  /** One request for the list, cached unless the connection was forgotten while it ran. */
+  private async request(settings: ProwlarrSettings, key: string, fetchImpl: typeof fetch): Promise<ProwlarrIndexer[]> {
+    const epoch = this.epoch
     const body = await getJson(settings, '/api/v1/indexer', API_TIMEOUT_MS, 'indexer list', fetchImpl)
     if (!Array.isArray(body)) throw new ProwlarrError('invalid_response', 'Prowlarr indexer list was not a list')
     const indexers = body.map(parseIndexer).filter((indexer): indexer is ProwlarrIndexer => indexer !== null)
-    this.lists.set(key, { at: this.now(), indexers })
+    if (epoch === this.epoch) this.lists.set(key, { at: this.now(), indexers })
     return indexers
   }
 
@@ -338,7 +357,9 @@ export class ProwlarrIndexerList {
 
   /** Forgets every indexer list read, for a changed Prowlarr connection. */
   forget(): void {
+    this.epoch++
     this.lists.clear()
+    this.reading.clear()
     this.refreshes.clear()
   }
 }
