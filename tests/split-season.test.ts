@@ -82,6 +82,30 @@ test('a release that misfits the episode order on any split season offers no who
   assert.deepEqual(wholeOf(kept, 1)?.seasons, [1, 2, 3])
 })
 
+test("a large library's split seasons are linked promptly, each to its own title's seasons", () => {
+  // 2,000 titles of four split seasons, each season listing six releases: linking reads each title's seasons once
+  // rather than the whole library for every release.
+  const titles = 2000
+  const results = Array.from({ length: titles }, (_, title) =>
+    [1, 2, 3, 4].map(season =>
+      splitSeason(
+        season,
+        { key: `title-${title}-${season}`, library_key: `Sonarr:item${title}`, split_seasons: [1, 2, 3, 4] },
+        {},
+      ),
+    ),
+  ).flat()
+  for (const result of results)
+    result.releases = ['A', 'B', 'C', 'D', 'E', 'F'].map(group => listing(result.season!, { releaseGroup: group }))
+  const started = performance.now()
+  const linked = linkSplitSeasons(results)
+  const elapsed = performance.now() - started
+  assert.equal(linked.length, titles * 4)
+  for (const result of linked)
+    for (const release of result.releases) assert.deepEqual(release.whole_release, { seasons: [1, 2, 3, 4], held: [] })
+  assert.ok(elapsed < 1000, `${linked.length} split seasons linked in ${Math.round(elapsed)} ms`)
+})
+
 test('linking again replaces what was saved, so saved results offer only what the current rules allow', () => {
   // Saved under 3.1.0: every season names the whole release, though season 2's listing misfits its episode order.
   const stale = { whole_release: { seasons: [1, 2, 3], held: [3] } }
