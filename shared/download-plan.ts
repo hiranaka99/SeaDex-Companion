@@ -13,6 +13,21 @@ export const normalizeTorrentPath = (path: string): string =>
     .replace(/^\.\//, '')
     .replace(/^\/+|\/+$/g, '')
     .toLowerCase()
+/**
+ * Normalizes torrent paths the way `normalizeTorrentPath` does, each distinct path once for as long as the returned
+ * function is kept: planning and estimation meet the same file names again while they merge scopes.
+ */
+export function torrentPathNormalizer(): (path: string) => string {
+  const normalized = new Map<string, string>()
+  return path => {
+    let value = normalized.get(path)
+    if (value === undefined) {
+      value = normalizeTorrentPath(path)
+      normalized.set(path, value)
+    }
+    return value
+  }
+}
 export const torrentHashes = (release: EstimatableRelease): string[] => [
   ...new Set(release.info_hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))),
 ]
@@ -126,48 +141,55 @@ export interface PlannedTorrent {
   selectedFiles?: string[]
 }
 
-/** Deduplicate hashes and union file scopes once. Any whole-torrent selection wins. */
+/**
+ * Deduplicate hashes and union file scopes once. Any whole-torrent selection wins. Each file path is normalized once,
+ * by `normalize` when the caller already holds a normalizer for the same files.
+ */
 export function planTorrents(
   selections: { release: EstimatableRelease; category: string; label?: string }[],
+  normalize: (path: string) => string = torrentPathNormalizer(),
 ): PlannedTorrent[] {
   const plan = new Map<string, PlannedTorrent>()
+  // Each planned torrent's selected files by normalized path, the latest spelling kept, while scopes are merged.
+  const scopes = new Map<string, Map<string, string>>()
   for (const { release, category, label } of selections) {
-    const catalogs = release.torrent_files || []
-    const allNames = new Set(catalogs.flatMap(catalog => catalog.files.map(file => normalizeTorrentPath(file.name))))
+    const catalogs = (release.torrent_files || []).map(catalog => ({
+      hash: catalog.hash.toLowerCase(),
+      paths: catalog.files.map(file => normalize(file.name)),
+    }))
+    const allPaths = new Set(catalogs.flatMap(catalog => catalog.paths))
+    const wanted = release.selected_files?.map(name => [normalize(name), name] as const)
+    const hashes = torrentHashes(release)
     const completeScope =
-      torrentHashes(release).every(hash =>
-        catalogs.some(catalog => catalog.hash.toLowerCase() === hash && catalog.files.length > 0),
-      ) && release.selected_files?.every(name => allNames.has(normalizeTorrentPath(name)))
-    for (const hash of torrentHashes(release)) {
-      const ownNames = new Set(
-        catalogs
-          .filter(catalog => catalog.hash.toLowerCase() === hash)
-          .flatMap(catalog => catalog.files.map(file => normalizeTorrentPath(file.name))),
-      )
-      const selected = release.selected_files?.filter(
-        name => !completeScope || ownNames.has(normalizeTorrentPath(name)),
-      )
+      hashes.every(hash => catalogs.some(catalog => catalog.hash === hash && catalog.paths.length > 0)) &&
+      wanted?.every(([path]) => allPaths.has(path))
+    for (const hash of hashes) {
+      const ownPaths = new Set(catalogs.filter(catalog => catalog.hash === hash).flatMap(catalog => catalog.paths))
+      const selected = wanted?.filter(([path]) => !completeScope || ownPaths.has(path))
       if (release.selected_files?.length && !selected?.length) continue
       const existing = plan.get(hash)
       if (!existing) {
+        const scope = selected?.length ? new Map(selected) : undefined
         plan.set(hash, {
           hash,
           category,
           labels: label ? [label] : [],
           releases: [release],
-          ...(selected?.length
-            ? { selectedFiles: [...new Map(selected.map(name => [normalizeTorrentPath(name), name])).values()] }
-            : {}),
+          ...(scope ? { selectedFiles: [...scope.values()] } : {}),
         })
+        if (scope) scopes.set(hash, scope)
         continue
       }
       existing.releases.push(release)
       if (label && !existing.labels.includes(label)) existing.labels.push(label)
-      if (!selected?.length) delete existing.selectedFiles
-      else if (existing.selectedFiles)
-        existing.selectedFiles = [
-          ...new Map([...existing.selectedFiles, ...selected].map(name => [normalizeTorrentPath(name), name])).values(),
-        ]
+      const scope = scopes.get(hash)
+      if (!selected?.length) {
+        delete existing.selectedFiles
+        scopes.delete(hash)
+      } else if (scope) {
+        for (const [path, name] of selected) scope.set(path, name)
+        existing.selectedFiles = [...scope.values()]
+      }
     }
   }
   return [...plan.values()]

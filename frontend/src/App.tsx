@@ -1,5 +1,5 @@
 import { errorMessage } from '../../shared/errors.js'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import TopBar from './components/TopBar'
 import AnimeTab from './components/AnimeTab'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -63,15 +63,6 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
       changeTab('anime')
     },
     [changeTab],
-  )
-  // Trackers named by the current results, offered as one-click choices in the release preferences.
-  const { results } = library
-  const knownTrackers = useMemo(
-    () =>
-      [
-        ...new Set(results.flatMap(result => result.releases.map(release => release.tracker.trim()).filter(Boolean))),
-      ].sort((left, right) => left.localeCompare(right)),
-    [results],
   )
   const openConfig = () => changeTab('config')
 
@@ -209,7 +200,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       config={config}
                       status={status}
                       username={username}
-                      knownTrackers={knownTrackers}
+                      results={library.results}
                       onRunScan={() => void handleScan()}
                       onAccountUpdated={onAccountUpdated}
                       onSaved={library.applySavedConfig}
