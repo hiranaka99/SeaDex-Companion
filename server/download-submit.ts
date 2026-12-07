@@ -12,6 +12,7 @@ import { currentGeneration } from './config-generation.js'
 import type { StoredPlan } from './download-plans.js'
 import { planDownloads } from './download-preflight.js'
 import { downloadJobs } from './download-jobs.js'
+import { invalidateProgressSnapshot } from './download-progress.js'
 import {
   addDownloadRecord,
   markDownloadRemoved,
@@ -227,7 +228,8 @@ export async function acceptDownloadPlan(
 /**
  * Sends one unit. The intent record is durable before the client is asked, so a crash or an
  * unanswered request leaves an unconfirmed record rather than an untracked download. A failed
- * ledger or job write after acceptance stops the whole job: nothing further may be sent blind.
+ * ledger write after acceptance stops the whole job: nothing further may be sent blind. The job
+ * records the accepted unit in memory and writes it with the next flush or the finish.
  */
 async function submitUnit(
   client: DownloadClientAdapter,
@@ -275,7 +277,7 @@ async function submitUnit(
         forgotten = true
       },
     })
-    durably(() => downloadJobs.added(jobId, unit.unit_id, { record_id: record.id, native_id: nativeId }))
+    downloadJobs.added(jobId, unit.unit_id, { record_id: record.id, native_id: nativeId })
   } catch (error) {
     const ambiguity = client.ambiguity(error)
     // A submission the client certainly never took leaves no record; an uncertain one keeps it for reconciliation.
@@ -291,6 +293,8 @@ async function submitUnit(
       selections: unit.selections,
     })
     if (storageError) throw storageError
+  } finally {
+    invalidateProgressSnapshot()
   }
 }
 
@@ -336,6 +340,8 @@ async function widenUnit(
       selections: unit.selections,
     })
     if (storageError) throw storageError
+  } finally {
+    invalidateProgressSnapshot()
   }
 }
 

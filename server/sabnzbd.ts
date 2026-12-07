@@ -321,27 +321,33 @@ export async function sabQueueJobs(
   let incompleteFreeBytes: number | null = null
   let completeFreeBytes: number | null = null
   let readComplete = true
-  for (const chunk of chunkIds(nzoIds)) {
-    try {
+  // Every chunk is asked at once; the answers are taken in chunk order, so the first chunk that reports space wins.
+  const reads = await Promise.allSettled(
+    chunkIds(nzoIds).map(async chunk => {
       const url = buildApiUrl(settings, {
         ...keyParams(settings),
         mode: 'queue',
         nzo_ids: chunk.join(','),
         limit: String(chunk.length),
       })
-      const queue = readSection(
+      return readSection(
         await requestJson(settings, url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
         'queue',
         settings.apiKey,
       )
-      if (queue.paused_all === true) globalPaused = true
-      incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
-      completeFreeBytes ??= gbToBytes(queue.diskspace2)
-      if (!collectJobs(queue.slots, slot => parseQueueSlot(slot, queue), jobs)) readComplete = false
-    } catch {
-      // A failed chunk is never evidence of absence; keep partial results.
+    }),
+  )
+  for (const read of reads) {
+    // A failed chunk is never evidence of absence; keep partial results.
+    if (read.status === 'rejected') {
       readComplete = false
+      continue
     }
+    const queue = read.value
+    if (queue.paused_all === true) globalPaused = true
+    incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
+    completeFreeBytes ??= gbToBytes(queue.diskspace2)
+    if (!collectJobs(queue.slots, slot => parseQueueSlot(slot, queue), jobs)) readComplete = false
   }
   return {
     jobs: [...jobs.values()],
@@ -359,11 +365,12 @@ export async function sabHistoryJobs(
 ): Promise<SabHistoryRead> {
   const jobs = new Map<string, SabHistoryJob>()
   let readComplete = true
-  for (const chunk of chunkIds(nzoIds)) {
-    // Active history first, then the archive, so a live record wins if the
-    // same nzo_id somehow appears in both.
-    for (const archive of [false, true]) {
-      try {
+  const chunks = chunkIds(nzoIds)
+  // Active history and the archive of every chunk are asked at once. Active answers are taken first, so a live
+  // record wins if the same nzo_id somehow appears in both, whichever answer arrives first.
+  const reads = await Promise.allSettled(
+    [false, true].flatMap(archive =>
+      chunks.map(async chunk => {
         const params: Record<string, string> = {
           ...keyParams(settings),
           mode: 'history',
@@ -371,16 +378,16 @@ export async function sabHistoryJobs(
           limit: String(chunk.length),
         }
         if (archive) params.archive = '1'
-        const history = readSection(
+        return readSection(
           await requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
           'history',
           settings.apiKey,
         )
-        if (!collectJobs(history.slots, parseHistorySlot, jobs)) readComplete = false
-      } catch {
-        readComplete = false
-      }
-    }
+      }),
+    ),
+  )
+  for (const read of reads) {
+    if (read.status === 'rejected' || !collectJobs(read.value.slots, parseHistorySlot, jobs)) readComplete = false
   }
   return { jobs: [...jobs.values()], read_complete: readComplete }
 }
@@ -475,15 +482,19 @@ export async function sabMissingCategories(
   wanted: string[],
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<string[] | null> {
-  const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
-  if (!names.length) return []
+  if (!wanted.some(category => category.trim())) return []
   const known = await sabCategories(settings, fetchImpl)
-  if (!known) return null
+  return known && unknownSabCategories(known, wanted)
+}
+
+/** The wanted categories, trimmed and deduplicated, that are not among `known` (compared without case). */
+export function unknownSabCategories(known: string[], wanted: string[]): string[] {
+  const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
   const lower = new Set(known.map(category => category.toLowerCase()))
   return names.filter(category => !lower.has(category.toLowerCase()))
 }
 
-/** Queue-payload disk read without targeting any job; used by preflight reviews. */
+/** Queue-payload disk read without targeting any job; used by reviews whose presence check read no queue. */
 export async function sabDiskSpace(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -503,39 +514,28 @@ export async function sabTestConnection(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<{ version: string }> {
-  let versionResult: JsonResult
-  try {
-    // mode=version needs no API key.
-    versionResult = await requestJson(
-      settings,
-      buildApiUrl(settings, { mode: 'version', output: 'json' }),
-      { method: 'GET' },
-      READ_TIMEOUT_MS,
-      fetchImpl,
+  const read = (params: Record<string, string>) =>
+    requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl).catch(
+      (error: unknown) => {
+        throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
+      },
     )
-  } catch (error) {
-    throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
-  }
+  // mode=version needs no API key. A targeted authenticated queue read proves the key has full API access; an
+  // add-only NZB key answers it with `API Key Incorrect`. Both are read at once; the version answer is judged first.
+  const [versionRead, queueRead] = await Promise.allSettled([
+    read({ mode: 'version', output: 'json' }),
+    read({ ...keyParams(settings), mode: 'queue', limit: '1' }),
+  ])
+  if (versionRead.status === 'rejected') throw versionRead.reason
+  const versionResult = versionRead.value
   const versionText = providerErrorText(versionResult.payload, settings.apiKey)
   if (versionText) throw new SabnzbdError(`Could not reach SABnzbd: ${versionText}`)
   if (!versionResult.ok) throw new SabnzbdError(`SABnzbd version check failed (HTTP ${versionResult.status})`)
   const version = isRecord(versionResult.payload) ? text(versionResult.payload.version).trim() : ''
   if (version === '') throw new SabnzbdError('SABnzbd responded without reporting a version')
 
-  // A targeted authenticated queue read proves the key has full API access;
-  // an add-only NZB key answers this with `API Key Incorrect`.
-  let queueResult: JsonResult
-  try {
-    queueResult = await requestJson(
-      settings,
-      buildApiUrl(settings, { ...keyParams(settings), mode: 'queue', limit: '1' }),
-      { method: 'GET' },
-      READ_TIMEOUT_MS,
-      fetchImpl,
-    )
-  } catch (error) {
-    throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
-  }
+  if (queueRead.status === 'rejected') throw queueRead.reason
+  const queueResult = queueRead.value
   const keyText = providerErrorText(queueResult.payload, settings.apiKey)
   if (keyText) {
     if (isApiKeyRejection(keyText)) throw new SabnzbdAuthError(AUTH_KEY_MESSAGE)
