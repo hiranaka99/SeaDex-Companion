@@ -516,6 +516,96 @@ const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing'
  * The status's download indicators, as the server derives them from its ledger: its revision follows every phase, and
  * its finished revision the downloads that completed.
  */
+/** The status the fixture reports, by a poll or as a status event. */
+const fixtureStatus = (): Status =>
+  ({
+    results_revision: String(revision),
+    running: false,
+    progress: 0,
+    total: 0,
+    message: 'Idle',
+    error: null,
+    cancelled: false,
+    trigger: null,
+    source_errors: {},
+    last_run: '2026-10-02 12:00:00',
+    next_check: null,
+    webhook_scan: { queued: false, due_at: null, sources: [] },
+    active_downloads: activeFixtureDownloads(),
+    active_download_job_id: bulkState.finished ? null : bulkState.id,
+    ...statusOverrides,
+  }) satisfies Status
+
+/** Whether the fixture serves the event stream; otherwise `/api/events` is not found and the page polls. */
+let eventStreamServed = false
+/**
+ * Whether the fixture's event stream behaves as behind a proxy that buffers it: the stream opens, but what it is sent
+ * is held back until `releaseBufferedEvents()`.
+ */
+let eventStreamBuffered = false
+/** What each buffered stream was sent and not yet delivered. */
+const bufferedEvents = new Map<ServerResponse, string>()
+/** The event streams the fixture holds open. */
+const eventStreams = new Set<ServerResponse>()
+/** Sends `frame` on `stream`, or holds it back while the stream is buffered. */
+const sendOnStream = (stream: ServerResponse, frame: string) => {
+  const held = bufferedEvents.get(stream)
+  if (held === undefined) stream.write(frame)
+  else bufferedEvents.set(stream, held + frame)
+}
+/** Delivers everything the buffered streams held back, and sends on them unbuffered from now on. */
+const releaseBufferedEvents = () => {
+  for (const [stream, held] of bufferedEvents) stream.write(held)
+  bufferedEvents.clear()
+}
+/** The fixture's status as one event of the stream. */
+const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus())}\n\n`
+/** Sends the fixture's status to every open event stream, as the server does when the status changes. */
+const sendStatusEvent = () => {
+  for (const stream of eventStreams) sendOnStream(stream, statusEvent())
+}
+/** The open event streams that asked for log lines (`?opt_in=log`). */
+const logEventStreams = new Set<ServerResponse>()
+/** The sequence number of the fixture's newest log line, which `writeLogLine` numbers; ids read `fixture.<number>`. */
+let logSequence = 0
+const logLineId = () => `fixture.${logSequence}`
+/** Writes `line` to the fixture's log and sends it to every stream that asked for log lines, as the server does. */
+const writeLogLine = (line: string) => {
+  fixtureLogs.push(line)
+  logSequence++
+  const event = `id: ${logLineId()}\nevent: log\ndata: ${JSON.stringify({ id: logLineId(), line })}\n\n`
+  for (const stream of logEventStreams) sendOnStream(stream, event)
+}
+/** The fixture's latest bulk job as one event of the stream. */
+const downloadJobEvent = () => `event: download_job
+data: ${JSON.stringify(bulkState)}
+
+`
+/** Sends the fixture's latest bulk job to every open event stream, as the server does at each change to the job. */
+const sendDownloadJobEvent = () => {
+  for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
+}
+/**
+ * Sends the fixture's download progress to every open event stream, as the server does when a read finds it changed,
+ * with the ledger revision the status names so the status does not send the page to read it again.
+ */
+const sendDownloadsEvent = () => {
+  const progress = { ok: true, downloads: fixtureDownloads(), revision: activeFixtureDownloads().revision }
+  for (const stream of eventStreams)
+    sendOnStream(
+      stream,
+      `event: downloads
+data: ${JSON.stringify(progress satisfies AllDownloadProgress)}
+
+`,
+    )
+}
+/** Ends every open event stream, as a dropped connection does. */
+const endEventStreams = () => {
+  for (const stream of eventStreams) stream.end()
+  eventStreams.clear()
+  bufferedEvents.clear()
+}
 const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
   return {
@@ -737,24 +827,32 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       if (statusFailure) {
         res.statusCode = 503
         response = { error: 'Fixture server unavailable' }
-      } else
-        response = {
-          results_revision: String(revision),
-          running: false,
-          progress: 0,
-          total: 0,
-          message: 'Idle',
-          error: null,
-          cancelled: false,
-          trigger: null,
-          source_errors: {},
-          last_run: '2026-10-02 12:00:00',
-          next_check: null,
-          webhook_scan: { queued: false, due_at: null, sources: [] },
-          active_downloads: activeFixtureDownloads(),
-          active_download_job_id: bulkState.finished ? null : bulkState.id,
-          ...statusOverrides,
-        } satisfies Status
+      } else response = fixtureStatus()
+    } else if (path === '/api/events' && eventStreamServed) {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+      })
+      res.flushHeaders()
+      eventStreams.add(res)
+      if (eventStreamBuffered) bufferedEvents.set(res, '')
+      res.once('close', () => {
+        eventStreams.delete(res)
+        bufferedEvents.delete(res)
+      })
+      // Like the server, a new stream is sent a heartbeat naming its interval, the status and the latest bulk job at once.
+      sendOnStream(res, 'event: heartbeat\ndata: {"interval_ms":20000}\n\n')
+      sendOnStream(res, statusEvent())
+      sendOnStream(res, downloadJobEvent())
+      if ((url.searchParams.get('opt_in') ?? '').split(',').includes('log')) {
+        logEventStreams.add(res)
+        res.once('close', () => logEventStreams.delete(res))
+        // Lines the stream missed are not replayed: it is told to read the log once, unless it is up to date.
+        const since = req.headers['last-event-id'] || url.searchParams.get('last_event_id')
+        if (since !== logLineId())
+          sendOnStream(res, `id: ${logLineId()}\nevent: log_reset\ndata: ${JSON.stringify({ id: logLineId() })}\n\n`)
+      }
+      return
     } else if (path === '/api/results') {
       resultRequests++
       await resultsHeld
@@ -858,7 +956,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       if (logFailure) {
         res.statusCode = 503
         response = { error: 'Fixture log unavailable' }
-      } else response = { lines: fixtureLogs }
+      } else response = { lines: fixtureLogs, total: fixtureLogs.length, last_id: logLineId() }
     } else if (path === '/api/download_bulk/preflight') {
       const request = body as { selections: DownloadSelection[]; review?: ReviewKind }
       preflightRequests.push(request)
@@ -1464,6 +1562,54 @@ try {
     } else if (message.method === 'Runtime.exceptionThrown' && message.params)
       errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
+  /**
+   * Opens another tab on `url` with a DevTools connection of its own, for checks that span tabs: `wait(expression)`
+   * waits until the expression holds in that tab, and `close()` closes the tab as a person does. The tab opens in a
+   * window of its own, so both tabs are shown: a tab opened beside this one in its window would hide it.
+   */
+  const openTab = async (url: string) => {
+    const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
+      webSocketDebuggerUrl: string
+    }
+    const browserSocket = new WebSocket(webSocketDebuggerUrl)
+    await once(browserSocket, 'open')
+    const created = new Promise<{ targetId: string }>(resolve =>
+      browserSocket.addEventListener('message', event => {
+        const message = JSON.parse(String(event.data)) as { id?: number; result?: { targetId: string } }
+        if (message.id === 1 && message.result) resolve(message.result)
+      }),
+    )
+    browserSocket.send(JSON.stringify({ id: 1, method: 'Target.createTarget', params: { url, newWindow: true } }))
+    const tab = { id: (await created).targetId }
+    browserSocket.close()
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${tab.id}`)
+    await once(socket, 'open')
+    const answers = new Map<number, (value: unknown) => void>()
+    let asked = 0
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data)) as { id?: number; result?: EvaluateResult }
+      if (message.id) answers.get(message.id)?.(message.result?.result?.value)
+    })
+    const evaluateInTab = (expression: string) =>
+      new Promise<unknown>(resolve => {
+        const id = ++asked
+        answers.set(id, resolve)
+        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+      })
+    return {
+      wait: async (expression: string) => {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (await evaluateInTab(`document.readyState !== 'loading' && Boolean(${expression})`)) return
+          await pause(50)
+        }
+        throw new Error('The other tab did not reach expected state: ' + expression)
+      },
+      close: async () => {
+        socket.close()
+        await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`)
+      },
+    }
+  }
   console.log('Connected to browser target: ' + target.url)
   console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
@@ -2165,12 +2311,17 @@ try {
       'The typed character shows before the cards are filtered',
     )
     await wait(`${shownTitles} === 'Quiet anime'`)
-    await evaluate(`document.querySelector('input[type=search]').focus()`)
-    for (const character of 'uiet') {
-      await send('Input.insertText', { text: character })
-      await pause(40)
-      assert.equal(await evaluate(`location.hash`), '#anime', 'Typing does not write each keystroke to the address')
-    }
+    // The keystrokes are typed in the page, 40 ms apart: typed from here, a slow runner's round trips can leave more than
+    // the address delay between two of them, which is a pause in typing. The 'Q' may have reached the address already.
+    const typedAddresses = await evaluate<{ before: string; after: string[] }>(
+      `(async () => { const input = document.querySelector('input[type=search]'); input.focus(); const before = location.hash; const after = []; for (const character of 'uiet') { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, input.value + character); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 40)); after.push(location.hash) } return { before, after } })()`,
+    )
+    assert.ok(['#anime', '#anime?q=Q'].includes(typedAddresses.before), typedAddresses.before)
+    assert.deepEqual(
+      typedAddresses.after,
+      Array(4).fill(typedAddresses.before),
+      'Typing does not write each keystroke to the address',
+    )
     assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Quiet')
     await wait(`location.hash === '#anime?q=Quiet' && ${shownTitles} === 'Quiet anime'`)
     await send('Input.insertText', { text: ' a' })
@@ -2526,6 +2677,229 @@ try {
       console.log(
         'PASS idle and scanning status polls that report no change re-render nothing on desktop and only the "Updated" time on a phone',
       )
+    }
+
+    {
+      // With the event stream served, scan progress arrives over it and the library polls no status meanwhile.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // A status read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const polledBefore = statusRequests
+      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime', trigger: 'manual' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Streamed anime')`)
+      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Next streamed anime' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Next streamed anime')`)
+      // Showing the tab would poll at once, and a running scan is polled every 1.5 seconds.
+      await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+      await pause(2000)
+      assert.equal(statusRequests, polledBefore, 'While the event stream is connected the library polls no status')
+
+      // The stream drops and cannot come back: the library polls the status again at once.
+      eventStreamServed = false
+      statusOverrides = { ...statusOverrides, message: 'Scanning Polled anime' }
+      endEventStreams()
+      await wait(`document.body.textContent.includes('Scanning Polled anime')`)
+      assert.ok(statusRequests > polledBefore, 'A dropped event stream resumes status polling')
+      console.log(
+        'PASS scan progress arrives over the event stream with no status polls, and polling resumes when it drops',
+      )
+
+      // With the events endpoint blocked, the library shows scan progress by polling.
+      eventStreamServed = true
+      await send('Network.enable')
+      await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime', trigger: 'manual' }
+      const requestsBefore = apiRequests.length
+      await reload()
+      await wait(`document.body.textContent.includes('Scanning Blocked anime')`)
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Still polled anime' }
+      await wait(`document.body.textContent.includes('Scanning Still polled anime')`)
+      assert.ok(
+        !apiRequests.slice(requestsBefore).some(request => request.path === '/api/events'),
+        'The blocked event stream never reached the server',
+      )
+      await send('Network.setBlockedURLs', { urls: [] })
+      await send('Network.disable')
+      eventStreamServed = false
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS with the event stream blocked the library still shows scan progress by polling')
+
+      // Behind a proxy that buffers the stream, it opens but delivers nothing: the library keeps polling the status.
+      eventStreamServed = true
+      eventStreamBuffered = true
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime', trigger: 'manual' }
+      await reload()
+      await wait(`document.body.textContent.includes('Scanning Buffered anime')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens the buffered event stream')
+      const polledWhileBuffered = statusRequests
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Polled past the buffer' }
+      await wait(`document.body.textContent.includes('Scanning Polled past the buffer')`)
+      assert.ok(statusRequests > polledWhileBuffered, 'An open stream that delivers nothing leaves the status polled')
+
+      // The proxy lets the stream through: its events are taken and the library stops polling.
+      eventStreamBuffered = false
+      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Delivered at last' }
+      sendStatusEvent()
+      releaseBufferedEvents()
+      await wait(`document.body.textContent.includes('Scanning Delivered at last')`)
+      // A status read asked before the stream delivered may still be on its way.
+      await pause(300)
+      const polledOnceDelivered = statusRequests
+      await pause(2000)
+      assert.equal(statusRequests, polledOnceDelivered, 'Once the stream delivers, the library polls no status')
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS behind a buffering proxy the library polls the status until the event stream delivers')
+
+      // Two tabs share one event stream, and closing the tab that holds it hands it to the other. This tab leaves the
+      // app first, so the second tab opened is the one that takes the stream.
+      eventStreamServed = true
+      await send('Page.navigate', { url: 'about:blank' })
+      for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
+      const other = await openTab(base)
+      await other.wait(`document.querySelector('[aria-label="Library results"] article')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      const otherStream = [...eventStreams][0]
+      assert.ok(otherStream, 'The other tab opens the event stream')
+      await send('Page.navigate', { url: base })
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      // Leave time for an election to settle, and for a stream a second leader might open to arrive.
+      await pause(1000)
+      assert.deepEqual([...eventStreams], [otherStream], 'Two open tabs hold one event stream')
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Shared anime', trigger: 'manual' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Shared anime')`)
+      await other.wait(`document.body.textContent.includes('Scanning Shared anime')`)
+
+      await other.close()
+      for (let attempt = 0; attempt < 100 && [...eventStreams].every(stream => stream === otherStream); attempt++)
+        await pause(50)
+      assert.ok(
+        eventStreams.size === 1 && !eventStreams.has(otherStream),
+        'Closing the tab that holds the stream hands it to the other tab',
+      )
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Handed over anime' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Handed over anime')`)
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
+
+      // A hidden tab closes the event stream and asks nothing; shown again, it resumes the stream after the last event
+      // it saw and reads the status once, so a scan step taken meanwhile shows at once.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime', trigger: 'manual' }
+      for (const stream of eventStreams) stream.write(`id: 41\n${statusEvent()}`)
+      await wait(`document.body.textContent.includes('Scanning Seen anime')`)
+      await setPageHidden(true)
+      for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 0, 'Hiding the only tab closes the event stream')
+      // Reads asked before the tab was hidden are still answered; only what follows them is checked.
+      await pause(500)
+      const hiddenFrom = apiRequests.length
+      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Missed anime' }
+      await pause(3500)
+      assert.deepEqual(
+        apiRequests.slice(hiddenFrom).map(request => request.path),
+        [],
+        'A hidden tab makes no request, even while a scan runs',
+      )
+      await setPageHidden(false)
+      await wait(`document.body.textContent.includes('Scanning Missed anime')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'Showing the tab opens the event stream again')
+      // A running scan is polled every 1.5 seconds while the stream is down; once it is back nothing more is read.
+      await pause(2000)
+      const resumed = apiRequests.slice(hiddenFrom)
+      assert.deepEqual(
+        resumed.filter(request => request.path === '/api/events').map(request => request.query.get('last_event_id')),
+        ['41'],
+        'The stream resumes after the last event the tab saw',
+      )
+      assert.equal(
+        resumed.filter(request => request.path === '/api/status').length,
+        1,
+        'Showing the tab reads the status once to catch up',
+      )
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log(
+        'PASS a hidden tab closes the event stream and asks nothing, and showing it resumes the stream and catches up',
+      )
+    }
+
+    {
+      // With the event stream served, a bulk download started in another browser arrives over it: its progress and
+      // its outcome show as they happen, and the library reads no job meanwhile.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The latest job read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const requestsBefore = apiRequests.length
+      const before = bulkState
+      const streamedUnit = (index: number): DownloadUnitEntry => ({
+        unit_id: `torrent:${String(index).repeat(40)}`,
+        protocol: 'torrent',
+        source_hash: String(index).repeat(40),
+        label: `Streamed release ${index}`,
+        selections: [{ key: 'streamed', release: 0 }],
+      })
+      const units = [streamedUnit(1), streamedUnit(2)]
+      const operations = `(document.querySelector('[aria-label="Application operations"]')?.textContent ?? '')`
+      bulkState = {
+        ...before,
+        id: 'streamed-job',
+        finished: false,
+        pending: units,
+        added: [],
+        existing: [],
+        failures: [],
+      }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('0 sent · 2 pending')`)
+      // A running job is polled every 700 ms while the stream is down.
+      await pause(1000)
+      bulkState = { ...bulkState, pending: units.slice(1), added: units.slice(0, 1) }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('1 sent · 1 pending')`)
+      bulkState = { ...bulkState, finished: true, pending: [], added: units }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('2 sent') && !${operations}.includes('pending')`)
+      assert.deepEqual(
+        apiRequests.slice(requestsBefore).filter(request => request.path.startsWith('/api/download-jobs')),
+        [],
+        'While the event stream is connected the library reads no bulk job',
+      )
+      bulkState = before
+      eventStreamServed = false
+      endEventStreams()
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS bulk download progress and its outcome arrive over the event stream with no job polls')
     }
 
     {
@@ -4929,6 +5303,31 @@ try {
       await wait(tiedProgress(75))
       assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
 
+      // With the event stream served, the download's progress arrives over it and the page polls no progress.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(75))
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The progress read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const progressReadsBefore = asked('/api/downloads').length
+      progressOverrides = { 'record-browsing': browsingRecord(0.9) }
+      sendDownloadsEvent()
+      await wait(tiedProgress(90))
+      // A moving download is polled every 3 seconds.
+      await pause(3500)
+      assert.equal(
+        asked('/api/downloads').length,
+        progressReadsBefore,
+        'While the event stream is connected the page polls no download progress',
+      )
+      eventStreamServed = false
+      endEventStreams()
+      console.log('PASS a download’s progress arrives over the event stream, with no progress polls')
+
       progressOverrides = null
       ;({ fixtureResults, progressMode } = beforeBrowsing)
       revision++
@@ -6007,6 +6406,45 @@ try {
   await evaluate(`${levelButton('All')}.click()`)
   await wait(`document.querySelectorAll('.log-entry').length === 3`)
   console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
+
+  {
+    // With the event stream served, a new log line arrives over it and the log polls nothing meanwhile.
+    const logFooter = `document.querySelector('section.log-view .log-meta')?.textContent ?? ''`
+    eventStreamServed = true
+    await reload()
+    await wait(`document.querySelectorAll('.log-entry').length === 3`)
+    for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
+    assert.equal(logEventStreams.size, 1, 'The open Log page asks the event stream for log lines')
+    await wait(`(${logFooter}).includes('updated live')`)
+    // A log read asked on load, before the stream opened, may still be on its way.
+    await pause(300)
+    const readsBefore = logRequests().length
+    writeLogLine('2026-10-03 09:16:00 [INFO] Streamed log entry')
+    await wait(`document.querySelector('pre')?.textContent.includes('Streamed log entry')`)
+    assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 4, 'The line is added once')
+    await pause(3500)
+    assert.equal(logRequests().length, readsBefore, 'While the event stream is connected the log polls nothing')
+    assert.ok(!(await evaluate<string>(logFooter)).includes('refreshed every 3s'))
+
+    // Another page closes the Log page's interest: the stream is opened again without log lines.
+    await evaluate(`location.hash = 'anime'`)
+    for (let attempt = 0; attempt < 100 && logEventStreams.size; attempt++) await pause(50)
+    assert.equal(logEventStreams.size, 0, 'With no Log page open, the stream asks for no log lines')
+    assert.equal(eventStreams.size, 1, 'and stays open for the status')
+    await evaluate(`location.hash = 'log'`)
+    for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
+
+    // The stream drops and cannot come back: the log is polled again.
+    eventStreamServed = false
+    endEventStreams()
+    fixtureLogs.push('2026-10-03 09:17:00 [INFO] Polled log entry')
+    await wait(`document.querySelector('pre')?.textContent.includes('Polled log entry')`)
+    await wait(`(${logFooter}).includes('refreshed every 3s')`)
+    assert.ok(logRequests().length > readsBefore, 'A dropped event stream resumes log polling')
+    console.log(
+      'PASS a new log line arrives over the event stream with no log polls, and polling resumes when it drops',
+    )
+  }
   await evaluate(`location.hash = 'config'`)
   await wait(`document.querySelector('input[name=sonarr_url]')`)
   await capture('follow-up-landscape-config')
@@ -6633,6 +7071,7 @@ try {
     await once(browser, 'exit')
   }
   browser.stderr.destroy()
+  endEventStreams()
   await new Promise(resolve => server.close(resolve))
   // The browser can briefly retain profile handles after its main process exits.
   try {

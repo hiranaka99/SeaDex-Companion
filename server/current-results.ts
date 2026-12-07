@@ -26,6 +26,7 @@ import { runRevision } from './run-revision.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
+import { liveChanged } from './live-changes.js'
 import type { ReleaseChange } from '../shared/contracts.js'
 
 /** Signatures of the settings the saved results were computed under. */
@@ -60,9 +61,9 @@ interface RunningScan {
 let running: RunningScan | null = null
 /**
  * Moves with every title a running scan adds, and every commit, discard of shown scan results and clear, and with a
- * restart, since a scan's snapshot never reaches disk.
+ * restart, since a scan's snapshot never reaches disk. Each bump tells the event stream the status changed.
  */
-const revisions = runRevision()
+const revisions = runRevision(() => liveChanged('status'))
 
 /**
  * The parsed results file, kept until the file changes. It can take tens of milliseconds to parse and normalize,

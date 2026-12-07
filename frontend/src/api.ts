@@ -304,7 +304,9 @@ export const setExclusion = (libraryKey: string, season: number | null, part: st
     body: JSON.stringify({ library_key: libraryKey, season, part, excluded }),
   })
 
-export const getLogs = (lines = 500) => api<{ lines: string[]; total: number }>(`/api/logs?lines=${lines}`)
+/** The latest `lines` lines of the server log, and the id of the newest, which the log event stream resumes after. */
+export const getLogs = (lines = 500) =>
+  api<{ lines: string[]; total: number; last_id: string }>(`/api/logs?lines=${lines}`)
 
 /** Starts a scan of the whole library, or of the one title a library key names. */
 export const startScan = (libraryKey?: string) =>

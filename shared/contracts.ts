@@ -1,4 +1,4 @@
-import type { DownloadMode } from './download-contracts.js'
+import type { AllDownloadProgress, DownloadJobStatus, DownloadMode } from './download-contracts.js'
 import type { SummarizedFiles, TorrentFiles, TorrentSummary } from './file-summaries.js'
 
 /**
@@ -562,4 +562,55 @@ export interface ProwlarrSearchStatus {
   usenet_indexers: number
   /** The latest finished sweep, when one ran. */
   summary?: UsenetSearchSummary
+}
+
+/**
+ * How often the live event stream (`GET /api/events`) carries a `heartbeat` event, so proxies keep it open and the
+ * browser finds a stream that stopped delivering (a dead connection, or a proxy holding events back). The browser
+ * expects this pace until a stream's first heartbeat names its own.
+ */
+export const LIVE_HEARTBEAT_MS = 20_000
+
+/** One line written to the server log, with its id, as a live `log` event carries it; see `parseLogLineId`. */
+export interface LogLine {
+  id: string
+  line: string
+}
+
+/** What each event of the live event stream carries, by event name. */
+export interface LiveEventData {
+  /** The whole status, as `GET /api/status` answers it. */
+  status: Status
+  /** The latest download job, as `GET /api/download-jobs/latest` answers it: sent as the stream opens and at each change. */
+  download_job: DownloadJobStatus
+  /** Every download's progress, as `GET /api/downloads` answers it; sent while a download is on its way. */
+  downloads: AllDownloadProgress
+  /** One line written to the server log. Sent only to a stream that asks for `log`. */
+  log: LogLine
+  /**
+   * Sent instead of the lines since the stream's last event id when they are not all kept on the server (or it named
+   * none): read the log once. `id` names the newest line, so a client that already holds it reads nothing. Sent only
+   * to a stream that asks for `log`.
+   */
+  log_reset: { id: string }
+}
+
+export type LiveEventName = keyof LiveEventData
+
+/**
+ * The events that carry a topic's whole state, sent as a stream opens and whenever it reads differently, rather than
+ * pushed line by line as the log is. A new kind of state adds its name here and its payload to `LiveEventData`.
+ */
+export type LiveTopic = 'status' | 'download_job' | 'downloads'
+
+/**
+ * A log line id, `<epoch>.<number>` (the epoch itself reads `<process>.<seed>`), split into the epoch, which changes
+ * whenever the server numbers its kept lines afresh, and the line's log sequence number within it. Null for anything
+ * else, null included.
+ */
+export function parseLogLineId(id: string | null | undefined): { epoch: string; number: number } | null {
+  const cut = id?.lastIndexOf('.') ?? -1
+  if (!id || cut <= 0) return null
+  const number = Number(id.slice(cut + 1))
+  return Number.isInteger(number) ? { epoch: id.slice(0, cut), number } : null
 }

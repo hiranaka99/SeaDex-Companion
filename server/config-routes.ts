@@ -79,7 +79,7 @@ export const configRoutes: Route[] = [
     const recent = recentLog()
     logTail.send(response, `${recent.revision}|${count}`, () => {
       const lines = recent.lines.slice(-count)
-      return { lines, total: lines.length }
+      return { lines, total: lines.length, last_id: recent.lastId }
     })
   }),
 ]

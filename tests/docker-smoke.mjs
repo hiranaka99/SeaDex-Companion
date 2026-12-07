@@ -140,10 +140,24 @@ try {
     await pause(100)
   }
   assert.equal(JSON.parse(docker('inspect', name))[0].State.Health.Status, 'healthy')
+  // A signed-in browser follows the live event stream, which never ends by itself: graceful shutdown must end it at
+  // once instead of waiting out its 10-second deadline (which would also exit with code 1).
+  const events = await request('/api/events')
+  assert.equal(events.status, 200)
+  assert.match(events.headers.get('content-type'), /^text\/event-stream/)
+  const stream = events.body.getReader()
+  assert.match(new TextDecoder().decode((await stream.read()).value), /^event: heartbeat\n/)
+  const streamEnded = (async () => {
+    while (!(await stream.read()).done);
+  })().catch(() => undefined)
+  const stopping = Date.now()
   docker('stop', '--time', '15', name)
+  const stopTook = Date.now() - stopping
+  assert.ok(stopTook < 5_000, `The container took ${stopTook} ms to stop with an event stream open`)
+  await streamEnded
   assert.equal(JSON.parse(docker('inspect', name))[0].State.ExitCode, 0)
   console.log(
-    'PASS Docker: non-root startup, health check, static assets, Argon2 authentication, encrypted settings, review-plan enforcement, in-app update launch, restart persistence, and graceful shutdown',
+    'PASS Docker: non-root startup, health check, static assets, Argon2 authentication, encrypted settings, review-plan enforcement, in-app update launch, restart persistence, and graceful shutdown with an open event stream',
   )
 } catch (error) {
   if (created) process.stderr.write(docker('logs', name) + '\n')

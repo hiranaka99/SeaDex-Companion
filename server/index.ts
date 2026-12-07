@@ -9,6 +9,7 @@ import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
 import { downloadRecords, migrateOwnedDownloads } from './download-store.js'
+import { eventHub, eventRoutes } from './event-stream.js'
 import { HttpError } from './http-error.js'
 import { clientAddress, sendJson } from './http-response.js'
 import { LAUNCHER_ENV, READY_MESSAGE } from './launcher.js'
@@ -27,7 +28,14 @@ import { staticFiles } from './static-files.js'
 import { createUsenetRuntime, readLedger, usenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
-const routes = routeTable([...scanRoutes, ...authRoutes, ...configRoutes, ...libraryRoutes, ...downloadRoutes])
+const routes = routeTable([
+  ...scanRoutes,
+  ...authRoutes,
+  ...configRoutes,
+  ...libraryRoutes,
+  ...downloadRoutes,
+  ...eventRoutes,
+])
 /** The built frontend, its directory resolved once at startup. */
 const frontend = staticFiles(STATIC_DIR)
 
@@ -99,17 +107,19 @@ const closing = new WeakSet<Server>()
 /**
  * Ends the connection once `response` is sent, so a client does not hold it open for the keep-alive timeout. A
  * response not yet started says `Connection: close`; one already under way has its connection closed as soon as
- * it goes idle.
+ * it goes idle. An event stream, which would never be sent in full, is ended at once, and a request that has not
+ * opened one yet is refused one.
  */
 function endConnectionAfter(server: Server, response: ServerResponse): void {
   if (!response.headersSent) response.setHeader('Connection', 'close')
   response.once('finish', () => setImmediate(() => server.closeIdleConnections()))
+  eventHub.end(response)
 }
 
 /**
  * Stops accepting connections and calls back once the requests under way have finished. Idle keep-alive
- * connections are closed at once, and each request under way ends its connection once answered, so a browser
- * holding one open does not delay a restart.
+ * connections are closed at once, each request under way ends its connection once answered, and open event streams
+ * end at once, so a browser holding one open does not delay a restart.
  */
 export function closeServer(server: Server, done: (error?: Error) => void): void {
   closing.add(server)

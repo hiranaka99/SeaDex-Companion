@@ -1,5 +1,6 @@
 import { forEachBounded } from './concurrency.js'
 import { log } from './logging.js'
+import { liveChanged } from './live-changes.js'
 import {
   ProwlarrError,
   knownProwlarrIndexers,
@@ -49,7 +50,17 @@ export class SweepParts {
   readonly now: () => number
   /** Advanced by every start and stop; a sweep owns its progress until it moves on. */
   epoch = 0
-  progress = idle()
+  #progress = idle()
+
+  /** How far the sweep has got; a new value tells the event stream the status changed. */
+  get progress(): UsenetPrefetchProgress {
+    return this.#progress
+  }
+
+  set progress(progress: UsenetPrefetchProgress) {
+    this.#progress = progress
+    liveChanged('status')
+  }
 
   constructor(options: { enabled: boolean; now: () => number }) {
     this.enabled = options.enabled

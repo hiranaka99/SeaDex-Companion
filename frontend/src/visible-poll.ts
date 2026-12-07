@@ -2,6 +2,8 @@
 // and showing the page again reads at once. Where `document` is not declared at all, as in the Node tests, the page
 // counts as shown.
 
+import type { LiveEvents } from './live-events.js'
+
 const page = (): Document | undefined => (typeof document === 'undefined' ? undefined : document)
 
 /**
@@ -85,6 +87,42 @@ export function visiblePoll(read: () => Promise<number | null>): VisiblePoll {
       cancelWait?.()
       cancelWait = undefined
       target?.removeEventListener('visibilitychange', shownWhileReading)
+    },
+  }
+}
+
+/**
+ * A `visiblePoll` of `read` that runs only while the server's event stream (`events`) is down: a stream that connects
+ * stops it, and one that drops starts it again, which reads at once. `connection` is told whether the stream is
+ * connected as polling starts and at each change, before the loop follows it. While the stream is connected,
+ * `restart` does nothing: the stream's next event is the fresh answer it would ask for.
+ */
+export function pollWhileStreamDown(
+  events: Pick<LiveEvents, 'connected' | 'subscribeConnection'>,
+  read: () => Promise<number | null>,
+  connection?: (connected: boolean) => void,
+): VisiblePoll {
+  let polling: VisiblePoll | null = null
+  let stopped = false
+  const follow = () => {
+    if (stopped) return
+    const connected = events.connected()
+    connection?.(connected)
+    if (!connected) polling ??= visiblePoll(read)
+    else {
+      polling?.stop()
+      polling = null
+    }
+  }
+  const stopConnection = events.subscribeConnection(follow)
+  follow()
+  return {
+    restart: () => polling?.restart(),
+    stop() {
+      stopped = true
+      polling?.stop()
+      polling = null
+      stopConnection()
     },
   }
 }

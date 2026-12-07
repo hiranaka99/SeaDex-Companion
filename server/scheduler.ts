@@ -8,6 +8,7 @@ import { readOnlyConfig } from './config.js'
 import { getState, autocheckState } from './scan-state.js'
 import { runScan } from './scan.js'
 import { log } from './logging.js'
+import { liveChanged } from './live-changes.js'
 import { followImports, importsToFollow, readArrQueue } from './import-follow.js'
 import { downloadClients } from './download-clients.js'
 import { collectDownloadProgress } from './download-progress.js'
@@ -47,6 +48,7 @@ export function resetWebhookScanState(): void {
   webhookScanState.sonarrIds.clear()
   webhookScanState.radarrIds.clear()
   webhookScanState.instanceIds.clear()
+  liveChanged('status')
 }
 
 function queueItem(instanceId: string, id: number): void {
@@ -59,7 +61,11 @@ function queueItem(instanceId: string, id: number): void {
     )
 }
 
-/** `known` says the title is already in the scan results; import events are ignored for any other title. */
+/**
+ * Queues an automatic scan of the title a Sonarr or Radarr webhook names, after the debounce. `known` says the title is
+ * already in the scan results; import events are ignored for any other title. An accepted event signals
+ * `liveChanged('status')`, since the queued scan is part of the status the event stream sends.
+ */
 export function queueWebhookScan(
   source: ArrSource,
   eventType: unknown,
@@ -75,6 +81,7 @@ export function queueWebhookScan(
   webhookScanState.sources.add(source)
   queueItem(options.instanceId || source, id)
   webhookScanState.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
+  liveChanged('status')
   const dueTime = new Date(webhookScanState.dueAt * 1000).toISOString()
   log(
     'INFO',
@@ -93,12 +100,16 @@ export function isImportAttentionEvent(eventType: unknown): boolean {
   return ATTENTION_EVENTS.has(String(eventType || '').toLowerCase())
 }
 
-/** Queues a rescan of one title so a finished download can be checked against the library. */
+/**
+ * Queues a rescan of one title so a finished download can be checked against the library, and signals
+ * `liveChanged('status')`, since the queued scan is part of the status the event stream sends.
+ */
 export function queueImportScan(instance: Pick<ArrInstance, 'id'>, itemId: number, now = Date.now() / 1000): void {
   if (!Number.isInteger(itemId) || itemId <= 0) return
   queueItem(instance.id, itemId)
   // An import check never postpones a scan that is already due.
   if (webhookScanState.dueAt === null) webhookScanState.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
+  liveChanged('status')
 }
 
 function webhookTrigger(): ScanTrigger {
