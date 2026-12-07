@@ -2311,12 +2311,17 @@ try {
       'The typed character shows before the cards are filtered',
     )
     await wait(`${shownTitles} === 'Quiet anime'`)
-    await evaluate(`document.querySelector('input[type=search]').focus()`)
-    for (const character of 'uiet') {
-      await send('Input.insertText', { text: character })
-      await pause(40)
-      assert.equal(await evaluate(`location.hash`), '#anime', 'Typing does not write each keystroke to the address')
-    }
+    // The keystrokes are typed in the page, 40 ms apart: typed from here, a slow runner's round trips can leave more than
+    // the address delay between two of them, which is a pause in typing. The 'Q' may have reached the address already.
+    const typedAddresses = await evaluate<{ before: string; after: string[] }>(
+      `(async () => { const input = document.querySelector('input[type=search]'); input.focus(); const before = location.hash; const after = []; for (const character of 'uiet') { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, input.value + character); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 40)); after.push(location.hash) } return { before, after } })()`,
+    )
+    assert.ok(['#anime', '#anime?q=Q'].includes(typedAddresses.before), typedAddresses.before)
+    assert.deepEqual(
+      typedAddresses.after,
+      Array(4).fill(typedAddresses.before),
+      'Typing does not write each keystroke to the address',
+    )
     assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Quiet')
     await wait(`location.hash === '#anime?q=Quiet' && ${shownTitles} === 'Quiet anime'`)
     await send('Input.insertText', { text: ' a' })

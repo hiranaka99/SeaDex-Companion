@@ -1,8 +1,9 @@
 name: Docker image
 
 # Builds the production image and runs the container checks, so a change that breaks the image is found before a
-# release. Pull requests run it when they touch the image's packaging or the startup and update code the checks cover;
-# every push to main runs it, which also keeps the build cache warm for releases.
+# release. Pull requests run it when they touch the image's packaging or any server or shared code, since startup,
+# shutdown and updates can be reached from anywhere in the server; every push to main runs it, which also keeps the build
+# cache warm for releases.
 on:
   pull_request:
     paths:
@@ -15,11 +16,8 @@ on:
       - frontend/package.json
       - frontend/package-lock.json
       - scripts/**
-      - server/index.ts
-      - server/event-stream.ts
-      - server/launcher.ts
-      - server/runtime-identity.ts
-      - server/updates.ts
+      - server/**
+      - shared/**
       - tests/docker-smoke.mjs
       - .github/workflows/docker.yml
   push:
