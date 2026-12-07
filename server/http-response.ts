@@ -2,16 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { JsonObject } from './types.js'
 import { acceptedEncoding, compress, COMPRESS_MIN_BYTES, type ContentEncoding } from './compression.js'
 import { HttpError } from './http-error.js'
+import { SECURITY_HEADERS } from './security-headers.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
 
-export const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy':
-    "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: https:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'",
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-}
+export { SECURITY_HEADERS }
 
 const MAX_BODY_BYTES = 1024 * 1024
 
@@ -89,6 +84,12 @@ export function tagMatches(header: string | undefined, tag: string): boolean {
   if (!header) return false
   const bare = (value: string) => value.trim().replace(/^W\//, '')
   return header.split(',').some(candidate => candidate.trim() === '*' || bare(candidate) === bare(tag))
+}
+
+/** A cached copy is still current: no body, only the headers that keep it fresh. */
+export function sendNotModified(response: ServerResponse, headers: Record<string, string>): void {
+  response.writeHead(304, { ...SECURITY_HEADERS, ...headers })
+  response.end()
 }
 
 /** A bodiless success or redirect-free acknowledgement. */

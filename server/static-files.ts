@@ -22,8 +22,8 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
-/** Text formats and uncompressed fonts shrink well; images and WOFF fonts are compressed already. */
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.txt', '.svg', '.ttf'])
+/** Text formats shrink well; images and the WOFF2 font are compressed already. */
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.txt', '.svg'])
 /** A larger file is not worth holding in memory, compressed or not; none of the built frontend comes close. */
 const MEMORY_MAX_BYTES = 8 * 1024 * 1024
 /** A file that keeps its name and is sent as it is (an icon, an image) is held in memory up to this size. */

@@ -127,6 +127,6 @@ Do:
 Map: frontend/src/index.css
 Map: frontend/src/styles.ts
 Map: .impeccable/design.json
-Map: frontend/public/fonts/manrope-variable.ttf
-Map: frontend/public/brands/
+Map: frontend/src/assets/fonts/manrope-variable.woff2
+Map: frontend/src/assets/brands/
 Full: .impeccable/design-full.md (read a section when you need its detail)
