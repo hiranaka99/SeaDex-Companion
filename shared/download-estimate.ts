@@ -1,4 +1,5 @@
-import { planTorrents, torrentPathNormalizer } from './download-plan.js'
+import { planTorrents, torrentPathNormalizer, type PlannedTorrent } from './download-plan.js'
+
 export interface TorrentFiles {
   hash: string
   files: { name: string; length: number }[]
@@ -44,8 +45,20 @@ export function estimateDownloads(
   existingHashes: string[] = [],
   normalizePath: (path: string) => string = torrentPathNormalizer(),
 ): DownloadEstimate {
+  return estimatePlannedDownloads(planTorrents(selections, normalizePath), existingHashes, normalizePath)
+}
+
+/**
+ * The estimate of torrents already planned by `planTorrents`, for a caller that needs the plan itself too. Pass the
+ * `normalizePath` the plan was made with, so each file name is normalized once.
+ */
+export function estimatePlannedDownloads(
+  planned: readonly PlannedTorrent[],
+  existingHashes: string[] = [],
+  normalizePath: (path: string) => string = torrentPathNormalizer(),
+): DownloadEstimate {
   const existing = new Set(existingHashes.map(hash => hash.toLowerCase()))
-  const torrents: EstimatedTorrent[] = planTorrents(selections, normalizePath).map(entry => {
+  const torrents: EstimatedTorrent[] = planned.map(entry => {
     const { hash, category } = entry
     const whole = !entry.selectedFiles
     const wanted = new Set((entry.selectedFiles || []).map(normalizePath))
