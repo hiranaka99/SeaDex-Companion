@@ -46,6 +46,8 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
   let generation = 0
   /** Whether a poll chain runs: a request on its way or the wait for the next one. */
   let polling = false
+  /** Whether a request of the current poll chain is on its way; one whose answer will be dropped does not count. */
+  let reading = false
   let selectedId: string | undefined
   /** Stops listening to the event stream; set while anyone subscribes. */
   let stopEvents: (() => void) | undefined
@@ -60,6 +62,7 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
 
   async function poll(current = generation): Promise<void> {
     let answered = false
+    reading = true
     try {
       const job = await getDownloadJobStatus(selectedId)
       if (current !== generation) return
@@ -70,6 +73,7 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
       /* Connectivity failures leave the job running; retry from the same ID. */
     } finally {
       if (current === generation) {
+        reading = false
         cancelWait = undefined
         // A finished job changes no more. The status names the next job, from this tab or another one, to follow.
         const done = answered && latest?.finished
@@ -92,7 +96,7 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
   function stopPolling(): void {
     stopWaiting()
     generation += 1
-    polling = false
+    polling = reading = false
   }
 
   /** Starts a fresh poll chain, dropping whatever the one before was waiting for. */
@@ -110,11 +114,16 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
     publish(job)
   }
 
-  /** A connected stream pauses polling; one that drops reads the job followed at once and polls on. */
+  /**
+   * A connected stream pauses polling; one that drops reads the job followed at once and polls on. A read already on
+   * its way when the stream connects is still taken, unless an event comes first: a tab that shares another tab's
+   * stream is not sent the job that stream opened with.
+   */
   function connectionChanged(): void {
     if (!subscribers.size) return
-    if (events.connected()) stopPolling()
-    else restart()
+    if (!events.connected()) return restart()
+    stopWaiting()
+    polling = reading
   }
 
   function subscribe(callback: (job: DownloadJobStatus) => void): void {
