@@ -185,6 +185,7 @@ export function createScanService(overrides: ScanDependencies = {}) {
           items: await overrides.localItems!(config, scope),
           sourceErrors: {},
           outOfScope: [],
+          tags: {},
         })
       : loadLocalLibrary,
   }

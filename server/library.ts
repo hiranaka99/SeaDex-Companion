@@ -23,6 +23,8 @@ export interface OutOfScopeItem {
 interface InstanceLibrary {
   items: LocalItem[]
   outOfScope: OutOfScopeItem[]
+  /** The tags read to apply the library scope, when it names any. */
+  tags?: InstanceTags
 }
 
 /** API root of an instance; Sonarr advertises its current API version. */
@@ -61,33 +63,44 @@ const normalizeFolder = (value: unknown): string =>
 const tagIds = (item: JsonObject): number[] =>
   Array.isArray(item.tags) ? item.tags.map(Number).filter(Number.isInteger) : []
 
-/** Builds the saved library scope of one instance as a predicate over its series or movies. */
-async function scopeFilter(instance: ArrInstance, base: string): Promise<(item: JsonObject) => boolean> {
+/** The tags of one instance, as tag IDs by their trimmed, lowercase label. */
+export type InstanceTags = Map<string, number>
+
+/** Reads every tag of one instance. */
+export async function readTags(instance: Pick<ArrInstance, 'kind' | 'key'>, base: string): Promise<InstanceTags> {
+  const tags = (await api(`${base}/tag`, instance.key, {}, instance.kind === 'sonarr')) as JsonObject[]
+  return new Map(
+    (Array.isArray(tags) ? tags : []).map(tag => [
+      String(tag.label || '')
+        .trim()
+        .toLowerCase(),
+      Number(tag.id),
+    ]),
+  )
+}
+
+/** Reads the tags of one instance when its library scope names any, and warns of a label the instance lacks. */
+async function scopeTags(instance: ArrInstance, base: string): Promise<InstanceTags | undefined> {
+  const labels = [...instance.scope.include_tags, ...instance.scope.exclude_tags]
+  if (!labels.length) return undefined
+  const tags = await readTags(instance, base)
+  const unknown = labels.filter(label => !tags.has(label))
+  if (unknown.length)
+    log(
+      'WARNING',
+      `${instance.name} has no tag named ${unknown.map(label => `"${label}"`).join(', ')}; the library scope cannot match it`,
+    )
+  return tags
+}
+
+/** Builds the saved library scope of one instance as a predicate over its series or movies, given its tags. */
+function scopeFilter(instance: ArrInstance, tags: InstanceTags | undefined): (item: JsonObject) => boolean {
   const scope = instance.scope
   if (scopeIsEmpty(scope)) return () => true
-  let include = new Set<number>()
-  let exclude = new Set<number>()
-  if (scope.include_tags.length || scope.exclude_tags.length) {
-    const tags = (await api(`${base}/tag`, instance.key, {}, instance.kind === 'sonarr')) as JsonObject[]
-    const byLabel = new Map(
-      (Array.isArray(tags) ? tags : []).map(tag => [
-        String(tag.label || '')
-          .trim()
-          .toLowerCase(),
-        Number(tag.id),
-      ]),
-    )
-    const resolve = (labels: string[]) =>
-      new Set(labels.map(label => byLabel.get(label)).filter((id): id is number => id !== undefined))
-    include = resolve(scope.include_tags)
-    exclude = resolve(scope.exclude_tags)
-    const unknown = [...scope.include_tags, ...scope.exclude_tags].filter(label => !byLabel.has(label))
-    if (unknown.length)
-      log(
-        'WARNING',
-        `${instance.name} has no tag named ${unknown.map(label => `"${label}"`).join(', ')}; the library scope cannot match it`,
-      )
-  }
+  const resolve = (labels: string[]) =>
+    new Set(labels.map(label => tags?.get(label)).filter((id): id is number => id !== undefined))
+  const include = resolve(scope.include_tags)
+  const exclude = resolve(scope.exclude_tags)
   const roots = scope.root_folders.map(normalizeFolder).filter(Boolean)
   return item => {
     if (instance.kind === 'sonarr' && scope.anime_only && String(item.seriesType || '').toLowerCase() !== 'anime')
@@ -178,8 +191,11 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     outOfScope: OutOfScopeItem[] = [],
     now = Date.now()
   const base = await sonarrApiUrl(instance.url, instance.key)
-  const { titles: series, whole } = await readTitles(instance, base, ids)
-  const inScope = await scopeFilter(instance, base)
+  const [{ titles: series, whole }, tags] = await Promise.all([
+    readTitles(instance, base, ids),
+    scopeTags(instance, base),
+  ])
+  const inScope = scopeFilter(instance, tags)
   let kept = 0
   const wanted: JsonObject[] = []
   for (const show of series) {
@@ -321,7 +337,7 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
   })
   for (const item of loaded) if (item) items.push(item)
   if (whole) logScope(instance, series.length, kept)
-  return { items, outOfScope }
+  return { items, outOfScope, tags }
 }
 
 /** A positive whole number read from Sonarr, or 0. */
@@ -387,8 +403,11 @@ async function radarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     outOfScope: OutOfScopeItem[] = [],
     now = Date.now()
   const base = arrApiUrl(instance.url)
-  const { titles: movies, whole } = await readTitles(instance, base, ids)
-  const inScope = await scopeFilter(instance, base)
+  const [{ titles: movies, whole }, tags] = await Promise.all([
+    readTitles(instance, base, ids),
+    scopeTags(instance, base),
+  ])
+  const inScope = scopeFilter(instance, tags)
   let kept = 0
   for (const movie of movies) {
     if (!inScope(movie)) {
@@ -434,7 +453,7 @@ async function radarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     })
   }
   if (whole) logScope(instance, movies.length, kept)
-  return { items, outOfScope }
+  return { items, outOfScope, tags }
 }
 
 const loadInstance = (instance: ArrInstance, ids?: number[]) =>
@@ -460,6 +479,8 @@ export interface LibraryLoad {
   items: LocalItem[]
   sourceErrors: Record<string, string>
   outOfScope: OutOfScopeItem[]
+  /** The tags each loaded instance read for its library scope, by instance ID; an instance whose scope names none has none. */
+  tags: Record<string, InstanceTags>
 }
 
 export async function loadLocalLibrary(config: Config, scope: ScanScope = {}): Promise<LibraryLoad> {
@@ -468,11 +489,13 @@ export async function loadLocalLibrary(config: Config, scope: ScanScope = {}): P
   const outcomes = await Promise.allSettled(sources.map(instance => loadInstance(instance, scopeIds(scope, instance))))
   const items: LocalItem[] = [],
     outOfScope: OutOfScopeItem[] = [],
-    sourceErrors: Record<string, string> = {}
+    sourceErrors: Record<string, string> = {},
+    tags: Record<string, InstanceTags> = {}
   outcomes.forEach((outcome, index) => {
     if (outcome.status === 'fulfilled') {
       items.push(...outcome.value.items)
       outOfScope.push(...outcome.value.outOfScope)
+      if (outcome.value.tags) tags[sources[index].id] = outcome.value.tags
     } else {
       if (outcome.reason instanceof DOMException && outcome.reason.name === 'AbortError') throw outcome.reason
       sourceErrors[sources[index].name] = errorMessage(outcome.reason)
@@ -484,5 +507,5 @@ export async function loadLocalLibrary(config: Config, scope: ScanScope = {}): P
         .map(([source, message]) => `${source}: ${message}`)
         .join('; '),
     )
-  return { items, sourceErrors, outOfScope }
+  return { items, sourceErrors, outOfScope, tags }
 }
