@@ -199,7 +199,7 @@ function OperationCenter({
           )}
           {status.running && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <ProgressFill percent={Math.max(progress, status.total ? 2 : 0)} className="bg-accent" />
+              <ProgressFill percent={progress} sliver={Boolean(status.total)} className="bg-accent" />
             </div>
           )}
         </div>
@@ -219,7 +219,7 @@ function OperationCenter({
           </div>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-panel-raised">
             <ProgressFill
-              percent={Math.max(sweep.total ? Math.round((sweep.checked / sweep.total) * 100) : 0, 2)}
+              percent={sweep.total ? Math.round((sweep.checked / sweep.total) * 100) : 0}
               className="bg-sky"
             />
           </div>
@@ -306,7 +306,7 @@ function OperationCenter({
           )}
           {bulk.phase === 'running' && bulk.total > 0 && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <ProgressFill percent={Math.max(bulkProgress, 2)} className="bg-linear-to-r from-accent to-good" />
+              <ProgressFill percent={bulkProgress} className="bg-linear-to-r from-accent to-good" />
             </div>
           )}
         </div>

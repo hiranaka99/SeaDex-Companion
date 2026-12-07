@@ -1,7 +1,9 @@
+import { listeners } from './listeners.js'
+
 // The page's width moves with the sidebar while the sidebar is dragged and while the shell animates a collapse, an
 // expand or a keyboard resize. Work that measures the page as it follows that width waits until the sidebar settles.
 
-const settledListeners = new Set<() => void>()
+const settled = listeners()
 let dragging = false
 let transitioning = false
 /** A transition the browser drops without an end event (a hidden tab, a breakpoint change) must not hold work back. */
@@ -10,7 +12,7 @@ let transitionTimer: number | undefined
 
 function notifyIfSettled() {
   if (sidebarMoving()) return
-  for (const listener of [...settledListeners]) listener()
+  settled.notify()
 }
 
 /** Whether the sidebar is being dragged or its width is animating. */
@@ -19,12 +21,7 @@ export function sidebarMoving(): boolean {
 }
 
 /** Calls the listener each time the sidebar comes to rest. Returns the function that stops listening. */
-export function onSidebarSettled(listener: () => void): () => void {
-  settledListeners.add(listener)
-  return () => {
-    settledListeners.delete(listener)
-  }
-}
+export const onSidebarSettled: (listener: () => void) => () => void = settled.subscribe
 
 export function setSidebarDragging(active: boolean): void {
   dragging = active

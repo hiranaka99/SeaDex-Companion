@@ -1,9 +1,7 @@
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
-import { wantedParts } from '../../shared/download-plan.js'
 import { titleStatus, upgradeAvailable } from '../../shared/season-status.js'
-import { estimateDownloads } from '../../shared/download-estimate.js'
 import type { GroupedCard, ResultItem } from './types.js'
 
 /** Short explanation for a background Usenet sweep that is waiting on paused providers or Prowlarr indexers. */
@@ -19,22 +17,6 @@ export function usenetPauseText(
   const names = [shown.slice(0, -1).join(', '), shown[shown.length - 1]].filter(Boolean).join(' and ')
   const cause = paused.every(pause => pause.rate_limited) ? 'rate limiting' : 'not responding'
   return `${names} ${paused.length > 1 ? 'are' : 'is'} ${cause}. Resuming in about ${wait}.`
-}
-
-/**
- * Roughly what Bulk download would fetch for these results: the default release of every
- * upgradable season or cour, with shared torrents counted once. `unknown` counts torrents
- * whose size the saved results do not reveal.
- */
-export function upgradeDownloadEstimate(results: ResultItem[]): { bytes: number; unknown: number } {
-  const estimate = estimateDownloads(
-    results.flatMap(result =>
-      wantedParts(result).flatMap(part =>
-        part.options[0] ? [{ release: part.options[0].release, category: '' }] : [],
-      ),
-    ),
-  )
-  return { bytes: estimate.new_bytes, unknown: estimate.unknown_torrents }
 }
 
 /** Display names for Usenet indexers, in lookup order. */

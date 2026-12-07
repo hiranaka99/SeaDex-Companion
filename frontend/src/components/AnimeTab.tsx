@@ -270,9 +270,10 @@ function AnimeTab({
     update('statusFilter', filterRequest.statusFilter)
   }, [filterRequest])
 
+  const allGroups = useMemo(() => groupResults(results), [results])
   useEffect(() => {
     if (!openResultKey) return
-    const group = groupResults(results).find(group => group.seasons.some(season => season.key === openResultKey))
+    const group = allGroups.find(group => group.seasons.some(season => season.key === openResultKey))
     if (group) {
       resetFilters()
       return
@@ -281,7 +282,6 @@ function AnimeTab({
     onResultOpened()
   }, [openResultKey])
 
-  const allGroups = useMemo(() => groupResults(results), [results])
   // One Sonarr and one Radarr keep the familiar two choices; additional instances are listed by name.
   const sources = useMemo(() => {
     const named = [...new Set(allGroups.map(group => group.source))].sort((left, right) => left.localeCompare(right))

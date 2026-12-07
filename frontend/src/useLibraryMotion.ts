@@ -13,6 +13,8 @@ const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revision: string, active: boolean) {
   const positions = useRef(new Map<string, Position>())
   const motions = useRef(new Map<string, Animation>())
+  /** Cards have been laid out since the collection was shown, so later cards are new to the viewer and reveal. */
+  const laidOutCards = useRef(false)
 
   useEffect(
     () => () => {
@@ -31,6 +33,8 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     if (!grid || !active) {
       stop()
       positions.current.clear()
+      // A filter that shows no cards removes the grid; only leaving the collection makes its next layout a first one.
+      if (!active) laidOutCards.current = false
       return
     }
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -54,8 +58,10 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
       const previous = positions.current.get(key)
       return { card, key, next, previous, tx, ty }
     })
-    // A collection laid out for the first time has nothing to continue from, so its cards appear in place.
-    const firstLayout = positions.current.size === 0
+    // A collection laid out for the first time has nothing to continue from, so its cards appear in place. Cards back
+    // after a filter that showed none are new to the viewer, so they reveal.
+    const firstLayout = !laidOutCards.current
+    if (cards.length) laidOutCards.current = true
     stop()
     positions.current = new Map(measurements.map(({ key, next }) => [key, next]))
 

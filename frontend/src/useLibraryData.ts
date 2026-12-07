@@ -174,6 +174,8 @@ export function useLibraryData() {
       pollGeneration.current += 1
       if (pollTimer.current) window.clearTimeout(pollTimer.current)
       document.removeEventListener('visibilitychange', catchUp)
+      // The next session, after signing in again, has not been answered yet.
+      publishStatusUpdatedAt(null)
     }
   }, [loadConfig, loadResults, pollStatus])
 
