@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
 import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { acceptedEncoding, compress, COMPRESS_MIN_BYTES, type ContentEncoding } from './compression.js'
-import { SECURITY_HEADERS } from './http-response.js'
+import { SECURITY_HEADERS, tagMatches } from './http-response.js'
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -46,12 +46,6 @@ interface StaticEntry {
 
 /** Changes whenever the file does, so a browser can ask whether its copy is still current. */
 const entityTag = (stat: Stats) => `W/"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`
-
-function tagMatches(header: string | undefined, tag: string): boolean {
-  if (!header) return false
-  const bare = (value: string) => value.trim().replace(/^W\//, '')
-  return header.split(',').some(candidate => candidate.trim() === '*' || bare(candidate) === bare(tag))
-}
 
 /** The file's size and modification time; undefined for anything that is not a readable file. */
 async function fileStat(file: string): Promise<Stats | undefined> {
