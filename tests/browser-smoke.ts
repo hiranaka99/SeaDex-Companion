@@ -4123,8 +4123,9 @@ try {
       await fill('input[type=search]', '')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
       await pause(500)
-      const banner = `document.querySelector('.app-content').textContent`
-      assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The banner shows the running batch')
+      // On desktop the sidebar status is the only operation indicator; the mobile banner is not mounted.
+      const banner = `document.querySelector('.sidebar-status').textContent`
+      assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The sidebar status shows the running batch')
       const held = bulkState
       const tickRenders = await recordRenders(async () => {
         // A unit the client accepted, while the job is still running: a progress-only tick.
@@ -4132,14 +4133,15 @@ try {
         await wait(`${banner}.includes('1 sent')`)
         await pause(250)
       })
-      const indicators = ['div.sidebar-status', 'section.operation-center']
+      const indicators = ['div.sidebar-status']
       assert.deepEqual(
         indicators.filter(where => !tickRenders.includes(where)),
         [],
-        'The progress tick re-renders the sidebar status and the operation banner',
+        'The progress tick re-renders the sidebar status',
       )
+      // The sidebar status's progress bar fills in as part of that indicator.
       assert.deepEqual(
-        tickRenders.filter(where => !indicators.includes(where)),
+        tickRenders.filter(where => !indicators.includes(where) && where !== 'div.progress-fill'),
         [],
         'A progress tick re-renders neither the app shell, the library page nor its cards',
       )

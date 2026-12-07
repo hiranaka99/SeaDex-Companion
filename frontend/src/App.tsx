@@ -143,7 +143,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
           className={`app-scroll-pane app-scrollbar relative min-h-0 flex-1 overflow-y-auto px-8 max-[1200px]:px-6 max-[900px]:px-4 ${tab === 'config' ? 'pb-4' : 'pb-14 mobile-content-clearance'} ${tab === 'log' ? 'log-main-pane' : ''}`}
         >
           <div className={`app-content pt-7 ${tab === 'log' ? 'flex h-full min-h-0 flex-col' : ''}`}>
-            <OperationCenter {...operations} onOpenLibrary={openLibrary} />
+            {mobile && <OperationCenter {...operations} onOpenLibrary={openLibrary} />}
             {mobile && (
               <div
                 className="connection-status mb-4 flex shrink-0 flex-wrap items-center gap-3 text-xs text-muted"

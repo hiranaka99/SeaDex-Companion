@@ -8,7 +8,6 @@ import Icon from './Icons'
 import ProgressFill from './ProgressFill'
 import type { BulkOperationState } from '../bulk-operation'
 import { useBulkOperation } from '../useBulkOperation'
-import { useMobileLayout } from '../useMediaQuery'
 
 interface Props {
   status: Status
@@ -52,7 +51,7 @@ export function bulkOperationSummary(bulk: BulkOperationState): string {
   return bulk.phase === 'error' ? 'Review the error details before retrying.' : bulk.message
 }
 
-/** Mobile operations banner (below 900px), mounted only there; on desktop all operation notices render in SidebarStatus. */
+/** Mobile operations banner (below 900px), mounted only there by the app shell; on desktop all operation notices render in SidebarStatus. */
 function OperationCenter({
   status,
   scanCompleted,
@@ -64,13 +63,12 @@ function OperationCenter({
   onDismissScan,
 }: Props) {
   const bulkOperation = useBulkOperation()
-  const mobile = useMobileLayout()
   const bulk = bulkOperation.operation
   const onDismissBulk = bulkOperation.dismiss
   const onReviewBulk = bulkOperation.reviewAvailable ? bulkOperation.requestReview : undefined
   const scanVisible = isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)
   const usenet = status.usenet_prefetch
-  if (!mobile || (!scanVisible && !bulk && !usenet?.running)) return null
+  if (!scanVisible && !bulk && !usenet?.running) return null
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
   const bulkProgress = bulk?.total ? Math.min(100, Math.round((bulk.settled / bulk.total) * 100)) : 0
   /** The hash lookups, then the Prowlarr search that follows them. */

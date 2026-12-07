@@ -8,7 +8,7 @@ export default function ProgressFill({ percent, className }: { percent: number; 
   const scale = Math.min(100, Math.max(0, percent)) / 100
   return (
     <div
-      className={cx('h-full origin-left transition-transform duration-500', className)}
+      className={cx('progress-fill h-full origin-left transition-transform duration-500', className)}
       style={{ transform: `scaleX(${scale})` }}
     />
   )
