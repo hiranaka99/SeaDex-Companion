@@ -45,6 +45,13 @@ interface Batch {
 let kept: string[] = []
 /** Moves with every line logged and every seed from disk. */
 let sequence = 0
+/**
+ * The log sequence number of `kept[0]`; each later kept line's is one more than the line before it. Seeding numbers
+ * the kept lines afresh from 1, under a new epoch.
+ */
+let firstNumber = 1
+/** Counts the seeds, so line ids from before a seed name another epoch. */
+let seeds = 0
 /** Whether `kept` was seeded from the log files, which happens on the first read. */
 let seeded = false
 /** The log file as the app last saw it: what the writer left, or what a look found; `null` until either. */
@@ -180,7 +187,18 @@ export function log(level: 'INFO' | 'WARNING' | 'ERROR', message: string): void 
   const line = `${timestamp()} [${level}] ${message}`
   sequence += 1
   kept.push(line)
-  if (kept.length > LOG_LINES_KEPT * 2) kept = kept.slice(-LOG_LINES_KEPT)
+  const id = lineId(firstNumber + kept.length - 1)
+  if (kept.length > LOG_LINES_KEPT * 2) {
+    firstNumber += kept.length - LOG_LINES_KEPT
+    kept = kept.slice(-LOG_LINES_KEPT)
+  }
+  for (const listener of lineListeners) {
+    try {
+      listener({ id, line })
+    } catch {
+      /* a listener never stops logging */
+    }
+  }
   queued.push(line)
   if (!draining) void drain()
   if (level === 'ERROR') console.error(line)
@@ -198,6 +216,8 @@ function seed(): void {
   const pending = kept.slice(Math.max(0, kept.length - unwritten))
   kept = [...linesOnDisk(writing?.start ?? Number.POSITIVE_INFINITY), ...pending].slice(-LOG_LINES_KEPT)
   sequence += 1
+  seeds += 1
+  firstNumber = 1
   seeded = true
   changedOutside = false
 }
@@ -230,14 +250,56 @@ function lookInBackground(): void {
 }
 
 /**
- * The newest log lines (oldest first) and a revision that changes whenever they may have. Seeded from disk on the
- * first read and after the log file changed outside the app; otherwise answered from memory, touching no file.
+ * The newest log lines (oldest first), the id of the newest (see `logLinesSince`), and a revision that changes whenever
+ * they may have. Seeded from disk on the first read and after the log file changed outside the app; otherwise answered
+ * from memory, touching no file.
  */
-export function recentLog(): { revision: string; lines: readonly string[] } {
+export function recentLog(): { revision: string; lines: readonly string[]; lastId: string } {
   if (!seeded || changedOutside) seed()
   else lookInBackground()
-  return { revision: `${PROCESS_ID}|${sequence}|${kept.length}`, lines: kept }
+  return { revision: `${PROCESS_ID}|${sequence}|${kept.length}`, lines: kept, lastId: lineId(lastNumber()) }
 }
+
+/** One log line with its id, as a live log event carries it. */
+export interface LogLine {
+  id: string
+  line: string
+}
+
+/**
+ * The kept lines logged after the line `id` names, oldest first, or null when they are not all kept: the id is older
+ * than the oldest kept line, from before a restart or a seed, or not a line id at all (null included). Seeds the kept
+ * lines first, as a read does, so `lastId` names the newest line a read would answer with.
+ */
+export function logLinesSince(id: string | null): { lines: LogLine[] | null; lastId: string } {
+  if (!seeded || changedOutside) seed()
+  const last = lastNumber()
+  const lastId = lineId(last)
+  const cut = id?.lastIndexOf('.') ?? -1
+  const after = cut < 0 ? Number.NaN : Number(id?.slice(cut + 1))
+  if (id?.slice(0, cut) !== epoch() || !Number.isInteger(after) || after < firstNumber - 1 || after > last)
+    return { lines: null, lastId }
+  const lines = kept.slice(after - firstNumber + 1).map((line, index) => ({ id: lineId(after + 1 + index), line }))
+  return { lines, lastId }
+}
+
+/** Calls `listener` with every line logged from now on, as it is logged; returns the function that stops it. */
+export function onLogLine(listener: (line: LogLine) => void): () => void {
+  lineListeners.add(listener)
+  return () => void lineListeners.delete(listener)
+}
+
+const lineListeners = new Set<(line: LogLine) => void>()
+/** Tells this process's line ids from another's; shorter than `PROCESS_ID`, since every live log event carries it. */
+const PROCESS_TAG = randomUUID().slice(0, 8)
+/** The kept lines' numbering: the process, and the seed that numbered them. */
+const epoch = () => `${PROCESS_TAG}.${seeds}`
+/**
+ * The id of the kept line numbered `number`: its epoch and its log sequence number, as `<process>.<seed>.<number>`.
+ * The id of the line before the first, number 0, stands for "no line yet".
+ */
+const lineId = (number: number) => `${epoch()}.${number}`
+const lastNumber = () => firstNumber + kept.length - 1
 
 /**
  * Reads only the tail of a log file (bounded by `limit` bytes, and ending at byte `end` when given) instead of the

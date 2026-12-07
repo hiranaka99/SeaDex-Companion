@@ -11,18 +11,27 @@ export interface LiveEventData {
   download_job: DownloadJobStatus
   /** Every download's progress, as `GET /api/downloads` answers it; sent while a download is on its way. */
   downloads: AllDownloadProgress
+  /** One line written to the server log, with its id: `<epoch>.<log sequence number>`. Sent only when asked for. */
+  log: { id: string; line: string }
+  /**
+   * Sent instead of the lines since the stream's last event id when they are not all kept on the server (or it named
+   * none): read the log once. `id` names the newest line, so a client that already holds it reads nothing. Sent only
+   * to a stream that asks for `log`.
+   */
+  log_reset: { id: string }
 }
 
 export type LiveEventName = keyof LiveEventData
 
 /** Every event name the client listens for on the stream. */
-const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads']
+const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads', 'log', 'log_reset']
 
 /**
  * The events the server sends only to a stream that asks for them (see `eventStreamUrl`). A stream asks for one while
- * a reader in any open tab subscribes to it, and stops asking once none does.
+ * a reader in any open tab subscribes to it, and stops asking once none does. Asking for `log` also brings its
+ * `log_reset`, so the server logs to no stream while no Log page is open.
  */
-const LIVE_OPT_IN_EVENTS: LiveEventName[] = []
+const LIVE_OPT_IN_EVENTS: LiveEventName[] = ['log']
 
 /** The parts of the browser's `EventSource` the client uses. */
 export interface EventSourceLike {

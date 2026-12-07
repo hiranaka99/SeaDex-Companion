@@ -6,6 +6,7 @@ import { activeDownloads, progressSnapshot } from './download-progress.js'
 import { latestDownloadJob } from './download-routes.js'
 import { sendEmpty, sendJson } from './http-response.js'
 import { onLiveChange, type LiveTopic } from './live-changes.js'
+import { logLinesSince, onLogLine, type LogLine } from './logging.js'
 import { route, type Route } from './router.js'
 import { currentStatus } from './scan-routes.js'
 import { SECURITY_HEADERS } from './security-headers.js'
@@ -29,6 +30,11 @@ const EVENT_SPACING_MS = 50
  * download changing phase in the ledger. Only a topic that reads differently is sent.
  */
 const RECHECK_MS = 1_000
+/**
+ * The most log lines a stream is replayed when it resumes: as many as the Log page shows. A client further behind,
+ * such as a Log page opened again long after it was left, is sent a `log_reset` and reads the log once instead.
+ */
+export const LOG_REPLAY_LINES = 500
 /**
  * How often an open stream reads download progress while a download is on its way: just past the life of a shared
  * progress read (`PROGRESS_SNAPSHOT_TTL_MS`), so each tick asks the clients afresh and a tab still polling shares it.
@@ -60,6 +66,8 @@ export interface TickedTopic {
 export interface EventHubOptions {
   /** For each topic, its whole current state: sent when a stream opens and whenever it reads differently. */
   snapshots: Partial<Record<LiveTopic, () => unknown>>
+  /** The server log, for the streams that ask for its lines; without it, none is sent. */
+  log?: LogSource
   /**
    * The topics read and sent the moment they are signalled, each change its own event, rather than at most once per
    * `EVENT_SPACING_MS`: a state whose every step the browser shows, such as each unit of a download job settling.
@@ -75,6 +83,14 @@ export interface EventHubOptions {
   maxStreams?: number
   /** The most streams one session holds open at once; see `MAX_STREAMS_PER_SESSION`. */
   maxStreamsPerSession?: number
+}
+
+/** The server log as the hub reads it; `server/logging.ts` provides it. */
+export interface LogSource {
+  /** The lines logged after the line `id` names, or null when they are not all kept, and the newest line's id. */
+  since(id: string | null): { lines: LogLine[] | null; lastId: string }
+  /** Calls `listener` with every line logged from now on; returns the function that stops it. */
+  onLine(listener: (line: LogLine) => void): () => void
 }
 
 /** The open event streams of every server, and what they are sent; see `createEventHub`. */
@@ -122,9 +138,15 @@ interface Ticked extends TickedTopic {
  * heartbeat. Streams over `maxStreams`, or over `maxStreamsPerSession` for one session, are refused with a 429,
  * which the browser's EventSource does not retry, so that browser polls. Nothing is read or timed while no stream is
  * open.
+ *
+ * A stream that asks for log lines (`?opt_in=log`) is sent, after the snapshots, the lines logged since its last event
+ * id, or a `log_reset` when they are not all kept or too many, and then each line as it is logged, as a `log` event
+ * whose id is the line's. Only log events carry an id, so a heartbeat or snapshot leaves the browser's last event id
+ * on the last line it took. The hub hears of new lines only while such a stream is open.
  */
 export function createEventHub({
   snapshots,
+  log,
   stepped = [],
   ticked = {},
   heartbeatMs = HEARTBEAT_MS,
@@ -134,6 +156,9 @@ export function createEventHub({
   const streams = new Map<ServerResponse, IncomingMessage>()
   /** How many streams each session holds open, by session token. */
   const held = new Map<string | null, number>()
+  /** The streams that asked for log lines, and the function that stops hearing of new lines while any is open. */
+  const logStreams = new Set<ServerResponse>()
+  let stopLines: (() => void) | undefined
   const refused = new WeakSet<ServerResponse>()
   const topics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
     topic: topic as LiveTopic,
@@ -156,8 +181,10 @@ export function createEventHub({
   const write = (response: ServerResponse, frame: string) => {
     if (!response.writableEnded) response.write(frame)
   }
-  const frame = (event: string, data: string) => `event: ${event}\ndata: ${data}\n\n`
+  const frame = (event: string, data: string, id?: string) =>
+    `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${data}\n\n`
   const heartbeatFrame = frame('heartbeat', JSON.stringify({ interval_ms: heartbeatMs }))
+  const logFrame = (line: LogLine) => frame('log', JSON.stringify(line), line.id)
   const broadcast = (text: string) => {
     for (const response of streams.keys()) write(response, text)
   }
@@ -216,6 +243,10 @@ export function createEventHub({
   }
 
   const drop = (response: ServerResponse) => {
+    if (logStreams.delete(response) && !logStreams.size) {
+      stopLines?.()
+      stopLines = undefined
+    }
     const request = streams.get(response)
     if (!request || !streams.delete(response)) return
     const session = requestToken(request)
@@ -245,6 +276,22 @@ export function createEventHub({
     }
     drop(response)
     response.end()
+  }
+  /**
+   * Sends `response` the log lines logged after its last event id, or, when they are not all kept, are more than
+   * `LOG_REPLAY_LINES`, or it names none, a `log_reset` naming the newest line, so the client reads the log once; then
+   * every line as it is logged.
+   */
+  const openLog = (request: IncomingMessage, response: ServerResponse, source: LogSource) => {
+    const replay = source.since(lastEventId(request))
+    if (replay.lines && replay.lines.length <= LOG_REPLAY_LINES)
+      for (const line of replay.lines) write(response, logFrame(line))
+    else write(response, frame('log_reset', JSON.stringify({ id: replay.lastId }), replay.lastId))
+    logStreams.add(response)
+    stopLines ??= source.onLine(line => {
+      const text = logFrame(line)
+      for (const stream of logStreams) write(stream, text)
+    })
   }
   const beat = () => {
     for (const [response, request] of streams) {
@@ -285,9 +332,31 @@ export function createEventHub({
         if (snapshot.sent !== undefined && snapshot.sent === before) write(response, frame(snapshot.topic, before))
       }
       for (const source of clocked) if (source.sent !== undefined) write(response, frame(source.topic, source.sent))
+      if (log && wantsLog(request)) openLog(request, response, log)
     },
     end,
   }
+}
+
+/** The query of a stream request, as `?opt_in=log&last_event_id=…`. */
+const query = (request: IncomingMessage) => new URL(request.url ?? '/', 'http://localhost').searchParams
+
+/**
+ * Whether a stream asks for log lines: `log` among the comma-separated events of its `opt_in` parameter. A client that
+ * comes to want them, or no longer does, opens a new stream with the new query, passing its last event id as
+ * `last_event_id` so no line is missed (`frontend/src/live-events.ts`).
+ */
+const wantsLog = (request: IncomingMessage) => (query(request).get('opt_in') ?? '').split(',').includes('log')
+
+/**
+ * The id of the last event the client took: the `Last-Event-ID` header the browser sends when it reconnects a stream
+ * by itself, otherwise the `last_event_id` query parameter, since a new `EventSource` cannot send headers. The header
+ * comes first: the browser keeps the URL it first opened, with its older id.
+ */
+function lastEventId(request: IncomingMessage): string | null {
+  const header = request.headers['last-event-id']
+  if (typeof header === 'string' && header) return header
+  return query(request).get('last_event_id') || null
 }
 
 /**
@@ -308,6 +377,7 @@ export const eventHub = createEventHub({
   snapshots: { status: currentStatus, download_job: latestDownloadJob },
   stepped: ['download_job'],
   ticked: { downloads: downloadProgressTopic() },
+  log: { since: logLinesSince, onLine: onLogLine },
 })
 
 /** Ends the event stream `response` carries, or keeps one from opening on it; see `EventHub.end`. */

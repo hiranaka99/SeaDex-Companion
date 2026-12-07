@@ -4,6 +4,8 @@ import { request, type IncomingHttpHeaders } from 'node:http'
 export interface StreamedEvent {
   event: string
   data: string
+  /** The event's own `id:` field, when it has one. */
+  id?: string
 }
 
 /** An open event stream as it arrives on the wire. */
@@ -50,14 +52,16 @@ export function openEventStream(url: string, headers: Record<string, string> = {
           const frame = pending.slice(0, end)
           pending = pending.slice(end + 2)
           let event = 'message'
+          let id: string | undefined
           const data: string[] = []
           for (const line of frame.split('\n')) {
             if (line.startsWith('event:')) event = line.slice(6).trim()
+            else if (line.startsWith('id:')) id = line.slice(3).trim()
             else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
           }
           if (!data.length) continue
           if (event === 'heartbeat') heartbeats.push(data.join('\n'))
-          else events.push({ event, data: data.join('\n') })
+          else events.push({ event, data: data.join('\n'), ...(id === undefined ? {} : { id }) })
         }
         wake()
       })
