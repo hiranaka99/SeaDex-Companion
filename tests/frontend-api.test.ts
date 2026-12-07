@@ -12,6 +12,7 @@ import {
   DOWNLOAD_PROGRESS_INVALIDATED_EVENT,
   getUsenetAvailabilityRevision,
   saveConfig,
+  searchAniList,
   subscribeUsenetAvailability,
   preflightDownload,
   sendDownload,
@@ -217,12 +218,15 @@ test('a confirmed single send is reported as sent to the client that took it', a
   assert.deepEqual(posted, [{ plan_id: 'one-shot-plan', acknowledge: { whole_source: true, disk_space: true } }])
 })
 
-test('a refused single send is reported as rejected with the server reason', async () => {
+test('a single send of a plan that expired or was already used is reported as expired', async () => {
   const expired = {
     ok: false,
     error: 'This review has expired or was already used. Re-run the review before submitting.',
   }
-  assert.deepEqual((await sendAnswered(expired, 410)).outcome, { kind: 'rejected', reason: expired.error })
+  assert.deepEqual((await sendAnswered(expired, 410)).outcome, { kind: 'expired', reason: expired.error })
+})
+
+test('a refused single send is reported as rejected with the server reason', async () => {
   const failed = {
     ...receipt,
     ok: false,
@@ -518,4 +522,21 @@ test('a scan of one title names its library key, and a library scan names none',
     { path: '/api/scan', body: { library_key: 'Sonarr@uhd4k:item3' } },
     { path: '/api/scan', body: undefined },
   ])
+})
+
+test('an AniList search can be abandoned: aborting its signal cancels the request', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (_input, init) => {
+    const { promise, reject } = Promise.withResolvers<Response>()
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    return promise
+  }
+  try {
+    const controller = new AbortController()
+    const pending = searchAniList('Frieren', controller.signal)
+    controller.abort()
+    await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
