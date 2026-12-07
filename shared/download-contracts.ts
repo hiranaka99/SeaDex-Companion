@@ -352,6 +352,22 @@ const CANCELABLE_PHASES: Partial<Record<DownloadPhase, true>> = {
 /** An unfinished or failed acquisition, in a phase the bulk cancellation review offers to remove. */
 export const cancelablePhase = (phase: DownloadPhase): boolean => CANCELABLE_PHASES[phase] === true
 
+const MOVING_PHASES: Partial<Record<DownloadPhase, true>> = {
+  queued: true,
+  downloading: true,
+  verifying: true,
+  repairing: true,
+  unpacking: true,
+  post_processing: true,
+}
+
+/**
+ * A download whose progress still moves on its own: queued, downloading or being processed. Paused, finished,
+ * failed, missing or unreachable downloads and unconfirmed submissions wait on someone, so watching them closely
+ * shows nothing new.
+ */
+export const movingPhase = (phase: DownloadPhase): boolean => MOVING_PHASES[phase] === true
+
 /** Whether the bulk cancellation review would list this download. */
 export const isCancelable = (view: Pick<DownloadProgress, 'phase' | 'capabilities'>): boolean =>
   cancelablePhase(view.phase) && view.capabilities.remove

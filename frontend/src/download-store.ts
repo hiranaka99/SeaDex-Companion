@@ -1,6 +1,7 @@
 import { rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
-import { isCancelable, type DownloadProgress } from '../../shared/download-contracts.js'
+import { isCancelable, movingPhase, type DownloadProgress } from '../../shared/download-contracts.js'
+import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
 import type { ResultItem } from './types.js'
 
@@ -152,21 +153,59 @@ export function refreshDownloads(): Promise<void> {
   return request
 }
 
+/** The pace while a download moves, so its progress shows as it goes. */
 const POLL_MS = 3000
+/** The pace while nothing moves; the status poll wakes the store as soon as a download is sent or changes. */
+const IDLE_POLL_MS = 30_000
+
+/** The downloads the last status poll reported, if one did. */
+let reported: ActiveDownloads | undefined
+/** Set when the status asked for a read while one was already on its way: the next read follows at once. */
+let wakeRequested = false
+
+/** Whether a download is on its way, as the status reports it or as the last read showed it. */
+const anythingMoving = (): boolean =>
+  (reported?.count ?? 0) > 0 || Object.values(snapshot).some(item => movingPhase(item.phase))
+
+const pollDelay = () => (anythingMoving() ? POLL_MS : IDLE_POLL_MS)
 
 function schedule(): void {
   timer = undefined
   // The first read goes ahead even in the background, so a tab opened there is ready when it is shown.
   if (pageHidden() && serialized) {
-    timer = window.setTimeout(schedule, POLL_MS)
+    timer = window.setTimeout(schedule, pollDelay())
     return
   }
   void refreshDownloads()
     .catch(() => {})
     .finally(() => {
-      if (listeners.size) timer = window.setTimeout(schedule, POLL_MS)
-      else polling = false
+      if (!listeners.size) {
+        polling = false
+        return
+      }
+      const delay = wakeRequested ? 0 : pollDelay()
+      wakeRequested = false
+      timer = window.setTimeout(schedule, delay)
     })
+}
+
+/**
+ * Takes the downloads a status poll reports. A changed ledger (a download sent, finished or removed, from any tab)
+ * is read at once, as is a download reported active while the store polls at its idle pace.
+ */
+export function observeActiveDownloads(active: ActiveDownloads | undefined): void {
+  if (!active) return
+  const changed = reported !== undefined && reported.revision !== active.revision
+  const quickening = active.count > 0 && !anythingMoving()
+  reported = active
+  if (!polling || !(changed || quickening)) return
+  if (timer === undefined) {
+    // A read is on its way and may predate the change.
+    wakeRequested = true
+    return
+  }
+  window.clearTimeout(timer)
+  schedule()
 }
 
 export function subscribeDownloads(listener: () => void): () => void {

@@ -1,12 +1,13 @@
 import type { DownloadMode } from '../../../../shared/download-contracts'
 import type { ArrTagKey } from '../../../../shared/settings'
-import { useEffect, useState, useId, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useId, type ReactNode } from 'react'
 import type { ConfigDraft } from '../../config-services'
 import Icon from '../Icons'
 import BrandLogo, { type BrandName } from '../BrandLogo'
 import { useToast } from '../Toast'
 import { buttonBase, control, cx } from '../../styles'
 import { limitValue } from '../../usenet-review'
+import { offeredSuggestions, parseList, sameList } from '../../list-field'
 
 export type StringField =
   | 'sonarr_url'
@@ -29,8 +30,8 @@ export type StringField =
   | 'prowlarr_key'
   | 'webhook'
   | ArrTagKey
-export interface FieldProps {
-  name: StringField
+export interface FieldProps<Name extends StringField> {
+  name: Name
   type: string
   label: string
   hint?: string
@@ -38,7 +39,8 @@ export interface FieldProps {
   required?: boolean
   configured?: boolean
   onClear?: () => void
-  form: ConfigDraft
+  /** The draft, or the slice of it a settings panel holds, which must include this field. */
+  form: Pick<ConfigDraft, Name>
   set: (name: StringField, value: string) => void
 }
 export type ConnectionState = { phase: 'idle' | 'testing' | 'success' | 'error'; message?: string }
@@ -54,7 +56,18 @@ export const downloadModes: [DownloadMode, string][] = [
 ]
 export const subheading = 'm-0 text-base font-bold'
 
-export function Field({ name, type, label, hint, placeholder, required, configured, onClear, form, set }: FieldProps) {
+export function Field<Name extends StringField>({
+  name,
+  type,
+  label,
+  hint,
+  placeholder,
+  required,
+  configured,
+  onClear,
+  form,
+  set,
+}: FieldProps<Name>) {
   const fieldId = useId()
   const hintId = fieldId + '-hint'
   return (
@@ -223,15 +236,7 @@ export function LimitField({
   )
 }
 
-const parseList = (text: string) => {
-  const seen = new Set<string>()
-  return text
-    .split(/[,\n]/)
-    .map(item => item.trim())
-    .filter(item => item && !seen.has(item.toLowerCase()) && Boolean(seen.add(item.toLowerCase())))
-}
-const sameList = (left: string[], right: string[]) =>
-  left.length === right.length && left.every((item, index) => item.toLowerCase() === right[index].toLowerCase())
+const NO_SUGGESTIONS: string[] = []
 
 interface ListFieldProps {
   label: string
@@ -254,7 +259,7 @@ export function ListField({
   onChange,
   hint,
   placeholder,
-  suggestions = [],
+  suggestions = NO_SUGGESTIONS,
   suggestionsLabel,
 }: ListFieldProps) {
   const fieldId = useId()
@@ -265,9 +270,7 @@ export function ListField({
     setText(current => (sameList(parseList(current), values) ? current : values.join(', ')))
   }, [values])
   const selected = new Set(values.map(value => value.toLowerCase()))
-  const offered = suggestions.filter(
-    (suggestion, index) => suggestions.findIndex(other => other.toLowerCase() === suggestion.toLowerCase()) === index,
-  )
+  const offered = useMemo(() => offeredSuggestions(suggestions), [suggestions])
   const toggle = (name: string) =>
     onChange(
       selected.has(name.toLowerCase())
