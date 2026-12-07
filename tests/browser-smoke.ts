@@ -555,6 +555,21 @@ data: ${JSON.stringify(bulkState)}
 const sendDownloadJobEvent = () => {
   for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
 }
+/**
+ * Sends the fixture's download progress to every open event stream, as the server does when a read finds it changed,
+ * with the ledger revision the status names so the status does not send the page to read it again.
+ */
+const sendDownloadsEvent = () => {
+  const progress = { ok: true, downloads: fixtureDownloads(), revision: activeFixtureDownloads().revision }
+  for (const stream of eventStreams)
+    sendOnStream(
+      stream,
+      `event: downloads
+data: ${JSON.stringify(progress satisfies AllDownloadProgress)}
+
+`,
+    )
+}
 /** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
@@ -5088,6 +5103,31 @@ try {
       if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
       await wait(tiedProgress(75))
       assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
+
+      // With the event stream served, the download's progress arrives over it and the page polls no progress.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(75))
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The progress read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const progressReadsBefore = asked('/api/downloads').length
+      progressOverrides = { 'record-browsing': browsingRecord(0.9) }
+      sendDownloadsEvent()
+      await wait(tiedProgress(90))
+      // A moving download is polled every 3 seconds.
+      await pause(3500)
+      assert.equal(
+        asked('/api/downloads').length,
+        progressReadsBefore,
+        'While the event stream is connected the page polls no download progress',
+      )
+      eventStreamServed = false
+      endEventStreams()
+      console.log('PASS a download’s progress arrives over the event stream, with no progress polls')
 
       progressOverrides = null
       ;({ fixtureResults, progressMode } = beforeBrowsing)

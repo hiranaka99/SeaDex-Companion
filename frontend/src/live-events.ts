@@ -1,4 +1,4 @@
-import type { DownloadJobStatus } from '../../shared/download-contracts.js'
+import type { AllDownloadProgress, DownloadJobStatus } from '../../shared/download-contracts.js'
 import { listeners } from './listeners.js'
 import type { Status } from './types.js'
 import { whenShownAfter } from './visible-poll.js'
@@ -9,12 +9,14 @@ export interface LiveEventData {
   status: Status
   /** The latest download job, as `GET /api/download-jobs/latest` answers it: sent as the stream opens and at each change. */
   download_job: DownloadJobStatus
+  /** Every download's progress, as `GET /api/downloads` answers it; sent while a download is on its way. */
+  downloads: AllDownloadProgress
 }
 
 export type LiveEventName = keyof LiveEventData
 
 /** Every event name the client listens for on the stream. */
-const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job']
+const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads']
 
 /**
  * The events the server sends only to a stream that asks for them (see `eventStreamUrl`). A stream asks for one while
@@ -218,7 +220,7 @@ export function createLiveEvents(
 
   /** Watches for the stream's next delivery: a stream silent for longer than its heartbeat allows has failed. */
   const watch = () => {
-    timers().clearTimeout(watchdog)
+    stopWatching()
     watchdog = timers().setTimeout(fail, heartbeatMs * SILENCE_ALLOWED)
   }
   /** Takes a delivery of `opened`: it is connected, and watched afresh. */
@@ -261,10 +263,13 @@ export function createLiveEvents(
         deliver(name, data)
       })
   }
+  function stopWatching() {
+    if (watchdog !== undefined) timers().clearTimeout(watchdog)
+    watchdog = undefined
+  }
   /** Closes the stream this tab holds, and stops watching it and any reopen waiting. */
   function closeStream() {
-    timers().clearTimeout(watchdog)
-    watchdog = undefined
+    stopWatching()
     reopen?.()
     reopen = undefined
     stream?.close()
