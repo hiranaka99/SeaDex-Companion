@@ -26,7 +26,7 @@ import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
 import { qbGetTorrents } from '../server/qbittorrent.js'
-import { readLogTail } from '../server/logging.js'
+import { readLogTail, recentLog } from '../server/logging.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
@@ -393,10 +393,11 @@ test('a configuration saved before hiding was removed loads and saves without it
       JSON.stringify({ sonarr_url: 'http://sonarr', hidden: ['42'], unhide_on_new_best: true }),
     )
     rmSync(LOG_FILE, { force: true })
+    const logged = recentLog().revision
     const config = loadConfig()
     assert.equal(config.sonarr_url, 'http://sonarr')
     assert.ok(!('hidden' in config) && !('unhide_on_new_best' in config))
-    assert.deepEqual(readLogTail(), [], 'The removed keys are dropped without a warning')
+    assert.equal(recentLog().revision, logged, 'The removed keys are dropped without a warning')
     saveConfig(config)
     const stored = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
     assert.equal(stored.sonarr_url, 'http://sonarr')
