@@ -293,6 +293,104 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   assert.equal(chainBatches.length, 3, 'Overlapping chains and overrides make no duplicate requests')
 })
 
+/** Three automatically matched titles and one manual override, each with its own sequel chain. */
+function sequelLibrary() {
+  const titleIds: Record<string, number> = { 'Show A': 100, 'Show B': 200, 'Show C': 300 }
+  const sequels: Record<number, number[]> = { 100: [101], 101: [102], 200: [201], 500: [501] }
+  const requests: Array<string | number[]> = []
+  const fetch = async (_url: unknown, init?: RequestInit) => {
+    const { variables } = parseGraphQL(init)
+    if (Array.isArray(variables.ids)) {
+      const ids = variables.ids as number[]
+      requests.push(ids)
+      return Response.json({ data: { Page: { media: ids.map(id => media(id, sequels[id])) } } })
+    }
+    const title = String(variables.t)
+    requests.push(title)
+    const id = titleIds[title]
+    return Response.json({
+      data: { Page: { media: id ? [media(id, sequels[id], { title: { english: title } })] : [] } },
+    })
+  }
+  const titles = ['Show A', 'Show B', 'Show C']
+  const resolveAll = async (runtime: ReturnType<typeof createAniList>) => {
+    const chains: number[][][] = []
+    for (const title of titles)
+      chains.push((await runtime.resolveTitle({ title, requiredSeasons: [1, 2, 3] })).chain.map(entry => entry.ids))
+    chains.push(
+      (await runtime.resolveTitle({ title: 'Mapped', mappingId: 500, requiredSeasons: [1, 2] })).chain.map(
+        entry => entry.ids,
+      ),
+    )
+    return chains
+  }
+  return { fetch, requests, titles, resolveAll }
+}
+
+test('warming follows sequels across titles in shared 50-ID batches, so title resolution has nothing left to fetch', async () => {
+  const expectedChains = [[[100], [101], [102]], [[200], [201]], [[300]], [[500], [501]]]
+
+  // Title by title, every sequel costs its own request.
+  const unwarmed = sequelLibrary()
+  const perTitle = createAniList({ now: () => 1_000_000, sleep: async () => {}, fetch: unwarmed.fetch })
+  assert.deepEqual(await unwarmed.resolveAll(perTitle), expectedChains)
+  assert.equal(unwarmed.requests.filter(request => Array.isArray(request)).length, 8)
+
+  const library = sequelLibrary()
+  const runtime = createAniList({ now: () => 1_000_000, sleep: async () => {}, fetch: library.fetch })
+  await runtime.warm({ overrides: [500], titles: library.titles })
+  assert.deepEqual(library.requests, [[500], 'Show A', 'Show B', 'Show C', [100, 200, 300], [501, 101, 201], [102]])
+  assert.deepEqual(await library.resolveAll(runtime), expectedChains, 'Warmed chains match title-by-title chains')
+  assert.equal(library.requests.length, 7, 'Title resolution finds every lookup and sequel already loaded')
+
+  await runtime.warm({ overrides: [500], titles: library.titles })
+  await library.resolveAll(runtime)
+  assert.equal(library.requests.length, 7, 'A warm cache makes no further requests')
+})
+
+test('warming searches an unmatched title once, caches an omitted sequel as missing, and propagates batch errors', async () => {
+  const requests: Array<string | number[]> = []
+  let failBatches = false
+  const runtime = createAniList({
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (!Array.isArray(variables.ids)) {
+        requests.push(String(variables.t))
+        const found = variables.t === 'Show' ? [media(1, [2], { title: { english: 'Show' } })] : []
+        return Response.json({ data: { Page: { media: found } } })
+      }
+      const ids = variables.ids as number[]
+      requests.push(ids)
+      if (failBatches) return new Response('Unavailable', { status: 503 })
+      // AniList omits sequel 2, as it does for an entry it no longer lists.
+      return Response.json({
+        data: { Page: { media: ids.filter(id => id !== 2).map(id => media(id, id === 1 ? [2] : [])) } },
+      })
+    },
+  })
+  const looked: string[] = []
+  await runtime.warm({ titles: ['Show', 'Nowhere'] }, title => looked.push(title))
+  assert.deepEqual(looked, ['Show', 'Nowhere'])
+  assert.deepEqual(requests, ['Show', 'Nowhere', [1], [2]])
+  const show = await runtime.resolveTitle({ title: 'Show', requiredSeasons: [1, 2] })
+  const nowhere = await runtime.resolveTitle({ title: 'Nowhere', requiredSeasons: [1] })
+  assert.deepEqual(
+    show.chain.map(entry => entry.id),
+    [1],
+  )
+  assert.deepEqual(nowhere.chain, [])
+  assert.equal(requests.length, 4, 'Neither the unmatched title nor the omitted sequel is asked for again')
+
+  failBatches = true
+  await assert.rejects(
+    runtime.warm({ overrides: [7] }),
+    /batch request failed after 6 attempts/,
+    'A failed sequel batch fails the warm instead of caching the entries as missing',
+  )
+})
+
 test('derived entries inherit raw metadata age, refresh at the 24-hour boundary, and reject future timestamps', async t => {
   const clock = clockFixture(1_000_000)
   let requests = 0

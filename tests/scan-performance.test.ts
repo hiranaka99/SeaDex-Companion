@@ -109,6 +109,70 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
   }
 })
 
+test('a cold scan of multi-season titles loads their sequels in batches across titles', async () => {
+  const before = getState()
+  const batches: number[][] = []
+  const searches: string[] = []
+  // Sixty three-season titles: title n is AniList entry n, followed by sequels 1000 + n and 2000 + n.
+  // Title 1 is overridden by hand to entry 61.
+  const items: LocalItem[] = Array.from({ length: 60 }, (_, index) => ({
+    arr: 'Sonarr',
+    id: index + 1,
+    title: `Anime ${index + 1}`,
+    seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 }, 3: { groups: [], size: 0 } },
+  }))
+  const sequelOf = (id: number) => (id < 1000 ? [id + 1000] : id < 2000 ? [id + 1000] : [])
+  const anilist = createAniList({
+    cacheFile: null,
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (!Array.isArray(variables.ids)) {
+        const title = String(variables.t)
+        searches.push(title)
+        return Response.json({ data: { Page: { media: [media(Number(title.split(' ')[1]))] } } })
+      }
+      const ids = variables.ids as number[]
+      batches.push(ids)
+      return Response.json({ data: { Page: { media: ids.map(id => media(id, sequelOf(id))) } } })
+    },
+  })
+  const service = scanFixture({
+    localItems: async () => items,
+    loadUserRules: () => ({ mappings: { 'Sonarr:item1': 61 }, exclusions: [] }),
+    anilist,
+  })
+  try {
+    setState({ error: null })
+    seedResults([])
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(getState().error, null)
+    assert.equal(searches.length, 59, 'Each title without an override is looked up once')
+    assert.deepEqual(
+      batches.map(batch => batch.length),
+      [1, 50, 9, 50, 10, 50, 10],
+      "After the override's entry, each level of sequels loads in pages of 50 shared by all titles",
+    )
+    const seasons = (title: string) =>
+      currentResults()
+        .results.filter(result => result.title === title)
+        .map(result => [result.season, result.anilist_id])
+    assert.deepEqual(seasons('Anime 7'), [
+      [1, 7],
+      [2, 1007],
+      [3, 2007],
+    ])
+    assert.deepEqual(seasons('Anime 1'), [
+      [1, 61],
+      [2, 1061],
+      [3, 2061],
+    ])
+  } finally {
+    setState(before)
+  }
+})
+
 test('a running scan publishes each title once and keeps the results it already published', async () => {
   const before = getState()
   const items: LocalItem[] = Array.from({ length: 4 }, (_, index) => ({

@@ -46,7 +46,11 @@ export interface AniListCacheInfo {
 }
 
 export interface AniListWarmTargets {
+  /** IDs of manual season matches: their metadata is loaded, their sequels are not followed. */
   ids?: Iterable<number>
+  /** Manual title overrides (`mappingId`): each starts a sequel chain. */
+  overrides?: Iterable<number>
+  /** Titles matched automatically: each is looked up, and its match starts a sequel chain. */
   titles?: Iterable<string>
 }
 
@@ -77,8 +81,12 @@ export interface AniListOptions {
 }
 
 export interface AniList {
-  /** Batch-warms known manual IDs and cached lookup/chain IDs in 50-entry pages. */
-  warm(targets: AniListWarmTargets): Promise<void>
+  /**
+   * Loads a scan's AniList metadata before its titles are resolved: manual IDs and cached lookup and chain IDs
+   * first, then each title's lookup, then the sequels of every chain that needs traversing, level by level
+   * across all titles, in 50-entry pages. `onLookup` hears of each title about to be searched.
+   */
+  warm(targets: AniListWarmTargets, onLookup?: (title: string) => void): Promise<void>
   /** Resolves one title's automatic chain, manual season matches, and canonical groupId fallback. */
   resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
   /** Resolves one title's automatic sequel chain. */
@@ -585,6 +593,50 @@ function chainEntry(parts: ChainPart[], season = 1): ChainEntry {
   }
 }
 
+/** The most AniList entries one chain traversal visits. */
+const CHAIN_NODE_LIMIT = 50
+
+/** One chain's breadth-first walk along `SEQUEL` relations from its first entry. */
+interface SequelWalk {
+  /** The entries found so far, in discovery order. */
+  nodes: Map<number, JsonObject>
+  /** Every ID queued so far, found or not. */
+  seen: Set<number>
+  /** The IDs to load next, or none once the walk is done. */
+  next(): number[]
+  /** Records the loaded entries of the IDs `next` gave and queues their sequels. */
+  visit(ids: number[], records: ReadonlyMap<number, JsonObject>): void
+}
+
+function sequelWalk(baseId: number): SequelWalk {
+  const nodes = new Map<number, JsonObject>()
+  const seen = new Set<number>([baseId])
+  const queue = [baseId]
+  return {
+    nodes,
+    seen,
+    next: () =>
+      queue.length && nodes.size < CHAIN_NODE_LIMIT
+        ? queue.splice(0, Math.min(METADATA_BATCH_SIZE, CHAIN_NODE_LIMIT - nodes.size))
+        : [],
+    visit(ids, records) {
+      for (const id of ids) {
+        const data = records.get(id)
+        if (!data) continue
+        nodes.set(id, data)
+        for (const edge of data.relations?.edges || []) {
+          const nextId = edge.node?.id
+          const nextType = edge.node?.type
+          if (edge.relationType === 'SEQUEL' && (!nextType || nextType === 'ANIME') && nextId && !seen.has(nextId)) {
+            seen.add(nextId)
+            queue.push(nextId)
+          }
+        }
+      }
+    },
+  }
+}
+
 function freshCache(entry: unknown, now: number): boolean {
   if (!isRecord(entry)) return false
   return typeof entry.fetched_at === 'number' && entry.fetched_at <= now && now - entry.fetched_at < ANILIST_CACHE_TTL
@@ -617,6 +669,8 @@ export function createAniList(options: AniListOptions = {}): AniList {
     ? createOfflineSource(options.offlineMedia)
     : createGraphQLSource({ fetch: options.fetch, now, sleep: options.sleep })
   const searches = new Map<string, { results: AniListSearchResult[]; at: number }>()
+  /** Title lookups the last `warm` made, each kept until the title's resolution takes it. */
+  const warmedLookups = new Map<string, JsonObject | null>()
 
   async function loadMedia(ids: number[], refreshIds: number[] = []): Promise<Map<number, JsonObject>> {
     const cache = store.data()
@@ -647,11 +701,25 @@ export function createAniList(options: AniListOptions = {}): AniList {
     )
   }
 
+  /** A title's saved lookup, unless it must be searched again. */
+  function settledLookup(title: string): JsonObject | undefined {
+    const cache = store.data()
+    const cached = cache[`lookup:v3:${title}`]
+    return cached && !needsLookupRecheck(cached, cache) ? cached : undefined
+  }
+
   async function lookupTitle(title: string): Promise<JsonObject | null> {
+    // The answer warming just found is used once, so a title it found no match for is not searched twice.
+    if (warmedLookups.has(title)) {
+      const warmed = warmedLookups.get(title)!
+      warmedLookups.delete(title)
+      return warmed
+    }
+    const settled = settledLookup(title)
+    if (settled) return settled
     const cache = store.data()
     const cacheKey = `lookup:v3:${title}`
     const cached = cache[cacheKey]
-    if (cached && !needsLookupRecheck(cached, cache)) return cached
     for (const candidate of searchCandidates(title)) {
       let results: JsonObject[]
       try {
@@ -722,26 +790,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
     // Newly observed seasons must recheck relations even if raw metadata is fresh.
     const refreshIds = freshCache(cached, currentNow) ? [base.id, ...knownIds] : []
     await loadMedia([base.id, ...knownIds], refreshIds)
-    const nodes = new Map<number, JsonObject>()
-    const seen = new Set<number>([base.id])
-    const queue = [base.id as number]
-    while (queue.length && nodes.size < 50) {
-      const ids = queue.splice(0, Math.min(METADATA_BATCH_SIZE, 50 - nodes.size))
-      const records = await loadMedia(ids)
-      for (const id of ids) {
-        const data = records.get(id)
-        if (!data) continue
-        nodes.set(id, data)
-        for (const edge of data.relations?.edges || []) {
-          const nextId = edge.node?.id
-          const nextType = edge.node?.type
-          if (edge.relationType === 'SEQUEL' && (!nextType || nextType === 'ANIME') && nextId && !seen.has(nextId)) {
-            seen.add(nextId)
-            queue.push(nextId)
-          }
-        }
-      }
-    }
+    const walk = sequelWalk(base.id)
+    for (let ids = walk.next(); ids.length; ids = walk.next()) walk.visit(ids, await loadMedia(ids))
+    const { nodes, seen } = walk
     if (!nodes.has(base.id)) return []
     const discovery = new Map([...nodes.keys()].map((id, index) => [id, index]))
     const seasonIds = [...nodes.keys()].filter(id => id !== base.id && SEASON_FORMATS.has(nodes.get(id)?.format))
@@ -785,20 +836,50 @@ export function createAniList(options: AniListOptions = {}): AniList {
   }
 
   return {
-    async warm({ ids = [], titles = [] }) {
+    async warm({ ids = [], overrides = [], titles = [] }, onLookup) {
+      warmedLookups.clear()
       const cache = store.data()
+      const validId = (id: unknown): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0
       const collected: number[] = []
       const addChainIds = (id: unknown) => {
-        if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return
+        if (!validId(id)) return
         collected.push(id)
         const cachedChain = cache[`chain:v9:${id}`]?.chain
         if (Array.isArray(cachedChain)) {
           for (const entry of cachedChain as ChainEntry[]) collected.push(...(entry.ids || [entry.id]))
         }
       }
-      for (const id of ids) addChainIds(id)
-      for (const title of titles) addChainIds(cache[`lookup:v3:${title}`]?.id)
+      const overrideIds = [...overrides]
+      const titleList = [...new Set(titles)]
+      for (const id of [...ids, ...overrideIds]) addChainIds(id)
+      for (const title of titleList) addChainIds(cache[`lookup:v3:${title}`]?.id)
+      // Saved matches load first, so a lookup sees the format that decides whether it is searched again.
       if (collected.length) await loadMedia(collected)
+
+      const roots = new Set(overrideIds.filter(validId))
+      for (const title of titleList) {
+        if (!settledLookup(title)) onLookup?.(title)
+        const found = await lookupTitle(title)
+        warmedLookups.set(title, found)
+        if (validId(found?.id)) roots.add(found.id)
+      }
+
+      // A fresh chain is either reused as it is or has its relations refreshed by `resolveChain`.
+      const currentNow = now()
+      const walks = [...roots]
+        .filter(id => {
+          const cached = cache[`chain:v9:${id}`]
+          return !(freshCache(cached, currentNow) && Array.isArray(cached.chain))
+        })
+        .map(sequelWalk)
+      // Each level's new sequels, from every title at once, share the 50-entry pages.
+      for (;;) {
+        const levels = walks.map(walk => walk.next())
+        const wanted = levels.flat()
+        if (!wanted.length) break
+        const records = await loadMedia(wanted)
+        walks.forEach((walk, index) => walk.visit(levels[index], records))
+      }
     },
 
     async resolveTitle({ title, mappingId, manualSeasons, requiredSeasons = [] }) {
