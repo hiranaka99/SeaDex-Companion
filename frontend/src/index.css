@@ -968,9 +968,8 @@ details[open] > summary .disclosure-chevron {
   outline-offset: -2px;
 }
 .settings-tab-indicator {
-  transition:
-    left 260ms cubic-bezier(0.16, 1, 0.3, 1),
-    width 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: left;
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .configuration-tabs,
