@@ -63,7 +63,11 @@ export interface LiveEvents {
   subscribe<N extends LiveEventName>(name: N, listener: (data: LiveEventData[N]) => void): () => void
   /** Calls `listener` whenever the stream connects or drops; `connected` tells which. */
   subscribeConnection(listener: () => void): () => void
-  /** Whether the stream is open now, so events arrive as they happen and polling can wait. */
+  /**
+   * Whether readers can leave following to the stream, so polling can wait: true while the stream is open, and while
+   * the page is hidden after it was open. A hidden page closes the stream and is to read nothing until it is shown;
+   * showing it reports the stream down until it is back, so every reader reads once to catch up on what it missed.
+   */
   connected(): boolean
 }
 
@@ -73,11 +77,18 @@ export interface LiveEventsOptions {
   channel?: () => LiveChannel | null
   /** Where the tab is told `pagehide` (the tab closes or navigates away) and `pageshow` (it comes back). */
   page?: EventTarget | null
+  /** Whether the tab is hidden now, telling `visibilitychange` when that changes: the browser's `document`. */
+  visibility?: PageVisibility | null
   /** The events the server sends only on request; see `LIVE_OPT_IN_EVENTS`. */
   optIns?: readonly LiveEventName[]
   electionMs?: number
   beaconMs?: number
   leaderTimeoutMs?: number
+}
+
+/** The parts of the browser's `document` the client reads the tab's visibility from. */
+export interface PageVisibility extends EventTarget {
+  readonly hidden: boolean
 }
 
 /** What tabs tell one another over the channel. `from` names the tab that sends it. */
@@ -118,10 +129,11 @@ export function eventStreamUrl(optIns: readonly string[], lastEventId: string): 
 }
 
 /**
- * One event stream for the tab's readers: wanted while any reader subscribes to an event, given up when the last one
- * leaves. The browser reconnects a stream that dropped by itself; a stream refused outright (an error status, or
- * blocked) stays closed until every reader has left and one subscribes again, and the readers poll meanwhile.
- * `connected` is true only between the stream's open and its next error, so polling resumes the moment it drops.
+ * One event stream for the tab's readers: wanted while any reader subscribes to an event and the tab is shown, given up
+ * when the last one leaves or the tab is hidden. The browser reconnects a stream that dropped by itself; a stream
+ * refused outright (an error status, or blocked) stays closed until the tab is shown again or every reader has left and
+ * one subscribes again, and the readers poll meanwhile. In a shown tab `connected` is true only between the stream's
+ * open and its next error, so polling resumes the moment it drops.
  *
  * The tabs of an origin share one stream over a `BroadcastChannel`, so several tabs never use up the browser's six
  * connections per server. A tab that wants the stream claims it; a tab already holding it answers, and among tabs
@@ -132,12 +144,19 @@ export function eventStreamUrl(optIns: readonly string[], lastEventId: string): 
  * A leader whose readers all leave (as at sign-out) or whose tab closes gives the stream up at once, and a follower
  * that hears nothing from its leader for `leaderTimeoutMs` claims the stream itself; either way the next leader
  * resumes after the last event id any tab saw. Without `BroadcastChannel`, each tab holds a stream of its own.
+ *
+ * A hidden tab gives the stream up as a closing one does, so once every tab is hidden no stream is open and no tab
+ * asks anything; a tab still shown keeps or takes over the stream. A tab hidden with the stream connected keeps
+ * reporting it connected, so its readers poll nothing while hidden. Shown again, it reports the stream down, so each
+ * reader reads once to catch up on what the stream did not replay, and wants the stream back at once: it opens it
+ * after the last event id it saw, or shares the one another shown tab holds.
  */
 export function createLiveEvents(
   open: (url: string) => EventSourceLike | null = openEventSource,
   {
     channel: openShared = openChannel,
     page = typeof addEventListener === 'function' ? globalThis : null,
+    visibility = typeof document === 'undefined' ? null : document,
     optIns = LIVE_OPT_IN_EVENTS,
     electionMs = ELECTION_MS,
     beaconMs = BEACON_MS,
@@ -155,6 +174,8 @@ export function createLiveEvents(
   /** The opt-in events the stream held now asks for. */
   let streamOptIns = ''
   let connected = false
+  /** Whether `connected` reports a stream the hidden page closed; see `connected`. */
+  let paused = false
   let subscribed = 0
   let lastEventId = ''
   let leaderId: string | null = null
@@ -317,8 +338,11 @@ export function createLiveEvents(
     ticking = setInterval(tick, beaconMs)
     elect()
   }
-  /** The tab stops wanting the stream, or closes: a leader hands it over, a follower takes its interests along. */
-  const leave = () => {
+  /**
+   * The tab stops wanting the stream, or closes: a leader hands it over, a follower takes its interests along. A tab
+   * `pausing` while hidden keeps reporting a connected stream as connected; see `connected`.
+   */
+  const leave = (pausing = false) => {
     if (role === 'leader') post({ type: 'resign', from: id, lastEventId })
     else if (role === 'follower') post({ type: 'leave', from: id })
     clearTimeout(election)
@@ -333,14 +357,26 @@ export function createLiveEvents(
     interests.clear()
     leaderId = null
     role = 'idle'
-    setConnected(false)
+    if (pausing && connected) paused = true
+    else setConnected(false)
   }
+  /**
+   * A hidden or departing page gives the stream up like a tab whose readers left, but keeps reporting it connected if
+   * it was: its readers are to read nothing while hidden.
+   */
   const pageHidden = () => {
-    if (role !== 'idle') leave()
+    if (role !== 'idle') leave(true)
   }
+  /** A page shown again reports the stream down, so its readers catch up, and wants it back at once. */
   const pageShown = () => {
-    if (subscribed && role === 'idle') join()
+    if (!subscribed || role !== 'idle' || visibility?.hidden) return
+    if (paused) {
+      paused = false
+      setConnected(false)
+    }
+    join()
   }
+  const visibilityChanged = () => (visibility?.hidden ? pageHidden() : pageShown())
 
   return {
     subscribe(name, listener) {
@@ -351,7 +387,8 @@ export function createLiveEvents(
       if (subscribed++ === 0) {
         page?.addEventListener('pagehide', pageHidden)
         page?.addEventListener('pageshow', pageShown)
-        join()
+        visibility?.addEventListener('visibilitychange', visibilityChanged)
+        if (!visibility?.hidden) join()
       } else if (added) {
         tellInterests()
         askForWanted()
@@ -364,6 +401,8 @@ export function createLiveEvents(
         if (--subscribed === 0) {
           page?.removeEventListener('pagehide', pageHidden)
           page?.removeEventListener('pageshow', pageShown)
+          visibility?.removeEventListener('visibilitychange', visibilityChanged)
+          paused = false
           leave()
         } else if (!named.size) {
           tellInterests()
