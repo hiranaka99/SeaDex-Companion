@@ -123,6 +123,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
 
   return (
     <div
+      ref={sidebar.shellRef}
       className="app-shell relative grid h-dvh grid-cols-[var(--sidebar)_minmax(0,1fr)] overflow-hidden max-[900px]:grid-cols-1"
       style={{ ['--sidebar' as string]: `${sidebar.width}px` }}
     >
