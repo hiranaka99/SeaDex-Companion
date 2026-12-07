@@ -164,8 +164,8 @@ async function dualReview(meeting?: ReturnType<typeof meetingPoint>) {
     results: reviewResults,
     clients,
   })
-  // Every review stores a plan of its own.
-  const { plan_id: _planId, ...shown } = review
+  // Every review stores a plan of its own, and its whole seconds left depend on when it is built.
+  const { plan_id: _planId, expires_in: _expiresIn, ...shown } = review
   return shown
 }
 
