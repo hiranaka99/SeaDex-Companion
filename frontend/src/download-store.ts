@@ -85,6 +85,8 @@ interface Controls {
  * control reached it, so these downloads keep showing what their newest control is expected to leave.
  */
 const controlling = new Map<string, Controls>()
+/** The newest unanswered control of a download, which is what it shows. */
+const newestControl = (controls: Controls): PendingControl | undefined => controls.pending[controls.pending.length - 1]
 const emit = () => {
   for (const listener of listeners) listener()
 }
@@ -130,7 +132,7 @@ export function refreshDownloads(): Promise<void> {
       }
       for (const [id, controls] of controlling) {
         if (!(id in records)) continue
-        const expected = controls.pending.at(-1)?.expected
+        const expected = newestControl(controls)?.expected
         if (expected) records[id] = expected
         else delete records[id]
         // Not remembered as answered, so the read after the control replaces the guess.
@@ -273,10 +275,10 @@ function settleControl(
     if (answer) patchDownload(recordId, answer.download, true)
     return
   }
-  const newest = controls.pending.at(-1) === control
+  const newest = newestControl(controls) === control
   controls.pending.splice(controls.pending.indexOf(control), 1)
   if (answer) controls.confirmed = answer.download
-  const next = controls.pending.at(-1)
+  const next = newestControl(controls)
   if (next) {
     // Only this download changes; whatever else the store learned meanwhile stays.
     if (newest) patchDownload(recordId, next.expected, false)
