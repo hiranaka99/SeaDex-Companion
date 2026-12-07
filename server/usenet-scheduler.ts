@@ -46,11 +46,16 @@ export interface LookupPacing {
   /** Slots background work never takes, so an interactive lookup cannot queue behind slow sweeps. */
   foregroundReserved: number
   /**
-   * Minimum spacing between requests on a channel that was described without its own. Background
-   * sweeps start at this rate: 1 req/s stalled and drew rate-limit errors during startup sweeps,
-   * and AnimeTosho still rate limits a long sweep at 1 req/2s, which the adaptive spacing absorbs.
+   * Minimum spacing before a foreground request on a healthy channel, one rate limiting has not widened.
+   * Someone waits on it, and a handful of lookups at this rate stays well within what indexers tolerate.
    */
-  minIntervalMs: number
+  foregroundMinIntervalMs: number
+  /**
+   * Minimum spacing before a background request, and the base rate limiting widens a channel from. Unattended
+   * sweeps start at this rate: 1 req/s stalled and drew rate-limit errors during startup sweeps, and
+   * AnimeTosho still rate limits a long sweep at 1 req/2s, which the adaptive spacing absorbs.
+   */
+  backgroundMinIntervalMs: number
   /** Widest spacing rate limiting can push a channel to. */
   maxIntervalMs: number
   /** First channel-wide pause after rate limiting or repeated transient failures; doubles per consecutive pause. */
@@ -62,7 +67,8 @@ export interface LookupPacing {
 const DEFAULT_PACING: LookupPacing = {
   concurrency: 4,
   foregroundReserved: 1,
-  minIntervalMs: 2_000,
+  foregroundMinIntervalMs: 250,
+  backgroundMinIntervalMs: 2_000,
   maxIntervalMs: 15_000,
   pauseBaseMs: 30_000,
   pauseMaxMs: 10 * 60_000,
@@ -122,9 +128,12 @@ interface ChannelState {
 interface Channel extends ChannelState {
   /** Name shown in messages and status. */
   label: string
-  /** The channel's own minimum spacing; without one it follows the scheduler's. */
-  minIntervalMs?: number
+  /** The channel's own minimum spacings; one it lacks follows the scheduler's. */
+  minimums: ChannelMinimums
 }
+
+/** Minimum spacings a channel may set for itself over its scheduler's. */
+type ChannelMinimums = Partial<Pick<LookupPacing, 'foregroundMinIntervalMs' | 'backgroundMinIntervalMs'>>
 
 interface Waiter {
   channel: string
@@ -193,24 +202,28 @@ export class LookupScheduler {
   }
 
   /**
-   * Names a channel and, when given, sets its own minimum spacing. Calling it again updates the
+   * Names a channel and, when given, sets its own minimum spacings. Calling it again updates the
    * description and keeps pacing and health; a minimum that is left out stays as it was.
    */
-  describe(channel: string, { label, minIntervalMs }: { label: string; minIntervalMs?: number }): void {
+  describe(channel: string, { label, ...minimums }: { label: string } & ChannelMinimums): void {
     const state = this.channel(channel)
     state.label = label
-    if (minIntervalMs !== undefined) state.minIntervalMs = minIntervalMs
+    for (const [key, value] of Object.entries(minimums) as [keyof ChannelMinimums, number | undefined][])
+      if (value !== undefined) state.minimums[key] = value
     this.pump()
   }
 
   /**
-   * Current spacing between requests on a channel: the larger of its minimum and what rate
-   * limiting widened it to. A new minimum therefore applies at once to a channel that is not
-   * widened beyond it, and a widened channel keeps its spacing until answers narrow it.
+   * Current spacing before a background request on a channel, or a foreground one when `foreground` is set.
+   * A healthy channel spaces each kind by its own minimum, so a foreground request may start sooner after the
+   * last one. Once rate limiting widened the channel, every request waits the larger of the background minimum
+   * and the widened spacing. A new minimum therefore applies at once to a channel that is not widened beyond
+   * it, and a widened channel keeps its spacing until answers narrow it.
    */
-  interval(channel: string): number {
+  interval(channel: string, { foreground = false }: { foreground?: boolean } = {}): number {
     const state = this.channel(channel)
-    return Math.max(state.minIntervalMs ?? this.pacing.minIntervalMs, state.widenedMs)
+    const kind = foreground && !state.widenedMs ? 'foregroundMinIntervalMs' : 'backgroundMinIntervalMs'
+    return Math.max(this.minimum(state, kind), state.widenedMs)
   }
 
   isPaused(channel: string, now = this.now()): boolean {
@@ -280,8 +293,9 @@ export class LookupScheduler {
       if (++health.successes < NARROW_AFTER_SUCCESSES) return
       health.successes = 0
       const narrowed = Math.round(health.widenedMs * NARROW_FACTOR)
-      // Back at the minimum the channel follows it again, including a minimum that changes later.
-      health.widenedMs = narrowed > (health.minIntervalMs ?? this.pacing.minIntervalMs) ? narrowed : 0
+      // Back at the background minimum each kind of request follows its own minimum again, including one
+      // that changes later.
+      health.widenedMs = narrowed > this.minimum(health, 'backgroundMinIntervalMs') ? narrowed : 0
       return
     }
     health.successes = 0
@@ -368,7 +382,7 @@ export class LookupScheduler {
     }
     while (this.active < concurrency && this.waiting.length) {
       const now = this.now()
-      const ready = ({ channel }: Waiter) => now >= this.readyAt(channel)
+      const ready = (waiter: Waiter) => now >= this.readyAt(waiter)
       const next =
         this.waiting.find(waiter => !waiter.background && ready(waiter)) ??
         (this.active < concurrency - foregroundReserved ? this.waiting.find(ready) : undefined)
@@ -383,8 +397,8 @@ export class LookupScheduler {
     // lookup exists and its release pumps again. A timer for them would only spin.
     const backgroundBlocked = this.active >= concurrency - foregroundReserved
     let soonest = Infinity
-    for (const { channel, background } of this.waiting)
-      if (!background || !backgroundBlocked) soonest = Math.min(soonest, this.readyAt(channel))
+    for (const waiter of this.waiting)
+      if (!waiter.background || !backgroundBlocked) soonest = Math.min(soonest, this.readyAt(waiter))
     if (soonest === Infinity) return
     this.timer = setTimeout(
       () => {
@@ -404,14 +418,19 @@ export class LookupScheduler {
   /** A channel's state, created on first use: one nobody described is labelled by its name. */
   private channel(name: string): Channel {
     let state = this.channels.get(name)
-    if (!state) this.channels.set(name, (state = { label: name, ...idle() }))
+    if (!state) this.channels.set(name, (state = { label: name, minimums: {}, ...idle() }))
     return state
   }
 
-  /** When pacing and any pause let the next request on a channel start. */
-  private readyAt(channel: string): number {
+  /** A channel's own minimum spacing of this kind, or the scheduler's when it has none. */
+  private minimum(state: Channel, kind: keyof ChannelMinimums): number {
+    return state.minimums[kind] ?? this.pacing[kind]
+  }
+
+  /** When pacing and any pause of its channel let a waiter start. */
+  private readyAt({ channel, background }: Waiter): number {
     const state = this.channel(channel)
-    return Math.max(state.lastStartedAt + this.interval(channel), state.pausedUntil)
+    return Math.max(state.lastStartedAt + this.interval(channel, { foreground: !background }), state.pausedUntil)
   }
 
   private dequeue(waiter: Waiter): void {

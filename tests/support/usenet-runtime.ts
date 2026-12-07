@@ -47,8 +47,8 @@ export function testUsenetRuntime(
       ...settings,
       paths: { ...paths, ...settings.paths },
       pacing: {
-        hashes: { minIntervalMs: 0, ...settings.pacing?.hashes },
-        search: { minIntervalMs: 0, ...settings.pacing?.search },
+        hashes: { foregroundMinIntervalMs: 0, backgroundMinIntervalMs: 0, ...settings.pacing?.hashes },
+        search: { foregroundMinIntervalMs: 0, backgroundMinIntervalMs: 0, ...settings.pacing?.search },
       },
     })
   let runtime = build()
