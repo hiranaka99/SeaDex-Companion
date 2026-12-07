@@ -1,4 +1,7 @@
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { gunzip, gzipSync } from 'node:zlib'
+
+const gunzipAsync = promisify(gunzip)
 
 /**
  * A deliberately small ustar reader and writer for app update bundles. It handles
@@ -80,8 +83,9 @@ function readOctal(block: Buffer, offset: number, length: number): number {
   return text ? Number.parseInt(text, 8) : 0
 }
 
-export function unpackTarGz(archive: Buffer): TarEntry[] {
-  const tar = gunzipSync(archive, { maxOutputLength: MAX_UNPACKED_BYTES })
+/** Decompresses on the thread pool, so a large bundle never stalls the server while it unpacks. */
+export async function unpackTarGz(archive: Buffer): Promise<TarEntry[]> {
+  const tar = await gunzipAsync(archive, { maxOutputLength: MAX_UNPACKED_BYTES })
   const entries: TarEntry[] = []
   const seen = new Set<string>()
   let offset = 0
