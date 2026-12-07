@@ -217,7 +217,9 @@ async function runScript(dataDir: string, script: string): Promise<{ code: numbe
   child.stdout.on('data', (chunk: Buffer) => {
     output += chunk.toString('utf8')
   })
-  const [code] = (await once(child, 'exit')) as [number]
+  // 'close', not 'exit': the child can exit before its last output has been read, and the script's last line is
+  // what some tests assert on.
+  const [code] = (await once(child, 'close')) as [number]
   return { code, output }
 }
 
