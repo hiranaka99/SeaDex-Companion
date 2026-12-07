@@ -47,6 +47,7 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+import { SECURITY_HEADERS } from '../server/security-headers.ts'
 import { partRecord, seasonResult } from './support/season-result.ts'
 
 // The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
@@ -990,8 +991,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       '.css': 'text/css',
       '.png': 'image/png',
       '.svg': 'image/svg+xml',
+      '.woff2': 'font/woff2',
     }[extname(file)] || 'application/octet-stream',
   )
+  // The app's own policy: a script, style, font or image it blocks fails the run as a page exception.
+  res.setHeader('Content-Security-Policy', SECURITY_HEADERS['Content-Security-Policy'])
   res.end(readFileSync(file))
 }
 const server = createServer((req, res) => void handleRequest(req, res))
@@ -1170,6 +1174,9 @@ try {
   console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
   await send('Page.enable')
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `addEventListener('securitypolicyviolation', event => setTimeout(() => { throw new Error('Content Security Policy blocked ' + event.blockedURI) }))`,
+  })
   const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -1193,6 +1200,45 @@ try {
     )
     await capture('library-cards')
     console.log('PASS card library and distinct match status')
+
+    const assets = await evaluate<{
+      preloads: string[]
+      fontRequests: string[]
+      fontFaces: { weight: string; status: string }[]
+      images: { src: string; loaded: boolean }[]
+      favicon: { bytes: number; width: number; height: number }
+    }>(`(async () => {
+      await document.fonts.ready
+      const favicon = await (await fetch(document.querySelector('link[rel="icon"]').href)).blob()
+      const bitmap = await createImageBitmap(favicon)
+      return {
+        preloads: [...document.querySelectorAll('link[rel="preload"][as="font"]')].map(link => link.getAttribute('href') + ' ' + link.type + ' ' + link.crossOrigin),
+        fontRequests: performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname).filter(path => /\\.(woff2?|ttf|otf)$/.test(path)),
+        fontFaces: [...document.fonts].filter(face => face.family === 'Manrope').map(({ weight, status }) => ({ weight, status })),
+        images: [...document.images].filter(image => new URL(image.src).origin === location.origin).map(image => ({ src: new URL(image.src).pathname, loaded: image.complete && image.naturalWidth > 0 })),
+        favicon: { bytes: favicon.size, width: bitmap.width, height: bitmap.height },
+      }
+    })()`)
+    assert.equal(assets.preloads.length, 1, 'The entry page preloads one font')
+    assert.match(assets.preloads[0], /^\/assets\/manrope-variable-[\w-]+\.woff2 font\/woff2 anonymous$/)
+    assert.deepEqual(
+      assets.fontRequests,
+      [assets.preloads[0].split(' ')[0]],
+      'The preloaded WOFF2 font is the only font fetched',
+    )
+    assert.deepEqual(assets.fontFaces, [{ weight: '200 800', status: 'loaded' }], 'Manrope keeps its full weight range')
+    const brandImages = assets.images.filter(image => !image.src.startsWith('/favicon'))
+    assert.ok(brandImages.length > 0, 'The library shows brand icons')
+    for (const image of brandImages) {
+      assert.match(image.src, /^\/assets\/[\w-]+-[\w-]{8,}\.(svg|png)$/, 'Brand icons carry content-hashed names')
+      assert.ok(image.loaded, image.src + ' loads')
+    }
+    assert.ok(assets.favicon.bytes <= 10 * 1024, `The favicon is compact (${assets.favicon.bytes} bytes)`)
+    assert.ok(
+      assets.favicon.width >= 64 && assets.favicon.width === assets.favicon.height,
+      'The favicon is a square of 64px or more',
+    )
+    console.log('PASS compact favicon, one preloaded WOFF2 font, content-hashed brand icons, and the app CSP')
 
     // Observe real browser animation calls while exercising title continuity.
     // Leave enough vertical room that a late download row cannot change the

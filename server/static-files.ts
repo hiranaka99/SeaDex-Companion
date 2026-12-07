@@ -23,8 +23,8 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
-/** Text formats and uncompressed fonts shrink well; images and WOFF fonts are compressed already. */
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.txt', '.svg', '.ttf'])
+/** Text formats shrink well; images and the WOFF2 font are compressed already. */
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.txt', '.svg'])
 /** A larger file is not worth holding compressed in memory; none of the built frontend comes close. */
 const COMPRESS_MAX_BYTES = 8 * 1024 * 1024
 

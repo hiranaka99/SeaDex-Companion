@@ -2,16 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { JsonObject } from './types.js'
 import { acceptedEncoding, compress, COMPRESS_MIN_BYTES } from './compression.js'
 import { HttpError } from './http-error.js'
+import { SECURITY_HEADERS } from './security-headers.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
 
-export const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy':
-    "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: https:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'",
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-}
+export { SECURITY_HEADERS }
 
 const MAX_BODY_BYTES = 1024 * 1024
 

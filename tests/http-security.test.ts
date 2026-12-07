@@ -49,7 +49,7 @@ before(async () => {
   mkdirSync(join(staticDir, 'assets'))
   mkdirSync(join(staticDir, 'fonts'))
   writeFileSync(join(staticDir, 'assets', 'app-0a1b2c3d.js'), SCRIPT)
-  writeFileSync(join(staticDir, 'fonts', 'text.ttf'), FONT)
+  writeFileSync(join(staticDir, 'fonts', 'text.woff2'), FONT)
   writeFileSync(
     join(dataDir, 'auth-artwork.json'),
     JSON.stringify({
@@ -426,19 +426,20 @@ test('built files are compressed, and unchanged ones are not downloaded again', 
   assert.equal(plain.headers.get('content-length'), String(SCRIPT.length))
   assert.equal(await plain.text(), SCRIPT)
 
-  const font = await fetch(`${baseUrl}/fonts/text.ttf`, { headers: { 'Accept-Encoding': 'br' } })
-  assert.equal(font.headers.get('content-type'), 'font/ttf')
-  assert.equal(font.headers.get('content-encoding'), 'br')
+  const font = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'Accept-Encoding': 'br' } })
+  assert.equal(font.headers.get('content-type'), 'font/woff2')
+  assert.equal(font.headers.get('content-encoding'), null, 'A WOFF2 font is compressed already and sent as it is')
+  assert.equal(font.headers.get('vary'), null)
   assert.equal(font.headers.get('cache-control'), 'no-cache', 'Files that keep their name are checked on every load')
   assert.deepEqual(Buffer.from(await font.arrayBuffer()), FONT)
   const tag = font.headers.get('etag')
   assert.ok(tag)
-  const unchanged = await fetch(`${baseUrl}/fonts/text.ttf`, { headers: { 'If-None-Match': tag } })
+  const unchanged = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'If-None-Match': tag } })
   assert.equal(unchanged.status, 304)
   assert.equal(unchanged.headers.get('x-content-type-options'), 'nosniff')
   assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
-  writeFileSync(join(dataDir, 'static', 'fonts', 'text.ttf'), Buffer.alloc(5000, 'new-font-table '))
-  const replaced = await fetch(`${baseUrl}/fonts/text.ttf`, { headers: { 'If-None-Match': tag } })
+  writeFileSync(join(dataDir, 'static', 'fonts', 'text.woff2'), Buffer.alloc(5000, 'new-font-table '))
+  const replaced = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'If-None-Match': tag } })
   assert.equal(replaced.status, 200, 'A replaced file is downloaded even by a browser holding the old one')
   assert.equal((await replaced.arrayBuffer()).byteLength, 5000)
 
