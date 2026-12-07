@@ -11,6 +11,7 @@ import { logLinesSince, onLogLine, type LogLine } from './logging.js'
 import { route, type Route } from './router.js'
 import { currentStatus } from './scan-routes.js'
 import { SECURITY_HEADERS } from './security-headers.js'
+import type { Status } from '../shared/contracts.js'
 
 /**
  * How often an open stream carries a `heartbeat` event, so proxies keep it open and the browser finds a stream that
@@ -78,6 +79,11 @@ export interface TickedTopic {
 export interface EventHubOptions {
   /** For each topic, its whole current state: sent when a stream opens and whenever it reads differently. */
   snapshots: Partial<Record<LiveTopic, () => unknown>>
+  /**
+   * For a snapshot topic not all of whose state is worth an event, the part that is: the topic is sent, whole, only
+   * when that part reads differently from when it was last sent. A new stream is sent the whole state as it reads now.
+   */
+  changes?: Partial<Record<LiveTopic, (state: unknown) => unknown>>
   /** The server log, for the streams that ask for its lines; without it, none is sent. */
   log?: LogSource
   /**
@@ -133,7 +139,11 @@ interface Snapshot {
   read: () => unknown
   /** Sent at each signal rather than spaced; see `EventHubOptions.stepped`. */
   stepped: boolean
+  /** The part of its state whose change is sent; see `EventHubOptions.changes`. */
+  change: ((state: unknown) => unknown) | undefined
+  /** What was last sent, and the part of it that counts as a change. */
   sent: string | undefined
+  sentChange: string | undefined
   readAt: number
   timer: NodeJS.Timeout | undefined
 }
@@ -172,6 +182,7 @@ interface Ticked extends TickedTopic {
 export function createEventHub({
   snapshots,
   log,
+  changes = {},
   stepped = [],
   ticked = {},
   heartbeatMs = HEARTBEAT_MS,
@@ -192,7 +203,9 @@ export function createEventHub({
     topic: topic as LiveTopic,
     read,
     stepped: stepped.includes(topic as LiveTopic),
+    change: changes[topic as LiveTopic],
     sent: undefined,
+    sentChange: undefined,
     readAt: 0,
     timer: undefined,
   }))
@@ -223,20 +236,33 @@ export function createEventHub({
     for (const response of streams.keys()) write(response, text)
   }
 
-  /** Reads `snapshot` and sends it to every stream when it differs from what they were sent last. */
+  /**
+   * Reads `snapshot`: its state as sent, and the part of it that counts as a change. Undefined when it cannot be read
+   * now (an unreadable file); it is read again on the next change or recheck.
+   */
+  const readSnapshot = (snapshot: Snapshot): { data: string; change: string } | undefined => {
+    snapshot.readAt = Date.now()
+    try {
+      const state = snapshot.read()
+      const data = JSON.stringify(state)
+      return { data, change: snapshot.change ? JSON.stringify(snapshot.change(state)) : data }
+    } catch {
+      return undefined
+    }
+  }
+  /** Sends what `snapshot` read to every stream when it is a change from what they were sent last; true if it was. */
+  const send = (snapshot: Snapshot, read: { data: string; change: string }): boolean => {
+    if (read.change === snapshot.sentChange) return false
+    snapshot.sent = read.data
+    snapshot.sentChange = read.change
+    broadcast(frame(snapshot.topic, read.data))
+    return true
+  }
+  /** Reads `snapshot` and sends it to every stream when it changed since they were sent it last. */
   const publish = (snapshot: Snapshot) => {
     if (!streams.size) return
-    snapshot.readAt = Date.now()
-    let data: string
-    try {
-      data = JSON.stringify(snapshot.read())
-    } catch {
-      // A topic that cannot be read now (an unreadable file) is read again on the next change or recheck.
-      return
-    }
-    if (data === snapshot.sent) return
-    snapshot.sent = data
-    broadcast(frame(snapshot.topic, data))
+    const read = readSnapshot(snapshot)
+    if (read) send(snapshot, read)
   }
   const changed = (snapshot: Snapshot) => {
     if (snapshot.stepped) return publish(snapshot)
@@ -303,7 +329,7 @@ export function createEventHub({
       clearTimeout(snapshot.timer)
       snapshot.timer = undefined
       // The next stream to open is sent the snapshot afresh.
-      snapshot.sent = undefined
+      snapshot.sent = snapshot.sentChange = undefined
     }
   }
   const end = (response: ServerResponse) => {
@@ -370,10 +396,11 @@ export function createEventHub({
         }
       }
       for (const snapshot of topics) {
-        const before = snapshot.sent
-        publish(snapshot)
-        // Unchanged since the other streams were sent it: only the new stream needs it.
-        if (snapshot.sent !== undefined && snapshot.sent === before) write(response, frame(snapshot.topic, before))
+        const read = readSnapshot(snapshot)
+        // Not changed since the other streams were sent it, or not readable now: only the new stream needs it, as it
+        // reads now or else as last sent.
+        const data = read ? (send(snapshot, read) ? undefined : read.data) : snapshot.sent
+        if (data !== undefined) write(response, frame(snapshot.topic, data))
       }
       for (const source of clocked)
         if (source.sent !== undefined && source.current(source.state)) write(response, frame(source.topic, source.sent))
@@ -428,9 +455,32 @@ export function downloadProgressTopic(
   }
 }
 
+/** The wait a provider pause names, in the steps worth an event: tens of seconds under a minute and a half, then minutes. */
+const pauseStep = (seconds: number) => (seconds < 90 ? Math.ceil(seconds / 10) * 10 : Math.ceil(seconds / 60) * 60)
+
+/**
+ * The part of the status whose change is worth a `status` event: all of it, but a Usenet provider's pause counts only
+ * as its wait moves a step (`pauseStep`), as the sidebar words it in seconds or minutes. The wait counts down every
+ * second, which would otherwise send the status every second for as long as a provider stays paused. The status
+ * endpoint still answers the wait to the second, and a status sent for any reason carries it so.
+ */
+export function statusChanges(state: unknown): unknown {
+  const status = state as Status
+  const paused = status.usenet_prefetch?.paused
+  if (!paused) return status
+  return {
+    ...status,
+    usenet_prefetch: {
+      ...status.usenet_prefetch,
+      paused: paused.map(pause => ({ ...pause, resume_in_seconds: pauseStep(pause.resume_in_seconds) })),
+    },
+  }
+}
+
 /** The event hub of the running server. */
 export const eventHub = createEventHub({
   snapshots: { status: currentStatus, download_job: latestDownloadJob },
+  changes: { status: statusChanges },
   stepped: ['download_job'],
   ticked: { downloads: downloadProgressTopic() },
   log: { since: logLinesSince, onLine: onLogLine },

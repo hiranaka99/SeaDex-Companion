@@ -7,7 +7,13 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import type { AddressInfo } from 'node:net'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
-import { createEventHub, HEARTBEAT_MS, LOG_REPLAY_LINES, MAX_STREAMS_PER_SESSION } from '../server/event-stream.js'
+import {
+  createEventHub,
+  statusChanges,
+  HEARTBEAT_MS,
+  LOG_REPLAY_LINES,
+  MAX_STREAMS_PER_SESSION,
+} from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
 import { downloadJobs } from '../server/download-jobs.js'
@@ -153,6 +159,46 @@ test('webhook scan queue changes arrive as status events', async t => {
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: false, due_at: null, sources: [] })
   queueImportScan({ id: 'sonarr' }, 7, 2_000)
   assert.equal((await nextStatus(stream)).webhook_scan.queued, true)
+})
+
+test('a provider pause counting down is sent as its wait moves a step, not at every second', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  let wait = 45
+  let checked = 0
+  const paused = () => ({
+    usenet_prefetch: {
+      running: true,
+      checked,
+      total: 4,
+      paused: [{ provider: { id: 'animetosho', label: 'AnimeTosho' }, resume_in_seconds: wait, rate_limited: true }],
+    },
+  })
+  const hub = createEventHub({ snapshots: { status: paused }, changes: { status: statusChanges } })
+  const server = createServer((request, response) => hub.open(request, response))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const stream = await openEventStream(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+  t.after(async () => {
+    hub.close()
+    stream.close()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  const waitSent = async () => ((await nextOf(stream, 'status', 500)) as Status).usenet_prefetch?.paused?.[0]
+  assert.equal((await waitSent())?.resume_in_seconds, 45)
+  /** Lets a second pass, after which the open stream reads the status again. */
+  const second = async () => {
+    wait--
+    t.mock.timers.tick(1_000)
+    await new Promise(resolve => setTimeout(resolve, 70))
+  }
+  while (wait > 41) await second()
+  await assert.rejects(stream.next(100), /No event arrived/, 'a countdown within one step sends nothing')
+  await second()
+  assert.equal((await waitSent())?.resume_in_seconds, 40, 'the next step is sent with the wait as it reads now')
+  checked = 1
+  t.mock.timers.tick(1_000)
+  assert.equal(((await nextOf(stream, 'status', 500)) as Status).usenet_prefetch?.checked, 1, 'other changes still are')
 })
 
 /** One unit of a bulk download, ready to begin. */
