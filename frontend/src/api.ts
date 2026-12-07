@@ -36,14 +36,17 @@ export type {
   PreflightBlocked,
   SubmissionRow,
 } from '../../shared/download-contracts.js'
-import type {
-  ArrScopeOptions,
-  ConfigUpdate,
-  ProwlarrCoverage,
-  ProwlarrSearchStatus,
-  ReleaseChange,
+import {
+  SECRET_CONFIG_KEYS,
+  type ArrScopeOptions,
+  type ConfigUpdate,
+  type ProwlarrCoverage,
+  type ProwlarrSearchStatus,
+  type ReleaseChange,
+  type ResultsResponse,
+  type SecretConfigKey,
 } from '../../shared/contracts.js'
-import type { AuthState, Config, ResultItem, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
+import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
 export const DOWNLOAD_ACTIONS = ['pause', 'resume', 'remove'] as const
@@ -134,6 +137,7 @@ export const getProwlarrSearchStatus = () =>
 export const getConfig = () =>
   api<Config>('/api/config').then(config => {
     rememberAvailabilityConfig(config)
+    lastDownloadClientFingerprint = downloadClientFingerprint(config)
     return config
   })
 
@@ -148,15 +152,48 @@ export const saveConfig = (cfg: ConfigUpdate) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(cfg),
   }).then(config => {
-    const credentialsChanged = Boolean(
-      cfg.amenzb_key?.trim() ||
-      cfg.sabnzbd_key?.trim() ||
-      cfg.prowlarr_key?.trim() ||
-      cfg.clear_secrets?.some(key => key === 'amenzb_key' || key === 'sabnzbd_key' || key === 'prowlarr_key'),
+    const secrets = changedSecrets(cfg)
+    rememberAvailabilityConfig(
+      config,
+      USENET_AVAILABILITY_SECRETS.some(key => secrets.has(key)),
     )
-    rememberAvailabilityConfig(config, credentialsChanged)
+    rememberDownloadClients(
+      config,
+      DOWNLOAD_CLIENT_SECRETS.some(key => secrets.has(key)),
+    )
     return config
   })
+
+/**
+ * The secrets a save sets anew or clears. Either is a change even when the secret was configured before, which the
+ * configuration read back cannot show.
+ */
+const changedSecrets = (update: ConfigUpdate): Set<SecretConfigKey> =>
+  new Set([...SECRET_CONFIG_KEYS.filter(key => update[key]?.trim()), ...(update.clear_secrets ?? [])])
+/** The secrets Usenet availability is looked up with. */
+const USENET_AVAILABILITY_SECRETS = ['amenzb_key', 'sabnzbd_key', 'prowlarr_key'] as const
+
+/** The settings download progress is read with: each download client's address and sign-in. */
+const DOWNLOAD_CLIENT_SETTINGS = ['qbittorrent_url', 'qbittorrent_user', 'sabnzbd_url'] as const
+const DOWNLOAD_CLIENT_SECRETS = ['qbittorrent_pass', 'sabnzbd_key'] as const
+const downloadClientFingerprint = (config: Config): string =>
+  JSON.stringify([
+    ...DOWNLOAD_CLIENT_SETTINGS.map(key => config[key]),
+    ...DOWNLOAD_CLIENT_SECRETS.map(key => config[`${key}_configured`]),
+  ])
+/** The download clients' fingerprint when the configuration was last read or saved. */
+let lastDownloadClientFingerprint: string | null = null
+
+/**
+ * Reads download progress again after a save that changed a download client, so it shows what the clients now
+ * hold. Other settings leave it to its own polling.
+ */
+function rememberDownloadClients(config: Config, credentialsChanged: boolean) {
+  const fingerprint = downloadClientFingerprint(config)
+  const changed = lastDownloadClientFingerprint !== fingerprint
+  lastDownloadClientFingerprint = fingerprint
+  if (changed || credentialsChanged) invalidateDownloadProgress()
+}
 
 /** `arr:<id>` addresses an additional Sonarr or Radarr instance. */
 export type IntegrationService =
@@ -190,7 +227,7 @@ export const getUpdateStatus = () => api<UpdateStatus>('/api/update/status', {},
 export const installUpdate = () =>
   api<{ ok: boolean; version: string; restarting: boolean }>('/api/update/install', { method: 'POST' }, 6 * 60_000)
 
-export const getResults = () => api<{ results: ResultItem[]; last_run: string | null }>('/api/results')
+export const getResults = () => api<ResultsResponse>('/api/results')
 
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 

@@ -6,8 +6,8 @@ import type { UpdateInfo } from '../../../shared/update-contracts.js'
 import Icon from './Icons'
 import Modal from './Modal'
 import { useToast } from './Toast'
+import { UPDATED_FLAG } from '../update-flag'
 
-export const UPDATED_FLAG = 'seadex:updated-to'
 const UPDATE_GUIDE = 'https://github.com/hiranaka99/SeaDex-Companion#updating-and-backups'
 const RESTART_TIMEOUT_MS = 3 * 60_000
 

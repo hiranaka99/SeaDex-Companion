@@ -17,6 +17,7 @@
  */
 import { normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
@@ -47,6 +48,11 @@ interface SavedResults {
 let published: ResultItem[] | null = null
 /** Moves with every publish, commit, discard and clear. */
 let revisionCount = 0
+/**
+ * Tells this run's revisions from an earlier run's. The count starts again at 0 on every start and a scan's snapshot
+ * never reaches disk, so without it a revision from before a restart could name different results.
+ */
+const bootId = randomUUID()
 
 /**
  * The parsed results file, kept until the file changes. It can take tens of milliseconds to parse and normalize,
@@ -73,10 +79,10 @@ function fileStamp(file: string): string {
 
 /**
  * Changes whenever what the reads return may have changed: results published, committed, discarded or cleared,
- * the results file replaced, or the user rules or unseen release changes written.
+ * the results file replaced, the user rules or unseen release changes written, or the server restarted.
  */
 export function resultsRevision(): string {
-  return `${revisionCount}:${fileStamp(RESULTS_FILE)}:${decorationStamp()}`
+  return `${bootId}:${revisionCount}:${fileStamp(RESULTS_FILE)}:${decorationStamp()}`
 }
 
 /** What a result's view depends on besides the result itself. */

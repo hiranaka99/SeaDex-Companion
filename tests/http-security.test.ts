@@ -1,39 +1,23 @@
 import assert from 'node:assert/strict'
 import { scryptSync } from 'node:crypto'
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { sendJson } from '../server/http-response.js'
+import { rawGet } from './support/http-client.js'
+import { startServer, type ServerProcess } from './support/server-process.js'
 
-let child: ChildProcessWithoutNullStreams
+/** The composed server under test; tests of `sendJson` alone start their own. */
+let app: ServerProcess
 let baseUrl = ''
 let dataDir = ''
 /** Large and repetitive enough to be worth compressing. */
 const SCRIPT = "console.log('SeaDex Companion');\n".repeat(200)
 const FONT = Buffer.alloc(4096, 'font-table-data ')
-
-async function availablePort(): Promise<number> {
-  const server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Could not allocate test port')
-  server.close()
-  await once(server, 'close')
-  return address.port
-}
-
-async function waitForStartup(): Promise<void> {
-  for (;;) {
-    const [chunk] = (await once(child.stdout, 'data')) as [Buffer]
-    if (chunk.toString('utf8').includes('Server listening on')) return
-  }
-}
 
 function cookie(response: Response): string {
   const value = response.headers.get('set-cookie')
@@ -49,7 +33,7 @@ before(async () => {
   mkdirSync(join(staticDir, 'assets'))
   mkdirSync(join(staticDir, 'fonts'))
   writeFileSync(join(staticDir, 'assets', 'app-0a1b2c3d.js'), SCRIPT)
-  writeFileSync(join(staticDir, 'fonts', 'text.ttf'), FONT)
+  writeFileSync(join(staticDir, 'fonts', 'text.woff2'), FONT)
   writeFileSync(
     join(dataDir, 'auth-artwork.json'),
     JSON.stringify({
@@ -58,20 +42,12 @@ before(async () => {
       covers: [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`),
     }),
   )
-  const port = await availablePort()
-  baseUrl = `http://127.0.0.1:${port}`
-  child = spawn(process.execPath, ['dist/server/index.js'], {
-    env: { ...process.env, DATA_DIR: dataDir, STATIC_DIR: staticDir, PORT: String(port) },
-    stdio: 'pipe',
-  })
-  await waitForStartup()
+  app = await startServer({ DATA_DIR: dataDir, STATIC_DIR: staticDir })
+  baseUrl = app.baseUrl
 })
 
 after(async () => {
-  if (child?.exitCode === null) {
-    child.kill('SIGTERM')
-    await once(child, 'exit')
-  }
+  await app?.stop()
   if (dataDir) rmSync(dataDir, { recursive: true, force: true })
 })
 
@@ -92,7 +68,26 @@ test('sign-in artwork is public and contains only cached cover URLs', async () =
   assert.deepEqual(await response.json(), {
     covers: [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`),
   })
-  assert.equal(response.headers.get('cache-control'), 'no-store')
+})
+
+test('browsers keep sign-in artwork for an hour and revalidate it by its tag', async () => {
+  const response = await fetch(`${baseUrl}/api/auth/artwork`)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'public, max-age=3600')
+  const tag = response.headers.get('etag')
+  assert.ok(tag, 'artwork carries an ETag')
+  assert.equal((await fetch(`${baseUrl}/api/auth/artwork`)).headers.get('etag'), tag, 'unchanged artwork keeps its tag')
+
+  const revalidated = await fetch(`${baseUrl}/api/auth/artwork`, { headers: { 'If-None-Match': tag } })
+  assert.equal(revalidated.status, 304)
+  assert.equal(await revalidated.text(), '')
+  assert.equal(revalidated.headers.get('etag'), tag)
+  assert.equal(revalidated.headers.get('cache-control'), 'public, max-age=3600')
+  assert.equal(revalidated.headers.get('x-content-type-options'), 'nosniff')
+
+  const stale = await fetch(`${baseUrl}/api/auth/artwork`, { headers: { 'If-None-Match': 'W/"stale"' } })
+  assert.equal(stale.status, 200)
+  assert.equal((await stale.json()).covers.length, 3)
 })
 
 test('non-object JSON request bodies are rejected cleanly', async () => {
@@ -332,6 +327,11 @@ test('account setup, authenticated access, revocation, and login throttling work
     revisionAfterReview,
     'Other sessions reload reviewed changes on their next status poll',
   )
+  assert.equal(
+    (await (await fetch(`${baseUrl}/api/results`, { headers: { Cookie: updatedCookie } })).json()).results_revision,
+    revisionAfterReview,
+    'The results name the revision the status reports, so the next status poll does not read them again',
+  )
   const restoreChanges = (changes: unknown, authenticated = true) =>
     fetch(`${baseUrl}/api/release-changes/restore`, {
       method: 'POST',
@@ -407,7 +407,7 @@ test('malformed request targets return 400 without terminating the server', asyn
     })
     assert.equal(status, 400)
     assert.equal((await fetch(baseUrl + '/healthz')).status, 200)
-    assert.equal(child.exitCode, null)
+    assert.equal(app.child.exitCode, null)
   }
 })
 
@@ -426,19 +426,20 @@ test('built files are compressed, and unchanged ones are not downloaded again', 
   assert.equal(plain.headers.get('content-length'), String(SCRIPT.length))
   assert.equal(await plain.text(), SCRIPT)
 
-  const font = await fetch(`${baseUrl}/fonts/text.ttf`, { headers: { 'Accept-Encoding': 'br' } })
-  assert.equal(font.headers.get('content-type'), 'font/ttf')
-  assert.equal(font.headers.get('content-encoding'), 'br')
+  const font = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'Accept-Encoding': 'br' } })
+  assert.equal(font.headers.get('content-type'), 'font/woff2')
+  assert.equal(font.headers.get('content-encoding'), null, 'A WOFF2 font is compressed already and sent as it is')
+  assert.equal(font.headers.get('vary'), null)
   assert.equal(font.headers.get('cache-control'), 'no-cache', 'Files that keep their name are checked on every load')
   assert.deepEqual(Buffer.from(await font.arrayBuffer()), FONT)
   const tag = font.headers.get('etag')
   assert.ok(tag)
-  const unchanged = await fetch(`${baseUrl}/fonts/text.ttf`, { headers: { 'If-None-Match': tag } })
+  const unchanged = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'If-None-Match': tag } })
   assert.equal(unchanged.status, 304)
   assert.equal(unchanged.headers.get('x-content-type-options'), 'nosniff')
   assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
-  writeFileSync(join(dataDir, 'static', 'fonts', 'text.ttf'), Buffer.alloc(5000, 'new-font-table '))
-  const replaced = await fetch(`${baseUrl}/fonts/text.ttf`, { headers: { 'If-None-Match': tag } })
+  writeFileSync(join(dataDir, 'static', 'fonts', 'text.woff2'), Buffer.alloc(5000, 'new-font-table '))
+  const replaced = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'If-None-Match': tag } })
   assert.equal(replaced.status, 200, 'A replaced file is downloaded even by a browser holding the old one')
   assert.equal((await replaced.arrayBuffer()).byteLength, 5000)
 
@@ -448,7 +449,7 @@ test('built files are compressed, and unchanged ones are not downloaded again', 
   assert.equal((await fetch(`${baseUrl}/`, { headers: { 'If-None-Match': page.headers.get('etag')! } })).status, 304)
 })
 
-test('large JSON answers are compressed for browsers that accept it', async () => {
+test('large JSON answers are compressed for browsers that accept it, with an exact length', async () => {
   const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
   const server = createHttpServer((request, response) =>
     sendJson(response, 200, request.url === '/large' ? large : { ok: true }, { 'X-Extra': 'kept' }),
@@ -458,22 +459,54 @@ test('large JSON answers are compressed for browsers that accept it', async () =
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
   const origin = `http://127.0.0.1:${address.port}`
+  const decoders = { br: brotliDecompressSync, gzip: gunzipSync }
   try {
-    for (const encoding of ['br', 'gzip']) {
-      const response = await fetch(`${origin}/large`, { headers: { 'Accept-Encoding': encoding } })
-      assert.equal(response.headers.get('content-encoding'), encoding)
-      assert.equal(response.headers.get('vary'), 'Accept-Encoding')
-      assert.equal(response.headers.get('cache-control'), 'no-store')
-      assert.equal(response.headers.get('x-extra'), 'kept')
-      assert.deepEqual(await response.json(), large)
+    for (const [accepted, encoding] of [
+      ['br', 'br'],
+      ['gzip', 'gzip'],
+      ['gzip, deflate, br', 'br'],
+      ['br;q=0, gzip', 'gzip'],
+    ] as const) {
+      const { headers, body } = await rawGet(`${origin}/large`, accepted)
+      assert.equal(headers['content-encoding'], encoding)
+      assert.equal(headers.vary, 'Accept-Encoding')
+      assert.equal(headers['cache-control'], 'no-store')
+      assert.equal(headers['x-extra'], 'kept')
+      assert.equal(headers['transfer-encoding'], undefined, 'The length is known, so the body is not chunked')
+      assert.equal(headers['content-length'], String(body.length))
+      assert.deepEqual(JSON.parse(decoders[encoding](body).toString('utf8')), large)
     }
-    const plain = await fetch(`${origin}/large`, { headers: { 'Accept-Encoding': 'identity' } })
-    assert.equal(plain.headers.get('content-encoding'), null)
-    assert.equal(plain.headers.get('content-length'), String(Buffer.byteLength(JSON.stringify(large))))
-    assert.deepEqual(await plain.json(), large)
-    const small = await fetch(`${origin}/small`, { headers: { 'Accept-Encoding': 'br, gzip' } })
-    assert.equal(small.headers.get('content-encoding'), null, 'A short answer is sent as it is')
-    assert.deepEqual(await small.json(), { ok: true })
+    for (const accepted of ['identity', '']) {
+      const plain = await rawGet(`${origin}/large`, accepted)
+      assert.equal(plain.headers['content-encoding'], undefined)
+      assert.equal(plain.headers['content-length'], String(Buffer.byteLength(JSON.stringify(large))))
+      assert.deepEqual(JSON.parse(plain.body.toString('utf8')), large)
+    }
+    const small = await rawGet(`${origin}/small`, 'br, gzip')
+    assert.equal(small.headers['content-encoding'], undefined, 'A short answer is sent as it is')
+    assert.equal(small.headers['content-length'], String(small.body.length))
+    assert.deepEqual(JSON.parse(small.body.toString('utf8')), { ok: true })
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+})
+
+test('a failure while a JSON answer is being compressed does not start a second response', async () => {
+  const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
+  const server = createHttpServer((_request, response) => {
+    sendJson(response, 200, large)
+    // What the request handler does when the route fails after answering.
+    sendJson(response, 500, { error: 'Failed after answering' })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, { headers: { 'Accept-Encoding': 'br' } })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), large)
   } finally {
     server.close()
     await once(server, 'close')

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ import type {
   ReleaseChange,
   ReleaseChangeDetail,
   ResultItem,
+  ResultsResponse,
   ScanHistoryChange,
   ScanHistoryEntry,
   SecretConfigKey,
@@ -47,6 +48,7 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+import { SECURITY_HEADERS } from '../server/security-headers.ts'
 import { partRecord, seasonResult } from './support/season-result.ts'
 
 // The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
@@ -211,14 +213,31 @@ let config: FixtureConfig = {
 let revision = 1
 let resultRequests = 0
 let statusRequests = 0
+/** Every API request in the order it reached the fixture, and whether it has been answered yet. */
+const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[] = []
+/** While set, the status or the results route waits for it before answering. */
+let statusHeld: Promise<void> | null = null
+let resultsHeld: Promise<void> | null = null
+const prowlarrCoverageRequests: string[][] = []
 let statusFailure = false
 let configFailure = false
 let logFailure = false
 let saveDelay = 0
 let progressMode: ProgressMode = 'downloading'
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
+/** Paths of bundled fallback sign-in art the browser downloaded. */
+const signInArtRequests: string[] = []
+let liveArtworkRequests = 0
+/** While set, the live sign-in artwork answer waits for it; AniList then has nothing to offer. */
+let liveArtworkHeld: Promise<void> | null = null
 let fixtureResults: FixtureItem[] | null = null
 let failChangeReview = false
+/** The scripts and library results the fixture served, in order: a script by its file name, the results as 'results'. */
+const loadOrder: string[] = []
+/** A script whose name starts with this waits for `release` before it is served. */
+let heldScript: { name: string; release: Promise<void> } | null = null
+/** A script whose name starts with this is not found, as one from a replaced version would be. */
+let missingScript = ''
 const changeReviewRequests: string[][] = []
 let fixtureHistory: ScanHistoryEntry[] | null = null
 const replacementChange: ReleaseChangeDetail = {
@@ -568,9 +587,17 @@ const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
 })
 const saved: ConfigUpdate[] = []
 const errors: string[] = []
+/** Paths of stand-in AniList title artwork the browser downloaded. */
+const titleArtRequests: string[] = []
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
-  const path = new URL(req.url ?? '/', 'http://localhost').pathname
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  const path = url.pathname
   if (path.startsWith('/api/')) {
+    const logged = { path, query: url.searchParams, answered: false }
+    apiRequests.push(logged)
+    res.on('finish', () => {
+      logged.answered = true
+    })
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Cache-Control', 'no-store')
     const chunks: Buffer[] = []
@@ -584,7 +611,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         authenticated: authMode === 'authenticated',
         username: authMode === 'authenticated' ? 'Tester' : null,
       }
-    else if (path === '/api/config') {
+    else if (path === '/api/auth/artwork') {
+      liveArtworkRequests++
+      await liveArtworkHeld
+      response = { covers: [] }
+    } else if (path === '/api/config') {
       if (configFailure) {
         res.statusCode = 503
         response = { error: 'Fixture configuration unavailable' }
@@ -620,6 +651,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       }
     } else if (path === '/api/status') {
       statusRequests++
+      await statusHeld
       if (statusFailure) {
         res.statusCode = 503
         response = { error: 'Fixture server unavailable' }
@@ -641,6 +673,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         } satisfies Status
     } else if (path === '/api/results') {
       resultRequests++
+      await resultsHeld
+      loadOrder.push('results')
       response = {
         results: served(
           fixtureResults ||
@@ -661,7 +695,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
             ] satisfies FixtureItem[]),
         ),
         last_run: '2026-10-02 12:00:00',
-      }
+        results_revision: String(revision),
+      } satisfies ResultsResponse
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
@@ -924,7 +959,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       }
       response = { ok: true }
     } else if (path === '/api/config/test') response = { ok: true, message: 'Fixture connection successful' }
-    else if (path === '/api/prowlarr/search-status')
+    else if (path === '/api/prowlarr/coverage') {
+      const trackers = (url.searchParams.get('trackers') || '').split(',').filter(Boolean)
+      prowlarrCoverageRequests.push(trackers)
+      response = { ok: true, coverage: { trackers, usenet: false } }
+    } else if (path === '/api/prowlarr/search-status')
       response = { ok: true, status: { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 } }
     else if (path === '/api/arr/options') {
       optionRequests.push(body as (typeof optionRequests)[number])
@@ -976,7 +1015,27 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     res.end(JSON.stringify(response))
     return
   }
+  if (path.startsWith('/auth-art/')) signInArtRequests.push(path)
+  // Stand-ins for AniList artwork; each request is recorded so checks can tell which images the page fetched.
+  if (path.startsWith('/fixture-art/')) {
+    titleArtRequests.push(path)
+    res.setHeader('Content-Type', 'image/svg+xml')
+    res.end(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="230" height="345"><rect width="230" height="345" fill="#4a6a8a"/><circle cx="115" cy="140" r="70" fill="#e8a44a"/></svg>',
+    )
+    return
+  }
   const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
+  if (extname(file) === '.js') {
+    const name = basename(file)
+    loadOrder.push(name)
+    if (heldScript && name.startsWith(heldScript.name + '-')) await heldScript.release
+    if (missingScript && name.startsWith(missingScript + '-')) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+  }
   if (relative(root, file).startsWith('..') || !existsSync(file)) {
     res.writeHead(404)
     res.end()
@@ -990,8 +1049,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       '.css': 'text/css',
       '.png': 'image/png',
       '.svg': 'image/svg+xml',
+      '.webp': 'image/webp',
+      '.woff2': 'font/woff2',
     }[extname(file)] || 'application/octet-stream',
   )
+  // The app's own policy: a script, style, font or image it blocks fails the run as a page exception.
+  res.setHeader('Content-Security-Policy', SECURITY_HEADERS['Content-Security-Policy'])
   res.end(readFileSync(file))
 }
 const server = createServer((req, res) => void handleRequest(req, res))
@@ -1065,8 +1128,9 @@ const wait = async (expression: string) => {
   throw new Error('UI did not reach expected state: ' + expression)
 }
 // Waiting on an element the page already shows can pass before the reload replaces the document, so wait for the new one.
-const reload = async () => {
-  await evaluate(`window.__seadexBeforeReload = true; location.reload()`)
+// `before` runs in the page first, for example to change the hash the reload opens.
+const reload = async (before = '') => {
+  await evaluate(`${before}; window.__seadexBeforeReload = true; location.reload()`)
   await wait(`!window.__seadexBeforeReload`)
 }
 const click = async (text: string) => {
@@ -1170,6 +1234,9 @@ try {
   console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
   await send('Page.enable')
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `addEventListener('securitypolicyviolation', event => setTimeout(() => { throw new Error('Content Security Policy blocked ' + event.blockedURI) }))`,
+  })
   const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -1193,6 +1260,220 @@ try {
     )
     await capture('library-cards')
     console.log('PASS card library and distinct match status')
+
+    const assets = await evaluate<{
+      preloads: string[]
+      fontRequests: string[]
+      fontFaces: { weight: string; status: string }[]
+      images: { src: string; loaded: boolean }[]
+      favicon: { bytes: number; width: number; height: number }
+    }>(`(async () => {
+      await document.fonts.ready
+      const favicon = await (await fetch(document.querySelector('link[rel="icon"]').href)).blob()
+      const bitmap = await createImageBitmap(favicon)
+      return {
+        preloads: [...document.querySelectorAll('link[rel="preload"][as="font"]')].map(link => link.getAttribute('href') + ' ' + link.type + ' ' + link.crossOrigin),
+        fontRequests: performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname).filter(path => /\\.(woff2?|ttf|otf)$/.test(path)),
+        fontFaces: [...document.fonts].filter(face => face.family === 'Manrope').map(({ weight, status }) => ({ weight, status })),
+        images: [...document.images].filter(image => new URL(image.src).origin === location.origin).map(image => ({ src: new URL(image.src).pathname, loaded: image.complete && image.naturalWidth > 0 })),
+        favicon: { bytes: favicon.size, width: bitmap.width, height: bitmap.height },
+      }
+    })()`)
+    assert.equal(assets.preloads.length, 1, 'The entry page preloads one font')
+    assert.match(assets.preloads[0], /^\/assets\/manrope-variable-[\w-]+\.woff2 font\/woff2 anonymous$/)
+    assert.deepEqual(
+      assets.fontRequests,
+      [assets.preloads[0].split(' ')[0]],
+      'The preloaded WOFF2 font is the only font fetched',
+    )
+    assert.deepEqual(assets.fontFaces, [{ weight: '200 800', status: 'loaded' }], 'Manrope keeps its full weight range')
+    const brandImages = assets.images.filter(image => !image.src.startsWith('/favicon'))
+    assert.ok(brandImages.length > 0, 'The library shows brand icons')
+    for (const image of brandImages) {
+      assert.match(image.src, /^\/assets\/[\w-]+-[\w-]{8,}\.(svg|png)$/, 'Brand icons carry content-hashed names')
+      assert.ok(image.loaded, image.src + ' loads')
+    }
+    assert.ok(assets.favicon.bytes <= 10 * 1024, `The favicon is compact (${assets.favicon.bytes} bytes)`)
+    assert.ok(
+      assets.favicon.width >= 64 && assets.favicon.width === assets.favicon.height,
+      'The favicon is a square of 64px or more',
+    )
+    console.log('PASS compact favicon, one preloaded WOFF2 font, content-hashed brand icons, and the app CSP')
+
+    // Startup asks for the results alongside the status, never after it, and the status poll does not ask for them
+    // again. It reads the download progress once, and Prowlarr's coverage once, for the trackers the results name.
+    const configBeforeStartup = config
+    config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
+    fixtureResults = [
+      {
+        ...example,
+        releases: [
+          ...example.releases,
+          {
+            ...release('Private group', 'e'),
+            tracker: 'AB',
+            torrent_available: false,
+            info_hashes: [],
+            torrent_files: [],
+            private_sources: [{ id: 'files:' + 'e'.repeat(40), files: [{ name: '01.mkv', length: 200 }] }],
+          },
+        ],
+      },
+    ]
+    const asked = (path: string) => apiRequests.filter(request => request.path === path)
+    for (const held of ['status', 'results'] as const) {
+      let answer!: () => void
+      const gate = new Promise<void>(resolve => {
+        answer = resolve
+      })
+      if (held === 'status') statusHeld = gate
+      else resultsHeld = gate
+      apiRequests.length = 0
+      prowlarrCoverageRequests.length = 0
+      await reload()
+      if (held === 'status') {
+        for (let attempt = 0; attempt < 150 && !asked('/api/results').length; attempt++) await pause(20)
+        assert.equal(asked('/api/results').length, 1, 'Startup asks for the results without waiting for the status')
+        assert.ok(!asked('/api/status')[0]?.answered, 'The status was still unanswered when the results were asked for')
+      } else {
+        for (let attempt = 0; attempt < 150 && !asked('/api/status')[0]?.answered; attempt++) await pause(20)
+        assert.ok(asked('/api/status')[0]?.answered, 'The status answers while the results are held')
+        // Give the page time to act on the status before the results arrive.
+        await pause(300)
+      }
+      answer()
+      statusHeld = resultsHeld = null
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+      for (let attempt = 0; attempt < 100 && !prowlarrCoverageRequests.length; attempt++) await pause(20)
+      await pause(500)
+      assert.equal(asked('/api/status').length, 1, `One status read at startup (${held} held)`)
+      assert.equal(asked('/api/results').length, 1, `The first status poll does not ask again (${held} held)`)
+      assert.equal(asked('/api/downloads').length, 1, `One download-progress read at startup (${held} held)`)
+      assert.deepEqual(
+        prowlarrCoverageRequests,
+        [['AB']],
+        `One Prowlarr coverage read, for the trackers the results name (${held} held)`,
+      )
+    }
+    config = configBeforeStartup
+    fixtureResults = null
+    await reload()
+    await wait(`document.body.textContent.includes('Unmatched anime')`)
+    console.log('PASS startup reads results alongside the status, and progress and coverage once each')
+
+    // The library's script leaves out the sign-in screen, the other pages and the dialogs. Each loads when the user
+    // points at what opens it, or in idle time once the results are in, never alongside the boot requests.
+    const deferredChunks = [
+      'AuthPage',
+      'HistoryTab',
+      'ConfigTab',
+      'LogTab',
+      'BulkDownloadDialog',
+      'BulkCancelDialog',
+      'DetailsSeason',
+      'MappingDialog',
+      'UpdateDialog',
+    ]
+    const builtScripts = readdirSync(join(root, 'assets'))
+    for (const name of deferredChunks)
+      assert.ok(
+        builtScripts.some(file => file.startsWith(name + '-') && file.endsWith('.js')),
+        `${name} is built as its own chunk`,
+      )
+    const requestedChunks = () => deferredChunks.filter(name => loadOrder.some(entry => entry.startsWith(name + '-')))
+    const chunkRequested = async (name: string) => {
+      for (let attempt = 0; attempt < 100 && !requestedChunks().includes(name); attempt++) await pause(20)
+      return requestedChunks().includes(name)
+    }
+    const pointAt = async (selector: string) => {
+      const point = await evaluate<{ x: number; y: number }>(
+        `(() => { const target = document.querySelector(${JSON.stringify(selector)}); target.scrollIntoView({ block: 'center' }); const box = target.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 } })()`,
+      )
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+    }
+    // Idle time comes only when the test says so.
+    const { identifier: idleControl } = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.idleCallbacks = []; window.requestIdleCallback = callback => window.idleCallbacks.push(callback); window.cancelIdleCallback = id => { window.idleCallbacks[id - 1] = null }; window.runIdleCallbacks = () => { for (const callback of window.idleCallbacks.splice(0)) callback?.({ didTimeout: false, timeRemaining: () => 50 }) }`,
+    })
+    // Settle on a page that preloads nothing, so no earlier page's idle preloading lands in what is counted.
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await pause(300)
+    let releaseResults = () => {}
+    resultsHeld = new Promise<void>(resolve => {
+      releaseResults = resolve
+    })
+    loadOrder.length = 0
+    await reload()
+    await wait(`document.querySelector('[aria-label="Primary navigation"]')`)
+    await pause(300)
+    assert.deepEqual(requestedChunks(), [], 'No deferred chunk loads alongside the boot requests')
+    await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Scan history"]').focus()`)
+    assert.ok(await chunkRequested('HistoryTab'), 'Focusing a navigation button fetches its page')
+    await pointAt('[aria-label="Primary navigation"] [aria-label="Configuration"]')
+    assert.ok(await chunkRequested('ConfigTab'), 'Hovering a navigation button fetches its page')
+    assert.ok(!loadOrder.includes('results'), 'The pages were fetched while the results were still loading')
+    assert.deepEqual(requestedChunks(), ['HistoryTab', 'ConfigTab'], 'Only the pages pointed at were fetched')
+    releaseResults()
+    resultsHeld = null
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await pause(300)
+    assert.deepEqual(requestedChunks(), ['HistoryTab', 'ConfigTab'], 'Nothing else loads before idle time')
+    await pointAt('[aria-label="Details for Example anime"]')
+    assert.ok(await chunkRequested('DetailsSeason'), 'Hovering the details button fetches the release details')
+    await evaluate(
+      `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Bulk download').focus()`,
+    )
+    assert.ok(await chunkRequested('BulkDownloadDialog'), 'Focusing the bulk download button fetches its review')
+    assert.ok(!requestedChunks().includes('LogTab'), 'The log page waits for idle time')
+    await evaluate(`window.runIdleCallbacks()`)
+    for (const name of ['LogTab', 'BulkCancelDialog', 'MappingDialog'])
+      assert.ok(await chunkRequested(name), `${name} loads in idle time after the results`)
+    assert.ok(!requestedChunks().includes('AuthPage'), 'A signed-in visit never loads the sign-in screen')
+    console.log('PASS deferred pages and dialogs load on intent or in idle time after the results')
+
+    // A deep-linked page does not hold back the app: the shell shows at once and the page follows its chunk.
+    let releaseHistory = () => {}
+    heldScript = {
+      name: 'HistoryTab',
+      release: new Promise<void>(resolve => {
+        releaseHistory = resolve
+      }),
+    }
+    await evaluate(`history.replaceState(null, '', '/#history')`)
+    await reload()
+    await wait(
+      `document.querySelector('[aria-label="Primary navigation"] [aria-label="Scan history"]')?.getAttribute('aria-current') === 'page' && [...document.querySelectorAll('main [role=status]')].some(status => status.textContent === 'Loading…')`,
+    )
+    releaseHistory()
+    heldScript = null
+    await wait(
+      `[...document.querySelectorAll('h1')].some(heading => heading.getClientRects().length && heading.textContent === 'Scan history')`,
+    )
+    console.log('PASS a deep-linked page loads alongside the shell')
+
+    // A chunk from a replaced version cannot be fetched: the dialog says how to recover instead of opening.
+    missingScript = 'BulkDownloadDialog'
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await click('Bulk download')
+    await wait(
+      `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload')`,
+    )
+    assert.ok(await evaluate(`!document.querySelector('dialog[open]')`), 'The review does not open without its code')
+    missingScript = 'LogTab'
+    await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Server log"]').click()`)
+    await wait(
+      `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload page')`,
+    )
+    missingScript = ''
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: idleControl })
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    console.log('PASS a page or dialog that cannot be loaded says how to recover')
 
     // Observe real browser animation calls while exercising title continuity.
     // Leave enough vertical room that a late download row cannot change the
@@ -1311,7 +1592,7 @@ try {
     ]
     progressMode = 'absent'
     revision++
-    await evaluate('location.reload()')
+    await reload()
     await wait(
       `document.querySelector('[aria-label="Unseen changes (2 titles)"]') && document.querySelectorAll('.library-grid article').length === 3`,
     )
@@ -1437,7 +1718,7 @@ try {
     await capture('unseen-details-mobile')
     await evaluate(`document.querySelector('[aria-label="Close details"]').click()`)
     await wait(`!document.querySelector('dialog[open]')`)
-    await evaluate('location.reload()')
+    await reload()
     await wait(`document.querySelector('[aria-label="Unseen changes (1 title)"]')`)
     assert.equal(
       await evaluate(`document.querySelector('[aria-label="Unseen changes for Recent anime"]')`),
@@ -1454,7 +1735,7 @@ try {
       unseen_changes: [changeFixture(`event-${index}`, 'alternative', '2026-11-04T12:00:00.000Z')],
     }))
     revision++
-    await evaluate('location.reload()')
+    await reload()
     await wait(
       `document.querySelector('[aria-label="Unseen changes (65 titles)"]') && document.querySelectorAll('.library-grid article').length === 60`,
     )
@@ -1477,7 +1758,7 @@ try {
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     // Start the next checks from an unfiltered library; filters otherwise survive the reload.
-    await evaluate(`history.replaceState(null, '', '#anime'); location.reload()`)
+    await reload(`history.replaceState(null, '', '#anime')`)
     await wait(
       `document.body.textContent.includes('Unmatched anime') && document.querySelectorAll('.library-grid article').length === 2`,
     )
@@ -1487,7 +1768,7 @@ try {
     )
 
     statusOverrides = { cancelled: true }
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('[aria-label="Dismiss scan cancellation"]')`)
     assert.equal(
       await evaluate(`getComputedStyle(document.querySelector('.library-toolbar')).position`),
@@ -1532,7 +1813,7 @@ try {
     )
     statusOverrides = {}
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
 
@@ -1590,7 +1871,7 @@ try {
     )
     const savedFileMetadata = example.releases[0].torrent_files
     delete example.releases[0].torrent_files
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.release-row')`)
@@ -1603,12 +1884,12 @@ try {
     await key('Escape')
     await wait(`!document.querySelector('dialog[open]')`)
     example.releases[0].torrent_files = savedFileMetadata
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log('PASS details file scope, missing-metadata uncertainty, progress semantics, and focus restoration')
 
     example.releases[1].bundled_specials = [{ episode: 1, title: 'Eris the Goblin Slayer', file: '02.mkv' }]
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelectorAll('.release-row').length === 2`)
@@ -1724,7 +2005,7 @@ try {
     progressMode = progressBeforeDetailsReview
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS enlarged-text details, owned summaries, upgrade navigation, recommendation order, bulk scope, and movie terminology',
@@ -1768,7 +2049,7 @@ try {
         deviceScaleFactor: 1,
         mobile: width < 900,
       })
-      await evaluate(`location.reload()`)
+      await reload()
       await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
       await click('Details')
       await wait(`document.querySelector('.details-verdict[data-quality="best"]')`)
@@ -1830,7 +2111,7 @@ try {
         { key: 'Cour 3', outcome: 'not_listed' },
       ],
     })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
@@ -1862,7 +2143,7 @@ try {
       releases: [],
       parts: [{ outcome: 'not_listed', holders: ['sam'] }],
     })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
@@ -1898,7 +2179,7 @@ try {
     progressMode = beforeOverviewProgress
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS release overview, per-cour ownership, independent keyboard disclosures, partial coverage, and responsive details at 320/390/1440px',
@@ -1909,7 +2190,7 @@ try {
     progressMode = 'absent'
     preflightMode = 'enough'
     availabilityRequests.length = 0
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
@@ -2039,7 +2320,7 @@ try {
     availabilityRefreshing = true
     availabilityStale = true
     fixtureResults = [{ ...example, releases: [example.releases[0], release('Unchecked alternative', 'f')] }]
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
@@ -2111,7 +2392,7 @@ try {
     availabilityMode = 'available'
     config = { ...config, download_mode: 'torrent_only', sabnzbd_url: '', sabnzbd_key_configured: false }
     progressMode = beforeOverviewProgress
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS Usenet availability rows, whole-source warnings, cached versus refreshed lookups, and per-release protocol choice',
@@ -2149,7 +2430,7 @@ try {
     preflightMode = 'enough'
     availabilityMode = 'mixed'
     availabilityDelay = 1000
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(
       `document.querySelector('h1')?.textContent === 'Anime library' && document.body.textContent.includes('Available anime')`,
     )
@@ -2340,7 +2621,7 @@ try {
     await key('Escape')
     fixtureResults = [bulkAnime('Private retry anime', '8', 'lookup_failed', false)]
     availabilityMode = 'mixed'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.body.textContent.includes('Private retry anime')`)
     await click('Bulk download')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Fixture provider timed out')`)
@@ -2420,7 +2701,7 @@ try {
     fixtureResults[0].releases[0].usenet_verified = 'available'
     const verifyRequests = () => availabilityRequests.filter(request => request.verify)
     const verifiedBefore = verifyRequests().length
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.body.textContent.includes('Unsearched anime')`)
     await click('Bulk download')
     await wait(
@@ -2442,7 +2723,7 @@ try {
     await key('Escape')
     ;({ config, fixtureResults, progressMode, preflightMode } = beforeBulkUsenet)
     availabilityMode = 'available'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS bulk Usenet cached and missing snapshots, refresh retention, polling cancellation, private retry, and mobile layout',
@@ -2478,7 +2759,7 @@ try {
     const torrentConfigBeforeWhole = config
     config = { ...config, download_mode: 'usenet_only', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
     preflightMode = 'enough'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Bulk download')
     await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
@@ -2511,7 +2792,7 @@ try {
     )
     await key('Escape')
     config = torrentConfigBeforeWhole
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Bulk download')
     await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
@@ -2847,7 +3128,7 @@ try {
       `[...document.querySelectorAll('[role=status]')].some(notice => notice.getClientRects().length && notice.textContent.includes('These results still reflect the earlier settings'))`,
     )
     statusOverrides = overridesBefore
-    await evaluate('location.reload()')
+    await reload()
     await wait(`document.querySelector('.library-grid')`)
     await click('Configuration')
     await wait(`document.querySelector('input[name=sonarr_url]') && !document.querySelector('[id^="instance-"]')`)
@@ -3043,7 +3324,7 @@ try {
     console.log('PASS history opens current details and nested modal keyboard handling')
 
     progressMode = 'error'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Error')`)
     assert.ok(
       await evaluate(
@@ -3102,7 +3383,7 @@ try {
       release_group: 'Original obsolete acquisition',
     }
     progressOverrides = { [sharedRecord.record_id]: sharedRecord, [obsoleteRecord.record_id]: obsoleteRecord }
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('Original obsolete acquisition')`,
     )
@@ -3142,7 +3423,7 @@ try {
     assert.equal(last(controlRequests).delete_files, false, 'Original-record cleanup keeps its files by default')
     progressOverrides = null
     ;({ fixtureResults, progressMode } = beforeSharedProgress)
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     // Single release: one click sends it. Failures are reported as notifications and can be retried.
     const sendFirstRelease = () =>
@@ -3274,7 +3555,7 @@ try {
     console.log('PASS mobile layout and visible connection failure/recovery')
 
     configFailure = true
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
     await wait(`document.body.textContent.includes('Could not load configuration')`)
@@ -3308,7 +3589,7 @@ try {
     fixtureResults = [example, movie, other]
     preflightMode = 'enough'
     revision++
-    await evaluate(`location.hash='anime'; location.reload()`)
+    await reload(`location.hash='anime'`)
     await wait(`document.querySelector('select[aria-label="Source"]')`)
     await select('select[aria-label="Source"]', 'Radarr')
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
@@ -3535,7 +3816,7 @@ try {
     progressMode = 'absent'
     preflightMode = 'enough'
     availabilityMode = 'available'
-    await evaluate(`location.hash='anime'; location.reload()`)
+    await reload(`location.hash='anime'`)
     await wait(`document.querySelector('button[aria-label="Details for Whole-library anime 0"]')`)
     await click('Bulk download')
     await select('[aria-label="Bulk action scope"]', 'all')
@@ -3580,7 +3861,7 @@ try {
     }
     fixtureResults = []
     statusOverrides = { last_run: null }
-    await evaluate(`location.hash='config'; location.reload()`)
+    await reload(`location.hash='config'`)
     await wait(`document.querySelector('[aria-label="Connection checklist"]')`)
     assert.ok(
       await evaluate(
@@ -3634,9 +3915,93 @@ try {
     statusOverrides = {}
     cancelableDownloads = []
     bulkState = { id: null, ok: true, finished: true, pending: [], added: [], existing: [], failures: [], targets: [] }
-    await evaluate(`location.hash='anime'; location.reload()`)
+    await reload(`location.hash='anime'`)
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     console.log('PASS optional first-run setup, source choice, test/save/scan sequence, and expert settings access')
+  }
+
+  // Library artwork: the posters on screen load first, and card backdrops never fetch the full-size banners.
+  {
+    const searchResults = anilistSearchResults
+    fixtureResults = Array.from({ length: 60 }, (_, index) => ({
+      ...example,
+      key: `Sonarr:art${index}:1`,
+      library_key: `Sonarr:art${index}`,
+      group_id: index + 1,
+      anilist_id: index + 1,
+      title: `Artwork title ${String(index).padStart(2, '0')}`,
+      image: `/fixture-art/poster-${index}.svg`,
+      banner: `/fixture-art/banner-${index}.svg`,
+      releases: [release('Example', 'd')],
+    }))
+    anilistSearchResults = [{ ...searchResults[0], cover: '/fixture-art/thumb-1.svg' }]
+    progressMode = 'absent'
+    revision++
+    const posters = `[...document.querySelectorAll('[aria-label="Library results"] .library-card-poster img')]`
+    const sized = (selector: string) =>
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].every(img => Number(img.getAttribute('width')) > 0 && Number(img.getAttribute('height')) > 0 && img.decoding === 'async')`
+    for (const viewport of [
+      { width: 1440, height: 1000, mobile: false },
+      { width: 390, height: 844, mobile: true },
+    ]) {
+      await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1 })
+      titleArtRequests.length = 0
+      await evaluate(`location.hash = 'anime'`)
+      await reload()
+      await wait(`${posters}.length === 60`)
+      await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
+      const onScreen = `${posters}.filter(img => img.getBoundingClientRect().top < innerHeight)`
+      await wait(`${onScreen}.length && ${onScreen}.every(img => img.complete)`)
+      const loading = await evaluate<{ top: number; loading: string; priority: string }[]>(
+        `${posters}.map(img => ({ top: img.getBoundingClientRect().top, loading: img.loading, priority: img.fetchPriority }))`,
+      )
+      for (const poster of loading.filter(poster => poster.top < viewport.height))
+        assert.deepEqual(
+          [poster.loading, poster.priority],
+          ['eager', 'high'],
+          `Posters on screen load first at ${viewport.width}px`,
+        )
+      const further = loading.filter(poster => poster.top > viewport.height * 2)
+      assert.ok(further.length, 'The page has posters further down')
+      for (const poster of further)
+        assert.deepEqual(
+          [poster.loading, poster.priority === 'high'],
+          ['lazy', false],
+          `Posters further down load lazily at ${viewport.width}px`,
+        )
+      assert.ok(
+        await evaluate(sized('.library-card-poster img')),
+        'Posters reserve their size and decode off the main thread',
+      )
+      assert.deepEqual(
+        titleArtRequests.filter(path => path.includes('/banner-')),
+        [],
+        `Card backdrops fetch no banners at ${viewport.width}px`,
+      )
+      await capture(`library-artwork-${viewport.width}`)
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+    await reload()
+    await wait(`${posters}.length === 60`)
+    await click('Details')
+    await wait(`document.querySelector('dialog[open] .anime-details-banner')`)
+    assert.match(
+      await evaluate<string>(`document.querySelector('dialog[open] .anime-details-banner').style.backgroundImage`),
+      /\/fixture-art\/banner-0\.svg/,
+      'Release details still shows the banner',
+    )
+    assert.ok(await evaluate(sized('dialog[open] .anime-details-cover')), 'The details cover reserves its size')
+    await click('Correct match')
+    await wait(`document.querySelectorAll('dialog[open]').length === 2`)
+    const thumbnail = `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-pressed] img')`
+    await wait(thumbnail)
+    assert.equal(await evaluate(`${thumbnail}.getAttribute('src')`), '/fixture-art/thumb-1.svg')
+    assert.ok(await evaluate(sized('dialog[open] button[aria-pressed] img')), 'Search thumbnails reserve their size')
+    await key('Escape')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    anilistSearchResults = searchResults
+    console.log('PASS library posters load first, card backdrops skip banners, and artwork reserves its size')
   }
 
   // Follow-up improvements: verify behavior as well as inner geometry.
@@ -3673,7 +4038,7 @@ try {
   ]
   progressMode = 'absent'
   revision++
-  await evaluate(`localStorage.setItem('seadex-library-view', 'table'); location.hash = 'anime'; location.reload()`)
+  await reload(`localStorage.setItem('seadex-library-view', 'table'); location.hash = 'anime'`)
   await wait(`document.querySelector('[aria-label="Library page"]')`)
   assert.equal(
     await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
@@ -3761,7 +4126,7 @@ try {
   fixtureHistory = null
   fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)
   revision++
-  await evaluate(`location.hash = 'log'; location.reload()`)
+  await reload(`location.hash = 'log'`)
   await wait(`document.querySelector('pre')?.textContent.includes('Log entry 99')`)
   await evaluate(`document.querySelector('.log-scrollbar').scrollTop = 0`)
   await wait(
@@ -3806,7 +4171,7 @@ try {
     '2026-10-03 09:15:00 [WARNING] Nyaa rate limit approaching',
   ]
   revision++
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(`document.querySelectorAll('.log-entry').length === 3`)
   assert.equal(
     await evaluate(`document.querySelectorAll('.log-date').length`),
@@ -3971,7 +4336,7 @@ try {
       'Sonarr request failed: ' +
       'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
   }
-  await evaluate(`location.hash='config'; location.reload()`)
+  await reload(`location.hash='config'`)
   await wait(`document.querySelector('[aria-label="Application operations"] details')`)
   assert.ok(
     await evaluate(`!document.querySelector('[aria-label="Application operations"] details').open`),
@@ -3994,7 +4359,7 @@ try {
   )
   statusOverrides = {}
   fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
-  await evaluate(`location.hash='anime'; location.reload()`)
+  await reload(`location.hash='anime'`)
   await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
   console.log(
     'PASS long cancellation metadata, file-preserving defaults, visible filter state, enlarged navigation, and bounded recovery diagnostics',
@@ -4022,7 +4387,7 @@ try {
     }),
   )
   progressMode = 'absent'
-  await evaluate(`location.hash = 'anime'; location.reload()`)
+  await reload(`location.hash = 'anime'`)
   await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)
   const uiEvidence: Record<string, unknown>[] = [
     { width: 390, route: 'paginated-library', firstCardTop: mobileFirstCard },
@@ -4174,7 +4539,7 @@ try {
       },
     ]
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 900 })
-    await evaluate(`location.hash = 'anime'; location.reload()`)
+    await reload(`location.hash = 'anime'`)
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
     await wait(`document.querySelector('button[aria-label="Correct Season 2 match"]')`)
@@ -4240,7 +4605,7 @@ try {
         partRecord({ key: 'Cour 2', anilistId: 201, outcome: 'not_listed' }),
       ],
     }
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
     await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
@@ -4275,7 +4640,7 @@ try {
     ],
     targets: [{ key: example.key, release: 1 }],
   }
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(
     `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('1 already queued')`,
   )
@@ -4291,7 +4656,7 @@ try {
     'Finished bulk banner offers dismissal',
   )
   await wait(`!document.querySelector('[aria-label="Dismiss bulk operation"]')`)
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(`document.querySelector('h1')`)
   await pause(1200)
   assert.ok(
@@ -4300,7 +4665,7 @@ try {
   )
   bulkState = { ...bulkState, id: 'newer-bulk-job' }
   statusOverrides = { cancelled: true }
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(
     `document.querySelector('.sidebar-status')?.textContent.includes('1 already queued') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
   )
@@ -4404,9 +4769,46 @@ try {
   )
   if (process.env.SCREENSHOT_DIR)
     writeFileSync(join(process.env.SCREENSHOT_DIR, 'ui-evidence.json'), JSON.stringify(uiEvidence, null, 2))
+  authMode = 'login'
+  let releaseLiveArtwork = () => {}
+  liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await reload()
+  await wait(`document.querySelector('input[name=password]')`)
+  // Longer than the sign-in screen waits for live artwork before it falls back.
+  await pause(3000)
+  assert.deepEqual([...signInArtRequests], [], 'A phone downloads no fallback sign-in art')
+  assert.equal(liveArtworkRequests, 0, 'A phone does not ask for live sign-in art')
+  assert.ok(await evaluate(`!document.querySelector('.auth-gallery')`), 'A phone shows no artwork gallery')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+  await wait(`document.querySelector('.auth-gallery')`)
+  await pause(500)
+  assert.equal(liveArtworkRequests, 1, 'The desktop gallery asks for live sign-in art once')
+  assert.ok(
+    await evaluate(`!document.querySelector('.auth-gallery img')`),
+    'The desktop gallery waits for live art before showing fallback art',
+  )
+  const fallbackShown = `(() => { const images = [...document.querySelectorAll('.auth-gallery img')]; return images.length > 0 && images.every(image => image.getAttribute('src').startsWith('/auth-art/') && image.getAttribute('src').endsWith('.webp') && image.complete && image.naturalWidth > 0) })()`
+  await wait(fallbackShown)
+  console.log('PASS sign-in fallback art appears once live art has not arrived within the grace period')
+  releaseLiveArtwork()
+  liveArtworkHeld = null
+  await reload()
+  await wait(`document.querySelector('.auth-gallery')`)
+  const unavailableAt = performance.now()
+  while (!(await evaluate(fallbackShown))) {
+    assert.ok(performance.now() - unavailableAt < 1500, 'Fallback art replaces unavailable live art without waiting')
+    await pause(50)
+  }
+  assert.ok(
+    signInArtRequests.length > 0 && signInArtRequests.every(path => path.endsWith('.webp')),
+    'Fallback sign-in art is WebP',
+  )
+  console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
   for (const mode of ['login', 'setup'] as const) {
     authMode = mode
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('input[name=password]')`)
     await capture(`review-320-${mode}`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })

@@ -1,10 +1,10 @@
 import { errorMessage } from '../../../shared/errors.js'
 import { useReleaseActions } from '../useReleaseActions'
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { seasonAnilistIds } from '../../../shared/season-parts'
 import { seasonStatus } from '../../../shared/season-status'
-import { seasonLabel, cardSizeDelta, formatBytes } from '../utils'
+import { seasonLabel, cardSizeDelta, detailsSeasonName, formatBytes } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import * as api from '../api'
 import { buttonBase, cx } from '../styles'
@@ -16,11 +16,10 @@ import { clientName, type DownloadEntry } from '../download-entry'
 import ConfirmDialog from './ConfirmDialog'
 import ErrorBoundary from './ErrorBoundary'
 import Modal from './Modal'
-
-import MappingDialog from './MappingDialog'
+import { DetailsSeason, MappingDialog } from '../deferred-parts'
+import { preloadOnIntent, showChunkFailure } from '../deferred'
 import SeasonBadge from './SeasonBadge'
 import LibrarySizeChange from './LibrarySizeChange'
-import DetailsSeason, { detailsSeasonName } from './DetailsSeason'
 import { PRECISE_ICONS } from './DetailsReading'
 import type { IconName as QualityIconName } from './Icons'
 import { releaseOverview } from '../release-status'
@@ -28,12 +27,15 @@ import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { STATUS_PRESENTATION } from '../status-presentation'
 
+/** AniList's `large` cover size; the attributes reserve the 2:3 poster frame before the image arrives. */
+const POSTER_WIDTH = 230
+const POSTER_HEIGHT = 345
+
 interface CardProps {
   active: boolean
   openRequested?: boolean
   onOpened?: () => void
   group: GroupedCard
-  index: number
   config: Config | null
   onRulesChanged: () => Promise<void>
   onRescan: () => void
@@ -83,7 +85,6 @@ function Card({
   openRequested,
   onOpened,
   group,
-  index,
   config,
   onRulesChanged,
   onRescan,
@@ -104,11 +105,20 @@ function Card({
   const titleId = useId()
   const copyRef = useRef<HTMLDivElement>(null)
   const [copyOverflows, setCopyOverflows] = useState(false)
+  const posterRef = useRef<HTMLDivElement>(null)
+  const [posterOnScreen, setPosterOnScreen] = useState(false)
   const toast = useToast()
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
   // An additional instance is named on the card, so the same anime in two libraries can be told apart.
   const namedSource = group.source !== group.arr
   const titleKind = group.titleStatus.kind
+
+  // A poster on screen when its card mounts loads first; the browser fetches the rest as the reader scrolls near them.
+  // Measuring before paint switches the image to eager before its lazy load is scheduled.
+  useLayoutEffect(() => {
+    const frame = posterRef.current?.getBoundingClientRect()
+    if (frame && frame.height > 0 && frame.bottom > 0 && frame.top < window.innerHeight) setPosterOnScreen(true)
+  }, [])
 
   useEffect(() => {
     const copy = copyRef.current
@@ -183,8 +193,13 @@ function Card({
   }, [detailsOpen])
 
   const handleOpenDetails = () => {
-    setDetailsVisible(false)
-    setDetailsOpen(true)
+    const open = () => {
+      setDetailsVisible(false)
+      setDetailsOpen(true)
+    }
+    // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
+    if (DetailsSeason.isReady()) open()
+    else DetailsSeason.ready().then(open, open)
   }
   const handleSeasonSelect = (index: number) => {
     handleOpenDetails()
@@ -327,6 +342,7 @@ function Card({
           setMappingSeason(null)
           setMappingOpen(true)
         }}
+        {...preloadOnIntent(MappingDialog.preload)}
         disabled={!group.seasons[0]?.library_key}
         aria-describedby={!group.seasons[0]?.library_key ? `${titleId}-match-hint` : undefined}
       >
@@ -355,7 +371,7 @@ function Card({
         className={cx(CARD_BASE, 'library-card-readable')}
       >
         <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
-          <div className="library-card-poster">
+          <div ref={posterRef} className="library-card-poster">
             <span className="absolute inset-0 grid place-items-center text-muted-dim" aria-hidden="true">
               <Icon name="library" size={32} />
             </span>
@@ -364,7 +380,10 @@ function Card({
                 className="absolute inset-0 h-full w-full object-cover"
                 src={group.image}
                 alt=""
-                loading={index < 4 ? 'eager' : 'lazy'}
+                width={POSTER_WIDTH}
+                height={POSTER_HEIGHT}
+                loading={posterOnScreen ? 'eager' : 'lazy'}
+                fetchPriority={posterOnScreen ? 'high' : 'auto'}
                 decoding="async"
                 onError={event => {
                   event.currentTarget.style.display = 'none'
@@ -373,13 +392,15 @@ function Card({
             )}
           </div>
           <div className="library-card-info">
-            {group.banner && (
+            {/* The backdrop reuses the poster the card already loads; only a card without one falls back to its banner. */}
+            {(group.image || group.banner) && (
               <img
-                src={group.banner}
+                src={group.image || group.banner || undefined}
                 alt=""
-                loading={index < 4 ? 'eager' : 'lazy'}
+                loading="lazy"
+                fetchPriority="low"
                 decoding="async"
-                className="library-card-banner"
+                className={cx('library-card-banner', group.image && 'library-card-backdrop')}
                 onError={event => {
                   event.currentTarget.style.display = 'none'
                 }}
@@ -421,6 +442,7 @@ function Card({
               type="button"
               className="relative cursor-pointer rounded-md border border-line bg-panel-raised px-2 py-1 text-xs font-bold text-muted hover:text-ink"
               onClick={handleOpenDetails}
+              {...preloadOnIntent(DetailsSeason.preload)}
               title={`View all ${seasonCount} seasons in Details`}
             >
               +{seasonCount - 6}
@@ -525,6 +547,7 @@ function Card({
               type="button"
               aria-label={`Details for ${group.title}`}
               onClick={handleOpenDetails}
+              {...preloadOnIntent(DetailsSeason.preload)}
             >
               Details <Icon name="chevron-right" size={15} />
             </button>
@@ -533,11 +556,12 @@ function Card({
       </article>
       <ErrorBoundary
         resetKey={detailsOpen}
-        onError={() => {
+        onError={error => {
           closing.current = false
           setDetailsVisible(false)
           setDetailsOpen(false)
-          toast.show(`Details for ${group.title} could not be shown. Try opening them again.`, 'error')
+          if (!showChunkFailure(toast, error))
+            toast.show(`Details for ${group.title} could not be shown. Try opening them again.`, 'error')
         }}
       >
         {detailsOpen && (
@@ -577,7 +601,16 @@ function Card({
                     />
                   )}
                   <header className="anime-details-header relative flex items-start">
-                    {group.image && <img src={group.image} alt="" className="anime-details-cover" />}
+                    {group.image && (
+                      <img
+                        src={group.image}
+                        alt=""
+                        width={POSTER_WIDTH}
+                        height={POSTER_HEIGHT}
+                        decoding="async"
+                        className="anime-details-cover"
+                      />
+                    )}
                     <div className="min-w-0 flex-1">
                       <h2
                         id={titleId}
@@ -678,31 +711,39 @@ function Card({
                         </section>
                       </details>
                     )}
-                    {group.seasons.map((season, index) => {
-                      // Details render one pass before the store has seen them open; that pass lists no seasons.
-                      const seasonView = view.details?.seasons[season.key]
-                      if (!seasonView) return null
-                      return (
-                        <DetailsSeason
-                          key={season.key}
-                          sectionId={sectionId(index)}
-                          defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
-                          r={season}
-                          view={seasonView}
-                          dispatch={dispatch}
-                          ruleBusy={ruleBusy}
-                          onToggleExclusion={(part, excluded) => void toggleExclusion(season, part, excluded)}
-                          onCorrectMatch={() => {
-                            setMappingSeason(season)
-                            setMappingOpen(true)
-                          }}
-                          onCorrectTitleMatch={() => {
-                            setMappingSeason(null)
-                            setMappingOpen(true)
-                          }}
-                        />
-                      )
-                    })}
+                    <Suspense
+                      fallback={
+                        <p className="py-8 text-center text-sm text-muted" role="status">
+                          Loading…
+                        </p>
+                      }
+                    >
+                      {group.seasons.map((season, index) => {
+                        // Details render one pass before the store has seen them open; that pass lists no seasons.
+                        const seasonView = view.details?.seasons[season.key]
+                        if (!seasonView) return null
+                        return (
+                          <DetailsSeason
+                            key={season.key}
+                            sectionId={sectionId(index)}
+                            defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
+                            r={season}
+                            view={seasonView}
+                            dispatch={dispatch}
+                            ruleBusy={ruleBusy}
+                            onToggleExclusion={(part, excluded) => void toggleExclusion(season, part, excluded)}
+                            onCorrectMatch={() => {
+                              setMappingSeason(season)
+                              setMappingOpen(true)
+                            }}
+                            onCorrectTitleMatch={() => {
+                              setMappingSeason(null)
+                              setMappingOpen(true)
+                            }}
+                          />
+                        )
+                      })}
+                    </Suspense>
                   </div>
                 </div>
               </aside>

@@ -5,20 +5,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAuthArtworkCache } from '../server/auth-artwork.js'
 
-const covers = [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`)
-const response = () =>
-  Response.json({
+const art = (size: string, id: number) => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/${size}/${id}.jpg`
+const covers = [1, 2, 3].map(id => art('large', id))
+// Like AniList, the fake answers only the cover sizes the query asks for.
+const response = (body?: BodyInit | null) => {
+  const asked = String(body ?? '')
+    .match(/coverImage \{([^}]*)\}/)?.[1]
+    .trim()
+    .split(/\s+/) ?? ['large']
+  return Response.json({
     data: {
       Page: {
-        media: covers.map(extraLarge => ({
-          coverImage: {
-            extraLarge,
-            large: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/low-resolution.jpg',
-          },
+        media: [1, 2, 3].map(id => ({
+          coverImage: Object.fromEntries(
+            ['medium', 'large', 'extraLarge'].filter(size => asked.includes(size)).map(size => [size, art(size, id)]),
+          ),
         })),
       },
     },
   })
+}
 
 test('public artwork shares refreshes, persists cache, and expires daily', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'seadex-art-'))
@@ -28,12 +34,11 @@ test('public artwork shares refreshes, persists cache, and expires daily', async
     const fetcher: typeof fetch = async (_url, opts) => {
       calls++
       assert.match(String(opts?.body), /TRENDING_DESC/)
-      assert.match(String(opts?.body), /extraLarge/)
       assert.match(String(opts?.body), /isAdult: false/)
-      return response()
+      return response(opts?.body)
     }
     const file = join(dir, 'cache.json')
-    // Older metadata must refresh immediately to pick up higher-resolution URLs.
+    // Older metadata must refresh immediately to pick up current artwork URLs.
     writeFileSync(
       file,
       JSON.stringify({

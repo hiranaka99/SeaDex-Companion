@@ -1,3 +1,4 @@
+import { fileVersion } from './file-version.js'
 import { HISTORY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { isRecord } from '../shared/guards.js'
@@ -86,6 +87,17 @@ const isStoredChange = (change: unknown): change is ScanHistoryChange =>
 const isStoredScan = (scan: unknown): scan is ScanHistoryEntry =>
   isRecord(scan) && typeof scan.id === 'string' && typeof scan.run_at === 'string' && Array.isArray(scan.changes)
 
+/** Scans this process has recorded in history. */
+let writes = 0
+
+/**
+ * Changes whenever the scan history may have changed: every recorded scan moves the write sequence, and the
+ * history file's version covers a file replaced on disk, also while the server was stopped.
+ */
+export function scanHistoryRevision(file = HISTORY_FILE): string {
+  return `${writes}|${fileVersion(file)}`
+}
+
 export function loadScanHistory(file = HISTORY_FILE): ScanHistoryEntry[] {
   const stored = readJson<unknown>(file, { version: 1, scans: [] }, 'Could not read scan history')
   if (!isRecord(stored) || !Array.isArray(stored.scans)) return []
@@ -104,5 +116,6 @@ export function recordScanHistory(
 ): ScanHistoryEntry {
   const entry = buildScanHistoryEntry(comparison, runAt, trigger, metadata)
   writeJsonAtomic(file, { version: 1, scans: [entry, ...loadScanHistory(file)].slice(0, 30) }, true)
+  writes += 1
   return entry
 }

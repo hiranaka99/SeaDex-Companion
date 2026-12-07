@@ -400,7 +400,17 @@ export interface ArrScopeOptions {
   root_folders: string[]
 }
 
+/** The library results as `GET /api/results` sends them. */
+export interface ResultsResponse {
+  results: ResultItem[]
+  /** When the committed results were computed; null before the first finished scan. */
+  last_run: string | null
+  /** The revision of these results, as the status reports it, so a status poll can tell they are current. */
+  results_revision: string
+}
+
 export interface Status {
+  /** Changes whenever the results may have changed; a reader holding results of another revision reads them again. */
   results_revision?: string
   /** Scope, preference, or verification settings changed since the saved results were computed. */
   settings_changed?: boolean

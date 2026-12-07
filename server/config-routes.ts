@@ -1,10 +1,11 @@
 import { removeArrTags } from './arr-tags.js'
-import { integrationConfig, loadConfig, publicConfig } from './config.js'
+import { cachedJson } from './cached-json.js'
+import { configRevision, integrationConfig, loadConfig, publicConfig } from './config.js'
 import { saveSettings, testSubmittedIntegration } from './config-service.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { arrScopeOptions, isArrService } from './integration-tests.js'
-import { readLogTail } from './logging.js'
+import { logRevision, readLogTail } from './logging.js'
 import { route, type Route } from './router.js'
 import { getState } from './scan-state.js'
 import { downloadJobs } from './download-jobs.js'
@@ -16,8 +17,15 @@ import { asRecord } from '../shared/guards.js'
 const DEFAULT_LOG_LINES = 500
 const MAX_LOG_LINES = 2000
 
+/** The public configuration, kept serialized and compressed per configuration revision. */
+const publicSettings = cachedJson()
+/** The log tail, kept serialized and compressed per log revision and number of lines. */
+const logTail = cachedJson()
+
 export const configRoutes: Route[] = [
-  route('GET', '/api/config', ({ response }) => sendJson(response, 200, publicConfig(loadConfig()))),
+  route('GET', '/api/config', ({ response }) =>
+    publicSettings.send(response, configRevision(), () => publicConfig(loadConfig())),
+  ),
   route('POST', '/api/config', async ({ request, response }) =>
     sendJson(response, 200, publicConfig(saveSettings(await readJson(request)))),
   ),
@@ -65,7 +73,9 @@ export const configRoutes: Route[] = [
   route('GET', '/api/logs', ({ response, url }) => {
     const requested = Number.parseInt(url.searchParams.get('lines') || String(DEFAULT_LOG_LINES), 10)
     const count = Math.max(1, Math.min(Number.isFinite(requested) ? requested : DEFAULT_LOG_LINES, MAX_LOG_LINES))
-    const lines = readLogTail().slice(-count)
-    sendJson(response, 200, { lines, total: lines.length })
+    logTail.send(response, `${logRevision()}|${count}`, () => {
+      const lines = readLogTail().slice(-count)
+      return { lines, total: lines.length }
+    })
   }),
 ]

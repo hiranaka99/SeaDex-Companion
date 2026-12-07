@@ -538,3 +538,30 @@ test('offlineMedia resolves chains without network calls and matches titles dete
   assert.deepEqual(chain[0].ids, [100, 101])
   assert.equal(chain[0].episodeCount, 25)
 })
+
+test('library posters keep the large AniList cover and the manual-match search shows medium thumbnails', async () => {
+  const sizes = ['medium', 'large', 'extraLarge']
+  // Like AniList, the fake answers only the cover sizes a query asks for.
+  const runtime = createAniList({
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { query } = parseGraphQL(init)
+      const asked = query.match(/coverImage\{([^}]*)\}/)?.[1].split(/\s+/) ?? []
+      const coverImage = Object.fromEntries(
+        sizes.filter(size => asked.includes(size)).map(size => [size, `https://img.example/${size}/1.jpg`]),
+      )
+      return Response.json({
+        data: { Page: { media: [media(1, [], { title: { english: 'Anime' }, coverImage, bannerImage: 'banner-1' })] } },
+      })
+    },
+  })
+
+  const [found] = await runtime.search('Anime')
+  assert.equal(found?.cover, 'https://img.example/medium/1.jpg')
+
+  const [season] = await runtime.resolveChain('Anime')
+  assert.equal(season?.cover, 'https://img.example/large/1.jpg')
+  assert.equal(season?.parts[0].cover, 'https://img.example/large/1.jpg')
+  assert.equal(season?.banner, 'banner-1')
+})

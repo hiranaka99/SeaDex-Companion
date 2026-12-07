@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
@@ -18,26 +18,29 @@ import { log } from './logging.js'
 import { anilistRuntime } from './anilist.js'
 import { DATA_DIR, STATIC_DIR } from './paths.js'
 import { committedResults } from './current-results.js'
-import { matchRoute, type Route } from './router.js'
+import { routeTable } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
-import { serveStatic, warmStaticCompression } from './static-files.js'
+import { staticFiles } from './static-files.js'
 import { createUsenetRuntime, readLedger, usenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
-const routes: Route[] = [...scanRoutes, ...authRoutes, ...configRoutes, ...libraryRoutes, ...downloadRoutes]
+const routes = routeTable([...scanRoutes, ...authRoutes, ...configRoutes, ...libraryRoutes, ...downloadRoutes])
+/** The built frontend, its directory resolved once at startup. */
+const frontend = staticFiles(STATIC_DIR)
 
 async function handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
   const method = request.method || 'GET'
   const path = url.pathname
-  const match = matchRoute(routes, method, path)
+  const match = routes.match(method, path)
   if (match?.route.access === 'public') return match.route.handle({ request, response, url, params: match.params })
   // Everything under /api needs a session, whether or not the path exists.
   if (path.startsWith('/api/')) {
     if (!isAuthenticated(request)) return sendJson(response, 401, { error: 'Authentication required' })
     if (match) return match.route.handle({ request, response, url, params: match.params })
-  } else if ((method === 'GET' || method === 'HEAD') && serveStatic(path, response, method === 'HEAD')) return
+  } else if ((method === 'GET' || method === 'HEAD') && (await frontend.serve(path, response, method === 'HEAD')))
+    return
   sendJson(response, 404, { error: 'Not found' })
 }
 
@@ -65,7 +68,15 @@ export function makeServer() {
     log('ERROR', `Acquisition ledger migration deferred: ${errorMessage(error)}`)
   }
   downloadJobs.restore()
-  return createServer((request, response) => {
+  // Idle connections outlive the 10-second status poll, so a click after a pause reuses its socket.
+  const options = { keepAliveTimeout: 65_000, headersTimeout: 66_000 }
+  const answering = new Set<ServerResponse>()
+  const server = createServer(options, (request, response) => {
+    if (closing.has(server)) endConnectionAfter(server, response)
+    else {
+      answering.add(response)
+      response.once('close', () => answering.delete(response))
+    }
     let url: URL
     try {
       url = new URL(request.url || '/', 'http://localhost')
@@ -75,6 +86,35 @@ export function makeServer() {
     }
     void handle(request, response, url).catch((error: unknown) => sendFailure(request, response, url, error))
   })
+  inFlight.set(server, answering)
+  return server
+}
+
+/** The responses each server made by `makeServer` has not finished yet. */
+const inFlight = new WeakMap<Server, Set<ServerResponse>>()
+/** Servers shutting down: every answer they still give ends its connection. */
+const closing = new WeakSet<Server>()
+
+/**
+ * Ends the connection once `response` is sent, so a client does not hold it open for the keep-alive timeout. A
+ * response not yet started says `Connection: close`; one already under way has its connection closed as soon as
+ * it goes idle.
+ */
+function endConnectionAfter(server: Server, response: ServerResponse): void {
+  if (!response.headersSent) response.setHeader('Connection', 'close')
+  response.once('finish', () => setImmediate(() => server.closeIdleConnections()))
+}
+
+/**
+ * Stops accepting connections and calls back once the requests under way have finished. Idle keep-alive
+ * connections are closed at once, and each request under way ends its connection once answered, so a browser
+ * holding one open does not delay a restart.
+ */
+export function closeServer(server: Server, done: (error?: Error) => void): void {
+  closing.add(server)
+  for (const response of inFlight.get(server) ?? []) endConnectionAfter(server, response)
+  server.close(done)
+  server.closeIdleConnections()
 }
 
 function reportRestoredState(): void {
@@ -110,7 +150,7 @@ function main(): void {
       process.exit(restart ? RESTART_EXIT_CODE : 1)
     }, 10_000)
     deadline.unref()
-    server.close(error => {
+    closeServer(server, error => {
       clearTimeout(deadline)
       if (error) log('ERROR', `Shutdown failed: ${error.message}`)
       else log('INFO', 'Server stopped')
@@ -133,7 +173,7 @@ function main(): void {
     )
     // Tells the launcher this version started, so it is kept instead of rolled back.
     process.send?.({ type: READY_MESSAGE, version: APP_VERSION })
-    warmStaticCompression()
+    void frontend.warm()
     try {
       reportRestoredState()
       reportUpdateState()
