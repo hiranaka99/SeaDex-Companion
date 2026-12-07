@@ -4,6 +4,7 @@ import { formatBytes, formatEta, seasonLabel } from '../utils'
 import { buttonBase, cx, downloadTextTone } from '../styles'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
+import LazyDetails from './LazyDetails'
 import { DownloadActions, ImportStatusLine } from './DownloadsPanel'
 import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '../download-entry'
 import type { DownloadProtocol } from '../api'
@@ -836,12 +837,16 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         </div>
       )}
       {files && (
-        <details className="mt-3 min-w-0">
-          <summary className="touch-target flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-semibold text-accent-bright [&::-webkit-details-marker]:hidden">
-            <Icon name="chevron-right" size={14} className="disclosure-chevron" />
-            {files.selected ? 'View' : 'Inspect'} {files.files.length} {files.selected ? 'selected' : 'release'} file
-            {files.files.length === 1 ? '' : 's'}
-          </summary>
+        <LazyDetails
+          className="mt-3 min-w-0"
+          summary={
+            <summary className="touch-target flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-semibold text-accent-bright [&::-webkit-details-marker]:hidden">
+              <Icon name="chevron-right" size={14} className="disclosure-chevron" />
+              {files.selected ? 'View' : 'Inspect'} {files.files.length} {files.selected ? 'selected' : 'release'} file
+              {files.files.length === 1 ? '' : 's'}
+            </summary>
+          }
+        >
           <ul
             className="app-scrollbar mt-2 mb-0 max-h-52 list-none overflow-y-auto rounded-lg bg-canvas/50 px-3 py-2"
             aria-label={`${rel.releaseGroup} ${files.selected ? 'selected' : 'release'} files`}
@@ -862,7 +867,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               download.
             </p>
           )}
-        </details>
+        </LazyDetails>
       )}
       {overall && (
         <div className="mt-3 border-t border-line pt-3">
