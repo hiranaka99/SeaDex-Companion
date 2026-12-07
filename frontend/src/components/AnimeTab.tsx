@@ -39,6 +39,7 @@ import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
+import { readDownloadSpace } from '../download-space'
 import type { ChangeResults } from '../useLibraryData'
 
 interface Props {
@@ -420,13 +421,13 @@ function AnimeTab({
   const hasCancelable = useSyncExternalStore(subscribeDownloads, hasCancelableDownload)
   const [space, setSpace] = useState<api.DownloadSpaceLocation[]>([])
   // Free space is read when the library shows upgrades and again after each scan, not on every change to the
-  // results: marking a change reviewed or ignoring a part frees no disk space.
+  // results: marking a change reviewed or ignoring a part frees no disk space. Coming back to the library reuses the
+  // answer read within the last minute, unless a scan, a saved configuration or a download changed it since.
   useEffect(() => {
     if (!active || loading || !hasUpgrades) return
     let current = true
-    api
-      .getDownloadSpace()
-      .then(response => current && setSpace(response.locations || []))
+    readDownloadSpace()
+      .then(locations => current && setSpace(locations))
       .catch(() => current && setSpace([]))
     return () => {
       current = false

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import { observeActiveDownloadJob } from './bulk-job-store'
 import { observeActiveDownloads } from './download-store'
+import { invalidateDownloadSpace, observeDownloadSpace } from './download-space'
 import { setDateTimeFormat } from './datetime'
 import { keepUnchangedStatus, publishStatusUpdatedAt } from './status-poll'
 import type { Config, ResultItem, Status } from './types'
@@ -138,6 +139,8 @@ export function useLibraryData() {
         // phase re-renders nothing that reads it.
         observeActiveDownloads(activeDownloads)
         observeActiveDownloadJob(activeJob)
+        // The Library's free space is kept for a minute; a download sent, completed or removed reads it again.
+        observeDownloadSpace(activeDownloads)
         const crossedChange = changing || changesSent.current !== changesBefore
         if (next.running || !next.cancelled) setScanCancelledDismissed(false)
         if (next.running || next.error || next.cancelled) setScanCompleted(null)
@@ -146,6 +149,8 @@ export function useLibraryData() {
         if ((scanWasRunning.current || completedSinceLastPoll) && !next.running && !next.error && !next.cancelled)
           setScanCompleted(next.last_run || 'just now')
         scanWasRunning.current = next.running
+        // A finished scan reads the Library's free space again, whichever browser tab started it.
+        if (statusInitialized.current && next.last_run !== lastSeenRun.current) invalidateDownloadSpace()
         lastSeenRun.current = next.last_run
         statusInitialized.current = true
         // A poll that reports nothing new keeps the status shown, so nothing that reads it re-renders.
@@ -288,6 +293,8 @@ export function useLibraryData() {
   }, [cancelled])
 
   const applySavedConfig = useCallback((saved: Config) => {
+    // Saved clients, categories or download mode may name other destinations, so free space is read again.
+    invalidateDownloadSpace()
     setDateTimeFormat(saved.datetime_format)
     setConfig(saved)
   }, [])
