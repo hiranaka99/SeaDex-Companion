@@ -8,12 +8,23 @@ interface Props {
   describedBy?: string
   busy?: boolean
   onClose: () => void
+  /** The content draws its own backdrop, so the shell adds no tint and no second blur under it. */
+  ownBackdrop?: boolean
   className?: string
   children: ReactNode
 }
 
 /** Native dialogs keep the background inert and support nested modal focus. */
-export default function Modal({ open, labelledBy, describedBy, busy = false, onClose, className, children }: Props) {
+export default function Modal({
+  open,
+  labelledBy,
+  describedBy,
+  busy = false,
+  onClose,
+  ownBackdrop = false,
+  className,
+  children,
+}: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = ref.current
@@ -32,7 +43,8 @@ export default function Modal({ open, labelledBy, describedBy, busy = false, onC
     <dialog
       ref={ref}
       className={cx(
-        'modal-shell fixed inset-0 m-0 grid h-dvh w-screen max-h-none max-w-none place-items-center border-0 bg-black/65 px-4 py-6 text-ink backdrop-blur-sm',
+        'modal-shell fixed inset-0 m-0 grid h-dvh w-screen max-h-none max-w-none place-items-center border-0 px-4 py-6 text-ink',
+        ownBackdrop ? 'bg-transparent' : 'bg-black/65 backdrop-blur-sm',
         className,
       )}
       aria-labelledby={labelledBy}
