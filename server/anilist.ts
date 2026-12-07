@@ -17,6 +17,10 @@ const CACHE_FLUSH_DELAY_MS = 30_000
 const INTERACTIVE_QUOTA_RESERVE = 10
 /** Batch requests start at least this far apart, which keeps them inside AniList's 30 requests a minute. */
 const BATCH_PACING_MS = 2100
+/** How long a manual-match search answer is reused before AniList is asked again. */
+const SEARCH_CACHE_TTL_MS = 5 * 60_000
+/** How many manual-match searches are remembered; the least recently used is forgotten first. */
+const SEARCH_CACHE_SIZE = 100
 
 const MEDIA_FIELDS =
   'id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage relations{edges{relationType node{id type}}}'
@@ -80,8 +84,9 @@ export interface AniList {
   /** Resolves one title's automatic sequel chain. */
   resolveChain(title: string, options?: { overrideId?: number; requiredSeasons?: number[] }): Promise<ChainEntry[]>
   /**
-   * Interactive title search for the manual-match dialog. It starts at once while AniList's reported quota
-   * has room, and otherwise, or after a 429, waits its turn in the 2.1-second serialized queue.
+   * Interactive title search for the manual-match dialog. A repeat within 5 minutes is answered from the
+   * search cache; otherwise it starts at once while AniList's reported quota has room, and otherwise, or
+   * after a 429, waits its turn in the 2.1-second serialized queue.
    */
   search(query: string): Promise<AniListSearchResult[]>
   /** Synchronous in-memory romaji and English titles for the requested IDs. */
@@ -578,6 +583,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
   const source = options.offlineMedia
     ? createOfflineSource(options.offlineMedia)
     : createGraphQLSource({ fetch: options.fetch, now, sleep: options.sleep })
+  const searches = new Map<string, { results: AniListSearchResult[]; at: number }>()
 
   async function loadMedia(ids: number[], refreshIds: number[] = []): Promise<Map<number, JsonObject>> {
     const cache = store.data()
@@ -782,8 +788,14 @@ export function createAniList(options: AniListOptions = {}): AniList {
     async search(query) {
       const trimmed = query.trim()
       if (!trimmed) return []
+      const cached = searches.get(trimmed)
+      searches.delete(trimmed)
+      if (cached && now() - cached.at <= SEARCH_CACHE_TTL_MS) {
+        searches.set(trimmed, cached)
+        return cached.results
+      }
       const matches = await source.search(trimmed, INTERACTIVE_SEARCH_QUERY, 'interactive')
-      return matches.map(media => {
+      const results = matches.map(media => {
         const titles = media.title || {}
         const cover = media.coverImage || {}
         return {
@@ -796,6 +808,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
           cover: cover.medium || null,
         }
       })
+      searches.set(trimmed, { results, at: now() })
+      if (searches.size > SEARCH_CACHE_SIZE) searches.delete(searches.keys().next().value!)
+      return results
     },
 
     cachedTitles(ids) {

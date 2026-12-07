@@ -745,3 +745,78 @@ test('a scan title lookup and its relation fetches stay paced however much quota
     ['batch', 14_200],
   ])
 })
+
+function searchFixture(clock: ReturnType<typeof clockFixture>) {
+  const searched: string[] = []
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const title = String(parseGraphQL(init).variables.t)
+      searched.push(title)
+      return Response.json({ data: { Page: { media: [media(searched.length, [], { title: { english: title } })] } } })
+    },
+  })
+  return { runtime, searched }
+}
+
+test('a search repeated within 5 minutes is answered from the search cache without an AniList request', async () => {
+  const clock = clockFixture()
+  const { runtime, searched } = searchFixture(clock)
+
+  const first = await runtime.search('Frieren')
+  clock.advance(4 * 60_000)
+  const repeated = await runtime.search('  Frieren ')
+
+  assert.deepEqual(repeated, first)
+  assert.deepEqual(searched, ['Frieren'])
+})
+
+test('a cached search expires after 5 minutes and is asked of AniList again', async () => {
+  const clock = clockFixture()
+  const { runtime, searched } = searchFixture(clock)
+
+  await runtime.search('Frieren')
+  clock.advance(5 * 60_000 + 1)
+  await runtime.search('Frieren')
+
+  assert.deepEqual(searched, ['Frieren', 'Frieren'])
+})
+
+test('the search cache holds 100 searches and forgets the least recently used first', async () => {
+  const clock = clockFixture()
+  const { runtime, searched } = searchFixture(clock)
+
+  for (let index = 0; index < 100; index++) await runtime.search(`Title ${index}`)
+  await runtime.search('Title 0') // used again, so Title 1 is now the least recently used
+  await runtime.search('Title 100') // the 101st search evicts Title 1
+  searched.length = 0
+
+  await runtime.search('Title 0')
+  await runtime.search('Title 2')
+  await runtime.search('Title 100')
+  assert.deepEqual(searched, [], 'recently used searches stay cached')
+  await runtime.search('Title 1')
+  assert.deepEqual(searched, ['Title 1'], 'the least recently used search was evicted')
+})
+
+test('a failed search is not cached, so repeating it asks AniList again', async () => {
+  const clock = clockFixture()
+  let failing = true
+  let requests = 0
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async () => {
+      requests++
+      if (failing) return new Response('unavailable', { status: 503 })
+      return Response.json({ data: { Page: { media: [media(1)] } } })
+    },
+  })
+
+  await assert.rejects(runtime.search('Frieren'), /failed after 6 attempts/)
+  failing = false
+  requests = 0
+  assert.equal((await runtime.search('Frieren'))[0]?.id, 1)
+  assert.equal(requests, 1)
+})

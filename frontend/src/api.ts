@@ -266,8 +266,9 @@ export interface AniListSearchResult {
   cover: string | null
 }
 
-export const searchAniList = (query: string) =>
-  api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`)
+/** Searches AniList for the manual-match dialog; aborting `signal` abandons the search. */
+export const searchAniList = (query: string, signal?: AbortSignal) =>
+  api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`, { signal })
 
 export const setMappingOverride = (libraryKey: string, anilistId: number | null) =>
   api<{ ok: boolean; anilist_id: number | null }>('/api/mapping-overrides', {
@@ -438,6 +439,8 @@ export type SendOutcome =
   | { kind: 'sent'; client: DownloadClient }
   | { kind: 'rejected'; reason: string }
   | { kind: 'acceptance_unknown'; client: DownloadClient; reason?: string }
+  /** The reviewed plan expired or was already used, so nothing was submitted; a fresh review can send again. */
+  | { kind: 'expired'; reason: string }
 
 /** Whether a receipt, or the body of a refused send, says the client was asked but did not confirm. */
 const acceptanceUnknown = (body: Partial<DownloadReceipt> | Record<string, unknown>) =>
@@ -464,6 +467,7 @@ export async function sendDownload(
     )
   } catch (error) {
     if (!(error instanceof SubmissionError)) throw error
+    if (error.status === 410) return { kind: 'expired', reason: error.message }
     if (!error.detail || !acceptanceUnknown(error.detail)) return { kind: 'rejected', reason: error.message }
     const named = error.detail.client
     const client = named === 'sabnzbd' || named === 'qbittorrent' ? named : protocolClient(protocol)
