@@ -9,7 +9,7 @@ import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans } from './scan-comparison.js'
-import { seadexBest } from './catalog.js'
+import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner } from './anilist.js'
 
@@ -18,7 +18,6 @@ import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { syncArrTags } from './arr-tags.js'
 import { settleImports } from './import-follow.js'
 import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf } from '../shared/arr-instances.js'
-import { isDownloadable } from '../shared/download-plan.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import {
   prowlarrIndexers,
@@ -148,11 +147,10 @@ function coveredTrackers(
   savedSignature: string | undefined,
 ): string[] {
   if (!indexers) return signatureCoverage(savedSignature)
-  const privateTrackers = new Set<string>()
-  for (const entry of catalog.values())
-    for (const release of entry.releases)
-      if (release.tracker && !isDownloadable(release)) privateTrackers.add(release.tracker)
-  return trackerKeys([...privateTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
+  // Read without merging the entries no title reads.
+  const catalogTrackers = new Set<string>()
+  for (const entry of catalog.values()) for (const tracker of privateTrackers(entry)) catalogTrackers.add(tracker)
+  return trackerKeys([...catalogTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
 }
 
 /** A stage of a scan by the name its log gives it, and its work, which stops when the signal it is given aborts. */
@@ -461,6 +459,7 @@ async function performScan(
         outOfScope: loaded.outOfScope,
         results: committed,
         sourceErrors,
+        tags: loaded.tags,
       })
     } catch (error) {
       log(
