@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
 import { waitForDownloadJob } from '../frontend/src/bulk-job-store.js'
+import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
   controlDownload,
   currentDownloadAssociations,
@@ -809,5 +810,117 @@ test('the time of the last answered status poll reaches only its own readers', (
     assert.equal(getStatusUpdatedAt(), null, 'Once polling stops, the next session has not been answered yet')
   } finally {
     unsubscribe()
+  }
+})
+
+const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
+  record_id,
+  protocol: 'torrent',
+  client: 'qbittorrent',
+  source_hash: record_id.padEnd(40, '0'),
+  native_id: record_id,
+  phase: 'downloading',
+  state: 'downloading',
+  category: 'anime',
+  labels: [],
+  title: 'Show',
+  season: 1,
+  part: '',
+  release_group: 'Group',
+  tracker: 'Nyaa',
+  size: 100,
+  associations: [],
+  progress: 0.5,
+  downloaded: 50,
+  total_size: 100,
+  speed: 10,
+  capabilities: { pause: true, resume: true, remove: true, remove_files: true },
+  updated_at: '2026-12-01T00:00:00.000Z',
+  ...changes,
+})
+
+/** Answers the download store's progress read with these rows, until the returned restore is called. */
+function answerProgress(rows: () => DownloadProgress[]): () => void {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
+    typeof globalThis
+  globalThis.fetch = async () =>
+    Response.json({ ok: true, downloads: Object.fromEntries(rows().map(item => [item.record_id, item])) })
+  return () => {
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+    invalidateDownloadProgress()
+  }
+}
+
+test('the bulk-cancel list opens with the live store’s cancelable downloads, named and ordered as the server names them', async () => {
+  let rows: DownloadProgress[] = []
+  const restore = answerProgress(() => rows)
+  const results = [
+    { key: 'zeta-1', title: 'Zeta', season: 1 },
+    { key: 'movie', title: 'Alpha movie', season: null },
+  ] as ResultItem[]
+  try {
+    await reloadDownloads()
+    assert.deepEqual(seedCancelList(results), { items: [], enabled: {}, known: false }, 'An empty store knows nothing')
+
+    rows = [
+      cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
+      cancelRow('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
+      cancelRow('done', { title: 'Beta', phase: 'complete', progress: 1 }),
+      cancelRow('fixed', {
+        title: 'Gamma',
+        capabilities: { pause: false, resume: false, remove: false, remove_files: false },
+      }),
+    ]
+    await reloadDownloads()
+    const seeded = seedCancelList(results)
+    assert.equal(seeded.known, true, 'A store holding cancelable downloads is enough to show them')
+    assert.deepEqual(
+      seeded.items.map(item => [item.record_id, item.associations, item.phase]),
+      [
+        ['alpha', ['Alpha (label)'], 'queued'],
+        ['zeta', ['Zeta S01'], 'downloading'],
+      ],
+      'Only cancelable downloads are listed, by title, with their library titles or else their labels',
+    )
+    assert.deepEqual(seeded.enabled, { alpha: true, zeta: true }, 'Every listed download starts checked')
+  } finally {
+    restore()
+  }
+})
+
+test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
+  let rows = [cancelRow('a', { title: 'A' }), cancelRow('b', { title: 'B' }), cancelRow('c', { title: 'C' })]
+  const restore = answerProgress(() => rows)
+  try {
+    await reloadDownloads()
+    const seeded = seedCancelList([])
+    const edited = { ...seeded, enabled: { ...seeded.enabled, a: false, c: false } }
+    const [a, , c] = seeded.items
+    const d = { ...a, record_id: 'd', title: 'D' }
+    const refreshed = refreshedCancelList(edited, [a, c, d])
+    assert.deepEqual(
+      refreshed.items.map(item => item.record_id),
+      ['a', 'c', 'd'],
+      'The refreshed answer replaces the rows, dropping one no longer cancelable and adding a new one',
+    )
+    assert.deepEqual(
+      refreshed.enabled,
+      { a: false, c: false, d: true },
+      'Rows still listed keep their check; a new row arrives checked',
+    )
+    assert.equal(refreshed.known, true)
+    assert.deepEqual(
+      refreshedCancelList(seedCancelList([]), []),
+      { items: [], enabled: {}, known: true },
+      'An answer with nothing to cancel is still an answer',
+    )
+    rows = []
+    await reloadDownloads()
+    assert.equal(seedCancelList([]).known, false, 'An emptied store shows the dialog loading again')
+  } finally {
+    restore()
   }
 })

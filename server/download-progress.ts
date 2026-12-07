@@ -1,7 +1,6 @@
-import type { Config, ResultItem } from './types.js'
+import type { Config } from './types.js'
 import type {
   AllDownloadProgress,
-  CancelableDownload,
   CancelableDownloads,
   DownloadCancelResult,
   DownloadCapabilities,
@@ -9,7 +8,8 @@ import type {
   DownloadImport,
   DownloadProgress,
 } from '../shared/download-contracts.js'
-import { cancelablePhase, isCancelable } from '../shared/download-contracts.js'
+import { cancelablePhase } from '../shared/download-contracts.js'
+import { cancelableDownloads } from '../shared/cancelable-downloads.js'
 import { arrInstances, parseLibraryKey } from '../shared/arr-instances.js'
 import {
   beginLedgerBatch,
@@ -32,19 +32,8 @@ import { currentGeneration } from './config-generation.js'
 import { currentResults } from './current-results.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { rowKey, seasonTag } from '../shared/ids.js'
 
 export { OwnershipError }
-
-function associationTitles(results: ResultItem[], recordId: string): string[] {
-  const titles = new Map<string, string>()
-  for (const row of downloadRows(recordId)) {
-    const result = results.find(item => item.key === row.key)
-    if (result)
-      titles.set(rowKey(row), `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}`)
-  }
-  return [...titles.values()]
-}
 
 /** The saved facts about a record, before anything a client says about it. */
 function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
@@ -346,34 +335,7 @@ export async function collectDownloadProgress(config: Config, clients: DownloadC
 
 export async function listCancelable(config: Config, clients: DownloadClients): Promise<CancelableDownloads> {
   const progress = await collectDownloadProgress(config, clients)
-  const results = currentResults().results
-  const items: CancelableDownload[] = []
-  for (const view of Object.values(progress.downloads)) {
-    if (!isCancelable(view)) continue
-    const associations = associationTitles(results, view.record_id)
-    items.push({
-      record_id: view.record_id,
-      protocol: view.protocol,
-      client: view.client,
-      native_id: view.native_id,
-      phase: view.phase,
-      title: view.title,
-      season: view.season,
-      part: view.part,
-      release_group: view.release_group,
-      category: view.category,
-      associations: associations.length ? associations : view.labels,
-      size: view.size,
-      capabilities: view.capabilities,
-    })
-  }
-  items.sort(
-    (left, right) =>
-      left.title.localeCompare(right.title, undefined, { sensitivity: 'base' }) ||
-      (left.season || 0) - (right.season || 0) ||
-      left.part.localeCompare(right.part),
-  )
-  return { ok: true, items }
+  return { ok: true, items: cancelableDownloads(Object.values(progress.downloads), currentResults().results) }
 }
 
 /** Removes one download from its client and stages its removal audit on `batch`, which the caller commits. */
