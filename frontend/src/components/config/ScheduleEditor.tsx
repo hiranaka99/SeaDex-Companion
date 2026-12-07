@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { type ScanSchedule } from '../../types'
 import Icon from '../Icons'
+import { formatLocaleDateTime, isValidTimeZone } from '../../../../shared/datetime-format'
 import { nextScanTime } from '../../../../shared/scan-schedule'
 import { buttonBase, control, cx } from '../../styles'
 
@@ -15,12 +16,7 @@ export function scheduleErrors(schedule: ScanSchedule): string[] {
   if (schedule.mode !== 'interval' && new Set(schedule.times).size !== schedule.times.length)
     errors.push('Scheduled times must be unique')
   if (schedule.mode === 'weekly' && schedule.weekdays.length === 0) errors.push('Select at least one weekday')
-  if (schedule.mode !== 'interval')
-    try {
-      new Intl.DateTimeFormat(undefined, { timeZone: schedule.timezone }).format()
-    } catch {
-      errors.push('Enter a valid IANA timezone')
-    }
+  if (schedule.mode !== 'interval' && !isValidTimeZone(schedule.timezone)) errors.push('Enter a valid IANA timezone')
   return errors
 }
 
@@ -29,7 +25,7 @@ export function previewNextSchedule(schedule: ScanSchedule): string | null {
     const next = nextScanTime(schedule, Date.now())
     return next === null
       ? null
-      : new Date(next).toLocaleString(undefined, {
+      : formatLocaleDateTime(next, {
           dateStyle: 'full',
           timeStyle: 'short',
           timeZone: schedule.mode === 'interval' ? undefined : schedule.timezone,
@@ -231,7 +227,7 @@ export function ScheduleEditor({
             </p>
           )}
           {nextCheck && (
-            <p className="m-0 text-xs text-muted">Saved schedule: {new Date(nextCheck * 1000).toLocaleString()}</p>
+            <p className="m-0 text-xs text-muted">Saved schedule: {formatLocaleDateTime(nextCheck * 1000)}</p>
           )}
         </div>
       )}
