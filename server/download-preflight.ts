@@ -385,7 +385,7 @@ export async function planDownloads(
     presence.set(
       client.protocol,
       sendable(client.protocol).length || records.some(record => record.protocol === client.protocol)
-        ? await client.presence(records)
+        ? await client.presence(records, sendable(client.protocol).flatMap(rowSources))
         : { ids: new Set(), complete: false },
     )
   const presenceOf = (protocol: DownloadProtocol) => presence.get(protocol) ?? { ids: new Set(), complete: false }
