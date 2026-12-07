@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 const DAY = 24 * 60 * 60 * 1000
 const RETRY_DELAY = 30 * 60 * 1000
 const QUERY =
-  'query { Page(perPage: 18) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { coverImage { extraLarge large } } } }'
+  'query { Page(perPage: 18) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { coverImage { large } } } }'
 const CACHE_VERSION = 2
 
 function validCovers(value: unknown): string[] {
@@ -64,10 +64,7 @@ export function createAuthArtworkCache(cacheFile: string, options: { fetch?: typ
       const payload = await response.json()
       if (payload.errors?.length) throw new Error('AniList query failed')
       const next = validCovers(
-        payload.data?.Page?.media?.map(
-          (media: { coverImage?: { extraLarge?: string; large?: string } }) =>
-            media?.coverImage?.extraLarge || media?.coverImage?.large,
-        ),
+        payload.data?.Page?.media?.map((media: { coverImage?: { large?: string } }) => media?.coverImage?.large),
       )
       if (next.length < 3) throw new Error('Not enough artwork')
       covers = next
