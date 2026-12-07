@@ -16,6 +16,7 @@ import { groupResults } from '../frontend/src/utils.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import { libraryResults } from '../server/results-view.js'
 
 const entry = (id: number, season = 1): ChainEntry => ({
   season,
@@ -103,8 +104,8 @@ test('a disconnected second season resolves independently without changing seaso
     results.map(result => result.status),
     ['best', 'upgrade'],
   )
-  assert.equal(groupResults(results).length, 1)
-  assert.equal(groupResults(results)[0].titleStatus.kind, 'upgrade')
+  assert.equal(groupResults(libraryResults(results)).length, 1)
+  assert.equal(groupResults(libraryResults(results))[0].titleStatus.kind, 'upgrade')
   assert.equal(
     normalizeResults(results)[1].season_mapping_override,
     true,
@@ -175,7 +176,7 @@ test('a matched season without SeaDex coverage is missing rather than awaiting m
   assert.equal(results[1].anilist_id, 999)
   assert.equal(results[1].status, 'missing')
   assert.equal(results[1].match_status, 'matched')
-  assert.equal(groupResults(results)[0].titleStatus.kind, 'partial')
+  assert.equal(groupResults(libraryResults(results))[0].titleStatus.kind, 'partial')
 })
 
 test('manual matches still work and stay grouped when the automatic title lookup finds nothing', async () => {
@@ -185,7 +186,7 @@ test('manual matches still work and stay grouped when the automatic title lookup
   )
   assert.equal(results[0].match_status, 'unmatched')
   assert.equal(results[1].match_status, 'matched')
-  assert.equal(groupResults(results).length, 1)
+  assert.equal(groupResults(libraryResults(results)).length, 1)
 })
 
 test('an invalid explicit match stays unresolved instead of falling back to another anime', async () => {

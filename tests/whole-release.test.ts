@@ -14,6 +14,7 @@ import { findTorrentRecord } from './support/ledger.js'
 import type { ResultItem } from '../server/types.js'
 import { HASH, animetoshoMatch, baseConfig, installRouter, type RouterState } from './support/download-fixtures.js'
 import { partRecord } from './support/results.js'
+import { libraryResults } from '../server/results-view.js'
 
 const episode = (number: number) => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1_000 })
 /** Six episodes, two per split season. */
@@ -126,7 +127,7 @@ async function send(
 async function seasonsShowing(config: ReturnType<typeof baseConfig>, results: ResultItem[]) {
   const progress = await collectDownloadProgress(config, downloadClients(config))
   const [view] = Object.values(progress.downloads)
-  return currentDownloadAssociations(view, results)
+  return currentDownloadAssociations(view, libraryResults(results))
     .map(ref => results.find(result => result.key === ref.key)!.season)
     .sort()
 }

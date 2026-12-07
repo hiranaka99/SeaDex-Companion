@@ -7,7 +7,9 @@ import { log } from './logging.js'
 import { cachedJson } from './cached-json.js'
 import { clearResults, currentResults, resultsRevision, savedResultsInfo } from './current-results.js'
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
+import { libraryResults } from './results-view.js'
 import { route, type Route } from './router.js'
+import { titleFiles } from './title-files.js'
 import { getState, setState } from './scan-state.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
@@ -20,6 +22,7 @@ import type {
   ResultsMutation,
   ResultsResponse,
   ScannedDataInfo,
+  TitleFiles,
 } from '../shared/contracts.js'
 
 /** Matches feed the running scan, so they only change between scans. */
@@ -45,19 +48,37 @@ function resultsChange<T extends object>(change: () => Promise<T>): Promise<T & 
   return turn
 }
 
-/** The library results, kept serialized and compressed per results revision. */
+/** The library results as the browser reads them (`libraryResults`), kept serialized and compressed per results revision. */
 const results = cachedJson()
+/** The file manifest of the title last asked for, kept serialized and compressed per results revision. */
+const manifests = cachedJson()
 /** The scan history, kept serialized and compressed per history revision. */
 const history = cachedJson()
 
 export const libraryRoutes: Route[] = [
   route('GET', '/api/results', ({ response }) => {
     const revision = resultsRevision()
-    results.send(
-      response,
-      revision,
-      () => ({ ...currentResults(), results_revision: revision }) satisfies ResultsResponse,
-    )
+    results.send(response, revision, () => {
+      const current = currentResults()
+      return {
+        ...current,
+        results: libraryResults(current.results),
+        results_revision: revision,
+      } satisfies ResultsResponse
+    })
+  }),
+  route('GET', /^\/api\/titles\/([^/]+)\/files$/, ({ response, params }) => {
+    let libraryKey = ''
+    try {
+      libraryKey = decodeURIComponent(params[0])
+    } catch {
+      // A key that does not decode names no title.
+    }
+    const revision = resultsRevision()
+    const manifest = titleFiles(currentResults().results, libraryKey, revision)
+    if (!manifest) throw new HttpError(404, 'Library title not found — run a scan first')
+    // The tag names the title as well as the revision, so one title's manifest never revalidates another's.
+    manifests.send(response, `${revision}\u0000${libraryKey}`, () => manifest satisfies TitleFiles)
   }),
   route('GET', '/api/history', ({ response }) =>
     history.send(response, scanHistoryRevision(), () => ({ scans: loadScanHistory() })),

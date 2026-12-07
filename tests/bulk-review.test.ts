@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Release, ResultItem } from '../shared/contracts.js'
+import type { LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import type {
   DownloadJobStatus,
   DownloadPreflight,
@@ -16,7 +16,8 @@ import {
   type ReviewInputs,
 } from '../frontend/src/bulk-review.js'
 import { browserSendRoutes, type BrowserSendRoutes } from '../frontend/src/send-routes.js'
-import { seasonResult, type SeasonFields } from './support/results.js'
+import { libraryResult } from '../server/results-view.js'
+import { librarySeason, seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
 import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
 
@@ -41,7 +42,8 @@ const privateRelease = release({
   torrent_available: false,
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 })
-const season = (key: string, releases: Release[], changes: SeasonFields = {}): ResultItem =>
+/** A season as the scan saves it. */
+const scannedSeason = (key: string, releases: Release[], changes: SeasonFields = {}): ResultItem =>
   seasonResult({
     key,
     group_id: 1,
@@ -63,6 +65,9 @@ const season = (key: string, releases: Release[], changes: SeasonFields = {}): R
     arr_url: null,
     ...changes,
   })
+/** The season as the library results carry it, which bulk review reads. */
+const season = (key: string, releases: Release[], changes: SeasonFields = {}): LibraryResult =>
+  libraryResult(scannedSeason(key, releases, changes))
 
 const USENET: Config = publicConfig({
   ...DEFAULT_CONFIG,
@@ -156,7 +161,7 @@ interface PreflightCall {
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
 /** A review over `results` with an in-memory server: `answers` say each result's Usenet availability. */
-function world(results: ResultItem[], config: Config, changes: Partial<ReviewInputs> = {}) {
+function world(results: LibraryResult[], config: Config, changes: Partial<ReviewInputs> = {}) {
   const answers: Record<string, Answer> = {}
   const observations: Observation[] = []
   const preflights: PreflightCall[] = []
@@ -369,8 +374,8 @@ test('a pending Usenet check sends a release over Usenet, and a picked Torrent s
 
 test('a cour is sized by its own files and noted by its own SeaDex notes, and an unknown size is said so', () => {
   const second = { info_hashes: ['c'.repeat(40)], releaseGroup: 'Other' }
-  const cours = seasonResult({
-    ...season('cours', [
+  const cours = librarySeason({
+    ...scannedSeason('cours', [
       release({ part: 'Cour 1' }),
       release({ part: 'Cour 2' }),
       release({ part: 'Cour 3' }),

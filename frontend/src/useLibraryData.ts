@@ -4,6 +4,7 @@ import { observeActiveDownloadJob } from './bulk-job-store'
 import { observeActiveDownloads } from './download-store'
 import { downloadSpace } from './download-space'
 import { setDateTimeFormat } from './datetime'
+import { titleFiles } from './title-files'
 import { keepUnchangedStatus, publishStatusUpdatedAt, statusPoll } from './status-poll'
 import type { VisiblePoll } from './visible-poll'
 import type { Config, ResultItem, Status } from './types'
@@ -72,6 +73,11 @@ export function useLibraryData() {
   /** The results read on its way, which a status poll waits for instead of reading the results again. */
   const pendingResults = useRef<Promise<void> | null>(null)
   const lastLoadedRevision = useRef<string | undefined>(undefined)
+  /** The results shown are of `revision`; the title manifests Release details read are kept for it alone. */
+  const takeRevision = useCallback((revision: string | undefined) => {
+    lastLoadedRevision.current = revision
+    titleFiles.setRevision(revision)
+  }, [])
   const lastResultsLoad = useRef(0)
   const scanWasRunning = useRef(false)
   const statusInitialized = useRef(false)
@@ -101,7 +107,7 @@ export function useLibraryData() {
         try {
           const data = await api.getResults()
           if (!current()) return
-          lastLoadedRevision.current = data.results_revision
+          takeRevision(data.results_revision)
           lastResultsLoad.current = Date.now()
           showResults(data.results || [])
           setLastRun(data.last_run || null)
@@ -120,7 +126,7 @@ export function useLibraryData() {
       pendingResults.current = load
       return load
     },
-    [showResults],
+    [showResults, takeRevision],
   )
 
   /**
@@ -265,7 +271,7 @@ export function useLibraryData() {
           request === resultsRequest.current &&
           pendingResults.current === null &&
           answer.previous_results_revision === lastLoadedRevision.current
-        if (inStep) lastLoadedRevision.current = answer.results_revision
+        if (inStep) takeRevision(answer.results_revision)
         else void loadResults()
         return answer
       } catch (error) {
@@ -278,7 +284,7 @@ export function useLibraryData() {
         changesPending.current -= 1
       }
     },
-    [loadResults, showResults],
+    [loadResults, showResults, takeRevision],
   )
 
   const { cancelled } = status
@@ -297,7 +303,7 @@ export function useLibraryData() {
   /** Empties the shown results after the server cleared its scanned data. */
   const clearResults = useCallback(() => {
     resultsRequest.current += 1
-    lastLoadedRevision.current = undefined
+    takeRevision(undefined)
     showResults([])
     setLastRun(null)
     setStatus(previous => ({
@@ -307,7 +313,7 @@ export function useLibraryData() {
     }))
     setResultsError('')
     setScanCompleted(null)
-  }, [showResults])
+  }, [showResults, takeRevision])
 
   // Every callback keeps its identity across polls, so the memoized pages and cards they reach do not re-render.
   return {

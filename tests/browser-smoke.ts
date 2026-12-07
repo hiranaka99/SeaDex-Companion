@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
@@ -25,6 +26,7 @@ import type {
   ScanHistoryEntry,
   SecretConfigKey,
   Status,
+  TitleFiles,
 } from '../shared/contracts.js'
 import type {
   AllDownloadProgress,
@@ -53,7 +55,9 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+import type * as ResultsView from '../server/results-view.ts'
 import { SECURITY_HEADERS } from '../server/security-headers.ts'
+import type * as TitleFilesModule from '../server/title-files.ts'
 import { partRecord, seasonResult } from './support/season-result.ts'
 
 // The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
@@ -143,6 +147,14 @@ const release = (group: string, hash: string): FixtureRelease => ({
     },
   ],
 })
+/**
+ * A module of the built server (`npm run build:server`). Node's type stripping cannot run the server's sources, whose
+ * imports name the `.js` files they compile to, so the fixture answers with the server's own compiled code.
+ */
+const builtServer = <T>(path: string): Promise<T> => import(pathToFileURL(resolve('dist/server', path)).href)
+/** The library results as `GET /api/results` sends them, and a title's file manifest as its endpoint does. */
+const { libraryResults } = await builtServer<typeof ResultsView>('results-view.js')
+const { titleFiles } = await builtServer<typeof TitleFilesModule>('title-files.js')
 const canonicalIdentity = (release: Partial<Release>) =>
   JSON.stringify([
     release.part || '',
@@ -238,6 +250,12 @@ let liveArtworkRequests = 0
 /** While set, the live sign-in artwork answer waits for it; AniList then has nothing to offer. */
 let liveArtworkHeld: Promise<void> | null = null
 let fixtureResults: FixtureItem[] | null = null
+/** The library keys of the title manifests the browser asked for, in order. */
+const titleFilesRequests: string[] = []
+/** While set, the title manifest route waits for it before answering. */
+let titleFilesHeld: Promise<void> | null = null
+/** How many of the next title manifest requests fail. */
+let titleFilesFailures = 0
 let failChangeReview = false
 /** The scripts and library results the fixture served, in order: a script by its file name, the results as 'results'. */
 const loadOrder: string[] = []
@@ -723,6 +741,26 @@ const saved: ConfigUpdate[] = []
 const errors: string[] = []
 /** Paths of stand-in AniList title artwork the browser downloaded. */
 const titleArtRequests: string[] = []
+/** The library results the fixture serves, which its title manifests are read from too. */
+const servedResults = () =>
+  served(
+    fixtureResults ||
+      ([
+        example,
+        {
+          ...example,
+          key: 'Sonarr:item2:1:missing',
+          library_key: 'Sonarr:item2',
+          group_id: null,
+          title: 'Unmatched anime',
+          status: 'missing',
+          match_status: 'unmatched',
+          anilist_id: null,
+          best_group: null,
+          releases: [],
+        },
+      ] satisfies FixtureItem[]),
+  )
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   const path = url.pathname
@@ -820,27 +858,23 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       await resultsHeld
       loadOrder.push('results')
       response = {
-        results: served(
-          fixtureResults ||
-            ([
-              example,
-              {
-                ...example,
-                key: 'Sonarr:item2:1:missing',
-                library_key: 'Sonarr:item2',
-                group_id: null,
-                title: 'Unmatched anime',
-                status: 'missing',
-                match_status: 'unmatched',
-                anilist_id: null,
-                best_group: null,
-                releases: [],
-              },
-            ] satisfies FixtureItem[]),
-        ),
+        results: libraryResults(servedResults()),
         last_run: '2026-10-02 12:00:00',
         results_revision: String(revision),
       } satisfies ResultsResponse
+    } else if (/^\/api\/titles\/[^/]+\/files$/.test(path)) {
+      const libraryKey = decodeURIComponent(path.split('/')[3])
+      titleFilesRequests.push(libraryKey)
+      await titleFilesHeld
+      const manifest = titleFiles(servedResults(), libraryKey, String(revision))
+      if (titleFilesFailures > 0) {
+        titleFilesFailures--
+        res.statusCode = 503
+        response = { error: 'Fixture files unavailable' }
+      } else if (!manifest) {
+        res.statusCode = 404
+        response = { error: 'Library title not found — run a scan first' }
+      } else response = manifest satisfies TitleFiles
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
@@ -2863,6 +2897,83 @@ try {
       console.log('PASS bulk download progress and its outcome arrive over the event stream with no job polls')
     }
 
+    {
+      // The library results name no file beyond each release's season scope; the cards, the upgrade summary and bulk
+      // review read summaries. Release details read complete file lists from the title's manifest, fetched as the
+      // Details button is reached.
+      const resultsText = String(await evaluate(`fetch('/api/results').then(response => response.text())`))
+      assert.doesNotMatch(resultsText, /"files":|search_titles/, 'The browser reads the slim library results')
+      assert.match(resultsText, /"file_count":/)
+      titleFilesRequests.length = 0
+      let answerFiles = () => {}
+      titleFilesHeld = new Promise<void>(resolve => (answerFiles = resolve))
+      const detailsButton = `document.querySelector('button[aria-label="Details for Example anime"]')`
+      await evaluate(`${detailsButton}.focus()`)
+      for (let attempt = 0; attempt < 100 && !titleFilesRequests.length; attempt++) await pause(20)
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1'], 'Reaching the Details button prefetches the manifest')
+      await evaluate(`${detailsButton}.click()`)
+      await wait(`document.querySelector('.anime-details-body .release-row')`)
+      assert.ok(
+        await evaluate(
+          `(() => { const row = document.querySelector('.release-row'); return row.querySelector('.release-sizes dd').textContent === '120 B' && row.querySelector('.release-send-facts').textContent.startsWith('1 selected file') && row.querySelector('.release-download-button') && row.querySelector('.release-files-loading')?.textContent === 'Loading files…' && !row.querySelector('details') })()`,
+        ),
+        'Release details show the release and its send at once, and only the files wait',
+      )
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1'], 'Opening Details reuses the request on its way')
+      answerFiles()
+      titleFilesHeld = null
+      await wait(`document.querySelector('.release-row details > summary')`)
+      assert.equal(await evaluate(`document.querySelector('.release-files-loading')`), null)
+      await evaluate(`document.querySelector('.release-row details > summary').click()`)
+      await wait(`document.querySelector('.release-row details').open`)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.release-row ul[aria-label="Example selected files"] li')].map(file => file.textContent)`,
+        ),
+        ['01.mkv120 B'],
+        "Expanding the file list shows the manifest's files",
+      )
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+      await evaluate(`${detailsButton}.click()`)
+      await wait(`document.querySelector('.release-row details > summary')`)
+      assert.deepEqual(titleFilesRequests, ['Sonarr:item1'], 'Reopening Details reuses the manifest of this revision')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+
+      // A new results revision fetches the manifest again; a failed request offers a retry that works.
+      titleFilesFailures = Number.POSITIVE_INFINITY
+      const resultsBefore = resultRequests
+      revision++
+      await pollStatusNow()
+      for (
+        let attempt = 0;
+        attempt < 150 &&
+        (resultRequests === resultsBefore ||
+          apiRequests.some(request => request.path === '/api/results' && !request.answered));
+        attempt++
+      )
+        await pause(20)
+      assert.ok(resultRequests > resultsBefore, 'The new revision reads the results again')
+      await evaluate(`${detailsButton}.click()`)
+      await wait(`document.querySelector('.release-row .release-files-failed button')`)
+      assert.ok(titleFilesRequests.length >= 2, 'A new revision asks for the manifest again')
+      assert.ok(
+        await evaluate(
+          `document.querySelector('.release-row .release-files-failed').textContent.includes('Fixture files unavailable') && document.querySelector('.release-row .release-sizes dd').textContent === '120 B'`,
+        ),
+        'A failed manifest leaves the rest of the release in place',
+      )
+      titleFilesFailures = 0
+      const askedBeforeRetry = titleFilesRequests.length
+      await evaluate(`document.querySelector('.release-row .release-files-failed button').click()`)
+      await wait(`document.querySelector('.release-row details > summary')`)
+      assert.equal(titleFilesRequests.length, askedBeforeRetry + 1, 'Retry asks once more')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+      console.log('PASS Release details load the title manifest on demand, keep it per revision, and retry a failure')
+    }
+
     await evaluate(
       `(() => { const button = document.querySelector('button[aria-label="Details for Example anime"]'); button.focus(); button.click() })()`,
     )
@@ -2873,6 +2984,7 @@ try {
       ),
       'Details use selected-file bytes rather than the full 200 B release',
     )
+    await wait(`document.querySelector('.release-row details > summary')`)
     await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
       await evaluate(
@@ -2948,6 +3060,8 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelectorAll('.release-row').length === 2`)
+    // Bundled specials are read from the title's manifest, which the rows wait for.
+    await wait(`!document.querySelector('.release-files-loading')`)
     assert.ok(
       await evaluate(
         `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); return !example.querySelector('.release-bundled') && alternative.querySelector('.release-bundled')?.textContent === 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.' })()`,

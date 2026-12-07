@@ -49,3 +49,55 @@ Not measured: the effect of the polling changes in a browser. Removed download r
 as an audit trail, so they were not pruned.
 
 Verification: `npm test` (552 tests) and `npm run test:browser` pass. `npm run test:docker` was not run.
+
+## Slim library results
+
+Measured on 2026-12-07 on Windows with Node.js 26.14 and headless Microsoft Edge 158.0.4370.61, comparing the
+library results before and after `GET /api/results` began sending the slim view (`LibraryResult`) with the same
+script. The fixture follows the one above: 1,000 series, 1,500 seasons (500 series with two seasons), 60% of seasons
+listed on SeaDex with three releases each (2,700 releases), 17 files per torrent with 72-character names, one in ten
+releases on a private tracker, and three search titles per season. Each two-season series lists one batch of both
+seasons, which each season scopes to its own eight episodes; every other release is taken whole. "Before" is the
+view the browser read until then: every release with its complete torrent and private-source file lists and their
+file summaries. These are single-run local measurements, not field data.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| `GET /api/results`, raw JSON | 7,348 kB | 2,920 kB |
+| `GET /api/results`, Brotli at the fast setting (quality 2) | 700 kB | 209 kB |
+| Parsing the body in Edge (`JSON.parse`, median of 15 after 3 warm-ups, three page loads) | 5.7–8.2 ms | 2.5–2.7 ms |
+| Parsing the body in Node.js (`JSON.parse`, median of 15) | 6.9 ms | 3.2 ms |
+| Serializing the results on the server (`JSON.stringify`, median of 9) | 5.6 ms | 2.3 ms |
+| Compressing the body (Brotli quality 2, median of 9) | 15.3 ms | 4.5 ms |
+
+The server serializes and compresses the results once per results revision, so the last two rows are paid once
+after each scan or library change, not per request. What remains is mostly the torrent summaries with the scoped batches'
+season-scope files (806 kB) and those batches' selected files (376 kB), then each season's part records (236 kB) and
+the releases' and seasons' own fields. A library whose releases are mostly
+taken whole sends correspondingly less.
+
+This "before" is not the 9.57 MB measured above, and the two tables should not be compared with each other. The
+script behind the first table is not in the repository, so this fixture was rebuilt from that table's description,
+which leaves open how many torrents each release lists, how many files a batch has, and how large the other fields
+are, and its choices there give a smaller body. The
+compressed figures differ further because the server's fast Brotli setting was quality 4 when the first table was
+measured and is quality 2 now. Within this table both columns come from the same fixture and the same script.
+
+The raw body shrinks by 60%, below the 70–85% the spec estimated. That estimate counted every per-torrent file list
+as removable, as for a library whose releases are taken whole. Here the 1,000 seasons of the two-season series each
+scope a shared batch, and the library results keep those season-scope files (806 kB) and the selected files that
+release identity needs (376 kB). Without those 1,182 kB the body would be about 1,740 kB, 76% smaller than before,
+within the estimate. The file summaries that replace the lists add a little, and the smaller baseline leaves the
+fields that stay (part records, the releases' and seasons' own fields) a larger share of what remains. Release details now fetch the complete file lists of one title from
+`GET /api/titles/:libraryKey/files` when they open; that answer is a few kilobytes per title.
+
+Changes:
+
+- `GET /api/results` leaves out `search_titles` and every complete file list. Each listed torrent and private source
+  keeps its hash or identity, its tracker page, its whole byte total and its file count, and only the names and sizes
+  of the files of the release's season scope; a release taken whole names none of its files. A release of a result
+  saved before results named their library title, or one whose file lists share a path, keeps every file named.
+- The server keeps the full results in memory and on disk for download review, acceptance, Usenet checks, Prowlarr
+  searching and scan comparison.
+
+Verification: `npm test` (1,542 tests), `npm run typecheck`, `npm run lint` and `npm run test:browser` pass.

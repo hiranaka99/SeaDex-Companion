@@ -23,6 +23,7 @@ import {
 } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { libraryResults } from '../server/results-view.js'
 
 /** The results with the unseen release changes the file holds for each, as readers are given them. */
 function withReleaseChanges(results: ResultItem[], file: string): ResultItem[] {
@@ -324,14 +325,19 @@ test('the library marks changes reviewed and undoes it as the server does, keepi
     await recordReleaseChanges(compareScans(old, next), file, '2026-01-01T00:00:00.000Z')
     const newest = next.map(item => ({ ...item, releases: [release({ quality: '2160p' }), alternative] }))
     await recordReleaseChanges(compareScans(next, newest), file, '2026-01-02T00:00:00.000Z')
-    const shown = withReleaseChanges(newest, file)
+    // The browser marks changes reviewed on the library results it shows.
+    const shown = libraryResults(withReleaseChanges(newest, file))
     const [first, second] = shown.map(item => item.unseen_changes!)
     assert.deepEqual([first.length, second.length], [2, 2])
 
     const ids = [first[0].id]
     await reviewReleaseChanges(ids, file)
     const reviewed = withChangesReviewed(shown, ids)
-    assert.deepEqual(reviewed, withReleaseChanges(newest, file), 'The shown results match what the server reads')
+    assert.deepEqual(
+      reviewed,
+      libraryResults(withReleaseChanges(newest, file)),
+      'The shown results match what the server reads',
+    )
     assert.equal(reviewed[1], shown[1], 'A title with no reviewed change keeps its result')
     assert.equal(withChangesReviewed(reviewed, ids), reviewed, 'Reviewing nothing new keeps the results')
 
@@ -379,14 +385,16 @@ test('grouping counts an anime once across seasons and exposes its latest change
   const changes = [
     { id: 'a', kind: 'alternative' as const, description: 'New alternative', detected_at: '2026-11-04T12:00:00.000Z' },
   ]
-  const groups = groupResults([
-    result({ unseen_changes: changes }),
-    result({
-      key: 'season2',
-      season: 2,
-      unseen_changes: [{ ...changes[0], id: 'b', detected_at: '2026-11-04T13:00:00.000Z' }],
-    }),
-  ])
+  const groups = groupResults(
+    libraryResults([
+      result({ unseen_changes: changes }),
+      result({
+        key: 'season2',
+        season: 2,
+        unseen_changes: [{ ...changes[0], id: 'b', detected_at: '2026-11-04T13:00:00.000Z' }],
+      }),
+    ]),
+  )
   assert.equal(groups.length, 1)
   assert.equal(groupReleaseChanges(groups[0]).length, 2)
   assert.equal(groupReleaseChanges(groups[0])[0].season.season, 2)

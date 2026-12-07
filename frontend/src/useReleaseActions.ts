@@ -5,8 +5,12 @@ import type { DownloadEntry } from './download-entry'
 import { createReleaseActions, type CardHost, type Notify, type ReleaseActionsPorts } from './release-actions'
 import type { Config, GroupedCard } from './types'
 import { observeUsenetAvailability } from './usenet-observation'
+import { titleFiles } from './title-files'
 
-/** The browser's adapter of the release actions' ports: the api, the download store and Usenet observation. */
+/**
+ * The browser's adapter of the release actions' ports: the api, the download store, Usenet observation and the title
+ * file manifests.
+ */
 const browserPorts = (host: CardHost): ReleaseActionsPorts => ({
   review: { preflightDownload: api.preflightDownload, sendDownload: api.sendDownload },
   usenet: {
@@ -20,6 +24,7 @@ const browserPorts = (host: CardHost): ReleaseActionsPorts => ({
     control: controlDownload,
     reload: reloadDownloads,
   },
+  files: titleFiles,
   host,
 })
 

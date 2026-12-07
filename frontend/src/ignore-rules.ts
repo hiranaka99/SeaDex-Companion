@@ -1,4 +1,4 @@
-import type { ResultItem } from '../../shared/contracts.js'
+import type { ResultItem } from './types.js'
 
 /** An ignore rule as the library sets it: one season, or one of its parts, ignored or restored. */
 export interface IgnoreRule {

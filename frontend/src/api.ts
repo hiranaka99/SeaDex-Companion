@@ -49,6 +49,7 @@ import {
   type ReleaseChangeReview,
   type ResultsResponse,
   type SecretConfigKey,
+  type TitleFiles,
 } from '../../shared/contracts.js'
 import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
@@ -233,6 +234,13 @@ export const installUpdate = () =>
   api<{ ok: boolean; version: string; restarting: boolean }>('/api/update/install', { method: 'POST' }, 6 * 60_000)
 
 export const getResults = () => api<ResultsResponse>('/api/results')
+
+/**
+ * A library title's file manifest. The browser revalidates it with its ETag, so a title asked for again at the same
+ * results revision is answered from its cache.
+ */
+export const getTitleFiles = (libraryKey: string, signal?: AbortSignal) =>
+  api<TitleFiles>(`/api/titles/${encodeURIComponent(libraryKey)}/files`, { signal })
 
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 

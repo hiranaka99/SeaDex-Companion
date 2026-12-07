@@ -1,15 +1,12 @@
 import { planTorrents, torrentPathNormalizer, type PlannedTorrent } from './download-plan.js'
+import { fileSummary, namedFiles, type AnyTorrent } from './file-summaries.js'
 
-export interface TorrentFiles {
-  hash: string
-  files: { name: string; length: number }[]
-}
-
+/** What an estimate reads of a release: its torrents as the server's results list them, or as the library results do. */
 export interface EstimatableRelease {
   info_hashes: string[]
   size?: number
   selected_files?: string[]
-  torrent_files?: TorrentFiles[]
+  torrent_files?: AnyTorrent[]
 }
 
 export interface EstimatedTorrent {
@@ -62,14 +59,19 @@ export function estimatePlannedDownloads(
     const { hash, category } = entry
     const whole = !entry.selectedFiles
     const wanted = new Set((entry.selectedFiles || []).map(normalizePath))
+    // The whole torrent's size comes from its summary; a file scope's from the files it names, which a library
+    // release lists even though it leaves out the files of other seasons.
     const files = new Map<string, number>()
+    let wholeBytes: number | null = null
     let invalidMetadata = false
     for (const release of entry.releases)
       for (const metadata of release.torrent_files || []) {
         if (metadata.hash.toLowerCase() !== hash) continue
-        if (!metadata.files.length || metadata.files.some(file => !file.name || !validBytes(file.length)))
-          invalidMetadata = true
-        for (const file of metadata.files)
+        const summary = fileSummary(metadata)
+        if (!summary.file_count || summary.total_bytes === null || summary.unnamed) invalidMetadata = true
+        else wholeBytes = Math.max(wholeBytes ?? 0, summary.total_bytes)
+        if (whole) continue
+        for (const file of namedFiles(metadata))
           if (file.name && validBytes(file.length)) {
             const path = normalizePath(file.name)
             files.set(path, Math.max(files.get(path) || 0, file.length))
@@ -77,8 +79,10 @@ export function estimatePlannedDownloads(
       }
     let bytes: number | null = null
     let approximate = false
-    const requested = whole ? [...files.keys()] : [...wanted]
-    if (!invalidMetadata && files.size && requested.length && requested.every(name => files.has(name))) {
+    const requested = [...wanted]
+    if (!invalidMetadata && whole && wholeBytes !== null) {
+      bytes = wholeBytes
+    } else if (!invalidMetadata && !whole && requested.length && requested.every(name => files.has(name))) {
       bytes = requested.reduce((sum, name) => sum + files.get(name)!, 0)
     } else {
       // Old saved results have only a release total. Never divide a multi-hash
