@@ -409,6 +409,34 @@ export interface ResultsResponse {
   results_revision: string
 }
 
+/**
+ * The answer to a change of the results made in the library, such as marking release changes reviewed. It names the
+ * results revision just before and just after the change: a reader that held the results of the revision before and
+ * applied the same change to them holds the results of the revision after, and need not be sent them again.
+ */
+export interface ResultsMutation {
+  ok: boolean
+  /** The revision the results were at when the change was made. */
+  previous_results_revision: string
+  /** The revision the results are at once changed, as the status reports it next; the same when nothing changed. */
+  results_revision: string
+}
+
+/** The answer to `POST /api/exclusions`: whether the season or part is now ignored for bulk downloads and notifications. */
+export interface IgnoreRuleChange extends ResultsMutation {
+  excluded: boolean
+}
+
+/** The answer to `POST /api/release-changes/review`: how many of the given changes were marked reviewed. */
+export interface ReleaseChangeReview extends ResultsMutation {
+  reviewed: number
+}
+
+/** The answer to `POST /api/release-changes/restore`: how many reviewed changes are unseen again. */
+export interface ReleaseChangeRestore extends ResultsMutation {
+  restored: number
+}
+
 export interface Status {
   /** Changes whenever the results may have changed; a reader holding results of another revision reads them again. */
   results_revision?: string

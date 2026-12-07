@@ -40,12 +40,15 @@ import {
   SECRET_CONFIG_KEYS,
   type ArrScopeOptions,
   type ConfigUpdate,
+  type IgnoreRuleChange,
   type ProwlarrCoverage,
   type ProwlarrSearchStatus,
-  type ReleaseChange,
+  type ReleaseChangeRestore,
+  type ReleaseChangeReview,
   type ResultsResponse,
   type SecretConfigKey,
 } from '../../shared/contracts.js'
+import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
@@ -232,15 +235,15 @@ export const getResults = () => api<ResultsResponse>('/api/results')
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 
 export const reviewReleaseChanges = (ids: string[]) =>
-  api<{ ok: boolean; reviewed: number }>('/api/release-changes/review', {
+  api<ReleaseChangeReview>('/api/release-changes/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids }),
   })
 
 /** Undoes a review; `key` is the release identity of the result each change belongs to. */
-export const restoreReleaseChanges = (changes: { key: string; change: ReleaseChange }[]) =>
-  api<{ ok: boolean; restored: number }>('/api/release-changes/restore', {
+export const restoreReleaseChanges = (changes: readonly ReviewedChange[]) =>
+  api<ReleaseChangeRestore>('/api/release-changes/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ changes }),
@@ -266,8 +269,9 @@ export interface AniListSearchResult {
   cover: string | null
 }
 
-export const searchAniList = (query: string) =>
-  api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`)
+/** Searches AniList for the manual-match dialog; aborting `signal` abandons the search. */
+export const searchAniList = (query: string, signal?: AbortSignal) =>
+  api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`, { signal })
 
 export const setMappingOverride = (libraryKey: string, anilistId: number | null) =>
   api<{ ok: boolean; anilist_id: number | null }>('/api/mapping-overrides', {
@@ -284,7 +288,7 @@ export const setSeasonMappingOverride = (libraryKey: string, season: number, ani
   })
 
 export const setExclusion = (libraryKey: string, season: number | null, part: string, excluded: boolean) =>
-  api<{ ok: boolean; excluded: boolean }>('/api/exclusions', {
+  api<IgnoreRuleChange>('/api/exclusions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ library_key: libraryKey, season, part, excluded }),
@@ -292,7 +296,18 @@ export const setExclusion = (libraryKey: string, season: number | null, part: st
 
 export const getLogs = (lines = 500) => api<{ lines: string[]; total: number }>(`/api/logs?lines=${lines}`)
 
-export const startScan = () => api<{ ok: boolean; error?: string }>('/api/scan', { method: 'POST' })
+/** Starts a scan of the whole library, or of the one title a library key names. */
+export const startScan = (libraryKey?: string) =>
+  api<{ ok: boolean; error?: string }>(
+    '/api/scan',
+    libraryKey === undefined
+      ? { method: 'POST' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ library_key: libraryKey }),
+        },
+  )
 
 export const cancelScan = () => api<{ ok: boolean; error?: string }>('/api/scan/cancel', { method: 'POST' })
 
@@ -438,6 +453,8 @@ export type SendOutcome =
   | { kind: 'sent'; client: DownloadClient }
   | { kind: 'rejected'; reason: string }
   | { kind: 'acceptance_unknown'; client: DownloadClient; reason?: string }
+  /** The reviewed plan expired or was already used, so nothing was submitted; a fresh review can send again. */
+  | { kind: 'expired'; reason: string }
 
 /** Whether a receipt, or the body of a refused send, says the client was asked but did not confirm. */
 const acceptanceUnknown = (body: Partial<DownloadReceipt> | Record<string, unknown>) =>
@@ -464,6 +481,7 @@ export async function sendDownload(
     )
   } catch (error) {
     if (!(error instanceof SubmissionError)) throw error
+    if (error.status === 410) return { kind: 'expired', reason: error.message }
     if (!error.detail || !acceptanceUnknown(error.detail)) return { kind: 'rejected', reason: error.message }
     const named = error.detail.client
     const client = named === 'sabnzbd' || named === 'qbittorrent' ? named : protocolClient(protocol)

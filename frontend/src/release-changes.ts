@@ -1,5 +1,6 @@
 import type { GroupedCard } from './types.js'
-import type { ReleaseChangeDetail } from '../../shared/contracts.js'
+import type { ReleaseChange, ReleaseChangeDetail, ResultItem } from '../../shared/contracts.js'
+import { releaseResultIdentity } from '../../shared/release-changes.js'
 
 export interface ChangePresentation {
   summary: string
@@ -54,4 +55,53 @@ export function latestReleaseChange(group: GroupedCard): number {
       (season.unseen_changes || []).map(change => Date.parse(change.detected_at) || 0),
     ),
   )
+}
+
+/** A reviewed change and the result it was unseen on, as Undo sends it back. */
+export interface ReviewedChange {
+  /** The result's `releaseResultIdentity`. */
+  key: string
+  change: ReleaseChange
+}
+
+/**
+ * The results as they read once the given changes are marked reviewed, as the server marks them: each change leaves
+ * the result it was unseen on. A result that held none of them is kept as it was, and so are the results when none did.
+ */
+export function withChangesReviewed(results: ResultItem[], ids: readonly string[]): ResultItem[] {
+  const reviewed = new Set(ids)
+  let changed = false
+  const next = results.map(result => {
+    const unseen = result.unseen_changes || []
+    if (!unseen.some(change => reviewed.has(change.id))) return result
+    changed = true
+    return { ...result, unseen_changes: unseen.filter(change => !reviewed.has(change.id)) }
+  })
+  return changed ? next : results
+}
+
+/**
+ * The results as they read once a review is undone, as the server undoes it: each change is unseen again on its
+ * result, in the order the changes were detected. A change that is still unseen somewhere is not added twice, and a
+ * result that gets none back is kept as it was.
+ */
+export function withChangesRestored(results: ResultItem[], entries: readonly ReviewedChange[]): ResultItem[] {
+  const present = new Set(results.flatMap(result => (result.unseen_changes || []).map(change => change.id)))
+  const restored = new Map<string, ReleaseChange[]>()
+  for (const { key, change } of entries) {
+    if (present.has(change.id)) continue
+    present.add(change.id)
+    restored.set(key, [...(restored.get(key) || []), change])
+  }
+  if (!restored.size) return results
+  return results.map(result => {
+    const back = restored.get(releaseResultIdentity(result))
+    if (!back) return result
+    return {
+      ...result,
+      unseen_changes: [...(result.unseen_changes || []), ...back].sort((a, b) =>
+        a.detected_at.localeCompare(b.detected_at),
+      ),
+    }
+  })
 }

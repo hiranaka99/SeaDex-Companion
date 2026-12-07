@@ -16,7 +16,7 @@ import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '..
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
 import type { DownloadPhase, DownloadProgress } from '../../shared/download-contracts.js'
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
-import { seasonPart, seasonParts } from '../../shared/season-parts.js'
+import { seasonParts, type SeasonPart } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
 import type {
   DiskSpaceCheck,
@@ -59,6 +59,22 @@ import {
 import { formatBytes, seasonLabel, sizeDelta } from './utils.js'
 
 /**
+ * A value worked out from one release alone, kept with the release object. A card's releases are never changed in
+ * place: a new scan or a refreshed result brings new objects, so a kept value can never outlive what it was read from.
+ */
+function perRelease<T>(derive: (release: Release) => T): (release: Release) => T {
+  const kept = new WeakMap<Release, { value: T }>()
+  return release => {
+    let found = kept.get(release)
+    if (!found) kept.set(release, (found = { value: derive(release) }))
+    return found.value
+  }
+}
+
+/** The release's identity (`releaseIdentity`), worked out once per release. */
+const identityOf = perRelease(releaseIdentity)
+
+/**
  * The release's Usenet availability, when the answer is about this very release. SeaDex can replace the release at
  * an index while an older answer is still cached, and that answer must not decide the new release's send.
  */
@@ -67,7 +83,7 @@ const currentAvailability = (
   release: Release,
   index: number,
 ): UsenetAvailabilityResult | undefined =>
-  byRelease?.[index]?.identity === releaseIdentity(release) ? byRelease[index] : undefined
+  byRelease?.[index]?.identity === identityOf(release) ? byRelease[index] : undefined
 
 /** The files a torrent send of this release covers, and how sure their size is. */
 export interface ReleaseFileScope {
@@ -84,11 +100,12 @@ export interface ReleaseFileScope {
 function releaseFileScope(rel: Release): ReleaseFileScope {
   const estimate = estimateDownloads([{ release: rel, category: '' }])
   const privateFiles = rel.torrent_available ? [] : (rel.private_sources || []).flatMap(source => source.files)
-  const selected = [...new Map((rel.selected_files || []).map(name => [normalizeFile(name), name])).values()]
+  const selectedByKey = new Map((rel.selected_files || []).map(name => [normalizeFile(name), name]))
+  const selected = [...selectedByKey.values()]
   // SeaDex lists a private torrent's files with exact sizes, even without its hash.
   const privateBytes = privateFiles.length
     ? (selected.length
-        ? privateFiles.filter(file => selected.some(name => normalizeFile(name) === normalizeFile(file.name)))
+        ? privateFiles.filter(file => selectedByKey.has(normalizeFile(file.name)))
         : privateFiles
       ).reduce((sum, file) => sum + file.length, 0)
     : null
@@ -96,10 +113,9 @@ function releaseFileScope(rel: Release): ReleaseFileScope {
     privateBytes !== null ||
     (estimate.torrents.length > 0 && estimate.unknown_torrents === 0 && estimate.approximate_torrents === 0)
   const catalogs = new Map<string, { name: string; sizes: number[] }>()
+  const hashes = new Set(rel.info_hashes.map(hash => hash.toLowerCase()))
   const sources = [
-    ...(rel.torrent_files || []).filter(catalog =>
-      rel.info_hashes.some(hash => hash.toLowerCase() === catalog.hash.toLowerCase()),
-    ),
+    ...(rel.torrent_files || []).filter(catalog => hashes.has(catalog.hash.toLowerCase())),
     ...(privateFiles.length ? [{ hash: '', files: privateFiles }] : []),
   ]
   for (const catalog of sources) {
@@ -124,6 +140,15 @@ function releaseFileScope(rel: Release): ReleaseFileScope {
     }),
   }
 }
+
+/** The release's file scope, worked out once per release. */
+const fileScopeOf = perRelease(releaseFileScope)
+/** The file scope of a split season's whole release, without the season narrowing. */
+const wholeFileScopeOf = perRelease(rel => releaseFileScope(wholeRelease(rel)))
+/** The episodes a torrent send of the release covers, as "Eps 13–24"; null where its files do not all name one. */
+const episodesOf = perRelease(rel => episodeRangeLabel(fileScopeOf(rel).files.map(file => file.name)))
+/** The same for a split season's whole release. */
+const wholeEpisodesOf = perRelease(rel => episodeRangeLabel(wholeFileScopeOf(rel).files.map(file => file.name)))
 
 /** What a release row's download button offers, decided in one place. */
 export interface SendVerdict {
@@ -159,8 +184,6 @@ interface SendVerdictInput {
   /** The release's Usenet availability, already checked against its identity. */
   availability?: UsenetAvailabilityResult
   transfers: DownloadEntry[]
-  /** Computed by the caller when it already has it; derived from the release otherwise. */
-  fileScope?: ReleaseFileScope
   /** The releases whose buttons lead, from `recommendedReleases`; derived from the result alone otherwise. */
   recommended?: ReadonlySet<number>
 }
@@ -223,9 +246,9 @@ function sendVerdict({
   sendRoute,
   availability,
   transfers,
-  fileScope = releaseFileScope(rel),
   recommended: leaders = recommendedReleases(r),
 }: SendVerdictInput): SendVerdict {
+  const fileScope = fileScopeOf(rel)
   const active = transfers.filter(transfer => transfer.phase !== 'complete')
   const complete = transfers.length > 0 && active.length === 0
   const inClient = active.length > 0
@@ -273,7 +296,7 @@ function sendVerdict({
               ? 'Re-download'
               : 'Download release'
   // Movies have no episodes; a number in a movie's filename is a version, year or audio layout.
-  const episodes = r.arr === 'Sonarr' ? episodeRangeLabel(fileScope.files.map(file => file.name)) : null
+  const episodes = r.arr === 'Sonarr' ? episodesOf(rel) : null
   const facts = enabled
     ? [
         protocol === 'usenet' ? 'Whole Usenet source' : fileScope.selected ? fileCount : 'Whole release',
@@ -348,7 +371,7 @@ function wholeReleaseVerdict({
     held.length && !everyHeld
       ? `${seasonsLabel(held)} already hold${held.length === 1 ? 's' : ''} this release and will be downloaded again`
       : null
-  const scope = releaseFileScope(wholeRelease(rel))
+  const scope = wholeFileScopeOf(rel)
   const usenetBytes = availability?.hashes.reduce((sum, hash) => sum + (hash.total_bytes || 0), 0) || 0
   // An NZB's files can only be counted when the indexer listed them.
   const usenetNames = availability?.hashes.every(hash => hash.files_known && hash.file_names?.length)
@@ -361,7 +384,7 @@ function wholeReleaseVerdict({
             usenetBytes ? `~${formatBytes(usenetBytes)}` : 'size unknown',
           ]
         : [
-            r.arr === 'Sonarr' ? episodeRangeLabel(scope.files.map(file => file.name)) : null,
+            r.arr === 'Sonarr' ? wholeEpisodesOf(rel) : null,
             // Without the torrent's file list there is no count to claim.
             scope.files.length ? `${scope.files.length} file${scope.files.length === 1 ? '' : 's'}` : null,
             scope.exact
@@ -472,7 +495,7 @@ export interface DownloadsPort {
   subscribe(listener: () => void): () => void
   /** Throws when the client refused. */
   control(recordId: string, action: DownloadAction, deleteFiles: boolean): Promise<void>
-  /** Reads progress again now, after a send. */
+  /** Reads progress again now, after a send that was submitted to a client. */
   reload(): Promise<void>
 }
 
@@ -526,7 +549,8 @@ export type Dispatch = (command: Command) => Promise<boolean>
 export interface CardSnapshot {
   /** All a closed card shows: downloads still worth showing, and the one a control is running on. */
   downloads: { active: DownloadEntry[]; busy: string | null }
-  /** Null until Details first opens. Closing Details keeps the last view, without its prompt, for the way out. */
+  /** Null until Details first opens. Closing Details keeps the view last built, as it was but without its prompt, for
+   * the way out. */
   details: { seasons: Record<string, SeasonView> } | null
 }
 
@@ -681,8 +705,21 @@ type StoredPrompt = ReleaseRef & { id: number; identity: string; payload: SendPa
     | { kind: 'redownload' }
     | { kind: 'whole' }
     | { kind: 'nzb'; candidate: UsenetCandidate }
-    | { kind: 'low_space'; protocol: DownloadProtocol; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[] }
+    | {
+        kind: 'low_space'
+        protocol: DownloadProtocol
+        reason: 'low' | 'unknown'
+        checks: DiskSpaceCheck[]
+        /** The single review the prompt asks about; Send anyway submits it without reviewing again. */
+        planId: string
+      }
   )
+
+/** A single review the person already answered: its plan, and the free space it was reviewed with. */
+interface ReviewedPlan {
+  planId: string
+  checks: DiskSpaceCheck[]
+}
 
 const sendKey = (ref: ReleaseRef) => `${ref.key}\u0000${ref.release}`
 
@@ -728,13 +765,28 @@ function transferName(
   return null
 }
 
+/** One season's downloads by release index. */
+type SeasonDownloads = Record<number, DownloadEntry[]>
+/** A season with no downloads: the one object every such season shares. */
+const NO_DOWNLOADS: SeasonDownloads = Object.freeze({})
+
+/** The same values in the same order, each the very value it was. */
+const sameValues = (left: readonly unknown[], right: readonly unknown[]) =>
+  left.length === right.length && left.every((value, at) => Object.is(value, right[at]))
+
 /** A card's owned downloads, grouped by season and release, as of one download snapshot. */
 interface CardDownloads {
   index: DownloadsBySeason
   /** The card's own progress rows, which decide whether anything it shows changed. */
   own: DownloadProgress[]
   group: GroupedCard
-  bySeason: Record<string, Record<number, DownloadEntry[]>>
+  /**
+   * Each season's own downloads by release. A season whose result and progress rows did not change keeps its object,
+   * so its view is not built again for another season's progress.
+   */
+  bySeason: Record<string, SeasonDownloads>
+  /** The progress rows each season's downloads were read from. */
+  sources: Record<string, readonly DownloadProgress[]>
   /** The downloads still worth showing on a closed card. */
   active: DownloadEntry[]
 }
@@ -820,6 +872,15 @@ function promptHolds(prompt: StoredPrompt, row: RowView): boolean {
   return true
 }
 
+/** The same view with the prompt's row no longer asking; every other season and row is the very object it was. */
+function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): CardSnapshot['details'] {
+  const season = details?.seasons[prompt.key]
+  const row = season?.rows[prompt.release]
+  if (!details || !season || !row?.prompt) return details
+  const rows = season.rows.map(each => (each === row ? { ...row, prompt: null } : each))
+  return { seasons: { ...details.seasons, [prompt.key]: { ...season, rows } } }
+}
+
 export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardInputs): ReleaseActions {
   let inputs = initial
   let detailsOpen = false
@@ -841,7 +902,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const listeners = new Set<() => void>()
   let stopDownloads: (() => void) | null = null
   let snapshot: CardSnapshot | null = null
-  let frozenDetails: CardSnapshot['details'] = null
+  /** The details last built while open, which closing keeps as they are for the way out. */
+  let details: CardSnapshot['details'] = null
   let grouped: CardDownloads | null = null
   /** The downloads the snapshot was built from. */
   let built: CardDownloads | null = null
@@ -862,11 +924,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     return routes.value
   }
   const signatureOf = (season: ResultItem) =>
-    JSON.stringify([
-      ports.usenet.revision(),
-      sendRoutes().availabilityFingerprint,
-      season.releases.map(releaseIdentity),
-    ])
+    JSON.stringify([ports.usenet.revision(), sendRoutes().availabilityFingerprint, season.releases.map(identityOf)])
   const pickKey = (key: string, identity: string) =>
     `${ports.usenet.revision()}\u0000${sendRoutes().availabilityFingerprint}\u0000${key}\u0000${identity}`
   const seasonOf = (key: string) => inputs.group.seasons.find(season => season.key === key)
@@ -887,7 +945,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       grouped.index = index
       return grouped
     }
-    const bySeason: Record<string, Record<number, DownloadEntry[]>> = {}
+    const bySeason: Record<string, SeasonDownloads> = {}
     const active: DownloadEntry[] = []
     for (const item of own) {
       const entry = toDownloadEntry(item)
@@ -896,7 +954,17 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       // A finished download stays on the card until Sonarr or Radarr imported it or the person dealt with it.
       if (item.phase !== 'complete' || !associations.length || importUnsettled(entry)) active.push(entry)
     }
-    grouped = { index, own, group: inputs.group, bySeason, active }
+    // A season's downloads are read from its own result and the progress rows associated with it, so a season whose
+    // result and rows are the very ones they were keeps the downloads it had.
+    const previous = grouped
+    const sources: Record<string, readonly DownloadProgress[]> = {}
+    for (const season of seasons) {
+      const rows = (sources[season.key] = index.get(season.key) ?? [])
+      const kept = previous?.sources[season.key]
+      const same = kept && previous.group.seasons.includes(season) && sameValues(kept, rows)
+      bySeason[season.key] = same ? previous.bySeason[season.key] : (bySeason[season.key] ?? NO_DOWNLOADS)
+    }
+    grouped = { index, own, group: inputs.group, bySeason, sources, active }
     return grouped
   }
 
@@ -919,7 +987,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const previous = availability[key]?.signature === signature ? availability[key] : undefined
     // A release excluded for its episode numbering is never downloaded, so its Usenet availability is never asked.
     const selections: SelectionInput[] = season.releases.flatMap((release, index) =>
-      releaseForbidden(release) ? [] : [{ key, release: index, identity: releaseIdentity(release) }],
+      releaseForbidden(release) ? [] : [{ key, release: index, identity: identityOf(release) }],
     )
     const initialSnapshot: AvailabilitySnapshot | undefined = previous && {
       rows: Object.fromEntries(Object.values(previous.byRelease).map(row => [availabilityKey(row), row])),
@@ -987,20 +1055,21 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     recommended: ReadonlySet<number>,
     canSend: (release: Release, index: number) => boolean,
     entries: DownloadEntry[],
+    parts: ReadonlyMap<string, SeasonPart<Release>>,
   ): RowView => {
     const config = inputs.config
     const send = sendRoutes()
     const rel = item.releases[index]
     const key = item.key
     const ref = { key, release: index }
-    const identity = releaseIdentity(rel)
+    const identity = identityOf(rel)
     const rowAvailability = currentAvailability(seasonAvailability?.byRelease, rel, index)
     const chosen = picks[pickKey(key, identity)]
     const wholeRoute = send.whole(item, rel, rowAvailability, chosen)
     // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its send route
     // decides it, and the season's own send then explains why it cannot.
     const sendRoute = send.release(item, rel, rowAvailability, chosen ?? wholeRoute?.protocol)
-    const fileScope = releaseFileScope(rel)
+    const fileScope = fileScopeOf(rel)
     const verdictInput: SendVerdictInput = {
       result: item,
       release: rel,
@@ -1009,7 +1078,6 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       sendRoute,
       availability: rowAvailability,
       transfers: entries,
-      fileScope,
       recommended,
     }
     const verdict = sendVerdict(verdictInput)
@@ -1054,7 +1122,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const competing = item.releases.filter(other => (other.part || '') === part).length > 1
 
     // `rel.url` is the SeaDex page listing the release; only `tracker_url` leads to the tracker itself.
-    const releasePart = seasonPart(item, rel.part)
+    const releasePart = parts.get(rel.part || '')
     const seadexPage = rel.url || releasePart?.url || item.url
     const manualSource = rel.tracker_url
       ? { href: rel.tracker_url, label: `Open on ${tracker || 'the tracker'}` }
@@ -1265,7 +1333,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         what:
           row.send.protocol === 'usenet'
             ? 'the whole Usenet source'
-            : scopeLabel(releaseFileScope(item.releases[stored.release])).replace(/^./, first => first.toLowerCase()),
+            : scopeLabel(fileScopeOf(item.releases[stored.release])).replace(/^./, first => first.toLowerCase()),
         destination: row.destination,
       }
     if (stored.kind === 'whole')
@@ -1293,10 +1361,51 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     }
   }
 
-  const buildSeason = (item: ResultItem, entries: Record<number, DownloadEntry[]>): SeasonView => {
-    const send = sendRoutes()
+  /** The season's availability answers, while they are about its releases as they are now. */
+  const currentSeasonAvailability = (item: ResultItem) => {
     const stored = availability[item.key]
-    const seasonAvailability = stored?.signature === signatureOf(item) ? stored : undefined
+    return stored?.signature === signatureOf(item) ? stored : undefined
+  }
+
+  /**
+   * Everything a season's view is built from. A season whose inputs are all the very values they were keeps its view,
+   * so a protocol pick, an availability answer or a download's progress rebuilds only the season it is about.
+   */
+  const seasonInputs = (item: ResultItem, entries: SeasonDownloads): unknown[] => [
+    item,
+    entries,
+    sendRoutes(),
+    currentSeasonAvailability(item),
+    sending,
+    busy !== null,
+    ...item.releases.flatMap((release, index) => [
+      picks[pickKey(item.key, identityOf(release))],
+      failures.get(sendKey({ key: item.key, release: index })),
+    ]),
+  ]
+  /** Each season's view as last built, with the inputs it was built from. */
+  const seasonViews = new Map<string, { inputs: unknown[]; view: SeasonView }>()
+  const seasonView = (item: ResultItem, entries: SeasonDownloads): SeasonView => {
+    const current = seasonInputs(item, entries)
+    const kept = seasonViews.get(item.key)
+    if (kept && sameValues(kept.inputs, current)) return kept.view
+    const view = buildSeason(item, entries)
+    seasonViews.set(item.key, { inputs: current, view })
+    return view
+  }
+  /** The prompted season as last shown: its view without the prompt, the prompt, and the view holding it. */
+  let prompted: { base: SeasonView; prompt: StoredPrompt; view: SeasonView } | null = null
+  const withPrompt = (base: SeasonView, stored: StoredPrompt, item: ResultItem): SeasonView => {
+    if (prompted?.base === base && prompted.prompt === stored) return prompted.view
+    const row = base.rows[stored.release]
+    const rows = base.rows.map(each => (each === row ? { ...row, prompt: rowPrompt(stored, row, item) } : each))
+    prompted = { base, prompt: stored, view: { ...base, rows } }
+    return prompted.view
+  }
+
+  const buildSeason = (item: ResultItem, entries: SeasonDownloads): SeasonView => {
+    const send = sendRoutes()
+    const seasonAvailability = currentSeasonAvailability(item)
     const canSend = (release: Release, index: number) => {
       const row = currentAvailability(seasonAvailability?.byRelease, release, index)
       const works = (route: ReleaseSendRoute | null) => Boolean(route && (route.torrent.open || route.usenet.sendable))
@@ -1315,7 +1424,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         wanted.every(({ release }) => !send.release(item, release, undefined).torrent.open)
       )
     }
+    // Worked out once for the season; every row reads its own part from them.
     const parts = seasonParts(item)
+    const partsByKey = new Map(parts.map(part => [part.key, part]))
     const namedParts = parts.filter(part => part.key)
     const unnamed = parts.find(part => !part.key)
     return {
@@ -1329,7 +1440,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         byPart: Object.fromEntries(namedParts.map(part => [part.key, manualOnly(part.releases, part)])),
       },
       rows: item.releases.map((_, index) =>
-        buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || []),
+        buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || [], partsByKey),
       ),
     }
   }
@@ -1337,12 +1448,14 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const buildDetails = (): NonNullable<CardSnapshot['details']> => {
     const { bySeason } = downloads()
     const seasons = Object.fromEntries(
-      inputs.group.seasons.map(item => [item.key, buildSeason(item, bySeason[item.key] || {})]),
+      inputs.group.seasons.map(item => [item.key, seasonView(item, bySeason[item.key] ?? NO_DOWNLOADS)]),
     )
+    // Views are kept and shared between snapshots, so the prompt goes on a copy of its season, never on the view.
     if (prompt) {
       const item = seasonOf(prompt.key)
-      const row = seasons[prompt.key]?.rows[prompt.release]
-      if (item && row && promptHolds(prompt, row)) row.prompt = rowPrompt(prompt, row, item)
+      const base = seasons[prompt.key]
+      const row = base?.rows[prompt.release]
+      if (item && row && promptHolds(prompt, row)) seasons[prompt.key] = withPrompt(base, prompt, item)
       else prompt = null
     }
     return { seasons }
@@ -1355,7 +1468,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const { active } = current
     snapshot = {
       downloads: { active, busy },
-      details: detailsOpen ? buildDetails() : frozenDetails,
+      details: detailsOpen ? (details = buildDetails()) : details,
     }
     return snapshot
   }
@@ -1369,16 +1482,23 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   /**
    * Sends one release. It pauses only when free space is not established: a client reports less free space than the
    * release needs, or none at all. The card then asks before sending (`low_space`). An estimated size with known free
-   * space, and whole Usenet sources, send without asking.
+   * space, and whole Usenet sources, send without asking. `reviewed` is a plan the person chose to send anyway: it is
+   * submitted without a second review, and only when the server no longer holds it is the release reviewed afresh, so
+   * short space asks again. Progress is read again only once a plan was submitted.
    */
-  const run = async (target: ReleaseRef, payload: SendPayload, protocol: DownloadProtocol, anyway: boolean) => {
+  const run = async (
+    target: ReleaseRef,
+    payload: SendPayload,
+    protocol: DownloadProtocol,
+    reviewed?: ReviewedPlan,
+  ): Promise<boolean> => {
     // Only the reference: a held prompt is passed here as one, and none of its fields belong in a review.
     const ref: ReleaseRef = { key: target.key, release: target.release }
     const season = seasonOf(ref.key)
     const release = season?.releases[ref.release]
     if (sending || !season || !release) return false
     const id = sendKey(ref)
-    const identity = releaseIdentity(release)
+    const identity = identityOf(release)
     const label = `${seasonLabel(season)} · ${release.releaseGroup || season.title}`
     const controller = new AbortController()
     sendAborter = controller
@@ -1393,65 +1513,86 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       changed()
       if (!detailsOpen) ports.host.notify(`Could not send ${label}: ${message}`, 'error')
     }
+    let submitted = false
+    let expired = false
     try {
-      const preflight = await ports.review.preflightDownload(
-        [
-          {
-            ...ref,
-            identity,
-            protocol,
-            ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
-            ...(payload.kind === 'whole' ? { whole_release: true } : {}),
-          },
-        ],
-        'single',
-        true,
-        controller.signal,
-      )
-      if (controller.signal.aborted) return true
-      const blocked = preflight.blocked.find(row => row.key === ref.key && row.release === ref.release)
-      if (blocked) throw new Error(blocked.reason)
-      if (!preflight.units.length) throw new Error('This release is already queued in the download client')
-      const low = preflight.disk_space.some(check => check.sufficient === false)
-      const unknown = preflight.disk_space.some(check => check.free_bytes === null)
-      if (!anyway && (low || unknown)) {
-        prompt = {
-          ...ref,
-          id: ++promptSeq,
-          identity,
-          payload,
-          kind: 'low_space',
-          protocol,
-          reason: low ? 'low' : 'unknown',
-          checks: preflight.disk_space,
-        }
-        changed()
-        return true
-      }
-      const outcome = await ports.review.sendDownload(preflight.plan_id, protocol, {
+      const plan = reviewed ?? (await review(ref, identity, payload, protocol, controller.signal))
+      if (!plan) return true
+      submitted = true
+      const outcome = await ports.review.sendDownload(plan.planId, protocol, {
         whole_source: true,
         disk_space: true,
       })
-      if (outcome.kind === 'rejected') report(outcome.reason)
+      if (outcome.kind === 'expired') {
+        submitted = false
+        // A plan the person had already answered is reviewed afresh; a fresh one that expired is a failure.
+        if (reviewed) expired = true
+        else report(outcome.reason)
+      } else if (outcome.kind === 'rejected') report(outcome.reason)
       else if (outcome.kind === 'acceptance_unknown') {
         const where = clientName(outcome.client)
         report(
           `${outcome.reason ?? `${where} was asked to start this download but did not confirm it.`} Check ${where} before retrying.`,
         )
-      } else
-        ports.host.notify(
-          `Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(preflight.disk_space)}`,
-          'success',
-        )
+      } else ports.host.notify(`Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
     } catch (error) {
       if (!controller.signal.aborted) report(errorMessage(error))
     } finally {
       if (sendAborter === controller) sendAborter = null
       sending = null
       changed()
-      await ports.downloads.reload()
+      if (submitted) await ports.downloads.reload()
     }
-    return true
+    return expired && !controller.signal.aborted ? run(ref, payload, protocol) : true
+  }
+
+  /**
+   * The single review of a send: its plan, or null when the send ends here, held for the person's decision on free
+   * space or cancelled. Throws why the release cannot be sent.
+   */
+  const review = async (
+    ref: ReleaseRef,
+    identity: string,
+    payload: SendPayload,
+    protocol: DownloadProtocol,
+    signal: AbortSignal,
+  ): Promise<ReviewedPlan | null> => {
+    const preflight = await ports.review.preflightDownload(
+      [
+        {
+          ...ref,
+          identity,
+          protocol,
+          ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
+          ...(payload.kind === 'whole' ? { whole_release: true } : {}),
+        },
+      ],
+      'single',
+      true,
+      signal,
+    )
+    if (signal.aborted) return null
+    const blocked = preflight.blocked.find(row => row.key === ref.key && row.release === ref.release)
+    if (blocked) throw new Error(blocked.reason)
+    if (!preflight.units.length) throw new Error('This release is already queued in the download client')
+    const low = preflight.disk_space.some(check => check.sufficient === false)
+    const unknown = preflight.disk_space.some(check => check.free_bytes === null)
+    if (low || unknown) {
+      prompt = {
+        ...ref,
+        id: ++promptSeq,
+        identity,
+        payload,
+        kind: 'low_space',
+        protocol,
+        reason: low ? 'low' : 'unknown',
+        checks: preflight.disk_space,
+        planId: preflight.plan_id,
+      }
+      changed()
+      return null
+    }
+    return { planId: preflight.plan_id, checks: preflight.disk_space }
   }
 
   /** A send the person asked for: started now, or held for the decision it needs first. */
@@ -1473,7 +1614,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       const candidate = row.usenet?.candidates?.list.find(item => item.candidate.entry_id === payload.nzb)?.candidate
       return candidate ? ask({ ...base, payload, kind: 'nzb', candidate }) : false
     }
-    return run(ref, payload, payloadProtocol(row, payload), false)
+    return run(ref, payload, payloadProtocol(row, payload))
   }
 
   const confirm = async (id: number) => {
@@ -1484,19 +1625,16 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     if (!row || prompt !== held || sending) return false
     prompt = null
     changed()
-    return run(
-      held,
-      held.payload,
-      held.kind === 'low_space' ? held.protocol : payloadProtocol(row, held.payload),
-      held.kind === 'low_space',
-    )
+    if (held.kind === 'low_space')
+      return run(held, held.payload, held.protocol, { planId: held.planId, checks: held.checks })
+    return run(held, held.payload, payloadProtocol(row, held.payload))
   }
 
   const retry = async (ref: ReleaseRef) => {
     const row = rowOf(ref)
     const failure = failures.get(sendKey(ref))
     if (!row?.failure?.retryable || !failure || sending) return false
-    return run(ref, failure.payload, payloadProtocol(row, failure.payload), false)
+    return run(ref, failure.payload, payloadProtocol(row, failure.payload))
   }
 
   // ── Downloads ──
@@ -1536,8 +1674,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       stopRevision = ports.usenet.subscribe(onRevision)
     } else if (closed) {
       // Unanswered prompts end with Details; a running send settles and reports on its own.
+      if (prompt) details = withoutPrompt(details, prompt)
       prompt = null
-      frozenDetails = buildDetails()
       closeDetails()
     }
     const loads = reconcile()

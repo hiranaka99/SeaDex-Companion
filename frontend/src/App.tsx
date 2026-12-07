@@ -92,10 +92,17 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     busyNow.current = busy
   }, [busy])
   const { startScan } = library
-  const runScan = useCallback(() => {
-    if (busyNow.current) return
-    startScan().catch((error: unknown) => toast.show('Could not start scan: ' + errorMessage(error), 'error'))
-  }, [startScan, toast])
+  /** Scans the whole library, or only the title a library key names, as after a manual match fix. */
+  const scanLibrary = useCallback(
+    (libraryKey?: string) => {
+      if (busyNow.current) return
+      startScan(libraryKey).catch((error: unknown) =>
+        toast.show('Could not start scan: ' + errorMessage(error), 'error'),
+      )
+    },
+    [startScan, toast],
+  )
+  const runScan = useCallback(() => scanLibrary(), [scanLibrary])
 
   const cancelScan = useCallback(() => {
     api.cancelScan().then(
@@ -180,12 +187,13 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   scanStatus={status}
                   lastRun={library.lastRun}
                   onScan={runScan}
+                  onRescanTitle={scanLibrary}
                   loading={library.resultsLoading}
                   loadError={library.resultsError}
                   onReloadResults={reloadShownResults}
                   onOpenConfig={openConfig}
                   scanNoticeVisible={isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)}
-                  onResultsChanged={library.reloadResults}
+                  onChangeResults={library.changeResults}
                   filterRequest={libraryFilter}
                 />
               </ErrorBoundary>

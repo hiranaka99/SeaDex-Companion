@@ -33,12 +33,13 @@ import BulkScopeSelector from './BulkScopeSelector'
 import { useLibraryMotion } from '../useLibraryMotion'
 import { useBulkActions } from '../useBulkActions'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
-import { groupReleaseChanges } from '../release-changes'
+import { groupReleaseChanges, withChangesRestored, withChangesReviewed } from '../release-changes'
 import { preferencesAreDefault } from '../../../shared/settings'
 import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
+import type { ChangeResults } from '../useLibraryData'
 
 interface Props {
   active: boolean
@@ -49,13 +50,16 @@ interface Props {
   scanStatus: Status
   lastRun: string | null
   onScan: () => void
+  /** Rescans the one title a library key names, as after its AniList match is saved or restored. */
+  onRescanTitle: (libraryKey: string) => void
   loading: boolean
   loadError: string
   onReloadResults: () => void
   onOpenConfig: () => void
   /** A scan notice shows above the library, so the toolbar does not stick to the top. */
   scanNoticeVisible: boolean
-  onResultsChanged: () => Promise<void>
+  /** Shows a change to the results at once and makes it on the server; see the library data hook. */
+  onChangeResults: ChangeResults
   /** Opens the library with one status filter, e.g. from a scan history total. */
   filterRequest?: (LibraryFilterRequest & { id: number }) | null
 }
@@ -236,12 +240,13 @@ function AnimeTab({
   scanStatus,
   lastRun,
   onScan,
+  onRescanTitle,
   loading,
   loadError,
   onReloadResults,
   onOpenConfig,
   scanNoticeVisible,
-  onResultsChanged,
+  onChangeResults,
   filterRequest,
 }: Props) {
   /** What each release can be sent through; stable so bulk review is not rebuilt each render. */
@@ -326,9 +331,16 @@ function AnimeTab({
           .filter(change => wanted.has(change.id))
           .map(change => ({ key: releaseResultIdentity(result), change })),
       )
+      // The changes leave the library at once; the server is told alongside.
+      const marked = onChangeResults(
+        shown => withChangesReviewed(shown, ids),
+        () => api.reviewReleaseChanges(ids),
+      )
+      window.requestAnimationFrame(() => {
+        if (focused && !focused.isConnected) unseenFilterRef.current?.focus()
+      })
       try {
-        await api.reviewReleaseChanges(ids)
-        await onResultsChanged()
+        await marked
         const count = reviewed.length || ids.length
         toast.show(
           `${count} ${count === 1 ? 'change' : 'changes'} marked reviewed`,
@@ -338,18 +350,17 @@ function AnimeTab({
             ? {
                 label: 'Undo',
                 onClick: () => {
-                  void api
-                    .restoreReleaseChanges(reviewed)
-                    .then(() => onResultsChanged())
-                    .then(() => toast.show('Changes are unseen again', 'success'))
-                    .catch((error: unknown) => toast.show(`Could not undo: ${errorMessage(error)}`, 'error'))
+                  onChangeResults(
+                    shown => withChangesRestored(shown, reviewed),
+                    () => api.restoreReleaseChanges(reviewed),
+                  ).then(
+                    () => toast.show('Changes are unseen again', 'success'),
+                    (error: unknown) => toast.show(`Could not undo: ${errorMessage(error)}`, 'error'),
+                  )
                 },
               }
             : undefined,
         )
-        window.requestAnimationFrame(() => {
-          if (focused && !focused.isConnected) unseenFilterRef.current?.focus()
-        })
       } catch (error) {
         toast.show(`Could not mark changes reviewed: ${errorMessage(error)}`, 'error')
       } finally {
@@ -357,7 +368,7 @@ function AnimeTab({
         setReviewingChanges(false)
       }
     },
-    [onResultsChanged, toast, results],
+    [onChangeResults, toast, results],
   )
 
   const pageCount = Math.max(1, Math.ceil(groups.length / PAGE_SIZE))
@@ -408,6 +419,8 @@ function AnimeTab({
   // updates leave the library page as it is.
   const hasCancelable = useSyncExternalStore(subscribeDownloads, hasCancelableDownload)
   const [space, setSpace] = useState<api.DownloadSpaceLocation[]>([])
+  // Free space is read when the library shows upgrades and again after each scan, not on every change to the
+  // results: marking a change reviewed or ignoring a part frees no disk space.
   useEffect(() => {
     if (!active || loading || !hasUpgrades) return
     let current = true
@@ -418,7 +431,7 @@ function AnimeTab({
     return () => {
       current = false
     }
-  }, [active, loading, hasUpgrades, results])
+  }, [active, loading, hasUpgrades, lastRun])
   const knownSpace = space.filter(location => location.free_bytes !== null)
   const freeBytes = knownSpace.length ? Math.min(...knownSpace.map(location => location.free_bytes!)) : null
   const spaceShort = freeBytes !== null && downloadEstimate.bytes > freeBytes
@@ -944,8 +957,8 @@ function AnimeTab({
                   onOpened={onResultOpened}
                   group={group}
                   config={config}
-                  onRulesChanged={onResultsChanged}
-                  onRescan={onScan}
+                  onChangeResults={onChangeResults}
+                  onRescan={onRescanTitle}
                   reviewingChanges={reviewingChanges}
                   onReviewChanges={handleReviewChanges}
                 />

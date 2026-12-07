@@ -20,8 +20,10 @@ import SeasonBadge from './SeasonBadge'
 import LibrarySizeChange from './LibrarySizeChange'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
+import { withIgnoreRule } from '../ignore-rules'
+import type { ChangeResults } from '../useLibraryData'
 import { STATUS_PRESENTATION } from '../status-presentation'
-import TitleDetails, { detailsSectionId, jumpToDetails, POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
+import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
 
 interface CardProps {
@@ -30,8 +32,10 @@ interface CardProps {
   onOpened?: () => void
   group: GroupedCard
   config: Config | null
-  onRulesChanged: () => Promise<void>
-  onRescan: () => void
+  /** Shows a change to the results at once and makes it on the server; see the library data hook. */
+  onChangeResults: ChangeResults
+  /** Rescans the title a library key names. */
+  onRescan: (libraryKey: string) => void
   reviewingChanges: boolean
   onReviewChanges: (ids: string[]) => Promise<void>
 }
@@ -44,13 +48,15 @@ function Card({
   onOpened,
   group,
   config,
-  onRulesChanged,
+  onChangeResults,
   onRescan,
   reviewingChanges,
   onReviewChanges,
 }: CardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsVisible, setDetailsVisible] = useState(false)
+  /** The season a season badge opened Details on; null when they opened on the title. */
+  const [initialSeason, setInitialSeason] = useState<number | null>(null)
   const [removeTarget, setRemoveTarget] = useState<DownloadEntry | null>(null)
   const [deleteFiles, setDeleteFiles] = useState(false)
   const [mappingOpen, setMappingOpen] = useState(false)
@@ -84,15 +90,37 @@ function Card({
     return watchOverflow(copy, setCopyOverflows)
   }, [group.title, titleKind])
 
-  const handleOpenDetails = useCallback(() => {
-    const open = () => {
-      setDetailsVisible(false)
-      setDetailsOpen(true)
-    }
-    // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
-    if (DetailsSeason.isReady()) open()
-    else DetailsSeason.ready().then(open, open)
-  }, [])
+  const {
+    view,
+    dispatch,
+    open: openReleaseActions,
+  } = useReleaseActions(group, config, {
+    notify: toast.show,
+    detailsOpen: detailsOpen && !closing.current,
+    confirmRemove: entry => {
+      setDeleteFiles(false)
+      setRemoveTarget(entry)
+    },
+  })
+
+  const openDetails = useCallback(
+    (season: number | null) => {
+      const open = () => {
+        // Details already on their way out finish closing; the store must not open under them.
+        if (closing.current) return
+        // In the same update as the details themselves, so their first render shows the seasons.
+        openReleaseActions()
+        setInitialSeason(season)
+        setDetailsVisible(false)
+        setDetailsOpen(true)
+      }
+      // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
+      if (DetailsSeason.isReady()) open()
+      else DetailsSeason.ready().then(open, open)
+    },
+    [openReleaseActions],
+  )
+  const handleOpenDetails = useCallback(() => openDetails(null), [openDetails])
 
   useEffect(() => {
     if (!active) {
@@ -104,14 +132,6 @@ function Card({
       onOpened?.()
     }
   }, [active, openRequested])
-  const { view, dispatch } = useReleaseActions(group, config, {
-    notify: toast.show,
-    detailsOpen: detailsOpen && !closing.current,
-    confirmRemove: entry => {
-      setDeleteFiles(false)
-      setRemoveTarget(entry)
-    },
-  })
 
   const seasonCount = group.seasons.length
   const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
@@ -149,7 +169,8 @@ function Card({
       setDetailsVisible(true)
       openFrame.current = null
     })
-    closeRef.current?.focus()
+    // Details opened on a season have already moved focus to it.
+    if (initialSeason === null) closeRef.current?.focus()
     return () => {
       document.body.style.overflow = previousOverflow
     }
@@ -157,25 +178,25 @@ function Card({
 
   // Stable while the card's seasons are, so its season badges skip the card's other updates.
   const handleSeasonSelect = useCallback(
-    (season: ResultItem) => {
-      const index = group.seasons.indexOf(season)
-      handleOpenDetails()
-      window.setTimeout(() => jumpToDetails(detailsSectionId(titleId, index)), 280)
-    },
-    [group.seasons, titleId, handleOpenDetails],
+    (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
+    [group.seasons, openDetails],
   )
-  const openMapping = (season: ResultItem | null) => {
+  const openMapping = useCallback((season: ResultItem | null) => {
     setMappingSeason(season)
     setMappingOpen(true)
-  }
+  }, [])
 
   const toggleExclusion = async (season: ResultItem, part: string, excluded: boolean) => {
     if (!season.library_key) return
     const id = `${season.key}:${part || '*'}`
     setRuleBusy(id)
     try {
-      await api.setExclusion(season.library_key, season.season, part, excluded)
-      await onRulesChanged()
+      // The rule shows at once; the server is told alongside.
+      const libraryKey = season.library_key
+      await onChangeResults(
+        shown => withIgnoreRule(shown, { libraryKey, season: season.season, part, ignored: excluded }),
+        () => api.setExclusion(libraryKey, season.season, part, excluded),
+      )
       toast.show(
         `${part || seasonLabel(season)} ${excluded ? 'ignored' : 'restored'} for bulk downloads and notifications`,
         'success',
@@ -187,6 +208,14 @@ function Card({
     }
   }
 
+  // Stable for Release details' seasons, which skip a render while their own view is unchanged.
+  const latestToggleIgnored = useRef(toggleExclusion)
+  latestToggleIgnored.current = toggleExclusion
+  const handleToggleIgnored = useCallback(
+    (season: ResultItem, part: string, ignored: boolean) => void latestToggleIgnored.current(season, part, ignored),
+    [],
+  )
+
   const applyMapping = async (anilistIds: number[] | null) => {
     const libraryKey = mappingSeason?.library_key || group.seasons[0]?.library_key
     if (!libraryKey) throw new Error('Run a new scan before correcting this match')
@@ -195,11 +224,11 @@ function Card({
     setMappingOpen(false)
     toast.show(
       anilistIds
-        ? `AniList match saved${mappingSeason ? ` for ${detailsSeasonName(mappingSeason)}` : ''}; rescanning library`
-        : 'Automatic AniList matching restored; rescanning library',
+        ? `AniList match saved${mappingSeason ? ` for ${detailsSeasonName(mappingSeason)}` : ''}; rescanning this title`
+        : 'Automatic AniList matching restored; rescanning this title',
       'success',
     )
-    onRescan()
+    onRescan(libraryKey)
   }
 
   const statusBadge = (
@@ -443,9 +472,10 @@ function Card({
             reviewingChanges={reviewingChanges}
             onReviewChanges={onReviewChanges}
             details={view.details}
+            initialSeasonIndex={initialSeason}
             dispatch={dispatch}
             ruleBusy={ruleBusy}
-            onToggleExclusion={(season, part, excluded) => void toggleExclusion(season, part, excluded)}
+            onToggleExclusion={handleToggleIgnored}
             onCorrectMatch={openMapping}
           />
         )}

@@ -31,7 +31,10 @@ interface Options {
   confirmRemove: (entry: DownloadEntry) => void
 }
 
-/** The card's release actions (`release-actions.ts`), bound to React: their snapshot and their `dispatch`. */
+/**
+ * The card's release actions (`release-actions.ts`), bound to React: their snapshot, their `dispatch`, and `open`,
+ * which the card calls as it opens Details so that their first render already shows them instead of an empty shell.
+ */
 export function useReleaseActions(group: GroupedCard, config: Config | null, options: Options) {
   const latest = useRef(options)
   latest.current = options
@@ -45,11 +48,15 @@ export function useReleaseActions(group: GroupedCard, config: Config | null, opt
     ),
   )
   const { detailsOpen } = options
+  const inputs = useRef({ group, config })
+  inputs.current = { group, config }
+  // Stable, so the card's handlers that open Details stay stable. The layout effect then confirms the same state.
+  const [open] = useState(() => () => void actions.dispatch({ type: 'sync', ...inputs.current, detailsOpen: true }))
   // Before paint, so a render never shows Details for inputs the store has not seen.
   useLayoutEffect(() => {
     void actions.dispatch({ type: 'sync', group, config, detailsOpen })
   }, [actions, group, config, detailsOpen])
   useEffect(() => () => actions.dispose(), [actions])
   const view = useSyncExternalStore(actions.subscribe, actions.getSnapshot)
-  return { view, dispatch: actions.dispatch }
+  return { view, dispatch: actions.dispatch, open }
 }

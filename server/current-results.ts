@@ -13,17 +13,20 @@
  * release changes (`unseen_changes`) as they stand now. Only what readers receive says what is ignored: a commit
  * passes the results through `normalizeResults`, which keeps no ignore flag and no unseen change, so a stored result
  * never carries a stale ignore flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so readers must
- * not modify them.
+ * not modify them. A result keeps its read object until its own flags or unseen changes move, so a rule or review
+ * reads only the seasons it touches again.
  */
 import { normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileVersion } from './file-version.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
-import { withReleaseChanges } from './release-changes.js'
-import { applyUserRulesToResults } from './user-rules.js'
+import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
+import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
+import type { ReleaseChange } from '../shared/contracts.js'
 
 /** Signatures of the settings the saved results were computed under. */
 export interface ResultSettings {
@@ -61,45 +64,69 @@ const bootId = randomUUID()
 let savedResults: { stamp: string; value: SavedResults | null } | null = null
 /** The settings signatures and result count of the results file, kept until the file changes. */
 let savedSettings: { stamp: string; value: { count: number; settings?: ResultSettings } } | null = null
-/**
- * Each result's view and each array's, kept while the user rules and unseen release changes stay as they were.
- * A result keeps its view object across a running scan's snapshots, so reading one copies no earlier title.
- */
-let resultViews = new WeakMap<ResultItem, { stamp: string; value: ResultItem }>()
-let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] }>()
-
-function fileStamp(file: string): string {
-  try {
-    const stat = statSync(file)
-    return `${stat.ino}:${stat.mtimeMs}:${stat.size}`
-  } catch {
-    return ''
-  }
+/** A result's view, with what it was read under: the rules and changes, and what they said of this result. */
+interface ResultView {
+  rules: UserRules
+  changes: ChangeStore
+  /** `ignoredFlags` of the result; null for a result no rule covers. */
+  ignored: boolean[] | null
+  unseen: ReleaseChange[] | undefined
+  value: ResultItem
 }
+
+/**
+ * Each result's view, kept while what the rules and unseen release changes say of that result stays as it was, and
+ * each array's, kept while the rules and changes files are unchanged. A result keeps its view object across a
+ * running scan's snapshots, so reading one copies no earlier title, and across a rule or review that does not
+ * touch it, so a mutation reads one season again rather than every season.
+ */
+let resultViews = new WeakMap<ResultItem, ResultView>()
+let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] }>()
 
 /**
  * Changes whenever what the reads return may have changed: results published, committed, discarded or cleared,
  * the results file replaced, the user rules or unseen release changes written, or the server restarted.
  */
 export function resultsRevision(): string {
-  return `${bootId}:${revisionCount}:${fileStamp(RESULTS_FILE)}:${decorationStamp()}`
+  return `${bootId}:${revisionCount}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
 }
 
 /** What a result's view depends on besides the result itself. */
-const decorationStamp = (): string => `${fileStamp(USER_RULES_FILE)}:${fileStamp(RELEASE_CHANGES_FILE)}`
+const decorationStamp = (): string => `${fileVersion(USER_RULES_FILE)}:${fileVersion(RELEASE_CHANGES_FILE)}`
 
 function view(results: ResultItem[]): ResultItem[] {
   const stamp = decorationStamp()
   const cached = arrayViews.get(results)
   if (cached?.stamp === stamp) return cached.value
-  const stale = results.filter(result => resultViews.get(result)?.stamp !== stamp)
-  if (stale.length) {
-    const values = applyUserRulesToResults(withReleaseChanges(stale))
-    for (const [index, result] of stale.entries()) resultViews.set(result, { stamp, value: values[index] })
-  }
-  const value = results.map(result => resultViews.get(result)!.value)
+  const rules = loadUserRules()
+  const changes = loadReleaseChanges()
+  const value = results.map(result => resultView(result, rules, changes))
   arrayViews.set(results, { stamp, value })
   return value
+}
+
+/**
+ * The result as readers receive it under these rules and changes. Its earlier view is kept when they say the same
+ * of it: the same flags, and the same list of unseen changes, which a review or undo leaves in place for every
+ * season it does not touch.
+ */
+function resultView(result: ResultItem, rules: UserRules, changes: ChangeStore): ResultItem {
+  const kept = resultViews.get(result)
+  if (kept?.rules === rules && kept.changes === changes) return kept.value
+  const ignored = ignoredFlags(result, rules)
+  const unseen = unseenReleaseChanges(changes, result)
+  if (kept && sameFlags(kept.ignored, ignored) && kept.unseen === unseen) {
+    kept.rules = rules
+    kept.changes = changes
+    return kept.value
+  }
+  const [value] = applyUserRulesToResults([{ ...result, unseen_changes: unseen || [] }], rules)
+  resultViews.set(result, { rules, changes, ignored, unseen, value })
+  return value
+}
+
+function sameFlags(a: boolean[] | null, b: boolean[] | null): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((flag, index) => flag === b[index]))
 }
 
 /** What the library shows: the running scan's snapshot, otherwise the committed results. */
@@ -145,7 +172,7 @@ export function commitResults(results: readonly unknown[], lastRun: string, sett
     ...(settings ? { settings } : {}),
   }
   writeJsonAtomic(RESULTS_FILE, saved)
-  const stamp = fileStamp(RESULTS_FILE)
+  const stamp = fileVersion(RESULTS_FILE)
   savedResults = { stamp, value: saved }
   // The status poll asks for these right after a scan; they are known here without reading the file back.
   savedSettings = { stamp, value: { count: saved.results.length, ...(settings ? { settings } : {}) } }
@@ -155,7 +182,7 @@ export function commitResults(results: readonly unknown[], lastRun: string, sett
 
 function loadSaved(): SavedResults | null {
   // Stamped before reading, so a file replaced during the read is read again next time.
-  const stamp = fileStamp(RESULTS_FILE)
+  const stamp = fileVersion(RESULTS_FILE)
   if (savedResults?.stamp !== stamp) savedResults = { stamp, value: readSaved() }
   return savedResults.value
 }
@@ -195,7 +222,7 @@ function settingsOf(saved: JsonObject): { settings?: ResultSettings } {
  * parsed again after it changed: the answer is asked for whenever results, rules or reviewed changes move.
  */
 export function loadResultSettings(): { count: number; settings?: ResultSettings } {
-  const stamp = fileStamp(RESULTS_FILE)
+  const stamp = fileVersion(RESULTS_FILE)
   if (savedSettings?.stamp !== stamp) savedSettings = { stamp, value: readResultSettings() }
   return savedSettings.value
 }

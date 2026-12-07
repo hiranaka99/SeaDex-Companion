@@ -11,10 +11,13 @@ import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
   ConfigUpdate,
   PublicArrInstance,
+  IgnoreRuleChange,
   PublicConfig,
   Release,
   ReleaseChange,
   ReleaseChangeDetail,
+  ReleaseChangeRestore,
+  ReleaseChangeReview,
   ResultItem,
   ResultsResponse,
   ScanHistoryChange,
@@ -239,6 +242,13 @@ let heldScript: { name: string; release: Promise<void> } | null = null
 /** A script whose name starts with this is not found, as one from a replaced version would be. */
 let missingScript = ''
 const changeReviewRequests: string[][] = []
+/** While set, the review route waits for it before answering. */
+let changeReviewHeld: Promise<void> | null = null
+const changeRestoreRequests: string[][] = []
+const exclusionRequests: { library_key: string; season: number | null; part: string; excluded: boolean }[] = []
+/** While set, the exclusions route waits for it before answering. */
+let exclusionHeld: Promise<void> | null = null
+let failExclusion = false
 let fixtureHistory: ScanHistoryEntry[] | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
@@ -700,6 +710,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
+      await changeReviewHeld
       if (failChangeReview) {
         res.statusCode = 503
         response = { error: 'Fixture review unavailable' }
@@ -710,8 +721,66 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           ...result,
           unseen_changes: (result.unseen_changes || []).filter(change => !reviewed.has(change.id)),
         }))
-        revision++
-        response = { ok: true, reviewed: reviewed.size }
+        const previous = String(revision++)
+        response = {
+          ok: true,
+          reviewed: reviewed.size,
+          previous_results_revision: previous,
+          results_revision: String(revision),
+        } satisfies ReleaseChangeReview
+      }
+    } else if (path === '/api/release-changes/restore') {
+      const { changes } = body as { changes: { key: string; change: ReleaseChange }[] }
+      changeRestoreRequests.push(changes.map(entry => entry.change.id))
+      assert.ok(fixtureResults, 'Changes are restored on fixture results')
+      fixtureResults = fixtureResults.map(result => {
+        // The release identity of a result with a library key, as the library sends it.
+        const key = JSON.stringify([result.library_key, result.season || 0])
+        const back = changes.filter(entry => entry.key === key).map(entry => entry.change)
+        return back.length
+          ? {
+              ...result,
+              unseen_changes: [...(result.unseen_changes || []), ...back].sort((a, b) =>
+                a.detected_at.localeCompare(b.detected_at),
+              ),
+            }
+          : result
+      })
+      const previous = String(revision++)
+      response = {
+        ok: true,
+        restored: changes.length,
+        previous_results_revision: previous,
+        results_revision: String(revision),
+      } satisfies ReleaseChangeRestore
+    } else if (path === '/api/exclusions') {
+      const rule = body as (typeof exclusionRequests)[number]
+      exclusionRequests.push(rule)
+      await exclusionHeld
+      if (failExclusion) {
+        res.statusCode = 503
+        response = { error: 'Fixture rules unavailable' }
+      } else {
+        assert.ok(fixtureResults, 'Rules are set on fixture results')
+        // A rule on the whole season marks the season, and a rule on a part every part record of that label.
+        fixtureResults = served(fixtureResults).map(result =>
+          result.library_key === rule.library_key && (result.season || 0) === (rule.season || 0)
+            ? {
+                ...result,
+                ...(rule.part ? {} : { excluded: rule.excluded }),
+                parts: result.parts!.map(part =>
+                  part.label === rule.part ? { ...part, ignored: rule.excluded } : part,
+                ),
+              }
+            : result,
+        )
+        const previous = String(revision++)
+        response = {
+          ok: true,
+          excluded: rule.excluded,
+          previous_results_revision: previous,
+          results_revision: String(revision),
+        } satisfies IgnoreRuleChange
       }
     } else if (path === '/api/downloads')
       response = {
@@ -2110,8 +2179,14 @@ try {
     await capture('unseen-details-desktop')
     await evaluate(`document.querySelector('[aria-label="Close details"]').click()`)
     await wait(`!document.querySelector('dialog[open]')`)
+    /** How many times each path was asked for since the given point in the request log. */
+    const askedSince = (start: number, path: string) =>
+      apiRequests.slice(start).filter(request => request.path === path).length
+    const markRecentReviewed = `document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`
+    const dismissNotifications = `document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`
     failChangeReview = true
-    await evaluate(`document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`)
+    let requestsBefore = apiRequests.length
+    await evaluate(markRecentReviewed)
     await wait(
       `document.body.textContent.includes('Could not mark changes reviewed') && !document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').disabled`,
     )
@@ -2120,11 +2195,66 @@ try {
       2,
       'Failed review leaves unseen changes in place',
     )
+    assert.equal(askedSince(requestsBefore, '/api/results'), 0, 'A failed review is taken back without a reload')
     failChangeReview = false
-    await evaluate(`document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`)
+    await evaluate(dismissNotifications)
+
+    // Marking reviewed shows at once, sends one request, and the next status poll does not read the results again.
+    let answerReview!: () => void
+    changeReviewHeld = new Promise<void>(resolve => {
+      answerReview = resolve
+    })
+    requestsBefore = apiRequests.length
+    await evaluate(markRecentReviewed)
     await wait(`document.querySelectorAll('.library-grid article').length === 1`)
     assert.deepEqual(changeReviewRequests.at(-1), ['quality-change', 'note-change'])
-    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+    assert.equal(
+      apiRequests.slice(requestsBefore).find(request => request.path === '/api/release-changes/review')?.answered,
+      false,
+      'The reviewed title leaves the unseen changes before the server answers',
+    )
+    answerReview()
+    changeReviewHeld = null
+    await wait(`document.body.textContent.includes('2 changes marked reviewed')`)
+    await pollStatusNow()
+    assert.deepEqual(
+      ['/api/release-changes/review', '/api/results', '/api/download-space'].map(path =>
+        askedSince(requestsBefore, path),
+      ),
+      [1, 0, 0],
+      'One review request, and no results or free-space read, across the next status poll',
+    )
+
+    // Undo puts the changes back at once, the same way.
+    requestsBefore = apiRequests.length
+    await click('Undo')
+    await wait(
+      `document.querySelectorAll('.library-grid article').length === 2 && document.querySelector('[aria-label="Unseen changes for Recent anime"]')`,
+    )
+    assert.deepEqual(changeRestoreRequests.at(-1), ['quality-change', 'note-change'])
+    await wait(`document.body.textContent.includes('Changes are unseen again')`)
+    await pollStatusNow()
+    assert.deepEqual(
+      ['/api/release-changes/restore', '/api/results', '/api/download-space'].map(path =>
+        askedSince(requestsBefore, path),
+      ),
+      [1, 0, 0],
+      'One undo request, and no results or free-space read, across the next status poll',
+    )
+    await evaluate(dismissNotifications)
+
+    // While a scan runs, other titles change under the review, so the results are read again after it.
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    requestsBefore = apiRequests.length
+    await evaluate(markRecentReviewed)
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    for (let attempt = 0; attempt < 150 && !askedSince(requestsBefore, '/api/results'); attempt++) await pause(20)
+    assert.ok(askedSince(requestsBefore, '/api/results') > 0, 'A review during a scan reads the results again')
+    statusOverrides = {}
+    await pollStatusNow()
+    await evaluate(dismissNotifications)
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await capture('unseen-mobile')
     assert.ok(
@@ -2311,13 +2441,13 @@ try {
       ),
       'Details use selected-file bytes rather than the full 200 B release',
     )
+    await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
       await evaluate(
         `document.querySelector('.release-row').textContent.includes('Full release') && document.querySelector('.release-row').textContent.includes('200 B') && document.querySelector('.release-row').textContent.includes('Download size')`,
       ),
       'The full release size stays separate from the labelled download size',
     )
-    await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
       await evaluate(`document.querySelector('.release-row ul').textContent.includes('01.mkv')`),
       'Selected filenames can be inspected before download',
@@ -2545,6 +2675,13 @@ try {
         await evaluate(`[...document.querySelectorAll('.details-season-disclosure')].every(details => !details.open)`),
         'Seasons start compact',
       )
+      assert.deepEqual(
+        await evaluate(
+          `(() => { const body = document.querySelector('.anime-details-body'); return { parts: body.querySelectorAll('.details-cour').length, releases: body.querySelectorAll('.release-row').length, files: body.querySelectorAll('.release-row ul[aria-label$=" files"] li').length } })()`,
+        ),
+        { parts: 0, releases: 0, files: 0 },
+        'Collapsed seasons hold none of their parts, releases or files',
+      )
       assert.ok(
         await evaluate(
           `[...document.querySelectorAll('.details-season-disclosure > summary')].every(summary => summary.getClientRects().length && summary.textContent.includes('Your release') && summary.querySelector('strong')?.textContent)`,
@@ -2580,10 +2717,105 @@ try {
         await evaluate(`document.querySelector('.details-cour .release-row').getClientRects().length > 0`),
         'Cour expansion exposes the real release and download controls',
       )
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.details-cour')].map(part => ({ releases: part.querySelectorAll('.release-row').length, files: part.querySelectorAll('ul[aria-label$=" files"] li').length }))`,
+        ),
+        [
+          { releases: 1, files: 0 },
+          { releases: 0, files: 0 },
+        ],
+        'An expanded part mounts its releases, a collapsed one none, and file lists wait to be expanded',
+      )
+      await evaluate(`document.querySelector('.details-cour .release-row details > summary').focus()`)
+      await key('Enter')
+      await wait(`document.querySelector('.details-cour .release-row details').open`)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.details-cour .release-row ul[aria-label="sam selected files"] li')].map(file => file.textContent)`,
+        ),
+        ['01.mkv120 B'],
+        'Expanding a file list mounts its files',
+      )
       await capture(`details-cour-${width}`)
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
+      // What the first committed frame shows, read before the browser paints it: the observer runs once React has
+      // committed the dialog and its layout effects, ahead of any timer or animation frame.
+      const landing = await evaluate<{ seasons: number; open: boolean; inView: boolean; focused: boolean }>(
+        `new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            const body = document.querySelector('.anime-details-body')
+            if (!body) return
+            observer.disconnect()
+            const section = body.querySelectorAll('.details-season')[3]
+            const frame = body.getBoundingClientRect()
+            const box = section?.getBoundingClientRect()
+            resolve({
+              seasons: body.querySelectorAll('.details-season').length,
+              open: Boolean(section?.querySelector(':scope > .details-season-disclosure').open),
+              // At the top of the body, or as near it as the body scrolls.
+              inView:
+                Boolean(box) &&
+                box.top >= frame.top - 1 &&
+                box.top < frame.bottom &&
+                (box.top - frame.top <= 1 || body.scrollTop >= body.scrollHeight - body.clientHeight - 1),
+              focused: document.activeElement === section,
+            })
+          })
+          observer.observe(document.body, { childList: true, subtree: true })
+          document.querySelectorAll('.library-card-seasons .season-badge')[3].click()
+        })`,
+      )
+      assert.deepEqual(
+        landing,
+        { seasons: 4, open: true, inView: true, focused: true },
+        'A season badge opens Details on its season, expanded and in view, on the first frame',
+      )
+      assert.deepEqual(
+        await evaluate(
+          `(() => { const dialog = document.querySelector('dialog[open]'); const blurred = [dialog, ...dialog.querySelectorAll('*')].filter(element => getComputedStyle(element).backdropFilter !== 'none'); const backdrop = getComputedStyle(document.querySelector('.details-backdrop')); return { blurred: blurred.map(element => element.classList[0]), fades: backdrop.transitionProperty } })()`,
+        ),
+        { blurred: ['details-backdrop'], fades: 'opacity' },
+        'Details have one static backdrop blur, and their backdrop fades by opacity alone',
+      )
+      await key('Escape')
+      await wait(`!document.querySelector('dialog[open]')`)
     }
+    // Download activity opens its season and the part holding its release, which mount for it, and leaves the rest.
+    progressOverrides = {
+      'record-part': {
+        ...progressFor(),
+        record_id: 'record-part',
+        source_hash: 'a'.repeat(40),
+        native_id: 'a'.repeat(40),
+        season: 4,
+        part: 'Cour 2',
+        release_group: 'sam',
+        associations: [{ key: 'Sonarr:overview:4', release: 1 }],
+      },
+    }
+    await reload()
+    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+    await click('Details')
+    await wait(`document.querySelectorAll('.details-season-disclosure')[3]?.querySelectorAll('.details-cour')[1]?.open`)
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const seasons = [...document.querySelectorAll('.details-season-disclosure')]; return { seasons: seasons.map(season => season.open), parts: [...seasons[3].querySelectorAll('.details-cour')].map(part => ({ open: part.open, releases: part.querySelectorAll('.release-row').length, progress: part.querySelectorAll('.release-row [role="progressbar"]').length })) } })()`,
+      ),
+      {
+        seasons: [false, false, false, true],
+        parts: [
+          { open: false, releases: 0, progress: 0 },
+          { open: true, releases: 1, progress: 1 },
+          { open: false, releases: 0, progress: 0 },
+        ],
+      },
+      'Download activity opens the season and the part of its release, mounted with their progress',
+    )
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    progressOverrides = null
     fixtureResults[2] = seasonResult({
       ...overviewFields(3, 2),
       status: 'partial',
@@ -2618,6 +2850,88 @@ try {
       'Not on SeaDex',
       'Unavailable cours remain in the overview',
     )
+
+    // Ignore and Restore for bulk show at once and send one request: neither the click nor the next status poll reads
+    // the results, the downloads or free space again.
+    const thirdSeason = `document.querySelectorAll('.details-season-disclosure')[2]`
+    const ignoreCour = `${thirdSeason}.querySelector('[aria-label="Ignore Cour 1 for bulk downloads and notifications"]')`
+    const courIgnored = (ignored: boolean) =>
+      `${ignoreCour}.getAttribute('aria-pressed') === '${ignored}' && ${ignoreCour}.textContent === '${ignored ? 'Cour 1 ignored for bulk' : 'Ignore Cour 1 for bulk'}'`
+    const toastSays = (text: string) =>
+      `[...document.querySelectorAll('[role="status"], [role="alert"]')].some(toast => toast.textContent.includes(${JSON.stringify(text)}))`
+    // Download progress keeps its own 3-second poll, which showing the tab also fires, so it is not counted here.
+    const ruleReads = ['/api/exclusions', '/api/results', '/api/download-space']
+    const askedSinceRule = (start: number) =>
+      ruleReads.map(path => apiRequests.slice(start).filter(request => request.path === path).length)
+    await evaluate(
+      `(() => { const cour = ${thirdSeason}.querySelector('.details-cour'); if (!cour.open) cour.querySelector('summary').click() })()`,
+    )
+    await wait(ignoreCour)
+    let answerRule!: () => void
+    exclusionHeld = new Promise<void>(resolve => {
+      answerRule = resolve
+    })
+    let ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(courIgnored(true))
+    assert.equal(
+      apiRequests.slice(ruleRequestsBefore).find(request => request.path === '/api/exclusions')?.answered,
+      false,
+      'The cour shows ignored before the server answers',
+    )
+    answerRule()
+    exclusionHeld = null
+    await wait(toastSays('Cour 1 ignored for bulk downloads and notifications'))
+    assert.deepEqual(exclusionRequests.at(-1), {
+      library_key: example.library_key,
+      season: 3,
+      part: 'Cour 1',
+      excluded: true,
+    })
+    await pollStatusNow()
+    assert.deepEqual(
+      askedSinceRule(ruleRequestsBefore),
+      [1, 0, 0],
+      'One ignore request, and no results or free-space read, across the next status poll',
+    )
+    assert.ok(await evaluate(courIgnored(true)), 'The cour stays ignored after the status poll')
+
+    ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(courIgnored(false))
+    await wait(toastSays('Cour 1 restored for bulk downloads and notifications'))
+    await pollStatusNow()
+    assert.deepEqual(
+      askedSinceRule(ruleRequestsBefore),
+      [1, 0, 0],
+      'One restore request, and no results or free-space read, across the next status poll',
+    )
+
+    // A refused rule is taken back without reading the results.
+    failExclusion = true
+    ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(`${toastSays('Could not update the exclusion')} && ${courIgnored(false)} && !${ignoreCour}.disabled`)
+    assert.deepEqual(askedSinceRule(ruleRequestsBefore), [1, 0, 0], 'A refused ignore is taken back without a reload')
+    failExclusion = false
+
+    // While a scan runs, other titles change under the rule, so the results are read again after it.
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(courIgnored(true))
+    for (let attempt = 0; attempt < 150 && !askedSinceRule(ruleRequestsBefore)[1]; attempt++) await pause(20)
+    assert.ok(askedSinceRule(ruleRequestsBefore)[1] > 0, 'An ignore during a scan reads the results again')
+    assert.ok(await evaluate(courIgnored(true)), 'The results read again keep the cour ignored')
+    statusOverrides = {}
+    await pollStatusNow()
+    await wait(`!${ignoreCour}.disabled`)
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(`${courIgnored(false)} && !${ignoreCour}.disabled`)
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
+    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+    console.log('PASS Ignore and Restore for bulk show at once with one request and no reads across the next poll')
     await key('Escape')
     // A single-part season whose only part SeaDex offers nothing for says why in its release details, and a cour
     // whose files have no recorded size claims no size change on the card or in bulk review.
@@ -2631,6 +2945,7 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
+    await evaluate(`document.querySelectorAll('.details-season-disclosure > summary')[1].click()`)
     assert.ok(
       await evaluate(
         `document.querySelectorAll('.details-season-disclosure')[1].querySelector('.details-season-content').textContent.includes('Not listed on seadex.moe.')`,
@@ -5078,8 +5393,16 @@ try {
       `(() => { const card = [...document.querySelectorAll('article')].find(card => card.textContent.includes(${JSON.stringify(example.title)})); [...card.querySelectorAll('button')].find(button => button.textContent.trim() === 'Details').click() })()`,
     )
     await wait(`document.querySelector('.release-identity')`)
+    // A season mounts its parts, and a part its releases, once it opens.
     await evaluate(
-      `document.querySelectorAll('.details-season-disclosure, .details-cour').forEach(details => { details.open = true })`,
+      `document.querySelectorAll('.details-season-disclosure').forEach(details => { details.open = true })`,
+    )
+    await wait(
+      `[...document.querySelectorAll('.details-season-disclosure')].every(details => details.querySelector('.details-season-content'))`,
+    )
+    await evaluate(`document.querySelectorAll('.details-cour').forEach(details => { details.open = true })`)
+    await wait(
+      `[...document.querySelectorAll('.details-cour')].every(details => details.querySelector('.details-cour-content'))`,
     )
     const releaseGeometry = await evaluate<
       { width: number; scrollWidth: number; groupWidth: number; groupScrollWidth: number; tagWidths: number[] }[]
@@ -5206,6 +5529,7 @@ try {
     await wait(`document.querySelectorAll('dialog[open]').length === 1`)
     assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: [200, 201] })
     assert.ok(scanRequests.length > beforeSave, 'Saving a season mapping starts a scan')
+    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Saving a match rescans only that title')
     await key('Escape')
 
     fixtureResults[1] = {
@@ -5221,14 +5545,21 @@ try {
     await reload()
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
+    await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
+    await evaluate(
+      `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+    )
     await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
     assert.ok(await evaluate(`document.querySelector('a[aria-label^="Season 2 on AniList"]').href.endsWith('/200')`))
     await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
     await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`), 2)
+    const beforeRestore = scanRequests.length
     await click('Use automatic match')
     await wait(`document.querySelectorAll('dialog[open]').length === 1`)
     assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: null })
+    assert.equal(scanRequests.length, beforeRestore + 1, 'Restoring automatic matching starts a scan')
+    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Restoring a match rescans only that title')
     await key('Escape')
   }
   console.log('PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px')

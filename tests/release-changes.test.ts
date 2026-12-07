@@ -9,15 +9,26 @@ import {
   recordReleaseChanges,
   restoreReleaseChanges,
   reviewReleaseChanges,
-  withReleaseChanges,
+  unseenReleaseChanges,
 } from '../server/release-changes.js'
 import { normalizeResults } from '../server/result-model.js'
 import { buildScanHistoryEntry, loadScanHistory, recordScanHistory } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { groupResults } from '../frontend/src/utils.js'
-import { groupReleaseChanges, latestReleaseChange } from '../frontend/src/release-changes.js'
+import {
+  groupReleaseChanges,
+  latestReleaseChange,
+  withChangesRestored,
+  withChangesReviewed,
+} from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+
+/** The results with the unseen release changes the file holds for each, as readers are given them. */
+function withReleaseChanges(results: ResultItem[], file: string): ResultItem[] {
+  const changes = loadReleaseChanges(file)
+  return results.map(result => ({ ...result, unseen_changes: unseenReleaseChanges(changes, result) || [] }))
+}
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -245,6 +256,20 @@ test('first scan establishes a baseline and unseen events survive unchanged scan
     assert.equal(Object.keys(loadReleaseChanges(file)).length, 1)
   }))
 
+test('a scan keeps the stored list of every season it adds nothing to', () =>
+  fixture(file => {
+    const second = { key: 'Sonarr:2:1:Group A', library_key: 'Sonarr:item2', anilist_id: 2 }
+    const old = [result(), result(second)]
+    const next = old.map(item => ({ ...item, releases: [release(), alternative] }))
+    recordReleaseChanges(compareScans(old, next), file)
+    const before = loadReleaseChanges(file)
+    const newest = [result({ releases: [release({ quality: '2160p' }), alternative] }), next[1]]
+    recordReleaseChanges(compareScans(next, newest), file)
+    const after = loadReleaseChanges(file)
+    assert.equal(after[releaseResultIdentity(newest[0])].length, 2)
+    assert.equal(after[releaseResultIdentity(newest[1])], before[releaseResultIdentity(next[1])])
+  }))
+
 test('reviewing a snapshot never clears events from a later scan, and unchanged scans stay reviewed', () =>
   fixture(file => {
     const old = result(),
@@ -290,6 +315,33 @@ test('undoing a review restores exactly the reviewed changes, once, beside newer
     const unseen = withReleaseChanges([newest], file)[0].unseen_changes!
     assert.equal(unseen.length, 2, 'The newer change stays and the reviewed one comes back')
     assert.ok(unseen.some(change => change.id === reviewed[0].id))
+  }))
+
+test('the library marks changes reviewed and undoes it as the server does, keeping every other title as it was', () =>
+  fixture(file => {
+    const old = [result(), result({ key: 'Sonarr:2:1:Group A', library_key: 'Sonarr:item2', anilist_id: 2 })]
+    const next = old.map(item => ({ ...item, releases: [release(), alternative] }))
+    recordReleaseChanges(compareScans(old, next), file, '2026-01-01T00:00:00.000Z')
+    const newest = next.map(item => ({ ...item, releases: [release({ quality: '2160p' }), alternative] }))
+    recordReleaseChanges(compareScans(next, newest), file, '2026-01-02T00:00:00.000Z')
+    const shown = withReleaseChanges(newest, file)
+    const [first, second] = shown.map(item => item.unseen_changes!)
+    assert.deepEqual([first.length, second.length], [2, 2])
+
+    const ids = [first[0].id]
+    reviewReleaseChanges(ids, file)
+    const reviewed = withChangesReviewed(shown, ids)
+    assert.deepEqual(reviewed, withReleaseChanges(newest, file), 'The shown results match what the server reads')
+    assert.equal(reviewed[1], shown[1], 'A title with no reviewed change keeps its result')
+    assert.equal(withChangesReviewed(reviewed, ids), reviewed, 'Reviewing nothing new keeps the results')
+
+    const entries = [{ key: releaseResultIdentity(shown[0]), change: first[0] }]
+    restoreReleaseChanges(entries, file)
+    const restored = withChangesRestored(reviewed, entries)
+    assert.deepEqual(restored, withReleaseChanges(newest, file), 'Undo puts the change back where the server does')
+    assert.deepEqual(restored, shown)
+    assert.equal(restored[1], shown[1], 'A title with no restored change keeps its result')
+    assert.equal(withChangesRestored(restored, entries), restored, 'A repeated undo adds nothing twice')
   }))
 
 test('a title re-added under a new item ID keeps the release changes it had not reviewed', () =>

@@ -1399,18 +1399,17 @@ details[open] > summary .disclosure-chevron {
   margin: 0;
 }
 
+/* Details' only backdrop blur. The blur stays put and the layer fades: animating the blur radius re-blurs the whole
+   page every frame. */
 .details-backdrop {
   opacity: 0;
-  backdrop-filter: blur(0);
-  transition:
-    backdrop-filter 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: opacity, backdrop-filter;
+  backdrop-filter: blur(4px);
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity;
 }
 
 .details-backdrop-visible {
   opacity: 1;
-  backdrop-filter: blur(4px);
 }
 
 .app-scrollbar::-webkit-scrollbar,

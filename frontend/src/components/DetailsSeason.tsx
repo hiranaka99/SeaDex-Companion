@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { mismatchedGroups } from '../../../shared/release-ownership'
 import type { ResultItem } from '../types'
 import { seasonUnavailableText, unavailableText, type ReleasePart } from '../release-status'
@@ -7,9 +7,9 @@ import type { Dispatch, SeasonView } from '../release-actions'
 import Icon from './Icons'
 import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
+import LazyDetails from './LazyDetails'
 import { detailsSeasonName } from '../utils'
 
-import { releaseIdentity } from '../../../shared/releases'
 import { seasonParts } from '../../../shared/season-parts'
 import { partStatus, seasonStatus } from '../../../shared/season-status'
 
@@ -45,14 +45,22 @@ interface Props {
   view: SeasonView
   dispatch: Dispatch
   ruleBusy: string
-  onToggleExclusion: (part: string, excluded: boolean) => void
-  onCorrectMatch: () => void
-  onCorrectTitleMatch: () => void
-  /** Starts expanded: the only season of a title, or one that needs a decision. Later changes never collapse it. */
+  /** Stable, like every callback here, so a season whose view did not change skips the render. */
+  onToggleExclusion: (season: ResultItem, part: string, excluded: boolean) => void
+  /** Opens manual matching for this season, or for the whole title when given none. */
+  onCorrectMatch: (season: ResultItem | null) => void
+  /**
+   * Starts expanded, its contents mounted on the first frame: the only season of a title, or one that needs a decision.
+   * Later changes never collapse it. A collapsed season mounts its contents only once it opens.
+   */
   defaultOpen: boolean
 }
 
-export default function DetailsSeason({
+/**
+ * One season of a title's Release details. Memoized: the card's release actions keep a season's view while nothing it
+ * shows changed, so a Torrent/Usenet pick or a live update of another season does not render this one again.
+ */
+export default memo(function DetailsSeason({
   sectionId,
   r,
   view,
@@ -60,10 +68,8 @@ export default function DetailsSeason({
   ruleBusy,
   onToggleExclusion,
   onCorrectMatch,
-  onCorrectTitleMatch,
   defaultOpen,
 }: Props) {
-  const root = useRef<HTMLElement>(null)
   const [initiallyOpen] = useState(defaultOpen)
   const parts = seasonParts(r)
   const namedParts = parts.filter(part => part.key)
@@ -83,24 +89,13 @@ export default function DetailsSeason({
   const seasonUnavailable = seasonUnavailableText(r)
   // Parts are ignored only where they have releases for bulk downloads to leave out.
   const ignoredParts = parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name)
+  // Download activity opens the season and the parts holding its releases, mounting them if they never were.
   const activeReleases = view.activeReleases.join(',')
+  const active = new Set(view.activeReleases)
   // An open season's Usenet availability is observed; one that starts open may never fire a toggle event.
   useEffect(() => {
     if (initiallyOpen) void dispatch({ type: 'season', key: r.key, open: true })
   }, [])
-
-  useEffect(() => {
-    if (!activeReleases || !root.current) return
-    root.current.querySelector<HTMLDetailsElement>('.details-season-disclosure')!.open = true
-    for (const index of activeReleases.split(',')) {
-      let parent: HTMLElement | null =
-        root.current.querySelector(`[data-release-index="${index}"]`)?.parentElement || null
-      while (parent && parent !== root.current) {
-        if (parent instanceof HTMLDetailsElement) parent.open = true
-        parent = parent.parentElement
-      }
-    }
-  }, [activeReleases])
 
   const exclusion = (part = '') => {
     const excluded = ignored || Boolean(part && parts.find(found => found.key === part)?.ignored)
@@ -128,7 +123,7 @@ export default function DetailsSeason({
           aria-label={`Ignore ${name} for bulk downloads and notifications`}
           aria-describedby={blockedReason ? `${sectionId}-rule-${part || 'season'}` : undefined}
           disabled={!r.library_key || Boolean(ruleBusy) || Boolean(part && ignored)}
-          onClick={() => onToggleExclusion(part, !excluded)}
+          onClick={() => onToggleExclusion(r, part, !excluded)}
         >
           <Icon name="ban" size={15} />
           {excluded ? `${name} ignored for bulk` : `Ignore ${name} for bulk`}
@@ -145,7 +140,7 @@ export default function DetailsSeason({
   const renderReleases = (releases: ReleasePart['releases']) => (
     <div className="flex min-w-0 flex-col gap-3">
       {releases.map(({ release, index }) => (
-        <div key={releaseIdentity(release)} data-release-index={index}>
+        <div key={view.rows[index].identity} data-release-index={index}>
           <ReleaseDetails result={r} release={release} row={view.rows[index]} dispatch={dispatch} />
         </div>
       ))}
@@ -193,81 +188,85 @@ export default function DetailsSeason({
 
   return (
     <section
-      ref={root}
       id={sectionId}
       tabIndex={-1}
       className="details-season min-w-0"
       aria-label={seasonName}
       data-needs-review={precise.kind === 'review' || undefined}
     >
-      <details
+      <LazyDetails
         className="details-season-disclosure"
         open={initiallyOpen || undefined}
+        reveal={activeReleases}
         onToggle={event => {
           // A cour's or a release's own disclosure is not the season's.
           if (event.target !== event.currentTarget) return
           void dispatch({ type: 'season', key: r.key, open: event.currentTarget.open })
         }}
-      >
-        <summary
-          className="details-summary cursor-pointer"
-          // A short name for the control; the ownership lines are its description.
-          aria-label={`${seasonName}: ${precise.label}`}
-          aria-describedby={ownershipId}
-        >
-          <span className="details-summary-title">
-            <span className="details-season-name">{seasonName}</span>
-            <DetailsReading reading={precise} />
-          </span>
-          <span id={ownershipId} className="details-summary-body">
-            {split && r.precise_part_ownership ? (
-              <span className="details-current-release">
-                Your releases:
-                <span className="details-owned-cours">
-                  {namedParts.map(part => {
-                    const status = partStatuses.get(part.key)!
-                    const owned = part.partialHolders.join(', ') || 'None found'
-                    return (
-                      <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
-                        <Icon
-                          name={PRECISE_ICONS[status.kind]}
-                          size={13}
-                          className={cx('details-owned-cour-glyph', PRECISE_TONES[status.kind])}
-                        />
-                        <span className="sr-only">{status.label}, </span>
-                        <span className="details-owned-cour-text">
-                          {part.name}: <strong>{owned}</strong>
+        summary={
+          <summary
+            className="details-summary cursor-pointer"
+            // A short name for the control; the ownership lines are its description.
+            aria-label={`${seasonName}: ${precise.label}`}
+            aria-describedby={ownershipId}
+          >
+            <span className="details-summary-title">
+              <span className="details-season-name">{seasonName}</span>
+              <DetailsReading reading={precise} />
+            </span>
+            <span id={ownershipId} className="details-summary-body">
+              {split && r.precise_part_ownership ? (
+                <span className="details-current-release">
+                  Your releases:
+                  <span className="details-owned-cours">
+                    {namedParts.map(part => {
+                      const status = partStatuses.get(part.key)!
+                      const owned = part.partialHolders.join(', ') || 'None found'
+                      return (
+                        <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
+                          <Icon
+                            name={PRECISE_ICONS[status.kind]}
+                            size={13}
+                            className={cx('details-owned-cour-glyph', PRECISE_TONES[status.kind])}
+                          />
+                          <span className="sr-only">{status.label}, </span>
+                          <span className="details-owned-cour-text">
+                            {part.name}: <strong>{owned}</strong>
+                          </span>
                         </span>
-                      </span>
-                    )
-                  })}
+                      )
+                    })}
+                  </span>
                 </span>
-              </span>
-            ) : (
-              <CurrentRelease groups={r.have} unscoped={split} />
-            )}
-            {(r.missing_episode_count || 0) > 0 && (
-              <span className="details-summary-note text-warn">
-                {r.missing_episode_count} episode{r.missing_episode_count === 1 ? '' : 's'} missing
-              </span>
-            )}
-            {mismatched.length > 0 && (
-              <span className="details-summary-note text-warn">
-                Your {mismatched.join(', ')} files differ from the listed release
-              </span>
-            )}
-            {view.manualOnly.season && manualNote}
-            {r.season_mapping_override && <span className="details-summary-note text-muted">Manual season match</span>}
-            {ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
-            {!ignored && ignoredParts.length > 0 && (
-              <span className="details-summary-note text-warn">Ignored for bulk: {ignoredParts.join(', ')}</span>
-            )}
-            {activeReleases && (
-              <span className="details-summary-note text-accent-bright">Download activity · expand for controls</span>
-            )}
-          </span>
-          <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
-        </summary>
+              ) : (
+                <CurrentRelease groups={r.have} unscoped={split} />
+              )}
+              {(r.missing_episode_count || 0) > 0 && (
+                <span className="details-summary-note text-warn">
+                  {r.missing_episode_count} episode{r.missing_episode_count === 1 ? '' : 's'} missing
+                </span>
+              )}
+              {mismatched.length > 0 && (
+                <span className="details-summary-note text-warn">
+                  Your {mismatched.join(', ')} files differ from the listed release
+                </span>
+              )}
+              {view.manualOnly.season && manualNote}
+              {r.season_mapping_override && (
+                <span className="details-summary-note text-muted">Manual season match</span>
+              )}
+              {ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+              {!ignored && ignoredParts.length > 0 && (
+                <span className="details-summary-note text-warn">Ignored for bulk: {ignoredParts.join(', ')}</span>
+              )}
+              {activeReleases && (
+                <span className="details-summary-note text-accent-bright">Download activity · expand for controls</span>
+              )}
+            </span>
+            <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
+          </summary>
+        }
+      >
         <div className="details-season-content">
           {view.availabilityError && (
             <p className="mb-3 text-xs text-warn wrap-anywhere" role="alert">
@@ -292,7 +291,7 @@ export default function DetailsSeason({
                   'mt-3 min-h-11 border-transparent bg-accent px-3 text-xs text-on-accent enabled:hover:bg-accent-bright',
                 )}
                 disabled={!r.library_key || Boolean(ruleBusy)}
-                onClick={seasonMatch ? onCorrectMatch : onCorrectTitleMatch}
+                onClick={() => onCorrectMatch(seasonMatch ? r : null)}
                 aria-label={matchLabel}
               >
                 <Icon name="search" size={15} />
@@ -337,29 +336,32 @@ export default function DetailsSeason({
             const partIgnored = part.ignored && !ignored
             const unavailable = unavailableText(r, part)
             return (
-              <details
+              <LazyDetails
                 id={`${sectionId}-cour-${partIndex}`}
                 key={part.key}
                 className="details-cour"
                 // A season that opens for a decision opens the cours holding it too, the same as "Review upgrade".
                 open={(initiallyOpen && needsAction) || undefined}
+                reveal={part.releases.some(({ index }) => active.has(index)) ? activeReleases : ''}
                 aria-label={`${seasonName} · ${part.name}`}
                 data-needs-action={needsAction || undefined}
-              >
-                <summary className="details-summary cursor-pointer" aria-label={`${part.name}: ${partStatus.label}`}>
-                  <span className="details-summary-title">
-                    <span className="details-season-name">{part.name}</span>
-                    <DetailsReading reading={partStatus} />
-                  </span>
-                  {/* The season summary above already names the files of every part. */}
-                  {(partIgnored || partManual) && (
-                    <span className="details-summary-body">
-                      {partManual && manualNote}
-                      {partIgnored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+                summary={
+                  <summary className="details-summary cursor-pointer" aria-label={`${part.name}: ${partStatus.label}`}>
+                    <span className="details-summary-title">
+                      <span className="details-season-name">{part.name}</span>
+                      <DetailsReading reading={partStatus} />
                     </span>
-                  )}
-                  <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
-                </summary>
+                    {/* The season summary above already names the files of every part. */}
+                    {(partIgnored || partManual) && (
+                      <span className="details-summary-body">
+                        {partManual && manualNote}
+                        {partIgnored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+                      </span>
+                    )}
+                    <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
+                  </summary>
+                }
+              >
                 <div className="details-cour-content">
                   {unavailable && <p className="mb-3 text-sm text-muted wrap-anywhere">{unavailable}</p>}
                   {part.releases.length === 0 && !unavailable && (
@@ -383,7 +385,7 @@ export default function DetailsSeason({
                     {exclusion(part.key)}
                   </div>
                 </div>
-              </details>
+              </LazyDetails>
             )
           })}
           <div
@@ -400,7 +402,7 @@ export default function DetailsSeason({
                   'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink',
                 )}
                 disabled={!r.library_key || Boolean(ruleBusy)}
-                onClick={onCorrectMatch}
+                onClick={() => onCorrectMatch(r)}
                 aria-label={`${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`}
               >
                 <Icon name="refresh" size={15} />
@@ -410,7 +412,7 @@ export default function DetailsSeason({
             {exclusion()}
           </div>
         </div>
-      </details>
+      </LazyDetails>
     </section>
   )
-}
+})

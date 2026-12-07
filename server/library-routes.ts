@@ -12,11 +12,29 @@ import { getState, setState } from './scan-state.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
-import type { ReleaseChange, ResultsResponse, ScannedDataInfo } from '../shared/contracts.js'
+import type {
+  IgnoreRuleChange,
+  ReleaseChange,
+  ReleaseChangeRestore,
+  ReleaseChangeReview,
+  ResultsMutation,
+  ResultsResponse,
+  ScannedDataInfo,
+} from '../shared/contracts.js'
 
 /** Matches feed the running scan, so they only change between scans. */
 function requireIdleScan(): void {
   if (getState().running) throw new HttpError(409, 'Wait for the current scan to finish before changing a match')
+}
+
+/**
+ * Makes a change to what the results read, such as marking release changes reviewed, and answers it with the results
+ * revisions just before and after it. The change runs synchronously, so nothing else moves the results in between.
+ */
+function resultsChange<T extends object>(change: () => T): T & ResultsMutation {
+  const previous = resultsRevision()
+  const answer = change()
+  return { ok: true, ...answer, previous_results_revision: previous, results_revision: resultsRevision() }
 }
 
 /** The library results, kept serialized and compressed per results revision. */
@@ -91,12 +109,15 @@ export const libraryRoutes: Route[] = [
     ) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
-    setExclusion(libraryKey, season, part, excluded)
+    const answer = resultsChange(() => {
+      setExclusion(libraryKey, season, part, excluded)
+      return { excluded }
+    }) satisfies IgnoreRuleChange
     log(
       'INFO',
       `${excluded ? 'Ignored' : 'Restored'} ${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''} for bulk downloads and notifications`,
     )
-    sendJson(response, 200, { ok: true, excluded })
+    sendJson(response, 200, answer)
   }),
   route('POST', '/api/release-changes/review', async ({ request, response }) => {
     const { ids } = await readJson(request)
@@ -106,7 +127,11 @@ export const libraryRoutes: Route[] = [
     ) {
       throw new HttpError(400, 'Provide the change IDs to mark reviewed')
     }
-    sendJson(response, 200, { ok: true, reviewed: reviewReleaseChanges(ids) })
+    sendJson(
+      response,
+      200,
+      resultsChange(() => ({ reviewed: reviewReleaseChanges(ids) })) satisfies ReleaseChangeReview,
+    )
   }),
   route('POST', '/api/release-changes/restore', async ({ request, response }) => {
     const { changes } = await readJson(request)
@@ -124,10 +149,13 @@ export const libraryRoutes: Route[] = [
     ) {
       throw new HttpError(400, 'Provide the reviewed changes to restore')
     }
-    sendJson(response, 200, {
-      ok: true,
-      restored: restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[]),
-    })
+    sendJson(
+      response,
+      200,
+      resultsChange(() => ({
+        restored: restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[]),
+      })) satisfies ReleaseChangeRestore,
+    )
   }),
   route('GET', '/api/scanned-data', ({ response }) => {
     const cache = anilistRuntime().cacheInfo()
