@@ -57,35 +57,30 @@ const revisions = runRevision()
  * and a commit puts what it wrote here instead of reading it back.
  */
 let savedResults: { stamp: string; value: SavedResults | null } | null = null
-/** What the results file holds besides the results themselves. */
-interface SavedMetadata {
+
+/**
+ * What the results file holds besides the results themselves, and saves ahead of them: when the results were
+ * computed, how many there are, and the signatures of the settings they were computed under.
+ */
+interface SavedHead {
+  last_run: string | null
   /** How many results the file holds. */
   count: number
-  last_run: string | null
-  /** Whether the file is missing or holds results of the saved shape. */
+  settings?: ResultSettings
+}
+
+/** The head, and whether the file is missing or holds results of the saved shape. */
+interface SavedMetadata extends SavedHead {
   valid: boolean
-  settings?: ResultSettings
 }
 
 /**
- * The results file's metadata, kept until the file changes. Configuration and the status poll ask for it often, and
- * the file can be many megabytes: it is parsed again only after it changed, and a commit or clear puts what it wrote
- * here instead of reading it back.
+ * What is known of one version of the results file besides its results. The head is read from the file's first
+ * bytes, without parsing the results, for the status poll every few seconds; the metadata takes parsing the whole
+ * file, which can be many megabytes, and answers the scanned-data settings. Each is read at most once per version of the file,
+ * and a commit or clear puts what it wrote here instead of reading it back.
  */
-let savedMetadata: { stamp: string; value: SavedMetadata } | null = null
-
-/** What the status poll needs of the results file: when the results were computed, how many, and their settings. */
-interface SavedHead {
-  count: number
-  last_run: string | null
-  settings?: ResultSettings
-}
-
-/**
- * The results file's head, kept until the file changes. The file saves it ahead of the results, so it is read from
- * the file's first bytes without parsing the results; a file saved before the head was, is read whole once instead.
- */
-let savedHead: { stamp: string; value: SavedHead } | null = null
+let savedInfo: { stamp: string; head?: SavedHead; metadata?: SavedMetadata } | null = null
 /** How much of the results file is read for its head; the settings signatures are well under this. */
 const HEAD_BYTES = 64 * 1024
 /** A result's view, with what it was read under: the rules and changes, and what they said of this result. */
@@ -217,12 +212,8 @@ export async function commitResults(
   const stamp = await writeJsonAtomicAsync(RESULTS_FILE, headFirst(saved))
   if (stamp === null) return
   savedResults = { stamp, value: saved }
-  savedHead = { stamp, value: { count: saved.results.length, last_run: lastRun, ...(settings ? { settings } : {}) } }
-  // The status poll asks for these right after a scan; they are known here without reading the file back.
-  savedMetadata = {
-    stamp,
-    value: { count: saved.results.length, last_run: lastRun, valid: true, ...(settings ? { settings } : {}) },
-  }
+  // The status poll asks for the head right after a scan; it is known here without reading the file back.
+  savedInfo = { stamp, metadata: { ...headOf(saved), valid: true } }
   published = null
   revisions.bump()
 }
@@ -235,20 +226,38 @@ function loadSaved(): SavedResults | null {
 }
 
 /** The results as the file saves them: the head first, so a reader of the head never reads the results. */
-function headFirst({ results, last_run, settings }: SavedResults): JsonObject {
-  return { last_run, count: results.length, ...(settings ? { settings } : {}), results }
+function headFirst(saved: SavedResults): JsonObject {
+  return { ...headOf(saved), results: saved.results }
 }
 
-/** The results file's head, read again only after the file changed. */
-function loadHead(): SavedHead {
+function headOf({ results, last_run, settings }: SavedResults): SavedHead {
+  return { last_run, count: results.length, ...(settings ? { settings } : {}) }
+}
+
+/** What is known of the results file as it is now, emptied when the file changed. */
+function currentInfo(): NonNullable<typeof savedInfo> {
   // Stamped before reading, so a file replaced during the read is read again next time.
   const stamp = fileVersion(RESULTS_FILE)
-  if (savedHead?.stamp !== stamp) savedHead = { stamp, value: readHead() ?? headOf(loadMetadata()) }
-  return savedHead.value
+  if (savedInfo?.stamp !== stamp) savedInfo = { stamp }
+  return savedInfo
 }
 
-function headOf({ count, last_run, settings }: SavedMetadata): SavedHead {
-  return { count, last_run, ...(settings ? { settings } : {}) }
+/** The results file's head: from its metadata when known, otherwise from its first bytes, or the whole file. */
+function loadHead(): SavedHead {
+  const info = currentInfo()
+  // A file saved before the head was, is read whole once instead.
+  info.head ??= info.metadata ?? readHead() ?? metadataOf(info)
+  return info.head
+}
+
+/** The results file's metadata, parsed again only after the file changed. */
+function loadMetadata(): SavedMetadata {
+  return metadataOf(currentInfo())
+}
+
+function metadataOf(info: NonNullable<typeof savedInfo>): SavedMetadata {
+  info.metadata ??= readMetadata()
+  return info.metadata
 }
 
 /** The head saved ahead of the results, or null when the file is missing or does not start with one. */
@@ -266,7 +275,7 @@ function readHead(): SavedHead | null {
     return null
   }
   // A quote inside a JSON string is escaped, so the first unescaped "results" key after a comma is the file's own.
-  const results = /,s*"results"s*:/.exec(text)
+  const results = /,\s*"results"\s*:/.exec(text)
   if (!results) return null
   let head: unknown
   try {
@@ -276,7 +285,7 @@ function readHead(): SavedHead | null {
   }
   if (!isRecord(head) || !Number.isInteger(head.count) || (head.last_run !== null && typeof head.last_run !== 'string'))
     return null
-  return { count: head.count as number, last_run: head.last_run, ...settingsOf(head) }
+  return { last_run: head.last_run, count: head.count as number, ...settingsOf(head) }
 }
 
 /** The results file, when it holds a list of results. */
@@ -309,26 +318,18 @@ function settingsOf(saved: JsonObject): { settings?: ResultSettings } {
   }
 }
 
-/** The results file's metadata, parsed again only after the file changed. */
-function loadMetadata(): SavedMetadata {
-  // Stamped before reading, so a file replaced during the read is read again next time.
-  const stamp = fileVersion(RESULTS_FILE)
-  if (savedMetadata?.stamp !== stamp) savedMetadata = { stamp, value: readMetadata() }
-  return savedMetadata.value
-}
-
 function readMetadata(): SavedMetadata {
-  if (!existsSync(RESULTS_FILE)) return { count: 0, last_run: null, valid: true }
+  if (!existsSync(RESULTS_FILE)) return { last_run: null, count: 0, valid: true }
   let saved: unknown
   try {
     saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8'))
   } catch {
-    return { count: 0, last_run: null, valid: false }
+    return { last_run: null, count: 0, valid: false }
   }
-  if (!isRecord(saved) || !Array.isArray(saved.results)) return { count: 0, last_run: null, valid: false }
+  if (!isRecord(saved) || !Array.isArray(saved.results)) return { last_run: null, count: 0, valid: false }
   return {
-    count: saved.results.length,
     last_run: typeof saved.last_run === 'string' ? saved.last_run : null,
+    count: saved.results.length,
     valid: saved.last_run == null || typeof saved.last_run === 'string',
     ...settingsOf(saved),
   }
@@ -339,8 +340,7 @@ function readMetadata(): SavedMetadata {
  * without reading the results. The head is read again only after the file changed.
  */
 export function loadResultSettings(): { count: number; settings?: ResultSettings } {
-  const { count, settings } = loadHead()
-  return { count, ...(settings ? { settings } : {}) }
+  return loadHead()
 }
 
 /**
@@ -365,9 +365,8 @@ export function clearResults(): number {
   arrayViews = new WeakMap()
   published = null
   revisions.bump()
-  writeJsonAtomic(RESULTS_FILE, headFirst({ results: [], last_run: null }), true)
-  const stamp = fileVersion(RESULTS_FILE)
-  savedMetadata = { stamp, value: { count: 0, last_run: null, valid: true } }
-  savedHead = { stamp, value: { count: 0, last_run: null } }
+  const empty: SavedResults = { results: [], last_run: null }
+  writeJsonAtomic(RESULTS_FILE, headFirst(empty), true)
+  savedInfo = { stamp: fileVersion(RESULTS_FILE), metadata: { ...headOf(empty), valid: true } }
   return cleared
 }

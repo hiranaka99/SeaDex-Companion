@@ -201,6 +201,20 @@ test('the status reads the last run and stale settings from a saved results file
   await seedResults([])
 })
 
+test('the status reads the head of a pretty-printed results file without parsing its results', async () => {
+  // Clearing scanned data writes the file indented, one key per line. Results no reader can parse prove the head
+  // alone answered.
+  rmSync(RESULTS_FILE, { force: true })
+  writeFileSync(
+    RESULTS_FILE,
+    '{\n  "last_run": "2026-08-09T10:11:12.000Z",\n  "count": 1,\n  "settings": {\n    "assessment": "settings of an older version"\n  },\n  "results": [{"not json',
+  )
+  const status = await getStatus()
+  assert.equal(status.last_run, '2026-08-09T10:11:12.000Z')
+  assert.equal(status.settings_changed, true)
+  await seedResults([])
+})
+
 test('the status reads a results file saved with its results ahead of the last run', async () => {
   const season = seasonResult({ library_key: 'Sonarr:item1', season: 1 })
   rmSync(RESULTS_FILE, { force: true })
