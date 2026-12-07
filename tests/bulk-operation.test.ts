@@ -10,6 +10,10 @@ import {
   bulkOperationFailed,
   dismissBulkOperation,
   getBulkOperation,
+  getBulkReviewRequest,
+  isBulkOperationRunning,
+  isBulkOperationShown,
+  requestBulkReview,
   subscribeBulkOperation,
 } from '../frontend/src/bulk-operation.js'
 
@@ -220,6 +224,53 @@ test('a bulk cancellation reports its outcome, and a failed request reports the 
       failed: 2,
       message: 'Network down',
     })
+  } finally {
+    unsubscribe()
+    browser.restore()
+  }
+})
+
+test('progress ticks of a running batch leave whether it runs, shows and asks for a review unchanged', async () => {
+  let current = job(null, { finished: true })
+  const browser = fakeBrowser(() => current)
+  const unsubscribe = subscribeBulkOperation(() => {})
+  try {
+    await settle()
+    assert.equal(isBulkOperationRunning(), false)
+    bulkDownloadStarting()
+    current = job('ticking-job', { pending: [unit('a'), unit('b'), unit('c')] })
+    const finished = followDownloadJob('ticking-job')
+    await settle()
+    await settle()
+    const reviewRequest = getBulkReviewRequest()
+    assert.deepEqual([isBulkOperationRunning(), isBulkOperationShown()], [true, true])
+
+    const banner = getBulkOperation()
+    current = job('ticking-job', { added: [unit('a')], pending: [unit('b'), unit('c')] })
+    await browser.tick()
+    assert.notEqual(getBulkOperation(), banner, 'The banner follows the tick')
+    assert.equal(getBulkOperation().operation?.message, '1 sent · 2 pending')
+    assert.deepEqual(
+      [isBulkOperationRunning(), isBulkOperationShown(), getBulkReviewRequest()],
+      [true, true, reviewRequest],
+    )
+
+    current = job('ticking-job', { added: [unit('a'), unit('b')], pending: [unit('c')] })
+    await browser.tick()
+    assert.deepEqual(
+      [isBulkOperationRunning(), isBulkOperationShown(), getBulkReviewRequest()],
+      [true, true, reviewRequest],
+    )
+
+    current = job('ticking-job', { finished: true, added: [unit('a'), unit('b'), unit('c')] })
+    await browser.tick()
+    await finished
+    assert.deepEqual([isBulkOperationRunning(), isBulkOperationShown()], [false, true], 'The outcome stays shown')
+
+    requestBulkReview()
+    assert.equal(getBulkReviewRequest(), reviewRequest + 1)
+    dismissBulkOperation()
+    assert.equal(isBulkOperationShown(), false)
   } finally {
     unsubscribe()
     browser.restore()
