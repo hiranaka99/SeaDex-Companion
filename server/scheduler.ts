@@ -210,6 +210,8 @@ export function refreshAutocheckSchedule(config: Config, now = Date.now() / 1000
   const schedule = config.scan_schedule
   const signature = scheduleSignature(schedule)
   if (!schedule.enabled) {
+    // An idle disabled schedule writes nothing, so NAS drives can spin down.
+    if (autocheckState.signature === signature && autocheckState.next === null && !autocheckState.pending) return
     autocheckState.signature = signature
     autocheckState.next = null
     autocheckState.pending = false
