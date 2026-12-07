@@ -1004,6 +1004,9 @@ describe('background JSON writes', () => {
       assert.ok(landed >= 1, 'The write asked for before settling landed')
     } finally {
       writing = false
+      // The last write the chain asked for lands before the scratch directory is removed.
+      await new Promise(resolve => setImmediate(resolve))
+      await settleJsonWrites()
     }
   })
 
