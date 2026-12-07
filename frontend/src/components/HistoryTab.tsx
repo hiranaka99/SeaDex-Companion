@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
 import { type LibraryFilterRequest, type ResultItem, type ScanHistoryChange, type ScanHistoryEntry } from '../types'
 import Icon from './Icons'
@@ -792,7 +792,7 @@ function VisitSummary({
 
 type Block = { kind: 'card'; entry: ScanEntry } | { kind: 'quiet'; entries: ScanEntry[] }
 
-export default function HistoryTab({
+function HistoryTab({
   active,
   results,
   resultsLoading,
@@ -1252,3 +1252,6 @@ export default function HistoryTab({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(HistoryTab)

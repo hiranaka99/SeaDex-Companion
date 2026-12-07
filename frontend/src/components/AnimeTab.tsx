@@ -1,6 +1,7 @@
 import { libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -230,7 +231,7 @@ function StatusGuideList() {
   )
 }
 
-export default function AnimeTab({
+function AnimeTab({
   active,
   openResultKey,
   onResultOpened,
@@ -1097,3 +1098,6 @@ export default function AnimeTab({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(AnimeTab)
