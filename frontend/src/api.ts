@@ -40,6 +40,7 @@ import {
   SECRET_CONFIG_KEYS,
   type ArrScopeOptions,
   type ConfigUpdate,
+  type ExclusionChange,
   type ProwlarrCoverage,
   type ProwlarrSearchStatus,
   type ReleaseChangeRestore,
@@ -287,7 +288,7 @@ export const setSeasonMappingOverride = (libraryKey: string, season: number, ani
   })
 
 export const setExclusion = (libraryKey: string, season: number | null, part: string, excluded: boolean) =>
-  api<{ ok: boolean; excluded: boolean }>('/api/exclusions', {
+  api<ExclusionChange>('/api/exclusions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ library_key: libraryKey, season, part, excluded }),

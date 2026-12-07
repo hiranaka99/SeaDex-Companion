@@ -13,6 +13,7 @@ import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds 
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
 import type {
+  ExclusionChange,
   ReleaseChange,
   ReleaseChangeRestore,
   ReleaseChangeReview,
@@ -108,12 +109,15 @@ export const libraryRoutes: Route[] = [
     ) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
-    setExclusion(libraryKey, season, part, excluded)
+    const answer = resultsChange(() => {
+      setExclusion(libraryKey, season, part, excluded)
+      return { excluded }
+    }) satisfies ExclusionChange
     log(
       'INFO',
       `${excluded ? 'Ignored' : 'Restored'} ${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''} for bulk downloads and notifications`,
     )
-    sendJson(response, 200, { ok: true, excluded })
+    sendJson(response, 200, answer)
   }),
   route('POST', '/api/release-changes/review', async ({ request, response }) => {
     const { ids } = await readJson(request)

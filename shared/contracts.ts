@@ -422,6 +422,11 @@ export interface ResultsMutation {
   results_revision: string
 }
 
+/** The answer to `POST /api/exclusions`: whether the season or part is now ignored for bulk downloads and notifications. */
+export interface ExclusionChange extends ResultsMutation {
+  excluded: boolean
+}
+
 /** The answer to `POST /api/release-changes/review`: how many of the given changes were marked reviewed. */
 export interface ReleaseChangeReview extends ResultsMutation {
   reviewed: number

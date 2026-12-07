@@ -193,7 +193,6 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   onReloadResults={reloadShownResults}
                   onOpenConfig={openConfig}
                   scanNoticeVisible={isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)}
-                  onResultsChanged={library.reloadResults}
                   onChangeResults={library.changeResults}
                   filterRequest={libraryFilter}
                 />
