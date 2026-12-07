@@ -113,6 +113,49 @@ class BlockedRows implements RowBlocks {
   }
 }
 
+/**
+ * The blocks one client adds while every client works on the same review stage at once. They reach the review's
+ * blocks when `flush` runs after the stage, client by client, so the order of `blocked` never depends on which
+ * client answered first.
+ */
+class ClientBlocks implements RowBlocks {
+  private pending: Parameters<RowBlocks['add']>[] = []
+  private readonly rows = new Set<string>()
+
+  constructor(private readonly review: BlockedRows) {}
+
+  add(...block: Parameters<RowBlocks['add']>): void {
+    if (this.has(block[0])) return
+    this.rows.add(rowKey(block[0]))
+    this.pending.push(block)
+  }
+
+  has(row: DownloadSelectionRef): boolean {
+    return this.review.has(row) || this.rows.has(rowKey(row))
+  }
+
+  flush(): void {
+    for (const block of this.pending) this.review.add(...block)
+    this.pending = []
+    this.rows.clear()
+  }
+}
+
+/**
+ * Runs one stage on every client at once and resolves with their answers in client order, torrents first. When
+ * clients fail, the first client's failure in that order is thrown, as if they had been asked one after the other.
+ */
+async function everyClient<Client, Answer>(
+  clients: Client[],
+  ask: (client: Client, index: number) => Promise<Answer>,
+): Promise<Answer[]> {
+  const settled = await Promise.allSettled(clients.map((client, index) => ask(client, index)))
+  return settled.map(outcome => {
+    if (outcome.status === 'rejected') throw outcome.reason
+    return outcome.value
+  })
+}
+
 /** A selection that passed validation: the release it points at and how it will be sent. */
 interface ResolvedRow extends UnitRow {
   identity: string
@@ -329,12 +372,11 @@ function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
 }
 
 async function collectDiskChecks(clients: DownloadClients, newUnits: SubmissionUnit[]): Promise<DiskSpaceCheck[]> {
-  const checks: DiskSpaceCheck[] = []
-  for (const client of Object.values(clients)) {
+  const checks = await everyClient(Object.values(clients), async client => {
     const units = newUnits.filter(unit => unit.protocol === client.protocol)
-    if (units.length) checks.push(...(await client.diskChecks(units)))
-  }
-  return checks
+    return units.length ? await client.diskChecks(units) : []
+  })
+  return checks.flat()
 }
 
 /**
@@ -356,18 +398,25 @@ export async function planDownloads(
   const blocks = new BlockedRows()
   const rows = resolveRows(config, selections, options.results, blocks, options.kind)
   const { clients } = options
-  const review = { blocks, intent: intentOf(options), ...(options.refresh ? { refresh: true } : {}) }
-  // Each client plans its own rows; torrents come first, so their units are listed before Usenet units.
+  // Every stage asks all clients at once. Each client plans its own rows and blocks through its own `ClientBlocks`,
+  // flushed after each stage in client order: torrents come first, so their units and blocks are listed before
+  // Usenet ones whichever client answers first.
   const adapters = Object.values(clients)
-  const plans = new Map<DownloadProtocol, UnitPlan>()
-  for (const client of adapters)
-    plans.set(
-      client.protocol,
-      await client.planUnits(
-        rows.filter(row => row.protocol === client.protocol),
-        review,
-      ),
-    )
+  const clientBlocks = adapters.map(() => new ClientBlocks(blocks))
+  const flushBlocks = () => clientBlocks.forEach(staged => staged.flush())
+  const stagedReview = (index: number) => ({
+    blocks: clientBlocks[index],
+    intent: intentOf(options),
+    ...(options.refresh ? { refresh: true } : {}),
+  })
+  const planned = await everyClient(adapters, (client, index) =>
+    client.planUnits(
+      rows.filter(row => row.protocol === client.protocol),
+      stagedReview(index),
+    ),
+  )
+  flushBlocks()
+  const plans = new Map<DownloadProtocol, UnitPlan>(adapters.map((client, index) => [client.protocol, planned[index]]))
   const rowSources = (row: ResolvedRow) => plans.get(row.protocol)?.sources(row) ?? []
 
   const selectedHashes = new Set(rows.flatMap(rowSources))
@@ -380,14 +429,12 @@ export async function planDownloads(
   for (const row of rows) if (rowSources(row).some(hash => unconfirmed.has(hash))) blocks.add(row, 'acceptance_unknown')
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
-  const presence = new Map<DownloadProtocol, ClientPresence>()
-  for (const client of adapters)
-    presence.set(
-      client.protocol,
-      sendable(client.protocol).length || records.some(record => record.protocol === client.protocol)
-        ? await client.presence(records, sendable(client.protocol).flatMap(rowSources))
-        : { ids: new Set(), complete: false },
-    )
+  const presences = await everyClient(adapters, async (client): Promise<ClientPresence> =>
+    sendable(client.protocol).length || records.some(record => record.protocol === client.protocol)
+      ? await client.presence(records, sendable(client.protocol).flatMap(rowSources))
+      : { ids: new Set(), complete: false },
+  )
+  const presence = new Map(adapters.map((client, index) => [client.protocol, presences[index]]))
   const presenceOf = (protocol: DownloadProtocol) => presence.get(protocol) ?? { ids: new Set(), complete: false }
   const ownership = (hash: string): SourceOwnership => {
     const owned = records.filter(record => record.source_hash === hash)
@@ -399,19 +446,23 @@ export async function planDownloads(
   }
 
   // A client files a download with an unknown category under its default one, where Sonarr and Radarr never import it.
-  for (const client of adapters) {
-    const clientRows = sendable(client.protocol)
-    const unknown = clientRows.length ? await client.unknownCategories?.(clientRows.map(row => row.category)) : null
-    for (const row of clientRows)
-      if (unknown?.includes(row.category.trim())) blocks.add(row, 'category_missing', `(category: ${row.category})`)
-  }
+  const categoryRows = adapters.map(client => sendable(client.protocol))
+  const unknownCategories = await everyClient(adapters, async (client, index) => {
+    const clientRows = categoryRows[index]
+    return clientRows.length ? ((await client.unknownCategories?.(clientRows.map(row => row.category))) ?? null) : null
+  })
+  adapters.forEach((_client, index) => {
+    for (const row of categoryRows[index])
+      if (unknownCategories[index]?.includes(row.category.trim()))
+        blocks.add(row, 'category_missing', `(category: ${row.category})`)
+  })
 
   const units = new PlannedUnits()
-  for (const client of adapters) {
-    const plan = plans.get(client.protocol)
-    if (!plan) continue
-    for (const unit of await plan.units({ presence: presenceOf(client.protocol), ownership })) units.add(unit)
-  }
+  const clientUnits = await everyClient(adapters, (client, index) =>
+    planned[index].units({ presence: presenceOf(client.protocol), ownership }),
+  )
+  flushBlocks()
+  for (const unit of clientUnits.flat()) units.add(unit)
   blockContestedSources(units, blocks)
   for (const unit of units.all()) unit.selections = unit.selections.filter(selection => !blocks.has(selection))
   units.remove(unit => !unit.selections.length)
