@@ -16,6 +16,7 @@ import { LookupScheduler, ProviderPausedError, type LookupPacing } from '../serv
 import { searchRecordState } from '../server/usenet-search-state.js'
 import type { SearchRecord, StoredCandidate, StoredCheck } from '../server/usenet-search-store.js'
 import { runJob } from './support/lookup-jobs.js'
+import { countRecordCopies } from './support/record-copies.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import {
   cancelSourceCheck,
@@ -1504,10 +1505,15 @@ test('a proven match survives a restart and is reported and sent without a reque
   // The process is killed here: the check was written when it was made, nothing is flushed by hand.
   usenet.restart()
   fake.calls.length = 0
+  const copies = countRecordCopies(t)
   const snapshot = searchSnapshot(config(), SOURCE.id)
   assert.deepEqual(snapshot.availability, found.availability)
   assert.deepEqual([snapshot.stale, snapshot.running, snapshot.checkedAt], [false, false, found.checkedAt])
+  assert.equal(chosenSearchCandidate(config(), SOURCE.id, entryOf('first'))?.proof, 'exact')
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entryOf('first')), EXACT_NZB)
+  // A record graded by the current grader has nothing to grade again.
+  regradeSource(config(), SOURCE)
+  assert.equal(copies(), 0, 'reporting, choosing, sending and the grader check read the record in place')
   assert.equal(fake.calls.length, 0, 'neither the report nor the submission asked Prowlarr anything')
 
   // A review reads the indexer list at most; it neither searches nor fetches.

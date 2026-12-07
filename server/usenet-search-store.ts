@@ -85,6 +85,14 @@ export interface SearchRecord {
   candidates: StoredCandidate[]
 }
 
+/** A value read in place: neither it nor anything in it may be changed. */
+export type Peeked<T> = T extends object ? { readonly [K in keyof T]: Peeked<T[K]> } : T
+
+/** A stored record read in place with `peek`. */
+export type PeekedRecord = Peeked<SearchRecord>
+/** A candidate of a record read in place with `peek`. */
+export type PeekedCandidate = Peeked<StoredCandidate>
+
 export type UsageKind = 'search' | 'fetch'
 
 export interface IndexerUsage {
@@ -483,6 +491,16 @@ export class UsenetSearchStore {
     this.load()
     const record = this.stored.get(recordKey(fingerprint, sourceId))
     return record && structuredClone(record)
+  }
+
+  /**
+   * The stored record of one source on one Prowlarr connection, without a copy, for a caller that only reads
+   * it: a status or availability check, or a version check before `get`. The store never changes it in place;
+   * a `put` stores a new record, so a record read earlier keeps what it said.
+   */
+  peek(fingerprint: string, sourceId: string): PeekedRecord | undefined {
+    this.load()
+    return this.stored.get(recordKey(fingerprint, sourceId))
   }
 
   /** Copies of every record of one Prowlarr connection. */
