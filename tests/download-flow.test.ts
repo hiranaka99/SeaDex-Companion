@@ -8,7 +8,7 @@ import { bumpGeneration, currentGeneration } from '../server/config-generation.j
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { HttpError } from '../server/http-error.js'
-import { matchRoute } from '../server/router.js'
+import { routeTable } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
@@ -602,7 +602,7 @@ test('a rejected download-job route releases operation ownership for the next re
       request.method = 'POST'
       const response = {} as ServerResponse
       const url = new URL('http://companion.test/api/download-jobs')
-      const { route } = matchRoute(downloadRoutes, 'POST', url.pathname)!
+      const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
       await assert.rejects(
         async () => route.handle({ request, response, url, params: [] }),
         (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
