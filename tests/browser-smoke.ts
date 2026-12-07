@@ -1704,6 +1704,42 @@ try {
     await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
+
+    // The search box echoes a keystroke before the cards follow it, and the address waits for a pause in typing.
+    assert.deepEqual(
+      await evaluate(
+        `(async () => { const input = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Q'); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => queueMicrotask(resolve)); return [input.value, document.querySelectorAll('.library-grid article').length] })()`,
+      ),
+      ['Q', 3],
+      'The typed character shows before the cards are filtered',
+    )
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    await evaluate(`document.querySelector('input[type=search]').focus()`)
+    for (const character of 'uiet') {
+      await send('Input.insertText', { text: character })
+      await pause(40)
+      assert.equal(await evaluate(`location.hash`), '#anime', 'Typing does not write each keystroke to the address')
+    }
+    assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Quiet')
+    await wait(`location.hash === '#anime?q=Quiet' && ${shownTitles} === 'Quiet anime'`)
+    await send('Input.insertText', { text: ' a' })
+    await evaluate(`${episodesFilter}.click()`)
+    assert.equal(
+      await evaluate(`location.hash`),
+      '#anime?q=Quiet+a&episodes=1',
+      'A filter click writes the address at once, with the search typed so far',
+    )
+    await reload()
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await evaluate(`document.querySelector('input[type=search]').value`), await evaluate(`location.hash`)],
+      ['Quiet a', '#anime?q=Quiet+a&episodes=1'],
+      'Reloading after typing restores the same search',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await fill('input[type=search]', '')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS typing a library search echoes at once, filters the cards and reaches the address after a pause')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
