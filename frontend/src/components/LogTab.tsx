@@ -94,6 +94,7 @@ function LogTab({ active }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [streaming, setStreaming] = useState(false)
   const [following, setFollowing] = useState(true)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const boxRef = useRef<HTMLDivElement>(null)
@@ -111,8 +112,10 @@ function LogTab({ active }: Props) {
 
   useEffect(() => {
     if (!active) return
-    // After the first read, a background tab reads nothing and leaves no timer waiting; showing it reads at once.
+    // New lines arrive over the event stream while it is connected; otherwise the log is polled. After the first read,
+    // a background tab polls nothing and leaves no timer waiting; showing it reads at once.
     const polling = logPoll(LOG_LIMIT, {
+      streaming: setStreaming,
       lines: next => {
         setLines(previous => (sameValues(previous, next) ? previous : next))
         setError('')
@@ -438,7 +441,8 @@ function LogTab({ active }: Props) {
             {visible.length === entries.length
               ? `${entries.length} entries`
               : `${visible.length} of ${entries.length} entries`}
-            <span aria-hidden="true">·</span>Latest {LOG_LIMIT} lines, refreshed every 3s
+            <span aria-hidden="true">·</span>Latest {LOG_LIMIT} lines,{' '}
+            {streaming ? 'updated live' : 'refreshed every 3s'}
           </span>
         </div>
       </div>

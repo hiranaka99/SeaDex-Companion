@@ -528,6 +528,18 @@ const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus()
 const sendStatusEvent = () => {
   for (const stream of eventStreams) stream.write(statusEvent())
 }
+/** The open event streams that asked for log lines (`?log=1`). */
+const logEventStreams = new Set<ServerResponse>()
+/** The sequence number of the fixture's newest log line, which `writeLogLine` numbers; ids read `fixture.<number>`. */
+let logSequence = 0
+const logLineId = () => `fixture.${logSequence}`
+/** Writes `line` to the fixture's log and sends it to every stream that asked for log lines, as the server does. */
+const writeLogLine = (line: string) => {
+  fixtureLogs.push(line)
+  logSequence++
+  const event = `id: ${logLineId()}\nevent: log\ndata: ${JSON.stringify({ id: logLineId(), line })}\n\n`
+  for (const stream of logEventStreams) stream.write(event)
+}
 /** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
@@ -744,6 +756,14 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       res.once('close', () => eventStreams.delete(res))
       // Like the server, a new stream is sent the status at once.
       res.write(statusEvent())
+      if (url.searchParams.get('log') === '1') {
+        logEventStreams.add(res)
+        res.once('close', () => logEventStreams.delete(res))
+        // Lines the stream missed are not replayed: it is told to read the log once, unless it is up to date.
+        const since = req.headers['last-event-id'] || url.searchParams.get('last_event_id')
+        if (since !== logLineId())
+          res.write(`id: ${logLineId()}\nevent: log_reset\ndata: ${JSON.stringify({ id: logLineId() })}\n\n`)
+      }
       return
     } else if (path === '/api/results') {
       resultRequests++
@@ -852,7 +872,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       if (logFailure) {
         res.statusCode = 503
         response = { error: 'Fixture log unavailable' }
-      } else response = { lines: fixtureLogs }
+      } else response = { lines: fixtureLogs, total: fixtureLogs.length, last_id: logLineId() }
     } else if (path === '/api/download_bulk/preflight') {
       const request = body as { selections: DownloadSelection[]; review?: ReviewKind }
       preflightRequests.push(request)
@@ -5975,6 +5995,45 @@ try {
   await evaluate(`${levelButton('All')}.click()`)
   await wait(`document.querySelectorAll('.log-entry').length === 3`)
   console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
+
+  {
+    // With the event stream served, a new log line arrives over it and the log polls nothing meanwhile.
+    const logFooter = `document.querySelector('section.log-view .log-meta')?.textContent ?? ''`
+    eventStreamServed = true
+    await reload()
+    await wait(`document.querySelectorAll('.log-entry').length === 3`)
+    for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
+    assert.equal(logEventStreams.size, 1, 'The open Log page asks the event stream for log lines')
+    await wait(`(${logFooter}).includes('updated live')`)
+    // A log read asked on load, before the stream opened, may still be on its way.
+    await pause(300)
+    const readsBefore = logRequests().length
+    writeLogLine('2026-10-03 09:16:00 [INFO] Streamed log entry')
+    await wait(`document.querySelector('pre')?.textContent.includes('Streamed log entry')`)
+    assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 4, 'The line is added once')
+    await pause(3500)
+    assert.equal(logRequests().length, readsBefore, 'While the event stream is connected the log polls nothing')
+    assert.ok(!(await evaluate<string>(logFooter)).includes('refreshed every 3s'))
+
+    // Another page closes the Log page's interest: the stream is opened again without log lines.
+    await evaluate(`location.hash = 'anime'`)
+    for (let attempt = 0; attempt < 100 && logEventStreams.size; attempt++) await pause(50)
+    assert.equal(logEventStreams.size, 0, 'With no Log page open, the stream asks for no log lines')
+    assert.equal(eventStreams.size, 1, 'and stays open for the status')
+    await evaluate(`location.hash = 'log'`)
+    for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
+
+    // The stream drops and cannot come back: the log is polled again.
+    eventStreamServed = false
+    endEventStreams()
+    fixtureLogs.push('2026-10-03 09:17:00 [INFO] Polled log entry')
+    await wait(`document.querySelector('pre')?.textContent.includes('Polled log entry')`)
+    await wait(`(${logFooter}).includes('refreshed every 3s')`)
+    assert.ok(logRequests().length > readsBefore, 'A dropped event stream resumes log polling')
+    console.log(
+      'PASS a new log line arrives over the event stream with no log polls, and polling resumes when it drops',
+    )
+  }
   await evaluate(`location.hash = 'config'`)
   await wait(`document.querySelector('input[name=sonarr_url]')`)
   await capture('follow-up-landscape-config')
