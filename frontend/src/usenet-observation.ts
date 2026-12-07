@@ -1,6 +1,7 @@
 import * as api from './api.js'
 import type { SelectionInput, UsenetAvailabilityResult } from './api.js'
 import type { ProwlarrIndexerUsage } from '../../shared/usenet-contracts.js'
+import { rowKey } from '../../shared/ids.js'
 
 export const availabilityKey = (row: Pick<SelectionInput, 'key' | 'release' | 'identity'>) =>
   `${row.key}\u0000${row.release}\u0000${row.identity || ''}`
@@ -87,12 +88,9 @@ export async function observeUsenetAvailability(
       for (let offset = 0; offset < pending.length; offset += 200) {
         const batch = pending.slice(offset, offset + 200)
         // Work is asked for once, with the batch that holds its row; polling only reads.
+        const batchRows = first ? new Set(batch.map(rowKey)) : null
         const inBatch = (rows: AvailabilityRow[] | undefined) =>
-          first && rows?.length
-            ? rows.filter(row =>
-                batch.some(selection => selection.key === row.key && selection.release === row.release),
-              )
-            : []
+          batchRows && rows?.length ? rows.filter(row => batchRows.has(rowKey(row))) : []
         const verify = inBatch(options.verify)
         const cancel = inBatch(options.cancelVerify)
         const response = await api.usenetAvailability(batch, first && options.refresh === true, signal, {

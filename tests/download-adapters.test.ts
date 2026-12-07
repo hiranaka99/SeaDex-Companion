@@ -351,7 +351,7 @@ test('downloadSpace checks only enabled modes and passes deduplicated categories
   })
 })
 
-test('real download adapters implement freeSpace with deduplicated paths, unconfigured guards, and error fallback', async () => {
+test('real download adapters implement freeSpace with deduplicated paths, unconfigured guards, and error fallback', async t => {
   const cleanup = installRouter({ calls: [] })
   try {
     const unconfigured = baseConfig({
@@ -381,6 +381,9 @@ test('real download adapters implement freeSpace with deduplicated paths, unconf
       { client: 'sabnzbd', label: 'SABnzbd completed folder', free_bytes: 931_500_000_000 },
     ])
 
+    // The clients go offline after the storage reading above has expired.
+    const now = Date.now.bind(Date)
+    t.mock.method(Date, 'now', () => now() + 60_000)
     const originalFetch = globalThis.fetch
     try {
       globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

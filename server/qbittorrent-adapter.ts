@@ -5,7 +5,6 @@ import {
   qbControlTorrents,
   qbEnableTorrentFiles,
   qbGetDownloadStorage,
-  qbGetTorrents,
   qbReadTorrents,
   QbittorrentAmbiguousError,
 } from './qbittorrent.js'
@@ -159,9 +158,14 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       )
       return { jobs: new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)])), complete: true }
     },
-    async presence() {
+    async presence(records, sourceHashes) {
+      // Only the wanted torrents are asked about, so a client seeding thousands does not send its whole list.
+      const wanted = [
+        ...sourceHashes,
+        ...records.filter(record => record.protocol === 'torrent' && record.native_id).map(record => record.native_id),
+      ]
       try {
-        return { ids: new Set((await qbGetTorrents(config, undefined, true)).map(torrentHash)), complete: true }
+        return { ids: new Set((await qbReadTorrents(config, wanted)).map(torrentHash)), complete: true }
       } catch (error) {
         log('WARNING', `qBittorrent existing-torrent check failed during preflight: ${errorMessage(error)}`)
         return { ids: new Set(), complete: false }

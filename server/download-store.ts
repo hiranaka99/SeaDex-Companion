@@ -115,11 +115,23 @@ interface LegacyTorrentCard extends CardSnapshot {
 
 interface RecordFile {
   version: 2
-  records: OwnedDownloadRecord[]
-  rows: Record<string, AssociationRow[]>
+  records: readonly OwnedDownloadRecord[]
+  rows: Readonly<Record<string, readonly AssociationRow[]>>
 }
 
-let ledger: RecordFile | null = null
+/**
+ * The published ledger: the file as last written, with every record and association row frozen, and the
+ * records indexed by ID. A change never edits it in place; it builds the next file from copies of the records
+ * it changes, writes it, and only then publishes it, so a failed write leaves this one as it was.
+ */
+interface Ledger {
+  file: RecordFile
+  byId: ReadonlyMap<string, OwnedDownloadRecord>
+  /** The records without a removal audit, built on first read. */
+  active?: readonly OwnedDownloadRecord[]
+}
+
+let ledger: Ledger | null = null
 
 const now = () => new Date().toISOString()
 
@@ -152,6 +164,10 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
   const nativeId = typeof raw.native_id === 'string' ? raw.native_id.trim() : ''
   if (raw.state === 'accepted' && !nativeId) return null
   const addedAt = typeof raw.added_at === 'string' ? raw.added_at : now()
+  const proof = decodeProof(raw.proof)
+  const card = decodeCard(raw.card)
+  const library = decodeLibrary(raw.library)
+  const importTracking = decodeImport(raw.import)
   return {
     id: raw.id,
     protocol: raw.protocol,
@@ -170,22 +186,22 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
     ...(raw.provider === 'animetosho' || raw.provider === 'amenzb' || raw.provider === 'prowlarr'
       ? { provider: raw.provider }
       : {}),
-    ...(decodeProof(raw.proof) ? { proof: decodeProof(raw.proof) } : {}),
+    ...(proof ? { proof } : {}),
     ...(typeof raw.entry_id === 'string' && raw.entry_id ? { entry_id: raw.entry_id.slice(0, 80) } : {}),
     ...(typeof raw.nzb_name === 'string' && raw.nzb_name ? { nzb_name: safeText(raw.nzb_name, 200) } : {}),
     added_at: addedAt,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : addedAt,
     ...(typeof raw.removed_at === 'string' ? { removed_at: raw.removed_at } : {}),
     ...(decodePhase(raw.last_phase) ? { last_phase: raw.last_phase } : {}),
-    ...(decodeCard(raw.card) ? { card: decodeCard(raw.card) } : {}),
+    ...(card ? { card } : {}),
     labels: Array.isArray(raw.labels)
       ? raw.labels
           .filter((label): label is string => typeof label === 'string' && Boolean(label))
           .slice(0, 16)
           .map(label => safeText(label, 200))
       : [],
-    ...(decodeLibrary(raw.library).length ? { library: decodeLibrary(raw.library) } : {}),
-    ...(decodeImport(raw.import) ? { import: decodeImport(raw.import) } : {}),
+    ...(library.length ? { library } : {}),
+    ...(importTracking ? { import: importTracking } : {}),
   }
 }
 
@@ -372,12 +388,12 @@ export function migrateOwnedDownloads(qbEndpoint: string): void {
   if (ledger) return
   const existing = decodeFile(readJson<unknown>(OWNED_DOWNLOADS_FILE, null))
   if (existing) {
-    ledger = existing
+    ledger = publish(existing)
     return
   }
   const legacy = legacyFile()
   if (!legacy) {
-    ledger = { version: 2, records: [], rows: {} }
+    ledger = publish({ version: 2, records: [], rows: {} })
     return
   }
   const records: OwnedDownloadRecord[] = []
@@ -422,30 +438,125 @@ export function migrateOwnedDownloads(qbEndpoint: string): void {
   log('INFO', `Migrated ${records.length} owned torrent record(s) to the versioned acquisition ledger`)
 }
 
-function current(): RecordFile {
+function current(): Ledger {
   if (ledger) return ledger
   const stored = decodeFile(readJson<unknown>(OWNED_DOWNLOADS_FILE, null, 'Could not read the acquisition ledger'))
-  if (stored) {
-    ledger = stored
-    return ledger
-  }
-  ledger = { version: 2, records: [], rows: {} }
+  ledger = publish(stored || { version: 2, records: [], rows: {} })
   return ledger
 }
 
-function commit(next: RecordFile): void {
-  writeJsonAtomic(OWNED_DOWNLOADS_FILE, next, true, 0o600)
-  ledger = next
+/** Freezes a value and everything it holds. A frozen object is the ledger's own and was frozen whole. */
+function freeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const child of Object.values(value)) freeze(child)
+  }
+  return value
 }
 
-function mutate(id: string, change: (record: OwnedDownloadRecord) => void): OwnedDownloadRecord | null {
-  if (!current().records.some(record => record.id === id)) return null
-  const next = structuredClone(current())
-  const record = next.records.find(record => record.id === id)!
-  change(record)
-  record.updated_at = now()
-  commit(next)
-  return structuredClone(record)
+function publish(file: RecordFile): Ledger {
+  freeze(file)
+  return { file, byId: new Map(file.records.map(record => [record.id, record])) }
+}
+
+/** Writes the next ledger file, compact, in one atomic write, and publishes it only once the write succeeded. */
+function commit(next: RecordFile): void {
+  writeJsonAtomic(OWNED_DOWNLOADS_FILE, next, false, 0o600)
+  ledger = publish(next)
+}
+
+/**
+ * Commits records that replace the ones with their IDs, or join the ledger after the records it holds, with
+ * the association rows given (the current ones when left out). Records it does not name are kept as they are.
+ */
+function save(changed: readonly OwnedDownloadRecord[], rows?: RecordFile['rows']): void {
+  const { file, byId } = current()
+  const replacing = new Map(changed.map(record => [record.id, record]))
+  const records = file.records.map(record => replacing.get(record.id) ?? record)
+  for (const record of replacing.values()) if (!byId.has(record.id)) records.push(record)
+  commit({ version: 2, records, rows: rows ?? file.rows })
+}
+
+/** A mutable copy of a ledger record, for building its replacement. */
+const draft = (record: OwnedDownloadRecord): OwnedDownloadRecord => structuredClone(record)
+
+/** The fields a staged change gives a record, or null when the record already reads that way. */
+type RecordChange = (record: OwnedDownloadRecord, at: string) => Partial<OwnedDownloadRecord> | null
+
+const phaseChange =
+  (phase: DownloadPhase): RecordChange =>
+  (record, at) => {
+    // The first sight of a finished download starts the wait for Sonarr or Radarr to import it.
+    const finished = record.import?.state === 'waiting' && (phase === 'complete' || phase === 'seeding')
+    if (record.last_phase === phase && !finished) return null
+    return { last_phase: phase, ...(finished ? { import: { state: 'pending', since: at, completed_at: at } } : {}) }
+  }
+
+const removalChange: RecordChange = (record, at) => (record.removed_at ? null : { removed_at: at })
+
+const importChange =
+  (change: Partial<ImportTracking>): RecordChange =>
+  (record, at) => {
+    const previous = record.import
+    if (!previous) return null
+    const next: ImportTracking = { ...previous, ...change }
+    if (change.state && change.state !== previous.state) next.since = at
+    for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
+    return { import: next }
+  }
+
+/**
+ * Changes to any number of ledger records, staged as a pass goes and committed together in one atomic write of
+ * the ledger. Each change is applied at commit to the record as the ledger then holds it, so a batch can stay
+ * open across client reads while other writes land; a change for a record the ledger does not hold, or one that
+ * leaves its record as it is, is dropped.
+ */
+export interface LedgerBatch {
+  /** Records the phase a client read reported; a finished download that was waiting starts awaiting its import. */
+  setPhase(id: string, phase: DownloadPhase): void
+  /** Records an explicit removal: the record leaves active views and is kept as an audit entry. */
+  markRemoved(id: string): void
+  /** Applies a change to a record's import tracking; the state's `since` follows state changes. */
+  updateImport(id: string, change: Partial<ImportTracking>): void
+  /**
+   * Applies every staged change and writes the ledger once, or not at all when nothing changed, then empties the
+   * batch. Returns the records it changed, as now published. When the write fails it throws, the ledger on disk
+   * and in memory stays as it was, and the batch keeps none of its changes.
+   */
+  commit(): readonly OwnedDownloadRecord[]
+}
+
+export function beginLedgerBatch(): LedgerBatch {
+  let staged: [string, RecordChange][] = []
+  return {
+    setPhase: (id, phase) => void staged.push([id, phaseChange(phase)]),
+    markRemoved: id => void staged.push([id, removalChange]),
+    updateImport: (id, change) => void staged.push([id, importChange(change)]),
+    commit() {
+      const changes = staged
+      staged = []
+      const { byId } = current()
+      const at = now()
+      const changed = new Map<string, OwnedDownloadRecord>()
+      for (const [id, change] of changes) {
+        const record = changed.get(id) ?? byId.get(id)
+        const fields = record && change(record, at)
+        if (record && fields) changed.set(id, { ...record, ...fields, updated_at: at })
+      }
+      if (!changed.size) return []
+      save([...changed.values()])
+      return [...changed.keys()].map(id => current().byId.get(id)!)
+    },
+  }
+}
+
+/** Commits one change to one record; null when the ledger does not hold it. */
+function changeRecord(id: string, change: (batch: LedgerBatch) => void): OwnedDownloadRecord | null {
+  if (!current().byId.has(id)) return null
+  const batch = beginLedgerBatch()
+  change(batch)
+  batch.commit()
+  return current().byId.get(id) ?? null
 }
 
 export interface NewDownloadRecord {
@@ -468,12 +579,16 @@ export interface NewDownloadRecord {
   library?: LibraryTarget[]
 }
 
+const uniqueRows = (rows: readonly AssociationRow[]): AssociationRow[] => [
+  ...new Map(rows.map(({ key, release }) => [rowKey({ key, release }), { key, release }])).values(),
+]
+
 /** Creates the durable record. Torrent records reuse `t:<hash>`; Usenet gets `u:<hash>:<uuid>`. */
 export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord {
   const sourceHash =
     input.protocol === 'torrent' ? normalizeInfoHash(input.source_hash) : normalizeSourceId(input.source_hash)
   if (!sourceHash) throw new Error('Invalid source hash')
-  const file = structuredClone(current())
+  const { file, byId } = current()
   const id = input.protocol === 'torrent' ? `t:${sourceHash}` : `u:${sourceHash.slice(0, 12)}:${randomUUID()}`
   const timestamp = now()
   const record: OwnedDownloadRecord = {
@@ -493,7 +608,7 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
     ...(input.proof ? { proof: input.proof } : {}),
     ...(input.entry_id ? { entry_id: input.entry_id.slice(0, 80) } : {}),
     ...(input.nzb_name ? { nzb_name: input.nzb_name } : {}),
-    added_at: timestamp,
+    added_at: byId.get(id)?.added_at ?? timestamp,
     updated_at: timestamp,
     ...(input.card ? { card: structuredClone(input.card) } : {}),
     labels: [...new Set(input.labels || [])].slice(0, 16),
@@ -502,18 +617,9 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
       ? { library: structuredClone(input.library), import: { state: 'waiting' as const, since: timestamp } }
       : {}),
   }
-  const existing = file.records.find(candidate => candidate.id === id)
-  if (existing) Object.assign(record, { added_at: existing.added_at })
-  if (existing) file.records[file.records.indexOf(existing)] = record
-  else file.records.push(record)
-  if (input.rows?.length) {
-    const unique = [
-      ...new Map(input.rows.map(({ key, release }) => [rowKey({ key, release }), { key, release }])).values(),
-    ]
-    if (unique.length) file.rows[id] = unique
-  }
-  commit(file)
-  return structuredClone(record)
+  const rows = input.rows?.length ? uniqueRows(input.rows) : []
+  save([record], rows.length ? { ...file.rows, [id]: rows } : file.rows)
+  return current().byId.get(id)!
 }
 
 /**
@@ -525,15 +631,16 @@ export function widenDownloadRecord(
   id: string,
   change: { scope?: string[]; rows: AssociationRow[]; library: LibraryTarget[]; labels: string[] },
 ): OwnedDownloadRecord | null {
-  if (!current().records.some(record => record.id === id)) return null
-  const file = structuredClone(current())
-  const record = file.records.find(record => record.id === id)!
+  const { file, byId } = current()
+  const stored = byId.get(id)
+  if (!stored) return null
+  const record = draft(stored)
   const timestamp = now()
   if (change.scope?.length) record.scope = [...new Set([...(record.scope || []), ...change.scope])]
   else delete record.scope
   record.labels = [...new Set([...record.labels, ...change.labels])].slice(0, 16)
   const library = new Map(
-    [...(record.library || []), ...change.library].map(target => [
+    [...(record.library || []), ...structuredClone(change.library)].map(target => [
       JSON.stringify([target.key, target.season, target.part, target.group]),
       target,
     ]),
@@ -543,40 +650,39 @@ export function widenDownloadRecord(
     record.import = { state: 'waiting', since: timestamp }
   }
   record.updated_at = timestamp
-  file.rows[id] = [
-    ...new Map(
-      [...(file.rows[id] || []), ...change.rows].map(({ key, release }) => [
-        rowKey({ key, release }),
-        { key, release },
-      ]),
-    ).values(),
-  ]
-  commit(file)
-  return structuredClone(record)
+  save([record], { ...file.rows, [id]: uniqueRows([...(file.rows[id] || []), ...change.rows]) })
+  return current().byId.get(id)!
 }
 
+/** The record with this ID, removed or not, as the ledger holds it: frozen, so it cannot be changed by accident. */
 export function findDownloadRecord(id: string): OwnedDownloadRecord | null {
-  const record = current().records.find(record => record.id === id)
-  return record ? structuredClone(record) : null
+  return current().byId.get(id) ?? null
 }
 
-export function downloadRecords(): OwnedDownloadRecord[] {
-  return structuredClone(current().records.filter(record => !record.removed_at))
+/** The records without a removal audit, as the ledger holds them: frozen, so they cannot be changed by accident. */
+export function downloadRecords(): readonly OwnedDownloadRecord[] {
+  const state = current()
+  state.active ??= Object.freeze(state.file.records.filter(record => !record.removed_at))
+  return state.active
 }
 
-export function allDownloadRecords(): OwnedDownloadRecord[] {
-  return structuredClone(current().records)
+/** Every record, removal audits included, as the ledger holds them: frozen, so they cannot be changed by accident. */
+export function allDownloadRecords(): readonly OwnedDownloadRecord[] {
+  return current().file.records
 }
 
 export function setDownloadNative(id: string, nativeIds: string[]): OwnedDownloadRecord | null {
   const accepted = [...new Set(nativeIds.map(value => value.trim()).filter(Boolean))]
   const first = accepted[0]
-  if (!first || !current().records.some(record => record.id === id)) return null
-  const file = structuredClone(current())
-  const parent = file.records.find(record => record.id === id)!
+  const { file, byId } = current()
+  const stored = byId.get(id)
+  if (!first || !stored) return null
+  const parent = draft(stored)
   parent.native_id = parent.protocol === 'torrent' ? parent.source_hash : first
   parent.state = 'accepted'
   parent.updated_at = now()
+  const changed = [parent]
+  const rows = { ...file.rows }
   // One accepted NZB submission can create several native jobs with the same associations.
   if (parent.protocol === 'usenet')
     for (const nativeId of accepted.slice(1)) {
@@ -590,55 +696,38 @@ export function setDownloadNative(id: string, nativeIds: string[]): OwnedDownloa
         )
       )
         continue
-      const clone = structuredClone({
+      const clone = draft({
         ...parent,
         id: `u:${parent.source_hash.slice(0, 12)}:${randomUUID()}`,
         native_id: nativeId,
         added_at: parent.updated_at,
       })
-      file.records.push(clone)
-      if (file.rows[id]) file.rows[clone.id] = structuredClone(file.rows[id])
+      changed.push(clone)
+      if (file.rows[id]) rows[clone.id] = file.rows[id]
     }
-  commit(file)
-  return structuredClone(parent)
+  save(changed, rows)
+  return current().byId.get(id)!
 }
 
 export function markDownloadRemoved(id: string): OwnedDownloadRecord | null {
-  return mutate(id, record => {
-    record.removed_at = now()
-  })
+  return changeRecord(id, batch => batch.markRemoved(id))
 }
 
 export function setDownloadPhase(id: string, phase: DownloadPhase): void {
-  const record = current().records.find(record => record.id === id)
-  if (!record) return
-  // The first sight of a finished download starts the wait for Sonarr or Radarr to import it.
-  const finished = record.import?.state === 'waiting' && (phase === 'complete' || phase === 'seeding')
-  if (record.last_phase === phase && !finished) return
-  mutate(id, record => {
-    record.last_phase = phase
-    if (finished) {
-      const at = now()
-      record.import = { state: 'pending', since: at, completed_at: at }
-    }
-  })
+  changeRecord(id, batch => batch.setPhase(id, phase))
 }
 
 /** Applies a change to a record's import tracking and persists it; the state's `since` follows state changes. */
 export function updateDownloadImport(id: string, change: Partial<ImportTracking>): OwnedDownloadRecord | null {
-  const record = current().records.find(record => record.id === id)
-  if (!record?.import) return null
-  return mutate(id, record => {
-    const previous = record.import!
-    const next: ImportTracking = { ...previous, ...change }
-    if (change.state && change.state !== previous.state) next.since = now()
-    for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
-    record.import = next
-  })
+  if (!current().byId.get(id)?.import) return null
+  return changeRecord(id, batch => batch.updateImport(id, change))
 }
 
-export function downloadRows(id: string): AssociationRow[] {
-  return structuredClone(current().rows[id] || [])
+const NO_ROWS: readonly AssociationRow[] = Object.freeze([])
+
+/** The release associations of a record, as the ledger holds them: frozen, so they cannot be changed by accident. */
+export function downloadRows(id: string): readonly AssociationRow[] {
+  return current().file.rows[id] || NO_ROWS
 }
 
 export function resetOwnedRuntime(): void {
