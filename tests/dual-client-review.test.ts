@@ -33,10 +33,14 @@ import {
 } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
+/** How long a client waits at a stage for the other one before the stage fails: only a review that never asks both. */
+const MEETING_TIMEOUT_MS = 10_000
+
 /**
- * Holds a client's call of a stage until the other client calls the same stage, or until 250 ms pass. `met` names
- * the stages both clients were inside at once. Once met, the torrent client answers last, so a review that listed
- * answers as they arrive would put Usenet first.
+ * Holds a client's call of a stage until the other client calls the same stage. A client left waiting
+ * `MEETING_TIMEOUT_MS` fails the stage, since the other client was only going to be asked after it answered. `met`
+ * names the stages both clients were inside at once. Once met, the torrent client answers last, so a review that
+ * listed answers as they arrive would put Usenet first.
  */
 function meetingPoint() {
   const waiting = new Map<string, () => void>()
@@ -50,11 +54,11 @@ function meetingPoint() {
         met.add(stage)
         other()
       } else {
-        await new Promise<void>(resolve => {
+        await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => {
             waiting.delete(stage)
-            resolve()
-          }, 250)
+            reject(new Error(`the ${protocol} client waited at ${stage} for the other client, which never came`))
+          }, MEETING_TIMEOUT_MS)
           waiting.set(stage, () => {
             clearTimeout(timer)
             resolve()
