@@ -472,7 +472,7 @@ export interface DownloadsPort {
   subscribe(listener: () => void): () => void
   /** Throws when the client refused. */
   control(recordId: string, action: DownloadAction, deleteFiles: boolean): Promise<void>
-  /** Reads progress again now, after a send. */
+  /** Reads progress again now, after a send that was submitted to a client. */
   reload(): Promise<void>
 }
 
@@ -526,7 +526,8 @@ export type Dispatch = (command: Command) => Promise<boolean>
 export interface CardSnapshot {
   /** All a closed card shows: downloads still worth showing, and the one a control is running on. */
   downloads: { active: DownloadEntry[]; busy: string | null }
-  /** Null until Details first opens. Closing Details keeps the last view, without its prompt, for the way out. */
+  /** Null until Details first opens. Closing Details keeps the view last built, as it was but without its prompt, for
+   * the way out. */
   details: { seasons: Record<string, SeasonView> } | null
 }
 
@@ -681,8 +682,21 @@ type StoredPrompt = ReleaseRef & { id: number; identity: string; payload: SendPa
     | { kind: 'redownload' }
     | { kind: 'whole' }
     | { kind: 'nzb'; candidate: UsenetCandidate }
-    | { kind: 'low_space'; protocol: DownloadProtocol; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[] }
+    | {
+        kind: 'low_space'
+        protocol: DownloadProtocol
+        reason: 'low' | 'unknown'
+        checks: DiskSpaceCheck[]
+        /** The single review the prompt asks about; Send anyway submits it without reviewing again. */
+        planId: string
+      }
   )
+
+/** A single review the person already answered: its plan, and the free space it was reviewed with. */
+interface ReviewedPlan {
+  planId: string
+  checks: DiskSpaceCheck[]
+}
 
 const sendKey = (ref: ReleaseRef) => `${ref.key}\u0000${ref.release}`
 
@@ -820,6 +834,15 @@ function promptHolds(prompt: StoredPrompt, row: RowView): boolean {
   return true
 }
 
+/** The same view with the prompt's row no longer asking; every other season and row is the very object it was. */
+function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): CardSnapshot['details'] {
+  const season = details?.seasons[prompt.key]
+  const row = season?.rows[prompt.release]
+  if (!details || !season || !row?.prompt) return details
+  const rows = season.rows.map(each => (each === row ? { ...row, prompt: null } : each))
+  return { seasons: { ...details.seasons, [prompt.key]: { ...season, rows } } }
+}
+
 export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardInputs): ReleaseActions {
   let inputs = initial
   let detailsOpen = false
@@ -841,7 +864,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const listeners = new Set<() => void>()
   let stopDownloads: (() => void) | null = null
   let snapshot: CardSnapshot | null = null
-  let frozenDetails: CardSnapshot['details'] = null
+  /** The details last built while open, which closing keeps as they are for the way out. */
+  let details: CardSnapshot['details'] = null
   let grouped: CardDownloads | null = null
   /** The downloads the snapshot was built from. */
   let built: CardDownloads | null = null
@@ -1355,7 +1379,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const { active } = current
     snapshot = {
       downloads: { active, busy },
-      details: detailsOpen ? buildDetails() : frozenDetails,
+      details: detailsOpen ? (details = buildDetails()) : details,
     }
     return snapshot
   }
@@ -1369,9 +1393,16 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   /**
    * Sends one release. It pauses only when free space is not established: a client reports less free space than the
    * release needs, or none at all. The card then asks before sending (`low_space`). An estimated size with known free
-   * space, and whole Usenet sources, send without asking.
+   * space, and whole Usenet sources, send without asking. `reviewed` is a plan the person chose to send anyway: it is
+   * submitted without a second review, and only when the server no longer holds it is the release reviewed afresh, so
+   * short space asks again. Progress is read again only once a plan was submitted.
    */
-  const run = async (target: ReleaseRef, payload: SendPayload, protocol: DownloadProtocol, anyway: boolean) => {
+  const run = async (
+    target: ReleaseRef,
+    payload: SendPayload,
+    protocol: DownloadProtocol,
+    reviewed?: ReviewedPlan,
+  ): Promise<boolean> => {
     // Only the reference: a held prompt is passed here as one, and none of its fields belong in a review.
     const ref: ReleaseRef = { key: target.key, release: target.release }
     const season = seasonOf(ref.key)
@@ -1393,65 +1424,86 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       changed()
       if (!detailsOpen) ports.host.notify(`Could not send ${label}: ${message}`, 'error')
     }
+    let submitted = false
+    let expired = false
     try {
-      const preflight = await ports.review.preflightDownload(
-        [
-          {
-            ...ref,
-            identity,
-            protocol,
-            ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
-            ...(payload.kind === 'whole' ? { whole_release: true } : {}),
-          },
-        ],
-        'single',
-        true,
-        controller.signal,
-      )
-      if (controller.signal.aborted) return true
-      const blocked = preflight.blocked.find(row => row.key === ref.key && row.release === ref.release)
-      if (blocked) throw new Error(blocked.reason)
-      if (!preflight.units.length) throw new Error('This release is already queued in the download client')
-      const low = preflight.disk_space.some(check => check.sufficient === false)
-      const unknown = preflight.disk_space.some(check => check.free_bytes === null)
-      if (!anyway && (low || unknown)) {
-        prompt = {
-          ...ref,
-          id: ++promptSeq,
-          identity,
-          payload,
-          kind: 'low_space',
-          protocol,
-          reason: low ? 'low' : 'unknown',
-          checks: preflight.disk_space,
-        }
-        changed()
-        return true
-      }
-      const outcome = await ports.review.sendDownload(preflight.plan_id, protocol, {
+      const plan = reviewed ?? (await review(ref, identity, payload, protocol, controller.signal))
+      if (!plan) return true
+      submitted = true
+      const outcome = await ports.review.sendDownload(plan.planId, protocol, {
         whole_source: true,
         disk_space: true,
       })
-      if (outcome.kind === 'rejected') report(outcome.reason)
+      if (outcome.kind === 'expired') {
+        submitted = false
+        // A plan the person had already answered is reviewed afresh; a fresh one that expired is a failure.
+        if (reviewed) expired = true
+        else report(outcome.reason)
+      } else if (outcome.kind === 'rejected') report(outcome.reason)
       else if (outcome.kind === 'acceptance_unknown') {
         const where = clientName(outcome.client)
         report(
           `${outcome.reason ?? `${where} was asked to start this download but did not confirm it.`} Check ${where} before retrying.`,
         )
-      } else
-        ports.host.notify(
-          `Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(preflight.disk_space)}`,
-          'success',
-        )
+      } else ports.host.notify(`Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
     } catch (error) {
       if (!controller.signal.aborted) report(errorMessage(error))
     } finally {
       if (sendAborter === controller) sendAborter = null
       sending = null
       changed()
-      await ports.downloads.reload()
+      if (submitted) await ports.downloads.reload()
     }
-    return true
+    return expired && !controller.signal.aborted ? run(ref, payload, protocol) : true
+  }
+
+  /**
+   * The single review of a send: its plan, or null when the send ends here, held for the person's decision on free
+   * space or cancelled. Throws why the release cannot be sent.
+   */
+  const review = async (
+    ref: ReleaseRef,
+    identity: string,
+    payload: SendPayload,
+    protocol: DownloadProtocol,
+    signal: AbortSignal,
+  ): Promise<ReviewedPlan | null> => {
+    const preflight = await ports.review.preflightDownload(
+      [
+        {
+          ...ref,
+          identity,
+          protocol,
+          ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
+          ...(payload.kind === 'whole' ? { whole_release: true } : {}),
+        },
+      ],
+      'single',
+      true,
+      signal,
+    )
+    if (signal.aborted) return null
+    const blocked = preflight.blocked.find(row => row.key === ref.key && row.release === ref.release)
+    if (blocked) throw new Error(blocked.reason)
+    if (!preflight.units.length) throw new Error('This release is already queued in the download client')
+    const low = preflight.disk_space.some(check => check.sufficient === false)
+    const unknown = preflight.disk_space.some(check => check.free_bytes === null)
+    if (low || unknown) {
+      prompt = {
+        ...ref,
+        id: ++promptSeq,
+        identity,
+        payload,
+        kind: 'low_space',
+        protocol,
+        reason: low ? 'low' : 'unknown',
+        checks: preflight.disk_space,
+        planId: preflight.plan_id,
+      }
+      changed()
+      return null
+    }
+    return { planId: preflight.plan_id, checks: preflight.disk_space }
   }
 
   /** A send the person asked for: started now, or held for the decision it needs first. */
@@ -1473,7 +1525,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       const candidate = row.usenet?.candidates?.list.find(item => item.candidate.entry_id === payload.nzb)?.candidate
       return candidate ? ask({ ...base, payload, kind: 'nzb', candidate }) : false
     }
-    return run(ref, payload, payloadProtocol(row, payload), false)
+    return run(ref, payload, payloadProtocol(row, payload))
   }
 
   const confirm = async (id: number) => {
@@ -1484,19 +1536,16 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     if (!row || prompt !== held || sending) return false
     prompt = null
     changed()
-    return run(
-      held,
-      held.payload,
-      held.kind === 'low_space' ? held.protocol : payloadProtocol(row, held.payload),
-      held.kind === 'low_space',
-    )
+    if (held.kind === 'low_space')
+      return run(held, held.payload, held.protocol, { planId: held.planId, checks: held.checks })
+    return run(held, held.payload, payloadProtocol(row, held.payload))
   }
 
   const retry = async (ref: ReleaseRef) => {
     const row = rowOf(ref)
     const failure = failures.get(sendKey(ref))
     if (!row?.failure?.retryable || !failure || sending) return false
-    return run(ref, failure.payload, payloadProtocol(row, failure.payload), false)
+    return run(ref, failure.payload, payloadProtocol(row, failure.payload))
   }
 
   // ── Downloads ──
@@ -1536,8 +1585,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       stopRevision = ports.usenet.subscribe(onRevision)
     } else if (closed) {
       // Unanswered prompts end with Details; a running send settles and reports on its own.
+      if (prompt) details = withoutPrompt(details, prompt)
       prompt = null
-      frozenDetails = buildDetails()
       closeDetails()
     }
     const loads = reconcile()

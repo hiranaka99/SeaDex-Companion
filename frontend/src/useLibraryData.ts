@@ -210,16 +210,22 @@ export function useLibraryData() {
     }
   }, [loadConfig, loadResults, pollStatus])
 
-  /** Asks the server for a scan and shows it as running at once. Rejects when the server refuses. */
-  const startScan = useCallback(async () => {
-    setScanCompleted(null)
-    const started = await api.startScan()
-    if (!started.ok) throw new Error(started.error || 'Could not start scan')
-    setScanCancelledDismissed(false)
-    scanWasRunning.current = true
-    setStatus({ ...INITIAL_STATUS, running: true, message: 'Starting scan…' })
-    restartPolling()
-  }, [restartPolling])
+  /**
+   * Asks the server for a scan of the library, or of the one title a library key names, and shows it as running
+   * at once. Rejects when the server refuses.
+   */
+  const startScan = useCallback(
+    async (libraryKey?: string) => {
+      setScanCompleted(null)
+      const started = await api.startScan(libraryKey)
+      if (!started.ok) throw new Error(started.error || 'Could not start scan')
+      setScanCancelledDismissed(false)
+      scanWasRunning.current = true
+      setStatus({ ...INITIAL_STATUS, running: true, message: 'Starting scan…' })
+      restartPolling()
+    },
+    [restartPolling],
+  )
 
   const reloadResults = useCallback(async () => {
     await loadResults()

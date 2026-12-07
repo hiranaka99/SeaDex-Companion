@@ -1,11 +1,13 @@
 import { errorMessage } from '../shared/errors.js'
-import { api } from './http.js'
+import { api, apiResource } from './http.js'
 import { arrBaseUrl, arrApiUrl, sonarrApiUrl } from './arr-urls.js'
 import { log } from './logging.js'
 import {
   configuredArrInstances,
+  findArrInstance,
   instanceFields,
   instanceOf,
+  parseLibraryKey,
   type ArrInstance,
   type InstanceSettings,
 } from '../shared/arr-instances.js'
@@ -32,6 +34,19 @@ export function scopeIds(scope: ScanScope, instance: Pick<ArrInstance, 'id'>): n
   if (instance.id === 'sonarr') return scope.sonarrIds
   if (instance.id === 'radarr') return scope.radarrIds
   return scope.instances?.[instance.id]
+}
+
+/**
+ * The scan scope of the one library item a library key such as `Sonarr:item10` or `Sonarr@4k:item10` names,
+ * or null when the key is malformed or names no Sonarr or Radarr instance of its kind.
+ */
+export function libraryKeyScope(config: InstanceSettings, libraryKey: string): ScanScope | null {
+  const parsed = parseLibraryKey(libraryKey)
+  const instance = parsed && findArrInstance(config, parsed.instanceId)
+  if (!parsed || instance?.arr !== parsed.arr) return null
+  if (instance.id === 'sonarr') return { sonarrIds: [parsed.itemId] }
+  if (instance.id === 'radarr') return { radarrIds: [parsed.itemId] }
+  return { instances: { [instance.id]: [parsed.itemId] } }
 }
 
 export function isScopedScan(scope: ScanScope): boolean {
@@ -100,6 +115,34 @@ function logScope(instance: ArrInstance, total: number, kept: number): void {
 /** Series whose episodes are requested from one Sonarr at the same time; each needs two requests. */
 const SERIES_CONCURRENCY = 4
 
+/** The most titles of one instance a scoped scan reads one by one; a scan naming more reads the whole catalog. */
+export const DIRECT_READ_LIMIT = 10
+
+interface TitleRead {
+  /** The series or movies read, before the library scope is applied. */
+  titles: JsonObject[]
+  /** Whether the whole catalog was read, rather than only the titles the scan names. */
+  whole: boolean
+}
+
+/**
+ * Reads the series or movies of one instance that a scan needs. A scoped scan naming at most `DIRECT_READ_LIMIT`
+ * titles reads each by its ID (`/series/:id`, `/movie/:id`), and a title the instance no longer has (HTTP 404) is
+ * left out, as the whole catalog would leave it out. Any other scan reads the whole catalog.
+ */
+async function readTitles(instance: ArrInstance, base: string, ids?: number[]): Promise<TitleRead> {
+  const path = `${base}/${instance.kind === 'sonarr' ? 'series' : 'movie'}`
+  const followRedirects = instance.kind === 'sonarr'
+  const named = [...new Set(ids)].filter(id => Number.isSafeInteger(id) && id > 0)
+  if (ids?.length && named.length <= DIRECT_READ_LIMIT) {
+    const titles = await mapLimited(named, SERIES_CONCURRENCY, id =>
+      apiResource(`${path}/${id}`, instance.key, {}, followRedirects),
+    )
+    return { titles: titles.filter((title): title is JsonObject => Boolean(title)), whole: false }
+  }
+  return { titles: (await api(path, instance.key, {}, followRedirects)) as JsonObject[], whole: true }
+}
+
 /**
  * Runs `work` over the items with at most `limit` in flight and returns the results in input order.
  * The first failure is thrown and no further item is started.
@@ -132,7 +175,7 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     outOfScope: OutOfScopeItem[] = [],
     now = Date.now()
   const base = await sonarrApiUrl(instance.url, instance.key)
-  const series = (await api(`${base}/series`, instance.key, {}, true)) as JsonObject[]
+  const { titles: series, whole } = await readTitles(instance, base, ids)
   const inScope = await scopeFilter(instance, base)
   let kept = 0
   const wanted: JsonObject[] = []
@@ -264,7 +307,7 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     }
   })
   for (const item of loaded) if (item) items.push(item)
-  logScope(instance, series.length, kept)
+  if (whole) logScope(instance, series.length, kept)
   return { items, outOfScope }
 }
 
@@ -331,7 +374,7 @@ async function radarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     outOfScope: OutOfScopeItem[] = [],
     now = Date.now()
   const base = arrApiUrl(instance.url)
-  const movies = (await api(`${base}/movie`, instance.key)) as JsonObject[]
+  const { titles: movies, whole } = await readTitles(instance, base, ids)
   const inScope = await scopeFilter(instance, base)
   let kept = 0
   for (const movie of movies) {
@@ -377,7 +420,7 @@ async function radarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
       },
     })
   }
-  logScope(instance, movies.length, kept)
+  if (whole) logScope(instance, movies.length, kept)
   return { items, outOfScope }
 }
 

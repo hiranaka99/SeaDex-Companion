@@ -2679,6 +2679,47 @@ try {
       await capture(`details-cour-${width}`)
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
+      // What the first committed frame shows, read before the browser paints it: the observer runs once React has
+      // committed the dialog and its layout effects, ahead of any timer or animation frame.
+      const landing = await evaluate<{ seasons: number; open: boolean; inView: boolean; focused: boolean }>(
+        `new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            const body = document.querySelector('.anime-details-body')
+            if (!body) return
+            observer.disconnect()
+            const section = body.querySelectorAll('.details-season')[3]
+            const frame = body.getBoundingClientRect()
+            const box = section?.getBoundingClientRect()
+            resolve({
+              seasons: body.querySelectorAll('.details-season').length,
+              open: Boolean(section?.querySelector(':scope > .details-season-disclosure').open),
+              // At the top of the body, or as near it as the body scrolls.
+              inView:
+                Boolean(box) &&
+                box.top >= frame.top - 1 &&
+                box.top < frame.bottom &&
+                (box.top - frame.top <= 1 || body.scrollTop >= body.scrollHeight - body.clientHeight - 1),
+              focused: document.activeElement === section,
+            })
+          })
+          observer.observe(document.body, { childList: true, subtree: true })
+          document.querySelectorAll('.library-card-seasons .season-badge')[3].click()
+        })`,
+      )
+      assert.deepEqual(
+        landing,
+        { seasons: 4, open: true, inView: true, focused: true },
+        'A season badge opens Details on its season, expanded and in view, on the first frame',
+      )
+      assert.deepEqual(
+        await evaluate(
+          `(() => { const dialog = document.querySelector('dialog[open]'); const blurred = [dialog, ...dialog.querySelectorAll('*')].filter(element => getComputedStyle(element).backdropFilter !== 'none'); const backdrop = getComputedStyle(document.querySelector('.details-backdrop')); return { blurred: blurred.map(element => element.classList[0]), fades: backdrop.transitionProperty } })()`,
+        ),
+        { blurred: ['details-backdrop'], fades: 'opacity' },
+        'Details have one static backdrop blur, and their backdrop fades by opacity alone',
+      )
+      await key('Escape')
+      await wait(`!document.querySelector('dialog[open]')`)
     }
     fixtureResults[2] = seasonResult({
       ...overviewFields(3, 2),
@@ -5302,6 +5343,7 @@ try {
     await wait(`document.querySelectorAll('dialog[open]').length === 1`)
     assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: [200, 201] })
     assert.ok(scanRequests.length > beforeSave, 'Saving a season mapping starts a scan')
+    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Saving a match rescans only that title')
     await key('Escape')
 
     fixtureResults[1] = {
@@ -5322,9 +5364,12 @@ try {
     await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
     await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`), 2)
+    const beforeRestore = scanRequests.length
     await click('Use automatic match')
     await wait(`document.querySelectorAll('dialog[open]').length === 1`)
     assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: null })
+    assert.equal(scanRequests.length, beforeRestore + 1, 'Restoring automatic matching starts a scan')
+    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Restoring a match rescans only that title')
     await key('Escape')
   }
   console.log('PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px')

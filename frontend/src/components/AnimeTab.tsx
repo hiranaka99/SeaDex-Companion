@@ -50,6 +50,8 @@ interface Props {
   scanStatus: Status
   lastRun: string | null
   onScan: () => void
+  /** Rescans the one title a library key names, as after its AniList match is saved or restored. */
+  onRescanTitle: (libraryKey: string) => void
   loading: boolean
   loadError: string
   onReloadResults: () => void
@@ -239,6 +241,7 @@ function AnimeTab({
   scanStatus,
   lastRun,
   onScan,
+  onRescanTitle,
   loading,
   loadError,
   onReloadResults,
@@ -957,7 +960,7 @@ function AnimeTab({
                   group={group}
                   config={config}
                   onRulesChanged={onResultsChanged}
-                  onRescan={onScan}
+                  onRescan={onRescanTitle}
                   reviewingChanges={reviewingChanges}
                   onReviewChanges={handleReviewChanges}
                 />

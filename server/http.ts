@@ -20,11 +20,24 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
   return fetch(url, { ...init, redirect: 'manual', signal })
 }
 
-export async function api(
+export function api(url: string, key?: string, init: RequestInit = {}, followSameOriginRedirects = false) {
+  return apiRequest(url, key, init, followSameOriginRedirects, false)
+}
+
+/**
+ * Reads one API resource as `api` does, but answers `null` when the API says it does not exist (HTTP 404) rather
+ * than failing, as a title deleted from Sonarr or Radarr does.
+ */
+export function apiResource(url: string, key?: string, init: RequestInit = {}, followSameOriginRedirects = false) {
+  return apiRequest(url, key, init, followSameOriginRedirects, true)
+}
+
+async function apiRequest(
   url: string,
-  key?: string,
-  init: RequestInit = {},
-  followSameOriginRedirects = false,
+  key: string | undefined,
+  init: RequestInit,
+  followSameOriginRedirects: boolean,
+  missingIsNull: boolean,
 ): Promise<unknown> {
   try {
     const headers = new Headers(init.headers)
@@ -43,6 +56,10 @@ export async function api(
         url = target.href
         response = await fetchWithTimeout(url, request)
       }
+    }
+    if (missingIsNull && response.status === 404) {
+      await response.body?.cancel()
+      return null
     }
     if (!response.ok) {
       log('ERROR', `API ${url} → HTTP ${response.status}`)
