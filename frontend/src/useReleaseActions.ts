@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import * as api from './api'
-import { controlDownload, getDownloadSnapshot, reloadDownloads, subscribeDownloads } from './download-store'
+import { controlDownload, getDownloadsBySeason, reloadDownloads, subscribeDownloads } from './download-store'
 import type { DownloadEntry } from './download-entry'
 import { createReleaseActions, type CardHost, type Notify, type ReleaseActionsPorts } from './release-actions'
 import type { Config, GroupedCard } from './types'
@@ -15,7 +15,7 @@ const browserPorts = (host: CardHost): ReleaseActionsPorts => ({
     observe: observeUsenetAvailability,
   },
   downloads: {
-    snapshot: getDownloadSnapshot,
+    bySeason: getDownloadsBySeason,
     subscribe: subscribeDownloads,
     control: controlDownload,
     reload: reloadDownloads,

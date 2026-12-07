@@ -37,8 +37,7 @@ import { wantedParts } from '../../../shared/download-plan'
 import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
-import { getDownloadSnapshot, subscribeDownloads } from '../download-store'
-import { isCancelable } from '../../../shared/download-contracts'
+import { hasCancelableDownload, subscribeDownloads } from '../download-store'
 
 interface Props {
   active: boolean
@@ -470,9 +469,9 @@ function AnimeTab({
     [results],
   )
   const hasUpgrades = upgradeSeasonCount > 0
-  // Offer cancellation only while a client reports something the review would list.
-  const downloadSnapshot = useSyncExternalStore(subscribeDownloads, getDownloadSnapshot)
-  const hasCancelable = Object.values(downloadSnapshot).some(isCancelable)
+  // Offer cancellation only while a client reports something the review would list. A primitive, so progress-only
+  // updates leave the library page as it is.
+  const hasCancelable = useSyncExternalStore(subscribeDownloads, hasCancelableDownload)
   const [space, setSpace] = useState<api.DownloadSpaceLocation[]>([])
   useEffect(() => {
     if (!active || loading || !hasUpgrades) return
