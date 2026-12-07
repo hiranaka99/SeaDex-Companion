@@ -16,6 +16,7 @@ on:
       - frontend/package-lock.json
       - scripts/**
       - server/index.ts
+      - server/event-stream.ts
       - server/launcher.ts
       - server/runtime-identity.ts
       - server/updates.ts

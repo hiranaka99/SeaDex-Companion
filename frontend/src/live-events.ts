@@ -1,5 +1,6 @@
 import { listeners } from './listeners.js'
 import type { Status } from './types.js'
+import { whenShownAfter } from './visible-poll.js'
 
 /** What each event of the server's event stream (`/api/events`) carries, by event name. */
 export interface LiveEventData {
@@ -14,13 +15,21 @@ const LIVE_EVENT_NAMES: LiveEventName[] = ['status']
 
 /** The parts of the browser's `EventSource` the client uses. */
 export interface EventSourceLike {
-  /** 0 while connecting, 1 while open, 2 once closed for good. */
-  readonly readyState: number
   addEventListener(type: string, listener: (event: Event) => void): void
   close(): void
 }
 
-const CLOSED = 2
+/** The heartbeat interval a stream is expected to keep until its first heartbeat names it; the server's own. */
+const HEARTBEAT_MS = 20_000
+/** How much longer than its heartbeat interval a stream may stay silent before it counts as down. */
+const SILENCE_ALLOWED = 1.5
+/** The pause before the first reopen after a stream fails; each failure in a row doubles it. */
+const FIRST_REOPEN_MS = 1_000
+/** The longest pause between two reopens. */
+const LONGEST_REOPEN_MS = 60_000
+
+/** The browser's timers; Node tests without a `window` use Node's own. */
+const timers = (): Pick<Window, 'setTimeout' | 'clearTimeout'> => (typeof window === 'undefined' ? globalThis : window)
 
 /** The live events of the server, shared by every reader in the tab; see `createLiveEvents`. */
 export interface LiveEvents {
@@ -28,7 +37,10 @@ export interface LiveEvents {
   subscribe<N extends LiveEventName>(name: N, listener: (data: LiveEventData[N]) => void): () => void
   /** Calls `listener` whenever the stream connects or drops; `connected` tells which. */
   subscribeConnection(listener: () => void): () => void
-  /** Whether the stream is open now, so events arrive as they happen and polling can wait. */
+  /**
+   * Whether the stream is connected now: it has delivered since it opened and has not failed since, so events arrive
+   * as they happen and polling can wait.
+   */
   connected(): boolean
 }
 
@@ -38,9 +50,14 @@ const openEventSource = (url: string): EventSourceLike | null =>
 
 /**
  * One event stream for the tab's readers: opened when the first reader subscribes to an event, closed when the last
- * one leaves. The browser reconnects a stream that dropped by itself; a stream refused outright (an error status, or
- * blocked) stays closed until every reader has left and one subscribes again, and the readers poll meanwhile.
- * `connected` is true only between the stream's open and its next error, so polling resumes the moment it drops.
+ * one leaves. The stream counts as connected once it delivers an event (the server's first is a heartbeat) and until
+ * it fails, so a stream a buffering proxy holds back never stops the readers' polling. It fails when it reports an
+ * error (dropped, refused with an error status such as the server's 429 over its stream cap, or blocked) or when it
+ * stays silent for longer than half again the heartbeat interval the server names (a dead connection, or a proxy that
+ * started buffering). A failed stream is closed, never left to the browser's own reconnect, and opened again after a
+ * pause the page spends shown: one second, doubling with each failure in a row up to a minute, and back to one second
+ * once a stream has delivered a heartbeat after connecting. A hidden page opens nothing, and showing it opens the
+ * stream at once (see `whenShownAfter`). The readers poll meanwhile.
  */
 export function createLiveEvents(open: (url: string) => EventSourceLike | null = openEventSource): LiveEvents {
   const readers = new Map<LiveEventName, Set<(data: never) => void>>()
@@ -48,27 +65,68 @@ export function createLiveEvents(open: (url: string) => EventSourceLike | null =
   let stream: EventSourceLike | null = null
   let connected = false
   let subscribed = 0
+  /** The heartbeat interval the server named last. */
+  let heartbeatMs = HEARTBEAT_MS
+  /** How many times in a row the stream failed. */
+  let failures = 0
+  let watchdog: number | undefined
+  /** Cancels the reopen waiting, if any. */
+  let reopen: (() => void) | undefined
 
   const setConnected = (value: boolean) => {
     if (connected === value) return
     connected = value
     connection.notify()
   }
-  const start = () => {
+  /** Watches for the stream's next delivery: a stream silent for longer than its heartbeat allows has failed. */
+  const watch = () => {
+    timers().clearTimeout(watchdog)
+    watchdog = timers().setTimeout(fail, heartbeatMs * SILENCE_ALLOWED)
+  }
+  /** Closes the failed stream and opens another after a pause that grows with each failure in a row. */
+  function fail() {
+    timers().clearTimeout(watchdog)
+    watchdog = undefined
+    stream?.close()
+    stream = null
+    setConnected(false)
+    const pause = Math.min(FIRST_REOPEN_MS * 2 ** failures, LONGEST_REOPEN_MS)
+    failures++
+    reopen = whenShownAfter(pause, () => {
+      reopen = undefined
+      start()
+    })
+  }
+  /** Takes a delivery of `opened`: it is connected, and watched afresh. */
+  const delivered = (opened: EventSourceLike) => {
+    if (stream !== opened) return false
+    watch()
+    setConnected(true)
+    return true
+  }
+  function start() {
     const opened = open('/api/events')
     if (!opened) return
     stream = opened
-    opened.addEventListener('open', () => {
-      if (stream === opened) setConnected(true)
-    })
+    watch()
     opened.addEventListener('error', () => {
+      if (stream === opened) fail()
+    })
+    opened.addEventListener('heartbeat', event => {
       if (stream !== opened) return
-      if (opened.readyState === CLOSED) stream = null
-      setConnected(false)
+      // A stream that stayed connected until its next heartbeat works: its next failure pauses only briefly.
+      if (connected) failures = 0
+      try {
+        const named = (JSON.parse(String((event as MessageEvent).data)) as { interval_ms?: unknown }).interval_ms
+        if (typeof named === 'number' && named > 0) heartbeatMs = named
+      } catch {
+        /* the interval named last still holds */
+      }
+      delivered(opened)
     })
     for (const name of LIVE_EVENT_NAMES)
       opened.addEventListener(name, event => {
-        if (stream !== opened) return
+        if (!delivered(opened)) return
         let data: unknown
         try {
           data = JSON.parse(String((event as MessageEvent).data))
@@ -79,6 +137,10 @@ export function createLiveEvents(open: (url: string) => EventSourceLike | null =
       })
   }
   const finish = () => {
+    timers().clearTimeout(watchdog)
+    reopen?.()
+    watchdog = reopen = undefined
+    failures = 0
     stream?.close()
     stream = null
     setConnected(false)

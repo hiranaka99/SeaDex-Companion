@@ -238,7 +238,8 @@ function loadAuthRecord(): StoredAuthRecord {
   return parsed as unknown as StoredAuthRecord
 }
 
-function requestToken(request: IncomingMessage): string | null {
+/** The session token the request's session cookie carries, live or not; null without one. */
+export function requestToken(request: IncomingMessage): string | null {
   const header = request.headers.cookie || ''
   for (const part of header.split(';')) {
     const [name, ...valueParts] = part.trim().split('=')

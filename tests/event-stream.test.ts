@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { rmSync } from 'node:fs'
-import type { Server } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
-import { HEARTBEAT_MS } from '../server/event-stream.js'
+import { createEventHub, HEARTBEAT_MS, MAX_STREAMS_PER_SESSION } from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
@@ -141,26 +141,31 @@ test('webhook scan queue changes arrive as status events', async t => {
   assert.equal((await nextStatus(stream)).webhook_scan.queued, true)
 })
 
-/** Resolves once `stream` has received `text` in all, giving the event loop a moment to deliver it. */
-async function received(stream: OpenEventStream, text: string, count: number): Promise<void> {
-  for (let wait = 0; wait < 50 && stream.received().split(text).length - 1 < count; wait++)
+/** Resolves once `stream` has received `count` heartbeats in all, giving the event loop a moment to deliver them. */
+async function heartbeats(stream: OpenEventStream, count: number): Promise<void> {
+  for (let wait = 0; wait < 50 && stream.heartbeats().length < count; wait++)
     await new Promise(resolve => setImmediate(resolve))
-  assert.equal(stream.received().split(text).length - 1, count)
+  assert.equal(stream.heartbeats().length, count)
 }
 
-test('an open stream carries a comment heartbeat every 20 seconds', async t => {
+test('an open stream carries a heartbeat event as it opens and every 20 seconds, naming the interval', async t => {
   const { baseUrl, session } = await serve(t)
   t.mock.timers.enable({ apis: ['setInterval'] })
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
   await nextStatus(stream)
   assert.equal(HEARTBEAT_MS, 20_000)
+  assert.ok(stream.received().startsWith('event: heartbeat\n'), 'the heartbeat is the first thing a stream carries')
+  assert.deepEqual(
+    stream.heartbeats().map(data => JSON.parse(data)),
+    [{ interval_ms: 20_000 }],
+  )
   t.mock.timers.tick(HEARTBEAT_MS - 1)
-  await received(stream, ': heartbeat\n\n', 0)
+  await heartbeats(stream, 1)
   t.mock.timers.tick(1)
-  await received(stream, ': heartbeat\n\n', 1)
+  await heartbeats(stream, 2)
   t.mock.timers.tick(HEARTBEAT_MS)
-  await received(stream, ': heartbeat\n\n', 2)
+  await heartbeats(stream, 3)
 })
 
 test('signing out ends the stream at its next heartbeat', async t => {
@@ -173,7 +178,7 @@ test('signing out ends the stream at its next heartbeat', async t => {
   assert.equal(logout.status, 200)
   t.mock.timers.tick(HEARTBEAT_MS)
   await stream.ended
-  assert.ok(!stream.received().includes(': heartbeat'), 'a signed-out stream is sent nothing more')
+  assert.equal(stream.heartbeats().length, 1, 'a signed-out stream is sent nothing after its opening heartbeat')
 })
 
 /** Shuts `server` down as the real server does, with stand-in flushes, and resolves with the exit code and time taken. */
@@ -211,4 +216,68 @@ test('graceful shutdown ends an open stream at once and exits as it does with no
   assert.equal(withStream.code, 0, 'the shutdown did not wait out its deadline')
   assert.ok(withStream.ms < 1_000, `the shutdown took ${withStream.ms} ms`)
   await stream.ended
+})
+
+/** Signs in again as the test's account, for a second session beside the one `serve` started. */
+async function signIn(baseUrl: string): Promise<string> {
+  const login = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
+  })
+  assert.equal(login.status, 200)
+  return (login.headers.get('set-cookie') as string).split(';', 1)[0]
+}
+
+/** Asserts that `stream` was refused as over a cap: a 429 the browser's EventSource gives up on, so it polls. */
+async function assertRefused(stream: OpenEventStream): Promise<void> {
+  await stream.ended
+  assert.equal(stream.status, 429)
+  assert.match(stream.headers['content-type'] ?? '', /^application\/json/)
+  assert.deepEqual(JSON.parse(stream.received()), { error: 'Too many live event streams' })
+}
+
+test('a session holds four streams at most; another is refused until one closes, and other sessions are not held back', async t => {
+  const { baseUrl, session } = await serve(t)
+  assert.equal(MAX_STREAMS_PER_SESSION, 4)
+  const streams: OpenEventStream[] = []
+  t.after(() => streams.forEach(stream => stream.close()))
+  for (let opened = 0; opened < MAX_STREAMS_PER_SESSION; opened++) {
+    streams.push(await openEventStream(`${baseUrl}/api/events`, { Cookie: session }))
+    assert.equal(streams.at(-1)?.status, 200)
+  }
+  await assertRefused(await openEventStream(`${baseUrl}/api/events`, { Cookie: session }))
+
+  const other = await openEventStream(`${baseUrl}/api/events`, { Cookie: await signIn(baseUrl) })
+  streams.push(other)
+  assert.equal(other.status, 200, 'another session opens its own stream')
+
+  streams[0].close()
+  let again: OpenEventStream | undefined
+  for (let attempt = 0; attempt < 50; attempt++) {
+    again = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+    if (again.status === 200) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  streams.push(again as OpenEventStream)
+  assert.equal(again?.status, 200, 'a closed stream frees its place')
+})
+
+test('a hub holds no more streams than its total cap, whatever the sessions', async t => {
+  const hub = createEventHub({ snapshots: {}, maxStreams: 2 })
+  const server = createServer((request, response) => hub.open(request, response))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+  const streams: OpenEventStream[] = []
+  t.after(async () => {
+    streams.forEach(stream => stream.close())
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  for (const token of ['first', 'second']) {
+    streams.push(await openEventStream(url, { Cookie: `seadex_session=${token}` }))
+    assert.equal(streams.at(-1)?.status, 200)
+  }
+  await assertRefused(await openEventStream(url, { Cookie: 'seadex_session=third' }))
 })

@@ -1,13 +1,23 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { isAuthenticated } from './auth.js'
-import { sendEmpty } from './http-response.js'
+import { isAuthenticated, requestToken } from './auth.js'
+import { sendEmpty, sendJson } from './http-response.js'
 import { onLiveChange, type LiveTopic } from './live-changes.js'
 import { route, type Route } from './router.js'
 import { currentStatus } from './scan-routes.js'
 import { SECURITY_HEADERS } from './security-headers.js'
 
-/** How often an open stream carries a comment line, so proxies keep it open and a dead connection is found. */
+/**
+ * How often an open stream carries a `heartbeat` event, so proxies keep it open and the browser finds a stream that
+ * stopped delivering (a dead connection, or a proxy holding events back).
+ */
 export const HEARTBEAT_MS = 20_000
+/**
+ * The most streams one session holds open at once. A browser shares one session among its tabs; a few spare places
+ * cover tabs that each hold a stream and a stream being replaced, and a browser over the cap polls instead.
+ */
+export const MAX_STREAMS_PER_SESSION = 4
+/** The most streams the server holds open at once, over every session. */
+export const MAX_STREAMS = 32
 /** The least time between two events of one topic; changes in between are sent together in the later one. */
 const EVENT_SPACING_MS = 50
 /**
@@ -30,11 +40,18 @@ export interface EventHubOptions {
   /** For each topic, its whole current state: sent when a stream opens and whenever it reads differently. */
   snapshots: Partial<Record<LiveTopic, () => unknown>>
   heartbeatMs?: number
+  /** The most streams open at once; see `MAX_STREAMS`. */
+  maxStreams?: number
+  /** The most streams one session holds open at once; see `MAX_STREAMS_PER_SESSION`. */
+  maxStreamsPerSession?: number
 }
 
 /** The open event streams of every server, and what they are sent; see `createEventHub`. */
 export interface EventHub {
-  /** Answers `response` with an event stream that stays open until the client leaves or `end` ends it. */
+  /**
+   * Answers `response` with an event stream that stays open until the client leaves or `end` ends it, or refuses it
+   * with a 429 when the server or the request's session holds as many streams as it may.
+   */
   open(request: IncomingMessage, response: ServerResponse): void
   /**
    * Ends the stream `response` carries; on a response that has not opened one yet, keeps it from opening, so a
@@ -57,11 +74,21 @@ interface Snapshot {
  * `server/live-changes.ts`); the hub reads the topic's snapshot again, at most once per `EVENT_SPACING_MS`, and sends
  * it as an event of the topic's name when it reads differently from what was last sent. Each topic is also read again
  * every second while a stream is open, for changes nobody signalled. A new stream is sent every snapshot at once, so it
- * needs no read of its own to begin. Every stream carries a comment heartbeat, and one whose session has ended is
- * closed then. Nothing is read or timed while no stream is open.
+ * needs no read of its own to begin. Every stream carries a `heartbeat` event as it opens and every `heartbeatMs`,
+ * naming that interval so the browser knows how long a silent stream may stay open; one whose session has ended is
+ * closed at its heartbeat. Streams over `maxStreams`, or over `maxStreamsPerSession` for one session, are refused
+ * with a 429, which the browser's EventSource does not retry, so that browser polls. Nothing is read or timed while
+ * no stream is open.
  */
-export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventHubOptions): EventHub {
+export function createEventHub({
+  snapshots,
+  heartbeatMs = HEARTBEAT_MS,
+  maxStreams = MAX_STREAMS,
+  maxStreamsPerSession = MAX_STREAMS_PER_SESSION,
+}: EventHubOptions): EventHub {
   const streams = new Map<ServerResponse, IncomingMessage>()
+  /** How many streams each session holds open, by session token. */
+  const held = new Map<string | null, number>()
   const refused = new WeakSet<ServerResponse>()
   const topics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
     topic: topic as LiveTopic,
@@ -77,6 +104,7 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
     if (!response.writableEnded) response.write(frame)
   }
   const frame = (event: string, data: string) => `event: ${event}\ndata: ${data}\n\n`
+  const heartbeatFrame = frame('heartbeat', JSON.stringify({ interval_ms: heartbeatMs }))
   const broadcast = (text: string) => {
     for (const response of streams.keys()) write(response, text)
   }
@@ -108,7 +136,13 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
   for (const snapshot of topics) onLiveChange(snapshot.topic, () => changed(snapshot))
 
   const drop = (response: ServerResponse) => {
-    if (!streams.delete(response) || streams.size) return
+    const request = streams.get(response)
+    if (!request || !streams.delete(response)) return
+    const session = requestToken(request)
+    const count = (held.get(session) ?? 1) - 1
+    if (count) held.set(session, count)
+    else held.delete(session)
+    if (streams.size) return
     clearInterval(heartbeat)
     clearInterval(recheck)
     heartbeat = recheck = undefined
@@ -131,15 +165,21 @@ export function createEventHub({ snapshots, heartbeatMs = HEARTBEAT_MS }: EventH
     for (const [response, request] of streams) {
       // Signing out or replacing the account ends the session; its streams end with it.
       if (!isAuthenticated(request)) end(response)
-      else write(response, ': heartbeat\n\n')
+      else write(response, heartbeatFrame)
     }
   }
 
   return {
     open(request, response) {
       if (refused.has(response)) return sendEmpty(response, 503)
+      const session = requestToken(request)
+      const holding = held.get(session) ?? 0
+      if (streams.size >= maxStreams || holding >= maxStreamsPerSession)
+        return sendJson(response, 429, { error: 'Too many live event streams' })
       response.writeHead(200, STREAM_HEADERS)
       streams.set(response, request)
+      held.set(session, holding + 1)
+      write(response, heartbeatFrame)
       response.once('close', () => drop(response))
       if (!heartbeat) {
         heartbeat = setInterval(beat, heartbeatMs)

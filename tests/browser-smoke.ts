@@ -520,18 +520,37 @@ const fixtureStatus = (): Status =>
 
 /** Whether the fixture serves the event stream; otherwise `/api/events` is not found and the page polls. */
 let eventStreamServed = false
+/**
+ * Whether the fixture's event stream behaves as behind a proxy that buffers it: the stream opens, but what it is sent
+ * is held back until `releaseBufferedEvents()`.
+ */
+let eventStreamBuffered = false
+/** What each buffered stream was sent and not yet delivered. */
+const bufferedEvents = new Map<ServerResponse, string>()
 /** The event streams the fixture holds open. */
 const eventStreams = new Set<ServerResponse>()
+/** Sends `frame` on `stream`, or holds it back while the stream is buffered. */
+const sendOnStream = (stream: ServerResponse, frame: string) => {
+  const held = bufferedEvents.get(stream)
+  if (held === undefined) stream.write(frame)
+  else bufferedEvents.set(stream, held + frame)
+}
+/** Delivers everything the buffered streams held back, and sends on them unbuffered from now on. */
+const releaseBufferedEvents = () => {
+  for (const [stream, held] of bufferedEvents) stream.write(held)
+  bufferedEvents.clear()
+}
 /** The fixture's status as one event of the stream. */
 const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus())}\n\n`
 /** Sends the fixture's status to every open event stream, as the server does when the status changes. */
 const sendStatusEvent = () => {
-  for (const stream of eventStreams) stream.write(statusEvent())
+  for (const stream of eventStreams) sendOnStream(stream, statusEvent())
 }
 /** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
   eventStreams.clear()
+  bufferedEvents.clear()
 }
 const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
@@ -740,10 +759,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
       })
+      res.flushHeaders()
       eventStreams.add(res)
-      res.once('close', () => eventStreams.delete(res))
-      // Like the server, a new stream is sent the status at once.
-      res.write(statusEvent())
+      if (eventStreamBuffered) bufferedEvents.set(res, '')
+      res.once('close', () => {
+        eventStreams.delete(res)
+        bufferedEvents.delete(res)
+      })
+      // Like the server, a new stream is sent a heartbeat naming its interval and the status at once.
+      sendOnStream(res, 'event: heartbeat\ndata: {"interval_ms":20000}\n\n')
+      sendOnStream(res, statusEvent())
       return
     } else if (path === '/api/results') {
       resultRequests++
@@ -2574,6 +2599,37 @@ try {
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS with the event stream blocked the library still shows scan progress by polling')
+
+      // Behind a proxy that buffers the stream, it opens but delivers nothing: the library keeps polling the status.
+      eventStreamServed = true
+      eventStreamBuffered = true
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime', trigger: 'manual' }
+      await reload()
+      await wait(`document.body.textContent.includes('Scanning Buffered anime')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens the buffered event stream')
+      const polledWhileBuffered = statusRequests
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Polled past the buffer' }
+      await wait(`document.body.textContent.includes('Scanning Polled past the buffer')`)
+      assert.ok(statusRequests > polledWhileBuffered, 'An open stream that delivers nothing leaves the status polled')
+
+      // The proxy lets the stream through: its events are taken and the library stops polling.
+      eventStreamBuffered = false
+      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Delivered at last' }
+      sendStatusEvent()
+      releaseBufferedEvents()
+      await wait(`document.body.textContent.includes('Scanning Delivered at last')`)
+      // A status read asked before the stream delivered may still be on its way.
+      await pause(300)
+      const polledOnceDelivered = statusRequests
+      await pause(2000)
+      assert.equal(statusRequests, polledOnceDelivered, 'Once the stream delivers, the library polls no status')
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS behind a buffering proxy the library polls the status until the event stream delivers')
     }
 
     await evaluate(

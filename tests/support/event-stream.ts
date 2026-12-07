@@ -12,7 +12,12 @@ export interface OpenEventStream {
   headers: IncomingHttpHeaders
   /** Every byte received so far, as text. */
   received(): string
-  /** The next event not yet taken, waiting for it to arrive; rejects after `timeoutMs` or when the stream ends. */
+  /** The data of every `heartbeat` event received so far, in order; `next` never hands these over. */
+  heartbeats(): string[]
+  /**
+   * The next event not yet taken, other than heartbeats, waiting for it to arrive; rejects after `timeoutMs` or when
+   * the stream ends.
+   */
   next(timeoutMs?: number): Promise<StreamedEvent>
   /** Resolves once the server has ended the stream. */
   ended: Promise<void>
@@ -22,7 +27,7 @@ export interface OpenEventStream {
 
 /**
  * Opens `url` as an event stream and parses its frames as they arrive, without waiting for the response to end.
- * Comment lines (heartbeats) are kept in `received()` only.
+ * Comment lines are kept in `received()` only, and `heartbeat` events in `heartbeats()`.
  */
 export function openEventStream(url: string, headers: Record<string, string> = {}): Promise<OpenEventStream> {
   return new Promise((resolve, reject) => {
@@ -31,6 +36,7 @@ export function openEventStream(url: string, headers: Record<string, string> = {
       let text = ''
       let pending = ''
       const events: StreamedEvent[] = []
+      const heartbeats: string[] = []
       const waiting: Array<() => void> = []
       let finished = false
       const wake = () => {
@@ -49,7 +55,9 @@ export function openEventStream(url: string, headers: Record<string, string> = {
             if (line.startsWith('event:')) event = line.slice(6).trim()
             else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
           }
-          if (data.length) events.push({ event, data: data.join('\n') })
+          if (!data.length) continue
+          if (event === 'heartbeat') heartbeats.push(data.join('\n'))
+          else events.push({ event, data: data.join('\n') })
         }
         wake()
       })
@@ -64,6 +72,7 @@ export function openEventStream(url: string, headers: Record<string, string> = {
         status: response.statusCode ?? 0,
         headers: response.headers,
         received: () => text,
+        heartbeats: () => [...heartbeats],
         async next(timeoutMs = 2_000) {
           const deadline = Date.now() + timeoutMs
           while (!events.length) {

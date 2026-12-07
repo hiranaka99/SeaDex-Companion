@@ -100,6 +100,7 @@ With `docker run`, pull the new image, remove the old container, and run the ins
 > SeaDex Companion is intended for a trusted home network. Do not expose port `8080` directly to the internet.
 
 - For remote access, prefer a VPN. Behind a reverse proxy, require HTTPS and access controls, and forward `X-Forwarded-Proto: https`.
+- Live updates, such as scan progress appearing as it happens, use one long-lived connection to `/api/events`. Most reverse proxies (Nginx, Traefik, Caddy, Cloudflare) pass it through with no change. If yours holds responses back and ignores the `X-Accel-Buffering: no` header the app sends, turn response buffering off for `/api/events` (in Nginx, `proxy_buffering off;`), and keep its idle timeout above 30 seconds. When live updates can't get through, or stall for more than about 30 seconds, the app checks the status on its own schedule instead and keeps trying to reconnect, so nothing stops working; updates only arrive a little later.
 - Use a unique administrator password and keep the container and host patched.
 - Do not give untrusted users administrator access: integration URLs can reach private services on the application's network.
 - Keep the `seadex-data` volume and its backups private. They hold your credentials and Usenet indexer data.
