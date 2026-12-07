@@ -12,7 +12,7 @@ import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
-import { fileListSources, resolveUsenetCopies, searchInBackground, sourceRoutes } from './usenet-copies.js'
+import { fileListSources, resolveUsenetCopies, searchInBackground, sourceLookups } from './usenet-copies.js'
 import { usenetParts } from './usenet-runtime.js'
 import { backgroundSearchesSpent, searchSnapshot, type UsenetSourceOutcome } from './usenet-search.js'
 import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../shared/contracts.js'
@@ -150,14 +150,14 @@ function searchItems(
   results: ResultItem[],
   hashState: (hash: string) => UsenetUnitState | undefined,
 ): SearchItem[] {
-  const routes = sourceRoutes(config)
+  const lookups = sourceLookups(config)
   const byKey = new Map(results.map(result => [result.key, result]))
   const seen = new Set<string>()
   const items: SearchItem[] = []
   for (const entry of plan) {
     const result = byKey.get(entry.key)
     for (const release of entry.releases) {
-      for (const source of fileListSources(config, release, hashState, routes)) {
+      for (const source of fileListSources(config, release, hashState, lookups)) {
         if (seen.has(source.id)) continue
         seen.add(source.id)
         items.push({ source, release, result })
@@ -248,7 +248,7 @@ async function hashStage(
   const total = plan.reduce((sum, entry) => sum + entry.releases.length, 0)
   const byKey = new Map(results.map(result => [result.key, result]))
   // What the settings allow is read once for the stage, not for each entry.
-  const routes = sourceRoutes(config)
+  const lookups = sourceLookups(config)
   let checked = 0
   await forEachBounded(
     plan,
@@ -258,7 +258,7 @@ async function hashStage(
       const answers = await resolveUsenetCopies(
         config,
         entry.releases.map(release => ({ release, result, intent: 'sweep' as const })),
-        routes,
+        lookups,
       )
       if (!ownsProgress()) return
       for (const answer of answers) for (const hash of answer.hashes) if (hash.hash) states.set(hash.hash, hash.state)

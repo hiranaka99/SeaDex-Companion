@@ -29,7 +29,8 @@ import {
   type ProwlarrSearchResult,
   type ProwlarrSettings,
 } from './prowlarr.js'
-import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbFile, type NzbGrade, type SourceFile } from './source-files.js'
+import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbGrade, type SourceFile } from './source-files.js'
+import type { NzbFile } from './newznab-xml.js'
 import type { Config, PrivateSource } from './types.js'
 import { safeText } from './indexer-http.js'
 import { FlightTable, LookupEpoch, LookupGuardTimeout, WarningThrottle, type Running } from './lookup-flights.js'
@@ -610,7 +611,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   if (!indexers.length) return { ...NOTHING, complete: true, unconfigured: NO_USENET_INDEXER }
 
   const startedAt = parts().now()
-  const before = parts().store.get(fingerprint, source.id)
+  const before = parts().store.peek(fingerprint, source.id)
   const due =
     refresh || !before ? indexers.map(indexer => indexer.id) : searchRecordState(before, startedAt, indexers).ask
   const runs = indexers

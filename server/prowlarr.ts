@@ -8,8 +8,7 @@ import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import type { ProwlarrCoverage } from '../shared/contracts.js'
 import { isRecord } from '../shared/guards.js'
 import { sendReadiness } from '../shared/send-routes.js'
-import { elementText, listOf, newznabAttributeValues, safeByteSize, text } from './newznab-xml.js'
-import type { NzbFile } from './newznab-xml.js'
+import { elementText, listOf, newznabAttributeValues, safeByteSize, text, type NzbFile } from './newznab-xml.js'
 import {
   decodeText,
   originRequest,

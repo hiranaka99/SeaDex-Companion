@@ -126,7 +126,7 @@ function prowlarrHasUsenet(config: Config): boolean | undefined {
  * goes through many releases, such as one call of `resolveUsenetCopies` or a stage of the sweep, rather than for
  * each release and hash.
  */
-export interface SourceRoutes {
+export interface SourceLookups {
   /** The send routes allow a lookup by file list, so a private-tracker release's sources are searched for. */
   fileList: boolean
   /**
@@ -139,7 +139,7 @@ export interface SourceRoutes {
 
 const fileListAllowed = (config: Config): boolean => sendRoutes(config).lookupBlocked.file_list === null
 
-export function sourceRoutes(config: Config): SourceRoutes {
+export function sourceLookups(config: Config): SourceLookups {
   let fallback: boolean | undefined
   return {
     fileList: fileListAllowed(config),
@@ -162,15 +162,15 @@ function privateUsenetSources(
 
 /**
  * A public torrent as a source Prowlarr can search for once the hash indexers lack it: its hash and exact file
- * list. Null without a Prowlarr that may have a Usenet indexer (`routes.fallback()`), or when SeaDex lists no
+ * list. Null without a Prowlarr that may have a Usenet indexer (`lookups.fallback()`), or when SeaDex lists no
  * complete file list to check a copy against.
  */
 function prowlarrFallbackSource(
   release: Pick<Release, 'torrent_files'>,
   hash: string,
-  routes: SourceRoutes,
+  lookups: SourceLookups,
 ): PrivateSource | null {
-  if (!routes.fallback()) return null
+  if (!lookups.fallback()) return null
   const files = (release.torrent_files || []).find(catalog => catalog.hash.toLowerCase() === hash)?.files
   if (!files?.length || !files.every(file => file.name && Number.isSafeInteger(file.length) && file.length >= 0))
     return null
@@ -180,18 +180,18 @@ function prowlarrFallbackSource(
 /**
  * The sources of a release that Prowlarr may be searched for by file list: its private-tracker sources when it
  * has no hash, otherwise each hash the hash indexers answered "no NZB" for (`hashState`) whose files SeaDex lists.
- * A caller going through many releases passes the `routes` it read once.
+ * A caller going through many releases passes the `lookups` it read once.
  */
 export function fileListSources(
   config: Config,
   release: Release,
   hashState: (hash: string) => UsenetUnitState | undefined,
-  routes: SourceRoutes = sourceRoutes(config),
+  lookups: SourceLookups = sourceLookups(config),
 ): PrivateSource[] {
-  const sources = privateUsenetSources(release, routes.fileList)
+  const sources = privateUsenetSources(release, lookups.fileList)
   if (sources.length) return sources
   return torrentHashes(release).flatMap(hash =>
-    hashState(hash) === 'no_match' ? (prowlarrFallbackSource(release, hash, routes) ?? []) : [],
+    hashState(hash) === 'no_match' ? (prowlarrFallbackSource(release, hash, lookups) ?? []) : [],
   )
 }
 
@@ -205,7 +205,7 @@ export function usenetSourceIds(config: Config, release: Pick<Release, 'info_has
 interface CallState {
   refreshed: Set<string>
   started: Set<string>
-  routes: SourceRoutes
+  lookups: SourceLookups
 }
 
 const isoTime = (time: number): string => (time ? new Date(time).toISOString() : '')
@@ -284,7 +284,7 @@ async function hashAnswers(
 async function resolveCopies(config: Config, request: CopyRequest, call: CallState): Promise<UsenetCopies> {
   const { release } = request
   const wanted = (id: string) => !request.only || request.only.includes(id)
-  const privateSources = privateUsenetSources(release, call.routes.fileList)
+  const privateSources = privateUsenetSources(release, call.lookups.fileList)
   if (privateSources.length) {
     const sources = privateSources.filter(source => wanted(source.id))
     // Without a Usenet indexer Prowlarr cannot find a copy; say so instead of offering a search.
@@ -311,7 +311,7 @@ async function resolveCopies(config: Config, request: CopyRequest, call: CallSta
     }
   const answers = await hashAnswers(config, required, request, call)
   const states = new Map(answers.map(answer => [answer.hash, answer.state]))
-  const sources = fileListSources(config, release, hash => states.get(hash), call.routes)
+  const sources = fileListSources(config, release, hash => states.get(hash), call.lookups)
   if (!sources.length || BUDGETS[request.intent].prowlarr.kind === 'none')
     return {
       by: 'hash',
@@ -343,14 +343,14 @@ async function resolveCopies(config: Config, request: CopyRequest, call: CallSta
 /**
  * The Usenet copies of each requested release, after the work its intent allows (see `CopyIntent`). Rows of
  * one call that share a hash or a source start their background work once. What the settings allow is read once
- * for the call, or passed as `routes` by a caller that read it once for many calls, such as the sweep.
+ * for the call, or passed as `lookups` by a caller that read it once for many calls, such as the sweep.
  */
 export function resolveUsenetCopies(
   config: Config,
   requests: readonly CopyRequest[],
-  routes: SourceRoutes = sourceRoutes(config),
+  lookups: SourceLookups = sourceLookups(config),
 ): Promise<UsenetCopies[]> {
-  const call: CallState = { refreshed: new Set(), started: new Set(), routes }
+  const call: CallState = { refreshed: new Set(), started: new Set(), lookups }
   return Promise.all(requests.map(request => resolveCopies(config, request, call)))
 }
 

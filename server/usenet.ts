@@ -20,6 +20,7 @@ import { providerSettings, USENET_PROVIDER_IDS, USENET_PROVIDERS } from './usene
 import { usenetParts } from './usenet-runtime.js'
 import { FlightTable, LookupEpoch, WarningThrottle, type Flight } from './lookup-flights.js'
 import {
+  DEFAULT_PACING,
   LookupScheduler,
   ProviderPausedError,
   TRANSIENT_CODES,
@@ -44,15 +45,11 @@ export const FILE_NAME_LIMIT = 200
 /** Background lookups wait out a pause and retry instead of recording a failure. */
 const BACKGROUND_ATTEMPTS = 3
 /**
- * How the hash indexers are paced. Someone waiting on Release details or a Usenet check gets its lookups 250 ms
- * apart on a healthy indexer; sweeps keep 2 seconds, and rate limiting holds both to the widened spacing.
+ * How the hash indexers are paced: the scheduler's default pacing. Someone waiting on Release details or a Usenet
+ * check gets its lookups 250 ms apart on a healthy indexer; sweeps keep 2 seconds, and rate limiting holds both to
+ * the widened spacing.
  */
-export const HASH_LOOKUP_PACING = {
-  concurrency: 4,
-  foregroundReserved: 1,
-  foregroundMinIntervalMs: 250,
-  backgroundMinIntervalMs: 2_000,
-} satisfies Partial<LookupPacing>
+export const HASH_LOOKUP_PACING: Readonly<LookupPacing> = DEFAULT_PACING
 
 /**
  * What the hash-indexer lookups run on: their scheduler, cache, clock and fetch, and the lookups under way. A
