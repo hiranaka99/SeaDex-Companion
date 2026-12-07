@@ -175,7 +175,7 @@ test('a large library is compared in one pass', () => {
 test('a scan hands one comparison to release changes, history and notifications', async () => {
   resetRuntimeForTests()
   const previous = season({ arr: 'Sonarr' })
-  seedResults([previous])
+  await seedResults([previous])
   const received: ScanComparison[] = []
   let notified: ResultItem[] = []
   try {
@@ -186,10 +186,10 @@ test('a scan hands one comparison to release changes, history and notifications'
       onScanFinished: () => {},
       syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
       settleImports: () => 0,
-      recordReleaseChanges: comparison => {
+      recordReleaseChanges: async comparison => {
         received.push(comparison)
       },
-      recordScanHistory: comparison => {
+      recordScanHistory: async comparison => {
         received.push(comparison)
         return {} as never
       },

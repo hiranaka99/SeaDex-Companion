@@ -44,22 +44,22 @@ async function postScan(body?: unknown) {
   return { ...answer, started }
 }
 
-function seedTwoTitles() {
-  seedResults([
+async function seedTwoTitles() {
+  await seedResults([
     seasonResult({ arr: 'Sonarr', library_key: 'Sonarr:item1', title: 'One', season: 1 }),
     seasonResult({ arr: 'Sonarr', library_key: 'Sonarr:item2', title: 'Two', season: 1 }),
   ])
 }
 
 test('a manual scan request naming a library key scans only that title', async () => {
-  seedTwoTitles()
+  await seedTwoTitles()
   const answer = await postScan({ library_key: 'Sonarr:item2' })
   assert.equal(answer.status, 200)
   assert.deepEqual(answer.started, [{ trigger: 'manual', scope: { sonarrIds: [2] } }])
 })
 
 test('a manual scan request without a library key scans the whole library', async () => {
-  seedTwoTitles()
+  await seedTwoTitles()
   for (const body of [undefined, {}]) {
     const answer = await postScan(body)
     assert.equal(answer.status, 200)
@@ -68,7 +68,7 @@ test('a manual scan request without a library key scans the whole library', asyn
 })
 
 test('a malformed or unknown library key is refused and starts no scan', async () => {
-  seedTwoTitles()
+  await seedTwoTitles()
   for (const [libraryKey, status] of [
     ['nonsense', 400],
     [42, 400],

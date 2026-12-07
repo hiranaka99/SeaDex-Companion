@@ -1,6 +1,6 @@
 import { fileVersion } from './file-version.js'
 import { HISTORY_FILE } from './paths.js'
-import { readJson, writeJsonAtomic } from './persistence.js'
+import { readJson, writeJsonAtomicAsync } from './persistence.js'
 import { isRecord } from '../shared/guards.js'
 import { seasonHistoryStatus } from '../shared/season-status.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
@@ -107,15 +107,21 @@ export function loadScanHistory(file = HISTORY_FILE): ScanHistoryEntry[] {
     .map(scan => ({ ...scan, changes: scan.changes.filter(isStoredChange) }))
 }
 
-export function recordScanHistory(
+/**
+ * Adds the scan to the front of the history, which keeps the latest 30, and writes it off the event loop. Scans
+ * recorded at once are each added to what the one before left. A failed write rejects and keeps the history.
+ */
+export async function recordScanHistory(
   comparison: ScanComparison,
   runAt: string,
   file = HISTORY_FILE,
   trigger: ScanTrigger = 'manual',
   metadata: ScanRunMetadata = {},
-): ScanHistoryEntry {
+): Promise<ScanHistoryEntry> {
   const entry = buildScanHistoryEntry(comparison, runAt, trigger, metadata)
-  writeJsonAtomic(file, { version: 1, scans: [entry, ...loadScanHistory(file)].slice(0, 30) }, true)
+  await writeJsonAtomicAsync(file, () => ({ version: 1, scans: [entry, ...loadScanHistory(file)].slice(0, 30) }), {
+    pretty: true,
+  })
   writes += 1
   return entry
 }

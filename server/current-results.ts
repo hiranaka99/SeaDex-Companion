@@ -21,7 +21,7 @@ import type { ResultItem, JsonObject } from './types.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileVersion } from './file-version.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
-import { readJson, writeJsonAtomic } from './persistence.js'
+import { readJson, writeJsonAtomic, writeJsonAtomicAsync } from './persistence.js'
 import { runRevision } from './run-revision.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
@@ -172,16 +172,22 @@ export function discardPublishedResults(): void {
 
 /**
  * Writes a finished scan's results, normalized, with the signatures of the settings they were computed under, and
- * makes them the current and committed results. When the write fails, nothing changes.
+ * once they are on disk makes them the current and committed results. The file is written off the event loop;
+ * until it lands, readers see what they saw before. When the write fails it rejects and nothing changes, and a
+ * commit that `clearResults` overtook while it was written changes nothing either.
  */
-export function commitResults(results: readonly unknown[], lastRun: string, settings?: ResultSettings): void {
+export async function commitResults(
+  results: readonly unknown[],
+  lastRun: string,
+  settings?: ResultSettings,
+): Promise<void> {
   const saved: SavedResults = {
     results: normalizeResults(results),
     last_run: lastRun,
     ...(settings ? { settings } : {}),
   }
-  writeJsonAtomic(RESULTS_FILE, saved)
-  const stamp = fileVersion(RESULTS_FILE)
+  const stamp = await writeJsonAtomicAsync(RESULTS_FILE, saved)
+  if (stamp === null) return
   savedResults = { stamp, value: saved }
   // The status poll asks for these right after a scan; they are known here without reading the file back.
   savedMetadata = {

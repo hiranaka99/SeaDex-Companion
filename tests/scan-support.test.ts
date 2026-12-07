@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { beforeEach, describe, mock, test } from 'node:test'
-import { applyUserRulesToResults, setExclusion } from '../server/user-rules.js'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, mock, test } from 'node:test'
+import {
+  applyUserRulesToResults,
+  loadUserRules,
+  saveUserRules,
+  setExclusion,
+  setTitleMapping,
+} from '../server/user-rules.js'
 import { arrApiUrl, arrBaseUrl } from '../server/arr-urls.js'
 import { decryptSecretValues, encryptSecretValues } from '../server/config-secrets.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -17,10 +23,24 @@ import { autocheckState, setState } from '../server/scan-state.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
-import { clearResults, currentResults, publishResults, savedResultsInfo } from '../server/current-results.js'
+import {
+  clearResults,
+  commitResults,
+  discardPublishedResults,
+  committedResults,
+  currentResults,
+  publishResults,
+  savedResultsInfo,
+} from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
-import { DATA_DIR, RESULTS_FILE } from '../server/paths.js'
-import { loadStringSet } from '../server/persistence.js'
+import { DATA_DIR, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
+import {
+  loadStringSet,
+  readJson,
+  settleJsonWrites,
+  writeJsonAtomic,
+  writeJsonAtomicAsync,
+} from '../server/persistence.js'
 import { seadexBest } from '../server/catalog.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -171,19 +191,22 @@ describe('scanned data info', () => {
       })
   })
 
-  test('knows the results a scan commits without reading the file back', () => {
+  test('knows the results a scan commits without reading the file back', async () => {
     writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'old' }], last_run: 'before' }), 'utf8')
     assert.equal(savedResultsInfo().results, 1)
 
-    const commit = parsing(() => {
-      seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
-      return savedResultsInfo()
-    })
-    assert.deepEqual(commit, { value: { results: 2, last_run: '2026-12-01T00:00:00.000Z', valid: true }, parses: 0 })
+    const parse = mock.method(JSON, 'parse')
+    try {
+      await seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
+      assert.deepEqual(savedResultsInfo(), { results: 2, last_run: '2026-12-01T00:00:00.000Z', valid: true })
+      assert.equal(parse.mock.callCount(), 0)
+    } finally {
+      parse.mock.restore()
+    }
   })
 
-  test('reads a results file changed outside the app once', () => {
-    seedResults([resultItem({ key: 'one' })], '2026-12-01T00:00:00.000Z')
+  test('reads a results file changed outside the app once', async () => {
+    await seedResults([resultItem({ key: 'one' })], '2026-12-01T00:00:00.000Z')
     assert.equal(savedResultsInfo().results, 1)
 
     writeFileSync(
@@ -207,8 +230,8 @@ describe('scanned data info', () => {
     assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: true })
   })
 
-  test('counts and forgets cleared results without parsing an unchanged file', () => {
-    seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
+  test('counts and forgets cleared results without parsing an unchanged file', async () => {
+    await seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
     assert.equal(savedResultsInfo().results, 2)
 
     const clear = parsing(() => ({ cleared: clearResults(), info: savedResultsInfo() }))
@@ -255,7 +278,7 @@ describe('manual rules and scan history', () => {
     assert.deepEqual(wantedParts(applyUserRulesToResults(results, seasonRules)[0]), [])
   })
 
-  test("the current results mark every part a rule covers as ignored, releases or not, and the season's rule covers its unnamed part", () => {
+  test("the current results mark every part a rule covers as ignored, releases or not, and the season's rule covers its unnamed part", async () => {
     const unnamed = seasonResult({
       key: 'series:2',
       library_key: 'Sonarr:item11',
@@ -269,10 +292,10 @@ describe('manual rules and scan history', () => {
       releases: [{ ...bestRelease, part: 'Cour 1', info_hashes: ['a'.repeat(40)] }],
       parts: [{ key: 'Cour 1' }, { key: 'Cour 2', outcome: 'not_listed' }],
     })
-    seedResults([unavailable, unnamed])
+    await seedResults([unavailable, unnamed])
     try {
-      setExclusion('Sonarr:item10', 1, 'Cour 2', true)
-      setExclusion('Sonarr:item11', 1, '', true)
+      await setExclusion('Sonarr:item10', 1, 'Cour 2', true)
+      await setExclusion('Sonarr:item11', 1, '', true)
       const [split, whole] = currentResults().results
       assert.deepEqual(
         split.parts?.map(part => [part.label, part.ignored]),
@@ -285,22 +308,22 @@ describe('manual rules and scan history', () => {
         whole.parts?.map(part => [part.label, part.ignored]),
         [['', true]],
       )
-      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      await setExclusion('Sonarr:item10', 1, 'Cour 2', false)
       assert.deepEqual(
         currentResults().results[0].parts?.map(part => part.ignored),
         [false, false],
       )
     } finally {
-      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
-      setExclusion('Sonarr:item11', 1, '', false)
-      seedResults([])
+      await setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      await setExclusion('Sonarr:item11', 1, '', false)
+      await seedResults([])
     }
   })
 
-  test('the current results ignore the parts the rules ignore as the rules stand now', () => {
-    seedResults([splitSeason()])
+  test('the current results ignore the parts the rules ignore as the rules stand now', async () => {
+    await seedResults([splitSeason()])
     try {
-      setExclusion('Sonarr:item10', 1, 'Cour 2', true)
+      await setExclusion('Sonarr:item10', 1, 'Cour 2', true)
       const ignored = currentResults().results[0]
       assert.equal(seasonPart(ignored, 'Cour 2')?.ignored, true)
       assert.equal(seasonPart(ignored, 'Cour 1')?.ignored, false)
@@ -308,11 +331,11 @@ describe('manual rules and scan history', () => {
         wantedParts(ignored).map(part => part.part),
         ['Cour 1'],
       )
-      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      await setExclusion('Sonarr:item10', 1, 'Cour 2', false)
       assert.equal(seasonPart(currentResults().results[0], 'Cour 2')?.ignored, false)
     } finally {
-      setExclusion('Sonarr:item10', 1, 'Cour 2', false)
-      seedResults([])
+      await setExclusion('Sonarr:item10', 1, 'Cour 2', false)
+      await seedResults([])
     }
   })
 
@@ -396,7 +419,7 @@ describe('manual rules and scan history', () => {
         },
       }),
       loadUserRules: () => ({ mappings: { 'Sonarr:item10': 999 }, exclusions: [] }),
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
     assert.equal(receivedOverride, 999)
@@ -879,5 +902,147 @@ describe('SeaDex catalog aggregation', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+})
+
+describe('background JSON writes', () => {
+  const scratches: string[] = []
+  const scratch = () => {
+    const directory = mkdtempSync(join(tmpdir(), 'seadex-json-writes-'))
+    scratches.push(directory)
+    return directory
+  }
+  afterEach(async () => {
+    await settleJsonWrites()
+    for (const directory of scratches.splice(0)) rmSync(directory, { recursive: true, force: true })
+    discardPublishedResults()
+    clearResults()
+    rmSync(USER_RULES_FILE, { force: true })
+  })
+
+  test('concurrent writes to one file land one after another, and the last one wins', async () => {
+    const file = join(scratch(), 'nested', 'store.json')
+    const payload = (index: number) => ({ index, rows: Array.from({ length: 2_000 }, (_, row) => `${index}:${row}`) })
+    const writes = Array.from({ length: 12 }, (_, index) => writeJsonAtomicAsync(file, payload(index)))
+    await Promise.all(writes)
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), payload(11))
+    assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
+  })
+
+  test('a failed write leaves the previous file as it was, and the writes behind it still land', async () => {
+    const file = join(scratch(), 'store.json')
+    await writeJsonAtomicAsync(file, { kept: true })
+    const failed = writeJsonAtomicAsync(file, { unwritable: 1n })
+    const next = writeJsonAtomicAsync(file, { kept: 'next' })
+    await assert.rejects(failed, TypeError)
+    assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
+    await next
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { kept: 'next' })
+  })
+
+  test('a write that fails on disk rejects and leaves no temporary file behind', async () => {
+    const directory = scratch()
+    const blocker = join(directory, 'not-a-directory')
+    writeFileSync(blocker, '')
+    await assert.rejects(writeJsonAtomicAsync(join(blocker, 'store.json'), { lost: true }))
+    assert.deepEqual(readdirSync(directory), ['not-a-directory'])
+  })
+
+  test('a synchronous write, as a shutdown flush makes, is never overwritten by an earlier background write', async () => {
+    const file = join(scratch(), 'store.json')
+    const pending = [
+      writeJsonAtomicAsync(file, { from: 'background 1' }),
+      writeJsonAtomicAsync(file, { from: 'background 2' }),
+    ]
+    writeJsonAtomic(file, { from: 'shutdown' })
+    await Promise.all(pending)
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { from: 'shutdown' })
+    assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
+    await writeJsonAtomicAsync(file, { from: 'later' })
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { from: 'later' })
+  })
+
+  test('settled background writes are on disk, where a restart reads them', async () => {
+    const file = join(scratch(), 'store.json')
+    void writeJsonAtomicAsync(file, { first: true })
+    void writeJsonAtomicAsync(file, { second: true })
+    await settleJsonWrites()
+    assert.deepEqual(readJson(file, null), { second: true })
+  })
+
+  test('a scan commit is normalized, written, then shown', async () => {
+    await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
+    publishResults(normalizeResults([{ key: 'snapshot' }]))
+    const commit = commitResults([{ key: 'finished', unknown_field: true }], '2026-02-02T00:00:00.000Z')
+    assert.deepEqual(
+      committedResults().results.map(result => result.key),
+      ['previous'],
+      'Readers see the earlier commit until the new one is on disk',
+    )
+    assert.deepEqual(
+      currentResults().results.map(result => result.key),
+      ['snapshot'],
+    )
+    await commit
+    const onDisk = readJson<{ results: JsonObject[]; last_run: string }>(RESULTS_FILE, { results: [], last_run: '' })
+    assert.deepEqual(
+      onDisk.results.map(result => result.key),
+      ['finished'],
+    )
+    assert.equal(onDisk.last_run, '2026-02-02T00:00:00.000Z')
+    assert.equal('unknown_field' in onDisk.results[0], false, 'The file holds the normalized results')
+    assert.deepEqual(
+      currentResults().results.map(result => result.key),
+      ['finished'],
+    )
+    assert.deepEqual(savedResultsInfo(), { results: 1, last_run: '2026-02-02T00:00:00.000Z', valid: true })
+  })
+
+  test('a scan commit whose write fails rejects and changes nothing readers see', async () => {
+    await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
+    const before = readFileSync(RESULTS_FILE, 'utf8')
+    publishResults(normalizeResults([{ key: 'snapshot' }]))
+    const unwritable = {
+      assessment: 'signature',
+      toJSON() {
+        throw new Error('disk full')
+      },
+    }
+    await assert.rejects(commitResults([{ key: 'finished' }], '2026-02-02T00:00:00.000Z', unwritable), /disk full/)
+    assert.equal(readFileSync(RESULTS_FILE, 'utf8'), before)
+    assert.deepEqual(
+      committedResults().results.map(result => result.key),
+      ['previous'],
+    )
+    assert.deepEqual(
+      currentResults().results.map(result => result.key),
+      ['snapshot'],
+    )
+    assert.equal(savedResultsInfo().last_run, '2026-01-01T00:00:00.000Z')
+  })
+
+  test('rules changed at once are each kept, and a changed rule is read as written', async () => {
+    await Promise.all([
+      setExclusion('Sonarr:item10', 1, 'Cour 2', true),
+      setExclusion('Sonarr:item11', 1, '', true),
+      setTitleMapping('Sonarr:item12', 42),
+    ])
+    const expected = {
+      mappings: { 'Sonarr:item12': 42 },
+      season_mappings: {},
+      exclusions: ['Sonarr:item10:1:Cour 2', 'Sonarr:item11:1:*'],
+    }
+    assert.deepEqual(readJson(USER_RULES_FILE, null), expected)
+    assert.deepEqual(loadUserRules(), expected)
+  })
+
+  test('a rule whose write fails rejects, so the route reports it, and the rules stay as they were', async () => {
+    const directory = scratch()
+    const blocker = join(directory, 'not-a-directory')
+    writeFileSync(blocker, '')
+    await assert.rejects(
+      saveUserRules({ mappings: { 'Sonarr:item1': 1 }, exclusions: [] }, join(blocker, 'rules.json')),
+    )
+    assert.deepEqual(loadUserRules(join(blocker, 'rules.json')), { mappings: {}, season_mappings: {}, exclusions: [] })
   })
 })

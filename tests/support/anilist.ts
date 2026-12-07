@@ -70,7 +70,7 @@ export interface AniListStubOptions {
   season?: (ids: number[], season: number) => ChainEntry | null | Promise<ChainEntry | null>
   cachedIds?: Readonly<Record<string, number>>
   onWarm?: (targets: AniListWarmTargets) => void | Promise<void>
-  onFlush?: () => boolean
+  onSave?: () => boolean
 }
 
 /** Lightweight AniList stub for non-AniList scan tests that do not exercise GraphQL or caching. */
@@ -103,6 +103,6 @@ export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
       const groupId = chain[0]?.id ?? request.mappingId ?? options.cachedIds?.[request.title] ?? firstManualId ?? null
       return { chain, matches, groupId }
     },
-    flush: () => options.onFlush?.() ?? false,
+    save: async () => options.onSave?.() ?? false,
   }
 }

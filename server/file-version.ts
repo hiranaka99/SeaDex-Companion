@@ -16,11 +16,12 @@ export function fileVersion(file: string): string {
 /**
  * A file's parsed value, kept per path until the file's version changes, so a reader that asks often parses it once.
  * The value is shared between callers, who must not modify it. `wrote` records what the app itself just wrote, so
- * the next read takes it without parsing the file back.
+ * the next read takes it without parsing the file back. A write that finished earlier passes the `fileVersion` it
+ * left, so a file replaced since is still read again.
  */
 export function stampedFile<Value>(parse: (file: string) => Value): {
   read: (file: string) => Value
-  wrote: (file: string, value: Value) => void
+  wrote: (file: string, value: Value, stamp?: string) => void
 } {
   const kept = new Map<string, { stamp: string; value: Value }>()
   return {
@@ -33,8 +34,8 @@ export function stampedFile<Value>(parse: (file: string) => Value): {
       kept.set(file, { stamp, value })
       return value
     },
-    wrote(file, value) {
-      kept.set(file, { stamp: fileVersion(file), value })
+    wrote(file, value, stamp = fileVersion(file)) {
+      kept.set(file, { stamp, value })
     },
   }
 }

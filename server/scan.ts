@@ -379,9 +379,9 @@ async function performScan(
     // Release changes, history and notifications all read this one comparison with the previous results.
     const comparison = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
-    dependencies.recordReleaseChanges(comparison)
+    await dependencies.recordReleaseChanges(comparison)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
-    commitResults(finalResults, lastRun, scoped ? savedSettings : signatures)
+    await commitResults(finalResults, lastRun, scoped ? savedSettings : signatures)
     setState({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
@@ -405,7 +405,7 @@ async function performScan(
         scannedTitles: items.length,
         sourceErrors,
       }
-      dependencies.recordScanHistory(comparison, lastRun, HISTORY_FILE, trigger, metadata)
+      await dependencies.recordScanHistory(comparison, lastRun, HISTORY_FILE, trigger, metadata)
     } catch (error) {
       log('WARNING', `Could not save scan history: ${errorMessage(error)}`)
     }
@@ -464,7 +464,7 @@ async function performScan(
       try {
         // The previous results compared with themselves: the scan changed nothing.
         const unchanged = committedResults().results
-        dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
+        await dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
           durationSeconds: Math.round((Date.now() - started) / 100) / 10,
           scannedTitles: 0,
           outcome,
@@ -477,7 +477,7 @@ async function performScan(
   } finally {
     try {
       // Metadata fetched by this scan is kept however the scan ended.
-      anilist.flush()
+      await anilist.save()
     } catch (error) {
       log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`)
     }

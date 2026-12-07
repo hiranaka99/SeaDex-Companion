@@ -330,8 +330,8 @@ test('scan service rejects overlapping runs and storage overrides retain history
       return new Map()
     },
     localItems: async () => [],
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, runAt) => {
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, runAt) => {
       history += 1
       return buildScanHistoryEntry(comparison, runAt)
     },

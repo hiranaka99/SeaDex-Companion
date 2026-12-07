@@ -405,7 +405,7 @@ test('a configuration saved before hiding was removed loads and saves without it
 })
 
 test('saved results are parsed once and read again whenever the results file changes', async () => {
-  await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], () => {
+  await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], async () => {
     writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
     const first = committedResults().results
     assert.deepEqual(
@@ -413,7 +413,7 @@ test('saved results are parsed once and read again whenever the results file cha
       ['first'],
     )
     assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
-    commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
+    await commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
       ['saved'],
@@ -599,7 +599,7 @@ test('after a restart, a full scan shows the saved results until it publishes it
           return []
         },
       }),
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
     try {
@@ -625,7 +625,7 @@ test('after a restart, a full scan shows the saved results until it publishes it
 
 test('incremental unmatched results retain other library titles throughout the scan', async () => {
   resetRuntimeForTests()
-  seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
+  await seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
   let entered!: () => void, release!: () => void
   const ready = new Promise<void>(resolve => {
     entered = resolve
@@ -646,7 +646,7 @@ test('incremental unmatched results retain other library titles throughout the s
         return []
       },
     }),
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
   }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2, 3] })
   try {
@@ -664,11 +664,11 @@ test('incremental unmatched results retain other library titles throughout the s
 
 test('notification failure preserves the completed scan instead of restoring stale results', async () => {
   resetRuntimeForTests()
-  seedResults([{ key: 'old', title: 'Old', arr: 'Sonarr' }])
+  await seedResults([{ key: 'old', title: 'Old', arr: 'Sonarr' }])
   await createScanService({
     seadexBest: async () => new Map(),
     localItems: async () => [],
-    recordReleaseChanges: () => {},
+    recordReleaseChanges: async () => {},
     autoNotifyNew: async () => {
       throw new Error('Webhook offline')
     },

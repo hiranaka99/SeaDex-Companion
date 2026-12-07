@@ -227,12 +227,12 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage }),
     localItems: async () => assert.fail('Cancelled catalog must not start library loading'),
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
   })
   try {
-    seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+    await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
     const previous = committedResults()
     const pending = service.run(DEFAULT_CONFIG)
     await ready
@@ -246,7 +246,7 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
     assert.deepEqual(history?.changes, [], 'A cancelled scan compares the previous results with themselves')
   } finally {
     setState(before)
-    seedResults([])
+    await seedResults([])
   }
 })
 
@@ -261,12 +261,12 @@ test('exhausted catalog retries preserve previous scan results and record useful
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage: client.loadPage }),
     localItems: async () => assert.fail('Failed catalog must not start library loading'),
-    recordReleaseChanges: () => {},
-    recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
   })
   try {
-    seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+    await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
     const previous = committedResults()
     await service.run(DEFAULT_CONFIG, 'scheduled')
     assert.equal(client.calls(), 3)
@@ -280,7 +280,7 @@ test('exhausted catalog retries preserve previous scan results and record useful
     assert.deepEqual(history?.changes, [])
   } finally {
     setState(before)
-    seedResults([])
+    await seedResults([])
   }
 })
 
