@@ -566,6 +566,186 @@ test('library posters keep the large AniList cover and the manual-match search s
   assert.equal(season?.banner, 'banner-1')
 })
 
+function quotaHeaders(remaining: number, reset?: number): Record<string, string> {
+  return {
+    'X-RateLimit-Limit': '90',
+    'X-RateLimit-Remaining': String(remaining),
+    ...(reset === undefined ? {} : { 'X-RateLimit-Reset': String(reset) }),
+  }
+}
+
+function mediaResponse(init: RequestInit | undefined, headers: Record<string, string>): Response {
+  const { variables } = parseGraphQL(init)
+  const ids = Array.isArray(variables.ids) ? (variables.ids as number[]) : [1]
+  return Response.json({ data: { Page: { media: ids.map(id => media(id)) } } }, { headers })
+}
+
+test('with quota left, an interactive search starts at once, even right after a batch request', async t => {
+  const clock = clockFixture()
+  const starts: Array<[string, number]> = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', clock.now()])
+      clock.advance(300)
+      return mediaResponse(init, quotaHeaders(60))
+    },
+  })
+  await runtime.warm({ ids: [1] })
+  assert.equal((await runtime.search('Show'))[0]?.id, 1)
+  assert.deepEqual(starts, [
+    ['batch', 10_000],
+    ['search', 10_300],
+  ])
+  assert.deepEqual(clock.pauses, [])
+})
+
+test('batch warming stays serialized and paces 2.1 seconds from when each request starts', async t => {
+  const clock = clockFixture()
+  const starts: number[] = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      starts.push(clock.now())
+      clock.advance(800)
+      return mediaResponse(init, quotaHeaders(60))
+    },
+  })
+  await runtime.warm({ ids: Array.from({ length: 120 }, (_, index) => index + 1) })
+  assert.deepEqual(starts, [10_000, 12_100, 14_200])
+  assert.deepEqual(clock.pauses, [1300, 1300])
+})
+
+test('with low quota, interactive searches are paced, and an exhausted quota waits for its reset time', async t => {
+  const clock = clockFixture()
+  const starts: Array<[string, number]> = []
+  let headers = quotaHeaders(8)
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', clock.now()])
+      clock.advance(300)
+      return mediaResponse(init, headers)
+    },
+  })
+  await runtime.warm({ ids: [1] })
+  await runtime.search('Low')
+  headers = quotaHeaders(0, 30)
+  await runtime.search('Empty')
+  headers = quotaHeaders(60)
+  await runtime.search('Reset')
+  assert.deepEqual(starts, [
+    ['batch', 10_000],
+    ['search', 12_100],
+    ['search', 14_200],
+    ['search', 30_000],
+  ])
+})
+
+function manualDelay(start = 10_000) {
+  let clock = start
+  const waiting: Array<{ delay: number; resolve: () => void }> = []
+  return {
+    now: () => clock,
+    advance: (ms: number) => {
+      clock += ms
+    },
+    sleep: (delay: number) => new Promise<void>(resolve => waiting.push({ delay, resolve })),
+    /** Lets the oldest pending delay run out, moving the clock on by it; returns its length. */
+    async elapse(): Promise<number> {
+      await new Promise(resolve => setImmediate(resolve))
+      const next = waiting.shift()
+      assert.ok(next, 'Something is waiting')
+      clock += next.delay
+      next.resolve()
+      await new Promise(resolve => setImmediate(resolve))
+      return next.delay
+    },
+    settle: () => new Promise(resolve => setImmediate(resolve)),
+  }
+}
+
+test('after a 429, interactive searches wait out Retry-After behind the paced queue instead of skipping it', async t => {
+  const delay = manualDelay()
+  const starts: Array<[string, number]> = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: delay.now,
+    sleep: delay.sleep,
+    fetch: async (_url, init) => {
+      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', delay.now()])
+      if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
+      return mediaResponse(init, quotaHeaders(60))
+    },
+  })
+  await runtime.warm({ ids: [1] })
+  const warming = runtime.warm({ ids: [2] })
+  assert.equal(await delay.elapse(), 2100)
+  const search = runtime.search('Show')
+  await delay.settle()
+  assert.equal(starts.length, 2, 'The search does not start while AniList is backing off')
+  assert.equal(await delay.elapse(), 6000)
+  await Promise.all([warming, search])
+  assert.deepEqual(starts, [
+    ['batch', 10_000],
+    ['batch', 12_100],
+    ['batch', 18_100],
+    ['search', 18_100],
+  ])
+})
+
+test('a rate-limited interactive search retries at the reset time AniList gives', async t => {
+  const clock = clockFixture()
+  const starts: number[] = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      starts.push(clock.now())
+      if (starts.length === 2) return new Response('', { status: 429, headers: quotaHeaders(0, 25) })
+      return mediaResponse(init, quotaHeaders(60))
+    },
+  })
+  await runtime.warm({ ids: [1] })
+  assert.equal((await runtime.search('Show'))[0]?.id, 1)
+  assert.deepEqual(starts, [10_000, 10_000, 25_000])
+})
+
+test('a scan title lookup and its relation fetches stay paced however much quota is left', async t => {
+  const clock = clockFixture()
+  const starts: Array<[string, number]> = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      const ids = Array.isArray(variables.ids) ? (variables.ids as number[]) : null
+      starts.push([ids ? 'batch' : 'search', clock.now()])
+      clock.advance(300)
+      const found = ids ? ids.map(id => media(id, id === 1 ? [2] : [])) : [media(1)]
+      return Response.json({ data: { Page: { media: found } } }, { headers: quotaHeaders(60) })
+    },
+  })
+  const chain = await runtime.resolveChain('Anime 1', { requiredSeasons: [2] })
+  assert.deepEqual(
+    chain.map(entry => entry.id),
+    [1, 2],
+  )
+  assert.deepEqual(starts, [
+    ['search', 10_000],
+    ['batch', 12_100],
+    ['batch', 14_200],
+  ])
+})
+
 function searchFixture(clock: ReturnType<typeof clockFixture>) {
   const searched: string[] = []
   const runtime = createAniList({

@@ -13,6 +13,10 @@ export const ANILIST_CACHE_TTL = 24 * 60 * 60 * 1000
 const METADATA_BATCH_SIZE = 50
 /** How long new AniList metadata may wait in memory before it is written. */
 const CACHE_FLUSH_DELAY_MS = 30_000
+/** Requests of AniList's quota an interactive search leaves to batches before it waits its turn like one. */
+const INTERACTIVE_QUOTA_RESERVE = 10
+/** Batch requests start at least this far apart, which keeps them inside AniList's 30 requests a minute. */
+const BATCH_PACING_MS = 2100
 /** How long a manual-match search answer is reused before AniList is asked again. */
 const SEARCH_CACHE_TTL_MS = 5 * 60_000
 /** How many manual-match searches are remembered; the least recently used is forgotten first. */
@@ -79,7 +83,11 @@ export interface AniList {
   resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
   /** Resolves one title's automatic sequel chain. */
   resolveChain(title: string, options?: { overrideId?: number; requiredSeasons?: number[] }): Promise<ChainEntry[]>
-  /** Interactive title search sharing the 2.1-second serialized queue; a repeat within 5 minutes is answered from the search cache. */
+  /**
+   * Interactive title search for the manual-match dialog. A repeat within 5 minutes is answered from the
+   * search cache; otherwise it starts at once while AniList's reported quota has room, and otherwise, or
+   * after a 429, waits its turn in the 2.1-second serialized queue.
+   */
   search(query: string): Promise<AniListSearchResult[]>
   /** Synchronous in-memory romaji and English titles for the requested IDs. */
   cachedTitles(ids: readonly number[]): string[]
@@ -100,8 +108,15 @@ export type AniListScanner = Pick<AniList, 'warm' | 'resolveTitle' | 'flush'>
 // Internal source adapters (GraphQL over fetch vs offline snapshot map)
 // ---------------------------------------------------------------------------
 
+/**
+ * Which lane a request takes: `interactive` searches from the manual-match dialog start at once while
+ * AniList's quota allows; `batch` requests (scan lookups, metadata and relation fetches) stay paced and
+ * serialized.
+ */
+type RequestLane = 'interactive' | 'batch'
+
 interface SourceAdapter {
-  search(query: string, rawQuery: string): Promise<JsonObject[]>
+  search(query: string, rawQuery: string, lane: RequestLane): Promise<JsonObject[]>
   batch(ids: number[]): Promise<JsonObject[]>
 }
 
@@ -125,16 +140,61 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
   const transport = dependencies.fetch || fetchWithTimeout
   const pause = dependencies.sleep || httpSleep
   const now = dependencies.now || Date.now
-  let lastCompleted: number | null = null
+  /** When the last request started: pacing counts from there, not from when it finished. */
+  let lastStarted: number | null = null
+  /** AniList's last reported `X-RateLimit-Remaining`, less the requests started since; `null` when unknown. */
+  let remaining: number | null = null
+  /** When AniList's quota refills, from `X-RateLimit-Reset`; `null` when unknown. */
+  let resetAt: number | null = null
+  /** No request starts before this time, after AniList rate-limited one. */
+  let blockedUntil = 0
   let tail = Promise.resolve()
 
-  async function perform(payload: JsonObject, kind: 'search' | 'batch'): Promise<JsonObject[]> {
+  /** Whether an interactive search may skip the batch pacing now. */
+  function hasHeadroom(): boolean {
+    return remaining !== null && remaining > INTERACTIVE_QUOTA_RESERVE && now() >= blockedUntil
+  }
+
+  function readQuota(response: Response) {
+    const reported = Number.parseInt(response.headers.get('X-RateLimit-Remaining') ?? '', 10)
+    if (Number.isFinite(reported)) remaining = reported
+    const reset = Number.parseInt(response.headers.get('X-RateLimit-Reset') ?? '', 10)
+    if (Number.isFinite(reset)) resetAt = reset * 1000
+  }
+
+  /** How long the next request waits: out a rate limit or an exhausted quota, then out the pacing unless it may skip it. */
+  function delayBeforeStart(lane: RequestLane): number {
+    const current = now()
+    if (resetAt !== null && current >= resetAt) {
+      // The quota has refilled since AniList last reported it.
+      remaining = null
+      resetAt = null
+    }
+    const exhausted = remaining !== null && remaining <= 0 && resetAt !== null ? resetAt : 0
+    const blocked = Math.max(blockedUntil, exhausted) - current
+    const immediate = lane === 'interactive' && hasHeadroom()
+    const paced = immediate || lastStarted === null ? 0 : BATCH_PACING_MS - (current - lastStarted)
+    return Math.max(blocked, paced)
+  }
+
+  /** How long to back off after a 429: AniList's `Retry-After`, else its reset time, else exponentially. */
+  function rateLimitBackoff(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get('Retry-After') || 0)
+    if (retryAfter > 0) return (retryAfter + 1) * 1000
+    const untilReset = resetAt === null ? 0 : resetAt - now()
+    if (untilReset > 0) return untilReset
+    return Math.min(3000 * 2 ** attempt, 60_000)
+  }
+
+  async function perform(payload: JsonObject, kind: 'search' | 'batch', lane: RequestLane): Promise<JsonObject[]> {
     const label = `${kind} `
     let lastError = 'unknown error'
     for (let attempt = 0; attempt < 6; attempt++) {
       scanRequests.getStore()?.throwIfAborted()
-      const wait = lastCompleted === null ? 0 : 2100 - (now() - lastCompleted)
+      const wait = delayBeforeStart(lane)
       if (wait > 0) await pause(wait)
+      lastStarted = now()
+      if (remaining !== null) remaining--
       let response: Response
       try {
         response = await transport(
@@ -147,20 +207,19 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
           30_000,
         )
       } catch (error) {
-        lastCompleted = now()
         scanRequests.getStore()?.throwIfAborted()
         lastError = errorMessage(error)
         log('WARNING', `AniList ${label}network error, retrying: ${lastError}`)
         await pause(3000)
         continue
       }
-      lastCompleted = now()
+      readQuota(response)
       if (response.status === 429) {
         lastError = 'HTTP 429 (rate limited)'
-        const retryAfter = Number(response.headers.get('Retry-After') || 0)
-        const backoff = retryAfter > 0 ? (retryAfter + 1) * 1000 : Math.min(3000 * 2 ** attempt, 60_000)
+        const backoff = rateLimitBackoff(response, attempt)
+        // Every request, in either lane, waits the backoff out.
+        blockedUntil = Math.max(blockedUntil, now() + backoff)
         log('WARNING', `AniList ${label}rate limit (HTTP 429), backing off ${Math.round(backoff / 1000)}s`)
-        await pause(backoff)
         continue
       }
       if (response.status === 404 && kind === 'search') {
@@ -203,7 +262,9 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     throw new Error(`AniList ${label}request failed after 6 attempts: ${lastError}`)
   }
 
-  function request(payload: JsonObject, kind: 'search' | 'batch'): Promise<JsonObject[]> {
+  function request(payload: JsonObject, kind: 'search' | 'batch', lane: RequestLane): Promise<JsonObject[]> {
+    // An interactive search with quota to spare skips the queue; everything else waits its turn.
+    if (lane === 'interactive' && hasHeadroom()) return perform(payload, kind, lane)
     const previous = tail
     let unlock!: () => void
     const current = new Promise<void>(resolve => {
@@ -212,10 +273,10 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     tail = previous.then(() => current)
     return (async () => {
       try {
-        // Searches and scans share one rate limit. Cancelled queued scans leave
-        // promptly without allowing later requests to overtake the queue.
+        // Queued searches and scans share one rate limit. Cancelled queued scans leave
+        // promptly without allowing later queued requests to overtake the queue.
         await waitForTurn(previous, scanRequests.getStore())
-        return await perform(payload, kind)
+        return await perform(payload, kind, lane)
       } finally {
         unlock()
       }
@@ -223,8 +284,8 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
   }
 
   return {
-    search: (title, query) => request({ query, variables: { t: title } }, 'search'),
-    batch: ids => request({ query: BATCH_QUERY, variables: { ids } }, 'batch'),
+    search: (title, query, lane) => request({ query, variables: { t: title } }, 'search', lane),
+    batch: ids => request({ query: BATCH_QUERY, variables: { ids } }, 'batch', 'batch'),
   }
 }
 
@@ -561,7 +622,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
     for (const candidate of searchCandidates(title)) {
       let results: JsonObject[]
       try {
-        results = await source.search(candidate, LOOKUP_SEARCH_QUERY)
+        results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'batch')
       } catch (error) {
         // A failed recheck keeps the earlier match rather than failing the title.
         if (cached && !scanRequests.getStore()?.aborted) return cached
@@ -733,7 +794,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
         searches.set(trimmed, cached)
         return cached.results
       }
-      const matches = await source.search(trimmed, INTERACTIVE_SEARCH_QUERY)
+      const matches = await source.search(trimmed, INTERACTIVE_SEARCH_QUERY, 'interactive')
       const results = matches.map(media => {
         const titles = media.title || {}
         const cover = media.coverImage || {}
