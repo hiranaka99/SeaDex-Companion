@@ -3975,7 +3975,7 @@ try {
     assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 0)
     {
       // The library stays browsable while the batch runs, and its progress ticks touch only the operation indicators.
-      await select('select[aria-label="Source"]', '')
+      await chooseViewOption('select[aria-label="Source"]', '')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
       await fill('input[type=search]', 'Other')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
@@ -4004,7 +4004,7 @@ try {
       )
       bulkState = held
       await wait(`${banner}.includes('0 sent · 1 pending')`)
-      await select('select[aria-label="Source"]', 'Radarr')
+      await chooseViewOption('select[aria-label="Source"]', 'Radarr')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
     }
     await click('Configuration')
