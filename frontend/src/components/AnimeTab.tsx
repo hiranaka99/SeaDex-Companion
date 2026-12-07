@@ -19,8 +19,8 @@ import { STATUS_LABEL } from '../../../shared/season-status'
 
 import { displayDateTime, displayTimeAgo } from '../datetime'
 import Card from './Card'
-import BulkDownloadDialog from './BulkDownloadDialog'
-import BulkCancelDialog from './BulkCancelDialog'
+import { BulkCancelDialog, BulkDownloadDialog } from '../deferred-parts'
+import { preloadOnIntent } from '../deferred'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icons'
 import { useToast } from './Toast'
@@ -590,6 +590,7 @@ export default function AnimeTab({
               hasUpgrades ? 'library-action-emphasis' : 'border-line bg-panel text-ink hover:bg-panel-raised',
             )}
             onClick={() => openBulkReview('start')}
+            {...preloadOnIntent(BulkDownloadDialog.preload)}
             disabled={scanStatus.running || bulk.busy !== null || bulkOperationActive || !hasUpgrades}
           >
             <Icon name="download" size={17} />
@@ -601,6 +602,7 @@ export default function AnimeTab({
               className="library-cancel-downloads touch-target inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-muted transition-colors hover:bg-bad/10 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50"
               title="Review and cancel downloads that have not finished"
               onClick={() => openBulkReview('cancel')}
+              {...preloadOnIntent(BulkCancelDialog.preload)}
               disabled={scanStatus.running || bulk.busy !== null || bulkOperationActive}
             >
               <Icon name="trash" size={17} />

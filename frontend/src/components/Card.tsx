@@ -1,10 +1,10 @@
 import { errorMessage } from '../../../shared/errors.js'
 import { useReleaseActions } from '../useReleaseActions'
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { seasonAnilistIds } from '../../../shared/season-parts'
 import { seasonStatus } from '../../../shared/season-status'
-import { seasonLabel, cardSizeDelta, formatBytes } from '../utils'
+import { seasonLabel, cardSizeDelta, detailsSeasonName, formatBytes } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import * as api from '../api'
 import { buttonBase, cx } from '../styles'
@@ -16,11 +16,10 @@ import { clientName, type DownloadEntry } from '../download-entry'
 import ConfirmDialog from './ConfirmDialog'
 import ErrorBoundary from './ErrorBoundary'
 import Modal from './Modal'
-
-import MappingDialog from './MappingDialog'
+import { DetailsSeason, MappingDialog } from '../deferred-parts'
+import { preloadOnIntent, showChunkFailure } from '../deferred'
 import SeasonBadge from './SeasonBadge'
 import LibrarySizeChange from './LibrarySizeChange'
-import DetailsSeason, { detailsSeasonName } from './DetailsSeason'
 import { PRECISE_ICONS } from './DetailsReading'
 import type { IconName as QualityIconName } from './Icons'
 import { releaseOverview } from '../release-status'
@@ -327,6 +326,7 @@ function Card({
           setMappingSeason(null)
           setMappingOpen(true)
         }}
+        {...preloadOnIntent(MappingDialog.preload)}
         disabled={!group.seasons[0]?.library_key}
         aria-describedby={!group.seasons[0]?.library_key ? `${titleId}-match-hint` : undefined}
       >
@@ -421,6 +421,7 @@ function Card({
               type="button"
               className="relative cursor-pointer rounded-md border border-line bg-panel-raised px-2 py-1 text-xs font-bold text-muted hover:text-ink"
               onClick={handleOpenDetails}
+              {...preloadOnIntent(DetailsSeason.preload)}
               title={`View all ${seasonCount} seasons in Details`}
             >
               +{seasonCount - 6}
@@ -525,6 +526,7 @@ function Card({
               type="button"
               aria-label={`Details for ${group.title}`}
               onClick={handleOpenDetails}
+              {...preloadOnIntent(DetailsSeason.preload)}
             >
               Details <Icon name="chevron-right" size={15} />
             </button>
@@ -533,11 +535,12 @@ function Card({
       </article>
       <ErrorBoundary
         resetKey={detailsOpen}
-        onError={() => {
+        onError={error => {
           closing.current = false
           setDetailsVisible(false)
           setDetailsOpen(false)
-          toast.show(`Details for ${group.title} could not be shown. Try opening them again.`, 'error')
+          if (!showChunkFailure(toast, error))
+            toast.show(`Details for ${group.title} could not be shown. Try opening them again.`, 'error')
         }}
       >
         {detailsOpen && (
@@ -678,31 +681,39 @@ function Card({
                         </section>
                       </details>
                     )}
-                    {group.seasons.map((season, index) => {
-                      // Details render one pass before the store has seen them open; that pass lists no seasons.
-                      const seasonView = view.details?.seasons[season.key]
-                      if (!seasonView) return null
-                      return (
-                        <DetailsSeason
-                          key={season.key}
-                          sectionId={sectionId(index)}
-                          defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
-                          r={season}
-                          view={seasonView}
-                          dispatch={dispatch}
-                          ruleBusy={ruleBusy}
-                          onToggleExclusion={(part, excluded) => void toggleExclusion(season, part, excluded)}
-                          onCorrectMatch={() => {
-                            setMappingSeason(season)
-                            setMappingOpen(true)
-                          }}
-                          onCorrectTitleMatch={() => {
-                            setMappingSeason(null)
-                            setMappingOpen(true)
-                          }}
-                        />
-                      )
-                    })}
+                    <Suspense
+                      fallback={
+                        <p className="py-8 text-center text-sm text-muted" role="status">
+                          Loading…
+                        </p>
+                      }
+                    >
+                      {group.seasons.map((season, index) => {
+                        // Details render one pass before the store has seen them open; that pass lists no seasons.
+                        const seasonView = view.details?.seasons[season.key]
+                        if (!seasonView) return null
+                        return (
+                          <DetailsSeason
+                            key={season.key}
+                            sectionId={sectionId(index)}
+                            defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
+                            r={season}
+                            view={seasonView}
+                            dispatch={dispatch}
+                            ruleBusy={ruleBusy}
+                            onToggleExclusion={(part, excluded) => void toggleExclusion(season, part, excluded)}
+                            onCorrectMatch={() => {
+                              setMappingSeason(season)
+                              setMappingOpen(true)
+                            }}
+                            onCorrectTitleMatch={() => {
+                              setMappingSeason(null)
+                              setMappingOpen(true)
+                            }}
+                          />
+                        )
+                      })}
+                    </Suspense>
                   </div>
                 </div>
               </aside>

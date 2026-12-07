@@ -120,6 +120,15 @@ export function seasonLabel(r: ResultItem): string {
   return 'Movie'
 }
 
+/** How release details name a season: a movie, a numbered season, or a release outside any season. */
+export function detailsSeasonName(season: ResultItem): string {
+  return season.arr === 'Radarr' || season.season === 0
+    ? 'Movie'
+    : typeof season.season === 'number'
+      ? `Season ${season.season}`
+      : 'Release'
+}
+
 export { resultGroupKey }
 
 /**

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -219,6 +219,14 @@ let progressMode: ProgressMode = 'downloading'
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
 let fixtureResults: FixtureItem[] | null = null
 let failChangeReview = false
+/** The scripts and library results the fixture served, in order: a script by its file name, the results as 'results'. */
+const loadOrder: string[] = []
+/** While set, the library results wait for it before they are answered. */
+let resultsHold: Promise<void> | null = null
+/** A script whose name starts with this waits for `release` before it is served. */
+let heldScript: { name: string; release: Promise<void> } | null = null
+/** A script whose name starts with this is not found, as one from a replaced version would be. */
+let missingScript = ''
 const changeReviewRequests: string[][] = []
 let fixtureHistory: ScanHistoryEntry[] | null = null
 const replacementChange: ReleaseChangeDetail = {
@@ -641,6 +649,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         } satisfies Status
     } else if (path === '/api/results') {
       resultRequests++
+      if (resultsHold) await resultsHold
+      loadOrder.push('results')
       response = {
         results: served(
           fixtureResults ||
@@ -977,6 +987,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     return
   }
   const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
+  if (extname(file) === '.js') {
+    const name = basename(file)
+    loadOrder.push(name)
+    if (heldScript && name.startsWith(heldScript.name + '-')) await heldScript.release
+    if (missingScript && name.startsWith(missingScript + '-')) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+  }
   if (relative(root, file).startsWith('..') || !existsSync(file)) {
     res.writeHead(404)
     res.end()
@@ -1193,6 +1213,116 @@ try {
     )
     await capture('library-cards')
     console.log('PASS card library and distinct match status')
+
+    // The library's script leaves out the sign-in screen, the other pages and the dialogs. Each loads when the user
+    // points at what opens it, or in idle time once the results are in, never alongside the boot requests.
+    const deferredChunks = [
+      'AuthPage',
+      'HistoryTab',
+      'ConfigTab',
+      'LogTab',
+      'BulkDownloadDialog',
+      'BulkCancelDialog',
+      'DetailsSeason',
+      'MappingDialog',
+      'UpdateDialog',
+    ]
+    const builtScripts = readdirSync(join(root, 'assets'))
+    for (const name of deferredChunks)
+      assert.ok(
+        builtScripts.some(file => file.startsWith(name + '-') && file.endsWith('.js')),
+        `${name} is built as its own chunk`,
+      )
+    const requestedChunks = () => deferredChunks.filter(name => loadOrder.some(entry => entry.startsWith(name + '-')))
+    const chunkRequested = async (name: string) => {
+      for (let attempt = 0; attempt < 100 && !requestedChunks().includes(name); attempt++) await pause(20)
+      return requestedChunks().includes(name)
+    }
+    const pointAt = async (selector: string) => {
+      const point = await evaluate<{ x: number; y: number }>(
+        `(() => { const target = document.querySelector(${JSON.stringify(selector)}); target.scrollIntoView({ block: 'center' }); const box = target.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 } })()`,
+      )
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+    }
+    // Idle time comes only when the test says so.
+    const { identifier: idleControl } = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.idleCallbacks = []; window.requestIdleCallback = callback => window.idleCallbacks.push(callback); window.cancelIdleCallback = id => { window.idleCallbacks[id - 1] = null }; window.runIdleCallbacks = () => { for (const callback of window.idleCallbacks.splice(0)) callback?.({ didTimeout: false, timeRemaining: () => 50 }) }`,
+    })
+    let releaseResults = () => {}
+    resultsHold = new Promise<void>(resolve => {
+      releaseResults = resolve
+    })
+    loadOrder.length = 0
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelector('[aria-label="Primary navigation"]')`)
+    await pause(300)
+    assert.deepEqual(requestedChunks(), [], 'No deferred chunk loads alongside the boot requests')
+    await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Scan history"]').focus()`)
+    assert.ok(await chunkRequested('HistoryTab'), 'Focusing a navigation button fetches its page')
+    await pointAt('[aria-label="Primary navigation"] [aria-label="Configuration"]')
+    assert.ok(await chunkRequested('ConfigTab'), 'Hovering a navigation button fetches its page')
+    assert.ok(!loadOrder.includes('results'), 'The pages were fetched while the results were still loading')
+    assert.deepEqual(requestedChunks(), ['HistoryTab', 'ConfigTab'], 'Only the pages pointed at were fetched')
+    releaseResults()
+    resultsHold = null
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await pause(300)
+    assert.deepEqual(requestedChunks(), ['HistoryTab', 'ConfigTab'], 'Nothing else loads before idle time')
+    await pointAt('[aria-label="Details for Example anime"]')
+    assert.ok(await chunkRequested('DetailsSeason'), 'Hovering the details button fetches the release details')
+    await evaluate(
+      `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Bulk download').focus()`,
+    )
+    assert.ok(await chunkRequested('BulkDownloadDialog'), 'Focusing the bulk download button fetches its review')
+    assert.ok(!requestedChunks().includes('LogTab'), 'The log page waits for idle time')
+    await evaluate(`window.runIdleCallbacks()`)
+    for (const name of ['LogTab', 'BulkCancelDialog', 'MappingDialog'])
+      assert.ok(await chunkRequested(name), `${name} loads in idle time after the results`)
+    assert.ok(!requestedChunks().includes('AuthPage'), 'A signed-in visit never loads the sign-in screen')
+    console.log('PASS deferred pages and dialogs load on intent or in idle time after the results')
+
+    // A deep-linked page does not hold back the app: the shell shows at once and the page follows its chunk.
+    let releaseHistory = () => {}
+    heldScript = {
+      name: 'HistoryTab',
+      release: new Promise<void>(resolve => {
+        releaseHistory = resolve
+      }),
+    }
+    await evaluate(`history.replaceState(null, '', '/#history')`)
+    await reload()
+    await wait(
+      `document.querySelector('[aria-label="Primary navigation"] [aria-label="Scan history"]')?.getAttribute('aria-current') === 'page' && [...document.querySelectorAll('main [role=status]')].some(status => status.textContent === 'Loading…')`,
+    )
+    releaseHistory()
+    heldScript = null
+    await wait(
+      `[...document.querySelectorAll('h1')].some(heading => heading.getClientRects().length && heading.textContent === 'Scan history')`,
+    )
+    console.log('PASS a deep-linked page loads alongside the shell')
+
+    // A chunk from a replaced version cannot be fetched: the dialog says how to recover instead of opening.
+    missingScript = 'BulkDownloadDialog'
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await click('Bulk download')
+    await wait(
+      `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload')`,
+    )
+    assert.ok(await evaluate(`!document.querySelector('dialog[open]')`), 'The review does not open without its code')
+    missingScript = 'LogTab'
+    await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Server log"]').click()`)
+    await wait(
+      `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload page')`,
+    )
+    missingScript = ''
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: idleControl })
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    console.log('PASS a page or dialog that cannot be loaded says how to recover')
 
     // Observe real browser animation calls while exercising title continuity.
     // Leave enough vertical room that a late download row cannot change the

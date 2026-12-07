@@ -7,18 +7,11 @@ import type { Dispatch, SeasonView } from '../release-actions'
 import Icon from './Icons'
 import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
+import { detailsSeasonName } from '../utils'
 
 import { releaseIdentity } from '../../../shared/releases'
 import { seasonParts } from '../../../shared/season-parts'
 import { partStatus, seasonStatus } from '../../../shared/season-status'
-
-export function detailsSeasonName(season: ResultItem): string {
-  return season.arr === 'Radarr' || season.season === 0
-    ? 'Movie'
-    : typeof season.season === 'number'
-      ? `Season ${season.season}`
-      : 'Release'
-}
 
 function RecommendationNotes({ notes }: { notes?: string | null }) {
   if (!notes || notes === '-') return null

@@ -5,7 +5,9 @@ import { cx } from '../styles'
 import Icon, { type IconName } from './Icons'
 import SidebarStatus from './SidebarStatus'
 import { useToast } from './Toast'
-import UpdateDialog, { UPDATED_FLAG } from './UpdateDialog'
+import { UpdateDialog } from '../deferred-parts'
+import { preloadOnIntent } from '../deferred'
+import { UPDATED_FLAG } from '../update-flag'
 import type { UpdateInfo } from '../../../shared/update-contracts.js'
 import pkg from '../../package.json'
 
@@ -21,6 +23,8 @@ const NAV: { id: TabId; icon: IconName; label: string }[] = [
 interface Props {
   tab: TabId
   onTabChange: (tab: TabId) => void
+  /** The pointer or focus reached the button of a page, which is likely to open next. */
+  onTabIntent: (tab: TabId) => void
   username: string
   onLogout: () => void
   collapsed: boolean
@@ -74,6 +78,7 @@ function positionSelection(nav: HTMLElement | null, marker: HTMLElement | null) 
 function TopBar({
   tab,
   onTabChange,
+  onTabIntent,
   username,
   onLogout,
   collapsed,
@@ -230,6 +235,7 @@ function TopBar({
               aria-label={item.label}
               aria-current={tab === item.id ? 'page' : undefined}
               onClick={() => onTabChange(item.id)}
+              {...preloadOnIntent(() => onTabIntent(item.id))}
             >
               <Icon
                 name={item.icon}
@@ -272,6 +278,7 @@ function TopBar({
                 <button
                   type="button"
                   onClick={() => setUpdateOpen(true)}
+                  {...preloadOnIntent(UpdateDialog.preload)}
                   className={cx(
                     'touch-target flex cursor-pointer items-center gap-1.5 rounded-md px-1 text-[10px] font-semibold tracking-[0.14em] hover:underline',
                     needsImage ? 'text-warn' : 'text-accent-bright',
@@ -318,6 +325,7 @@ function TopBar({
                 <button
                   type="button"
                   onClick={() => setUpdateOpen(true)}
+                  {...preloadOnIntent(UpdateDialog.preload)}
                   className={cx(
                     'flex cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 text-left text-[10px] font-semibold tracking-[0.14em] hover:underline',
                     needsImage ? 'text-warn' : 'text-accent-bright',
@@ -372,6 +380,7 @@ function TopBar({
             <button
               type="button"
               onClick={() => setUpdateOpen(true)}
+              {...preloadOnIntent(UpdateDialog.preload)}
               aria-label={`${updateLabel}. Open update details`}
               className={cx(
                 'touch-target inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold',
@@ -407,6 +416,7 @@ function TopBar({
             )}
             aria-current={tab === item.id ? 'page' : undefined}
             onClick={() => onTabChange(item.id)}
+            {...preloadOnIntent(() => onTabIntent(item.id))}
           >
             <Icon name={item.icon} size={18} />
             {item.label
