@@ -1676,7 +1676,7 @@ try {
     const statusCount = (label: string) =>
       evaluate(`${statusFilter(label)}.querySelector('.toolbar-status-count').textContent`)
     const episodesFilter = `[...document.querySelectorAll('.toolbar-status-filter')].find(button => button.getClientRects().length && button.textContent.startsWith('Episodes missing'))`
-    await select('[aria-label="Sort library"]', 'changed')
+    await chooseViewOption('[aria-label="Sort library"]', 'changed')
     await wait(`${shownTitles} === 'Recent anime | Example anime | Quiet anime'`)
     assert.deepEqual(
       [await statusCount('All'), await statusCount('Upgrade available'), await statusCount('Best owned')],
@@ -1699,9 +1699,9 @@ try {
       'Episodes missing narrows the status counts and is kept in the address',
     )
     await evaluate(`${episodesFilter}.click()`)
-    await select('[aria-label="Sort library"]', 'size')
+    await chooseViewOption('[aria-label="Sort library"]', 'size')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime'`)
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
