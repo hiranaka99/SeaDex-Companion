@@ -61,7 +61,11 @@ function queueItem(instanceId: string, id: number): void {
     )
 }
 
-/** `known` says the title is already in the scan results; import events are ignored for any other title. */
+/**
+ * Queues an automatic scan of the title a Sonarr or Radarr webhook names, after the debounce. `known` says the title is
+ * already in the scan results; import events are ignored for any other title. An accepted event signals
+ * `liveChanged('status')`, since the queued scan is part of the status the event stream sends.
+ */
 export function queueWebhookScan(
   source: ArrSource,
   eventType: unknown,
@@ -96,7 +100,10 @@ export function isImportAttentionEvent(eventType: unknown): boolean {
   return ATTENTION_EVENTS.has(String(eventType || '').toLowerCase())
 }
 
-/** Queues a rescan of one title so a finished download can be checked against the library. */
+/**
+ * Queues a rescan of one title so a finished download can be checked against the library, and signals
+ * `liveChanged('status')`, since the queued scan is part of the status the event stream sends.
+ */
 export function queueImportScan(instance: Pick<ArrInstance, 'id'>, itemId: number, now = Date.now() / 1000): void {
   if (!Number.isInteger(itemId) || itemId <= 0) return
   queueItem(instance.id, itemId)
