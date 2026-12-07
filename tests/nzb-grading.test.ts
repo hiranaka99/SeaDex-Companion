@@ -11,10 +11,10 @@ import {
   PROBABLE_MIN_FILES,
   SIZE_ONLY_RATIO,
   SPREAD_MIN_BYTES,
-  type NzbFile,
   type NzbGrade,
   type SourceFile,
 } from '../server/source-files.js'
+import type { NzbFile } from '../server/newznab-xml.js'
 
 /** The overhead measured on AnimeTosho's own posts. */
 const OVERHEAD = 1.031

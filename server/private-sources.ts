@@ -63,7 +63,8 @@ const TTL = { match: HOUR, no_match: 30 * MINUTE, failed: MINUTE, unconfigured: 
 const CANDIDATE_LIMIT = 3
 /** At most this many titles are searched; every query goes to every selected indexer. */
 const TITLE_LIMIT = 4
-const SEARCH_CONCURRENCY = 2
+/** Private torrent lookups that run at once; a lookup without a torrent ID sends its title queries together. */
+const SEARCH_CONCURRENCY = 4
 
 interface Entry {
   at: number
@@ -125,19 +126,31 @@ function failed(error: unknown): Failure {
 const totalBytes = (files: SourceFile[]) => files.reduce((sum, file) => sum + file.length, 0)
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-/** Results of several queries, each listed once. Stops early once `enough` is satisfied. */
+/**
+ * Results of several queries, in query order and each listed once. With a `wanted` test the queries run in
+ * turn and stop once a result passes it; without one they all run at once, since none can end the search.
+ */
 async function searchAll(
   settings: ProwlarrSettings,
   queries: string[],
   indexerIds: number[],
-  enough: (results: ProwlarrRelease[]) => boolean,
+  wanted: ((release: ProwlarrRelease) => boolean) | null,
   fetchImpl: typeof fetch,
 ): Promise<ProwlarrRelease[]> {
   const seen = new Map<string, ProwlarrRelease>()
-  for (const query of new Set(queries.filter(Boolean))) {
-    for (const release of await searchProwlarr(settings, query, indexerIds, fetchImpl))
-      seen.set(`${release.indexer_id}\u0000${release.guid}`, release)
-    if (enough([...seen.values()])) break
+  const merge = (releases: ProwlarrRelease[]) => {
+    for (const release of releases) seen.set(`${release.indexer_id}\u0000${release.guid}`, release)
+  }
+  const distinct = [...new Set(queries.filter(Boolean))]
+  if (!wanted) {
+    const answers = await Promise.all(distinct.map(query => searchProwlarr(settings, query, indexerIds, fetchImpl)))
+    for (const releases of answers) merge(releases)
+    return [...seen.values()]
+  }
+  for (const query of distinct) {
+    const releases = await searchProwlarr(settings, query, indexerIds, fetchImpl)
+    merge(releases)
+    if (releases.some(wanted)) break
   }
   return [...seen.values()]
 }
@@ -147,10 +160,10 @@ export function trackerTorrentId(page: string | undefined): string | null {
   return page?.match(/[?&]torrentid=(\d+)/i)?.[1] ?? page?.match(/\/torrents?\/(\d+)(?:[/?#]|$)/i)?.[1] ?? null
 }
 
-function namesTorrent(release: ProwlarrRelease, id: string | null): boolean {
-  if (!id) return false
+/** Whether a result links to the tracker's torrent `id`. Compiled once per search. */
+function linksToTorrent(id: string): (release: ProwlarrRelease) => boolean {
   const pattern = new RegExp(`(?:torrentid(?:=|%3d)|/torrents?/)${id}(?!\\d)`, 'i')
-  return release.links.some(link => pattern.test(link))
+  return release => release.links.some(link => pattern.test(link))
 }
 
 async function findTorrent(
@@ -162,25 +175,26 @@ async function findTorrent(
   const tracker = context.tracker || 'the tracker'
   const indexers = trackerIndexers(await prowlarrIndexers(settings), context.tracker)
   if (!indexers.length) return { kind: 'unconfigured', reason: `Prowlarr has no ${tracker} indexer.` }
-  const id = trackerTorrentId(source.page)
+  const torrentId = trackerTorrentId(source.page)
+  const named = torrentId ? linksToTorrent(torrentId) : () => false
   const expected = totalBytes(source.files)
   const sameSize = (release: ProwlarrRelease) =>
     release.size !== null && Math.abs(release.size - expected) <= Math.max(1024, expected * 0.0005)
   const plausible = (release: ProwlarrRelease) =>
-    release.protocol === 'torrent' && (namesTorrent(release, id) || sameSize(release))
-  // A tracker is searched by title alone, as Sonarr searches it, in each of the release's titles in turn,
-  // until the tracker's own torrent ID turns up.
+    release.protocol === 'torrent' && (named(release) || sameSize(release))
+  // A tracker is searched by title alone, as Sonarr searches it: in each of the release's titles in turn until
+  // the tracker's own torrent ID turns up, or in all of them at once when SeaDex names no torrent ID.
   const results = await searchAll(
     settings,
     context.titles.slice(0, TITLE_LIMIT),
     indexers.map(indexer => indexer.id),
-    found => Boolean(id) && found.some(release => namesTorrent(release, id)),
+    torrentId ? named : null,
     fetchImpl,
   )
   // The tracker's own torrent ID is checked first; a torrent of the same size is the fallback.
   const candidates = results
     .filter(plausible)
-    .sort((left, right) => Number(namesTorrent(right, id)) - Number(namesTorrent(left, id)))
+    .sort((left, right) => Number(named(right)) - Number(named(left)))
     .slice(0, CANDIDATE_LIMIT)
   for (const candidate of candidates) {
     let bytes: Uint8Array

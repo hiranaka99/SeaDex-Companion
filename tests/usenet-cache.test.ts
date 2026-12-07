@@ -540,6 +540,107 @@ test('observations checkpoint before exposure, failure metadata batches, and per
   }
 })
 
+test('periodic compaction writes the snapshot asynchronously, keeps observations journaled meanwhile, and yields to a shutdown flush', async t => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-compact-'))
+  const file = join(directory, 'cache.json')
+  const journal = usenetCacheJournalFile(file)
+  const cache = new PersistentUsenetCache(file)
+  const record = (hash: string, at: number): UsenetCacheRecord => ({
+    provider: 'animetosho',
+    fingerprint,
+    hash,
+    checkedAt: at,
+    lastAttemptAt: at,
+    retryAt: 0,
+    lookup: { kind: 'no_match' },
+  })
+  const key = (hash: string) => usenetCacheKey('animetosho', fingerprint, hash)
+  const snapshotHashes = () =>
+    (JSON.parse(fs.readFileSync(file, 'utf8')) as { records: UsenetCacheRecord[] }).records.map(entry => entry.hash)
+  const writeFileSync = fs.writeFileSync
+  t.after(() => {
+    fs.writeFileSync = writeFileSync
+    syncBuiltinESMExports()
+    cache.reset()
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  try {
+    cache.set(record(HASH, 100), settings)
+    // The periodic compaction must not block the server with a synchronous snapshot write.
+    fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
+      if (String(path).startsWith(file)) throw new Error('synchronous snapshot write')
+      return Reflect.apply(writeFileSync, fs, [path, ...args])
+    }) as typeof fs.writeFileSync
+    syncBuiltinESMExports()
+    const compaction = cache.compact()
+    assert.ok(compaction instanceof Promise)
+    // An observation made while the snapshot is being written is journaled and outlives the compaction.
+    cache.set(record(OTHER, 200), settings)
+    assert.equal(await compaction, true)
+    fs.writeFileSync = writeFileSync
+    syncBuiltinESMExports()
+    assert.deepEqual(snapshotHashes(), [HASH])
+    assert.deepEqual(
+      fs.readdirSync(directory).sort(),
+      ['cache.journal.jsonl', 'cache.json'],
+      'the absorbed journal is removed and no temporary file is left',
+    )
+    cache.reset(true)
+    assert.equal(cache.get(key(HASH))?.lookup?.kind, 'no_match')
+    assert.equal(cache.get(key(OTHER))?.lookup?.kind, 'no_match', 'replayed from the journal after a crash')
+
+    // Graceful shutdown flushes synchronously, and a compaction still in flight never overwrites it.
+    cache.set(record(THIRD, 300), settings)
+    const stale = cache.compact()
+    cache.set({ ...record(HASH, 400), retryAt: 500 }, settings)
+    assert.equal(cache.flush(), true)
+    assert.equal(fs.existsSync(journal), false)
+    assert.equal(await stale, true)
+    assert.deepEqual(snapshotHashes().sort(), [HASH, OTHER, THIRD].sort())
+    cache.reset(true)
+    assert.equal(cache.get(key(HASH))?.checkedAt, 400, 'the newer synchronous snapshot stands')
+    assert.deepEqual(fs.readdirSync(directory), ['cache.json'])
+  } finally {
+    fs.writeFileSync = writeFileSync
+    syncBuiltinESMExports()
+  }
+})
+
+test('a compaction interrupted after the journal was set aside loses nothing on restart', async () => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-absorbed-'))
+  const file = join(directory, 'cache.json')
+  const journal = usenetCacheJournalFile(file)
+  const cache = new PersistentUsenetCache(file)
+  const record = (hash: string, at: number): UsenetCacheRecord => ({
+    provider: 'animetosho',
+    fingerprint,
+    hash,
+    checkedAt: at,
+    lastAttemptAt: at,
+    retryAt: 0,
+    lookup: { kind: 'no_match' },
+  })
+  try {
+    cache.set(record(HASH, 100), settings)
+    // The process dies after `compact` set the journal aside and before its snapshot landed.
+    const interrupted = cache.compact()
+    cache.reset()
+    await interrupted
+    assert.equal(fs.existsSync(file), false, 'a snapshot the dead process started never lands')
+    cache.set(record(OTHER, 200), settings)
+    cache.reset(true)
+    assert.equal(cache.size, 2, 'both the set-aside and the current journal replay')
+    assert.equal(cache.flush(), true)
+    assert.deepEqual(fs.readdirSync(directory), ['cache.json'])
+    assert.equal(fs.existsSync(journal), false)
+    cache.reset(true)
+    assert.equal(cache.size, 2)
+  } finally {
+    cache.reset()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('capacity remains a bounded safety limit without age eviction', () => {
   const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-bound-'))
   const file = join(directory, 'cache.json')

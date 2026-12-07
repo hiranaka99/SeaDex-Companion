@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
+import { gzipSync } from 'node:zlib'
+import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
@@ -15,7 +17,9 @@ import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { LookupScheduler, ProviderPausedError, type LookupPacing } from '../server/usenet-scheduler.js'
 import { searchRecordState } from '../server/usenet-search-state.js'
 import type { SearchRecord, StoredCandidate, StoredCheck } from '../server/usenet-search-store.js'
-import { runJob } from './support/lookup-jobs.js'
+import { settleOnFakeClock } from './support/fake-clock.js'
+import { holdJob, runJob } from './support/lookup-jobs.js'
+import { countRecordCopies } from './support/record-copies.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import {
   cancelSourceCheck,
@@ -26,6 +30,7 @@ import {
   resolveSource,
   searchNzbBytes,
   searchSnapshot,
+  SEARCH_PACING,
   searchSource,
   usenetSearchPauses,
   verifySource,
@@ -135,6 +140,7 @@ const OTHER_NZB = nzb(
 )
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const NZB_DOCTYPE = '<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">'
 
 // --- Fake Prowlarr ------------------------------------------------------------------
 
@@ -983,16 +989,18 @@ test('a hash lookup still gets a slot while every indexer search hangs', async t
       return feed(indexerId)
     },
   })
-  const pending = ['One', 'Two', 'Three', 'Four'].map(tag => searchSource(config(), release(tag), terms(tag)))
-  await until(() => searches(fake).length === 3)
+  const pending = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'].map(tag =>
+    searchSource(config(), release(tag), terms(tag)),
+  )
+  await until(() => searches(fake).length === 6)
   for (let turn = 0; turn < 20; turn++) await nextTurn()
-  assert.equal(searches(fake).length, 3, 'three searches hold every slot of the search scheduler')
+  assert.equal(searches(fake).length, 6, 'six searches hold every slot of the search scheduler')
 
   const hashes = config({ animetosho_enabled: true, amenzb_enabled: false })
   const state = await resolveUsenetHash(hashes, 'c'.repeat(40))
   assert.equal(state.state, 'no_match')
   assert.deepEqual(state.providers_checked, ['animetosho'])
-  assert.equal(searches(fake).length, 3)
+  assert.equal(searches(fake).length, 6)
 
   hang.open()
   for (const outcome of await Promise.all(pending)) assert.equal(outcome.availability.state, 'no_match')
@@ -1038,25 +1046,27 @@ test('a caller that starts waiting promotes a background search of the same sour
       return feed(indexerId, [{ title: `[Vault] ${query.get('q')}`, link: 'post', size: 1.08 }])
     },
   })
-  const queued = ['Alpha', 'Beta'].map(tag => searchSource(config(), release(tag), terms(tag), { background: true }))
-  await until(() => searches(fake).length === 2)
-  // Background work never takes the last slot, so this one waits behind the two that hang.
+  const queued = ['Alpha', 'Beta', 'Gamma', 'Delta'].map(tag =>
+    searchSource(config(), release(tag), terms(tag), { background: true }),
+  )
+  await until(() => searches(fake).length === 4)
+  // Background work never takes the two reserved slots, so this one waits behind the four that hang.
   const background = searchSource(config(), SOURCE, TERMS, { background: true })
   for (let turn = 0; turn < 20; turn++) await nextTurn()
-  assert.equal(searches(fake).length, 2)
+  assert.equal(searches(fake).length, 4)
 
   const waited = await searchSource(config(), SOURCE, TERMS)
   assert.equal(waited.availability.state, 'unverified')
   assert.deepEqual(
     searches(fake).map(query => query.get('q')),
-    ['Vault Alpha', 'Vault Beta', 'Vault Show'],
+    ['Vault Alpha', 'Vault Beta', 'Vault Gamma', 'Vault Delta', 'Vault Show'],
   )
   assert.deepEqual((await background).availability, waited.availability)
   // The promoted search is one someone waits for: it is paced, not counted.
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches, 2)
+  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches, 4)
   hang.open()
   await Promise.all(queued)
-  assert.equal(searches(fake).length, 3, 'one set of requests for the shared source')
+  assert.equal(searches(fake).length, 5, 'one set of requests for the shared source')
 })
 
 // --- Verify stage -------------------------------------------------------------------
@@ -1200,6 +1210,28 @@ test('a near-exact NZB makes the source available, labelled near-exact', async t
   })
 })
 
+test('a fetched NZB is decoded, validated and parsed once on its way to its grade', async t => {
+  // Posted with the standard DTD and compressed, as indexers send large NZBs.
+  const text = new TextDecoder().decode(EXACT_NZB).replace('?>', `?>${NZB_DOCTYPE}`)
+  const posted = new TextEncoder().encode(text)
+  setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(gzipSync(posted)) })
+  const isNzb = (value: unknown) =>
+    (typeof value === 'string' && value.includes('<nzb')) ||
+    (value instanceof Uint8Array && value.byteLength === posted.byteLength)
+  const decodes = t.mock.method(TextDecoder.prototype, 'decode')
+  // oxlint-disable-next-line typescript/no-deprecated -- the server validates with it, as newznab-xml.ts says.
+  const validations = t.mock.method(XMLValidator, 'validate')
+  const parses = t.mock.method(XMLParser.prototype, 'parse')
+  const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  assert.equal(outcome.availability.proof, 'exact')
+  const counted = (calls: { arguments: unknown[] }[]) => calls.filter(call => isNzb(call.arguments[0])).length
+  assert.deepEqual(
+    [counted(decodes.mock.calls), counted(validations.mock.calls), counted(parses.mock.calls)],
+    [1, 1, 1],
+    'decodes, validations and parses of the NZB',
+  )
+})
+
 test('probable, size-only and unverified NZBs leave the source without a match, and each can be chosen by its entry', async t => {
   const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
     title: `[Vault] Show ${index + 1}`,
@@ -1241,6 +1273,46 @@ test('probable, size-only and unverified NZBs leave the source without a match, 
   // A review that opens again spends no fetch on a source that was checked; "Search again" would.
   await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(downloads(fake).length, 3)
+})
+
+test('checking three candidates journals each grab and check without rewriting the store, and a crash keeps them', async t => {
+  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
+    title: `[Vault] Show ${index + 1}`,
+    link,
+    size: 1.08 + index * 0.02,
+  }))
+  const bodies: Record<string, typeof EXACT_NZB> = {
+    probable: PROBABLE_NZB,
+    size_only: SIZE_ONLY_NZB,
+    unverified: OTHER_NZB,
+  }
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, posts),
+    download: (_indexerId, link) => new Response(bodies[link]),
+  })
+  const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(outcome.fetched, 3)
+  assert.equal(fs.existsSync(usenet.paths.search), false, 'the request path rewrites no snapshot')
+
+  // The process is killed here, without a flush.
+  usenet.restart()
+  fake.calls.length = 0
+  assert.deepEqual(
+    record()?.candidates.map(candidate => candidate.check?.proof),
+    ['probable', 'size_only', 'unverified'],
+  )
+  assert.equal((await resolveSource(config(), SOURCE, TERMS, { limit: 3 })).fetched, 0, 'nothing is fetched twice')
+  assert.deepEqual(downloads(fake), [])
+  assert.deepEqual(prowlarrIndexerUsage(config()), [{ indexer: 'Geek', fetches_left: 17 }], 'every grab is counted')
+
+  // Graceful shutdown writes the snapshot, and a failed write is reported.
+  assert.equal(usenet.runtime.flush(), true)
+  assert.equal(fs.existsSync(usenet.paths.search), true)
+  const blocked = `${usenet.paths.search}.blocked`
+  fs.writeFileSync(blocked, '')
+  const unwritable = usenet.restart({ paths: { search: `${blocked}/usenet_search.json` } })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(unwritable.flush(), false, 'the process then exits with code 1')
 })
 
 test('a bulk check fetches one NZB, and a source checked without a proof is not checked again on its own', async t => {
@@ -1504,10 +1576,15 @@ test('a proven match survives a restart and is reported and sent without a reque
   // The process is killed here: the check was written when it was made, nothing is flushed by hand.
   usenet.restart()
   fake.calls.length = 0
+  const copies = countRecordCopies(t)
   const snapshot = searchSnapshot(config(), SOURCE.id)
   assert.deepEqual(snapshot.availability, found.availability)
   assert.deepEqual([snapshot.stale, snapshot.running, snapshot.checkedAt], [false, false, found.checkedAt])
+  assert.equal(chosenSearchCandidate(config(), SOURCE.id, entryOf('first'))?.proof, 'exact')
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entryOf('first')), EXACT_NZB)
+  // A record graded by the current grader has nothing to grade again.
+  regradeSource(config(), SOURCE)
+  assert.equal(copies(), 0, 'reporting, choosing, sending and the grader check read the record in place')
   assert.equal(fake.calls.length, 0, 'neither the report nor the submission asked Prowlarr anything')
 
   // A review reads the indexer list at most; it neither searches nor fetches.
@@ -1671,6 +1748,46 @@ test('a changed Prowlarr connection leaves no record, no stored NZB and no runni
   await assert.rejects(searchNzbBytes(changed, SOURCE.id, entryOf('first')), /no longer known/)
 })
 
+/** Has the runtime in use replaced by a new one, on the same paths, while it stores its next NZB. */
+function restartWhileStoring(): void {
+  const store = usenet.runtime.searchStore
+  const storeNzb = store.storeNzb.bind(store)
+  store.storeNzb = (bytes, sha) => {
+    const stored = storeNzb(bytes, sha)
+    usenet.restart()
+    return stored
+  }
+}
+
+test('a check whose runtime was replaced while its NZB was stored is discarded, not saved into the new one', async t => {
+  setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(EXACT_NZB) })
+  await searchSource(config(), SOURCE, TERMS)
+  assert.equal(usenet.runtime.flush(), true)
+  restartWhileStoring()
+  const outcome = await verifySource(config(), SOURCE, { limit: 1 })
+  assert.equal(outcome.cancelled, true)
+  assert.ok(record(), 'the new runtime read the record from disk')
+  assert.deepEqual(
+    record()!.candidates.map(candidate => candidate.check),
+    [undefined, undefined],
+  )
+})
+
+test('an NZB fetched again for a submission is not graded into a runtime that replaced its own', async t => {
+  let body = EXACT_NZB
+  setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(body) })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  const checked = record()!.candidates[0].check
+  assert.equal(checked?.proof, 'exact')
+  assert.equal(usenet.runtime.flush(), true)
+  fs.rmSync(usenet.paths.nzbs, { recursive: true, force: true })
+  // Other bytes that grade the same: stored under another hash, they would replace the check.
+  body = new TextEncoder().encode(`${new TextDecoder().decode(EXACT_NZB)}<!-- served by Geek -->`)
+  restartWhileStoring()
+  await assert.rejects(searchNzbBytes(config(), SOURCE.id, entryOf('first'), SOURCE.files), /no longer known/)
+  assert.deepEqual(record()!.candidates[0].check, checked)
+})
+
 test('records of sources that left the results are pruned with their NZBs', async t => {
   setup(
     t,
@@ -1695,8 +1812,79 @@ test('records of sources that left the results are pruned with their NZBs', asyn
 
 // --- Scheduler ----------------------------------------------------------------------
 
+test('the finder runs six indexer requests at once and keeps two of them for foreground work', async t => {
+  setup(t, {}, SEARCH_PACING)
+  const scheduler = usenet.runtime.searchScheduler
+  const background = [10, 11, 12, 13, 14, 15].map(id => holdJob(scheduler, `prowlarr:${id}`, { background: true }))
+  await nextTurn()
+  assert.deepEqual(
+    background.map(job => job.startedAt() > 0),
+    [true, true, true, true, false, false],
+    'background work never takes the two reserved slots',
+  )
+  const foreground = [20, 21, 22].map(id => holdJob(scheduler, `prowlarr:${id}`))
+  await nextTurn()
+  assert.deepEqual(
+    foreground.map(job => job.startedAt() > 0),
+    [true, true, false],
+    'foreground work takes the reserved slots',
+  )
+  for (const job of [...background, ...foreground]) await job.finish()
+})
+
+test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200 ms apart', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: AT })
+  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
+    title: `[Vault] Show ${index + 1}`,
+    link,
+    size: 1.08 + index * 0.02,
+  }))
+  const bodies: Record<string, typeof EXACT_NZB> = {
+    probable: PROBABLE_NZB,
+    size_only: SIZE_ONLY_NZB,
+    unverified: OTHER_NZB,
+  }
+  const asked: number[] = []
+  const fake = setup(
+    t,
+    {
+      search: indexerId => {
+        asked.push(Date.now())
+        return feed(indexerId, posts)
+      },
+      download: (_indexerId, link) => {
+        asked.push(Date.now())
+        return new Response(bodies[link])
+      },
+    },
+    SEARCH_PACING,
+  )
+  // Storing an NZB takes real time, not fake time: the clock waits for it.
+  const store = usenet.runtime.searchStore
+  const storeNzb = store.storeNzb.bind(store)
+  let storing = 0
+  t.mock.method(store, 'storeNzb', async (...args: Parameters<typeof storeNzb>) => {
+    storing++
+    try {
+      return await storeNzb(...args)
+    } finally {
+      storing--
+    }
+  })
+  const outcome = await settleOnFakeClock(t.mock.timers, resolveSource(config(), SOURCE, TERMS, { limit: 3 }), {
+    busy: () => storing > 0,
+  })
+  assert.equal(outcome.fetched, 3)
+  assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
+  const spacing = asked.slice(1).map((at, index) => at - asked[index])
+  assert.ok(
+    spacing.every(gap => gap >= 200 && gap < 500),
+    `the indexer was asked ${spacing.join(', ')} ms apart`,
+  )
+})
+
 test('a pause set from outside holds a channel back without widening its spacing or its next backoff', async () => {
-  const scheduler = new LookupScheduler({ minIntervalMs: 2_000, pauseBaseMs: 30_000 })
+  const scheduler = new LookupScheduler({ backgroundMinIntervalMs: 2_000, pauseBaseMs: 30_000 })
   scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
   const until = Date.now() + 5_000
   scheduler.pause('prowlarr:7', until, 'server')

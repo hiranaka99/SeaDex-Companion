@@ -3,12 +3,13 @@ import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { bumpGeneration } from '../server/config-generation.js'
-import { prefetchPlan, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
-import { resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
+import { prefetchPlan, SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
+import { HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import { retryAfterMs } from '../server/indexer-http.js'
 import type { Release, ResultItem } from '../server/types.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
+import { settleOnFakeClock } from './support/fake-clock.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
@@ -26,9 +27,10 @@ function config() {
 }
 
 let hashCounter = 0
-function result(key: string, releases: number): ResultItem {
+function result(key: string, releases: number, status?: string): ResultItem {
   return {
     key,
+    ...(status ? { status } : {}),
     releases: Array.from(
       { length: releases },
       () =>
@@ -78,7 +80,7 @@ function isolation(
 ): TestUsenetRuntime {
   const usenet = testUsenetRuntime(t, {
     fetch: (input, init) => send(input, init),
-    pacing: { hashes: { minIntervalMs: intervalMs, ...options.pacing } },
+    pacing: { hashes: { foregroundMinIntervalMs: intervalMs, backgroundMinIntervalMs: intervalMs, ...options.pacing } },
     sweep: options.sweep,
   })
   t.after(() => {
@@ -160,6 +162,101 @@ test('provider requests are spaced by the configured minimum interval', async t 
   assert.equal(marks.length, 3)
   assert.ok(marks[1] - marks[0] >= 70, `second request started too early: ${marks[1] - marks[0]}ms`)
   assert.ok(marks[2] - marks[1] >= 70, `third request started too early: ${marks[2] - marks[1]}ms`)
+})
+
+test('Release details of six uncached releases asks a healthy indexer 250 ms apart, while a sweep keeps 2 seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
+  isolation(t, 0, { pacing: HASH_LOOKUP_PACING })
+  const marks: number[] = []
+  send = async () => {
+    marks.push(Date.now())
+    return new Response('nope', { status: 404 })
+  }
+  const spacing = () => marks.slice(1).map((mark, index) => mark - marks[index])
+  const opened = [1, 2, 3, 4, 5, 6].map(index => resolveUsenetHash(config(), hexHash(index)))
+  await settleOnFakeClock(t.mock.timers, Promise.all(opened))
+  assert.deepEqual(spacing(), [250, 250, 250, 250, 250])
+
+  marks.length = 0
+  const swept = [7, 8, 9].map(index => resolveUsenetHash(config(), hexHash(index), false, true))
+  await settleOnFakeClock(t.mock.timers, Promise.all(swept))
+  assert.deepEqual(spacing(), [2_000, 2_000])
+})
+
+/** Settles once the running sweep has finished; read on the fake clock with `settleOnFakeClock`. */
+async function sweepFinished(): Promise<void> {
+  for (let turn = 0; usenetPrefetchProgress().running; turn++) {
+    if (turn > 200_000) throw new Error('the sweep never finished')
+    await nextTurn()
+  }
+}
+
+const AMENZB = { amenzb_enabled: true, amenzb_url: 'https://amenzb.test', amenzb_key: 'amenzb-key' }
+const EMPTY_FEED =
+  '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>AmeNZB</title></channel></rss>'
+
+test('a sweep pipelines its entries across both hash indexers in priority order, each indexer 2 seconds apart', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
+  isolation(t, 0, { pacing: HASH_LOOKUP_PACING, sweep: true })
+  const asked: Record<string, { hash: string; at: number }[]> = { animetosho: [], amenzb: [] }
+  const active = { animetosho: 0, amenzb: 0 }
+  let overlapped = false
+  // Each indexer takes 1.5 s to answer "no NZB", so one entry costs 3 s when its indexers are asked in turn.
+  send = async input => {
+    const url = new URL(String(input))
+    const channel = url.origin === 'https://amenzb.test' ? 'amenzb' : 'animetosho'
+    asked[channel].push({ hash: url.searchParams.get(channel === 'amenzb' ? 'info_hash' : 'hash')!, at: Date.now() })
+    active[channel]++
+    if (active.animetosho && active.amenzb) overlapped = true
+    await new Promise(resolve => setTimeout(resolve, 1_500))
+    active[channel]--
+    return channel === 'amenzb'
+      ? new Response(EMPTY_FEED, { headers: { 'content-type': 'application/rss+xml' } })
+      : new Response('nope', { status: 404 })
+  }
+  const results = [
+    result('owned', 1, 'best'),
+    result('upgrade', 1, 'upgrade'),
+    result('missing', 1, 'missing'),
+    result('partial', 1, 'partial'),
+  ]
+  const hashOf = (key: string) => results.find(entry => entry.key === key)!.releases[0].info_hashes[0]
+  const started = Date.now()
+  sweepResults({ ...config(), ...AMENZB }, results, 'test')
+  await settleOnFakeClock(t.mock.timers, sweepFinished())
+  const elapsed = Date.now() - started
+
+  assert.deepEqual(
+    asked.animetosho.map(entry => entry.hash),
+    ['missing', 'partial', 'upgrade', 'owned'].map(hashOf),
+    'entries start in priority order',
+  )
+  assert.equal(asked.amenzb.length, 4)
+  assert.ok(overlapped, 'one entry asks AmeNZB while the next asks AnimeTosho')
+  for (const [channel, marks] of Object.entries(asked))
+    for (let index = 1; index < marks.length; index++)
+      assert.ok(marks[index].at - marks[index - 1].at >= 2_000, `${channel} was asked less than 2 seconds apart`)
+  assert.ok(elapsed < 4 * 3_000, `the sweep took ${elapsed} ms, as long as asking one entry after the other`)
+})
+
+test('a provider pause during a pipelined sweep holds every entry until it ends', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
+  isolation(t, 0, { pacing: { ...HASH_LOOKUP_PACING, pauseBaseMs: 30_000 }, sweep: true })
+  const marks: number[] = []
+  send = async () => {
+    marks.push(Date.now())
+    return marks.length === 1 ? new Response('slow down', { status: 429 }) : new Response('nope', { status: 404 })
+  }
+  sweepResults(
+    config(),
+    Array.from({ length: SWEEP_CONCURRENCY.entries }, (_, index) => result(`paused-${index}`, 1)),
+    'test',
+  )
+  await settleOnFakeClock(t.mock.timers, sweepFinished(), { stepMs: 100, limitMs: 120_000 })
+  assert.equal(marks.length, SWEEP_CONCURRENCY.entries + 1, 'the rate-limited lookup is asked again')
+  assert.ok(marks[1] - marks[0] >= 30_000, `an entry was asked ${marks[1] - marks[0]} ms into the pause`)
+  for (let index = 2; index < marks.length; index++)
+    assert.ok(marks[index] - marks[index - 1] >= 2_000, 'the indexer was asked less than 2 seconds apart')
 })
 
 test('interactive lookups overtake queued background lookups', async t => {
@@ -461,9 +558,9 @@ test('cleared results cancel a running sweep mid-flight', async t => {
     await until(() => probe.fetches >= 2)
     usenet.runtime.resultsChanged(config(), [], [], 'results cleared')
     const observed = probe.fetches
-    // In-flight completion of the current release is tolerated; the sweep must not continue.
+    // The entries already started may complete; the sweep must not start another.
     await assert.rejects(
-      until(() => probe.fetches > observed + 1, 300),
+      until(() => probe.fetches > observed + SWEEP_CONCURRENCY.entries, 300),
       /timed out/,
     )
   } finally {
@@ -474,27 +571,31 @@ test('cleared results cancel a running sweep mid-flight', async t => {
 test('an older sweep completion cannot finish or overwrite a newer sweep', async t => {
   const usenet = isolation(t, 0, { sweep: true })
   const { probe, complete, restore } = controlledFetch()
-  const oldResults = [result('old-first', 1), result('old-later', 1)]
+  // One more old entry than the sweep runs at once, so the last one waits for a free lane.
+  const oldResults = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) => result(`old-${index}`, 1))
   const newerResults = [result('new-first', 1), result('new-later', 2)]
-  const oldHash = oldResults[0].releases[0].info_hashes[0]
+  const oldHashes = oldResults.map(entry => entry.releases[0].info_hashes[0])
   const newHash = newerResults[0].releases[0].info_hashes[0]
   try {
     sweepResults(config(), oldResults, 'old')
     await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
+    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: oldResults.length })
     sweepResults(config(), newerResults, 'new')
     await nextTurn()
     assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 3 })
-    complete(oldHash)
+    for (const hash of oldHashes) if (probe.pending.has(hash)) complete(hash)
     await nextTurn()
     assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 3 })
-    assert.equal(probe.starts.includes(oldResults[1].releases[0].info_hashes[0]), false)
+    await until(() => probe.pending.has(newHash))
     complete(newHash)
     await nextTurn()
     assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 1, total: 3 })
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    await nextTurn()
+    for (let round = 0; round < 20 && usenetPrefetchProgress().running; round++) {
+      for (const hash of [...probe.pending.keys()]) complete(hash)
+      await nextTurn()
+    }
     assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+    assert.equal(probe.starts.includes(oldHashes.at(-1)!), false, 'the superseded sweep starts no further entry')
   } finally {
     usenet.close()
     for (const hash of [...probe.pending.keys()]) complete(hash)
@@ -506,17 +607,17 @@ test('an older sweep completion cannot finish or overwrite a newer sweep', async
 test('cleared results clear current progress immediately and stale work cannot resurrect it', async t => {
   const usenet = isolation(t, 0, { sweep: true })
   const { probe, complete, restore } = controlledFetch()
-  const results = [result('first', 1), result('later', 1)]
+  const results = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) => result(`cleared-${index}`, 1))
   try {
     sweepResults(config(), results, 'test')
     await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
+    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: results.length })
     usenet.runtime.resultsChanged(config(), [], [], 'results cleared')
     assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
     complete(results[0].releases[0].info_hashes[0])
     await nextTurn()
     assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-    assert.equal(probe.starts.length, 1)
+    assert.equal(probe.starts.includes(results.at(-1)!.releases[0].info_hashes[0]), false)
   } finally {
     usenet.close()
     for (const hash of [...probe.pending.keys()]) complete(hash)
@@ -530,7 +631,9 @@ test('empty and ineligible sweeps supersede old work without retaining progress'
   const { probe, complete, restore } = controlledFetch()
   try {
     for (const ineligible of [false, true]) {
-      const results = [result(`first-${ineligible}`, 1), result(`later-${ineligible}`, 1)]
+      const results = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) =>
+        result(`${ineligible}-${index}`, 1),
+      )
       sweepResults(config(), results, 'active')
       await nextTurn()
       sweepResults(ineligible ? { ...config(), download_mode: 'torrent_only' } : config(), [], 'replacement')
@@ -538,7 +641,13 @@ test('empty and ineligible sweeps supersede old work without retaining progress'
       complete(results[0].releases[0].info_hashes[0])
       await nextTurn()
       assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-      assert.equal(probe.starts.includes(results[1].releases[0].info_hashes[0]), false)
+      // What the superseded sweep had started may finish; it starts nothing more.
+      for (let round = 0; round < 5 && probe.pending.size; round++) {
+        for (const hash of [...probe.pending.keys()]) complete(hash)
+        await nextTurn()
+      }
+      assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+      assert.equal(probe.starts.includes(results.at(-1)!.releases[0].info_hashes[0]), false)
     }
   } finally {
     usenet.close()

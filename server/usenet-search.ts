@@ -8,7 +8,6 @@
 // The Prowlarr key and download references never reach a log line, an error message or an availability
 // row. Titles and indexer names are cleaned before they are stored or shown.
 
-import { createHash } from 'node:crypto'
 import { formatDateTime } from '../shared/datetime-format.js'
 import { isInfoHash } from '../shared/ids.js'
 import { VIDEO_FILE } from '../shared/releases.js'
@@ -30,7 +29,8 @@ import {
   type ProwlarrSearchResult,
   type ProwlarrSettings,
 } from './prowlarr.js'
-import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbFile, type NzbGrade, type SourceFile } from './source-files.js'
+import { gradeNzb, NZB_GRADER_VERSION, nzbFiles, type NzbGrade, type SourceFile } from './source-files.js'
+import type { NzbFile } from './newznab-xml.js'
 import type { Config, PrivateSource } from './types.js'
 import { safeText } from './indexer-http.js'
 import { FlightTable, LookupEpoch, LookupGuardTimeout, WarningThrottle, type Running } from './lookup-flights.js'
@@ -48,10 +48,12 @@ import {
 } from './usenet-search-state.js'
 import {
   UsenetSearchStore,
-  type SearchRecord,
+  type PeekedCandidate,
+  type PeekedRecord,
   type SearchedIndexer,
   type StoredCandidate,
   type StoredCheck,
+  nzbSha256,
 } from './usenet-search-store.js'
 import {
   CANDIDATE_LIMIT,
@@ -81,6 +83,18 @@ const NOT_SET_UP = 'Prowlarr is not set up.'
 const NO_USENET_INDEXER = 'Prowlarr has no Usenet indexer.'
 const NZB_UNKNOWN = 'The NZB found through Prowlarr is no longer known. Re-run the review before submitting.'
 const NZB_CHANGED = 'The NZB changed since it was checked. Re-run the review before submitting.'
+/**
+ * How Prowlarr's Usenet indexers are paced. Six slots let a search reach every indexer of a usual setup in one
+ * wave, and two of them are kept for foreground work so a sweep never holds up a Find on Usenet or a review. A
+ * healthy indexer takes foreground requests 200 ms apart and sweeps 2 seconds apart; rate limiting holds both
+ * to the widened spacing.
+ */
+export const SEARCH_PACING = {
+  concurrency: 6,
+  foregroundReserved: 2,
+  foregroundMinIntervalMs: 200,
+  backgroundMinIntervalMs: 2_000,
+} satisfies Partial<LookupPacing>
 
 /**
  * What the Prowlarr finder runs on: its scheduler, store, clock and fetch, and the searches and checks under
@@ -126,10 +140,7 @@ export class SearchParts {
   }) {
     this.now = options.now
     this.fetch = options.fetch
-    this.scheduler = new LookupScheduler(
-      { concurrency: 3, foregroundReserved: 1, minIntervalMs: 2_000, ...options.pacing },
-      this.now,
-    )
+    this.scheduler = new LookupScheduler({ ...SEARCH_PACING, ...options.pacing }, this.now)
     this.store = new UsenetSearchStore(options.searchFile, options.nzbDir, { now: this.now })
   }
 
@@ -407,7 +418,7 @@ function fetchBlock(
 }
 
 /** Why none of a record's unchecked candidates can be fetched right now. Undefined when one can, or none waits. */
-function verifyBlock(config: Config, fingerprint: string, record: SearchRecord, now: number): string | undefined {
+function verifyBlock(config: Config, fingerprint: string, record: PeekedRecord, now: number): string | undefined {
   let reason: string | undefined
   for (const candidate of record.candidates) {
     if (standing(candidate, now) !== 'unchecked') continue
@@ -426,7 +437,7 @@ function knownIndexers(fingerprint: string): ProwlarrIndexer[] | undefined {
 
 function snapshotOf(config: Config, fingerprint: string, sourceId: string, now: number): UsenetSearchSnapshot {
   const key = sourceKey(fingerprint, sourceId)
-  const record = parts().store.get(fingerprint, sourceId)
+  const record = parts().store.peek(fingerprint, sourceId)
   const derived = searchRecordState(record, now, knownIndexers(fingerprint))
   const failure = parts().failures.get(key)
   const running = parts().resolving.has(key) || parts().searches.has(key) || parts().verifies.has(key)
@@ -600,7 +611,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   if (!indexers.length) return { ...NOTHING, complete: true, unconfigured: NO_USENET_INDEXER }
 
   const startedAt = parts().now()
-  const before = parts().store.get(fingerprint, source.id)
+  const before = parts().store.peek(fingerprint, source.id)
   const due =
     refresh || !before ? indexers.map(indexer => indexer.id) : searchRecordState(before, startedAt, indexers).ask
   const runs = indexers
@@ -805,14 +816,23 @@ function checkOf(grade: NzbGrade, at: number, sha256: string): StoredCheck {
   }
 }
 
-/** Writes a candidate's check before anything else happens, so a fetch is never spent twice after a crash. */
-function saveCheck(fingerprint: string, sourceId: string, entryId: string, check: StoredCheck | undefined): void {
-  const record = parts().store.get(fingerprint, sourceId)
+/**
+ * Writes a candidate's check before anything else happens, so a fetch is never spent twice after a crash. Work
+ * that awaited something since it last checked it is still current passes the store it started with.
+ */
+function saveCheck(
+  fingerprint: string,
+  sourceId: string,
+  entryId: string,
+  check: StoredCheck | undefined,
+  store = parts().store,
+): void {
+  const record = store.get(fingerprint, sourceId)
   const candidate = record?.candidates.find(entry => entry.entry_id === entryId)
   if (!record || !candidate) return
   if (check) candidate.check = check
   else delete candidate.check
-  parts().store.put(record, { durable: true })
+  store.put(record, { durable: true })
 }
 
 /** Calibration: the ratios of exact matches say what a correct post looks like on this installation's indexers. */
@@ -821,19 +841,28 @@ function logGrade(indexer: string, grade: NzbGrade): void {
   log('INFO', `Usenet NZB from ${indexer} graded ${grade.proof}; ${ratio}`)
 }
 
+/** Whether a candidate's check was graded by an older grader from an NZB that may still be kept. */
+const gradedBefore = (candidate: PeekedCandidate): boolean => {
+  const check = candidate.check
+  return Boolean(
+    check?.nzb_sha256 && !check.unavailable && !candidate.rejected && (check.grader ?? 1) < NZB_GRADER_VERSION,
+  )
+}
+
 /**
  * Grades again, from the kept bytes, each check of the source that an older `NZB_GRADER_VERSION` made, so a
  * stored result follows a better grader without a grab. The check keeps its time. A check whose NZB was
  * evicted, failed or was rejected keeps what it says until a fetch replaces it.
  */
 function regradeKept(fingerprint: string, source: PrivateSource): void {
-  const record = parts().store.get(fingerprint, source.id)
-  if (!record || !source.files.length) return
+  if (!source.files.length) return
+  // Most records have nothing to grade again; only one that does is copied to be changed.
+  if (!parts().store.peek(fingerprint, source.id)?.candidates.some(gradedBefore)) return
+  const record = parts().store.get(fingerprint, source.id)!
   let changed = false
   for (const candidate of record.candidates) {
     const check = candidate.check
-    if (!check?.nzb_sha256 || check.unavailable || candidate.rejected) continue
-    if ((check.grader ?? 1) >= NZB_GRADER_VERSION) continue
+    if (!check?.nzb_sha256 || !gradedBefore(candidate)) continue
     const bytes = parts().store.readNzb(check.nzb_sha256)
     if (!bytes) continue
     const grade = gradeNzb(nzbFiles(bytes), source.files)
@@ -873,7 +902,7 @@ async function fetchNzb(
   config: Config,
   settings: ProwlarrSettings,
   fingerprint: string,
-  candidate: StoredCandidate,
+  candidate: PeekedCandidate,
   indexer: string,
   signal: AbortSignal,
   queued: AbortSignal = signal,
@@ -896,9 +925,9 @@ async function fetchNzb(
         if (block) return { kind: 'blocked', reason: block }
         parts().store.countFetch(fingerprint, candidate.indexer_id)
         const path = downloadPathFromRef(settings, { indexer_id: candidate.indexer_id, ...candidate.download })
-        // Arrives decompressed and validated: anything but an NZB already failed as the indexer's.
+        // Arrives decompressed, validated and read once: anything but an NZB already failed as the indexer's.
         const nzb = await prowlarrGrabNzb({ ...settings, signal }, { download_path: path }, parts().fetch)
-        return { kind: 'fetched', nzb, files: nzbFiles(nzb) }
+        return { kind: 'fetched', nzb: nzb.bytes, files: nzb.files }
       },
       outcome: settled => {
         if (settled.ok) return settled.value.kind === 'fetched' ? ANSWERED : undefined
@@ -944,7 +973,7 @@ async function runVerify(
   let reason: string | undefined
   while (fetched < flight.limit && !flight.withdrawn) {
     const now = parts().now()
-    const record = parts().store.get(fingerprint, source.id)
+    const record = parts().store.peek(fingerprint, source.id)
     if (!record || searchRecordState(record, now).state === 'available') break
     // The record is ranked best first. A candidate of an indexer that left Prowlarr cannot be fetched.
     const candidate = record.candidates.find(
@@ -976,8 +1005,11 @@ async function runVerify(
     const at = parts().now()
     if (step.kind === 'fetched') {
       const grade = gradeNzb(step.files, source.files)
-      const sha256 = parts().store.storeNzb(step.nzb)
-      saveCheck(fingerprint, source.id, candidate.entry_id, checkOf(grade, at, sha256))
+      const { store } = parts()
+      const sha256 = await store.storeNzb(step.nzb)
+      // The connection or the runtime may have changed while the file was written.
+      if (cancelled()) return VERIFY_CANCELLED
+      saveCheck(fingerprint, source.id, candidate.entry_id, checkOf(grade, at, sha256), store)
       logGrade(indexer, grade)
       parts().failures.delete(key)
       continue
@@ -1162,8 +1194,8 @@ export function searchSnapshot(config: Config, sourceId: string): UsenetSearchSn
 }
 
 /** A stored candidate an NZB may be sent for: fetched, graded and not rejected. */
-function sendable(fingerprint: string, sourceId: string, entryId: string): StoredCandidate | undefined {
-  const candidates = parts().store.get(fingerprint, sourceId)?.candidates
+function sendable(fingerprint: string, sourceId: string, entryId: string): PeekedCandidate | undefined {
+  const candidates = parts().store.peek(fingerprint, sourceId)?.candidates
   const candidate = candidates?.find(entry => entry.entry_id === entryId)
   return candidate && !candidate.rejected && candidate.check && !candidate.check.unavailable ? candidate : undefined
 }
@@ -1211,15 +1243,19 @@ export async function searchNzbBytes(
   if (step.kind === 'failed')
     throw new Error(`The checked NZB could not be fetched again (${step.failure.message}). Re-run the review.`)
   if (step.kind !== 'fetched' || !current()) throw new Error(NZB_UNKNOWN)
-  const sha256 = createHash('sha256').update(step.nzb).digest('hex')
+  const sha256 = nzbSha256(step.nzb)
   if (sha256 === check.nzb_sha256) {
-    parts().store.storeNzb(step.nzb)
+    await parts().store.storeNzb(step.nzb, sha256)
     return step.nzb
   }
   // Another file under the same entry: it is sent only when it proves as much as the one that was checked.
   const grade = files?.length ? gradeNzb(step.files, files) : undefined
   if (grade) {
-    saveCheck(fingerprint, sourceId, entryId, checkOf(grade, parts().now(), parts().store.storeNzb(step.nzb)))
+    const { store, now } = parts()
+    const kept = await store.storeNzb(step.nzb, sha256)
+    // The connection or the runtime may have changed while the file was written.
+    if (!current()) throw new Error(NZB_UNKNOWN)
+    saveCheck(fingerprint, sourceId, entryId, checkOf(grade, now(), kept), store)
     logGrade(candidate.indexer, grade)
     if (grade.proof === check.proof) return step.nzb
   } else saveCheck(fingerprint, sourceId, entryId, undefined)

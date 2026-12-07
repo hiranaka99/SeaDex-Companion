@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { bumpGeneration } from '../server/config-generation.js'
@@ -9,6 +9,7 @@ import { LookupGuardTimeout } from '../server/lookup-flights.js'
 import { LookupScheduler, ProviderPausedError } from '../server/usenet-scheduler.js'
 import { releaseIdentity } from '../shared/releases.js'
 import type { Release, ResultItem } from '../server/types.js'
+import { settleOnFakeClock } from './support/fake-clock.js'
 import { holdJob, runJob } from './support/lookup-jobs.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 
@@ -423,7 +424,12 @@ test('a refresh bypasses a wedged in-flight lookup instead of inheriting its han
 })
 
 test('the wall-clock guard fails a job whose work never settles and frees its slot', async () => {
-  const scheduler = new LookupScheduler({ concurrency: 1, foregroundReserved: 0, minIntervalMs: 0 })
+  const scheduler = new LookupScheduler({
+    concurrency: 1,
+    foregroundReserved: 0,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+  })
   const started = Date.now()
   const stuck = holdJob(scheduler, 'animetosho', { guardMs: 20 })
   await assert.rejects(stuck.handle.result, (error: unknown) => error instanceof LookupGuardTimeout)
@@ -432,7 +438,12 @@ test('the wall-clock guard fails a job whose work never settles and frees its sl
 })
 
 test('a job that fails, times out or is cancelled always frees its slot', async () => {
-  const scheduler = new LookupScheduler({ concurrency: 1, foregroundReserved: 0, minIntervalMs: 0 })
+  const scheduler = new LookupScheduler({
+    concurrency: 1,
+    foregroundReserved: 0,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+  })
   const recorded: string[] = []
   const job = (work: () => Promise<string>, signal = new AbortController().signal, guardMs = 60_000) =>
     scheduler.schedule({
@@ -493,7 +504,12 @@ test('a job that fails, times out or is cancelled always frees its slot', async 
 })
 
 test('a queued background job promoted through its handle takes the slot reserved for foreground work', async () => {
-  const scheduler = new LookupScheduler({ concurrency: 2, foregroundReserved: 1, minIntervalMs: 0 })
+  const scheduler = new LookupScheduler({
+    concurrency: 2,
+    foregroundReserved: 1,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+  })
   const first = holdJob(scheduler, 'animetosho', { background: true })
   await first.started
   const second = holdJob(scheduler, 'animetosho', { background: true })
@@ -549,6 +565,66 @@ test('invalidation cancels active and queued work without leaking global permits
 
 const RATE_LIMITED = { kind: 'failed', code: 'rate_limited' } as const
 
+/**
+ * Schedules `count` jobs that answer at once on one channel and moves the fake clock until they all ran.
+ * Returns when each started, relative to the first.
+ */
+async function burst(
+  t: TestContext,
+  scheduler: LookupScheduler,
+  channel: string,
+  count: number,
+  { background = false } = {},
+): Promise<number[]> {
+  const starts: number[] = []
+  const jobs = Array.from(
+    { length: count },
+    () =>
+      scheduler.schedule({
+        channel,
+        background,
+        signal: new AbortController().signal,
+        guardMs: 60_000,
+        work: async () => {
+          starts.push(Date.now())
+          return { kind: 'no_match' }
+        },
+        outcome: settled => (settled.ok ? settled.value : undefined),
+      }).result,
+  )
+  await settleOnFakeClock(t.mock.timers, Promise.all(jobs), { stepMs: 50 })
+  return starts.map(start => start - starts[0])
+}
+
+test('on a healthy channel foreground requests start at the foreground minimum, background requests at the background one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
+  const scheduler = new LookupScheduler({ foregroundMinIntervalMs: 250, backgroundMinIntervalMs: 2_000 })
+  assert.equal(scheduler.interval('animetosho', { foreground: true }), 250)
+  assert.equal(scheduler.interval('animetosho'), 2_000)
+  assert.deepEqual(await burst(t, scheduler, 'animetosho', 4), [0, 250, 500, 750])
+  assert.deepEqual(await burst(t, scheduler, 'amenzb', 3, { background: true }), [0, 2_000, 4_000])
+})
+
+test('a rate-limited channel holds foreground and background requests alike until answers narrow it back to each minimum', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
+  const scheduler = new LookupScheduler({ foregroundMinIntervalMs: 250, backgroundMinIntervalMs: 2_000 })
+  scheduler.recordOutcome('animetosho', RATE_LIMITED)
+  assert.equal(scheduler.interval('animetosho'), 3_000, 'the spacing widens from the background minimum')
+  assert.equal(scheduler.interval('animetosho', { foreground: true }), 3_000)
+  await assert.rejects(runJob(scheduler, 'animetosho', 'queued'), ProviderPausedError)
+
+  t.mock.timers.tick(scheduler.pausedUntil('animetosho') - Date.now())
+  assert.deepEqual(await burst(t, scheduler, 'animetosho', 3), [0, 3_000, 6_000])
+  assert.deepEqual(await burst(t, scheduler, 'animetosho', 2, { background: true }), [0, 3_000])
+
+  for (let answers = 0; answers < 1_000 && scheduler.interval('animetosho') > 2_000; answers++)
+    scheduler.recordOutcome('animetosho', { kind: 'no_match' })
+  assert.equal(scheduler.interval('animetosho'), 2_000)
+  assert.equal(scheduler.interval('animetosho', { foreground: true }), 250)
+  t.mock.timers.tick(3_000)
+  assert.deepEqual(await burst(t, scheduler, 'animetosho', 3), [0, 250, 500])
+})
+
 test('rate limiting widens a channel interval up to 15 seconds and every 20 answers narrow it down to the minimum', t => {
   let now = 1_800_000_000_000
   t.mock.method(Date, 'now', () => now)
@@ -590,28 +666,33 @@ test('rate limiting widens a channel interval up to 15 seconds and every 20 answ
 })
 
 test('a new minimum applies at once to a channel unless rate limiting widened it further', () => {
-  const scheduler = new LookupScheduler({ minIntervalMs: 2_000 })
+  const scheduler = new LookupScheduler({ backgroundMinIntervalMs: 2_000 })
   scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
   assert.equal(scheduler.interval('prowlarr:7'), 2_000)
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven', minIntervalMs: 500 })
+  scheduler.describe('prowlarr:7', { label: 'Indexer Seven', backgroundMinIntervalMs: 500 })
   assert.equal(scheduler.interval('prowlarr:7'), 500)
   scheduler.recordOutcome('prowlarr:7', RATE_LIMITED)
   assert.equal(scheduler.interval('prowlarr:7'), 750)
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven', minIntervalMs: 100 })
+  scheduler.describe('prowlarr:7', { label: 'Indexer Seven', backgroundMinIntervalMs: 100 })
   assert.equal(scheduler.interval('prowlarr:7'), 750, 'a widened channel keeps its interval')
-  scheduler.describe('prowlarr:7', { label: 'Indexer 7', minIntervalMs: 1_000 })
+  scheduler.describe('prowlarr:7', { label: 'Indexer 7', backgroundMinIntervalMs: 1_000 })
   assert.equal(scheduler.interval('prowlarr:7'), 1_000)
   scheduler.reset()
   assert.equal(scheduler.interval('prowlarr:7'), 1_000, 'a reset keeps the description')
   assert.equal(
-    new LookupScheduler({ minIntervalMs: 0 }).interval('prowlarr:8'),
+    new LookupScheduler({ foregroundMinIntervalMs: 0, backgroundMinIntervalMs: 0 }).interval('prowlarr:8'),
     0,
     'a channel without its own minimum follows the scheduler',
   )
 })
 
 test('a channel created on first use is paced by its own interval and leaves other channels alone', async () => {
-  const scheduler = new LookupScheduler({ concurrency: 3, foregroundReserved: 1, minIntervalMs: 80 })
+  const scheduler = new LookupScheduler({
+    concurrency: 3,
+    foregroundReserved: 1,
+    foregroundMinIntervalMs: 80,
+    backgroundMinIntervalMs: 80,
+  })
   const first = holdJob(scheduler, 'prowlarr:7')
   const second = holdJob(scheduler, 'prowlarr:7')
   const other = holdJob(scheduler, 'prowlarr:8')
@@ -640,7 +721,13 @@ test('a channel created on first use is paced by its own interval and leaves oth
 })
 
 test('a paused channel fails queued foreground work fast and makes background work wait out the pause', async () => {
-  const scheduler = new LookupScheduler({ concurrency: 2, foregroundReserved: 1, minIntervalMs: 0, pauseBaseMs: 250 })
+  const scheduler = new LookupScheduler({
+    concurrency: 2,
+    foregroundReserved: 1,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+    pauseBaseMs: 250,
+  })
   scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
   const limited = holdJob(scheduler, 'prowlarr:7')
   const answering = holdJob(scheduler, 'prowlarr:7')
@@ -672,8 +759,18 @@ test('a paused channel fails queued foreground work fast and makes background wo
 })
 
 test('scheduler instances share no capacity: lookups that never finish on one leave every slot of the other free', async () => {
-  const hashes = new LookupScheduler({ concurrency: 4, foregroundReserved: 1, minIntervalMs: 0 })
-  const searches = new LookupScheduler({ concurrency: 3, foregroundReserved: 1, minIntervalMs: 0 })
+  const hashes = new LookupScheduler({
+    concurrency: 4,
+    foregroundReserved: 1,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+  })
+  const searches = new LookupScheduler({
+    concurrency: 3,
+    foregroundReserved: 1,
+    foregroundMinIntervalMs: 0,
+    backgroundMinIntervalMs: 0,
+  })
   // Three background searches and a foreground one that never finish.
   const stuck = [true, true, true, false].map(background => holdJob(searches, 'prowlarr:7', { background }))
   await nextTurn()

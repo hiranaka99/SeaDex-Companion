@@ -1,3 +1,4 @@
+import { forEachBounded } from './concurrency.js'
 import { log } from './logging.js'
 import {
   ProwlarrError,
@@ -11,7 +12,7 @@ import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
-import { fileListSources, resolveUsenetCopies, searchInBackground } from './usenet-copies.js'
+import { fileListSources, resolveUsenetCopies, searchInBackground, sourceLookups } from './usenet-copies.js'
 import { usenetParts } from './usenet-runtime.js'
 import { backgroundSearchesSpent, searchSnapshot, type UsenetSourceOutcome } from './usenet-search.js'
 import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../shared/contracts.js'
@@ -29,6 +30,13 @@ import type { Config, PrivateSource, Release, ResultItem } from './types.js'
  * background search is switched on, a Prowlarr file-list search of each source
  * the hash indexers cannot provide. The search stage never fetches an NZB.
  */
+
+/**
+ * How much of a sweep runs at once: entries of the hash stage, and sources of the search stage. Work on
+ * independent indexers overlaps, while each indexer's channel keeps its background spacing, rate-limit backoff and
+ * pauses, and the scheduler's slots reserved for foreground work stay free.
+ */
+export const SWEEP_CONCURRENCY = { entries: 4, sources: 3 } as const
 
 const idle = (): UsenetPrefetchProgress => ({ running: false, checked: 0, total: 0 })
 
@@ -105,7 +113,6 @@ export function usenetSearchSweepEligible(config: Config): boolean {
  * and owned best releases last. A partial season with an upgrade available is checked with the partial ones.
  */
 const STATUS_PRIORITY: Record<StatusKind, number> = { missing: 0, partial: 0, review: 0, upgrade: 1, best: 2 }
-const statusPriority = (result: ResultItem) => STATUS_PRIORITY[seasonStatus(result).kind]
 
 /**
  * Releases the sweep should check, in priority order, without ignored seasons or parts, and without releases
@@ -114,9 +121,10 @@ const statusPriority = (result: ResultItem) => STATUS_PRIORITY[seasonStatus(resu
  */
 export function prefetchPlan(results: ResultItem[]): { key: string; releases: Release[] }[] {
   const skipped = (result: ResultItem, release: Release) => releaseIgnored(result, release) || releaseForbidden(release)
+  // Read once per result, not on every comparison.
   return results
-    .map((result, index) => ({ result, index }))
-    .sort((left, right) => statusPriority(left.result) - statusPriority(right.result) || left.index - right.index)
+    .map((result, index) => ({ result, index, priority: STATUS_PRIORITY[seasonStatus(result).kind] }))
+    .sort((left, right) => left.priority - right.priority || left.index - right.index)
     .map(({ result }) => ({
       key: result.key,
       releases: (result.releases || [])
@@ -134,7 +142,7 @@ interface SearchItem {
 
 /**
  * The sources of the planned releases a file-list search can look for (`fileListSources`), in plan order and
- * once each, given what the hash indexers answered for each hash.
+ * once each, given what the hash indexers answered for each hash. What the settings allow is read once.
  */
 function searchItems(
   config: Config,
@@ -142,13 +150,14 @@ function searchItems(
   results: ResultItem[],
   hashState: (hash: string) => UsenetUnitState | undefined,
 ): SearchItem[] {
+  const lookups = sourceLookups(config)
   const byKey = new Map(results.map(result => [result.key, result]))
   const seen = new Set<string>()
   const items: SearchItem[] = []
   for (const entry of plan) {
     const result = byKey.get(entry.key)
     for (const release of entry.releases) {
-      for (const source of fileListSources(config, release, hashState)) {
+      for (const source of fileListSources(config, release, hashState, lookups)) {
         if (seen.has(source.id)) continue
         seen.add(source.id)
         items.push({ source, release, result })
@@ -170,6 +179,13 @@ async function sweepIndexers(config: Config): Promise<ProwlarrIndexer[] | { erro
   }
 }
 
+/** What each stage of one sweep runs with: the sweep, whether this sweep still owns its progress, and the settings. */
+interface SweepRun {
+  sweep: SweepParts
+  ownsProgress: () => boolean
+  config: Config
+}
+
 async function runSweep(
   sweep: SweepParts,
   epoch: number,
@@ -179,6 +195,7 @@ async function runSweep(
   stages: { hashes: boolean; search: boolean },
 ): Promise<void> {
   const ownsProgress = () => epoch === sweep.epoch
+  const run: SweepRun = { sweep, ownsProgress, config }
   const plan = prefetchPlan(results)
   const releases = plan.reduce((total, entry) => total + entry.releases.length, 0)
   if (!releases || !ownsProgress()) return
@@ -191,20 +208,7 @@ async function runSweep(
       const started = sweep.now()
       sweep.progress = { running: true, checked: 0, total: releases }
       log('INFO', `Usenet availability prefetch started (${releases} releases; ${reason})`)
-      let checked = 0
-      const byKey = new Map(results.map(result => [result.key, result]))
-      for (const entry of plan) {
-        if (!ownsProgress()) return
-        const result = byKey.get(entry.key)
-        const answers = await resolveUsenetCopies(
-          config,
-          entry.releases.map(release => ({ release, result, intent: 'sweep' as const })),
-        )
-        if (!ownsProgress()) return
-        for (const answer of answers) for (const hash of answer.hashes) if (hash.hash) states.set(hash.hash, hash.state)
-        checked += entry.releases.length
-        sweep.progress = { running: true, checked, total: releases }
-      }
+      const checked = await hashStage(run, plan, results, states)
       if (!ownsProgress()) return
       log(
         'INFO',
@@ -227,12 +231,49 @@ async function runSweep(
       const snapshot = searchSnapshot(config, item.source.id)
       return snapshot.stale && !snapshot.running
     })
-    if (due.length) await searchStage(sweep, ownsProgress, config, due, listed, hashProgress)
+    if (due.length) await searchStage(run, due, listed, hashProgress)
   } catch {
     if (ownsProgress()) log('WARNING', 'Usenet availability prefetch failed')
   } finally {
     if (ownsProgress()) sweep.progress = idle()
   }
+}
+
+/**
+ * Looks up the hashes of each planned entry at background priority, `SWEEP_CONCURRENCY.entries` entries at a time,
+ * started in plan order, and notes what the hash indexers answered in `states`. Each finished entry adds its
+ * releases to the progress; an entry that finishes after the sweep was superseded adds nothing, and no entry starts
+ * after it. Returns the number of releases checked.
+ */
+async function hashStage(
+  { sweep, ownsProgress, config }: SweepRun,
+  plan: ReturnType<typeof prefetchPlan>,
+  results: ResultItem[],
+  states: Map<string, UsenetUnitState>,
+): Promise<number> {
+  const total = plan.reduce((sum, entry) => sum + entry.releases.length, 0)
+  const byKey = new Map(results.map(result => [result.key, result]))
+  // What the settings allow is read once for the stage, not for each entry.
+  const lookups = sourceLookups(config)
+  let checked = 0
+  await forEachBounded(
+    plan,
+    SWEEP_CONCURRENCY.entries,
+    async entry => {
+      const result = byKey.get(entry.key)
+      const answers = await resolveUsenetCopies(
+        config,
+        entry.releases.map(release => ({ release, result, intent: 'sweep' as const })),
+        lookups,
+      )
+      if (!ownsProgress()) return
+      for (const answer of answers) for (const hash of answer.hashes) if (hash.hash) states.set(hash.hash, hash.state)
+      checked += entry.releases.length
+      sweep.progress = { running: true, checked, total }
+    },
+    () => !ownsProgress(),
+  )
+  return checked
 }
 
 type Tally = Omit<UsenetSearchSummary, 'finished_at' | 'queries'>
@@ -250,14 +291,16 @@ function countOutcome(tally: Tally, outcome: UsenetSourceOutcome): void {
 }
 
 /**
- * Searches each due source in turn at background priority, within the daily search limit of each indexer;
- * an indexer at its limit is left out of the search by `resolveSource`. Once every indexer is at its limit
- * the rest is left for a later sweep. A finished stage stores and logs its summary; a superseded one neither.
+ * Searches the due sources at background priority, `SWEEP_CONCURRENCY.sources` at a time, started in order, within
+ * the daily search limit of each indexer: an indexer at its limit is left out of the search by `resolveSource`,
+ * which counts each search with the indexer's slot in hand, so sources searched at once never overspend it. Once
+ * every indexer is at its limit no further source starts, and the sources not started are left for a later sweep.
+ * The summary and the progress count each finished source, so they come out as a search of one source after the
+ * other would give them. A finished stage stores and logs its summary; a superseded or cancelled one neither, and
+ * what its sources still running find is not counted.
  */
 async function searchStage(
-  sweep: SweepParts,
-  ownsProgress: () => boolean,
-  config: Config,
+  { sweep, ownsProgress, config }: SweepRun,
   due: SearchItem[],
   indexers: ProwlarrIndexer[],
   hashProgress: { checked: number; total: number },
@@ -270,20 +313,31 @@ async function searchStage(
   log('INFO', `Prowlarr background search started (${due.length} release(s); ${indexers.length} Usenet indexer(s))`)
   const tally: Tally = { searched: 0, with_candidates: 0, without_candidates: 0, failed: 0, deferred: 0 }
   const queries = new Map<string, number>()
-  for (const [index, item] of due.entries()) {
-    if (backgroundSearchesSpent(config, item.source.id, indexers)) {
-      tally.deferred += due.length - index
-      break
-    }
-    const outcome = await searchInBackground(config, item)
-    // A changed Prowlarr connection cancels the search, and the settings change starts another sweep.
-    if (!ownsProgress() || outcome.cancelled) return
-    countOutcome(tally, outcome)
-    for (const entry of outcome.queries) queries.set(entry.indexer, (queries.get(entry.indexer) ?? 0) + entry.count)
-    report(index + 1)
-  }
+  let finished = 0
+  /** The first source left unstarted because every indexer had spent its searches. */
+  let spentFrom: number | undefined
+  let cancelled = false
+  await forEachBounded(
+    due,
+    SWEEP_CONCURRENCY.sources,
+    async (item, index) => {
+      if (backgroundSearchesSpent(config, item.source.id, indexers)) {
+        spentFrom = index
+        return
+      }
+      const outcome = await searchInBackground(config, item)
+      // A changed Prowlarr connection cancels the search, and the settings change starts another sweep.
+      if (outcome.cancelled) cancelled = true
+      if (!ownsProgress() || cancelled) return
+      countOutcome(tally, outcome)
+      for (const entry of outcome.queries) queries.set(entry.indexer, (queries.get(entry.indexer) ?? 0) + entry.count)
+      report(++finished)
+    },
+    () => spentFrom !== undefined || cancelled || !ownsProgress(),
+  )
+  if (spentFrom !== undefined) tally.deferred += due.length - spentFrom
   const settings = prowlarrSettings(config)
-  if (!ownsProgress() || !settings) return
+  if (!ownsProgress() || cancelled || !settings) return
   const summary: UsenetSearchSummary = {
     finished_at: new Date(sweep.now()).toISOString(),
     ...tally,

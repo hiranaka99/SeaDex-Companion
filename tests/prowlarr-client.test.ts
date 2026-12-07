@@ -6,6 +6,7 @@
 // Hosts and keys are fake.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
 import {
   ProwlarrError,
@@ -20,6 +21,7 @@ import {
 import type { ProwlarrSettings } from '../server/prowlarr.js'
 import type { Config } from '../server/types.js'
 import { NZB_MAX_BYTES } from '../server/usenet-provider-types.js'
+import { usenetParts } from '../server/usenet-runtime.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
 const PROWLARR = 'http://prowlarr-client.test:9696'
@@ -468,11 +470,18 @@ test('A file is returned as it was sent, whether Prowlarr proxied it or redirect
 
 test("A grab yields the NZB step's result, and anything but an NZB fails as the indexer's", async () => {
   const nzb = new TextEncoder().encode(NZB)
+  // The finder receives the NZB with its files already read, so grading it parses nothing again.
+  const grabbed = { bytes: nzb, files: [{ name: '', size: null, bytes: 700_000 }] }
   for (const { fetchImpl } of [redirectedDownload(() => new Response(nzb)), recorder(() => new Response(nzb))])
-    assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, fetchImpl), nzb)
+    assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, fetchImpl), grabbed)
   // The finder receives the NZB decompressed; the step itself is tested with the hash indexers.
   const compressed = recorder(() => new Response(gzipSync(nzb)))
-  assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, compressed.fetchImpl), nzb)
+  assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, compressed.fetchImpl), grabbed)
+  // A compressed error document is read by its code here too.
+  const compressedLimit = await failureOf(
+    prowlarrGrabNzb(SETTINGS, RELEASE, recorder(() => new Response(gzipSync(errorXml(501, 'limit')))).fetchImpl),
+  )
+  assert.deepEqual([compressedLimit.code, compressedLimit.scope], ['rate_limited', 'indexer'])
 
   const limited = await failureOf(
     prowlarrGrabNzb(SETTINGS, RELEASE, redirectedDownload(() => xmlResponse(errorXml(501, 'limit'))).fetchImpl),
@@ -629,4 +638,106 @@ test('Private-tracker searches use Prowlarr in every tracker mode but the public
   assert.deepEqual(privateSearchSettings(config('private')), { baseUrl: PROWLARR, apiKey: KEY })
   assert.equal(privateSearchSettings(config('public')), null)
   assert.equal(privateSearchSettings(config('reachable', { prowlarr_enabled: false })), null)
+})
+
+// --- Indexer list reads ---------------------------------------------------------------
+
+/** A response the test releases when it chooses, so reads can overlap. */
+function held() {
+  let release!: (response: Response | Error) => void
+  const answer = new Promise<Response>((resolve, reject) => {
+    release = value => (value instanceof Error ? reject(value) : resolve(value))
+  })
+  return { answer, release }
+}
+
+const indexerReads = (calls: Call[]) => calls.filter(call => call.url.pathname === '/api/v1/indexer').length
+
+test('Reads of the indexer list that overlap on a cold cache share one request to Prowlarr', async t => {
+  const pending: ReturnType<typeof held>[] = []
+  const { calls, fetchImpl } = recorder(() => {
+    const next = held()
+    pending.push(next)
+    return next.answer
+  })
+  testUsenetRuntime(t, { fetch: fetchImpl })
+
+  const reads = [prowlarrIndexers(SETTINGS), prowlarrIndexers(SETTINGS), prowlarrIndexers(SETTINGS)]
+  await nextTurn()
+  assert.equal(indexerReads(calls), 1)
+  pending[0].release(Response.json([indexerResource(1)]))
+  const lists = await Promise.all(reads)
+  assert.deepEqual(
+    lists.map(list => list.map(indexer => indexer.id)),
+    [[1], [1], [1]],
+  )
+})
+
+test('A failed indexer list read reaches every caller waiting on it, and the next read asks again', async t => {
+  const pending: ReturnType<typeof held>[] = []
+  const { calls, fetchImpl } = recorder(() => {
+    const next = held()
+    pending.push(next)
+    return next.answer
+  })
+  testUsenetRuntime(t, { fetch: fetchImpl })
+
+  const reads = [prowlarrIndexers(SETTINGS), prowlarrIndexers(SETTINGS)]
+  await nextTurn()
+  assert.equal(indexerReads(calls), 1)
+  pending[0].release(new Response('down', { status: 503 }))
+  for (const read of reads) await failureOf(read)
+
+  const again = prowlarrIndexers(SETTINGS)
+  await nextTurn()
+  assert.equal(indexerReads(calls), 2, 'a failure is not kept')
+  pending[1].release(Response.json([indexerResource(2)]))
+  assert.deepEqual(
+    (await again).map(indexer => indexer.id),
+    [2],
+  )
+})
+
+test('Indexer list reads of different connections are never merged, and a forgotten read is never handed out', async t => {
+  const pending: ReturnType<typeof held>[] = []
+  const { calls, fetchImpl } = recorder(() => {
+    const next = held()
+    pending.push(next)
+    return next.answer
+  })
+  testUsenetRuntime(t, { fetch: fetchImpl })
+  const other: ProwlarrSettings = { baseUrl: PROWLARR, apiKey: 'another-key' }
+
+  const first = prowlarrIndexers(SETTINGS)
+  const second = prowlarrIndexers(other)
+  await nextTurn()
+  assert.equal(indexerReads(calls), 2)
+  assert.deepEqual(
+    calls.map(call => call.headers.get('x-api-key')),
+    [KEY, 'another-key'],
+  )
+  pending[1].release(Response.json([indexerResource(9)]))
+  assert.deepEqual(
+    (await second).map(indexer => indexer.id),
+    [9],
+  )
+
+  // The connection changed while the first read was under way: a later read asks again.
+  usenetParts().indexers.forget()
+  const after = prowlarrIndexers(SETTINGS)
+  await nextTurn()
+  assert.equal(indexerReads(calls), 3)
+  pending[2].release(Response.json([indexerResource(3)]))
+  assert.deepEqual(
+    (await after).map(indexer => indexer.id),
+    [3],
+  )
+  pending[0].release(Response.json([indexerResource(1)]))
+  await first
+  // What the forgotten read learned is not cached either.
+  assert.deepEqual(
+    (await prowlarrIndexers(SETTINGS)).map(indexer => indexer.id),
+    [3],
+  )
+  assert.equal(indexerReads(calls), 3)
 })

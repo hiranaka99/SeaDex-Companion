@@ -7,7 +7,7 @@ import {
   testAnimeTosho,
 } from '../server/animetosho.js'
 import { fetchAmeNZBNzb, lookupAmeNZB, testAmeNZB } from '../server/amenzb.js'
-import { validateNzbBytes } from '../server/newznab-xml.js'
+import { readNzbDocument } from '../server/newznab-xml.js'
 import { LOOKUP_MAX_BYTES } from '../server/indexer-http.js'
 import { NZB_MAX_BYTES, readNzb } from '../server/usenet-provider-types.js'
 import type { ProviderSettings, UsenetMatch } from '../server/usenet-provider-types.js'
@@ -677,11 +677,13 @@ async function nzbFailure(response: Response) {
   return read.failure
 }
 
-test('The NZB step returns a valid NZB as it was sent, and inflates a file-compressed one exactly once', async () => {
-  assert.deepEqual(await readNzb(bytesResponse(NZB_BYTES), NZB_SOURCE), { kind: 'nzb', bytes: NZB_BYTES })
+test('The NZB step returns a valid NZB as it was sent with its files, and inflates a file-compressed one exactly once', async () => {
+  // The subject states neither a quoted name nor a part count, so the file is known by its segment bytes only.
+  const read = { kind: 'nzb', bytes: NZB_BYTES, files: [{ name: '', size: null, bytes: 1000 }] }
+  assert.deepEqual(await readNzb(bytesResponse(NZB_BYTES), NZB_SOURCE), read)
   const compressed = await gzipBytes(NZB_BYTES)
   assert.deepEqual([compressed[0], compressed[1]], [0x1f, 0x8b])
-  assert.deepEqual(await readNzb(bytesResponse(compressed), NZB_SOURCE), { kind: 'nzb', bytes: NZB_BYTES })
+  assert.deepEqual(await readNzb(bytesResponse(compressed), NZB_SOURCE), read)
   // Compressed twice is not an NZB once inflated: the step never decompresses a second time.
   const twice = await nzbFailure(bytesResponse(await gzipBytes(compressed)))
   assert.equal(twice.code, 'invalid_response')
@@ -725,6 +727,19 @@ test('The NZB step reads a Newznab error document by its code, also a compressed
   assert.equal((await nzbFailure(bytesResponse(compressed))).code, 'unauthorized')
 })
 
+test('The NZB step classifies error documents as it did before it read NZBs once', async () => {
+  // An error element is read by its code whatever its root, an NZB root included.
+  const inNzb = await nzbFailure(new Response('<nzb><error code="500" description="Request limit reached"/></nzb>'))
+  assert.equal(inNzb.code, 'rate_limited')
+  // A malformed error document was never read by its code: the error check only ever trusted well-formed XML.
+  for (const body of [
+    '<error code="100" description="Invalid key"></errors>',
+    '<error code="100" description="Invalid key">',
+    '<?xml version="1.0"?><!DOCTYPE error><error code="100"/>',
+  ])
+    assert.equal((await nzbFailure(new Response(body))).code, 'invalid_response', body)
+})
+
 test('The NZB step reports anything else as not an NZB, with safe text', async () => {
   const cases: [body: BodyInit, message: RegExp][] = [
     ['<!DOCTYPE html><html><body>gone</body></html>', /DTD or entity/],
@@ -765,14 +780,33 @@ test('A transport failure while the NZB is read is thrown for the caller to clas
   await assert.rejects(fetchAmeNZBNzb(AMENZB, AMENZB_MATCH, reset.fetchImpl), /provider NZB fetch failed/)
 })
 
-test('validateNzbBytes accepts nested standard NZBs and a public DTD without fetching it', () => {
+test('readNzbDocument reads nested standard NZBs and a public DTD without fetching it', () => {
   const encode = (xml: string) => new TextEncoder().encode(xml)
-  assert.doesNotThrow(() => validateNzbBytes(NZB_BYTES))
-  assert.doesNotThrow(() => validateNzbBytes(encode(NZB_XML.replace(NZB_DOCTYPE, ''))))
-  assert.doesNotThrow(() => validateNzbBytes(encode(NZB_XML.replace(NZB_DOCTYPE, NZB_DOCTYPE.replaceAll('"', "'")))))
+  const read = { kind: 'nzb', files: [{ name: '', size: null, bytes: 1000 }] }
+  assert.deepEqual(readNzbDocument(NZB_BYTES), read)
+  assert.deepEqual(readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, ''))), read)
+  assert.deepEqual(readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, NZB_DOCTYPE.replaceAll('"', "'")))), read)
 })
 
-test('validateNzbBytes rejects entities, internal subsets and nonstandard DTDs', () => {
+test('readNzbDocument reads an error document by its code only where the error check ever looked', () => {
+  const encode = (xml: string) => new TextEncoder().encode(xml)
+  const limit = '<?xml version="1.0" encoding="UTF-8"?>\n<error code="500" description="Request limit reached"/>'
+  assert.deepEqual(readNzbDocument(encode(limit)), { kind: 'error', error: { code: 500 } })
+  assert.deepEqual(readNzbDocument(encode(newznab('', '<error code="100" description="Invalid API key"/>'))), {
+    kind: 'error',
+    error: { code: 100 },
+  })
+  // What the error check never read before, it still does not: a body that does not start with markup, or
+  // one carrying the NZB DTD, is judged as an NZB.
+  assert.throws(
+    () => readNzbDocument(encode(' <error code="500" description="Request limit reached"/>')),
+    /wrong root element/,
+  )
+  assert.throws(() => readNzbDocument(encode(limit.replace('?>', `?>${NZB_DOCTYPE}`))), /wrong root element/)
+  assert.throws(() => readNzbDocument(encode('<error description="no code"/>')), /wrong root element/)
+})
+
+test('readNzbDocument rejects entities, internal subsets and nonstandard DTDs', () => {
   for (const declaration of [
     '<!DOCTYPE nzb [<!ENTITY x "y">]>',
     NZB_DOCTYPE.replace('>', ' [<!ENTITY x SYSTEM "file:///secret">]>'),
@@ -782,33 +816,33 @@ test('validateNzbBytes rejects entities, internal subsets and nonstandard DTDs',
     NZB_DOCTYPE + NZB_DOCTYPE,
   ]) {
     assert.throws(
-      () => validateNzbBytes(new TextEncoder().encode(NZB_XML.replace(NZB_DOCTYPE, declaration))),
+      () => readNzbDocument(new TextEncoder().encode(NZB_XML.replace(NZB_DOCTYPE, declaration))),
       /DTD or entity/,
     )
   }
 })
 
-test('validateNzbBytes rejects wrong roots, malformed XML and empty or flat manifests', () => {
+test('readNzbDocument rejects wrong roots, malformed XML and empty or flat manifests', () => {
   const encode = (xml: string) => new TextEncoder().encode(xml)
-  assert.throws(() => validateNzbBytes(encode('<html><body>nzb</body></html>')), /wrong root element/)
-  assert.throws(() => validateNzbBytes(encode('<nzb/><html/>')), /wrong root element|not valid XML/)
-  assert.throws(() => validateNzbBytes(encode('<nzb><file></nzb>')), /not valid XML/)
-  assert.throws(() => validateNzbBytes(encode('<nzb><file><segments><segment bytes="1" number="1">a')), /not valid XML/)
+  assert.throws(() => readNzbDocument(encode('<html><body>nzb</body></html>')), /wrong root element/)
+  assert.throws(() => readNzbDocument(encode('<nzb/><html/>')), /wrong root element|not valid XML/)
+  assert.throws(() => readNzbDocument(encode('<nzb><file></nzb>')), /not valid XML/)
+  assert.throws(() => readNzbDocument(encode('<nzb><file><segments><segment bytes="1" number="1">a')), /not valid XML/)
   assert.throws(
-    () => validateNzbBytes(encode('<nzb><file><segment bytes="1" number="1">a</segment></file></nzb>')),
+    () => readNzbDocument(encode('<nzb><file><segment bytes="1" number="1">a</segment></file></nzb>')),
     /no segments/,
   )
-  assert.throws(() => validateNzbBytes(encode('<nzb><file><segments/></file></nzb>')), /no segments/)
+  assert.throws(() => readNzbDocument(encode('<nzb><file><segments/></file></nzb>')), /no segments/)
   assert.throws(
-    () => validateNzbBytes(encode(NZB_XML.replaceAll(/<segment[\s>][\s\S]*?<\/segment>/g, ''))),
+    () => readNzbDocument(encode(NZB_XML.replaceAll(/<segment[\s>][\s\S]*?<\/segment>/g, ''))),
     /no segments/,
   )
-  assert.throws(() => validateNzbBytes(encode(NZB_XML.replace('aaa111@example.com', ''))), /invalid segment/)
-  assert.throws(() => validateNzbBytes(encode(NZB_XML.replace('number="1"', 'number="0"'))), /invalid segment/)
+  assert.throws(() => readNzbDocument(encode(NZB_XML.replace('aaa111@example.com', ''))), /invalid segment/)
+  assert.throws(() => readNzbDocument(encode(NZB_XML.replace('number="1"', 'number="0"'))), /invalid segment/)
   assert.throws(
-    () => validateNzbBytes(encode(NZB_XML.replace(NZB_DOCTYPE, '').replace('<groups>', NZB_DOCTYPE + '<groups>'))),
+    () => readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, '').replace('<groups>', NZB_DOCTYPE + '<groups>'))),
     /not valid XML/,
   )
-  assert.throws(() => validateNzbBytes(new Uint8Array(0)), /empty/)
-  assert.throws(() => validateNzbBytes(encode('PK\u0003\u0004binary')), /not valid XML/)
+  assert.throws(() => readNzbDocument(new Uint8Array(0)), /empty/)
+  assert.throws(() => readNzbDocument(encode('PK\u0003\u0004binary')), /not valid XML/)
 })
