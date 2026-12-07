@@ -747,6 +747,71 @@ test('an additional instance reads the titles a scoped scan names one by one too
   }
 })
 
+/**
+ * Serves the routes as `serveArr` does, holding each title read and tag read a moment, and records the hosts whose
+ * title read and tag read were in flight at the same time.
+ */
+function serveArrOverlap(routes: Record<string, unknown>, calls: string[], overlapped: Set<string>) {
+  const serve = serveArr(routes, calls)
+  const active = new Map<string, number>()
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input))
+    const kind = /\/(series|movie)(\/\d+)?$/.test(url.pathname) ? 'titles' : url.pathname.endsWith('/tag') ? 'tags' : ''
+    if (!kind) return serve(input, init)
+    const key = `${url.host} ${kind}`
+    active.set(key, (active.get(key) ?? 0) + 1)
+    if (active.get(`${url.host} ${kind === 'tags' ? 'titles' : 'tags'}`)) overlapped.add(url.host)
+    try {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return await serve(input, init)
+    } finally {
+      active.set(key, active.get(key)! - 1)
+    }
+  }) as typeof fetch
+}
+
+test('a library load reads titles and scope tags at the same time and returns the tags it resolved', async () => {
+  const tagScope = { anime_only: false, include_tags: ['seadex'], exclude_tags: ['skip'], root_folders: [] }
+  const config = applyConfigUpdate(radarr(sonarr({ sonarr_scope: tagScope }), { radarr_scope: tagScope }), {
+    arr_instances: [additionalInstance()],
+  })
+  const tags = [
+    { id: 5, label: 'SeaDex' },
+    { id: 9, label: 'skip' },
+  ]
+  const routes = {
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Kept Anime', { tags: [5] }), series(11, 'Skipped Anime', { tags: [5, 9] })],
+      tags,
+    ),
+    ...sonarrRoutes('sonarr4k', [series(10, 'Unscoped Anime')]),
+    ...radarrRoutes('radarr', [movie(20, { tags: [5] }), movie(21)], tags),
+  }
+  const resolved = new Map([
+    ['seadex', 5],
+    ['skip', 9],
+  ])
+  for (const scope of [{}, { sonarrIds: [10, 11], radarrIds: [20, 21], instances: { uhd4k: [10] } }]) {
+    const calls: string[] = [],
+      overlapped = new Set<string>()
+    const load = await withFetch(serveArrOverlap(routes, calls, overlapped), () => loadLocalLibrary(config, scope))
+    assert.deepEqual(load.sourceErrors, {})
+    assert.deepEqual(load.items.map(libraryItemKey).sort(), ['Radarr:item20', 'Sonarr:item10', 'Sonarr@uhd4k:item10'])
+    assert.deepEqual(load.outOfScope.map(item => `${item.instance}:${item.id}`).sort(), ['radarr:21', 'sonarr:11'])
+    assert.deepEqual([...overlapped].sort(), ['radarr', 'sonarr'], 'Each scope tag read overlaps its title read')
+    assert.deepEqual(
+      load.tags,
+      { sonarr: resolved, radarr: resolved },
+      'The tags each instance resolved come back with the load; an instance without a tag scope reads none',
+    )
+    assert.equal(
+      calls.some(call => call.startsWith('GET sonarr4k/api/v3/tag')),
+      false,
+    )
+  }
+})
+
 test('saved results are stale once scope, instances, or release preferences change', () => {
   const config = sonarr()
   const saved = { count: 3, settings: { assessment: assessmentSignature(config), library: librarySignature(config) } }
