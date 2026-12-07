@@ -112,12 +112,15 @@ export async function sendToDiscord(
   webhook: string,
   results: NotifiedResult[],
   onSent?: (result: NotifiedResult) => void,
+  pause: (milliseconds: number) => Promise<unknown> = sleep,
 ): Promise<number> {
   const started = Date.now()
   log('INFO', `Discord notification batch started: ${results.length} upgrade${results.length === 1 ? '' : 's'}`)
   let sent = 0
-  for (const result of results) {
+  for (const [index, result] of results.entries()) {
     try {
+      // Messages are spaced out for Discord's rate limit; nothing waits after the last one.
+      if (index > 0) await pause(500)
       const response = await fetchWithTimeout(
         webhook,
         {
@@ -133,7 +136,6 @@ export async function sendToDiscord(
       }
       sent += 1
       onSent?.(result)
-      await sleep(500)
     } catch (error) {
       scanRequests.getStore()?.throwIfAborted()
       log('ERROR', `Discord webhook failed for ${result.title || 'Unknown title'}: ${errorMessage(error)}`)

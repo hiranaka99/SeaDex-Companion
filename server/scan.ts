@@ -144,6 +144,30 @@ async function readIndexers(
 }
 
 /**
+ * The status tags and notifications of the last scan to finish, which go on after it unlocks. The next scan waits
+ * for them, so its own tag writes and notifications never overlap them.
+ */
+let postScanWork = { tags: Promise.resolve(), notifications: Promise.resolve() }
+
+/** Resolves once the last scan's status tags and notifications are done. */
+export async function postScanSettled(): Promise<void> {
+  await Promise.all([postScanWork.tags, postScanWork.notifications])
+}
+
+/** Resolves when `work` is done, or rejects as soon as the scan is cancelled. */
+function waitFor(work: Promise<void>, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(new DOMException('Scan cancelled', 'AbortError'))
+    if (signal.aborted) return cancel()
+    signal.addEventListener('abort', cancel, { once: true })
+    void work.then(() => {
+      signal.removeEventListener('abort', cancel)
+      resolve()
+    })
+  })
+}
+
+/**
  * The private trackers of the catalog that Prowlarr has a torrent indexer for, which reachable-tracker mode
  * judges against. When Prowlarr could not be read, the coverage of the saved results stands, so the scan stays
  * comparable with them instead of failing or becoming a baseline.
@@ -273,6 +297,7 @@ async function performScan(
   const started = Date.now()
   const anilist = dependencies.anilist ?? anilistRuntime()
   const previousState = getState()
+  const previousPostScan = postScanWork
   let stage = 'initializing'
   try {
     const instances = configuredArrInstances(config)
@@ -304,7 +329,14 @@ async function performScan(
       controller.signal,
       [
         ['loading the SeaDex catalog', () => dependencies.loadCatalog(scoped)],
-        ['loading the Sonarr/Radarr library', () => dependencies.loadLibrary(config, scope)],
+        [
+          'loading the Sonarr/Radarr library',
+          async signal => {
+            // The library is read once the last scan's status tags are written, so its tags are current.
+            await waitFor(previousPostScan.tags, signal)
+            return dependencies.loadLibrary(config, scope)
+          },
+        ],
         [
           'reading the Prowlarr indexers',
           async signal =>
@@ -459,33 +491,41 @@ async function performScan(
     } catch (error) {
       log('WARNING', `Could not save scan history: ${errorMessage(error)}`)
     }
-    stage = 'writing status tags'
-    try {
-      await dependencies.syncArrTags(config, {
-        items,
-        outOfScope: loaded.outOfScope,
-        results: committed,
-        sourceErrors,
-        tags: loaded.tags,
-      })
-    } catch (error) {
-      log(
-        'WARNING',
-        `Status tags ${controller.signal.aborted ? 'were cancelled' : `could not be written: ${errorMessage(error)}`}`,
-      )
-    }
-    stage = 'sending notifications'
-    if (!Object.keys(sourceErrors).length) {
+    // Status tags and notifications run together and go on after the scan unlocks. Each logs its own failure.
+    const tagsWritten = (async () => {
       try {
-        await dependencies.autoNotifyNew(config, committed, comparison)
+        await dependencies.syncArrTags(config, {
+          items,
+          outOfScope: loaded.outOfScope,
+          results: committed,
+          sourceErrors,
+          tags: loaded.tags,
+        })
       } catch (error) {
         log(
           'WARNING',
-          `Scan results were saved, but notifications ${controller.signal.aborted ? 'were cancelled' : `failed: ${errorMessage(error)}`}`,
+          `Status tags ${controller.signal.aborted ? 'were cancelled' : `could not be written: ${errorMessage(error)}`}`,
         )
       }
-    } else
-      log('WARNING', `Notifications skipped after partial scan: ${Object.keys(sourceErrors).join(', ')} unavailable`)
+    })()
+    const partial = Object.keys(sourceErrors)
+    if (partial.length) log('WARNING', `Notifications skipped after partial scan: ${partial.join(', ')} unavailable`)
+    // A skipped run leaves the last scan's notifications for the next scan to wait for.
+    const notified = partial.length
+      ? previousPostScan.notifications
+      : (async () => {
+          try {
+            // The last scan's notifications go first, so no upgrade is announced twice.
+            await waitFor(previousPostScan.notifications, controller.signal)
+            await dependencies.autoNotifyNew(config, committed, comparison)
+          } catch (error) {
+            log(
+              'WARNING',
+              `Scan results were saved, but notifications ${controller.signal.aborted ? 'were cancelled' : `failed: ${errorMessage(error)}`}`,
+            )
+          }
+        })()
+    postScanWork = { tags: tagsWritten, notifications: notified }
     const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1

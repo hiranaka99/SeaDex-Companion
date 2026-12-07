@@ -24,7 +24,13 @@ import {
 } from '../shared/arr-instances.js'
 import { libraryItemKey } from '../server/user-rules.js'
 import { arrScopeOptions, testIntegration } from '../server/integration-tests.js'
-import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
+import {
+  assessmentSignature,
+  createScanService,
+  librarySignature,
+  postScanSettled,
+  resultSettingsChanged,
+} from '../server/scan.js'
 import { currentResults } from '../server/current-results.js'
 import { getState } from '../server/scan-state.js'
 import { stubAniList } from './support/anilist.js'
@@ -575,16 +581,18 @@ const radarr = (config: Config, changes: Partial<Config> = {}): Config => ({
 /** Runs a scan of the given scope against fake Sonarr and Radarr transports; returns every request they received. */
 async function scopedScan(routes: Record<string, unknown>, config: Config, scope: ScanScope): Promise<string[]> {
   const calls: string[] = []
-  await withFetch(serveArr(routes, calls), () =>
-    createScanService({
+  await withFetch(serveArr(routes, calls), async () => {
+    await createScanService({
       seadexBest: async () => new Map(),
       anilist: stubAniList({ chain: [] }),
       recordReleaseChanges: () => {},
       autoNotifyNew: async () => 0,
       recordScanHistory: () => ({}) as never,
       onScanFinished: () => {},
-    }).run(config, 'manual', scope),
-  )
+    }).run(config, 'manual', scope)
+    // Status tags are written after the scan unlocks.
+    await postScanSettled()
+  })
   assert.equal(getState().error, null)
   return calls
 }
@@ -835,16 +843,18 @@ test("a scan's status-tag sync reuses the tags its library load read", async () 
     'sonarr/api/v3/series/editor': [],
   }
   try {
-    await withFetch(serveArr(routes, calls), () =>
-      createScanService({
+    await withFetch(serveArr(routes, calls), async () => {
+      await createScanService({
         seadexBest: async () => new Map(),
         anilist: stubAniList({ chain: [] }),
         recordReleaseChanges: () => {},
         autoNotifyNew: async () => 0,
         recordScanHistory: () => ({}) as never,
         onScanFinished: () => {},
-      }).run(config),
-    )
+      }).run(config)
+      // Status tags are written after the scan unlocks.
+      await postScanSettled()
+    })
     assert.equal(getState().error, null)
     assert.equal(
       calls.filter(call => call === 'GET sonarr/api/v3/tag').length,
