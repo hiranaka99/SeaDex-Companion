@@ -94,8 +94,7 @@ const sonarrRoutes = (host: string, shows: JsonObject[], tags: JsonObject[] = []
   ...Object.fromEntries(
     shows.flatMap(show => [
       [`${host}/api/v3/series/${show.id}`, show],
-      [`${host}/api/v3/episode?seriesId=${show.id}`, episodes(2)],
-      [`${host}/api/v3/episodefile?seriesId=${show.id}`, []],
+      [`${host}/api/v3/episode?seriesId=${show.id}&includeEpisodeFile=true`, episodes(2)],
     ]),
   ),
 })
@@ -145,7 +144,7 @@ test('a library scope keeps only anime series, wanted tags, and chosen root fold
   )
   assert.deepEqual(
     calls.filter(call => call.includes('/episode')),
-    ['GET sonarr/api/v3/episode?seriesId=1', 'GET sonarr/api/v3/episodefile?seriesId=1'],
+    ['GET sonarr/api/v3/episode?seriesId=1&includeEpisodeFile=true'],
     'Titles outside the scope cost no episode requests',
   )
 })
@@ -657,13 +656,14 @@ test('a title read on its own is held to the library scope like one read from th
       false,
       'A title outside the scope costs no episode requests',
     )
+    // Sonarr and Radarr are tagged at the same time, so their writes interleave.
     assert.deepEqual(
-      calls.filter(call => call.startsWith('PUT')),
+      calls.filter(call => call.startsWith('PUT')).sort(),
       [
-        'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
-        'PUT sonarr/api/v3/series/editor {"seriesIds":[11],"tags":[7],"applyTags":"remove"}',
         'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
         'PUT radarr/api/v3/movie/editor {"movieIds":[21],"tags":[7],"applyTags":"remove"}',
+        'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
+        'PUT sonarr/api/v3/series/editor {"seriesIds":[11],"tags":[7],"applyTags":"remove"}',
       ],
       'A status tag left on a title outside the scope is removed',
     )
@@ -752,6 +752,121 @@ test('an additional instance reads the titles a scoped scan names one by one too
     assert.deepEqual(loadedTitles(), ['Radarr@films2:item21', 'Sonarr@uhd4k:item10'])
   } finally {
     seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+/**
+ * Serves the routes as `serveArr` does, holding each title read and tag read a moment, and records the hosts whose
+ * title read and tag read were in flight at the same time.
+ */
+function serveArrOverlap(routes: Record<string, unknown>, calls: string[], overlapped: Set<string>) {
+  const serve = serveArr(routes, calls)
+  const active = new Map<string, number>()
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input))
+    const kind = /\/(series|movie)(\/\d+)?$/.test(url.pathname) ? 'titles' : url.pathname.endsWith('/tag') ? 'tags' : ''
+    if (!kind) return serve(input, init)
+    const key = `${url.host} ${kind}`
+    active.set(key, (active.get(key) ?? 0) + 1)
+    if (active.get(`${url.host} ${kind === 'tags' ? 'titles' : 'tags'}`)) overlapped.add(url.host)
+    try {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return await serve(input, init)
+    } finally {
+      active.set(key, active.get(key)! - 1)
+    }
+  }) as typeof fetch
+}
+
+test('a library load reads titles and scope tags at the same time and returns the tags it resolved', async () => {
+  const tagScope = { anime_only: false, include_tags: ['seadex'], exclude_tags: ['skip'], root_folders: [] }
+  const config = applyConfigUpdate(radarr(sonarr({ sonarr_scope: tagScope }), { radarr_scope: tagScope }), {
+    arr_instances: [additionalInstance()],
+  })
+  const tags = [
+    { id: 5, label: 'SeaDex' },
+    { id: 9, label: 'skip' },
+  ]
+  const routes = {
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Kept Anime', { tags: [5] }), series(11, 'Skipped Anime', { tags: [5, 9] })],
+      tags,
+    ),
+    ...sonarrRoutes('sonarr4k', [series(10, 'Unscoped Anime')]),
+    ...radarrRoutes('radarr', [movie(20, { tags: [5] }), movie(21)], tags),
+  }
+  const resolved = new Map([
+    ['seadex', 5],
+    ['skip', 9],
+  ])
+  for (const scope of [{}, { sonarrIds: [10, 11], radarrIds: [20, 21], instances: { uhd4k: [10] } }]) {
+    const calls: string[] = [],
+      overlapped = new Set<string>()
+    const load = await withFetch(serveArrOverlap(routes, calls, overlapped), () => loadLocalLibrary(config, scope))
+    assert.deepEqual(load.sourceErrors, {})
+    assert.deepEqual(load.items.map(libraryItemKey).sort(), ['Radarr:item20', 'Sonarr:item10', 'Sonarr@uhd4k:item10'])
+    assert.deepEqual(load.outOfScope.map(item => `${item.instance}:${item.id}`).sort(), ['radarr:21', 'sonarr:11'])
+    assert.deepEqual([...overlapped].sort(), ['radarr', 'sonarr'], 'Each scope tag read overlaps its title read')
+    assert.deepEqual(
+      load.tags,
+      { sonarr: resolved, radarr: resolved },
+      'The tags each instance resolved come back with the load; an instance without a tag scope reads none',
+    )
+    assert.equal(
+      calls.some(call => call.startsWith('GET sonarr4k/api/v3/tag')),
+      false,
+    )
+  }
+})
+
+test("a scan's status-tag sync reuses the tags its library load read", async () => {
+  resetRuntimeForTests()
+  const config = sonarr({
+    sonarr_scope: { anime_only: false, include_tags: ['seadex'], exclude_tags: [], root_folders: [] },
+    arr_tags_enabled: true,
+  })
+  const calls: string[] = []
+  const routes = {
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Kept Anime', { tags: [5] })],
+      [
+        { id: 5, label: 'seadex' },
+        { id: 6, label: 'seadex-best' },
+        { id: 7, label: 'seadex-upgradable' },
+        { id: 8, label: 'seadex-unlisted' },
+        { id: 9, label: 'seadex-review' },
+      ],
+    ),
+    'sonarr/api/v3/series/editor': [],
+  }
+  try {
+    await withFetch(serveArr(routes, calls), async () => {
+      await createScanService({
+        seadexBest: async () => new Map(),
+        anilist: stubAniList({ chain: [] }),
+        recordReleaseChanges: () => {},
+        autoNotifyNew: async () => 0,
+        recordScanHistory: () => ({}) as never,
+        onScanFinished: () => {},
+      }).run(config)
+      // Status tags are written after the scan unlocks.
+      await postScanSettled()
+    })
+    assert.equal(getState().error, null)
+    assert.equal(
+      calls.filter(call => call === 'GET sonarr/api/v3/tag').length,
+      1,
+      'The tags read for the library scope serve the status tags too',
+    )
+    assert.equal(
+      calls.some(call => call.startsWith('PUT sonarr/api/v3/series/editor')),
+      true,
+      'The status tag is still written',
+    )
+  } finally {
     resetRuntimeForTests()
   }
 })

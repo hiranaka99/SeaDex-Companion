@@ -4,14 +4,7 @@ import { beginScan, endScan, getState, setState } from './scan-state.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import {
-  commitResults,
-  committedResults,
-  discardPublishedResults,
-  loadResultSettings,
-  publishResults,
-} from './current-results.js'
-import { normalizeResults } from './result-model.js'
+import { beginScanResults, committedResults, discardPublishedResults, loadResultSettings } from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
@@ -27,7 +20,13 @@ import { settleImports } from './import-follow.js'
 import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf } from '../shared/arr-instances.js'
 import { isDownloadable } from '../shared/download-plan.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
-import { prowlarrIndexers, prowlarrSettings, trackerIndexers, type ProwlarrSettings } from './prowlarr.js'
+import {
+  prowlarrIndexers,
+  prowlarrSettings,
+  trackerIndexers,
+  type ProwlarrIndexer,
+  type ProwlarrSettings,
+} from './prowlarr.js'
 import { DEFAULT_RELEASE_PREFERENCES, normalizeReleasePreferences, normalizeTrackerMode } from '../shared/settings.js'
 import { trackerKey } from '../shared/send-routes.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
@@ -120,31 +119,21 @@ function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoade
   }
 }
 
-/**
- * The private trackers of the catalog that Prowlarr has a torrent indexer for, which reachable-tracker mode
- * judges against. When Prowlarr cannot be read, the coverage of the saved results stands, so the scan stays
- * comparable with them instead of failing or becoming a baseline.
- */
-async function readCoveredTrackers(
+/** Prowlarr's indexers, or null when Prowlarr cannot be read: the scan then judges with the saved coverage. */
+async function readIndexers(
   settings: ProwlarrSettings,
-  catalog: Map<number, SeaDexEntry>,
   listIndexers: typeof prowlarrIndexers,
-  options: { fresh: boolean; signal: AbortSignal; savedSignature: string | undefined },
-): Promise<string[]> {
-  const privateTrackers = new Set<string>()
-  for (const entry of catalog.values())
-    for (const release of entry.releases)
-      if (release.tracker && !isDownloadable(release)) privateTrackers.add(release.tracker)
+  options: { fresh: boolean; signal: AbortSignal },
+): Promise<ProwlarrIndexer[] | null> {
   try {
-    const indexers = await listIndexers({ ...settings, signal: options.signal }, undefined, options.fresh)
-    return trackerKeys([...privateTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
+    return await listIndexers({ ...settings, signal: options.signal }, undefined, options.fresh)
   } catch (error) {
     if (options.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     log(
       'WARNING',
       `Prowlarr's indexers could not be read (${errorMessage(error)}). This scan uses the trackers Prowlarr covered at the last scan.`,
     )
-    return signatureCoverage(options.savedSignature)
+    return null
   }
 }
 
@@ -170,6 +159,58 @@ function waitFor(work: Promise<void>, signal: AbortSignal): Promise<void> {
       resolve()
     })
   })
+}
+
+/**
+ * The private trackers of the catalog that Prowlarr has a torrent indexer for, which reachable-tracker mode
+ * judges against. When Prowlarr could not be read, the coverage of the saved results stands, so the scan stays
+ * comparable with them instead of failing or becoming a baseline.
+ */
+function coveredTrackers(
+  catalog: Map<number, SeaDexEntry>,
+  indexers: ProwlarrIndexer[] | null,
+  savedSignature: string | undefined,
+): string[] {
+  if (!indexers) return signatureCoverage(savedSignature)
+  const privateTrackers = new Set<string>()
+  for (const entry of catalog.values())
+    for (const release of entry.releases)
+      if (release.tracker && !isDownloadable(release)) privateTrackers.add(release.tracker)
+  return trackerKeys([...privateTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
+}
+
+/** A stage of a scan by the name its log gives it, and its work, which stops when the signal it is given aborts. */
+type ScanStage<T> = readonly [name: string, run: (signal: AbortSignal) => Promise<T>]
+
+/**
+ * Runs independent scan stages at once under the scan's signal and resolves with their values in order. The first
+ * stage to fail stops the others; once all have settled, the run rejects with its error, after naming it to `failed`
+ * unless the scan was cancelled.
+ */
+async function overlapStages<T extends readonly unknown[]>(
+  scan: AbortSignal,
+  stages: { readonly [K in keyof T]: ScanStage<T[K]> },
+  failed: (name: string) => void,
+): Promise<T> {
+  const stop = new AbortController()
+  const signal = AbortSignal.any([scan, stop.signal])
+  let failure: { name: string; error: unknown } | undefined
+  const outcomes = await scanRequests.run(signal, () =>
+    Promise.allSettled(
+      (stages as readonly ScanStage<unknown>[]).map(([name, run]) =>
+        (async () => run(signal))().catch((error: unknown) => {
+          failure ??= { name, error }
+          stop.abort()
+          throw error
+        }),
+      ),
+    ),
+  )
+  if (failure) {
+    if (!scan.aborted) failed(failure.name)
+    throw failure.error
+  }
+  return outcomes.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T
 }
 
 export interface ScanDependencies {
@@ -216,6 +257,7 @@ export function createScanService(overrides: ScanDependencies = {}) {
           items: await overrides.localItems!(config, scope),
           sourceErrors: {},
           outOfScope: [],
+          tags: {},
         })
       : loadLocalLibrary,
   }
@@ -268,17 +310,39 @@ async function performScan(
       error: null,
       progress: 0,
       total: 0,
-      message: 'Loading SeaDex best releases…',
+      message: 'Loading SeaDex best releases and the local library…',
     })
-    // The library is read only once the last scan's status tags are written, so its tags are current.
-    stage = "waiting for the last scan's status tags"
-    await waitFor(previousPostScan.tags, controller.signal)
-    stage = 'loading the SeaDex catalog'
-    const best = await dependencies.loadCatalog(scoped)
+    const savedSettings = loadResultSettings().settings
+    const trackers = normalizeTrackerMode(config.tracker_mode)
+    // Reachable-tracker mode judges against what Prowlarr covers now. A scan of single titles accepts a recent list.
+    const prowlarr = trackers === 'reachable' ? prowlarrSettings(config) : null
+    // A cancelled scan names every stage it was in; a failed one names the stage that failed.
+    stage = `loading the SeaDex catalog${prowlarr ? ', the Sonarr/Radarr library and the Prowlarr indexers' : ' and the Sonarr/Radarr library'}`
+    const [best, loaded, indexers] = await overlapStages<
+      [Map<number, SeaDexEntry>, LibraryLoad, ProwlarrIndexer[] | null]
+    >(
+      controller.signal,
+      [
+        ['loading the SeaDex catalog', () => dependencies.loadCatalog(scoped)],
+        [
+          'loading the Sonarr/Radarr library',
+          async signal => {
+            // The library is read once the last scan's status tags are written, so its tags are current.
+            await waitFor(previousPostScan.tags, signal)
+            return dependencies.loadLibrary(config, scope)
+          },
+        ],
+        [
+          'reading the Prowlarr indexers',
+          async signal =>
+            prowlarr ? readIndexers(prowlarr, dependencies.prowlarrIndexers, { fresh: !scoped, signal }) : null,
+        ],
+      ],
+      failed => {
+        stage = failed
+      },
+    )
     log('INFO', `SeaDex catalog loaded: ${best.size} best-release entr${best.size === 1 ? 'y' : 'ies'}`)
-    setState({ message: 'Loading local library…' })
-    stage = 'loading the Sonarr/Radarr library'
-    const loaded = await dependencies.loadLibrary(config, scope)
     const items = loaded.items
     const sourceErrors = loaded.sourceErrors
     const sourceCounts = items.reduce<Record<string, number>>((counts, item) => {
@@ -294,40 +358,29 @@ async function performScan(
       `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
     )
     setState({ total: items.length })
-    const savedSettings = loadResultSettings().settings
     const previousResults = committedResults().results
     const rules = dependencies.loadUserRules()
-    const trackers = normalizeTrackerMode(config.tracker_mode)
-    // Reachable-tracker mode judges against what Prowlarr covers now. A scan of single titles accepts a recent list.
-    const prowlarr = trackers === 'reachable' ? prowlarrSettings(config) : null
-    let coveredTrackers: string[] = []
-    if (prowlarr) {
-      stage = 'reading the Prowlarr indexers'
-      setState({ message: 'Checking which trackers Prowlarr can reach…' })
-      coveredTrackers = await readCoveredTrackers(prowlarr, best, dependencies.prowlarrIndexers, {
-        fresh: !scoped,
-        signal: controller.signal,
-        savedSignature: savedSettings?.assessment,
-      })
-      log('INFO', `Private trackers Prowlarr can reach: ${coveredTrackers.join(', ') || 'none'}`)
-    }
+    // Only once the catalog is in can its private trackers be matched with Prowlarr's indexers.
+    const covered = prowlarr ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
+    if (prowlarr) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
     const settings: AssessmentSettings = {
       preferences: normalizeReleasePreferences(config.release_preferences),
       verify: config.verify_release_files !== false,
       trackers,
-      coveredTrackers,
+      coveredTrackers: covered,
     }
     const signatures = {
-      assessment: assessmentSignature(config, coveredTrackers),
+      assessment: assessmentSignature(config, covered),
       library: librarySignature(config),
     }
     // Results judged under other preferences are a new baseline: their differences are neither SeaDex changes nor regressions.
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
-    // Reuse saved title matches and sequel IDs to refresh the library in 50-entry batches.
-    // Unknown titles still go through the normal title matching rules.
+    // Load the library's AniList metadata before its titles resolve: saved matches and chains, each new title's
+    // lookup, then every chain's sequels, all in 50-entry batches shared across titles.
     const warmIds: number[] = []
+    const warmOverrides: number[] = []
     const warmTitles: string[] = []
     for (const item of items) {
       const libraryKey = libraryItemKey(item)
@@ -339,13 +392,15 @@ async function performScan(
       }
       if (!needsAutomatic) continue
       const mappingId = rules.mappings[libraryKey]
-      if (mappingId) warmIds.push(mappingId)
+      if (mappingId) warmOverrides.push(mappingId)
       else warmTitles.push(item.title)
     }
-    if (warmIds.length || warmTitles.length) {
+    if (warmIds.length || warmOverrides.length || warmTitles.length) {
       stage = 'refreshing AniList metadata'
       setState({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm({ ids: warmIds, titles: warmTitles })
+      await anilist.warm({ ids: warmIds, overrides: warmOverrides, titles: warmTitles }, title =>
+        setState({ message: `Looking up on AniList: ${title}` }),
+      )
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
@@ -353,18 +408,15 @@ async function performScan(
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
-    const retainedResults = previousResults.filter(result => {
+    // The committed results this scan keeps, as they are, then each title's seasons, normalized once as they are added.
+    const scanResults = beginScanResults(result => {
       if (sourceErrors[sourceNameOf(result)]) return true
       if (scopedKeys.size > 0) return !scopedKeys.has(String(result.library_key || ''))
       return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
     })
-    const results: ResultItem[] = []
-    // The snapshot shown while scanning; each title's seasons are normalized once, as they are added.
-    let published = normalizeResults(retainedResults)
     stage = 'resolving library titles'
     for (const [itemIndex, item] of items.entries()) {
       if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
-      const firstResult = results.length
       setState({ progress: itemIndex, message: `Resolving: ${item.title}` })
       const arrUrl = arrItemUrl(config, item)
       const libraryKey = libraryItemKey(item)
@@ -391,25 +443,22 @@ async function performScan(
           `${mappingId ? `Manual AniList override ${mappingId} produced no match for` : 'No AniList match for'}: ${item.title}`,
         )
       }
-      results.push(
-        ...assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
+      scanResults.add(
+        assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
       )
-      // A new array each time, so a published snapshot never changes under its readers.
-      published = published.concat(normalizeResults(results.slice(firstResult)))
-      publishResults(published)
       setState({ progress: itemIndex + 1 })
     }
     if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     const lastRun = timestamp()
     // Compare the normalized results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
-    const finalResults = normalizeResults([...retainedResults, ...results])
+    const finalResults = scanResults.results()
     // Release changes, history and notifications all read this one comparison with the previous results.
     const comparison = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
     dependencies.recordReleaseChanges(comparison)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
-    commitResults(finalResults, lastRun, scoped ? savedSettings : signatures)
+    scanResults.commit(lastRun, scoped ? savedSettings : signatures)
     setState({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
@@ -445,6 +494,7 @@ async function performScan(
           outOfScope: loaded.outOfScope,
           results: committed,
           sourceErrors,
+          tags: loaded.tags,
         })
       } catch (error) {
         log(
