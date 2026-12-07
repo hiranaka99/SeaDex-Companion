@@ -83,13 +83,13 @@ export function exclusionRuleKey(libraryKey: string, season: number | null, part
 /** The fields exclusion rules read; callers keep whatever richer result type they pass in. */
 type RuleScopedResult = Pick<ResultItem, 'library_key' | 'season' | 'parts'>
 
-/** Each rules object's exclusions as a set, built once for every result read under those rules. */
-const exclusionSets = new WeakMap<UserRules, Set<string>>()
+/** Each rules object's ignore rules as a set of rule keys, built once for every result read under those rules. */
+const ignoreRuleSets = new WeakMap<UserRules, Set<string>>()
 
-function exclusionSet(rules: UserRules): Set<string> {
-  let excluded = exclusionSets.get(rules)
-  if (!excluded) exclusionSets.set(rules, (excluded = new Set(rules.exclusions)))
-  return excluded
+function ignoreRuleSet(rules: UserRules): Set<string> {
+  let ruleKeys = ignoreRuleSets.get(rules)
+  if (!ruleKeys) ignoreRuleSets.set(rules, (ruleKeys = new Set(rules.exclusions)))
+  return ruleKeys
 }
 
 /**
@@ -99,9 +99,9 @@ function exclusionSet(rules: UserRules): Set<string> {
  */
 export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): boolean[] | null {
   if (!result.library_key) return null
-  const excluded = exclusionSet(rules)
+  const ruleKeys = ignoreRuleSet(rules)
   const season = result.season || 0
-  const ignored = (label: string) => excluded.has(exclusionRuleKey(result.library_key!, season, label))
+  const ignored = (label: string) => ruleKeys.has(exclusionRuleKey(result.library_key!, season, label))
   return [ignored(''), ...(result.parts || []).map(part => ignored(part.label))]
 }
 

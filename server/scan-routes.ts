@@ -41,7 +41,7 @@ function settingsChangedSinceScan(): boolean {
 
 /** The scan scope of the title a library key names, or null when no instance or saved result knows the title. */
 function titleScope(config: Config, libraryKey: string): ScanScope | null {
-  if (!committedResults().results.some(result => result.library_key === libraryKey)) return null
+  if (!currentResults().results.some(result => result.library_key === libraryKey)) return null
   return libraryKeyScope(config, libraryKey)
 }
 

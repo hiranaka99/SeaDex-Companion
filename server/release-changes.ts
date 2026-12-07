@@ -78,7 +78,9 @@ export function recordReleaseChanges(
           id: randomUUID(),
           detected_at: detectedAt,
         }))
-    const changes = [...(stored[releaseResultIdentity(season.previous)] || []), ...additions]
+    const earlier = stored[releaseResultIdentity(season.previous)] || []
+    // A season with nothing new keeps its stored list, so readers can tell it was left alone.
+    const changes = additions.length ? [...earlier, ...additions] : earlier
     if (changes.length) next[releaseResultIdentity(season.current)] = changes
   }
   if (JSON.stringify(next) !== JSON.stringify(stored)) saveReleaseChanges(file, next)
@@ -87,11 +89,6 @@ export function recordReleaseChanges(
 /** A season's unseen changes in the store; none when it has none. */
 export function unseenReleaseChanges(store: ChangeStore, result: ResultItem): ReleaseChange[] | undefined {
   return store[releaseResultIdentity(result)]
-}
-
-export function withReleaseChanges(results: ResultItem[], file = RELEASE_CHANGES_FILE): ResultItem[] {
-  const changes = loadReleaseChanges(file)
-  return results.map(result => ({ ...result, unseen_changes: unseenReleaseChanges(changes, result) || [] }))
 }
 
 /** Acknowledge explicit event IDs so a concurrent scan cannot clear a newer event. */

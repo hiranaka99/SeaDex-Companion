@@ -3,7 +3,7 @@
 // already hold, and what readers receive is what a full read of the same files gives. The routes are called in
 // process, as the browser calls them, so the objects readers receive can be compared before and after.
 import assert from 'node:assert/strict'
-import { readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
@@ -11,6 +11,7 @@ import { currentResults, resultsRevision } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RELEASE_CHANGES_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
+import { loadUserRules } from '../server/user-rules.js'
 import { withIgnoreRule } from '../frontend/src/ignore-rules.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import { seasonPart } from '../shared/season-parts.js'
@@ -228,27 +229,20 @@ test('a rule or change written outside the app is read on the next read', () => 
 
 test('the rules are not read again while their file is unchanged, even when the release changes move', () => {
   start()
-  // Pins the rules file to a stamp it can be given back: same file, same size, same modification time.
-  const pinned = new Date('2026-01-01T00:00:00.000Z')
-  const pin = (rules: string) => {
-    writeFileSync(USER_RULES_FILE, rules)
-    utimesSync(USER_RULES_FILE, pinned, pinned)
-  }
-  const ignore = (key: string) => JSON.stringify({ mappings: {}, season_mappings: {}, exclusions: [key] })
-  pin(ignore('Sonarr:item11:1:*'))
-  const inode = statSync(USER_RULES_FILE).ino
-  assert.equal(currentResults().results[2].excluded, true)
+  writeFileSync(
+    USER_RULES_FILE,
+    JSON.stringify({ mappings: {}, season_mappings: {}, exclusions: ['Sonarr:item11:1:*'] }),
+  )
+  const before = currentResults().results
+  const rules = loadUserRules()
+  assert.equal(before[2].excluded, true)
 
-  // The same bytes' length under the same stamp: a read that parsed the file again would see item 12 ignored.
-  pin(ignore('Radarr:item12:0:*'))
-  assert.equal(statSync(USER_RULES_FILE).ino, inode)
-  assert.equal(readFileSync(USER_RULES_FILE, 'utf8').length, ignore('Sonarr:item11:1:*').length)
   writeFileSync(RELEASE_CHANGES_FILE, JSON.stringify({ [identity('Sonarr:item10', 2)]: [change('moved')] }))
   const results = currentResults().results
   assert.deepEqual(
     results[1].unseen_changes?.map(entry => entry.id),
     ['moved'],
   )
-  assert.equal(results[2].excluded, true, 'The rules read before still apply')
-  assert.equal(results[3].excluded, false)
+  assert.equal(loadUserRules(), rules, 'The rules parsed before are kept')
+  assert.equal(results[2], before[2], 'A title the move does not touch keeps its view')
 })
