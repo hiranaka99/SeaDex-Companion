@@ -112,8 +112,11 @@ function logScope(instance: ArrInstance, total: number, kept: number): void {
     )
 }
 
-/** Series whose episodes are requested from one Sonarr at the same time; each needs two requests. */
-const SERIES_CONCURRENCY = 4
+/**
+ * Series whose episodes are requested from one Sonarr at the same time. Each costs one request, its episode files
+ * inline, so as many requests are in flight as when four series took two requests each.
+ */
+const SERIES_CONCURRENCY = 8
 
 /** The most titles of one instance a scoped scan reads one by one; a scan naming more reads the whole catalog. */
 export const DIRECT_READ_LIMIT = 10
@@ -189,10 +192,16 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     wanted.push(show)
   }
   const loaded = await mapLimited(wanted, SERIES_CONCURRENCY, async (show): Promise<LocalItem | null> => {
-    const [episodes, episodeFiles] = (await Promise.all([
-      api(`${base}/episode?seriesId=${show.id}`, instance.key, {}, true),
-      api(`${base}/episodefile?seriesId=${show.id}`, instance.key, {}, true),
-    ])) as [JsonObject[], JsonObject[]]
+    const episodes = (await api(
+      `${base}/episode?seriesId=${show.id}&includeEpisodeFile=true`,
+      instance.key,
+      {},
+      true,
+    )) as JsonObject[]
+    // Sonarr answers with each episode's file inline; only a series where some file is left out asks for them all.
+    const episodeFiles = episodes.some(episode => Number(episode.episodeFileId) > 0 && !episode.episodeFile)
+      ? ((await api(`${base}/episodefile?seriesId=${show.id}`, instance.key, {}, true)) as JsonObject[])
+      : []
     const fileGroups = new Map<number, string>()
     const fileSizes = new Map<number, number>()
     for (const file of episodeFiles) {
@@ -208,24 +217,31 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
     // empty until a schedule is set) are assumed unreleased and hidden.
     const seasonAired = new Map<number, boolean>()
     const seasonHasFile = new Set<number>()
+    // Aired episodes without a file, by season.
+    const missingBySeason = new Map<number, number>()
     for (const episode of episodes) {
       const season = Number(episode.seasonNumber || 0)
+      const fileId = Number(episode.episodeFileId || episode.episodeFile?.id || 0)
       if (Number.isInteger(season) && season > 0) {
         const airDate = Date.parse(String(episode.airDate || ''))
         if (Number.isFinite(airDate)) seasonAired.set(season, (seasonAired.get(season) ?? false) || airDate <= now)
+        if (airDate <= now && !fileId) missingBySeason.set(season, (missingBySeason.get(season) ?? 0) + 1)
       }
       const number = Number(episode.episodeNumber || 0)
       if (!Number.isInteger(season) || season <= 0 || !Number.isInteger(number) || number <= 0) continue
       const seasonNumbers = episodeNumbersBySeason.get(season) || new Set<number>()
       seasonNumbers.add(number)
       episodeNumbersBySeason.set(season, seasonNumbers)
-      const fileId = Number(episode.episodeFileId || episode.episodeFile?.id || 0)
       if (fileId > 0) seasonHasFile.add(season)
       const group = String(episode.episodeFile?.releaseGroup || fileGroups.get(fileId) || '').trim()
       if (fileId && group && !fileGroups.has(fileId)) fileGroups.set(fileId, group)
       if (fileId && !fileSizes.has(fileId) && episode.episodeFile?.size)
         fileSizes.set(fileId, Number(episode.episodeFile.size))
-      if (fileId) fileEpisodes.set(fileId, [...(fileEpisodes.get(fileId) || []), { season, episode: number }])
+      if (fileId) {
+        const linked = fileEpisodes.get(fileId)
+        if (linked) linked.push({ season, episode: number })
+        else fileEpisodes.set(fileId, [{ season, episode: number }])
+      }
       if (!group) continue
       const groups = groupsBySeasonEpisode.get(season) || new Map<string, Set<number>>()
       const numbers = groups.get(group) || new Set<number>()
@@ -250,10 +266,10 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
           .filter(linked => linked.season === season)
           .map(linked => linked.episode)
           .sort((left, right) => left - right)
-        filesBySeason.set(season, [
-          ...(filesBySeason.get(season) || []),
-          { size, episodes: numbers, group: fileGroups.get(fileId) || '' },
-        ])
+        const file = { size, episodes: numbers, group: fileGroups.get(fileId) || '' }
+        const listed = filesBySeason.get(season)
+        if (listed) listed.push(file)
+        else filesBySeason.set(season, [file])
       }
     }
     const seasons: Record<number, LocalSeason> = {}
@@ -271,12 +287,7 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
         size: stats.sizeOnDisk || 0,
         episode_numbers: episodeNumbers,
         episode_count: episodeNumbers.length || Number(stats.episodeCount || stats.totalEpisodeCount || 0) || null,
-        missing_episode_count: episodes.filter(
-          episode =>
-            Number(episode.seasonNumber) === Number(number) &&
-            Date.parse(String(episode.airDate || '')) <= now &&
-            !Number(episode.episodeFileId || episode.episodeFile?.id || 0),
-        ).length,
+        missing_episode_count: missingBySeason.get(Number(number)) ?? 0,
         groups_by_episode: episodeGroups
           ? Object.fromEntries(
               [...episodeGroups].map(([group, numbers]) => [group, [...numbers].sort((left, right) => left - right)]),
@@ -293,6 +304,8 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
       }
     }
     if (!Object.keys(seasons).length) return null
+    const alternates = alternateTitles(show)
+    const order = episodeOrder(base, show)
     return {
       arr: 'Sonarr',
       ...instanceFields(instance),
@@ -300,8 +313,8 @@ async function sonarrItems(instance: ArrInstance, ids?: number[]): Promise<Insta
       title: show.title,
       slug: show.titleSlug,
       ...(Array.isArray(show.tags) ? { tags: tagIds(show) } : {}),
-      ...(alternateTitles(show).length ? { alternate_titles: alternateTitles(show) } : {}),
-      ...(episodeOrder(base, show) ? { episode_order: episodeOrder(base, show) } : {}),
+      ...(alternates.length ? { alternate_titles: alternates } : {}),
+      ...(order ? { episode_order: order } : {}),
       episodes: seriesEpisodes(episodes),
       seasons,
     }
