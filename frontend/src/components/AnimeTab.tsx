@@ -455,6 +455,7 @@ function AnimeTab({
     bulk.open(action, {
       filtered: groups.flatMap(group => group.seasons),
       all: [...results],
+      counts: { filtered: groups.length, all: allGroups.length },
       description: activeFilters.join(' · ') || 'Current library results',
     })
   const scopeControl = (
