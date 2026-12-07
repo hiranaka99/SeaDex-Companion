@@ -227,7 +227,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   /** Categories the client does not know, or null when its list could not be read. */
   unknownCategories?(categories: string[]): Promise<string[] | null>
   /** Confirms submissions whose acceptance was never acknowledged; true when a record changed. */
-  adoptUnconfirmed?(records: OwnedDownloadRecord[]): Promise<boolean>
+  adoptUnconfirmed?(records: readonly OwnedDownloadRecord[]): Promise<boolean>
   /** A record without a confirmed job stopped being tracked. */
   forgotten?(recordId: string): void
 }

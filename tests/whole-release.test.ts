@@ -230,7 +230,7 @@ test('sending a second split season adds its files to the torrent the app added 
     assert.equal(review.units[0].widens, true)
     assert.equal(review.units[0].size_bytes, 2_000)
     assert.deepEqual(switched(state.qbFilePriorities, '1'), [4, 5])
-    assert.deepEqual(findTorrentRecord(HASH)!.scope?.sort(), [...seasonFiles(2), ...seasonFiles(3)].sort())
+    assert.deepEqual([...(findTorrentRecord(HASH)!.scope || [])].sort(), [...seasonFiles(2), ...seasonFiles(3)].sort())
     assert.deepEqual(await seasonsShowing(config, results), [2, 3])
   } finally {
     cleanup()

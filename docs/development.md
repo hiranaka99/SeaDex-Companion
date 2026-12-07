@@ -60,6 +60,8 @@ Rules that conflict with deliberate patterns in this codebase are switched off i
 - `npm run test:browser` builds the frontend and checks browser workflows with isolated local fixtures. It defaults to Microsoft Edge on Windows; set `BROWSER_PATH` to a Chromium executable on other systems.
 - `npm run test:docker` builds a fresh image and checks startup, health, assets, authentication, persistence, download recovery, and shutdown in an isolated container.
 
+Tests that check how often the acquisition ledger is written wrap the work in `countLedgerWrites` from `tests/support/ledger.ts`, which resolves with the work's result and the number of atomic writes of `owned_downloads.json` it made. The same module finds active records by source hash or SABnzbd job ID for assertions.
+
 Tests that look up hashes, search Prowlarr or sweep build their own Usenet runtime with `testUsenetRuntime` from `tests/support/usenet-runtime.ts`, and hand it their fake hash indexers and Prowlarr as its `fetch`. The global `fetch` fakes only the download clients and other services. `restart()` simulates a new process on the same data paths, and `fresh()` one on empty data paths.
 
 Tests that send real requests to the composed server start the built `dist/server/index.js` with `startServer` from `tests/support/server-process.ts`, giving it its own `DATA_DIR` (and `STATIC_DIR` when they serve files); it resolves with the server's `baseUrl` once it listens, and `stop()` ends it. To read a response as it arrives on the wire, still compressed, use `rawGet` from `tests/support/http-client.ts`.

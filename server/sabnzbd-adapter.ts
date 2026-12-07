@@ -196,7 +196,7 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
    * with the submitted name and category, not already owned by another record. Anything less
    * certain stays unconfirmed for the user to resolve.
    */
-  async function adoptUnconfirmed(records: OwnedDownloadRecord[]): Promise<boolean> {
+  async function adoptUnconfirmed(records: readonly OwnedDownloadRecord[]): Promise<boolean> {
     if (!settings) return false
     const now = Date.now()
     const pending = records.filter(

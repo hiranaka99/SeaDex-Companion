@@ -13,6 +13,7 @@ mkdirSync(dataDir, { recursive: true })
 const {
   addDownloadRecord,
   allDownloadRecords,
+  beginLedgerBatch,
   downloadRecords,
   downloadRows,
   findDownloadRecord,
@@ -22,8 +23,10 @@ const {
   setDownloadNative,
   setDownloadPhase,
   updateDownloadImport,
+  widenDownloadRecord,
 } = await import('../server/download-store.js')
-const { findAcquisitionRecord, findSabnzbdRecord, findTorrentRecord } = await import('./support/ledger.js')
+const { countLedgerWrites, findAcquisitionRecord, findSabnzbdRecord, findTorrentRecord } =
+  await import('./support/ledger.js')
 const { DEFAULT_CONFIG } = await import('../server/config.js')
 const { downloadClients } = await import('../server/download-clients.js')
 const { cancelRecords, collectDownloadProgress, controlRecord, listCancelable } =
@@ -383,6 +386,165 @@ test('failed ledger writes leave records, associations, and native bindings unch
   assert.equal(findAcquisitionRecord(h3)?.state, 'accepted')
 })
 
+test('a ledger batch commits changes to several records in one atomic write', async () => {
+  cleanLedger()
+  const input: NewDownloadRecord = {
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+    library: [{ key: 'sonarr:main:1', season: 1, part: '', group: 'Group' }],
+  }
+  const first = addDownloadRecord(input)
+  const second = addDownloadRecord({ ...input, source_hash: h2 })
+  const third = addDownloadRecord({ ...input, source_hash: h3 })
+  const { result: changed, writes } = await countLedgerWrites(() => {
+    const batch = beginLedgerBatch()
+    batch.setPhase(first.id, 'seeding')
+    batch.markRemoved(second.id)
+    batch.updateImport(third.id, { state: 'blocked', message: 'Stuck' })
+    // A change for a record the ledger does not hold is left out.
+    batch.markRemoved('t:unknown')
+    return batch.commit()
+  })
+  assert.equal(writes, 1)
+  assert.deepEqual(changed.map(record => record.id).sort(), [first.id, second.id, third.id].sort())
+  assert.equal(findDownloadRecord(first.id)?.last_phase, 'seeding')
+  assert.equal(findDownloadRecord(first.id)?.import?.state, 'pending', 'A finished download now awaits its import')
+  assert.ok(findDownloadRecord(second.id)?.removed_at)
+  assert.equal(findDownloadRecord(third.id)?.import?.message, 'Stuck')
+  resetOwnedRuntime()
+  assert.equal(findDownloadRecord(first.id)?.last_phase, 'seeding', 'The batch reached the disk')
+  assert.ok(findDownloadRecord(second.id)?.removed_at)
+
+  const empty = await countLedgerWrites(() => {
+    const batch = beginLedgerBatch()
+    batch.setPhase(first.id, 'seeding')
+    return batch.commit()
+  })
+  assert.equal(empty.writes, 0, 'A batch that changes nothing writes nothing')
+  assert.deepEqual(empty.result, [])
+})
+
+test('lookups by record ID follow migrations, adds, widenings, native bindings and removals', () => {
+  cleanLedger()
+  writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
+  migrateOwnedDownloads(endpoint)
+  assert.equal(findDownloadRecord(`t:${h1}`)?.source_hash, h1)
+  const torrent: NewDownloadRecord = {
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h2,
+    category: 'anime',
+    scope: ['Show/01.mkv'],
+  }
+  const added = addDownloadRecord(torrent)
+  assert.deepEqual(findDownloadRecord(added.id)?.scope, ['Show/01.mkv'])
+  widenDownloadRecord(added.id, { scope: ['Show/02.mkv'], rows: [], library: [], labels: ['wider'] })
+  assert.deepEqual(findDownloadRecord(added.id)?.scope, ['Show/01.mkv', 'Show/02.mkv'])
+  assert.deepEqual(findDownloadRecord(added.id)?.labels, ['wider'])
+  const usenet = addDownloadRecord({
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    endpoint,
+    state: 'acceptance_unknown',
+    source_hash: h3,
+    category: 'anime',
+  })
+  setDownloadNative(usenet.id, ['nzo-1', 'nzo-2'])
+  assert.equal(findDownloadRecord(usenet.id)?.native_id, 'nzo-1')
+  const sibling = findSabnzbdRecord('nzo-2')!
+  assert.equal(findDownloadRecord(sibling.id)?.native_id, 'nzo-2')
+  markDownloadRemoved(`t:${h1}`)
+  assert.ok(findDownloadRecord(`t:${h1}`)?.removed_at)
+  assert.equal(findDownloadRecord('t:unknown'), null)
+  resetOwnedRuntime()
+  assert.deepEqual(
+    [`t:${h1}`, added.id, usenet.id, sibling.id].map(id => findDownloadRecord(id)?.id),
+    [`t:${h1}`, added.id, usenet.id, sibling.id],
+    'The index is rebuilt from the file on load',
+  )
+})
+
+test('readers get the ledger as it is, and cannot change it by accident', () => {
+  cleanLedger()
+  const added = addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+    labels: ['label'],
+    rows: [{ key: 'row', release: 0 }],
+    library: [{ key: 'sonarr:main:1', season: 1, part: '', group: 'Group' }],
+  })
+  const attempts: (() => unknown)[] = [
+    () => (added.category = 'changed'),
+    () => findDownloadRecord(added.id)!.labels.push('extra'),
+    () => (findDownloadRecord(added.id)!.library![0].group = 'Other'),
+    () => (downloadRecords()[0].category = 'changed'),
+    () => (downloadRecords() as unknown[]).pop(),
+    () => (allDownloadRecords() as unknown[]).push(added),
+    () => (downloadRows(added.id) as { key: string; release: number }[]).push({ key: 'extra', release: 1 }),
+    () => (downloadRows('t:unknown') as { key: string; release: number }[]).push({ key: 'extra', release: 1 }),
+  ]
+  for (const attempt of attempts) assert.throws(attempt, TypeError)
+  assert.equal(findDownloadRecord(added.id)?.category, 'anime')
+  assert.deepEqual(findDownloadRecord(added.id)?.labels, ['label'])
+  assert.deepEqual(downloadRows(added.id), [{ key: 'row', release: 0 }])
+  assert.deepEqual(downloadRows('t:unknown'), [])
+  assert.equal(allDownloadRecords().length, 1)
+  assert.doesNotThrow(() => markDownloadRemoved(added.id), 'The ledger itself still changes its records')
+})
+
+test('the ledger file is written as compact JSON', () => {
+  cleanLedger()
+  addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+  })
+  const text = readFileSync(ledgerFile, 'utf8')
+  assert.equal(text, JSON.stringify(JSON.parse(text)))
+})
+
+test('a ledger batch whose write fails publishes none of its changes', () => {
+  cleanLedger()
+  const input: NewDownloadRecord = {
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+  }
+  const first = addDownloadRecord(input)
+  const second = addDownloadRecord({ ...input, source_hash: h2 })
+  const before = allDownloadRecords()
+  const beforeFile = readFileSync(ledgerFile, 'utf8')
+  const batch = beginLedgerBatch()
+  batch.setPhase(first.id, 'downloading')
+  batch.markRemoved(second.id)
+  mkdirSync(`${ledgerFile}.tmp`)
+  try {
+    assert.throws(() => batch.commit())
+    assert.deepEqual(allDownloadRecords(), before)
+    assert.equal(readFileSync(ledgerFile, 'utf8'), beforeFile)
+  } finally {
+    rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
+  }
+  assert.equal(findDownloadRecord(first.id)?.last_phase, undefined)
+  assert.equal(findDownloadRecord(second.id)?.removed_at, undefined)
+})
+
 test('migration retries after a failed durable write without half-applied ownership', () => {
   cleanLedger()
   writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
@@ -594,6 +756,51 @@ test('fresh confirmed absence exposes ledger-only single and bulk removal withou
   }
 })
 
+test('a bulk cancellation records all of its removals in one ledger write', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [h1, h2, h3, h4].map(hash => ({ hash, state: 'downloading', progress: 0.5, size: 1000 })),
+    controls: [],
+  }
+  const restore = installProgressRouter(state)
+  try {
+    const add = (sourceHash: string) =>
+      addDownloadRecord({
+        protocol: 'torrent',
+        client: 'qbittorrent',
+        endpoint: qbEndpointId(config),
+        state: 'accepted',
+        source_hash: sourceHash,
+        category: 'anime',
+      })
+    const [first, second, third, fourth] = [h1, h2, h3, h4].map(add)
+    await collectDownloadProgress(config, downloadClients(config))
+    const { result, writes } = await countLedgerWrites(() =>
+      cancelRecords(config, [first.id, second.id, third.id], false, downloadClients(config)),
+    )
+    assert.equal(result.removed.length, 3)
+    assert.equal(writes, 1, 'Three removals, one write')
+    for (const record of [first, second, third]) assert.ok(findDownloadRecord(record.id)?.removed_at)
+
+    mkdirSync(`${ledgerFile}.tmp`)
+    try {
+      const failed = await cancelRecords(config, [fourth.id], false, downloadClients(config))
+      assert.equal(failed.ok, false)
+      assert.deepEqual(failed.removed, [], 'A removal the ledger could not record is not reported as done')
+      assert.deepEqual(
+        failed.failures.map(failure => failure.record_id),
+        [fourth.id],
+      )
+      assert.equal(findDownloadRecord(fourth.id)?.removed_at, undefined)
+    } finally {
+      rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
+    }
+  } finally {
+    restore()
+  }
+})
+
 test('a torrent no read ever confirmed is dropped from tracking after a grace period, not shown as missing', async () => {
   cleanLedger()
   const config = progressConfig()
@@ -704,6 +911,69 @@ test('a finished download that Sonarr or Radarr removed from the client is not s
     await controlRecord(config, awaitingImport.id, 'remove', true, downloadClients(config))
     assert.ok(findDownloadRecord(awaitingImport.id)?.removed_at)
     assert.deepEqual(state.controls, [], 'The client is never touched')
+  } finally {
+    restore()
+  }
+})
+
+test('a progress poll records every phase change and hand-off of its pass in one ledger write', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [
+      { hash: h1, state: 'downloading', progress: 0.5, size: 1000 },
+      { hash: h2, state: 'stalledUP', progress: 1, size: 1000 },
+      { hash: h3, state: 'pausedUP', progress: 1, size: 1000 },
+    ],
+    queue: [{ nzo_id: 'poll-nzo', status: 'Downloading', percentage: '40' }],
+    controls: [],
+  }
+  const restore = installProgressRouter(state)
+  try {
+    const torrent = {
+      protocol: 'torrent',
+      client: 'qbittorrent',
+      endpoint: qbEndpointId(config),
+      state: 'accepted',
+      category: 'anime',
+    } as const
+    const downloading = addDownloadRecord({ ...torrent, source_hash: h1 })
+    const finished = addDownloadRecord({
+      ...torrent,
+      source_hash: h2,
+      library: [{ key: 'Sonarr:item10', season: 1, part: '', group: 'Best' }],
+    })
+    const untracked = addDownloadRecord({ ...torrent, source_hash: h3 })
+    const usenet = addDownloadRecord({
+      protocol: 'usenet',
+      client: 'sabnzbd',
+      endpoint: sabEndpoint(config).endpointId,
+      native_id: 'poll-nzo',
+      state: 'accepted',
+      source_hash: h4,
+      category: 'anime',
+    })
+    const first = await countLedgerWrites(() => collectDownloadProgress(config, downloadClients(config)))
+    assert.equal(first.writes, 1, 'Four phase changes, one write')
+    assert.equal(findDownloadRecord(downloading.id)?.last_phase, 'downloading')
+    assert.equal(findDownloadRecord(usenet.id)?.last_phase, 'downloading')
+    assert.equal(
+      first.result.downloads[finished.id].import?.state,
+      'pending',
+      'A download seen finishing in this pass already awaits its import',
+    )
+
+    const unchanged = await countLedgerWrites(() => collectDownloadProgress(config, downloadClients(config)))
+    assert.equal(unchanged.writes, 0, 'A pass that changes nothing writes nothing')
+
+    state.torrents = [
+      { hash: h1, state: 'pausedDL', progress: 0.5, size: 1000 },
+      { hash: h2, state: 'stalledUP', progress: 1, size: 1000 },
+    ]
+    const handedOff = await countLedgerWrites(() => collectDownloadProgress(config, downloadClients(config)))
+    assert.equal(handedOff.writes, 1, 'A phase change and a hand-off, one write')
+    assert.equal(findDownloadRecord(downloading.id)?.last_phase, 'paused')
+    assert.ok(findDownloadRecord(untracked.id)?.removed_at)
   } finally {
     restore()
   }
