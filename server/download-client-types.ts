@@ -206,8 +206,11 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   readonly notControllable: string
   /** Fresh state of owned records bound to this endpoint. Throws when the client cannot be read at all. */
   read(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
-  /** What the client holds, for duplicate protection while reviewing. Never throws. */
-  presence(records: OwnedDownloadRecord[]): Promise<ClientPresence>
+  /**
+   * What the client holds of the owned records and the wanted sources, for duplicate protection while reviewing.
+   * The client may answer about those only. Never throws.
+   */
+  presence(records: OwnedDownloadRecord[], sourceHashes: string[]): Promise<ClientPresence>
   /** Turns the selected releases this client sends into its units: deduplicated, sized and scoped. */
   planUnits(rows: UnitRow[], review: UnitReview): Promise<UnitPlan<U>>
   /** What the ledger keeps about a unit beyond what every unit carries. */
@@ -224,7 +227,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   /** Categories the client does not know, or null when its list could not be read. */
   unknownCategories?(categories: string[]): Promise<string[] | null>
   /** Confirms submissions whose acceptance was never acknowledged; true when a record changed. */
-  adoptUnconfirmed?(records: OwnedDownloadRecord[]): Promise<boolean>
+  adoptUnconfirmed?(records: readonly OwnedDownloadRecord[]): Promise<boolean>
   /** A record without a confirmed job stopped being tracked. */
   forgotten?(recordId: string): void
 }

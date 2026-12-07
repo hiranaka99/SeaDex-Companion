@@ -2,17 +2,18 @@ import type { Config } from './types.js'
 import type { DiskSpaceCheck, DownloadPhase } from '../shared/download-contracts.js'
 import {
   sabAddNzb,
+  sabCategories,
   sabDeleteHistoryJob,
   sabDeleteQueueJob,
   sabDiskSpace,
   sabFindJobsByName,
   sabHistoryJobs,
-  sabMissingCategories,
   sabPauseJob,
   sabQueueJobs,
   sabResumeJob,
   sabSubmissionName,
   SabnzbdAmbiguousError,
+  unknownSabCategories,
   type SabHistoryJob,
   type SabQueueJob,
 } from './sabnzbd.js'
@@ -92,6 +93,25 @@ function liveHistoryJob(job: SabHistoryJob): LiveJob {
   }
 }
 
+/** Free space SABnzbd reports for its incomplete and completed folders. */
+interface SabSpace {
+  incomplete_free_bytes: number | null
+  complete_free_bytes: number | null
+}
+
+/**
+ * How long a category list SABnzbd reported answers for the categories it holds. A category missing from the list is
+ * always looked up again: the user may just have created it.
+ */
+const CATEGORY_LIST_TTL_MS = 15_000
+/** The category list each SABnzbd endpoint reported last, and when. */
+const categoryLists = new Map<string, { categories: string[]; readAt: number }>()
+
+/** Forgets every category list read; a settings change may point at another SABnzbd or other categories. */
+export function invalidateSabCategories(): void {
+  categoryLists.clear()
+}
+
 const UNCONFIRMED_RETRY_MS = 60_000
 /** When each unconfirmed submission was last looked up by name, so progress polls do not repeat the search. */
 const unconfirmedAttempts = new Map<string, number>()
@@ -100,19 +120,21 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
   const { endpointId } = sabEndpoint(config)
   const identity = { protocol: 'usenet', client: 'sabnzbd', endpointId } as const
   const settings = sabSettings(config)
+  /** The free space the presence check's queue read reported, which the review's disk checks then reuse. */
+  let queueSpace: SabSpace | null = null
 
-  /** SABnzbd reports one figure per folder, not per category, so every category shares both checks. */
+  /**
+   * SABnzbd reports one figure per folder, not per category, so every category shares both checks. The figures
+   * come from the queue the presence check just read, or from a queue read of their own when it read none.
+   */
   async function diskChecks(units: UsenetUnit[]): Promise<DiskSpaceCheck[]> {
     const categories = [...new Set(units.map(unit => unit.category))]
     const { required, uncertain, unsized } = unitSizing(units)
-    let free: { incomplete_free_bytes: number | null; complete_free_bytes: number | null } = {
-      incomplete_free_bytes: null,
-      complete_free_bytes: null,
-    }
+    let free: SabSpace = { incomplete_free_bytes: null, complete_free_bytes: null }
     let reason: string | undefined
     try {
       if (!settings) throw new Error('SABnzbd is not configured')
-      free = await sabDiskSpace(settings)
+      free = queueSpace ?? (await sabDiskSpace(settings))
       if (free.incomplete_free_bytes === null && free.complete_free_bytes === null)
         reason = 'SABnzbd did not report free space for its folders.'
     } catch (error) {
@@ -152,12 +174,29 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     }
   }
 
+  /** Configured categories SABnzbd does not know, from a recent category list when that holds every one of them. */
+  async function unknownCategories(categories: string[]): Promise<string[] | null> {
+    if (!settings) return null
+    if (!categories.some(category => category.trim())) return []
+    const recent = categoryLists.get(endpointId)
+    if (
+      recent &&
+      Date.now() - recent.readAt < CATEGORY_LIST_TTL_MS &&
+      !unknownSabCategories(recent.categories, categories).length
+    )
+      return []
+    const known = await sabCategories(settings)
+    if (!known) return null
+    categoryLists.set(endpointId, { categories: known, readAt: Date.now() })
+    return unknownSabCategories(known, categories)
+  }
+
   /**
    * Adopts unconfirmed submissions that SABnzbd did accept: exactly one queue or history job
    * with the submitted name and category, not already owned by another record. Anything less
    * certain stays unconfirmed for the user to resolve.
    */
-  async function adoptUnconfirmed(records: OwnedDownloadRecord[]): Promise<boolean> {
+  async function adoptUnconfirmed(records: readonly OwnedDownloadRecord[]): Promise<boolean> {
     if (!settings) return false
     const now = Date.now()
     const pending = records.filter(
@@ -220,9 +259,15 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
             record.native_id,
         )
         .map(record => record.native_id)
+      queueSpace = null
       if (!ids.length) return { ids: new Set(), complete: true }
       if (!settings) return { ids: new Set(), complete: false }
       const [queue, history] = await Promise.all([sabQueueJobs(settings, ids), sabHistoryJobs(settings, ids)])
+      if (queue.incomplete_free_bytes !== null || queue.complete_free_bytes !== null)
+        queueSpace = {
+          incomplete_free_bytes: queue.incomplete_free_bytes,
+          complete_free_bytes: queue.complete_free_bytes,
+        }
       return {
         ids: new Set([...queue.jobs, ...history.jobs].map(job => job.nzo_id)),
         complete: queue.read_complete && history.read_complete,
@@ -264,7 +309,7 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     },
     diskChecks,
     freeSpace,
-    unknownCategories: async categories => (settings ? sabMissingCategories(settings, categories) : null),
+    unknownCategories,
     adoptUnconfirmed,
     forgotten: recordId => {
       unconfirmedAttempts.delete(recordId)

@@ -1,5 +1,11 @@
-import { estimateDownloads } from '../shared/download-estimate.js'
-import { normalizeTorrentPath, planTorrents, torrentHashes, type PlannedTorrent } from '../shared/download-plan.js'
+import { estimatePlannedDownloads } from '../shared/download-estimate.js'
+import {
+  normalizeTorrentPath,
+  planTorrents,
+  torrentHashes,
+  torrentPathNormalizer,
+  type PlannedTorrent,
+} from '../shared/download-plan.js'
 import type { OwnedDownloadRecord } from './download-store.js'
 import type { Config, Release } from './types.js'
 import { privateSearchSettings } from './prowlarr.js'
@@ -129,18 +135,22 @@ export async function planTorrentUnits(
               : undefined,
           )
       const usable = rows.filter(row => !blocks.has(row))
+      // Planned once: sizing reuses the plan, and each file name is normalized once for both.
+      const normalize = torrentPathNormalizer()
       const planned = planTorrents(
         usable.map(row => ({ release: release(row), category: row.category, label: row.label })),
+        normalize,
       )
-      const sized = estimateDownloads(
-        usable.map(row => ({ release: release(row), category: row.category })),
-        [...presence.ids],
-      )
+      const sized = estimatePlannedDownloads(planned, [...presence.ids], normalize)
       const estimates = new Map(sized.torrents.map(entry => [entry.hash, entry]))
+      // Each planned torrent by hash, with its place in the plan: a row lists its torrents in plan order.
+      const order = new Map(planned.map((entry, index) => [entry.hash, index]))
       const units: TorrentUnit[] = []
       for (const row of usable) {
-        const hashes = torrentHashes(release(row))
-        const sources = planned.filter(entry => hashes.includes(entry.hash))
+        const sources = torrentHashes(release(row))
+          .filter(hash => order.has(hash))
+          .sort((left, right) => order.get(left)! - order.get(right)!)
+          .map(hash => planned[order.get(hash)!])
         if (!sources.length) {
           blocks.add(row, 'no_torrent')
           continue
