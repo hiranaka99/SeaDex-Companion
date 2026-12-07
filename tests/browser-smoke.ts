@@ -16,6 +16,7 @@ import type {
   ReleaseChange,
   ReleaseChangeDetail,
   ResultItem,
+  ResultsResponse,
   ScanHistoryChange,
   ScanHistoryEntry,
   SecretConfigKey,
@@ -211,6 +212,12 @@ let config: FixtureConfig = {
 let revision = 1
 let resultRequests = 0
 let statusRequests = 0
+/** Every API request in the order it reached the fixture, and whether it has been answered yet. */
+const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[] = []
+/** While set, the status or the results route waits for it before answering. */
+let statusHeld: Promise<void> | null = null
+let resultsHeld: Promise<void> | null = null
+const prowlarrCoverageRequests: string[][] = []
 let statusFailure = false
 let configFailure = false
 let logFailure = false
@@ -569,8 +576,14 @@ const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
 const saved: ConfigUpdate[] = []
 const errors: string[] = []
 async function handleRequest(req: IncomingMessage, res: ServerResponse) {
-  const path = new URL(req.url ?? '/', 'http://localhost').pathname
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  const path = url.pathname
   if (path.startsWith('/api/')) {
+    const logged = { path, query: url.searchParams, answered: false }
+    apiRequests.push(logged)
+    res.on('finish', () => {
+      logged.answered = true
+    })
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Cache-Control', 'no-store')
     const chunks: Buffer[] = []
@@ -620,6 +633,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       }
     } else if (path === '/api/status') {
       statusRequests++
+      await statusHeld
       if (statusFailure) {
         res.statusCode = 503
         response = { error: 'Fixture server unavailable' }
@@ -641,6 +655,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         } satisfies Status
     } else if (path === '/api/results') {
       resultRequests++
+      await resultsHeld
       response = {
         results: served(
           fixtureResults ||
@@ -661,7 +676,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
             ] satisfies FixtureItem[]),
         ),
         last_run: '2026-10-02 12:00:00',
-      }
+        results_revision: String(revision),
+      } satisfies ResultsResponse
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
@@ -924,7 +940,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       }
       response = { ok: true }
     } else if (path === '/api/config/test') response = { ok: true, message: 'Fixture connection successful' }
-    else if (path === '/api/prowlarr/search-status')
+    else if (path === '/api/prowlarr/coverage') {
+      const trackers = (url.searchParams.get('trackers') || '').split(',').filter(Boolean)
+      prowlarrCoverageRequests.push(trackers)
+      response = { ok: true, coverage: { trackers, usenet: false } }
+    } else if (path === '/api/prowlarr/search-status')
       response = { ok: true, status: { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 } }
     else if (path === '/api/arr/options') {
       optionRequests.push(body as (typeof optionRequests)[number])
@@ -1193,6 +1213,67 @@ try {
     )
     await capture('library-cards')
     console.log('PASS card library and distinct match status')
+
+    // Startup asks for the results alongside the status, never after it, and the status poll does not ask for them
+    // again. It reads the download progress once, and Prowlarr's coverage once, for the trackers the results name.
+    const configBeforeStartup = config
+    config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
+    fixtureResults = [
+      {
+        ...example,
+        releases: [
+          ...example.releases,
+          {
+            ...release('Private group', 'e'),
+            tracker: 'AB',
+            torrent_available: false,
+            info_hashes: [],
+            torrent_files: [],
+            private_sources: [{ id: 'files:' + 'e'.repeat(40), files: [{ name: '01.mkv', length: 200 }] }],
+          },
+        ],
+      },
+    ]
+    const asked = (path: string) => apiRequests.filter(request => request.path === path)
+    for (const held of ['status', 'results'] as const) {
+      let answer!: () => void
+      const gate = new Promise<void>(resolve => {
+        answer = resolve
+      })
+      if (held === 'status') statusHeld = gate
+      else resultsHeld = gate
+      apiRequests.length = 0
+      prowlarrCoverageRequests.length = 0
+      await reload()
+      if (held === 'status') {
+        for (let attempt = 0; attempt < 150 && !asked('/api/results').length; attempt++) await pause(20)
+        assert.equal(asked('/api/results').length, 1, 'Startup asks for the results without waiting for the status')
+        assert.ok(!asked('/api/status')[0]?.answered, 'The status was still unanswered when the results were asked for')
+      } else {
+        for (let attempt = 0; attempt < 150 && !asked('/api/status')[0]?.answered; attempt++) await pause(20)
+        assert.ok(asked('/api/status')[0]?.answered, 'The status answers while the results are held')
+        // Give the page time to act on the status before the results arrive.
+        await pause(300)
+      }
+      answer()
+      statusHeld = resultsHeld = null
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+      for (let attempt = 0; attempt < 100 && !prowlarrCoverageRequests.length; attempt++) await pause(20)
+      await pause(500)
+      assert.equal(asked('/api/status').length, 1, `One status read at startup (${held} held)`)
+      assert.equal(asked('/api/results').length, 1, `The first status poll does not ask again (${held} held)`)
+      assert.equal(asked('/api/downloads').length, 1, `One download-progress read at startup (${held} held)`)
+      assert.deepEqual(
+        prowlarrCoverageRequests,
+        [['AB']],
+        `One Prowlarr coverage read, for the trackers the results name (${held} held)`,
+      )
+    }
+    config = configBeforeStartup
+    fixtureResults = null
+    await reload()
+    await wait(`document.body.textContent.includes('Unmatched anime')`)
+    console.log('PASS startup reads results alongside the status, and progress and coverage once each')
 
     // Observe real browser animation calls while exercising title continuity.
     // Leave enough vertical room that a late download row cannot change the

@@ -4,14 +4,14 @@ import { loadScanHistory } from './history.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
-import { clearResults, currentResults, savedResultsInfo } from './current-results.js'
+import { clearResults, currentResults, resultsRevision, savedResultsInfo } from './current-results.js'
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
 import { route, type Route } from './router.js'
 import { getState, setState } from './scan-state.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
-import type { ReleaseChange, ScannedDataInfo } from '../shared/contracts.js'
+import type { ReleaseChange, ResultsResponse, ScannedDataInfo } from '../shared/contracts.js'
 
 /** Matches feed the running scan, so they only change between scans. */
 function requireIdleScan(): void {
@@ -19,7 +19,9 @@ function requireIdleScan(): void {
 }
 
 export const libraryRoutes: Route[] = [
-  route('GET', '/api/results', ({ response }) => sendJson(response, 200, currentResults())),
+  route('GET', '/api/results', ({ response }) =>
+    sendJson(response, 200, { ...currentResults(), results_revision: resultsRevision() } satisfies ResultsResponse),
+  ),
   route('GET', '/api/history', ({ response }) => sendJson(response, 200, { scans: loadScanHistory() })),
   route('GET', '/api/anilist/search', async ({ response, url }) => {
     const query = String(url.searchParams.get('q') || '').trim()

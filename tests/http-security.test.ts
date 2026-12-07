@@ -332,6 +332,11 @@ test('account setup, authenticated access, revocation, and login throttling work
     revisionAfterReview,
     'Other sessions reload reviewed changes on their next status poll',
   )
+  assert.equal(
+    (await (await fetch(`${baseUrl}/api/results`, { headers: { Cookie: updatedCookie } })).json()).results_revision,
+    revisionAfterReview,
+    'The results name the revision the status reports, so the next status poll does not read them again',
+  )
   const restoreChanges = (changes: unknown, authenticated = true) =>
     fetch(`${baseUrl}/api/release-changes/restore`, {
       method: 'POST',

@@ -81,7 +81,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
   const [configFooterTarget, setConfigFooterTarget] = useState<HTMLDivElement | null>(null)
   const { status, config, scanCompleted, scanCancelledDismissed } = library
   // The library also needs what Prowlarr's indexers cover; settings keep the plain saved configuration.
-  const libraryConfig = useProwlarrCoverage(config, library.results)
+  const libraryConfig = useProwlarrCoverage(config, library.results, !library.resultsLoading)
   const busy = status.running || bulk.running
 
   // Reviewing the current batch, from either operation banner, opens the library where the review lives.
