@@ -18,7 +18,7 @@ import {
   EMPTY_LIBRARY_SCOPE,
   type ArrTagKey,
 } from '../../../shared/settings'
-import { memo, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { type Config, type ResultItem, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
 import * as api from '../api'
@@ -180,18 +180,32 @@ function ConfigTab({
     setClearedSecrets(new Set())
   }, [config])
 
+  // Scanned-data info only moves with the results, so it is read once and again when their revision changes or
+  // after a clear; switching back to Configuration with the same results reads nothing.
+  const scannedDataRequest = useRef(0)
+  /** The results revision the shown info was read at; null before a read, or after one failed. */
+  const scannedDataRevision = useRef<string | null>(null)
+  const loadScannedData = useCallback((revision: string) => {
+    const request = ++scannedDataRequest.current
+    scannedDataRevision.current = revision
+    void api
+      .getScannedDataInfo()
+      .then(info => {
+        if (request === scannedDataRequest.current) setScannedData(info)
+      })
+      .catch(() => {
+        if (request !== scannedDataRequest.current) return
+        scannedDataRevision.current = null
+        setScannedData(null)
+      })
+  }, [])
+  const resultsRevision = status.results_revision
   useEffect(() => {
     if (!active) return
-    const load = () => {
-      void api
-        .getScannedDataInfo()
-        .then(setScannedData)
-        .catch(() => setScannedData(null))
-    }
-    load()
-    const timer = window.setInterval(load, 30_000)
-    return () => window.clearInterval(timer)
-  }, [active])
+    const read = scannedDataRevision.current
+    if (read !== null && (resultsRevision === undefined || resultsRevision === read)) return
+    loadScannedData(resultsRevision ?? '')
+  }, [active, resultsRevision, loadScannedData])
 
   // The tab strip gains a backdrop only once content scrolls beneath it; at rest it sits on the page itself.
   const configLoaded = config !== null
@@ -386,6 +400,7 @@ function ConfigTab({
       const result = await api.clearScannedData()
       onScannedDataCleared()
       setScannedData({ cache_entries: 0, results: 0, last_run: null, cache_valid: true, results_valid: true })
+      loadScannedData(scannedDataRevision.current ?? '')
       toast.show(
         `Cleared ${result.cleared.results} saved result${result.cleared.results === 1 ? '' : 's'} and ${result.cleared.cacheEntries} cache entr${result.cleared.cacheEntries === 1 ? 'y' : 'ies'}`,
         'success',

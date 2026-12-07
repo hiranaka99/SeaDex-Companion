@@ -1,5 +1,5 @@
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
-import { parseTimestamp } from '../../shared/datetime-format.js'
+import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
 import { savedHistoryStatus, seasonHistoryStatus, STATUS_LABEL, upgradeAvailable } from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
@@ -112,7 +112,7 @@ export function scanTimes(
       ? 'Today'
       : days === 1
         ? 'Yesterday'
-        : date.toLocaleDateString(undefined, {
+        : formatLocaleDateTime(date, {
             weekday: 'short',
             day: 'numeric',
             month: 'short',
@@ -131,7 +131,7 @@ export function scanTimes(
   return {
     dayKey: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
     dayLabel,
-    time: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+    time: formatLocaleDateTime(date, { hour: '2-digit', minute: '2-digit' }),
     age,
   }
 }
