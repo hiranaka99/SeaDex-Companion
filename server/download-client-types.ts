@@ -165,6 +165,16 @@ export interface LiveJob {
   error?: string
 }
 
+/** One job to remove from the client that holds it. */
+export interface JobRemoval {
+  nativeId: string
+  removeFiles: boolean
+  job: LiveJob
+}
+
+/** How one removal of a batch ended. */
+export type RemovalOutcome = { ok: true } | { ok: false; error: unknown }
+
 export interface ClientSnapshot {
   /** Jobs the client holds, by native ID. */
   jobs: Map<string, LiveJob>
@@ -221,6 +231,12 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   ambiguity(error: unknown): string | null
   control(nativeId: string, action: 'pause' | 'resume'): Promise<void>
   remove(nativeId: string, removeFiles: boolean, job: LiveJob | undefined): Promise<void>
+  /**
+   * Removes several jobs the client holds at once, with fewer requests than one `remove` each. Reports how each
+   * removal ended, in the order given; a removal that could not be confirmed fails on its own.
+   * Clients without it remove one job at a time.
+   */
+  removeMany?(removals: JobRemoval[]): Promise<RemovalOutcome[]>
   diskChecks(units: U[]): Promise<DiskSpaceCheck[]>
   /** Free space for the configured destinations of this client; empty when unconfigured, failures reported as entries. */
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>

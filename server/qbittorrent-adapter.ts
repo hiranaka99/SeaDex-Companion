@@ -11,12 +11,15 @@ import {
 import { qbEndpointId } from './client-identity.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
+import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import {
   spaceVerdict,
   unitSizing,
   type DownloadClientAdapter,
   type DownloadSpaceLocation,
+  type JobRemoval,
   type LiveJob,
+  type RemovalOutcome,
   type TorrentUnit,
 } from './download-client-types.js'
 import { planTorrentUnits } from './torrent-units.js'
@@ -70,6 +73,37 @@ function liveTorrent(torrent: JsonObject): LiveJob {
     // qBittorrent pauses and resumes a torrent in any state it holds it in.
     active: true,
   }
+}
+
+/**
+ * Deletes torrents with one request per file-deletion flag, both at once. Every torrent of a request shares its
+ * outcome; a native ID that is not an info hash fails on its own without being sent.
+ */
+async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<RemovalOutcome[]> {
+  const outcomes: RemovalOutcome[] = []
+  const groups = new Map<boolean, { hashes: string[]; indexes: number[] }>()
+  removals.forEach(({ nativeId, removeFiles }, index) => {
+    if (!INFO_HASH_PATTERN.test(nativeId.toLowerCase())) {
+      outcomes[index] = { ok: false, error: new Error(`Not a torrent info hash: ${nativeId}`) }
+      return
+    }
+    const group = groups.get(removeFiles) || { hashes: [], indexes: [] }
+    group.hashes.push(nativeId)
+    group.indexes.push(index)
+    groups.set(removeFiles, group)
+  })
+  await Promise.all(
+    [...groups].map(async ([removeFiles, { hashes, indexes }]) => {
+      let outcome: RemovalOutcome = { ok: true }
+      try {
+        await qbControlTorrents(config, hashes, 'remove', removeFiles)
+      } catch (error) {
+        outcome = { ok: false, error }
+      }
+      for (const index of indexes) outcomes[index] = outcome
+    }),
+  )
+  return outcomes
 }
 
 /** Free space per qBittorrent save path; categories sharing a path share one check. */
@@ -202,6 +236,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         : null,
     control: (nativeId, action) => qbControlTorrents(config, [nativeId], action),
     remove: (nativeId, removeFiles) => qbControlTorrents(config, [nativeId], 'remove', removeFiles),
+    removeMany: removals => removeTorrents(config, removals),
     diskChecks: units => torrentDiskChecks(config, units),
     freeSpace: categories => torrentFreeSpace(config, endpointId, categories),
   }
