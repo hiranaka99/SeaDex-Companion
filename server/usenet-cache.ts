@@ -2,12 +2,11 @@ import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DATA_DIR } from './paths.js'
 import { connectionSha256 } from './fingerprint-memo.js'
 import { log } from './logging.js'
-import { readJson, writeJsonAtomic } from './persistence.js'
+import { readJson, replaceFileOffLoop, writeJsonAtomic } from './persistence.js'
 import { safeText } from './indexer-http.js'
 import type { ProviderLookup, ProviderSettings } from './usenet-provider-types.js'
 import { isUsenetProvider, USENET_PROVIDERS } from './usenet-providers.js'
@@ -412,32 +411,15 @@ export class PersistentUsenetCache {
     const absorbed = this.setJournalAside()
     const body = JSON.stringify(this.snapshot())
     this.dirty = false
-    const temporary = `${this.file}.compact.tmp`
-    const failed = async (error: unknown) => {
-      await rm(temporary, { force: true }).catch(() => undefined)
+    try {
+      // A flush or a reset since this began made this snapshot stale: it must not replace a newer one.
+      if (!(await replaceFileOffLoop(this.file, body, () => generation === this.generation))) return true
+    } catch (error) {
       if (generation !== this.generation) return true
       log('ERROR', `Usenet cache could not be persisted: ${errorMessage(error)}`)
       this.dirty = true
       this.schedule(WRITE_RETRY_MS)
       return false
-    }
-    try {
-      await mkdir(dirname(this.file), { recursive: true })
-      await writeFile(temporary, body, { encoding: 'utf8', mode: 0o600 })
-      await chmod(temporary, 0o600)
-    } catch (error) {
-      return failed(error)
-    }
-    // A flush or a reset since this began made this snapshot stale: it must not replace a newer one.
-    if (generation !== this.generation) {
-      await rm(temporary, { force: true }).catch(() => undefined)
-      return true
-    }
-    try {
-      // Synchronous, so no other write can land between the check above and the rename.
-      renameSync(temporary, this.file)
-    } catch (error) {
-      return failed(error)
     }
     if (absorbed) this.removeAbsorbed()
     return true

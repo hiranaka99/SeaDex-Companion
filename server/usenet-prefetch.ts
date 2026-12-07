@@ -179,6 +179,13 @@ async function sweepIndexers(config: Config): Promise<ProwlarrIndexer[] | { erro
   }
 }
 
+/** What each stage of one sweep runs with: the sweep, whether this sweep still owns its progress, and the settings. */
+interface SweepRun {
+  sweep: SweepParts
+  ownsProgress: () => boolean
+  config: Config
+}
+
 async function runSweep(
   sweep: SweepParts,
   epoch: number,
@@ -188,6 +195,7 @@ async function runSweep(
   stages: { hashes: boolean; search: boolean },
 ): Promise<void> {
   const ownsProgress = () => epoch === sweep.epoch
+  const run: SweepRun = { sweep, ownsProgress, config }
   const plan = prefetchPlan(results)
   const releases = plan.reduce((total, entry) => total + entry.releases.length, 0)
   if (!releases || !ownsProgress()) return
@@ -200,7 +208,7 @@ async function runSweep(
       const started = sweep.now()
       sweep.progress = { running: true, checked: 0, total: releases }
       log('INFO', `Usenet availability prefetch started (${releases} releases; ${reason})`)
-      const checked = await hashStage(sweep, ownsProgress, config, plan, results, states)
+      const checked = await hashStage(run, plan, results, states)
       if (!ownsProgress()) return
       log(
         'INFO',
@@ -223,7 +231,7 @@ async function runSweep(
       const snapshot = searchSnapshot(config, item.source.id)
       return snapshot.stale && !snapshot.running
     })
-    if (due.length) await searchStage(sweep, ownsProgress, config, due, listed, hashProgress)
+    if (due.length) await searchStage(run, due, listed, hashProgress)
   } catch {
     if (ownsProgress()) log('WARNING', 'Usenet availability prefetch failed')
   } finally {
@@ -238,9 +246,7 @@ async function runSweep(
  * after it. Returns the number of releases checked.
  */
 async function hashStage(
-  sweep: SweepParts,
-  ownsProgress: () => boolean,
-  config: Config,
+  { sweep, ownsProgress, config }: SweepRun,
   plan: ReturnType<typeof prefetchPlan>,
   results: ResultItem[],
   states: Map<string, UsenetUnitState>,
@@ -294,9 +300,7 @@ function countOutcome(tally: Tally, outcome: UsenetSourceOutcome): void {
  * what its sources still running find is not counted.
  */
 async function searchStage(
-  sweep: SweepParts,
-  ownsProgress: () => boolean,
-  config: Config,
+  { sweep, ownsProgress, config }: SweepRun,
   due: SearchItem[],
   indexers: ProwlarrIndexer[],
   hashProgress: { checked: number; total: number },

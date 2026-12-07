@@ -160,9 +160,8 @@ export function trackerTorrentId(page: string | undefined): string | null {
   return page?.match(/[?&]torrentid=(\d+)/i)?.[1] ?? page?.match(/\/torrents?\/(\d+)(?:[/?#]|$)/i)?.[1] ?? null
 }
 
-/** Whether a result links to the tracker's torrent `id`; null without an ID. Compiled once per search. */
-function torrentNamer(id: string | null): ((release: ProwlarrRelease) => boolean) | null {
-  if (!id) return null
+/** Whether a result links to the tracker's torrent `id`. Compiled once per search. */
+function linksToTorrent(id: string): (release: ProwlarrRelease) => boolean {
   const pattern = new RegExp(`(?:torrentid(?:=|%3d)|/torrents?/)${id}(?!\\d)`, 'i')
   return release => release.links.some(link => pattern.test(link))
 }
@@ -176,8 +175,8 @@ async function findTorrent(
   const tracker = context.tracker || 'the tracker'
   const indexers = trackerIndexers(await prowlarrIndexers(settings), context.tracker)
   if (!indexers.length) return { kind: 'unconfigured', reason: `Prowlarr has no ${tracker} indexer.` }
-  const namesTorrent = torrentNamer(trackerTorrentId(source.page))
-  const named = (release: ProwlarrRelease) => namesTorrent?.(release) ?? false
+  const torrentId = trackerTorrentId(source.page)
+  const named = torrentId ? linksToTorrent(torrentId) : () => false
   const expected = totalBytes(source.files)
   const sameSize = (release: ProwlarrRelease) =>
     release.size !== null && Math.abs(release.size - expected) <= Math.max(1024, expected * 0.0005)
@@ -189,7 +188,7 @@ async function findTorrent(
     settings,
     context.titles.slice(0, TITLE_LIMIT),
     indexers.map(indexer => indexer.id),
-    namesTorrent,
+    torrentId ? named : null,
     fetchImpl,
   )
   // The tracker's own torrent ID is checked first; a torrent of the same size is the fallback.
