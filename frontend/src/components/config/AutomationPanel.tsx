@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, use } from 'react'
 import { DEFAULT_ARR_TAGS, type ArrTagKey } from '../../../../shared/settings'
 import Icon from '../Icons'
 import { buttonBase, cx } from '../../styles'
@@ -7,6 +7,7 @@ import type { ScanSchedule } from '../../types'
 import { CopyRow, Field, subheading, ToggleRow } from './parts'
 import { ScheduleEditor } from './ScheduleEditor'
 import { SettingsPanel } from './SettingsTabs'
+import { UnsavedChanges } from './unsaved-changes'
 
 /** The status tags in the order a person reads them, with what each one means on a title. */
 const TAG_FIELDS: [ArrTagKey, string, string][] = [
@@ -38,13 +39,41 @@ interface Props {
   /** A webhook-triggered scan waiting to start, in words, or null when none is queued. */
   queuedWebhookScan: string | null
   scanDisabled: boolean
-  /** The draft has unsaved changes, so the saved tags cannot be removed yet. */
-  dirty: boolean
   removingTags: boolean
   set: DraftSetter
   onScheduleChange: (changes: Partial<ScanSchedule>) => void
   onRunScan: () => void
   onRemoveTags: () => void
+}
+
+/**
+ * Removes the saved status tags from every title. It follows the draft's unsaved changes, during which the saved tags
+ * cannot be removed, on its own: the panel around it does not re-render when they come and go.
+ */
+function RemoveTags({ removing, onRemove }: { removing: boolean; onRemove: () => void }) {
+  const unsaved = use(UnsavedChanges)
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2" data-follows-draft="">
+      <button
+        type="button"
+        className={cx(buttonBase, 'border-line bg-panel text-ink hover:bg-panel-raised')}
+        disabled={removing || unsaved}
+        onClick={onRemove}
+      >
+        {removing ? (
+          <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current motion-reduce:animate-none" />
+        ) : (
+          <Icon name="trash" size={15} />
+        )}
+        {removing ? 'Removing tags…' : 'Remove these tags from all titles'}
+      </button>
+      <span className="min-w-0 flex-1 basis-56 text-xs text-muted">
+        {unsaved
+          ? 'Save your changes before removing tags.'
+          : 'Turning the tags off leaves existing tags in place until you remove them.'}
+      </span>
+    </div>
+  )
 }
 
 /** Scheduled scans, status tags in Sonarr and Radarr, and the webhooks that start scans. */
@@ -58,7 +87,6 @@ function AutomationPanel({
   nextCheck,
   queuedWebhookScan,
   scanDisabled,
-  dirty,
   removingTags,
   set,
   onScheduleChange,
@@ -105,26 +133,7 @@ function AutomationPanel({
             ))}
           </div>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-ink hover:bg-panel-raised')}
-            disabled={removingTags || dirty}
-            onClick={onRemoveTags}
-          >
-            {removingTags ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current motion-reduce:animate-none" />
-            ) : (
-              <Icon name="trash" size={15} />
-            )}
-            {removingTags ? 'Removing tags…' : 'Remove these tags from all titles'}
-          </button>
-          <span className="min-w-0 flex-1 basis-56 text-xs text-muted">
-            {dirty
-              ? 'Save your changes before removing tags.'
-              : 'Turning the tags off leaves existing tags in place until you remove them.'}
-          </span>
-        </div>
+        <RemoveTags removing={removingTags} onRemove={onRemoveTags} />
       </div>
       <div className="border-t border-line pt-6">
         <h3 className={subheading}>Incoming webhooks</h3>

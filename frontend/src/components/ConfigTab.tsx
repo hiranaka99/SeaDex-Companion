@@ -20,6 +20,7 @@ import NotificationsPanel, { NOTIFICATIONS_FIELDS } from './config/Notifications
 import AutomationPanel, { AUTOMATION_FIELDS } from './config/AutomationPanel'
 import GeneralPanel, { GENERAL_FIELDS } from './config/GeneralPanel'
 import MaintenancePanel from './config/MaintenancePanel'
+import { UnsavedChanges } from './config/unsaved-changes'
 import { connectionOf, useConnectionTests } from '../useConnectionTests'
 import { useProwlarrSearchStatus } from '../useProwlarrCoverage'
 import { useShallowStable, useStableCallback } from '../useStable'
@@ -136,11 +137,18 @@ function ConfigTab({
   const toast = useToast()
   const tests = useConnectionTests(form, clearedSecrets)
   const { connections, connection, testingAll, test, failed } = tests
-  // Read again after a scan and after a background search, which both change what is left to search.
+  // Read again when the results change and after a background search, which both change what is left to search, and
+  // when asked. A running scan changes the results after every title, so it counts as one change, read once it ends.
+  const [searchStatusRefreshes, setSearchStatusRefreshes] = useState(0)
+  const refreshSearchStatus = useCallback(() => setSearchStatusRefreshes(count => count + 1), [])
   const searchStatus = useProwlarrSearchStatus(
     config,
     active && settingsTab === 'downloads',
-    JSON.stringify([status.last_run, Boolean(status.usenet_prefetch?.running)]),
+    JSON.stringify([
+      status.running ? null : status.results_revision,
+      Boolean(status.usenet_prefetch?.running),
+      searchStatusRefreshes,
+    ]),
   )
 
   useEffect(() => {
@@ -605,88 +613,90 @@ function ConfigTab({
         }}
       >
         <fieldset disabled={saving} className="configuration-disclosures m-0 min-w-0 border-0 p-0">
-          <LibraryPanel
-            base={formId}
-            active={settingsTab === 'library'}
-            draft={libraryDraft}
-            configured={libraryConfigured}
-            connections={connections}
-            guidedSetup={guidedSetup}
-            librarySource={librarySource}
-            torrentShown={torrentShown}
-            usenetShown={usenetShown}
-            onLibrarySource={setLibrarySource}
-            set={set}
-            onClearSecret={setPendingClear}
-            onTest={test}
-            loadScopeOptions={loadScopeOptions}
-            updateInstance={updateInstance}
-            addInstance={addInstance}
-            removeInstance={removeInstance}
-          />
-          <DownloadsPanel
-            base={formId}
-            active={settingsTab === 'downloads'}
-            draft={downloadsDraft}
-            configured={configured}
-            connections={connections}
-            searchStatus={searchStatus}
-            set={set}
-            onClearSecret={setPendingClear}
-            onTest={test}
-          />
-          <PreferencesPanel
-            base={formId}
-            active={settingsTab === 'preferences'}
-            draft={preferencesDraft}
-            knownTrackers={knownTrackers}
-            set={set}
-          />
-          <NotificationsPanel
-            base={formId}
-            active={settingsTab === 'notifications'}
-            draft={notificationsDraft}
-            configured={configured.discord}
-            connection={connectionOf(connections, 'discord')}
-            set={set}
-            onClearSecret={setPendingClear}
-            onTest={test}
-          />
-          <AutomationPanel
-            base={formId}
-            active={settingsTab === 'automation'}
-            draft={automationDraft}
-            schedule={schedule}
-            scheduleErrors={scheduleProblems}
-            tagProblems={tagProblems}
-            nextCheck={status.next_check}
-            queuedWebhookScan={queuedWebhookScan}
-            scanDisabled={scanDisabled}
-            dirty={dirty}
-            removingTags={removingTags}
-            set={set}
-            onScheduleChange={setSchedule}
-            onRunScan={onRunScan}
-            onRemoveTags={openRemoveTags}
-          />
-          <GeneralPanel
-            base={formId}
-            active={settingsTab === 'general'}
-            draft={generalDraft}
-            savedFormat={config.datetime_format}
-            lastRun={status.last_run}
-            username={username}
-            set={set}
-            onAccountUpdated={onAccountUpdated}
-          />
-          <MaintenancePanel
-            base={formId}
-            active={settingsTab === 'maintenance'}
-            scannedData={scannedData}
-            cacheInvalid={cacheInvalid}
-            clearingData={clearingData}
-            onClearData={openClearData}
-          />
+          <UnsavedChanges value={dirty}>
+            <LibraryPanel
+              base={formId}
+              active={settingsTab === 'library'}
+              draft={libraryDraft}
+              configured={libraryConfigured}
+              connections={connections}
+              guidedSetup={guidedSetup}
+              librarySource={librarySource}
+              torrentShown={torrentShown}
+              usenetShown={usenetShown}
+              onLibrarySource={setLibrarySource}
+              set={set}
+              onClearSecret={setPendingClear}
+              onTest={test}
+              loadScopeOptions={loadScopeOptions}
+              updateInstance={updateInstance}
+              addInstance={addInstance}
+              removeInstance={removeInstance}
+            />
+            <DownloadsPanel
+              base={formId}
+              active={settingsTab === 'downloads'}
+              draft={downloadsDraft}
+              configured={configured}
+              connections={connections}
+              searchStatus={searchStatus}
+              onRefreshSearchStatus={refreshSearchStatus}
+              set={set}
+              onClearSecret={setPendingClear}
+              onTest={test}
+            />
+            <PreferencesPanel
+              base={formId}
+              active={settingsTab === 'preferences'}
+              draft={preferencesDraft}
+              knownTrackers={knownTrackers}
+              set={set}
+            />
+            <NotificationsPanel
+              base={formId}
+              active={settingsTab === 'notifications'}
+              draft={notificationsDraft}
+              configured={configured.discord}
+              connection={connectionOf(connections, 'discord')}
+              set={set}
+              onClearSecret={setPendingClear}
+              onTest={test}
+            />
+            <AutomationPanel
+              base={formId}
+              active={settingsTab === 'automation'}
+              draft={automationDraft}
+              schedule={schedule}
+              scheduleErrors={scheduleProblems}
+              tagProblems={tagProblems}
+              nextCheck={status.next_check}
+              queuedWebhookScan={queuedWebhookScan}
+              scanDisabled={scanDisabled}
+              removingTags={removingTags}
+              set={set}
+              onScheduleChange={setSchedule}
+              onRunScan={onRunScan}
+              onRemoveTags={openRemoveTags}
+            />
+            <GeneralPanel
+              base={formId}
+              active={settingsTab === 'general'}
+              draft={generalDraft}
+              savedFormat={config.datetime_format}
+              lastRun={status.last_run}
+              username={username}
+              set={set}
+              onAccountUpdated={onAccountUpdated}
+            />
+            <MaintenancePanel
+              base={formId}
+              active={settingsTab === 'maintenance'}
+              scannedData={scannedData}
+              cacheInvalid={cacheInvalid}
+              clearingData={clearingData}
+              onClearData={openClearData}
+            />
+          </UnsavedChanges>
         </fieldset>
       </form>
       {active && (footerTarget ? createPortal(saveControls, footerTarget) : saveControls)}
