@@ -1,5 +1,5 @@
 import { errorMessage } from '../../shared/errors.js'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import TopBar from './components/TopBar'
 import AnimeTab from './components/AnimeTab'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -12,6 +12,7 @@ import * as api from './api'
 import { useBulkOperation, useBulkReviewRequest } from './useBulkOperation'
 import { useHashTab } from './useHashTab'
 import { useLibraryData } from './useLibraryData'
+import { getStatusUpdatedAt, subscribeStatusUpdatedAt } from './status-poll'
 import { useProwlarrCoverage } from './useProwlarrCoverage'
 import { useSidebar } from './useSidebar'
 import { whenIdle } from './deferred'
@@ -25,6 +26,12 @@ const pageLoading = (
     Loading…
   </p>
 )
+
+/** The mobile "Updated …" line, the only part of the shell that re-renders on every status poll. */
+function StatusUpdatedAt() {
+  const updatedAt = useSyncExternalStore(subscribeStatusUpdatedAt, getStatusUpdatedAt)
+  return updatedAt && <span>Updated {updatedAt.toLocaleTimeString()}</span>
+}
 
 interface AuthenticatedAppProps {
   username: string
@@ -64,36 +71,53 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     },
     [changeTab],
   )
-  const openConfig = () => changeTab('config')
+  // Every callback handed to the top bar, the pages and the cards keeps its identity across renders, so a poll or
+  // progress tick that re-renders this shell does not re-render them.
+  const openConfig = useCallback(() => changeTab('config'), [changeTab])
+  const openLibrary = useCallback(() => changeTab('anime'), [changeTab])
+  const openLog = useCallback(() => changeTab('log'), [changeTab])
+  const openFilteredLibrary = useCallback(
+    (filter: LibraryFilterRequest) => {
+      setLibraryFilter(current => ({ ...filter, id: (current?.id ?? 0) + 1 }))
+      changeTab('anime')
+    },
+    [changeTab],
+  )
 
+  // Read when a scan is asked for, so the scan callback need not change whenever an operation starts or ends.
+  const busyNow = useRef(busy)
+  useEffect(() => {
+    busyNow.current = busy
+  }, [busy])
   const { startScan } = library
-  const handleScan = useCallback(async () => {
-    if (busy) return
-    try {
-      await startScan()
-    } catch (error) {
-      toast.show('Could not start scan: ' + errorMessage(error), 'error')
-    }
-  }, [busy, startScan, toast])
+  const runScan = useCallback(() => {
+    if (busyNow.current) return
+    startScan().catch((error: unknown) => toast.show('Could not start scan: ' + errorMessage(error), 'error'))
+  }, [startScan, toast])
 
-  const handleCancelScan = async () => {
-    try {
-      await api.cancelScan()
-      toast.show('Cancelling scan…', 'info')
-    } catch (error) {
-      toast.show(`Could not cancel scan: ${errorMessage(error)}`, 'error')
-    }
-  }
+  const cancelScan = useCallback(() => {
+    api.cancelScan().then(
+      () => toast.show('Cancelling scan…', 'info'),
+      (error: unknown) => toast.show(`Could not cancel scan: ${errorMessage(error)}`, 'error'),
+    )
+  }, [toast])
 
-  const operations = {
-    status,
-    scanCompleted,
-    scanCancelledDismissed,
-    onCancelScan: () => void handleCancelScan(),
-    onRetryScan: () => void handleScan(),
-    onOpenConfig: openConfig,
-    onDismissScan: library.dismissScan,
-  }
+  const { reloadResults, loadConfig, dismissScan } = library
+  const reloadShownResults = useCallback(() => void reloadResults(), [reloadResults])
+  const retryConfig = useCallback(() => void loadConfig(), [loadConfig])
+
+  const operations = useMemo(
+    () => ({
+      status,
+      scanCompleted,
+      scanCancelledDismissed,
+      onCancelScan: cancelScan,
+      onRetryScan: runScan,
+      onOpenConfig: openConfig,
+      onDismissScan: dismissScan,
+    }),
+    [status, scanCompleted, scanCancelledDismissed, cancelScan, runScan, openConfig, dismissScan],
+  )
 
   return (
     <div
@@ -116,7 +140,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
           className={`app-scroll-pane app-scrollbar relative min-h-0 flex-1 overflow-y-auto px-8 max-[1200px]:px-6 max-[900px]:px-4 ${tab === 'config' ? 'pb-4' : 'pb-14 mobile-content-clearance'} ${tab === 'log' ? 'log-main-pane' : ''}`}
         >
           <div className={`app-content pt-7 ${tab === 'log' ? 'flex h-full min-h-0 flex-col' : ''}`}>
-            <OperationCenter {...operations} onOpenLibrary={() => changeTab('anime')} />
+            <OperationCenter {...operations} onOpenLibrary={openLibrary} />
             <div
               className="connection-status mb-4 hidden shrink-0 flex-wrap items-center gap-3 text-xs text-muted max-[900px]:flex"
               role={library.statusError ? 'alert' : undefined}
@@ -135,7 +159,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   </button>
                 </>
               ) : (
-                library.lastStatusUpdate && <span>Updated {library.lastStatusUpdate.toLocaleTimeString()}</span>
+                <StatusUpdatedAt />
               )}
             </div>
             <div hidden={tab !== 'anime'}>
@@ -150,10 +174,10 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   config={libraryConfig}
                   scanStatus={status}
                   lastRun={library.lastRun}
-                  onScan={() => void handleScan()}
+                  onScan={runScan}
                   loading={library.resultsLoading}
                   loadError={library.resultsError}
-                  onReloadResults={() => void library.reloadResults()}
+                  onReloadResults={reloadShownResults}
                   onOpenConfig={openConfig}
                   scanNoticeVisible={isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)}
                   onResultsChanged={library.reloadResults}
@@ -173,13 +197,10 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       resultsLoading={library.resultsLoading}
                       resultsError={library.resultsError}
                       scanDisabled={busy}
-                      onScan={() => void handleScan()}
+                      onScan={runScan}
                       onOpenResult={handleOpenHistoryResult}
-                      onOpenLibrary={filter => {
-                        setLibraryFilter(current => ({ ...filter, id: (current?.id ?? 0) + 1 }))
-                        changeTab('anime')
-                      }}
-                      onOpenLog={() => changeTab('log')}
+                      onOpenLibrary={openFilteredLibrary}
+                      onOpenLog={openLog}
                     />
                   </Suspense>
                 </ErrorBoundary>
@@ -196,12 +217,12 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       scanDisabled={busy}
                       footerTarget={configFooterTarget}
                       loadError={library.configError}
-                      onRetry={() => void library.loadConfig()}
+                      onRetry={retryConfig}
                       config={config}
                       status={status}
                       username={username}
                       results={library.results}
-                      onRunScan={() => void handleScan()}
+                      onRunScan={runScan}
                       onAccountUpdated={onAccountUpdated}
                       onSaved={library.applySavedConfig}
                       onScannedDataCleared={library.clearResults}
@@ -263,6 +284,12 @@ export default function App() {
     }
   }, [refreshAuth])
 
+  const openLogout = useCallback(() => setLogoutOpen(true), [])
+  const updateAccount = useCallback(
+    (username: string) => setAuth(current => (current ? { ...current, username } : current)),
+    [],
+  )
+
   const handleLogout = async () => {
     try {
       await api.logout()
@@ -305,8 +332,8 @@ export default function App() {
     <>
       <AuthenticatedApp
         username={auth.username || 'Administrator'}
-        onLogout={() => setLogoutOpen(true)}
-        onAccountUpdated={username => setAuth(current => (current ? { ...current, username } : current))}
+        onLogout={openLogout}
+        onAccountUpdated={updateAccount}
       />
       <ConfirmDialog
         open={logoutOpen}
