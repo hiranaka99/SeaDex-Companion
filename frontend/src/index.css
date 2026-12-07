@@ -159,6 +159,7 @@
 
 /* Drag handle: a quiet hit strip on the sidebar seam, lit only while aimed at. */
 .sidebar-resize {
+  left: calc(var(--sidebar) - 3px);
   cursor: col-resize;
 }
 .sidebar-resize::after {
@@ -866,6 +867,8 @@ details[open] > summary .disclosure-chevron {
   }
 }
 .library-card-readable {
+  /* The browser lays out each card's contents on their own, so a change inside one card does not relayout the others. */
+  contain: layout style;
   transition:
     opacity 180ms ease-out,
     border-color 140ms ease-out;

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { setSidebarDragging, trackSidebarShell } from './sidebar-motion'
 
 const COLLAPSED_KEY = 'seadex-sidebar-collapsed'
 const WIDTH_KEY = 'seadex-sidebar-width'
@@ -32,11 +33,20 @@ function readWidth(): number {
   return Number.isFinite(value) && value >= SIDEBAR_MIN && value <= SIDEBAR_MAX ? value : SIDEBAR_DEFAULT
 }
 
-/** Collapsed state and width of the sidebar, with the pointer and keyboard handlers of its resize handle. */
+/**
+ * Collapsed state and width of the sidebar, with the pointer and keyboard handlers of its resize handle.
+ * `shellRef` goes on the element whose `--sidebar` variable sizes the sidebar: a drag moves that variable directly
+ * and updates the state only on release, so the app does not re-render on every pointer move.
+ */
 export function useSidebar() {
   const [collapsed, setCollapsed] = useState(() => readPreference(COLLAPSED_KEY) === '1')
   const [expandedWidth, setExpandedWidth] = useState(readWidth)
-  const drag = useRef<{ startX: number; startWidth: number } | null>(null)
+  const drag = useRef<{ startX: number; startWidth: number; width: number } | null>(null)
+  const shell = useRef<HTMLElement | null>(null)
+  const shellRef = useCallback((element: HTMLElement | null) => {
+    shell.current = element
+    return element ? trackSidebarShell(element) : undefined
+  }, [])
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed(previous => {
@@ -53,34 +63,42 @@ export function useSidebar() {
     })
   }
 
+  function endDrag(event: PointerEvent<HTMLDivElement>) {
+    const current = drag.current
+    if (!current) return
+    drag.current = null
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      /* capture may already be gone */
+    }
+    document.documentElement.classList.remove('sidebar-resizing')
+    // The width is saved once the drag ends, not on every pointer move.
+    savePreference(WIDTH_KEY, String(current.width))
+    setExpandedWidth(current.width)
+    setSidebarDragging(false)
+  }
+
   const resizeHandlers = {
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
-      drag.current = { startX: event.clientX, startWidth: expandedWidth }
+      drag.current = { startX: event.clientX, startWidth: expandedWidth, width: expandedWidth }
       try {
         event.currentTarget.setPointerCapture(event.pointerId)
       } catch {
         /* synthetic or already-released pointers */
       }
       document.documentElement.classList.add('sidebar-resizing')
+      setSidebarDragging(true)
     },
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
-      if (drag.current) setExpandedWidth(clamp(drag.current.startWidth + event.clientX - drag.current.startX))
+      const current = drag.current
+      if (!current) return
+      current.width = clamp(current.startWidth + event.clientX - current.startX)
+      shell.current?.style.setProperty('--sidebar', `${current.width}px`)
+      event.currentTarget.setAttribute('aria-valuenow', String(current.width))
     },
-    onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
-      if (!drag.current) return
-      drag.current = null
-      try {
-        event.currentTarget.releasePointerCapture(event.pointerId)
-      } catch {
-        /* capture may already be gone */
-      }
-      document.documentElement.classList.remove('sidebar-resizing')
-      // The width is saved once the drag ends, not on every pointer move.
-      setExpandedWidth(current => {
-        savePreference(WIDTH_KEY, String(current))
-        return current
-      })
-    },
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
       const deltas: Record<string, number> = {
         ArrowLeft: -KEYBOARD_STEP,
@@ -99,6 +117,7 @@ export function useSidebar() {
     toggleCollapsed,
     expandedWidth,
     width: collapsed ? SIDEBAR_COLLAPSED : expandedWidth,
+    shellRef,
     resizeHandlers,
   }
 }
