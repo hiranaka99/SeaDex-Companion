@@ -4,12 +4,12 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { qbEndpointId, sabEndpoint } from '../server/client-identity.js'
 import { downloadClients } from '../server/download-clients.js'
-import { cancelRecords, collectDownloadProgress } from '../server/download-progress.js'
+import { cancelRecords, collectDownloadProgress, controlRecord } from '../server/download-progress.js'
 import { addDownloadRecord, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import type { Config } from '../server/types.js'
 import { baseConfig, purgeTestDataDir, QB, SAB } from './support/download-fixtures.js'
-import { countLedgerWrites } from './support/ledger.js'
+import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
 
 interface FakeClients {
   /** Torrents qBittorrent holds, by hash. */
@@ -264,4 +264,51 @@ test('cancelling a confirmed missing download alongside live ones only stops tra
   assert.equal(sent.length, 1)
   assert.equal(sent[0].body.get('hashes'), live.source_hash, 'The missing download is never sent to the client')
   assert.ok(findDownloadRecord(gone.id)?.removed_at)
+})
+
+test('a cancellation whose ledger write fails reports every removal as failed and keeps each record tracked', async () => {
+  const fake = installClients()
+  const config = baseConfig()
+  const torrents = Array.from({ length: 2 }, (_, index) => addTorrent(config, fake, index + 1))
+  const kept = addNzb(config, fake, 1)
+  fake.sabKeeps.add(kept.native_id)
+  // The first read records each download's phase, so the cancellation's read has nothing to write.
+  await collectDownloadProgress(config, downloadClients(config))
+
+  const result = await withFailingLedgerWrites(() =>
+    cancelRecords(
+      config,
+      [...torrents, kept].map(record => record.id),
+      false,
+      downloadClients(config),
+    ),
+  )
+
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.removed, [])
+  const errors = new Map(result.failures.map(failure => [failure.record_id, failure.error]))
+  assert.equal(errors.size, 3)
+  assert.match(errors.get(kept.id)!, /still in the SABnzbd queue/, 'A removal the client refused says so')
+  for (const record of torrents) {
+    assert.match(
+      errors.get(record.id)!,
+      /^Removed from the client, but the removal could not be saved: ledger disk full/,
+    )
+    assert.equal(findDownloadRecord(record.id)?.removed_at, undefined)
+  }
+  assert.equal(fake.torrents.size, 0, 'The client removals went ahead')
+})
+
+test('a single Remove whose ledger write fails rejects and keeps the record tracked', async () => {
+  const fake = installClients()
+  const config = baseConfig({ sabnzbd_url: '', sabnzbd_key: '' })
+  const torrent = addTorrent(config, fake, 1)
+  await collectDownloadProgress(config, downloadClients(config))
+
+  await assert.rejects(
+    withFailingLedgerWrites(() => controlRecord(config, torrent.id, 'remove', false, downloadClients(config))),
+    /ledger disk full/,
+  )
+  assert.equal(findDownloadRecord(torrent.id)?.removed_at, undefined)
+  assert.equal(fake.torrents.size, 0)
 })

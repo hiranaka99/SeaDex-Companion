@@ -195,6 +195,35 @@ test('torrent records are keyed by hash, idempotent, and re-adding clears the re
   assert.equal(findTorrentRecord(h1)!.category, 'anime', 'The fresh add replaces the record fields')
 })
 
+test('a new record keeps copies of what it was given, so the caller’s objects stay its own', () => {
+  cleanLedger()
+  const input: NewDownloadRecord = {
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    endpoint,
+    native_id: 'nzo-copy',
+    state: 'accepted',
+    source_hash: h2,
+    category: 'anime',
+    provider: 'animetosho',
+    proof: 'exact',
+    scope: ['a.mkv'],
+    card: { title: 'Show', season: 1, part: '', release_group: 'Group', tracker: 'Nyaa', size: 1 },
+    labels: ['upgrade'],
+    rows: [{ key: 'row-a', release: 0 }],
+    library: [{ key: 'row-a', season: 1, part: '', group: 'Group' }],
+  }
+  const added = addDownloadRecord(input)
+  for (const value of [input, input.scope, input.card, input.labels, input.rows, input.rows![0], input.library])
+    assert.equal(Object.isFrozen(value), false, 'The ledger freezes only its own copies')
+  input.card!.title = 'Changed'
+  input.scope!.push('b.mkv')
+  input.rows![0].release = 9
+  assert.equal(findDownloadRecord(added.id)!.card?.title, 'Show')
+  assert.deepEqual(findDownloadRecord(added.id)!.scope, ['a.mkv'])
+  assert.deepEqual(downloadRows(added.id), [{ key: 'row-a', release: 0 }])
+})
+
 test('acquisition lookups are protocol-filtered and skip removed records', () => {
   cleanLedger()
   addDownloadRecord({

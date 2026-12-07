@@ -895,7 +895,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
   assert.equal(w.view().locked, true)
 })
 
-test('rows read by title, season and cour, while the batch keeps the order of the results', async () => {
+test('rows read by title, season and part, while the batch keeps the order of the results', async () => {
   const results = [
     season('zeta', [release()], { title: 'Zeta' }),
     season('alpha-2', [release()], { title: 'alpha', season: 2 }),

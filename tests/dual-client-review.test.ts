@@ -1,6 +1,7 @@
 // Setups running qBittorrent and SABnzbd together: review, free space and connection tests ask both at once, and
 // what they answer comes out in the same torrent-before-Usenet order as when they were asked one after the other.
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { saveSettings } from '../server/config-service.js'
 import type {
@@ -31,8 +32,6 @@ import {
   type RouterState,
 } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
-
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
  * Holds a client's call of a stage until the other client calls the same stage, or until 250 ms pass. `met` names
@@ -84,17 +83,17 @@ function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof mee
           },
         }
       },
-      async presence(records, sourceHashes) {
+      async presence(records, sources) {
         await arrive('presence')
-        return await client.presence(records, sourceHashes)
+        return await client.presence(records, sources)
       },
       async unknownCategories(categories) {
         await arrive('unknownCategories')
         return (await client.unknownCategories?.(categories)) ?? null
       },
-      async diskChecks(units) {
+      async diskChecks(units, presence) {
         await arrive('diskChecks')
-        return await client.diskChecks(units)
+        return await client.diskChecks(units, presence)
       },
       async freeSpace(categories) {
         await arrive('freeSpace')
@@ -374,6 +373,74 @@ test('the SABnzbd connection test sends its version, key and category reads at o
   globalThis.fetch = rejected.fetchImpl
   try {
     await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), /full API key/)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('the SABnzbd connection test reports each failing read in the words it used before the reads ran at once', async () => {
+  const original = globalThis.fetch
+  const cases: [string, (mode: string | null) => Response, string | RegExp][] = [
+    [
+      'an unreachable server',
+      mode => {
+        if (mode === 'version') throw new TypeError('fetch failed')
+        if (mode === 'get_cats') throw new TypeError('fetch failed')
+        return Response.json({ queue: { slots: [] } })
+      },
+      /Could not reach SABnzbd: /,
+    ],
+    [
+      'a failed version check, though the category read failed too',
+      mode => {
+        if (mode === 'version') return Response.json({}, { status: 503 })
+        if (mode === 'get_cats') return Response.json({}, { status: 503 })
+        return Response.json({ queue: { slots: [] } })
+      },
+      'SABnzbd version check failed (HTTP 503)',
+    ],
+    [
+      'a failed key check',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime', 'radarr-anime'] })
+        return Response.json({}, { status: 500 })
+      },
+      'SABnzbd API key check failed (HTTP 500)',
+    ],
+    [
+      'a category list answered with an error',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') return new Response('busy', { status: 500 })
+        return Response.json({ queue: { slots: [] } })
+      },
+      'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories',
+    ],
+    [
+      'a category list that could not be reached',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') throw new TypeError('fetch failed')
+        return Response.json({ queue: { slots: [] } })
+      },
+      'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories',
+    ],
+    [
+      'a missing category',
+      mode => {
+        if (mode === 'version') return Response.json({ version: '4.3.0' })
+        if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime'] })
+        return Response.json({ queue: { slots: [] } })
+      },
+      /Connected to SABnzbd 4.3.0, but it has no category named "radarr-anime"/,
+    ],
+  ]
+  try {
+    for (const [name, answer, message] of cases) {
+      globalThis.fetch = async (input: RequestInfo | URL) => answer(new URL(String(input)).searchParams.get('mode'))
+      await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), { message }, name)
+    }
   } finally {
     globalThis.fetch = original
   }

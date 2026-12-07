@@ -1,5 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
+import { forEachBounded, settleAll } from './concurrency.js'
+import type { RemovalOutcome } from './download-client-types.js'
 // Authenticated SABnzbd API client (https://sabnzbd.org/wiki/configuration/5.1/api).
 // Every read and control targets explicit nzo_ids; the API never sends the
 // broad forms (`value=all|failed|completed`, category purges, global
@@ -522,20 +524,18 @@ export async function sabTestConnection(
     )
   // mode=version needs no API key. A targeted authenticated queue read proves the key has full API access; an
   // add-only NZB key answers it with `API Key Incorrect`. Both are read at once; the version answer is judged first.
-  const [versionRead, queueRead] = await Promise.allSettled([
+  const [versionRead, queueRead] = await settleAll([
     read({ mode: 'version', output: 'json' }),
     read({ ...keyParams(settings), mode: 'queue', limit: '1' }),
   ])
-  if (versionRead.status === 'rejected') throw versionRead.reason
-  const versionResult = versionRead.value
+  const versionResult = versionRead()
   const versionText = providerErrorText(versionResult.payload, settings.apiKey)
   if (versionText) throw new SabnzbdError(`Could not reach SABnzbd: ${versionText}`)
   if (!versionResult.ok) throw new SabnzbdError(`SABnzbd version check failed (HTTP ${versionResult.status})`)
   const version = isRecord(versionResult.payload) ? text(versionResult.payload.version).trim() : ''
   if (version === '') throw new SabnzbdError('SABnzbd responded without reporting a version')
 
-  if (queueRead.status === 'rejected') throw queueRead.reason
-  const queueResult = queueRead.value
+  const queueResult = queueRead()
   const keyText = providerErrorText(queueResult.payload, settings.apiKey)
   if (keyText) {
     if (isApiKeyRejection(keyText)) throw new SabnzbdAuthError(AUTH_KEY_MESSAGE)
@@ -686,29 +686,21 @@ export interface SabDeletion {
 /** Delete requests sent to SABnzbd at once during a bulk removal. */
 const DELETE_CONCURRENCY = 4
 
-/** How one deletion of a batch ended. */
-export type SabDeletionOutcome = { ok: true } | { ok: false; error: unknown }
-
 /** Runs `work` on every item, at most `limit` at a time, and reports how each ended, in item order. */
 async function settleBounded<T>(
   items: T[],
   limit: number,
   work: (item: T) => Promise<void>,
-): Promise<SabDeletionOutcome[]> {
-  const outcomes: SabDeletionOutcome[] = []
-  let next = 0
-  const lane = async () => {
-    while (next < items.length) {
-      const index = next++
-      try {
-        await work(items[index])
-        outcomes[index] = { ok: true }
-      } catch (error) {
-        outcomes[index] = { ok: false, error }
-      }
+): Promise<RemovalOutcome[]> {
+  const outcomes: RemovalOutcome[] = []
+  await forEachBounded(items, limit, async (item, index) => {
+    try {
+      await work(item)
+      outcomes[index] = { ok: true }
+    } catch (error) {
+      outcomes[index] = { ok: false, error }
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
+  })
   return outcomes
 }
 
@@ -742,7 +734,7 @@ export async function sabDeleteJobs(
   settings: SabnzbdSettings,
   deletions: SabDeletion[],
   fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<SabDeletionOutcome[]> {
+): Promise<RemovalOutcome[]> {
   const sent = await settleBounded(deletions, DELETE_CONCURRENCY, ({ nzoId, queue, delFiles }) =>
     queue
       ? runControl(
@@ -767,7 +759,7 @@ export async function sabDeleteJobs(
       (error: unknown) => ({ error }),
     )
   const [inQueue, inHistory] = await Promise.all([remaining(true), remaining(false)])
-  return deletions.map(({ nzoId, queue }, index): SabDeletionOutcome => {
+  return deletions.map(({ nzoId, queue }, index): RemovalOutcome => {
     const left = queue ? inQueue : inHistory
     if (!sent[index].ok) return sent[index]
     if ('error' in left) return { ok: false, error: left.error }

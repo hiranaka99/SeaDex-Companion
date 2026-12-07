@@ -226,7 +226,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
    * What the client holds of the owned records and the wanted sources, for duplicate protection while reviewing.
    * The client may answer about those only. Never throws.
    */
-  presence(records: OwnedDownloadRecord[], sourceHashes: string[]): Promise<ClientPresence>
+  presence(records: OwnedDownloadRecord[], sources: string[]): Promise<ClientPresence>
   /** Turns the selected releases this client sends into its units: deduplicated, sized and scoped. */
   planUnits(rows: UnitRow[], review: UnitReview): Promise<UnitPlan<U>>
   /** What the ledger keeps about a unit beyond what every unit carries. */
@@ -244,7 +244,11 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
    * Clients without it remove one job at a time.
    */
   removeMany?(removals: JobRemoval[]): Promise<RemovalOutcome[]>
-  diskChecks(units: U[]): Promise<DiskSpaceCheck[]>
+  /**
+   * Free space where the units would land. `presence` is this client's answer to the same review's presence stage, so
+   * a client may reuse what the reads behind it reported instead of reading again.
+   */
+  diskChecks(units: U[], presence: ClientPresence): Promise<DiskSpaceCheck[]>
   /** Free space for the configured destinations of this client; empty when unconfigured, failures reported as entries. */
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>
   /** Categories the client does not know, or null when its list could not be read. */

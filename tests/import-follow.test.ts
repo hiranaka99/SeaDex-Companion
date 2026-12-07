@@ -34,7 +34,7 @@ import { testUsenetRuntime } from './support/usenet-runtime.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
-import { countLedgerWrites } from './support/ledger.js'
+import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
 
 const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
 const cleanLedger = () => {
@@ -301,6 +301,22 @@ test('a follow-up pass over several downloads writes the ledger once', async () 
   state.now += 3 * MINUTE
   const { writes } = await countLedgerWrites(() => tick())
   assert.equal(writes, 1, 'Both rescans are recorded together')
+  for (const download of downloads) assert.equal(tracking(download.id).rescans, 1)
+})
+
+test('a follow-up pass whose ledger write fails requests no rescan, so the next pass requests each once', async () => {
+  const { state, tick } = harness(Date.now())
+  const downloads = [record(), record({ source_hash: 'b'.repeat(40) })]
+  for (const download of downloads) setDownloadPhase(download.id, 'complete')
+  state.now += 3 * MINUTE
+  await assert.rejects(
+    withFailingLedgerWrites(() => tick()),
+    /ledger disk full/,
+  )
+  assert.deepEqual(state.scans, [], 'A rescan the ledger could not record is not requested')
+  for (const download of downloads) assert.equal(tracking(download.id).rescans, undefined)
+  await tick()
+  assert.deepEqual(state.scans, ['sonarr:10', 'sonarr:10'], 'Each download asks for its rescan once')
   for (const download of downloads) assert.equal(tracking(download.id).rescans, 1)
 })
 

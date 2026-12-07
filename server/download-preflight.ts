@@ -31,6 +31,7 @@ import type {
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
 import { searchContext } from './private-sources.js'
+import { settleAll } from './concurrency.js'
 
 /** What a review resolves to before it is shown or sent: the public summary, the units behind it, and the rows that survive. */
 export interface PlannedDownloads {
@@ -149,11 +150,7 @@ async function everyClient<Client, Answer>(
   clients: Client[],
   ask: (client: Client, index: number) => Promise<Answer>,
 ): Promise<Answer[]> {
-  const settled = await Promise.allSettled(clients.map((client, index) => ask(client, index)))
-  return settled.map(outcome => {
-    if (outcome.status === 'rejected') throw outcome.reason
-    return outcome.value
-  })
+  return (await settleAll(clients.map((client, index) => ask(client, index)))).map(answer => answer())
 }
 
 /** A selection that passed validation: the release it points at and how it will be sent. */
@@ -371,10 +368,14 @@ function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
   }
 }
 
-async function collectDiskChecks(clients: DownloadClients, newUnits: SubmissionUnit[]): Promise<DiskSpaceCheck[]> {
+async function collectDiskChecks(
+  clients: DownloadClients,
+  newUnits: SubmissionUnit[],
+  presenceOf: (protocol: DownloadProtocol) => ClientPresence,
+): Promise<DiskSpaceCheck[]> {
   const checks = await everyClient(Object.values(clients), async client => {
     const units = newUnits.filter(unit => unit.protocol === client.protocol)
-    return units.length ? await client.diskChecks(units) : []
+    return units.length ? await client.diskChecks(units, presenceOf(client.protocol)) : []
   })
   return checks.flat()
 }
@@ -419,14 +420,15 @@ export async function planDownloads(
   const plans = new Map<DownloadProtocol, UnitPlan>(adapters.map((client, index) => [client.protocol, planned[index]]))
   const rowSources = (row: ResolvedRow) => plans.get(row.protocol)?.sources(row) ?? []
 
-  const selectedHashes = new Set(rows.flatMap(rowSources))
-  const records = downloadRecords().filter(record => selectedHashes.has(record.source_hash))
+  const selectedSources = new Set(rows.flatMap(rowSources))
+  const records = downloadRecords().filter(record => selectedSources.has(record.source_hash))
   const unconfirmed = new Set(
     records
       .filter(record => record.state === 'acceptance_unknown' || !record.native_id)
       .map(record => record.source_hash),
   )
-  for (const row of rows) if (rowSources(row).some(hash => unconfirmed.has(hash))) blocks.add(row, 'acceptance_unknown')
+  for (const row of rows)
+    if (rowSources(row).some(source => unconfirmed.has(source))) blocks.add(row, 'acceptance_unknown')
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
   const presences = await everyClient(adapters, async (client): Promise<ClientPresence> =>
@@ -470,7 +472,7 @@ export async function planDownloads(
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
-  const disk_space = await collectDiskChecks(clients, newUnits)
+  const disk_space = await collectDiskChecks(clients, newUnits, presenceOf)
   return {
     units: all,
     selections: rows.map(row => ({

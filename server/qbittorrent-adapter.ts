@@ -192,10 +192,10 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       )
       return { jobs: new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)])), complete: true }
     },
-    async presence(records, sourceHashes) {
+    async presence(records, sources) {
       // Only the wanted torrents are asked about, so a client seeding thousands does not send its whole list.
       const wanted = [
-        ...sourceHashes,
+        ...sources,
         ...records.filter(record => record.protocol === 'torrent' && record.native_id).map(record => record.native_id),
       ]
       try {

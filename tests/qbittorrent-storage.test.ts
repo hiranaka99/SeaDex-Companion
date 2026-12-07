@@ -119,6 +119,26 @@ describe('qBittorrent storage reads', () => {
     }
   })
 
+  test('probes per-path free space again after settings are saved, as the client may have been upgraded', async t => {
+    const fake = fakeQb(t)
+    fake.freeSpaceStatus = 404
+    const unsupported = await qbGetDownloadStorage(config, [''])
+    assert.equal(unsupported[1].free_bytes, null)
+    const probes = kinds(fake, 'getFreeSpaceAtPath')
+
+    fake.freeSpaceStatus = 200
+    invalidateQbSnapshots()
+    const upgraded = await qbGetDownloadStorage(config, [''])
+    assert.ok(kinds(fake, 'getFreeSpaceAtPath') > probes, 'Saving settings forgets that the client lacked the API')
+    assert.deepEqual(
+      upgraded.map(location => [location.path, location.free_bytes]),
+      [
+        ['/downloads', 10_000],
+        ['/incomplete', 11_000],
+      ],
+    )
+  })
+
   test('serves a review and its confirmation from one storage read until it expires or settings change', async t => {
     const fake = fakeQb(t)
     const now = Date.now()

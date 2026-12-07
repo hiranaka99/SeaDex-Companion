@@ -59,6 +59,8 @@ let snapshot: Record<string, DownloadProgress> = {}
 let bySeason: DownloadsBySeason = new Map()
 let cancelable = false
 let unavailableClients: api.AllDownloadProgress['unavailable_clients']
+/** Whether the server has answered a progress read yet; until then the store knows nothing, not that nothing runs. */
+let loaded = false
 /** The answer the snapshot was built from, to tell a changed answer from a repeated one. */
 let serialized = ''
 /** Each record as last answered, so a record that did not change keeps its object. */
@@ -67,11 +69,24 @@ let timer: number | undefined
 let polling = false
 let generation = 0
 let pending: Promise<void> | undefined
+/** One control sent and not yet answered: what it is expected to leave the download as (undefined: removed). */
+interface PendingControl {
+  expected: DownloadProgress | undefined
+}
+/** The unanswered controls of one download, and what it falls back to if they all fail. */
+interface Controls {
+  /** Oldest first; the newest is what the download shows. */
+  pending: PendingControl[]
+  /** The download before its first control, then as each control answered since. */
+  confirmed: DownloadProgress | undefined
+}
 /**
- * What each download with a control still unanswered is expected to become (undefined while being removed). A read
- * answered meanwhile may have seen the client before the control reached it, so these downloads keep showing this.
+ * The downloads with a control still unanswered. A read answered meanwhile may have seen the client before the
+ * control reached it, so these downloads keep showing what their newest control is expected to leave.
  */
-const controlling = new Map<string, DownloadProgress | undefined>()
+const controlling = new Map<string, Controls>()
+/** The newest unanswered control of a download, which is what it shows. */
+const newestControl = (controls: Controls): PendingControl | undefined => controls.pending[controls.pending.length - 1]
 const emit = () => {
   for (const listener of listeners) listener()
 }
@@ -87,6 +102,8 @@ export const hasCancelableDownload = () => cancelable
  * card's downloads change with it, so no card re-renders: a reader that shows them must read them here.
  */
 export const getUnavailableClients = () => unavailableClients
+/** Whether the snapshot holds a server answer, so an empty snapshot means no downloads rather than none read yet. */
+export const downloadsLoaded = () => loaded
 
 /** A background tab reads nothing; it catches up as soon as it is shown again. */
 // `document?.hidden` would throw where `document` is not declared at all, as in the Node tests.
@@ -100,6 +117,7 @@ export function refreshDownloads(): Promise<void> {
     .getAllDownloadProgress()
     .then(all => {
       if (current !== generation) return
+      loaded = true
       // Every card reads this snapshot, so an unchanged answer keeps the same object and renders nothing.
       const next = JSON.stringify([all.downloads, all.unavailable_clients])
       if (next === serialized) return
@@ -112,8 +130,9 @@ export function refreshDownloads(): Promise<void> {
         answered.set(id, text)
         records[id] = serializedRecords.get(id) === text && snapshot[id] ? snapshot[id] : item
       }
-      for (const [id, expected] of controlling) {
+      for (const [id, controls] of controlling) {
         if (!(id in records)) continue
+        const expected = newestControl(controls)?.expected
         if (expected) records[id] = expected
         else delete records[id]
         // Not remembered as answered, so the read after the control replaces the guess.
@@ -212,6 +231,8 @@ function expectedAfter(view: DownloadProgress, action: api.DownloadAction): Down
 /**
  * Pauses, resumes or removes one download. The card shows the expected result at once; the store then adopts the
  * download as the server answers with it, or puts the download back as it was and rejects when the control failed.
+ * While a newer control of the same download is unanswered, the card keeps showing that one: an older control's
+ * answer or failure only changes what the download falls back to.
  */
 export async function controlDownload(
   recordId: string,
@@ -220,24 +241,51 @@ export async function controlDownload(
 ): Promise<void> {
   const previous = snapshot[recordId]
   discardReads()
+  let control: PendingControl | undefined
   if (previous) {
-    const expected = expectedAfter(previous, action)
-    controlling.set(recordId, expected)
-    patchDownload(recordId, expected, false)
+    control = { expected: expectedAfter(previous, action) }
+    const controls = controlling.get(recordId) ?? { pending: [], confirmed: previous }
+    controls.pending.push(control)
+    controlling.set(recordId, controls)
+    patchDownload(recordId, control.expected, false)
   }
   let result: api.DownloadControlResult
   try {
     result = await api.controlDownload(recordId, action, deleteFiles)
   } catch (error) {
-    controlling.delete(recordId)
-    discardReads()
-    // Only this download goes back; whatever else the store learned meanwhile stays.
-    if (previous) patchDownload(recordId, previous, false)
+    settleControl(recordId, control, undefined)
     throw error
   }
-  controlling.delete(recordId)
+  settleControl(recordId, control, { download: result.download ?? undefined })
+}
+
+/**
+ * Ends one control: `answer` holds the download as the server answered, none when the control failed. The download
+ * shows the newest control still unanswered, or else the last answer, or as it was before its controls.
+ */
+function settleControl(
+  recordId: string,
+  control: PendingControl | undefined,
+  answer: { download: DownloadProgress | undefined } | undefined,
+): void {
   discardReads()
-  patchDownload(recordId, result.download ?? undefined, true)
+  const controls = control && controlling.get(recordId)
+  if (!control || !controls) {
+    // Nothing was shown ahead of the answer, so there is nothing to put back.
+    if (answer) patchDownload(recordId, answer.download, true)
+    return
+  }
+  const newest = newestControl(controls) === control
+  controls.pending.splice(controls.pending.indexOf(control), 1)
+  if (answer) controls.confirmed = answer.download
+  const next = newestControl(controls)
+  if (next) {
+    // Only this download changes; whatever else the store learned meanwhile stays.
+    if (newest) patchDownload(recordId, next.expected, false)
+    return
+  }
+  controlling.delete(recordId)
+  patchDownload(recordId, controls.confirmed, answer !== undefined)
 }
 
 if (typeof window !== 'undefined')

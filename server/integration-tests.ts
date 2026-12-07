@@ -11,6 +11,7 @@ import { qbTestConnection } from './qbittorrent.js'
 import { sabMissingCategories, sabTestConnection } from './sabnzbd.js'
 import { testProwlarr } from './prowlarr.js'
 import { usenetParts } from './usenet-runtime.js'
+import { settleAll } from './concurrency.js'
 
 /** `sonarr`, `radarr`, or `arr:<id>` for an additional instance. */
 export function isArrService(service: string): boolean {
@@ -66,14 +67,14 @@ export async function testIntegration(config: Config, service: string): Promise<
     const settings = sabSettings(config)
     if (!settings) throw new Error('SABnzbd URL and full API key are required')
     // SABnzbd silently files NZBs with an unknown category under its default one, where Sonarr/Radarr never import them.
-    // The category list is read alongside the connection checks; a failed connection is still what is reported.
-    const [connection, categoryRead] = await Promise.allSettled([
+    // The category list is read alongside the connection checks; each failure reads as when they ran one after the
+    // other: a failed connection is what is reported, then a failed category read.
+    const [connection, categoryRead] = await settleAll([
       sabTestConnection(settings),
       sabMissingCategories(settings, sabnzbdCategories(config)),
     ])
-    if (connection.status === 'rejected') throw connection.reason
-    const { version } = connection.value
-    const missing = categoryRead.status === 'fulfilled' ? categoryRead.value : null
+    const { version } = connection()
+    const missing = categoryRead()
     if (missing === null)
       throw new Error(
         `Connected to SABnzbd ${version}, but its category list could not be read to check the configured categories`,

@@ -2,6 +2,7 @@ import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
 import { fetchWithTimeout, sleep } from './http.js'
 import { errorMessage } from '../shared/errors.js'
+import { settleAll } from './concurrency.js'
 import type { Config, JsonObject } from './types.js'
 
 interface QbSession {
@@ -15,7 +16,10 @@ interface QbConnection {
   locks: Map<string, Promise<void>>
   /** Recent storage readings by requested categories, so a review and its confirmation read storage once. */
   storage: Map<string, { promise: Promise<QbStorageReading>; timestamp: number }>
-  /** This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. */
+  /**
+   * This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. Saving
+   * settings forgets it, so an upgraded client is asked again.
+   */
   pathApiUnsupported: boolean
   /** The server answered /pause and /resume where /stop and /start were missing: qBittorrent v4. */
   legacyStateEndpoints: boolean
@@ -584,26 +588,27 @@ async function readDownloadStorage(
   }
   // Category paths are only needed when qBittorrent applies them, which the preferences tell; asking for both at
   // once costs one small request when they are not.
-  const settled = <T>(promise: Promise<T>) =>
-    promise.then(
-      value => ({ ok: true as const, value }),
-      () => ({ ok: false as const }),
-    )
-  const [preferencesRead, categoriesRead] = await Promise.all([
-    settled(read('/api/v2/app/preferences')),
-    categories.some(Boolean) ? settled(read('/api/v2/torrents/categories')) : null,
+  const [preferencesRead, categoriesRead] = await settleAll([
+    read('/api/v2/app/preferences'),
+    categories.some(Boolean) ? read('/api/v2/torrents/categories') : null,
   ])
-  if (!preferencesRead.ok) return unavailable('Could not read qBittorrent download paths.')
-  const preferences = preferencesRead.value
+  let preferences: JsonObject
+  try {
+    preferences = preferencesRead()
+  } catch {
+    return unavailable('Could not read qBittorrent download paths.')
+  }
   if (typeof preferences.auto_tmm_enabled !== 'boolean')
     return { ...unavailable('Could not determine qBittorrent save-path settings.'), complete: true }
   const usesCategoryPaths =
     preferences.auto_tmm_enabled === true || preferences.use_category_paths_in_manual_mode === true
   let categoryPaths: JsonObject = {}
-  if (usesCategoryPaths && categoriesRead) {
-    if (!categoriesRead.ok) return unavailable('Could not read qBittorrent category paths.')
-    categoryPaths = categoriesRead.value
-  }
+  if (usesCategoryPaths)
+    try {
+      categoryPaths = categoriesRead() ?? {}
+    } catch {
+      return unavailable('Could not read qBittorrent category paths.')
+    }
   const locations: QbStorageLocation[] = []
   for (const category of categories) {
     let savePath = String(preferences.save_path || '')
@@ -710,9 +715,14 @@ export function resetQbRuntime(): void {
   endpointLocks.clear()
 }
 
+/**
+ * Settings were saved: every connection drops its torrent list and storage readings, and forgets that its client
+ * lacked per-path free space, so the next read asks qBittorrent afresh.
+ */
 export function invalidateQbSnapshots(): void {
   for (const connection of connections.values()) {
     connection.storage.clear()
+    connection.pathApiUnsupported = false
     connection.cache = null
     connection.pending = null
     connection.revision += 1

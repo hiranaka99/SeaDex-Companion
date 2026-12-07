@@ -41,6 +41,10 @@ export function cardSizeDelta(group: GroupedCard): number {
   )
 }
 
+/** Whether two lists hold the very same values (`Object.is`) in the same order. */
+export const sameValues = (left: readonly unknown[], right: readonly unknown[]): boolean =>
+  left.length === right.length && left.every((value, at) => Object.is(value, right[at]))
+
 export function formatBytes(n: number): string {
   if (!n) return ''
   const sign = n < 0 ? '-' : ''

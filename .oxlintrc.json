@@ -654,7 +654,7 @@
       // result made from one, in each; also an AniList error's (anilist), a Prowlarr indexer's (prowlarr), an SABnzbd
       // answer's, queue slot's or job's (sabnzbd, sabnzbd-adapter), an AnimeTosho entry's (animetosho), a download unit's
       // (download-preflight, download-submit), a Sonarr or Radarr import queue item's (import-follow), and a settled
-      // promise's (library).
+      // promise's (library, concurrency).
       "files": [
         "server/http.ts",
         "server/catalog-client.ts",
@@ -672,7 +672,8 @@
         "server/download-preflight.ts",
         "server/download-submit.ts",
         "server/import-follow.ts",
-        "server/library.ts"
+        "server/library.ts",
+        "server/concurrency.ts"
       ],
       "rules": {
         "eslint/no-restricted-properties": [

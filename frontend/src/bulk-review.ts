@@ -31,7 +31,8 @@ import {
   type observeUsenetAvailability,
 } from './usenet-observation.js'
 import { checkBlockedReason, usageText, verifyProgressText } from './usenet-review.js'
-import { formatBytes, seasonLabel } from './utils.js'
+import { formatBytes, sameValues, seasonLabel } from './utils.js'
+import { byTitleSeasonPart } from '../../shared/library-order.js'
 
 // ── The store's interface ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -256,9 +257,6 @@ function memoized<Args extends readonly unknown[], Value>(derive: (...args: Args
   }
 }
 
-const sameValues = (a: readonly unknown[], b: readonly unknown[]) =>
-  a.length === b.length && a.every((value, index) => Object.is(value, b[index]))
-
 const identities = new WeakMap<Release, string>()
 /** A release's identity, serialized once per release: results are replaced, never changed in place. */
 function identityOf(release: Release): string {
@@ -307,23 +305,18 @@ function buildReview(
   return { ready, blocked }
 }
 
-const titleOrder = new Intl.Collator(undefined, { sensitivity: 'base' })
-const partOrder = new Intl.Collator()
-
-/** Review rows read like the library: by title, then season, then cour. */
-function byTitleSeasonPart(a: ReviewGroup, b: ReviewGroup): number {
-  return (
-    titleOrder.compare(a.result.title, b.result.title) ||
-    (a.result.season || 0) - (b.result.season || 0) ||
-    partOrder.compare(a.part, b.part)
+/** Review rows read like the library: by title, then season, then part. */
+const byRowPlace = (a: ReviewGroup, b: ReviewGroup): number =>
+  byTitleSeasonPart(
+    { title: a.result.title, season: a.result.season, part: a.part },
+    { title: b.result.title, season: b.result.season, part: b.part },
   )
-}
 
 /** The review, with its rows sorted once for the dialog. The batch keeps the order of the results. */
 function sortReview(review: Review): SortedReview {
   return {
     ...review,
-    shown: { ready: [...review.ready].sort(byTitleSeasonPart), blocked: [...review.blocked].sort(byTitleSeasonPart) },
+    shown: { ready: [...review.ready].sort(byRowPlace), blocked: [...review.blocked].sort(byRowPlace) },
   }
 }
 

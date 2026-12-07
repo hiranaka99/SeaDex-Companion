@@ -252,6 +252,9 @@ export function importsToFollow(now = Date.now()): boolean {
  * One periodic check. It never changes anything in Sonarr, Radarr, or a download client:
  * it reads their state, asks for a library rescan when a finished download has left the queue,
  * and records why an import is stuck.
+ *
+ * What the pass learns is written to the ledger once, and the rescans it decided on are requested
+ * only after that write: a pass whose write fails requests none, and the next pass decides again.
  */
 export async function followImports(config: Config, dependencies: FollowDependencies): Promise<void> {
   const now = (dependencies.now || Date.now)()
@@ -271,6 +274,8 @@ export async function followImports(config: Config, dependencies: FollowDependen
   )
   // What the queue pass learns is written to the ledger together, once, before any problem is notified.
   const batch = beginLedgerBatch()
+  // Requested once the ledger records them, so a failed write never repeats a rescan on the next pass.
+  const scans: [ArrInstance, number][] = []
   const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
@@ -330,7 +335,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
             .library!.map(target => parseLibraryKey(target.key)?.itemId)
             .filter((id): id is number => id !== undefined),
         ))
-          dependencies.requestScan(instance, itemId)
+          scans.push([instance, itemId])
         batch.updateImport(record.id, { rescans: count, rescan_at: new Date(now).toISOString() })
       }
       // The download left the queue: either it was imported or the app gave up on it. The library tells which.
@@ -348,6 +353,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   }
 
   batch.commit()
+  for (const [instance, itemId] of scans) dependencies.requestScan(instance, itemId)
 
   if (!config.notify_enabled || !config.notify_import_problems || !config.webhook) return
   for (const record of downloadRecords()) {
