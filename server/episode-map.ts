@@ -1,14 +1,24 @@
 // The episode map: which Sonarr episode each file of a release is, and which of its files a SeaDex entry's episodes
 // take. Pure: it reads no network, no clock and no library state.
 
-import { CREDITLESS, VIDEO_FILE, episodeFromFilename, episodeTitle, type ParsedEpisode } from '../shared/releases.js'
+import { boundedMemo } from '../shared/bounded-memo.js'
+import {
+  CREDITLESS,
+  FILE_NAME_MEMO_LIMIT,
+  PATH_SEPARATOR,
+  VIDEO_FILE,
+  episodeFromFilename,
+  episodeTitle,
+  type ParsedEpisode,
+} from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
 import type { ReleaseCandidate, SonarrEpisode } from './types.js'
 
 export type ListedFile = { name: string; length: number }
 export interface EpisodeFile {
   file: ListedFile
-  episode: ParsedEpisode
+  /** The episode as the file's name reads, shared by every reading of the name, so never changed. */
+  episode: Readonly<ParsedEpisode>
 }
 
 /** Folders of bonus content; their files are never regular episodes, whatever numbers their names carry. */
@@ -16,32 +26,32 @@ const EXTRAS_FOLDER = /^(?:extras?|specials?|bonus(?:es)?|nc(?:op|ed)?s?|menus?)
 
 const inExtrasFolder = (name: string): boolean =>
   name
-    .split(/[\\/]/)
+    .split(PATH_SEPARATOR)
     .slice(0, -1)
     .some(folder => EXTRAS_FOLDER.test(folder.trim()))
 
+/** Whether a video file may be a regular episode by where it sits and what it is: not creditless nor an extra. */
+const episodeVideo = (name: string): boolean => VIDEO_FILE.test(name) && !CREDITLESS.test(name) && !inExtrasFolder(name)
+
 /** Whether a release holds a video file whose episode cannot be read, which may be any episode of the season. */
 export const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
-  files.some(
-    file =>
-      VIDEO_FILE.test(file.name) &&
-      !CREDITLESS.test(file.name) &&
-      !inExtrasFolder(file.name) &&
-      !episodeFromFilename(file.name),
-  )
+  files.some(file => episodeVideo(file.name) && !episodeFromFilename(file.name))
 
 /**
  * Whether a release's videos are all no regular episode by their own names: it has video files, and each is an `S00`
  * special, in an extras folder, or a creditless opening or ending. A video whose episode cannot be read may be any
- * episode, so a release holding one is not.
+ * episode, so a release holding one is not. A fractional episode is no regular one (`numberedEpisodes`), and is read.
  */
 export const holdsOnlySpecials = (files: ListedFile[]): boolean => {
-  const videos = files.filter(file => VIDEO_FILE.test(file.name) && !CREDITLESS.test(file.name))
-  return (
-    files.some(file => VIDEO_FILE.test(file.name)) &&
-    !numberedEpisodes(videos).some(item => item.episode.season !== 0) &&
-    !holdsUnreadEpisodes(files)
-  )
+  let videos = false
+  for (const file of files) {
+    if (!VIDEO_FILE.test(file.name)) continue
+    videos = true
+    if (!episodeVideo(file.name)) continue
+    const episode = episodeFromFilename(file.name)
+    if (!episode || (episode.season !== 0 && Number.isInteger(episode.episode))) return false
+  }
+  return videos
 }
 
 /** The ways a file names its episode, in the order they win a tie: with a season label, in words, by number alone. */
@@ -65,11 +75,18 @@ export function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
     return episode && Number.isInteger(episode.episode) ? [{ file, episode }] : []
   })
   // An `S00` special says nothing about how the regular episodes are named.
-  const count = (way: (typeof NAMINGS)[number]) =>
-    parsed.filter(item => item.episode.season !== 0 && naming(item) === way).length
-  const common = NAMINGS.reduce((most, way) => (count(way) > count(most) ? way : most))
+  const count = { labelled: 0, named: 0, numbered: 0 }
+  for (const item of parsed) if (item.episode.season !== 0) count[naming(item)]++
+  const common = NAMINGS.reduce((most, way) => (count[way] > count[most] ? way : most))
   return parsed.filter(item => item.episode.season === 0 || naming(item) === common)
 }
+
+/** What separates a title's words: anything but a letter or a digit. */
+const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u
+/** An ordinal written with its digits, "2nd". */
+const ORDINAL = /^(\d+)(?:st|nd|rd|th)$/
+/** The dots, underscores and spaces a written title reads as one space. */
+const TITLE_SPACING = /[\s._]+/g
 
 /**
  * The words of a title, so "To LOVE-Ru: Darkness" and "To LOVE-Ru Darkness" compare as the same title. An ordinal
@@ -80,9 +97,9 @@ function titleWords(title: string): Set<string> {
     title
       .normalize('NFKD')
       .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
+      .split(WORD_SEPARATOR)
       .filter(Boolean)
-      .map(word => word.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1')),
+      .map(word => word.replace(ORDINAL, '$1')),
   )
 }
 
@@ -100,15 +117,18 @@ function titleLikeness(left: Set<string>, right: Set<string>): number {
  * A title as written, to tell one series from another: in lower case, its dots, underscores and spaces as single
  * spaces. Punctuation stays, as it is all that tells "New Game!" from "New Game!!".
  */
-const writtenTitle = (title: string): string =>
-  title
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[\s._]+/g, ' ')
-    .trim()
+const writtenTitle = (title: string): string => title.normalize('NFKD').toLowerCase().replace(TITLE_SPACING, ' ').trim()
+
+/**
+ * The series a file name gives ahead of its episode number, as written, read once while the name is remembered: each
+ * way of numbering `mapEpisodes` tries asks for the series of the same files.
+ */
+const writtenSeries = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): string =>
+  writtenTitle(episodeTitle(name) || ''),
+)
 
 /** The series a file names ahead of its episode number, as written. */
-const fileSeries = (item: EpisodeFile): string => writtenTitle(episodeTitle(item.file.name) || '')
+const fileSeries = (item: EpisodeFile): string => writtenSeries(item.file.name)
 
 /**
  * A multi-series release numbers each series from 1, so one episode names files of several series: "To LOVE-Ru 03"
@@ -142,9 +162,12 @@ export function seriesFiles<File extends EpisodeFile>(
   return files.filter(item => kept.has(seriesOf.get(item) ?? ''))
 }
 
+/** The version suffix after an episode's number, "07v2". */
+const FILE_VERSION = /\d[ ._]?v(\d{1,2})(?!\d)/i
+
 /** The version a re-released file carries after its episode number ("07v2" is 2); 1 for a file without one. */
 const fileVersion = (name: string): number =>
-  Number((name.split(/[\\/]/).pop() || '').match(/\d[ ._]?v(\d{1,2})(?!\d)/i)?.[1] ?? 1)
+  Number((name.split(PATH_SEPARATOR).pop() || '').match(FILE_VERSION)?.[1] ?? 1)
 
 /**
  * One file of a series for each episode, where several of one series land on it: the latest version ("07v2" over
@@ -163,7 +186,8 @@ function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: 
   }
   const chosen = new Map<string, File>()
   for (const item of files) {
-    const key = JSON.stringify([episodeOf(item), fileSeries(item)])
+    // An episode's key holds no NUL, so the first one ends it.
+    const key = `${episodeOf(item)}\0${fileSeries(item)}`
     const held = chosen.get(key)
     if (!held || preferred(item, held)) chosen.set(key, item)
   }
@@ -444,12 +468,13 @@ function starts(index: EpisodeIndex, anchor: EpisodeAnchor) {
  * The release's file for each of the anchor's leading specials, by the special it is: the file labelled as it, or
  * for the special directly before the season, the file the release numbers 0 where `numbering` puts its 1 on the
  * entry's first episode. Of a multi-series release, only the season's own series counts (`seriesFiles`). A special
- * that more than one file names gets none.
+ * that more than one file names gets none. `episodeFiles` are the release's numbered files as `numberedEpisodes`
+ * reads them, `S00` labels included, and `numbered` its regular ones of them.
  */
 function leadingFiles(
   index: EpisodeIndex,
   anchor: EpisodeAnchor,
-  files: ListedFile[],
+  episodeFiles: EpisodeFile[],
   numbered: EpisodeFile[],
   primary: number | null,
   numbering: Numbering,
@@ -467,16 +492,17 @@ function leadingFiles(
       ? [{ ...item, special: leading[leading.length - 1] }]
       : [],
   )
-  const labelled = numberedEpisodes(files).flatMap(item => {
-    const special = leading.find(ref => item.episode.season === 0 && ref.episode === item.episode.episode)
+  // The first leading special of each number, as a file labelled `S00E02` names it.
+  const specialByNumber = new Map<number, EpisodeRef>()
+  for (const ref of leading) if (!specialByNumber.has(ref.episode)) specialByNumber.set(ref.episode, ref)
+  const labelled = episodeFiles.flatMap(item => {
+    const special = item.episode.season === 0 ? specialByNumber.get(item.episode.episode) : undefined
     return special ? [{ ...item, special }] : []
   })
   const named = seriesFiles([...numberedZero, ...labelled], titles, item => episodeKey(item.special))
-  return new Map(
-    named.flatMap(item =>
-      named.filter(other => other.special === item.special).length === 1 ? [[item.file, item.special] as const] : [],
-    ),
-  )
+  const naming = new Map<EpisodeRef, number>()
+  for (const item of named) naming.set(item.special, (naming.get(item.special) || 0) + 1)
+  return new Map(named.flatMap(item => (naming.get(item.special) === 1 ? [[item.file, item.special] as const] : [])))
 }
 
 /** The season a release labels most of its regular episodes with, preferring the anchor's own; null for none. */
@@ -516,7 +542,9 @@ export function mapEpisodes({
   episodeOrder,
 }: EpisodeMapInput): EpisodeMap {
   const index = episodeIndex(episodes)
-  const numbered = numberedEpisodes(files).filter(({ episode }) => episode.season !== 0)
+  // Read once: the leading specials are looked for among the same files, `S00` labels included.
+  const episodeFiles = numberedEpisodes(files)
+  const numbered = episodeFiles.filter(({ episode }) => episode.season !== 0)
   const target = new Set(anchor.episodes.map(episode => episodeKey({ season: anchor.season, episode })))
   const primary = primarySeason(numbered, anchor.season)
   // The episodes a file of several holds after its first: those that follow it among the series' regular episodes,
@@ -562,7 +590,7 @@ export function mapEpisodes({
     }
   })
   const best = tried.reduce((chosen, numbering) => (outscores(numbering.score, chosen.score) ? numbering : chosen))
-  const leading = leadingFiles(index, anchor, files, numbered, primary, best.numbering, titles)
+  const leading = leadingFiles(index, anchor, episodeFiles, numbered, primary, best.numbering, titles)
   const placed = files.map((file): PlacedFile => {
     const to = leading.get(file) ?? best.placed.get(file)
     const also = leading.has(file) ? [] : best.also.get(file) || []
@@ -579,6 +607,11 @@ export function mapEpisodes({
   // The fit is judged on the season the release is read in for the anchor, so a batch's other seasons never
   // exclude it here.
   const primaryFiles = numbered.filter(({ episode }) => episode.season === primary)
+  const held = new Set(
+    placed.flatMap(item =>
+      heldEpisodes(item).flatMap(episode => (episode.season === anchor.season ? [episode.episode] : [])),
+    ),
+  )
   const misfit = episodeMisfit(
     index,
     anchor,
@@ -592,12 +625,7 @@ export function mapEpisodes({
     files: placed,
     taken: whole ? files : taken,
     whole,
-    missing: anchor.episodes.filter(
-      episode =>
-        !placed.some(item =>
-          heldEpisodes(item).some(held => held.season === anchor.season && held.episode === episode),
-        ),
-    ),
+    missing: anchor.episodes.filter(episode => !held.has(episode)),
     ...(misfit ? { misfit: { ...misfit, ...(episodeOrder ? { episode_order: episodeOrder } : {}) } } : {}),
   }
 }

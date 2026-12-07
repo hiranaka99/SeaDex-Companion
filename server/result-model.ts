@@ -11,7 +11,7 @@ import {
 } from '../shared/contracts.js'
 import { torrentHashes } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
-import { sameRelease } from '../shared/releases.js'
+import { releaseComparison } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
 import { groupKey, isUnmatched, unnamedPartName } from '../shared/season-parts.js'
@@ -290,6 +290,7 @@ function readResults(value: unknown[]): ResultItem[] {
     .map(raw => {
       const item = asRecord(raw)
       const releases: Release[] = []
+      const same = releaseComparison()
       const legacy = new Map<Release, LegacyRelease>()
       for (const rawRelease of Array.isArray(item.releases) ? item.releases : []) {
         const source = asRecord(rawRelease)
@@ -338,7 +339,7 @@ function readResults(value: unknown[]): ResultItem[] {
         })
         // Older results could list one release once per tracker; a group's other releases stay listed.
         const index = releases.findIndex(
-          previous => (previous.part || '') === (release.part || '') && sameRelease(previous, release, true),
+          previous => (previous.part || '') === (release.part || '') && same(previous, release, true),
         )
         if (index < 0) releases.push(release)
         else if (

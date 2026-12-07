@@ -1,7 +1,7 @@
 import { api } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { arrApiBase } from './library.js'
+import { withArrApi } from './library.js'
 import { configuredArrInstances, parseLibraryKey, type ArrInstance } from '../shared/arr-instances.js'
 import { loadConfig } from './config.js'
 import {
@@ -15,6 +15,7 @@ import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
+import { addToList } from '../shared/maps.js'
 
 /** Time Sonarr or Radarr gets to notice a finished download before its absence from the queue means anything. */
 const GRACE_MS = 2 * 60_000
@@ -37,13 +38,24 @@ const elapsed = (now: number, since: string | undefined) => {
   const at = Date.parse(since || '')
   return Number.isFinite(at) ? now - at : Infinity
 }
-const resultOf = (results: ResultItem[], target: LibraryTarget) =>
-  results.find(item => item.library_key === target.key && Number(item.season || 0) === Number(target.season || 0))
+/** Scan results by library title and season; the first result of a season is the one that counts. */
+type SeasonResults = Map<string, ResultItem>
+const seasonKey = (libraryKey: string, season: number | null | undefined) => `${libraryKey}|${Number(season || 0)}`
+function seasonResults(results: ResultItem[]): SeasonResults {
+  const bySeason: SeasonResults = new Map()
+  for (const item of results) {
+    if (item.library_key === undefined) continue
+    const key = seasonKey(item.library_key, item.season)
+    if (!bySeason.has(key)) bySeason.set(key, item)
+  }
+  return bySeason
+}
+const resultOf = (results: SeasonResults, target: LibraryTarget) => results.get(seasonKey(target.key, target.season))
 
 export const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
 
 /** Whether the library now holds the release a download was sent for; null when the season is not in the results. */
-function targetOwned(results: ResultItem[], target: LibraryTarget): boolean | null {
+function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | null {
   const result = resultOf(results, target)
   if (!result) return null
   // A group can list several releases for one part; holding any of them is an import of the group's files.
@@ -69,7 +81,7 @@ const groupReleases = (result: ResultItem, target: LibraryTarget) =>
  * result, and the library may have held another release of the group before: an unchanged size is neither.
  * Without both sizes of the part, new files cannot be told from old ones.
  */
-function targetMismatched(results: ResultItem[], target: LibraryTarget): boolean {
+function targetMismatched(results: SeasonResults, target: LibraryTarget): boolean {
   const result = resultOf(results, target)
   const size = result && seasonPart(result, target.part)?.localSize
   if (!result || target.local_size === undefined || size === undefined || size === target.local_size) return false
@@ -107,13 +119,14 @@ export function settleImports(
   dependencies: SettleDependencies = settleDefaults,
 ): number {
   let settled = 0
+  const bySeason = seasonResults(results)
   const batch = beginLedgerBatch()
   for (const record of downloadRecords()) {
     const tracking = record.import
     if (!tracking || !record.library?.length) continue
     if (tracking.state === 'waiting' || tracking.state === 'imported' || tracking.state === 'mismatch') continue
     if (elapsed(now, tracking.completed_at || tracking.since) > RECHECK_WINDOW_MS) continue
-    if (unprovenNzb(record) && record.library.some(target => targetMismatched(results, target))) {
+    if (unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
       try {
         // A record without an entry ID names no candidate; the download is still reported.
         if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
@@ -137,7 +150,7 @@ export function settleImports(
       continue
     }
     const known = record.library
-      .map(target => targetOwned(results, target))
+      .map(target => targetOwned(bySeason, target))
       .filter((owned): owned is boolean => owned !== null)
     if (!known.length || !known.every(Boolean)) continue
     batch.updateImport(record.id, { state: 'imported', message: undefined })
@@ -160,13 +173,9 @@ export interface ArrQueueItem {
 
 /** The download queue of one Sonarr or Radarr instance, including downloads it could not match to a title. */
 export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[]> {
-  const base = await arrApiBase(instance)
   const unknown = instance.kind === 'sonarr' ? 'includeUnknownSeriesItems' : 'includeUnknownMovieItems'
-  const data = (await api(
-    `${base}/queue?page=1&pageSize=1000&${unknown}=true`,
-    instance.key,
-    {},
-    instance.kind === 'sonarr',
+  const data = (await withArrApi(instance, base =>
+    api(`${base}/queue?page=1&pageSize=1000&${unknown}=true`, instance.key, {}, instance.kind === 'sonarr'),
   )) as JsonObject
   const records: JsonObject[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
   return records.map(record => {
@@ -226,6 +235,16 @@ export function resetImportFollowRuntime(): void {
   queueRetryAt.clear()
 }
 
+/** A queue by lowercase download ID; the first entry of an ID is the one that counts. */
+function queueByDownload(queue: ArrQueueItem[]): Map<string, ArrQueueItem> {
+  const byDownload = new Map<string, ArrQueueItem>()
+  for (const item of queue) {
+    const id = item.downloadId.toLowerCase()
+    if (!byDownload.has(id)) byDownload.set(id, item)
+  }
+  return byDownload
+}
+
 function instanceOfRecord(instances: ArrInstance[], record: OwnedDownloadRecord): ArrInstance | undefined {
   const target = parseLibraryKey(record.library?.[0]?.key || '')
   return target ? instances.find(instance => instance.id === target.instanceId) : undefined
@@ -279,35 +298,43 @@ export async function followImports(config: Config, dependencies: FollowDependen
   const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
-    if (instance) byInstance.set(instance, [...(byInstance.get(instance) || []), record])
+    if (!instance) continue
+    addToList(byInstance, instance, record)
   }
+  // The downloads each instance still has in its queue window; the instances with any are read together.
+  const watchedBy = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const [instance, records] of byInstance) {
-    const overdue = records.filter(
-      record => elapsed(now, record.import!.completed_at || record.import!.since) >= QUEUE_WINDOW_MS,
-    )
-    for (const record of overdue)
-      if (record.import!.state === 'pending') {
+    const watched: OwnedDownloadRecord[] = []
+    for (const record of records) {
+      if (elapsed(now, record.import!.completed_at || record.import!.since) < QUEUE_WINDOW_MS) watched.push(record)
+      else if (record.import!.state === 'pending')
         batch.updateImport(record.id, {
           state: 'not_imported',
           message: `${instance.name} did not import this download within a day.`,
         })
-      }
-    const watched = records.filter(record => !overdue.includes(record))
-    if (!watched.length || (queueRetryAt.get(instance.id) || 0) > now) continue
-    let queue: ArrQueueItem[]
-    try {
-      queue = await dependencies.readQueue(instance)
-      queueRetryAt.delete(instance.id)
-    } catch (error) {
+    }
+    if (watched.length && (queueRetryAt.get(instance.id) || 0) <= now) watchedBy.set(instance, watched)
+  }
+  const queues = await Promise.all(
+    [...watchedBy.keys()].map(instance =>
+      dependencies.readQueue(instance).then(
+        queue => ({ queue }),
+        (error: unknown) => ({ error }),
+      ),
+    ),
+  )
+  for (const [index, [instance, watched]] of [...watchedBy].entries()) {
+    const read = queues[index]
+    if ('error' in read) {
       queueRetryAt.set(instance.id, now + QUEUE_RETRY_MS)
-      log('WARNING', `Import follow-up could not read the ${instance.name} queue: ${errorMessage(error)}`)
+      log('WARNING', `Import follow-up could not read the ${instance.name} queue: ${errorMessage(read.error)}`)
       continue
     }
+    queueRetryAt.delete(instance.id)
+    const queued = queueByDownload(read.queue)
     for (const record of watched) {
       const tracking = record.import!
-      const item = record.native_id
-        ? queue.find(entry => entry.downloadId.toLowerCase() === record.native_id.toLowerCase())
-        : undefined
+      const item = record.native_id ? queued.get(record.native_id.toLowerCase()) : undefined
       if (item) {
         const problem = queueProblem(item, instance.name)
         if (problem && (tracking.state !== 'blocked' || tracking.message !== problem)) {

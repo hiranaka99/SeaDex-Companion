@@ -34,8 +34,22 @@ export function beginScan(controller: AbortController): boolean {
 export function endScan(controller: AbortController): void {
   if (activeScanController === controller) activeScanController = null
 }
+/** The controller of the last scan while its status tags and notifications still run after it unlocked. */
+let postScanController: AbortController | null = null
+/** Keeps `controller` cancellable until `work`, the scan's status tags and notifications, is done. */
+export function trackPostScan(controller: AbortController, work: Promise<unknown>): void {
+  postScanController = controller
+  void work.finally(() => {
+    if (postScanController === controller) postScanController = null
+  })
+}
+/**
+ * Cancels the running scan, or, when none runs, the last scan's status tags and notifications that go on after it
+ * unlocked. False when there is nothing left to cancel.
+ */
 export function cancelScan(): boolean {
-  if (!activeScanController || activeScanController.signal.aborted) return false
-  activeScanController.abort()
+  const controller = activeScanController ?? postScanController
+  if (!controller || controller.signal.aborted) return false
+  controller.abort()
   return true
 }

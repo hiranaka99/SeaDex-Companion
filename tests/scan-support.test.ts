@@ -17,8 +17,7 @@ import { autocheckState, setState } from '../server/scan-state.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
-import { clearResults, currentResults, publishResults, savedResultsInfo } from '../server/current-results.js'
-import { normalizeResults } from '../server/result-model.js'
+import { beginScanResults, clearResults, currentResults, savedResultsInfo } from '../server/current-results.js'
 import { DATA_DIR, RESULTS_FILE } from '../server/paths.js'
 import { loadStringSet } from '../server/persistence.js'
 import { seadexBest } from '../server/catalog.js'
@@ -115,7 +114,7 @@ describe('scanned data maintenance', () => {
         JSON.stringify({ results: [{ key: 'one' }, { key: 'two' }], last_run: 'yesterday' }),
         'utf8',
       )
-      publishResults(normalizeResults([{ key: 'runtime' }]))
+      beginScanResults(() => false).add([{ key: 'runtime' }])
 
       const anilist = createAniList({ cacheFile })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })

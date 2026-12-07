@@ -204,6 +204,11 @@ export interface SeaDexEntry {
   /**
    * The entry's releases as SeaDex lists them: one per torrent with every file it holds, or several complementary
    * torrents merged, at the size and file count of the whole release. Empty when SeaDex lists no torrent.
+   *
+   * In an entry `seadexBest` built, this is a getter: the first read merges the entry's complementary uploads and
+   * replaces the getter with the merged list, so later reads cost nothing. Anything that reads every property, such as
+   * `JSON.stringify`, a spread or `structuredClone`, reads it too and so merges the entry. Assigning it sets the list
+   * without merging.
    */
   releases: ReleaseCandidate[]
 }

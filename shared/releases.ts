@@ -1,5 +1,7 @@
+import { boundedMemo } from './bounded-memo.js'
 import { INFO_HASH_PATTERN } from './ids.js'
 import { sameGroup } from './season-parts.js'
+import { getOrCreate } from './maps.js'
 
 /** Identity includes file scope so a refreshed recommendation cannot silently change a selection. */
 export function releaseIdentity(release: {
@@ -102,6 +104,46 @@ const SEASON_TAG = /(?<![A-Za-z0-9])S(\d{1,2})[\s_]+-[\s_]*$/
 const JOINED_EPISODES = /(?<![^\s_-])(\d{2,4})(?:v\d{1,2})?[+&-](\d{2,4})(?:v\d{1,2})?(?![^\s._-])/g
 const DASHED_EPISODES = /(?<![^\s_-])(\d{2,4})[\s_]+-[\s_]+(\d{2,4})[\s_]*$/
 
+/** A separating dash where the text ends: what stands before a number after it. */
+const DASH_BEFORE = /[\s_]-[\s_]*$/
+/** A separating dash where the text starts: what follows a number that leads the name. */
+const DASH_AFTER = /^[\s_]*-[\s_]/
+const TWO_DIGITS = /^\d{2,}/
+/** An episode in a bracket of its own, "[01]" or "[109-110]", for a name with no number outside brackets. */
+const BRACKETED_EPISODE = /\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4}))?[\](]/
+
+/** The separator of a path's folders. */
+export const PATH_SEPARATOR = /[\\/]/
+
+/**
+ * A season and episode label, "S01E05", "S05.E01" or "S01EP01". A fractional episode is a single decimal digit
+ * followed by a delimiter or version tag, so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay
+ * whole episode numbers. Where a dot, dash or underscore follows the digit, the name goes on with the episode's title,
+ * which can start with a digit of its own ("S01E07.2.Scott.2.Pilgrim", "S01EP13.3-D Ant"): only a half episode is read
+ * there.
+ */
+const SEASON_EPISODE =
+  /S(\d{1,3})[._]?EP?(\d{1,3}(?:\.5(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$))|\.\d(?=(?:v\d{1,2})?(?:[ [\]()]|$)))?)/i
+/** The further episodes directly after a label, as "S01E14-E15" and "S01E01E02" name them. */
+const FURTHER_EPISODES = /^(?:-?E\d{1,3})+(?!\d)/i
+const TRAILING_NUMBER = /(\d+)$/
+/**
+ * "1x12" and "01x01" name the season and the episode. A resolution such as "1920x1080" has more digits, and a group
+ * named "[0x539]" sits in brackets.
+ */
+const CROSSED_EPISODE = /(?<![^\s._-])(\d{1,2})x(\d{2,3})(?![^\s._-])/
+/**
+ * "Episode 5" and "Ep05". An underscore is part of a word to `\b`, so "_Ep10_" is told from a word ending in "ep" by
+ * the letter before it.
+ */
+const WORDED_EPISODE = /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i
+/** A bare "E05", read outside brackets. */
+const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/
+
+/** The bracketed tags a name starts with, and the separators a series title ends with. */
+const LEADING_TAGS = /^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+/
+const TRAILING_SEPARATORS = /[\s._-]+$/
+
 /** A year a name carries, which is no episode number: "Show.2017.1080p". Long-running series pass 1000 episodes. */
 const isYear = (digits: string): boolean => digits.length === 4 && Number(digits) >= 1900 && Number(digits) <= 2099
 
@@ -125,9 +167,8 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
     .map(match => ({
       index: match.index,
       digits: match[1],
-      dashed: /[\s_]-[\s_]*$/.test(untagged.slice(0, match.index)),
-      leads:
-        !untagged.slice(0, match.index).trim() && /^[\s_]*-[\s_]/.test(untagged.slice(match.index + match[0].length)),
+      dashed: DASH_BEFORE.test(untagged.slice(0, match.index)),
+      leads: !untagged.slice(0, match.index).trim() && DASH_AFTER.test(untagged.slice(match.index + match[0].length)),
       ends: !untagged.slice(match.index + match[0].length).trim(),
     }))
   const lastFirst = [...numbers].reverse()
@@ -135,7 +176,7 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
     numbers.find(number => number.dashed && number.ends) ||
     numbers.find(number => number.leads) ||
     numbers.find(number => number.dashed) ||
-    lastFirst.find(number => /^\d{2,}/.test(number.digits)) ||
+    lastFirst.find(number => TWO_DIGITS.test(number.digits)) ||
     lastFirst[0]
   // Two consecutive numbers of one width hold two episodes, unless the name marks another number as its episode.
   const consecutive = (first: string, last: string) =>
@@ -152,7 +193,7 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
     )
   if (pair) return { index: pair.index, digits: pair.digits, last: pair.last }
   if (chosen) return chosen
-  const bracket = tagged.match(/\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4}))?[\](]/)
+  const bracket = tagged.match(BRACKETED_EPISODE)
   if (!bracket || isYear(bracket[1])) return null
   const through = bracket[2] && consecutive(bracket[1], bracket[2]) ? { last: Number(bracket[2]) } : {}
   return { index: bracket.index!, digits: bracket[1], ...through }
@@ -162,20 +203,13 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
 function locateEpisode(
   name: string,
 ): { episode: ParsedEpisode; filename: string; index: number; length: number } | null {
-  const filename = name.split(/[\\/]/).pop() || ''
+  const filename = name.split(PATH_SEPARATOR).pop() || ''
   if (!VIDEO_FILE.test(filename) || CREDITLESS.test(filename)) return null
-  // Fractional episodes are a single decimal digit (e.g. "S01E11.5") followed by a delimiter or version tag,
-  // so dot-separated scene tags like "S01E01.1080p" or "S01E13.100-yen" stay whole episode numbers. Where a dot,
-  // dash or underscore follows the digit, the name goes on with the episode's title, which can start with a digit
-  // of its own ("S01E07.2.Scott.2.Pilgrim", "S01EP13.3-D Ant"): only a half episode is read there. Some scene
-  // releases put a dot between season and episode, as "S05.E01", or write "S01EP01".
-  const standard = filename.match(
-    /S(\d{1,3})[._]?EP?(\d{1,3}(?:\.5(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$))|\.\d(?=(?:v\d{1,2})?(?:[ [\]()]|$)))?)/i,
-  )
+  const standard = filename.match(SEASON_EPISODE)
   if (standard) {
     // "S01E14-E15" and "S01E01E02" hold every episode from the first to the last they name.
-    const further = filename.slice(standard.index! + standard[0].length).match(/^(?:-?E\d{1,3})+(?!\d)/i)
-    const last = further ? Number(further[0].match(/(\d+)$/)![1]) : 0
+    const further = filename.slice(standard.index! + standard[0].length).match(FURTHER_EPISODES)
+    const last = further ? Number(further[0].match(TRAILING_NUMBER)![1]) : 0
     return {
       episode: {
         season: Number(standard[1]),
@@ -191,9 +225,7 @@ function locateEpisode(
   const stem = filename.replace(VIDEO_FILE, '')
   // Blanked to its own length, so what is left keeps its place in the name.
   const untagged = blank(stem, BRACKETED)
-  // "1x12" and "01x01" name the season and the episode. A resolution such as "1920x1080" has more digits, and a
-  // group named "[0x539]" sits in brackets.
-  const crossed = untagged.match(/(?<![^\s._-])(\d{1,2})x(\d{2,3})(?![^\s._-])/)
+  const crossed = untagged.match(CROSSED_EPISODE)
   if (crossed)
     return {
       episode: { season: Number(crossed[1]), episode: Number(crossed[2]), explicit: true },
@@ -201,11 +233,8 @@ function locateEpisode(
       index: crossed.index!,
       length: crossed[0].length,
     }
-  // "Episode 5", "Ep05" and, outside brackets, a bare "E05". An underscore is part of a word to `\b`, so "_Ep10_"
-  // is told from a word ending in "ep" by the letter before it.
-  const named =
-    filename.match(/(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i) ||
-    untagged.match(/(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/)
+  // "Episode 5", "Ep05" and, outside brackets, a bare "E05".
+  const named = filename.match(WORDED_EPISODE) || untagged.match(BARE_EPISODE)
   if (named) {
     if (namesBonus(filename, named.index!, named[0].length)) return null
     return {
@@ -239,8 +268,34 @@ function namesBonus(filename: string, index: number, length: number): boolean {
   return BONUS_BEFORE_NUMBER.test(filename.slice(0, index)) || BONUS_AFTER_NUMBER.test(filename.slice(index + length))
 }
 
-export function episodeFromFilename(name: string): ParsedEpisode | null {
-  return locateEpisode(name)?.episode ?? null
+/**
+ * How many file names keep their reading. A scan reads the same names many times over, from each pass of the episode
+ * map and the season scope; the catalog's releases of a library's titles name well under this many files.
+ */
+export const FILE_NAME_MEMO_LIMIT = 25_000
+
+/** A file name as it reads: its episode and the series title ahead of it, both null when it names no episode. */
+interface FileNameReading {
+  episode: Readonly<ParsedEpisode> | null
+  title: string | null
+}
+
+/**
+ * The reading of a file name, read once and remembered while it is among the `FILE_NAME_MEMO_LIMIT` names asked for
+ * last. Every caller shares one reading of a name, so it is frozen.
+ */
+const readFileName = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): FileNameReading => {
+  const located = locateEpisode(name)
+  if (!located) return { episode: null, title: null }
+  return {
+    episode: Object.freeze(located.episode),
+    title: located.filename.slice(0, located.index).replace(LEADING_TAGS, '').replace(TRAILING_SEPARATORS, '').trim(),
+  }
+})
+
+/** The episode a file names, read once while the name is remembered (`FILE_NAME_MEMO_LIMIT`); shared and frozen. */
+export function episodeFromFilename(name: string): Readonly<ParsedEpisode> | null {
+  return readFileName(name).episode
 }
 
 /**
@@ -249,13 +304,7 @@ export function episodeFromFilename(name: string): ParsedEpisode | null {
  * precedes the number; null when the file names no episode.
  */
 export function episodeTitle(name: string): string | null {
-  const located = locateEpisode(name)
-  if (!located) return null
-  return located.filename
-    .slice(0, located.index)
-    .replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+/, '')
-    .replace(/[\s._-]+$/, '')
-    .trim()
+  return readFileName(name).title
 }
 
 /**
@@ -339,19 +388,51 @@ function containsAll(outer: number[], inner: number[]): boolean {
  * different torrents are two releases; `lenient` lets the group name decide only for a listing without a torrent, such as a private-tracker copy.
  */
 export function sameRelease(left: Listing, right: Listing, lenient = false): boolean {
+  return sameReading(listingReading(left), listingReading(right), lenient)
+}
+
+/**
+ * `sameRelease` for comparing the same listings with one another many times, as a part's releases are: each listing's
+ * torrents and video files are read once, when it is first compared. The listings must not change meanwhile.
+ */
+export function releaseComparison(): (left: Listing, right: Listing, lenient?: boolean) => boolean {
+  const readings = new Map<Listing, ListingReading>()
+  const read = (listing: Listing): ListingReading => getOrCreate(readings, listing, () => listingReading(listing))
+  return (left, right, lenient = false) => sameReading(read(left), read(right), lenient)
+}
+
+/** What `sameRelease` compares of a listing, each read the first time it is asked for. */
+interface ListingReading {
+  releaseGroup: string
+  torrents: () => Set<string>
+  sizes: () => number[]
+}
+
+function listingReading(listing: Listing): ListingReading {
+  let torrents: Set<string> | undefined
+  let sizes: number[] | undefined
+  return {
+    releaseGroup: listing.releaseGroup,
+    torrents: () =>
+      (torrents ??= new Set(
+        (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)),
+      )),
+    sizes: () => (sizes ??= videoSizes(listing)),
+  }
+}
+
+function sameReading(left: ListingReading, right: ListingReading, lenient: boolean): boolean {
   if (!sameGroup(left.releaseGroup, right.releaseGroup)) return false
-  const torrents = (listing: Listing) =>
-    (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))
-  const leftTorrents = torrents(left)
-  const rightTorrents = torrents(right)
-  if (rightTorrents.some(hash => leftTorrents.includes(hash))) return true
-  const leftFiles = videoSizes(left)
-  const rightFiles = videoSizes(right)
+  const leftTorrents = left.torrents()
+  const rightTorrents = right.torrents()
+  for (const hash of rightTorrents) if (leftTorrents.has(hash)) return true
+  const leftFiles = left.sizes()
+  const rightFiles = right.sizes()
   // One upload can add extras to the same encode, such as an OVA beside the season's episodes.
   if (leftFiles.length && rightFiles.length) {
     return leftFiles.length <= rightFiles.length
       ? containsAll(rightFiles, leftFiles)
       : containsAll(leftFiles, rightFiles)
   }
-  return lenient && (!leftTorrents.length || !rightTorrents.length)
+  return lenient && (!leftTorrents.size || !rightTorrents.size)
 }

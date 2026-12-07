@@ -1,6 +1,6 @@
 import { isRecord } from '../shared/guards.js'
 import { existsSync } from 'node:fs'
-import { arrBaseUrl } from './arr-urls.js'
+import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
   decryptSecretValues,
@@ -194,6 +194,7 @@ export function saveConfig(config: Config): void {
   stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(mayCreateKey)) : null
   loadedConfig = null
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
+  forgetSonarrApiRoots()
 }
 
 /** Startup migration only; ordinary configuration reads never write. */
