@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { usenetCacheJournalFile } from '../../server/usenet-cache.js'
+import { usenetCacheAbsorbedJournalFile, usenetCacheJournalFile } from '../../server/usenet-cache.js'
 import type { Config, ResultItem } from '../../server/types.js'
 import {
   createUsenetRuntime,
@@ -72,7 +72,7 @@ export function testUsenetRuntime(
     },
     fresh(overrides = {}) {
       const { cache, search, nzbs } = handle.paths
-      for (const file of [cache, usenetCacheJournalFile(cache), search, nzbs])
+      for (const file of [cache, usenetCacheJournalFile(cache), usenetCacheAbsorbedJournalFile(cache), search, nzbs])
         fs.rmSync(file, { recursive: true, force: true })
       return handle.restart(overrides)
     },
