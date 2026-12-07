@@ -1,5 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAuthenticated } from './auth.js'
+import { readOnlyConfig } from './config.js'
+import { downloadClients } from './download-clients.js'
+import { activeDownloads, progressSnapshot } from './download-progress.js'
 import { latestDownloadJob } from './download-routes.js'
 import { sendEmpty } from './http-response.js'
 import { onLiveChange, type LiveTopic } from './live-changes.js'
@@ -22,6 +25,11 @@ const RECHECK_MS = 1_000
  * such as a Log page opened again long after it was left, is sent a `log_reset` and reads the log once instead.
  */
 export const LOG_REPLAY_LINES = 500
+/**
+ * How often an open stream reads download progress while a download is on its way: just past the life of a shared
+ * progress read (`PROGRESS_SNAPSHOT_TTL_MS`), so each tick asks the clients afresh and a tab still polling shares it.
+ */
+export const DOWNLOADS_TICK_MS = 1_500
 
 /** The headers that keep a stream from being buffered, cached or compressed on its way to the browser. */
 const STREAM_HEADERS = {
@@ -30,6 +38,18 @@ const STREAM_HEADERS = {
   'Cache-Control': 'no-cache, no-transform',
   Connection: 'keep-alive',
   'X-Accel-Buffering': 'no',
+}
+
+/**
+ * A topic read on a clock rather than on a signal, because nothing in the server learns of its changes: download
+ * progress lives in the download clients.
+ */
+export interface TickedTopic {
+  everyMs: number
+  /** Whether there is anything to read now; asked on every tick, so it must read nothing remote. */
+  due(): boolean
+  /** The topic's whole current state. */
+  read(): Promise<unknown>
 }
 
 /** What an event hub sends and how often. */
@@ -43,6 +63,11 @@ export interface EventHubOptions {
    * `EVENT_SPACING_MS`: a state whose every step the browser shows, such as each unit of a download job settling.
    */
   stepped?: LiveTopic[]
+  /**
+   * For each topic, how it is read on a clock while a stream is open: one read per tick for every stream, sent when it
+   * reads differently from what was last sent. A new stream is sent what was last sent, if anything.
+   */
+  ticked?: Partial<Record<LiveTopic, TickedTopic>>
   heartbeatMs?: number
 }
 
@@ -76,14 +101,23 @@ interface Snapshot {
   timer: NodeJS.Timeout | undefined
 }
 
+/** One ticked topic: how it is read, what was last sent, its clock, and whether a read is on its way. */
+interface Ticked extends TickedTopic {
+  topic: LiveTopic
+  sent: string | undefined
+  clock: NodeJS.Timeout | undefined
+  reading: boolean
+}
+
 /**
  * Fans changes out to the open event streams. An owner of live state signals a change (`liveChanged` in
  * `server/live-changes.ts`); the hub reads the topic's snapshot again, at most once per `EVENT_SPACING_MS`, and sends
  * it as an event of the topic's name when it reads differently from what was last sent; a stepped topic is read and sent
  * at once, so no step of it is merged into the next. Each topic is also read again every second while a stream is
  * open, for changes nobody signalled. A new stream is sent every snapshot at once, so it needs no read of its own to
- * begin. Every stream carries a comment heartbeat, and one whose session has ended is
- * closed then. Nothing is read or timed while no stream is open.
+ * begin. A ticked topic (`ticked`) is read on its own clock instead, once per tick for every stream and only while it
+ * has something to read. Every stream carries a comment heartbeat, and one whose session has ended is closed then.
+ * Nothing is read or timed while no stream is open.
  *
  * A stream that asks for log lines (`?opt_in=log`) is sent, after the snapshots, the lines logged since its last event
  * id, or a `log_reset` when they are not all kept or too many, and then each line as it is logged, as a `log` event
@@ -93,6 +127,7 @@ export function createEventHub({
   snapshots,
   log,
   stepped = [],
+  ticked = {},
   heartbeatMs = HEARTBEAT_MS,
 }: EventHubOptions): EventHub {
   const streams = new Map<ServerResponse, IncomingMessage>()
@@ -107,6 +142,13 @@ export function createEventHub({
     sent: undefined,
     readAt: 0,
     timer: undefined,
+  }))
+  const clocked: Ticked[] = Object.entries(ticked).map(([topic, source]) => ({
+    ...source,
+    topic: topic as LiveTopic,
+    sent: undefined,
+    clock: undefined,
+    reading: false,
   }))
   let heartbeat: NodeJS.Timeout | undefined
   let recheck: NodeJS.Timeout | undefined
@@ -148,6 +190,32 @@ export function createEventHub({
   }
   for (const snapshot of topics) onLiveChange(snapshot.topic, () => changed(snapshot))
 
+  /**
+   * Reads `source` once for every stream, unless it has nothing to read or a read is still on its way. A read can
+   * change what the snapshots report (a progress read saves each download's phase in the ledger, which the status
+   * names), so they are read again after its event, and a reader never sees the status name a change before the event
+   * that carries it.
+   */
+  const tick = (source: Ticked) => {
+    if (source.reading || !source.due()) return
+    source.reading = true
+    source
+      .read()
+      .then(state => {
+        if (!streams.size) return
+        const data = JSON.stringify(state)
+        if (data === source.sent) return
+        source.sent = data
+        broadcast(frame(source.topic, data))
+        topics.forEach(changed)
+      })
+      // A failed read is tried again on the next tick.
+      .catch(() => {})
+      .finally(() => {
+        source.reading = false
+      })
+  }
+
   const drop = (response: ServerResponse) => {
     if (logStreams.delete(response) && !logStreams.size) {
       stopLines?.()
@@ -157,6 +225,11 @@ export function createEventHub({
     clearInterval(heartbeat)
     clearInterval(recheck)
     heartbeat = recheck = undefined
+    for (const source of clocked) {
+      clearInterval(source.clock)
+      source.clock = undefined
+      source.sent = undefined
+    }
     for (const snapshot of topics) {
       clearTimeout(snapshot.timer)
       snapshot.timer = undefined
@@ -200,6 +273,8 @@ export function createEventHub({
     open(request, response) {
       if (refused.has(response)) return sendEmpty(response, 503)
       response.writeHead(200, STREAM_HEADERS)
+      // Sent now, not with the first event, so the client knows the stream is open even when nothing is sent yet.
+      response.flushHeaders()
       streams.set(response, request)
       response.once('close', () => drop(response))
       if (!heartbeat) {
@@ -207,6 +282,10 @@ export function createEventHub({
         heartbeat.unref()
         recheck = setInterval(() => topics.forEach(changed), RECHECK_MS)
         recheck.unref()
+        for (const source of clocked) {
+          source.clock = setInterval(() => tick(source), source.everyMs)
+          source.clock.unref()
+        }
       }
       for (const snapshot of topics) {
         const before = snapshot.sent
@@ -214,6 +293,7 @@ export function createEventHub({
         // Unchanged since the other streams were sent it: only the new stream needs it.
         if (snapshot.sent !== undefined && snapshot.sent === before) write(response, frame(snapshot.topic, before))
       }
+      for (const source of clocked) if (source.sent !== undefined) write(response, frame(source.topic, source.sent))
       if (log && wantsLog(request)) openLog(request, response, log)
     },
     end,
@@ -241,10 +321,24 @@ function lastEventId(request: IncomingMessage): string | null {
   return query(request).get('last_event_id') || null
 }
 
+/**
+ * Download progress as a ticked topic: read only while the ledger has a download on its way, through the progress
+ * reader the polling views share (`progressSnapshot`), or through `read` in its place.
+ */
+export function downloadProgressTopic(
+  read: () => Promise<unknown> = () => {
+    const config = readOnlyConfig()
+    return progressSnapshot(config, downloadClients(config))
+  },
+): TickedTopic {
+  return { everyMs: DOWNLOADS_TICK_MS, due: () => activeDownloads().count > 0, read }
+}
+
 /** The event hub of the running server. */
 export const eventHub = createEventHub({
   snapshots: { status: currentStatus, download_job: latestDownloadJob },
   stepped: ['download_job'],
+  ticked: { downloads: downloadProgressTopic() },
   log: { since: logLinesSince, onLine: onLogLine },
 })
 
