@@ -112,7 +112,7 @@ const TWO_DIGITS = /^\d{2,}/
 const BRACKETED_EPISODE = /\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4}))?[\](]/
 
 /** The separator of a path's folders. */
-const PATH_SEPARATOR = /[\\/]/
+export const PATH_SEPARATOR = /[\\/]/
 
 /**
  * A season and episode label, "S01E05", "S05.E01" or "S01EP01". A fractional episode is a single decimal digit
