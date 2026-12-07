@@ -1,4 +1,5 @@
 import { api } from './http.js'
+import { rememberedSonarrApiRoot } from './sonarr-api-roots.js'
 
 // Sonarr and Radarr are configured by base URL; users often paste one that already ends in /api/v3.
 
@@ -15,10 +16,13 @@ export function arrApiUrl(value: unknown): string {
   return base ? `${base}/api/v3` : ''
 }
 
-export async function sonarrApiUrl(value: unknown, key: string): Promise<string> {
+/** The API root of a Sonarr, in the version it advertises; asked of Sonarr at most once every ten minutes. */
+export function sonarrApiUrl(value: unknown, key: string): Promise<string> {
   const base = arrBaseUrl(value)
-  const info = (await api(`${base}/api`, key, {}, true)) as { current?: unknown } | null
-  const current = info?.current
-  if (current !== 'v3' && current !== 'v5') throw new Error(`Unsupported Sonarr API version: ${String(current)}`)
-  return `${base}/api/${current}`
+  return rememberedSonarrApiRoot(base, async () => {
+    const info = (await api(`${base}/api`, key, {}, true)) as { current?: unknown } | null
+    const current = info?.current
+    if (current !== 'v3' && current !== 'v5') throw new Error(`Unsupported Sonarr API version: ${String(current)}`)
+    return `${base}/api/${current}`
+  })
 }
