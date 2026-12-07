@@ -11,7 +11,7 @@ import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
   ConfigUpdate,
   PublicArrInstance,
-  ExclusionChange,
+  IgnoreRuleChange,
   PublicConfig,
   Release,
   ReleaseChange,
@@ -780,7 +780,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           excluded: rule.excluded,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies ExclusionChange
+        } satisfies IgnoreRuleChange
       }
     } else if (path === '/api/downloads')
       response = {

@@ -9,7 +9,7 @@ import {
   recordReleaseChanges,
   restoreReleaseChanges,
   reviewReleaseChanges,
-  withReleaseChanges,
+  unseenReleaseChanges,
 } from '../server/release-changes.js'
 import { normalizeResults } from '../server/result-model.js'
 import { buildScanHistoryEntry, loadScanHistory, recordScanHistory } from '../server/history.js'
@@ -23,6 +23,12 @@ import {
 } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+
+/** The results with the unseen release changes the file holds for each, as readers are given them. */
+function withReleaseChanges(results: ResultItem[], file: string): ResultItem[] {
+  const changes = loadReleaseChanges(file)
+  return results.map(result => ({ ...result, unseen_changes: unseenReleaseChanges(changes, result) || [] }))
+}
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -248,6 +254,20 @@ test('first scan establishes a baseline and unseen events survive unchanged scan
     assert.equal(readFileSync(file, 'utf8'), saved)
     assert.equal(withReleaseChanges([next], file)[0].unseen_changes?.length, 1)
     assert.equal(Object.keys(loadReleaseChanges(file)).length, 1)
+  }))
+
+test('a scan keeps the stored list of every season it adds nothing to', () =>
+  fixture(file => {
+    const second = { key: 'Sonarr:2:1:Group A', library_key: 'Sonarr:item2', anilist_id: 2 }
+    const old = [result(), result(second)]
+    const next = old.map(item => ({ ...item, releases: [release(), alternative] }))
+    recordReleaseChanges(compareScans(old, next), file)
+    const before = loadReleaseChanges(file)
+    const newest = [result({ releases: [release({ quality: '2160p' }), alternative] }), next[1]]
+    recordReleaseChanges(compareScans(next, newest), file)
+    const after = loadReleaseChanges(file)
+    assert.equal(after[releaseResultIdentity(newest[0])].length, 2)
+    assert.equal(after[releaseResultIdentity(newest[1])], before[releaseResultIdentity(next[1])])
   }))
 
 test('reviewing a snapshot never clears events from a later scan, and unchanged scans stay reviewed', () =>

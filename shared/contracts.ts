@@ -423,7 +423,7 @@ export interface ResultsMutation {
 }
 
 /** The answer to `POST /api/exclusions`: whether the season or part is now ignored for bulk downloads and notifications. */
-export interface ExclusionChange extends ResultsMutation {
+export interface IgnoreRuleChange extends ResultsMutation {
   excluded: boolean
 }
 

@@ -13,7 +13,7 @@ import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds 
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
 import type {
-  ExclusionChange,
+  IgnoreRuleChange,
   ReleaseChange,
   ReleaseChangeRestore,
   ReleaseChangeReview,
@@ -112,7 +112,7 @@ export const libraryRoutes: Route[] = [
     const answer = resultsChange(() => {
       setExclusion(libraryKey, season, part, excluded)
       return { excluded }
-    }) satisfies ExclusionChange
+    }) satisfies IgnoreRuleChange
     log(
       'INFO',
       `${excluded ? 'Ignored' : 'Restored'} ${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''} for bulk downloads and notifications`,

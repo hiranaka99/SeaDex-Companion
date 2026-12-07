@@ -209,10 +209,10 @@ function Card({
   }
 
   // Stable for Release details' seasons, which skip a render while their own view is unchanged.
-  const latestToggle = useRef(toggleExclusion)
-  latestToggle.current = toggleExclusion
-  const handleToggleExclusion = useCallback(
-    (season: ResultItem, part: string, excluded: boolean) => void latestToggle.current(season, part, excluded),
+  const latestToggleIgnored = useRef(toggleExclusion)
+  latestToggleIgnored.current = toggleExclusion
+  const handleToggleIgnored = useCallback(
+    (season: ResultItem, part: string, ignored: boolean) => void latestToggleIgnored.current(season, part, ignored),
     [],
   )
 
@@ -475,7 +475,7 @@ function Card({
             initialSeasonIndex={initialSeason}
             dispatch={dispatch}
             ruleBusy={ruleBusy}
-            onToggleExclusion={handleToggleExclusion}
+            onToggleExclusion={handleToggleIgnored}
             onCorrectMatch={openMapping}
           />
         )}
