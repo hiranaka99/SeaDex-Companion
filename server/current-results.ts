@@ -20,7 +20,7 @@ import { normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { fileStamp } from './file-version.js'
+import { fileVersion } from './file-version.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
@@ -68,8 +68,8 @@ let savedSettings: { stamp: string; value: { count: number; settings?: ResultSet
 interface ResultView {
   rules: UserRules
   changes: ChangeStore
-  /** `ignoredFlags` of the result, one character per flag; empty for a result no rule covers. */
-  ignored: string
+  /** `ignoredFlags` of the result; null for a result no rule covers. */
+  ignored: boolean[] | null
   unseen: ReleaseChange[] | undefined
   value: ResultItem
 }
@@ -88,11 +88,11 @@ let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] 
  * the results file replaced, the user rules or unseen release changes written, or the server restarted.
  */
 export function resultsRevision(): string {
-  return `${bootId}:${revisionCount}:${fileStamp(RESULTS_FILE)}:${decorationStamp()}`
+  return `${bootId}:${revisionCount}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
 }
 
 /** What a result's view depends on besides the result itself. */
-const decorationStamp = (): string => `${fileStamp(USER_RULES_FILE)}:${fileStamp(RELEASE_CHANGES_FILE)}`
+const decorationStamp = (): string => `${fileVersion(USER_RULES_FILE)}:${fileVersion(RELEASE_CHANGES_FILE)}`
 
 function view(results: ResultItem[]): ResultItem[] {
   const stamp = decorationStamp()
@@ -113,9 +113,9 @@ function view(results: ResultItem[]): ResultItem[] {
 function resultView(result: ResultItem, rules: UserRules, changes: ChangeStore): ResultItem {
   const kept = resultViews.get(result)
   if (kept?.rules === rules && kept.changes === changes) return kept.value
-  const ignored = (ignoredFlags(result, rules) || []).map(flag => (flag ? '1' : '0')).join('')
+  const ignored = ignoredFlags(result, rules)
   const unseen = unseenReleaseChanges(changes, result)
-  if (kept?.ignored === ignored && kept.unseen === unseen) {
+  if (kept && sameFlags(kept.ignored, ignored) && kept.unseen === unseen) {
     kept.rules = rules
     kept.changes = changes
     return kept.value
@@ -123,6 +123,10 @@ function resultView(result: ResultItem, rules: UserRules, changes: ChangeStore):
   const [value] = applyUserRulesToResults([{ ...result, unseen_changes: unseen || [] }], rules)
   resultViews.set(result, { rules, changes, ignored, unseen, value })
   return value
+}
+
+function sameFlags(a: boolean[] | null, b: boolean[] | null): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((flag, index) => flag === b[index]))
 }
 
 /** What the library shows: the running scan's snapshot, otherwise the committed results. */
@@ -168,7 +172,7 @@ export function commitResults(results: readonly unknown[], lastRun: string, sett
     ...(settings ? { settings } : {}),
   }
   writeJsonAtomic(RESULTS_FILE, saved)
-  const stamp = fileStamp(RESULTS_FILE)
+  const stamp = fileVersion(RESULTS_FILE)
   savedResults = { stamp, value: saved }
   // The status poll asks for these right after a scan; they are known here without reading the file back.
   savedSettings = { stamp, value: { count: saved.results.length, ...(settings ? { settings } : {}) } }
@@ -178,7 +182,7 @@ export function commitResults(results: readonly unknown[], lastRun: string, sett
 
 function loadSaved(): SavedResults | null {
   // Stamped before reading, so a file replaced during the read is read again next time.
-  const stamp = fileStamp(RESULTS_FILE)
+  const stamp = fileVersion(RESULTS_FILE)
   if (savedResults?.stamp !== stamp) savedResults = { stamp, value: readSaved() }
   return savedResults.value
 }
@@ -218,7 +222,7 @@ function settingsOf(saved: JsonObject): { settings?: ResultSettings } {
  * parsed again after it changed: the answer is asked for whenever results, rules or reviewed changes move.
  */
 export function loadResultSettings(): { count: number; settings?: ResultSettings } {
-  const stamp = fileStamp(RESULTS_FILE)
+  const stamp = fileVersion(RESULTS_FILE)
   if (savedSettings?.stamp !== stamp) savedSettings = { stamp, value: readResultSettings() }
   return savedSettings.value
 }
