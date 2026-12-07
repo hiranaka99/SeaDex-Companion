@@ -4,8 +4,10 @@ import { arrBaseUrl, arrApiUrl, sonarrApiUrl } from './arr-urls.js'
 import { log } from './logging.js'
 import {
   configuredArrInstances,
+  findArrInstance,
   instanceFields,
   instanceOf,
+  parseLibraryKey,
   type ArrInstance,
   type InstanceSettings,
 } from '../shared/arr-instances.js'
@@ -32,6 +34,19 @@ export function scopeIds(scope: ScanScope, instance: Pick<ArrInstance, 'id'>): n
   if (instance.id === 'sonarr') return scope.sonarrIds
   if (instance.id === 'radarr') return scope.radarrIds
   return scope.instances?.[instance.id]
+}
+
+/**
+ * The scan scope of the one library item a library key such as `Sonarr:item10` or `Sonarr@4k:item10` names,
+ * or null when the key is malformed or names no Sonarr or Radarr instance of its kind.
+ */
+export function libraryKeyScope(config: InstanceSettings, libraryKey: string): ScanScope | null {
+  const parsed = parseLibraryKey(libraryKey)
+  const instance = parsed && findArrInstance(config, parsed.instanceId)
+  if (!parsed || instance?.arr !== parsed.arr) return null
+  if (instance.id === 'sonarr') return { sonarrIds: [parsed.itemId] }
+  if (instance.id === 'radarr') return { radarrIds: [parsed.itemId] }
+  return { instances: { [instance.id]: [parsed.itemId] } }
 }
 
 export function isScopedScan(scope: ScanScope): boolean {
