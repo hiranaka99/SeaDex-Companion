@@ -896,9 +896,9 @@ async function fetchNzb(
         if (block) return { kind: 'blocked', reason: block }
         parts().store.countFetch(fingerprint, candidate.indexer_id)
         const path = downloadPathFromRef(settings, { indexer_id: candidate.indexer_id, ...candidate.download })
-        // Arrives decompressed and validated: anything but an NZB already failed as the indexer's.
+        // Arrives decompressed, validated and read once: anything but an NZB already failed as the indexer's.
         const nzb = await prowlarrGrabNzb({ ...settings, signal }, { download_path: path }, parts().fetch)
-        return { kind: 'fetched', nzb, files: nzbFiles(nzb) }
+        return { kind: 'fetched', nzb: nzb.bytes, files: nzb.files }
       },
       outcome: settled => {
         if (settled.ok) return settled.value.kind === 'fetched' ? ANSWERED : undefined

@@ -470,11 +470,18 @@ test('A file is returned as it was sent, whether Prowlarr proxied it or redirect
 
 test("A grab yields the NZB step's result, and anything but an NZB fails as the indexer's", async () => {
   const nzb = new TextEncoder().encode(NZB)
+  // The finder receives the NZB with its files already read, so grading it parses nothing again.
+  const grabbed = { bytes: nzb, files: [{ name: '', size: null, bytes: 700_000 }] }
   for (const { fetchImpl } of [redirectedDownload(() => new Response(nzb)), recorder(() => new Response(nzb))])
-    assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, fetchImpl), nzb)
+    assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, fetchImpl), grabbed)
   // The finder receives the NZB decompressed; the step itself is tested with the hash indexers.
   const compressed = recorder(() => new Response(gzipSync(nzb)))
-  assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, compressed.fetchImpl), nzb)
+  assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, compressed.fetchImpl), grabbed)
+  // A compressed error document is read by its code here too.
+  const compressedLimit = await failureOf(
+    prowlarrGrabNzb(SETTINGS, RELEASE, recorder(() => new Response(gzipSync(errorXml(501, 'limit')))).fetchImpl),
+  )
+  assert.deepEqual([compressedLimit.code, compressedLimit.scope], ['rate_limited', 'indexer'])
 
   const limited = await failureOf(
     prowlarrGrabNzb(SETTINGS, RELEASE, redirectedDownload(() => xmlResponse(errorXml(501, 'limit'))).fetchImpl),
