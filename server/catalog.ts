@@ -5,6 +5,8 @@ import { errorMessage } from '../shared/errors.js'
 import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './episode-map.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
+import { isDownloadable } from '../shared/download-plan.js'
+import { trackerKey } from '../shared/send-routes.js'
 import { groupKey } from '../shared/season-parts.js'
 import { filesSourceId } from './source-files.js'
 import { forEachBounded } from './concurrency.js'
@@ -31,12 +33,82 @@ export function guessQuality(filename: string): string {
   return `${resolution} ${source}`.trim()
 }
 
+/** Reads a release's episodes as its file names give them, each with its season label. */
+type EpisodeReader = typeof labelledEpisodes
+
 /**
- * Whether two episodes as file names give them may be one: the same number, labelled with the same season or either
- * without a label, as nothing says an unlabelled episode is of another season than a labelled one.
+ * The uploads of one group on one tracker, in the order of each group's first upload: only uploads of one such group
+ * may be complementary.
  */
-const mayBeOneEpisode = (left: LabelledEpisode, right: LabelledEpisode): boolean =>
-  left.episode === right.episode && (left.season === right.season || left.season === null || right.season === null)
+function uploadGroups(candidates: ReleaseCandidate[]): ReleaseCandidate[][] {
+  const groups = new Map<string, ReleaseCandidate[]>()
+  for (const candidate of candidates) {
+    const key = `${groupKey(candidate.releaseGroup)}\0${trackerKey(candidate.tracker)}`
+    const group = groups.get(key)
+    if (group) group.push(candidate)
+    else groups.set(key, [candidate])
+  }
+  return [...groups.values()]
+}
+
+/** Uploads merged into one release, with every episode they hold: each number with the season labels it has. */
+interface MergeSet {
+  members: ReleaseCandidate[]
+  coverage: Map<number, Set<number | null>>
+}
+
+/**
+ * Whether an episode as file names give it may be one the set holds: the same number, labelled with the same season
+ * or either without a label, as nothing says an unlabelled episode is of another season than a labelled one.
+ */
+function holds(set: MergeSet, episode: LabelledEpisode): boolean {
+  const seasons = set.coverage.get(episode.episode)
+  return seasons !== undefined && (episode.season === null || seasons.has(episode.season) || seasons.has(null))
+}
+
+/** The releases of one group's uploads on one tracker, merging the complementary ones (see below). */
+function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): ReleaseCandidate[] {
+  if (uploads.length === 1) return uploads
+  const sets: MergeSet[] = []
+  const first = new Map<ReleaseCandidate, LabelledEpisode | undefined>()
+  for (const candidate of uploads) {
+    const episodes = readEpisodes(candidate)
+    first.set(candidate, episodes[0])
+    // Without episode coverage, separate uploads may be alternate full batches.
+    let target = episodes.length
+      ? sets.find(set => set.coverage.size > 0 && !episodes.some(episode => holds(set, episode)))
+      : undefined
+    if (!target) {
+      target = { members: [], coverage: new Map() }
+      sets.push(target)
+    }
+    target.members.push(candidate)
+    for (const episode of episodes) {
+      const seasons = target.coverage.get(episode.episode)
+      if (seasons) seasons.add(episode.season)
+      else target.coverage.set(episode.episode, new Set([episode.season]))
+    }
+  }
+  return sets.map(set => {
+    if (set.members.length === 1) return set.members[0]
+    // Members are merged in the order of their first episodes; an upload without one comes last.
+    const members = [...set.members].sort((left, right) => {
+      const [leftFirst, rightFirst] = [first.get(left), first.get(right)]
+      if (!leftFirst || !rightFirst) return Number(!leftFirst) - Number(!rightFirst)
+      return byLabelledEpisode(leftFirst, rightFirst)
+    })
+    return {
+      ...members[0],
+      size: members.reduce((sum, member) => sum + (member.size || 0), 0),
+      file_count: members.reduce((sum, member) => sum + (member.file_count || 0), 0),
+      info_hashes: members.flatMap(member => member.info_hashes),
+      private_sources: members.flatMap(member => member.private_sources || []),
+      source_files: members.flatMap(member => member.source_files || []),
+      torrent_files: members.flatMap(member => member.torrent_files || []),
+      is_best: members.some(member => member.is_best),
+    }
+  })
+}
 
 /**
  * Groups upload an entry either as one batched torrent or as several complementary torrents (per-episode uploads or
@@ -44,60 +116,14 @@ const mayBeOneEpisode = (left: LabelledEpisode, right: LabelledEpisode): boolean
  * names give them with their season labels, do not overlap are merged into one release, so downloading it queues every
  * torrent of it. Overlapping uploads (re-releases of the same episodes under new hashes) stay separate, so the pick
  * chooses one of them, as do uploads whose episodes cannot be read. An unlabelled episode overlaps a labelled one of
- * the same number, as either upload may be the other re-released.
+ * the same number, as either upload may be the other re-released. The file names of a group's only upload on a
+ * tracker are not read.
  */
-export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): ReleaseCandidate[] {
-  const sets = new Map<string, Array<{ members: ReleaseCandidate[]; coverage: LabelledEpisode[] }>>()
-  const first = new Map<ReleaseCandidate, LabelledEpisode | undefined>()
-  for (const candidate of candidates) {
-    const key = `${groupKey(candidate.releaseGroup)}\0${String(candidate.tracker || '')
-      .trim()
-      .toLowerCase()}`
-    const episodes = labelledEpisodes(candidate)
-    first.set(candidate, episodes[0])
-    const groupSets = sets.get(key) || []
-    // Without episode coverage, separate uploads may be alternate full batches.
-    let target = episodes.length
-      ? groupSets.find(
-          set =>
-            set.coverage.length > 0 &&
-            !episodes.some(episode => set.coverage.some(held => mayBeOneEpisode(held, episode))),
-        )
-      : undefined
-    if (!target) {
-      target = { members: [], coverage: [] }
-      groupSets.push(target)
-      sets.set(key, groupSets)
-    }
-    target.members.push(candidate)
-    target.coverage.push(...episodes)
-  }
-  const merged: ReleaseCandidate[] = []
-  for (const groupSets of sets.values()) {
-    for (const set of groupSets) {
-      if (set.members.length === 1) {
-        merged.push(set.members[0])
-        continue
-      }
-      // Members are merged in the order of their first episodes; an upload without one comes last.
-      const members = [...set.members].sort((left, right) => {
-        const [leftFirst, rightFirst] = [first.get(left), first.get(right)]
-        if (!leftFirst || !rightFirst) return Number(!leftFirst) - Number(!rightFirst)
-        return byLabelledEpisode(leftFirst, rightFirst)
-      })
-      merged.push({
-        ...members[0],
-        size: members.reduce((sum, member) => sum + (member.size || 0), 0),
-        file_count: members.reduce((sum, member) => sum + (member.file_count || 0), 0),
-        info_hashes: members.flatMap(member => member.info_hashes),
-        private_sources: members.flatMap(member => member.private_sources || []),
-        source_files: members.flatMap(member => member.source_files || []),
-        torrent_files: members.flatMap(member => member.torrent_files || []),
-        is_best: members.some(member => member.is_best),
-      })
-    }
-  }
-  return merged
+export function mergeComplementaryCandidates(
+  candidates: ReleaseCandidate[],
+  readEpisodes: EpisodeReader = labelledEpisodes,
+): ReleaseCandidate[] {
+  return uploadGroups(candidates).flatMap(uploads => mergeGroup(uploads, readEpisodes))
 }
 
 /**
@@ -184,6 +210,51 @@ async function stillCurrent(previous: Map<number, SeaDexEntry>, check: typeof ch
   }
 }
 
+/** The uploads of a catalog entry no title has read yet, which reading its releases merges. */
+const unmerged = new WeakMap<SeaDexEntry, ReleaseCandidate[]>()
+
+/**
+ * A SeaDex entry whose complementary uploads are merged the first time its releases are read, once, so the entries no
+ * library title reads (most of the catalog) are never merged.
+ */
+function listedEntry(
+  url: string,
+  notes: string,
+  uploads: ReleaseCandidate[],
+  readEpisodes: EpisodeReader,
+): SeaDexEntry {
+  const entry = { url, notes } as SeaDexEntry
+  const settle = (releases: ReleaseCandidate[]): ReleaseCandidate[] => {
+    unmerged.delete(entry)
+    Object.defineProperty(entry, 'releases', { value: releases, writable: true, enumerable: true, configurable: true })
+    return releases
+  }
+  Object.defineProperty(entry, 'releases', {
+    get: () => settle(mergeComplementaryCandidates(uploads, readEpisodes)),
+    set: settle,
+    enumerable: true,
+    configurable: true,
+  })
+  unmerged.set(entry, uploads)
+  return entry
+}
+
+/**
+ * The trackers, as trackers are matched (`trackerKey`), of an entry's releases without a public info hash: those of
+ * its merged releases. A merged release is public when any of its uploads is, so the entry is merged to tell only when
+ * one group's uploads on one tracker are some public and some not.
+ */
+export function privateTrackers(entry: SeaDexEntry): string[] {
+  const uploads = unmerged.get(entry)
+  const releases =
+    uploads && uploadGroups(uploads).every(group => group.every(isDownloadable) || !group.some(isDownloadable))
+      ? uploads
+      : entry.releases
+  return [
+    ...new Set(releases.filter(release => !isDownloadable(release)).map(release => trackerKey(release.tracker))),
+  ].filter(Boolean)
+}
+
 /**
  * SeaDex's catalog of best releases by AniList ID. Given `previous`, a catalog this downloaded before, it first asks
  * SeaDex whether that catalog is still current and answers it unchanged if so, instead of downloading every page.
@@ -191,6 +262,7 @@ async function stillCurrent(previous: Map<number, SeaDexEntry>, check: typeof ch
 export async function seadexBest(
   dependencies: {
     loadPage?: typeof loadCatalogPage
+    labelledEpisodes?: EpisodeReader
     checkFreshness?: typeof checkCatalogFreshness
     previous?: Map<number, SeaDexEntry>
   } = {},
@@ -206,29 +278,31 @@ export async function seadexBest(
   await forEachBounded(rest, PAGE_CONCURRENCY, async (page, index) => {
     pages[index + 1] = readPage(await loadPage(page))
   })
-  const listings = pages.flat()
+  const entries = pages.flat()
   // The latest update among the entries the pages listed, as they were read: an entry updated during the download
   // after its page was read keeps its earlier time here, so the next freshness check sees the change.
-  const freshness = listings.every(listed => listed.updated)
+  const freshness = entries.every(listed => listed.updated)
     ? readFreshness(
-        listings.reduce((latest, listed) => (listed.updated > latest ? listed.updated : latest), ''),
+        entries.reduce((latest, listed) => (listed.updated > latest ? listed.updated : latest), ''),
         first.totalItems,
       )
     : undefined
-  const best = new Map<number, SeaDexEntry>()
-  if (freshness) catalogFreshness.set(best, freshness)
-  for (const listed of listings) {
+  const listings = new Map<number, { notes: string; uploads: ReleaseCandidate[] }>()
+  for (const listed of entries) {
     // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
     // marks its season uncovered with the page's link instead of not listed at all.
-    let entry = best.get(listed.alid)
-    if (!entry) {
-      entry = { url: `https://seadex.moe/${listed.alid}/`, notes: listed.notes, releases: [] }
-      best.set(listed.alid, entry)
+    let listing = listings.get(listed.alid)
+    if (!listing) {
+      listing = { notes: listed.notes, uploads: [] }
+      listings.set(listed.alid, listing)
     }
-    for (const release of listed.releases) entry.releases.push(release)
+    for (const release of listed.releases) listing.uploads.push(release)
   }
   // Once per entry, so uploads labelled with different seasons are complementary too.
-  for (const entry of best.values())
-    if (entry.releases.length > 1) entry.releases = mergeComplementaryCandidates(entry.releases)
+  const readEpisodes = dependencies.labelledEpisodes ?? labelledEpisodes
+  const best = new Map<number, SeaDexEntry>()
+  if (freshness) catalogFreshness.set(best, freshness)
+  for (const [alid, { notes, uploads }] of listings)
+    best.set(alid, listedEntry(`https://seadex.moe/${alid}/`, notes, uploads, readEpisodes))
   return best
 }
