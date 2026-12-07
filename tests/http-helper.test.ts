@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { api, apiResource, fetchWithTimeout } from '../server/http.js'
+
+/**
+ * A response whose body arrives as a socket's does: it stays open until it is read, and records whether it was
+ * cancelled instead.
+ */
+function trackedResponse(status: number, body: string, headers?: HeadersInit) {
+  let cancelled = false
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(body))
+    },
+    // Called only once the first chunk has been read.
+    pull(controller) {
+      controller.close()
+    },
+    cancel() {
+      cancelled = true
+    },
+  })
+  return { response: new Response(stream, { status, headers }), cancelled: () => cancelled }
+}
+
+async function withFetch<T>(respond: () => Response, run: () => Promise<T>): Promise<T> {
+  const original = globalThis.fetch
+  globalThis.fetch = async () => respond()
+  try {
+    return await run()
+  } finally {
+    globalThis.fetch = original
+  }
+}
+
+test('a failed API read cancels the unread error body so its keep-alive socket is reused', async () => {
+  const failed = trackedResponse(500, 'Internal Server Error')
+  await withFetch(
+    () => failed.response,
+    () => assert.rejects(api('http://sonarr.test/api/v3/series', 'key'), /HTTP 500/),
+  )
+  assert.equal(failed.cancelled(), true)
+})
+
+test('a failed API resource read other than a missing one cancels its unread body too', async () => {
+  const failed = trackedResponse(503, 'Service Unavailable')
+  await withFetch(
+    () => failed.response,
+    () => assert.rejects(apiResource('http://radarr.test/api/v3/movie/7', 'key'), /HTTP 503/),
+  )
+  assert.equal(failed.cancelled(), true)
+})
+
+test('a redirect the API read does not follow cancels its unread body', async () => {
+  const redirected = trackedResponse(302, '', { Location: 'http://elsewhere.test/' })
+  await withFetch(
+    () => redirected.response,
+    () => assert.rejects(api('http://sonarr.test/api/v3/series', 'key'), /HTTP 302/),
+  )
+  assert.equal(redirected.cancelled(), true)
+})
+
+test('callers that read an error body for their message still receive it', async () => {
+  const failed = trackedResponse(400, 'Category does not exist')
+  const message = await withFetch(
+    () => failed.response,
+    async () => {
+      const response = await fetchWithTimeout('http://qbittorrent.test/api/v2/torrents/add')
+      assert.equal(response.ok, false)
+      return response.text()
+    },
+  )
+  assert.equal(message, 'Category does not exist')
+  assert.equal(failed.cancelled(), false)
+})
