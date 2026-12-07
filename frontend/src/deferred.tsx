@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react'
+import { lazy, useEffect, useState, type ComponentType } from 'react'
 import { useToast } from './components/Toast'
 
 /** Code that could not be fetched, for example in a tab left open across an update that replaced it. */
@@ -10,14 +10,14 @@ type Loader<Props> = () => Promise<{ default: ComponentType<Props> }>
 
 /**
  * Code fetched separately from the library, which is what almost every visit opens, so it is neither parsed nor run
- * before the library shows. `preload` fetches it ahead of its first use. Once the code has arrived it renders like any
- * other component, with no placeholder; one rendered before that suspends, and one that cannot be fetched throws a
- * `ChunkLoadError` saying how to recover.
+ * before the library shows. `preload` fetches it ahead of its first use, and `ready` resolves once it has arrived.
+ * Once the code has arrived it renders like any other component, with no placeholder; one rendered before that
+ * suspends, and one that cannot be fetched throws a `ChunkLoadError` saying how to recover.
  */
 export function deferred<Props extends object>(load: Loader<Props>, what = 'This page') {
   let Loaded: ComponentType<Props> | undefined
   let request: Promise<{ default: ComponentType<Props> }> | undefined
-  const preload = () =>
+  const fetchCode = () =>
     (request ??= load().then(
       module => {
         Loaded = module.default
@@ -28,13 +28,18 @@ export function deferred<Props extends object>(load: Loader<Props>, what = 'This
         throw new ChunkLoadError(`${what} could not be loaded. Reload to get the current version of SeaDex Companion.`)
       },
     ))
-  const Deferred = lazy(preload)
+  const Deferred = lazy(fetchCode)
   function Part(props: Props) {
     // Chosen once per mount: changing the component later would discard what it holds, such as a draft.
     const [Component] = useState<ComponentType<Props>>(() => Loaded ?? Deferred)
     return <Component {...props} />
   }
-  return Object.assign(Part, { preload: () => void preload().catch(() => {}) })
+  return Object.assign(Part, {
+    preload: () => void fetchCode().catch(() => {}),
+    /** Rejects with a `ChunkLoadError` when the code cannot be fetched. */
+    ready: (): Promise<unknown> => fetchCode(),
+    isReady: () => Loaded !== undefined,
+  })
 }
 
 /** Props that fetch `preload`'s code when the pointer rests on, or focus reaches, the control that would open it. */
@@ -56,61 +61,41 @@ interface DialogProps {
 }
 
 /**
- * A dialog whose code is fetched on first opening, or earlier through `preload`. Until then it renders nothing, so
- * mounting it closed fetches nothing. A dialog whose code cannot be fetched closes and says how to recover; any other
- * error reaches the boundary around it as before.
+ * A dialog whose code is fetched on first opening, or earlier through `preload`. It renders nothing until its code is
+ * in, so mounting it closed fetches nothing and opening it shows it complete rather than through a placeholder. A
+ * dialog whose code cannot be fetched closes and says how to recover.
  */
 export function deferredDialog<Props extends DialogProps>(load: Loader<Props>, what: string) {
   const Part = deferred(load, what)
   function Dialog(props: Props) {
-    const [opened, setOpened] = useState(props.open)
+    const [ready, setReady] = useState(Part.isReady)
     const toast = useToast()
-    if (props.open && !opened) setOpened(true)
-    if (!opened) return null
-    return (
-      <ChunkFailure
-        onFailure={error => {
-          setOpened(false)
-          props.onClose()
-          toast.show(error.message, 'error', undefined, RELOAD)
-        }}
-      >
-        <Suspense fallback={null}>
-          <Part {...props} />
-        </Suspense>
-      </ChunkFailure>
-    )
+    const { open, onClose } = props
+    useEffect(() => {
+      if (!open || ready) return
+      let current = true
+      Part.ready().then(
+        () => {
+          if (current) setReady(true)
+        },
+        (error: unknown) => {
+          if (!current) return
+          onClose()
+          showChunkFailure(toast, error)
+        },
+      )
+      return () => {
+        current = false
+      }
+    }, [open, ready, onClose, toast])
+    return ready ? <Part {...props} /> : null
   }
   return Object.assign(Dialog, { preload: Part.preload })
 }
 
-/** A toast that reports `error` when it is a chunk that could not be fetched, with a reload action. */
+/** Reports `error` in a notice with a reload action when it is code that could not be fetched. */
 export function showChunkFailure(toast: ReturnType<typeof useToast>, error: unknown): boolean {
   if (!(error instanceof ChunkLoadError)) return false
   toast.show(error.message, 'error', undefined, RELOAD)
   return true
-}
-
-/** Catches only a chunk that could not be fetched; every other error passes on to the boundary above. */
-class ChunkFailure extends Component<
-  { children: ReactNode; onFailure: (error: ChunkLoadError) => void },
-  { error: unknown }
-> {
-  state: { error: unknown } = { error: null }
-
-  static getDerivedStateFromError(error: unknown) {
-    return { error }
-  }
-
-  componentDidCatch(error: unknown): void {
-    if (error instanceof ChunkLoadError) this.props.onFailure(error)
-  }
-
-  render(): ReactNode {
-    const { error } = this.state
-    if (!error) return this.props.children
-    // Rethrown from here, the error reaches the boundary above, which reports it as it reports the dialog's own.
-    if (!(error instanceof ChunkLoadError)) throw error
-    return null
-  }
 }

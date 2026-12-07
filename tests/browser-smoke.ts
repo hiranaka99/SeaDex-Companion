@@ -1248,12 +1248,16 @@ try {
     const { identifier: idleControl } = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.idleCallbacks = []; window.requestIdleCallback = callback => window.idleCallbacks.push(callback); window.cancelIdleCallback = id => { window.idleCallbacks[id - 1] = null }; window.runIdleCallbacks = () => { for (const callback of window.idleCallbacks.splice(0)) callback?.({ didTimeout: false, timeRemaining: () => 50 }) }`,
     })
+    // Settle on a page that preloads nothing, so no earlier page's idle preloading lands in what is counted.
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await reload()
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await pause(300)
     let releaseResults = () => {}
     resultsHold = new Promise<void>(resolve => {
       releaseResults = resolve
     })
     loadOrder.length = 0
-    await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
     await wait(`document.querySelector('[aria-label="Primary navigation"]')`)
     await pause(300)

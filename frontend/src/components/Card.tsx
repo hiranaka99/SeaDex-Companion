@@ -182,8 +182,13 @@ function Card({
   }, [detailsOpen])
 
   const handleOpenDetails = () => {
-    setDetailsVisible(false)
-    setDetailsOpen(true)
+    const open = () => {
+      setDetailsVisible(false)
+      setDetailsOpen(true)
+    }
+    // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
+    if (DetailsSeason.isReady()) open()
+    else DetailsSeason.ready().then(open, open)
   }
   const handleSeasonSelect = (index: number) => {
     handleOpenDetails()
