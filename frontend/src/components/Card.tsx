@@ -26,6 +26,7 @@ import { releaseOverview } from '../release-status'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { STATUS_PRESENTATION } from '../status-presentation'
+import { watchOverflow } from '../overflow-watch'
 
 /** AniList's `large` cover size; the attributes reserve the 2:3 poster frame before the image arrives. */
 const POSTER_WIDTH = 230
@@ -123,12 +124,7 @@ function Card({
   useEffect(() => {
     const copy = copyRef.current
     if (!copy) return
-    const update = () => setCopyOverflows(copy.scrollHeight > copy.clientHeight + 1)
-    const observer = new ResizeObserver(update)
-    observer.observe(copy)
-    Array.from(copy.children).forEach(child => observer.observe(child))
-    update()
-    return () => observer.disconnect()
+    return watchOverflow(copy, setCopyOverflows)
   }, [group.title, titleKind])
 
   useEffect(() => {
