@@ -156,7 +156,8 @@ const UNIT_FLUSH_DELAY_MS = 1000
  * settling within a running job changes memory at once and is written with the units that settle after it, at
  * most once per `flushDelayMs`; the finish writes whatever is still waiting. The ledger already holds each sent
  * unit's ownership intent and native ID, so a restart that loses those unit ticks only marks the units
- * interrupted. Readers get copies.
+ * interrupted. A job's units may settle in any order, since its sends run side by side; its finish lists them in
+ * the order the job began with, so a job reads as it would had its units been sent one at a time. Readers get copies.
  */
 export function createDownloadJobStore(
   storage: { read: () => unknown; write: (jobs: DownloadJob[]) => void },
@@ -165,6 +166,15 @@ export function createDownloadJobStore(
   let jobs: DownloadJob[] = []
   let restored = false
   let pending: NodeJS.Timeout | null = null
+  /** Where each unit of a running job stood when the job began, by job ID, then unit ID. */
+  const unitOrder = new Map<string, Map<string, number>>()
+  /** Entries in the order their units began with; entries of no unit (blocked rows) keep their place before them. */
+  const inBeginOrder = <Entry extends { unit_id?: string }>(id: string, entries: Entry[]): Entry[] => {
+    const order = unitOrder.get(id)
+    if (!order) return entries
+    const rank = (entry: Entry) => (entry.unit_id === undefined ? -1 : (order.get(entry.unit_id) ?? -1))
+    return entries.toSorted((a, b) => rank(a) - rank(b))
+  }
   const cancelFlush = () => {
     if (pending) clearTimeout(pending)
     pending = null
@@ -247,6 +257,7 @@ export function createDownloadJobStore(
         targets,
       })
       save([...jobs.slice(-19), job])
+      unitOrder.set(job.id, new Map(units.map((unit, index) => [unit.unit_id, index])))
       return structuredClone(job)
     },
     added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }): void {
@@ -268,11 +279,16 @@ export function createDownloadJobStore(
     finish(id: string, error = 'The download did not settle; check the client before retrying.'): DownloadJob {
       const next = replaced(id, job => ({
         ...job,
-        failures: [...job.failures, ...job.pending.map(unit => ({ ...unit, code: 'unsettled', error }))],
+        added: inBeginOrder(id, job.added),
+        failures: inBeginOrder(id, [
+          ...job.failures,
+          ...job.pending.map(unit => ({ ...unit, code: 'unsettled', error })),
+        ]),
         pending: [],
         finished: true,
       }))
       save(next)
+      unitOrder.delete(id)
       return structuredClone(next[indexOf(id)])
     },
     /** Writes the unit ticks still waiting, as at shutdown. */

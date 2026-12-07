@@ -4,6 +4,7 @@ import {
   sabAddNzb,
   sabCategories,
   sabDeleteHistoryJob,
+  sabDeleteJobs,
   sabDeleteQueueJob,
   sabDiskSpace,
   sabFindJobsByName,
@@ -249,6 +250,15 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       for (const job of queue.jobs) jobs.set(job.nzo_id, liveQueueJob(job))
       return { jobs, complete: queue.read_complete && history.read_complete }
     },
+    // Pause and resume apply only to queued jobs, so their reads skip active and archived history.
+    async readActive(records) {
+      if (!settings) return { jobs: new Map(), complete: false }
+      const queue = await sabQueueJobs(
+        settings,
+        records.map(record => record.native_id),
+      )
+      return { jobs: new Map(queue.jobs.map(job => [job.nzo_id, liveQueueJob(job)])), complete: queue.read_complete }
+    },
     async presence(records) {
       const ids = records
         .filter(
@@ -299,13 +309,25 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       error instanceof SabnzbdAmbiguousError ? 'Submission status unknown. Check SABnzbd before retrying.' : null,
     async control(nativeId, action) {
       if (!settings) throw new OwnershipError('SABnzbd is not configured.')
-      if (action === 'pause') await sabPauseJob(settings, nativeId)
-      else await sabResumeJob(settings, nativeId)
+      return liveQueueJob(
+        action === 'pause' ? await sabPauseJob(settings, nativeId) : await sabResumeJob(settings, nativeId),
+      )
     },
     async remove(nativeId, removeFiles, job) {
       if (!settings) throw new OwnershipError('SABnzbd is not configured.')
       if (job?.active) await sabDeleteQueueJob(settings, nativeId, removeFiles)
       else await sabDeleteHistoryJob(settings, nativeId, removeFiles)
+    },
+    async removeMany(removals) {
+      if (!settings) throw new OwnershipError('SABnzbd is not configured.')
+      return sabDeleteJobs(
+        settings,
+        removals.map(({ nativeId, removeFiles, job }) => ({
+          nzoId: nativeId,
+          queue: job.active,
+          delFiles: removeFiles,
+        })),
+      )
     },
     diskChecks,
     freeSpace,

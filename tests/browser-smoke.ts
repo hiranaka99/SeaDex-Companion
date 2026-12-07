@@ -31,6 +31,7 @@ import type {
   CancelableDownloads,
   DiskSpaceCheck,
   DownloadCancelResult,
+  DownloadControlResult,
   DownloadJobStatus,
   DownloadPreflight,
   DownloadProgress,
@@ -227,6 +228,8 @@ let configFailure = false
 let logFailure = false
 let saveDelay = 0
 let progressMode: ProgressMode = 'downloading'
+/** While set, download controls wait for it before they are applied, to show what the page does before the answer. */
+let controlGate: Promise<void> | null = null
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
 /** Paths of bundled fallback sign-in art the browser downloaded. */
 const signInArtRequests: string[] = []
@@ -473,6 +476,11 @@ let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
 const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
+/** Holds the next cancellation list until `releaseCancelable` lets it go out. */
+let holdNextCancelable = false
+let releaseCancelable: (() => void) | null = null
+/** How many cancellation lists the fixture server has answered. */
+let cancelableAnswers = 0
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
 let holdNextAvailability = false
@@ -1004,9 +1012,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       path.startsWith('/api/download-jobs/')
     )
       response = bulkState
-    else if (path === '/api/downloads/cancelable')
+    else if (path === '/api/downloads/cancelable') {
+      if (holdNextCancelable) {
+        holdNextCancelable = false
+        const deferred = Promise.withResolvers<void>()
+        releaseCancelable = deferred.resolve
+        await deferred.promise
+      }
+      cancelableAnswers += 1
       response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
-    else if (path === '/api/downloads/cancel') {
+    } else if (path === '/api/downloads/cancel') {
       const request = body as { record_ids: string[]; delete_files?: boolean }
       cancelRequests.push(request)
       assert.ok(Array.isArray(request.record_ids), 'UI cancellation must name the reviewed record IDs')
@@ -1020,13 +1035,23 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/download_control') {
       const control = body as ControlRequest
       controlRequests.push(control)
+      if (controlGate) await controlGate
       if (control.action === 'pause') progressMode = 'paused'
       if (control.action === 'resume') progressMode = 'downloading'
       if (control.action === 'remove') {
         if (progressOverrides) delete progressOverrides[control.record_id]
         else progressMode = 'absent'
       }
-      response = { ok: true }
+      // The server answers with the download as the client reports it after the control.
+      const download =
+        control.action === 'remove'
+          ? undefined
+          : progressOverrides
+            ? progressOverrides[control.record_id]
+            : progressMode === 'absent'
+              ? undefined
+              : progressFor()
+      response = { ok: true, download: download ?? null } satisfies DownloadControlResult
     } else if (path === '/api/config/test') response = { ok: true, message: 'Fixture connection successful' }
     else if (path === '/api/prowlarr/coverage') {
       const trackers = (url.searchParams.get('trackers') || '').split(',').filter(Boolean)
@@ -2461,11 +2486,20 @@ try {
       1,
       'Only the release with a live transfer offers client controls',
     )
+    let answerControl!: () => void
+    controlGate = new Promise(resolve => {
+      answerControl = resolve
+    })
     await evaluate(`document.querySelector('dialog[open] button[aria-label^="Pause download"]').click()`)
+    // The card shows the pause while the server has not answered yet.
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Paused')`,
     )
+    assert.equal(progressMode, 'downloading', 'The pause showed before the server applied it')
     assert.deepEqual(controlRequests.at(-1), { record_id: progressRecord(), action: 'pause', delete_files: false })
+    answerControl()
+    controlGate = null
+    await wait(`document.querySelector('dialog[open] button[aria-label^="Resume download"]:not([disabled])')`)
     await evaluate(`document.querySelector('dialog[open] button[aria-label^="Resume download"]').click()`)
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Downloading')`,
@@ -4736,8 +4770,33 @@ try {
     cancelableDownloads = [example, movie].map(cancelableFor)
     await refreshDownloadProgress()
     await wait(cancelButtonShown)
+    // The server's list is held: the dialog must open on what the live download store already reports.
+    holdNextCancelable = true
+    await evaluate(
+      `window.cancelSpinnerShown = false; window.cancelSpinnerWatch = new MutationObserver(records => { if (records.some(record => [...record.addedNodes].some(node => node.textContent?.includes('Loading active downloads')))) window.cancelSpinnerShown = true }); window.cancelSpinnerWatch.observe(document.body, { childList: true, subtree: true })`,
+    )
+    // The toasts sit in an open dialog of their own, which names the movie too.
+    const cancelDialog = `document.getElementById('bulk-cancel-title')?.closest('dialog')`
     await click('Cancel downloads')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Radarr movie')`)
+    await wait(`${cancelDialog}?.textContent.includes('Radarr movie')`)
+    assert.ok(releaseCancelable, 'The dialog lists the downloads while the server is still reading them')
+    assert.ok(
+      !(await evaluate(`(window.cancelSpinnerWatch.disconnect(), window.cancelSpinnerShown)`)),
+      'A dialog opened on known downloads never shows the loading spinner',
+    )
+    const movieCheckbox = `[...${cancelDialog}.querySelectorAll('label')].find(label => label.textContent.includes('Radarr movie')).querySelector('input')`
+    await evaluate(`${movieCheckbox}.click()`)
+    assert.ok(!(await evaluate(`${movieCheckbox}.checked`)), 'A download can be unchecked before the list refreshes')
+    const answered = cancelableAnswers
+    releaseCancelable()
+    releaseCancelable = null
+    for (let attempt = 0; attempt < 100 && cancelableAnswers === answered; attempt++) await pause(20)
+    await pause(100)
+    assert.ok(
+      await evaluate(`${cancelDialog}?.textContent.includes('Radarr movie') && !${movieCheckbox}.checked`),
+      'The refreshed list keeps its downloads and the selection made before it landed',
+    )
+    await evaluate(`${movieCheckbox}.click()`)
     assert.ok(
       await evaluate(`document.querySelector('dialog[open]')?.textContent.includes('Cancel downloads')`),
       'The cancellation dialog is titled by its action',
