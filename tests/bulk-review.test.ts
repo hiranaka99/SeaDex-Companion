@@ -917,3 +917,57 @@ test('rows read by title, season and cour, while the batch keeps the order of th
   w.review.dispatch({ type: 'expand', row: 'zeta::all' })
   assert.deepEqual(ids(w.view().ready), ['alpha-1::all', 'alpha-2::all', 'zeta::all'], 'and keep reading so')
 })
+
+/** The rows of `after` that are the very objects of `before`, by id. */
+const keptRows = (before: { id: string }[], after: { id: string }[]) => {
+  const previous = new Map(before.map(row => [row.id, row]))
+  return after.filter(row => previous.get(row.id) === row).map(row => row.id)
+}
+
+test('an edit replaces only the rows it touched; every other row stays the same object', async () => {
+  const results = [
+    season('one', [release()]),
+    season('two', [release()]),
+    season('three', [release(), release({ releaseGroup: 'Group B' })]),
+    season('private', [privateRelease]),
+  ]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  await w.preflight()
+  let before = w.view()
+
+  w.review.dispatch({ type: 'include', row: 'one::all', included: false })
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['three::all', 'two::all'], 'Leaving one row out')
+  assert.deepEqual(keptRows(before.blocked, w.view().blocked), ['private::all'])
+  before = w.view()
+
+  w.review.dispatch({ type: 'expand', row: 'three::all' })
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'], 'Expanding a choice')
+  before = w.view()
+
+  w.review.dispatch({ type: 'choose', row: 'three::all', option: 1 })
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'], 'Choosing a release')
+  before = w.view()
+
+  await w.preflight(selections =>
+    reviewOf(selections, { blocked: [{ key: 'two', release: 0, code: 'owned', reason: 'Held' }] }),
+  )
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'three::all'], 'The server skipping a row')
+  assert.deepEqual(w.row('two::all').notes, ['Held'])
+})
+
+test('new Usenet availability replaces only the rows whose availability changed', async () => {
+  const results = ['one', 'two', 'three'].map(key => season(key, [release()]))
+  const w = world(results, USENET)
+  w.answers.one = usenetRow('available')
+  w.answers.two = usenetRow('available')
+  w.answers.three = usenetRow('no_match')
+  w.sync()
+  await w.observe()
+  await w.preflight()
+  const before = w.view()
+  w.answers.three = usenetRow('available')
+  await w.observe()
+  assert.equal(w.row('three::all').usenet?.row?.aggregate, 'available')
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'])
+})

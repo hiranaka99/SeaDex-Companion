@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react'
+import { memo, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ResultItem } from '../types'
 import { cx } from '../styles'
 import Icon from './Icons'
@@ -122,13 +122,25 @@ function Notes({ notes }: { notes: string[] }) {
   ))
 }
 
+// Each row re-renders only when the store gives it a new row object, which it does only for a row whose data changed.
+
 /** A row with one release on offer. */
-function SingleRow({ row, locked, dispatch }: { row: ReadyRow; locked: boolean; dispatch: Dispatch }) {
+const SingleRow = memo(function SingleRow({
+  row,
+  locked,
+  dispatch,
+}: {
+  row: ReadyRow
+  locked: boolean
+  dispatch: Dispatch
+}) {
   const { status } = row.outcome
   return (
     <label
+      data-review-row={row.id}
       className={cx(
         bulkDialog.row,
+        bulkDialog.offscreenRow,
         locked ? 'cursor-default' : 'cursor-pointer',
         status && STATUS_ROW[status],
         !status &&
@@ -171,17 +183,27 @@ function SingleRow({ row, locked, dispatch }: { row: ReadyRow; locked: boolean; 
       <OutcomeLabel status={status} protocols={row.outcome.protocols} />
     </label>
   )
-}
+})
 
 /** A row offering several releases, one of which the person picks. */
-function ChoiceRow({ row, locked, dispatch }: { row: ReadyRow; locked: boolean; dispatch: Dispatch }) {
+const ChoiceRow = memo(function ChoiceRow({
+  row,
+  locked,
+  dispatch,
+}: {
+  row: ReadyRow
+  locked: boolean
+  dispatch: Dispatch
+}) {
   const choice = row.choice
   if (!choice) return null
   const { status } = row.outcome
   return (
     <div
+      data-review-row={row.id}
       className={cx(
         'overflow-hidden rounded-lg border transition-colors',
+        bulkDialog.offscreenRow,
         (status && STATUS_ROW[status]) ||
           (choice.pending
             ? 'border-warn/55 bg-warn/8'
@@ -295,11 +317,25 @@ function ChoiceRow({ row, locked, dispatch }: { row: ReadyRow; locked: boolean; 
       )}
     </div>
   )
-}
+})
 
-function UnavailableRow({ row, locked, dispatch }: { row: BlockedRow; locked: boolean; dispatch: Dispatch }) {
+const UnavailableRow = memo(function UnavailableRow({
+  row,
+  locked,
+  dispatch,
+}: {
+  row: BlockedRow
+  locked: boolean
+  dispatch: Dispatch
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warn/25 bg-warn/6 px-3 py-2 text-xs">
+    <div
+      data-review-row={row.id}
+      className={cx(
+        'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warn/25 bg-warn/6 px-3 py-2 text-xs',
+        bulkDialog.offscreenRow,
+      )}
+    >
       {row.exclusion && (
         <label className="touch-target inline-flex cursor-pointer items-center gap-2">
           <input
@@ -329,7 +365,7 @@ function UnavailableRow({ row, locked, dispatch }: { row: BlockedRow; locked: bo
       ))}
     </div>
   )
-}
+})
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 const subscribeToNothing = () => () => {}
