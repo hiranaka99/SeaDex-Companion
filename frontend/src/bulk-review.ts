@@ -237,13 +237,44 @@ interface Review {
   blocked: ReviewGroup[]
 }
 
+/** A review, and its rows in the order the dialog shows them. */
+interface SortedReview extends Review {
+  shown: Review
+}
+
 type Rows = Readonly<Record<string, UsenetAvailabilityResult>>
+
+/**
+ * Keeps the value `derive` last gave until one of its arguments is another value. The store replaces what it changes
+ * rather than mutating it, so an unchanged argument is the same value.
+ */
+function memoized<Args extends readonly unknown[], Value>(derive: (...args: Args) => Value) {
+  let last: { args: Args; value: Value } | null = null
+  return (...args: Args): Value => {
+    if (!last || !sameValues(last.args, args)) last = { args, value: derive(...args) }
+    return last.value
+  }
+}
+
+const sameValues = (a: readonly unknown[], b: readonly unknown[]) =>
+  a.length === b.length && a.every((value, index) => Object.is(value, b[index]))
+
+const identities = new WeakMap<Release, string>()
+/** A release's identity, serialized once per release: results are replaced, never changed in place. */
+function identityOf(release: Release): string {
+  let identity = identities.get(release)
+  if (identity === undefined) {
+    identity = releaseIdentity(release)
+    identities.set(release, identity)
+  }
+  return identity
+}
 
 /** The availability row of one release option, as the observation keys it. */
 const optionRef = (result: ResultItem, option: IndexedRelease): AvailabilityRow => ({
   key: result.key,
   release: option.index,
-  identity: releaseIdentity(option.release),
+  identity: identityOf(option.release),
 })
 
 /**
@@ -276,13 +307,56 @@ function buildReview(
   return { ready, blocked }
 }
 
+const titleOrder = new Intl.Collator(undefined, { sensitivity: 'base' })
+const partOrder = new Intl.Collator()
+
 /** Review rows read like the library: by title, then season, then cour. */
 function byTitleSeasonPart(a: ReviewGroup, b: ReviewGroup): number {
   return (
-    a.result.title.localeCompare(b.result.title, undefined, { sensitivity: 'base' }) ||
+    titleOrder.compare(a.result.title, b.result.title) ||
     (a.result.season || 0) - (b.result.season || 0) ||
-    a.part.localeCompare(b.part)
+    partOrder.compare(a.part, b.part)
   )
+}
+
+/** The review, with its rows sorted once for the dialog. The batch keeps the order of the results. */
+function sortReview(review: Review): SortedReview {
+  return {
+    ...review,
+    shown: { ready: [...review.ready].sort(byTitleSeasonPart), blocked: [...review.blocked].sort(byTitleSeasonPart) },
+  }
+}
+
+/** The release a row sends: the one picked, or its first. */
+const pickedOption = (group: ReviewGroup, selected: Readonly<Record<string, number>>) =>
+  group.options.find(option => option.index === selected[group.id]) || group.options[0]
+
+/** What one row's release is sent through, with the availability known and the protocol picked. */
+const protocolOf = (
+  routes: BrowserSendRoutes,
+  rows: Rows,
+  protocols: Readonly<Record<string, DownloadProtocol>>,
+  group: ReviewGroup,
+  option: IndexedRelease,
+): DownloadProtocol =>
+  routes.release(group.result, option.release, rows[rowId(optionRef(group.result, option))], protocols[group.id])
+    .protocol
+
+/** What the batch sends: every included eligible row with a release picked, in the order of the results. */
+function batchSelections(
+  review: Review,
+  selected: Readonly<Record<string, number>>,
+  enabled: Readonly<Record<string, boolean>>,
+  protocols: Readonly<Record<string, DownloadProtocol>>,
+  rows: Rows,
+  routes: BrowserSendRoutes,
+): DownloadSelection[] {
+  return review.ready
+    .filter(group => enabled[group.id] !== false && selected[group.id] !== undefined)
+    .map(group => {
+      const option = pickedOption(group, selected)
+      return { ...optionRef(group.result, option), protocol: protocolOf(routes, rows, protocols, group, option) }
+    })
 }
 
 // ── Which rows the server is asked to check ────────────────────────────────────────────────────────────────────
@@ -342,19 +416,80 @@ function openChecks(ledger: VerifyLedger, rows: Rows, plan: VerifyPlan): Availab
   return [...open.values()]
 }
 
-/** How the NZB planned for a row was proven, when it was found through Prowlarr. */
-function plannedProof(preflight: DownloadPreflight | null, row: { key: string; release: number }) {
-  return preflight?.units.find(
-    unit =>
-      unit.provider === 'prowlarr' &&
-      unit.selections.some(selection => selection.key === row.key && selection.release === row.release),
-  )?.proof
+/** How the NZB planned for each row was proven, when it was found through Prowlarr, by the row's `rowKey`. */
+function plannedProofs(preflight: DownloadPreflight | null): ReadonlyMap<string, UsenetProof | undefined> {
+  const proofs = new Map<string, UsenetProof | undefined>()
+  for (const unit of preflight?.units || [])
+    if (unit.provider === 'prowlarr')
+      for (const selection of unit.selections) {
+        const id = rowKey(selection)
+        // The first unit planned for a row is the one it is sent with.
+        if (!proofs.has(id)) proofs.set(id, unit.proof)
+      }
+  return proofs
+}
+
+/** Each submitted row's outcome in the batch, by its `rowKey`. */
+function submissionRows(job: DownloadJobStatus | null): ReadonlyMap<string, SubmissionRow> | null {
+  if (!job) return null
+  const rows = new Map<string, SubmissionRow>()
+  for (const row of jobResult(job).rows) if (!rows.has(rowKey(row))) rows.set(rowKey(row), row)
+  return rows
+}
+
+/** The results by key; the first result holds a key. */
+function resultsByKey(results: ResultItem[]): ReadonlyMap<string, ResultItem> {
+  const byKey = new Map<string, ResultItem>()
+  for (const result of results) if (!byKey.has(result.key)) byKey.set(result.key, result)
+  return byKey
+}
+
+/** The rows of `list` the server has not received in `sent`. */
+const without = (list: AvailabilityRow[], sent: readonly AvailabilityRow[]) => {
+  if (!sent.length) return list
+  const received = new Set(sent)
+  return list.filter(row => !received.has(row))
 }
 
 // ── Implementation ─────────────────────────────────────────────────────────────────────────────────────────────
 
+/** How long the selection must settle after a person's edit before the server reviews it. */
 const PREFLIGHT_DEBOUNCE_MS = 300
 const NO_ROWS: Rows = {}
+const NO_SELECTIONS: DownloadSelection[] = []
+const NO_PROTOCOLS: Readonly<Record<string, DownloadProtocol>> = {}
+const IDLE_CHECKS = { plan: EMPTY_PLAN, count: 0 }
+
+/** A closed review shows nothing; the dialog renders only an open one. */
+const CLOSED: BulkReviewView = {
+  open: false,
+  locked: false,
+  stage: 'review',
+  progress: null,
+  view: 'ready',
+  counts: { eligible: 0, unavailable: null },
+  methodChoice: false,
+  presets: { torrent: false, usenet: false, include: false },
+  usenetShown: false,
+  notices: { refreshing: false, checks: null, usage: null, error: null },
+  refresh: false,
+  emptyText: '',
+  ready: [],
+  blocked: [],
+  skipped: [],
+  plan: {
+    selectionCount: 0,
+    preflight: null,
+    error: null,
+    checking: false,
+    finished: false,
+    wholeSource: false,
+    diskSpace: false,
+  },
+  footer: null,
+  start: { disabled: true, title: '', units: 0 },
+  confirmation: null,
+}
 const UNAVAILABLE_USENET = 'Selected Usenet source is unavailable. Choose Torrent or exclude this release.'
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
@@ -374,9 +509,11 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   // The person's picks. No `enabled` entry means the row is in the batch.
   let selected: Record<string, number> = {}
   let enabled: Record<string, boolean> = {}
-  let protocols: Record<string, DownloadProtocol> = {}
+  let protocols: Readonly<Record<string, DownloadProtocol>> = NO_PROTOCOLS
   let expanded: Record<string, boolean> = {}
   let view: ReviewViewId = 'ready'
+  /** The next review goes out at once: the review opened, switched scope or was refreshed, and nobody edited since. */
+  let immediate = false
   /** Rows that received their default pick; a row the review gains later gets its own. */
   let seeded = new Set<string>()
   /** The results the picks belong to. */
@@ -390,8 +527,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   let sends = 0
   let retry = 0
   let forceObservation = false
-  let observation: { key: string; controller: AbortController | null } | null = null
-  let lastPlan = ''
+  let observation: { key: unknown[]; controller: AbortController | null } | null = null
+  /** The last plan of checks reconciled, and what it asked for; a plan asking the same is not sent again. */
+  let lastPlan: { plan: VerifyPlan | null; key: string } = { plan: null, key: '' }
 
   // The server's review.
   let preflight: { signature: string; value: DownloadPreflight } | null = null
@@ -399,109 +537,81 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   let wholeSource = false
   let diskSpace = false
   let forcePreflight = false
-  let preflightRun: { key: string; stop: () => void } | null = null
+  let preflightRun: { key: unknown[]; stop: () => void } | null = null
 
   const listeners = new Set<() => void>()
   let snapshot: BulkReviewView | null = null
   let disposed = false
 
   // Derivations, each kept until what it reads changes.
-  let candidatesMemo: { results: ResultItem[]; routes: BrowserSendRoutes; value: Review } | null = null
   /** Every wanted part a torrent or a Usenet lookup could send, before any availability is known. */
-  const candidates = () => {
-    const { results, sendRoutes: routes } = inputs
-    if (candidatesMemo?.results !== results || candidatesMemo.routes !== routes)
-      candidatesMemo = {
-        results,
-        routes,
-        value: buildReview(results, (_result, { release }) => routes.usenetSearchable(release), routes),
-      }
-    return candidatesMemo.value
-  }
-  let usenetMemo: { candidates: Review; value: DownloadSelection[] } | null = null
+  const candidatesOf = memoized((results: ResultItem[], routes: BrowserSendRoutes) =>
+    buildReview(results, (_result, { release }) => routes.usenetSearchable(release), routes),
+  )
+  const candidates = () => candidatesOf(inputs.results, inputs.sendRoutes)
+  const usenetSelectionsOf = memoized((current: Review, routes: BrowserSendRoutes) => {
+    const rows = new Map<string, DownloadSelection>()
+    for (const group of current.ready)
+      for (const option of group.options)
+        if (routes.usenetSearchable(option.release)) {
+          const ref = optionRef(group.result, option)
+          rows.set(rowKey(ref), ref)
+        }
+    return [...rows.values()]
+  })
   /** The rows whose Usenet availability is observed. */
-  const usenetSelections = (): DownloadSelection[] => {
-    if (!inputs.sendRoutes.usenetReady) return []
-    const current = candidates()
-    if (usenetMemo?.candidates !== current) {
-      const rows = new Map<string, DownloadSelection>()
-      for (const group of current.ready)
-        for (const option of group.options)
-          if (inputs.sendRoutes.usenetSearchable(option.release)) {
-            const ref = optionRef(group.result, option)
-            rows.set(rowKey(ref), ref)
-          }
-      usenetMemo = { candidates: current, value: [...rows.values()] }
-    }
-    return usenetMemo.value
-  }
-  const availabilitySignature = () => JSON.stringify([revision, usenetSelections()])
+  const usenetSelections = (): DownloadSelection[] =>
+    inputs.sendRoutes.usenetReady ? usenetSelectionsOf(candidates(), inputs.sendRoutes) : NO_SELECTIONS
+  const signatureFor = (at: number, rows: readonly DownloadSelection[]) => JSON.stringify([at, rows])
+  const availabilitySignatureOf = memoized(signatureFor)
+  const availabilitySignature = () => availabilitySignatureOf(revision, usenetSelections())
   /** The observed availability, while it belongs to the rows and revision it was observed for. */
   const availability = () => (observed?.signature === availabilitySignature() ? observed : null)
   const rows = () => availability()?.rows ?? NO_ROWS
-  let eligibleMemo: {
-    rows: Rows | null
-    routes: BrowserSendRoutes
-    value: ReturnType<typeof usenetEligibility>
-  } | null = null
-  const eligible = () => {
-    const current = availability()?.rows ?? null
-    if (eligibleMemo?.rows !== current || eligibleMemo.routes !== inputs.sendRoutes)
-      eligibleMemo = { rows: current, routes: inputs.sendRoutes, value: usenetEligibility(current, inputs.sendRoutes) }
-    return eligibleMemo.value
-  }
-  let reviewMemo: { results: ResultItem[]; eligible: unknown; value: Review } | null = null
+  const eligibleOf = memoized(usenetEligibility)
+  const eligible = () => eligibleOf(availability()?.rows ?? null, inputs.sendRoutes)
+  const sortedOf = memoized(
+    (results: ResultItem[], test: ReturnType<typeof usenetEligibility>, routes: BrowserSendRoutes): SortedReview =>
+      sortReview(buildReview(results, test, routes)),
+  )
   /** The wanted parts sorted by what can be sent with the availability known now. */
-  const sorted = () => {
-    const test = eligible()
-    if (reviewMemo?.results !== inputs.results || reviewMemo.eligible !== test)
-      reviewMemo = {
-        results: inputs.results,
-        eligible: test,
-        value: buildReview(inputs.results, test, inputs.sendRoutes),
-      }
-    return reviewMemo.value
-  }
+  const sorted = () => sortedOf(inputs.results, eligible(), inputs.sendRoutes)
 
   const included = (group: ReviewGroup) => enabled[group.id] !== false
-  const pickedOption = (group: ReviewGroup) =>
-    group.options.find(option => option.index === selected[group.id]) || group.options[0]
-  const protocolFor = (group: ReviewGroup, option: IndexedRelease): DownloadProtocol =>
-    inputs.sendRoutes.release(
-      group.result,
-      option.release,
-      rows()[rowId(optionRef(group.result, option))],
-      protocols[group.id],
-    ).protocol
+  const picked = (group: ReviewGroup) => pickedOption(group, selected)
+  const selectionsOf = memoized(batchSelections)
   /** What the batch sends: every included eligible row with a release picked. */
-  const selections = (): DownloadSelection[] =>
-    sorted()
-      .ready.filter(group => included(group) && selected[group.id] !== undefined)
-      .map(group => {
-        const option = pickedOption(group)
-        return { ...optionRef(group.result, option), protocol: protocolFor(group, option) }
-      })
+  const selections = () => selectionsOf(sorted(), selected, enabled, protocols, rows(), inputs.sendRoutes)
   /** Rows chosen for Usenet whose source is no longer available. */
-  const unavailableChoices = () =>
+  const unavailableChoices = (test: ReturnType<typeof usenetEligibility>) =>
     candidates().ready.filter(
       group =>
         included(group) &&
         selected[group.id] !== undefined &&
         protocols[group.id] === 'usenet' &&
-        !eligible()(group.result, pickedOption(group)),
+        !test(group.result, picked(group)),
     )
   const locked = () => inputs.busy || Boolean(inputs.job)
   const checksActive = () => open && inputs.sendRoutes.usenetReady && !inputs.job
   /** The rows chosen for Usenet right now. */
-  const usenetRows = (): AvailabilityRow[] =>
-    selections()
+  const usenetRowsOf = memoized((chosen: DownloadSelection[]): AvailabilityRow[] =>
+    chosen
       .filter(selection => selection.protocol === 'usenet')
-      .map(({ key, release, identity }) => ({ key, release, identity }))
-  const verification = () => (checksActive() ? planVerification(ledger, usenetRows(), rows()) : EMPTY_PLAN)
-  const checks = () => (checksActive() ? checksInProgress(ledger, usenetRows(), rows(), verification()) : 0)
-  const preflightSignature = () => JSON.stringify([revision, selections()])
+      .map(({ key, release, identity }) => ({ key, release, identity })),
+  )
+  const checksOf = memoized((at: VerifyLedger, wanted: AvailabilityRow[], known: Rows) => {
+    const plan = planVerification(at, wanted, known)
+    return { plan, count: checksInProgress(at, wanted, known, plan) }
+  })
+  /** The checks to send or cancel, and how many chosen rows the review waits for. */
+  const checks = () => (checksActive() ? checksOf(ledger, usenetRowsOf(selections()), rows()) : IDLE_CHECKS)
+  const reviewSignatureOf = memoized(signatureFor)
+  const preflightSignature = () => reviewSignatureOf(revision, selections())
   const currentPreflight = () => (preflight?.signature === preflightSignature() ? preflight.value : null)
   const currentError = () => (failure?.signature === preflightSignature() ? failure.message : null)
+  const proofsOf = memoized(plannedProofs)
+  const outcomesOf = memoized(submissionRows)
+  const resultsOf = memoized(resultsByKey)
 
   // ── Effects ──
 
@@ -527,7 +637,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   const resetPicks = () => {
     selected = {}
     enabled = {}
-    protocols = {}
+    protocols = NO_PROTOCOLS
     expanded = {}
     seeded = new Set()
     const { ready, blocked } = candidates()
@@ -546,21 +656,16 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     const signature = availabilitySignature()
     const enabledNow = inputs.sendRoutes.usenetReady
     const paused = Boolean(inputs.job)
-    const key = JSON.stringify([open, signature, enabledNow, retry, paused, sends])
-    if (observation?.key === key) return
+    const key = [signature, enabledNow, retry, paused, sends]
+    if (observation && sameValues(observation.key, key)) return
     stopObservation()
     observation = { key, controller: null }
-    if (!open) {
-      forceObservation = false
-      return
-    }
     if (!enabledNow || !selectionsNow.length || paused) return
     const controller = new AbortController()
     observation.controller = controller
     const refresh = forceObservation
     forceObservation = false
     const work = unsent
-    const without = (list: AvailabilityRow[], sent: AvailabilityRow[]) => list.filter(row => !sent.includes(row))
     void ports.usenet
       .observe(selectionsNow, {
         refresh,
@@ -582,7 +687,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       .then(() => {
         if (controller.signal.aborted) return
         // A request that failed is not repeated on its own: its rows count as asked for until the review is refreshed.
-        const lost = work.verify.filter(row => unsent.verify.includes(row))
+        const waiting = new Set(unsent.verify)
+        const lost = work.verify.filter(row => waiting.has(row))
         if (!lost.length) return
         unsent = { verify: without(unsent.verify, lost), cancel: unsent.cancel }
         ledger = recordVerification(ledger, { verify: lost })
@@ -592,11 +698,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
 
   /** Sends the rows chosen for Usenet that still need a check, and cancels checks no longer wanted. */
   const reconcileChecks = () => {
-    const plan = verification()
+    const { plan } = checks()
+    if (plan === lastPlan.plan) return
     const key = plan.verify.length || plan.cancel.length ? JSON.stringify(plan) : ''
-    if (key === lastPlan) return
-    lastPlan = key
-    if (!key) return
+    const asked = lastPlan.key
+    lastPlan = { plan, key }
+    if (key === asked || !key) return
     unsent = plan
     sends++
   }
@@ -606,26 +713,18 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     preflightRun = null
   }
 
-  /** Reviews the selection again shortly after it settles, unless the batch already ran or Usenet checks run. */
+  /**
+   * Reviews the selection again, unless the batch already ran or Usenet checks run: at once when the review opened,
+   * switched scope or was refreshed, and shortly after the selection settles otherwise.
+   */
   const reconcilePreflight = () => {
     const { busy, job } = inputs
-    const hold = checks() > 0
+    const hold = checks().count > 0
     const signature = preflightSignature()
-    const key = JSON.stringify([
-      open,
-      signature,
-      retry,
-      busy,
-      job ? (job.finished ? 'finished' : 'running') : null,
-      hold,
-    ])
-    if (preflightRun?.key === key) return
+    const key = [signature, retry, busy, job ? (job.finished ? 'finished' : 'running') : null, hold]
+    if (preflightRun && sameValues(preflightRun.key, key)) return
     stopReview()
     preflightRun = { key, stop: () => {} }
-    if (!open) {
-      forcePreflight = false
-      return
-    }
     if (busy || job?.finished) return
     preflight = null
     failure = null
@@ -633,22 +732,26 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     diskSpace = false
     if (hold) return
     const controller = new AbortController()
-    const cancelTimer = ports.delay(() => {
-      const refresh = forcePreflight
-      forcePreflight = false
-      ports
-        .preflight(selections(), refresh, controller.signal)
-        .then(value => {
-          if (controller.signal.aborted) return
-          preflight = { signature, value }
-          update()
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return
-          failure = { signature, message: errorText(error, 'Could not check downloads') }
-          update()
-        })
-    }, PREFLIGHT_DEBOUNCE_MS)
+    const cancelTimer = ports.delay(
+      () => {
+        const refresh = forcePreflight
+        forcePreflight = false
+        immediate = false
+        ports
+          .preflight(selections(), refresh, controller.signal)
+          .then(value => {
+            if (controller.signal.aborted) return
+            preflight = { signature, value }
+            update()
+          })
+          .catch((error: unknown) => {
+            if (controller.signal.aborted) return
+            failure = { signature, message: errorText(error, 'Could not check downloads') }
+            update()
+          })
+      },
+      immediate ? 0 : PREFLIGHT_DEBOUNCE_MS,
+    )
     preflightRun.stop = () => {
       controller.abort()
       cancelTimer()
@@ -656,7 +759,15 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   }
 
   const reconcile = () => {
-    if (open && !locked()) seed(candidates().ready)
+    // A closed review does no work: it neither observes nor reviews, and keeps its picks and the batch's review.
+    if (!open) {
+      stopObservation()
+      stopReview()
+      forceObservation = false
+      forcePreflight = false
+      return
+    }
+    if (!locked()) seed(candidates().ready)
     reconcileChecks()
     reconcileObservation()
     reconcilePreflight()
@@ -680,6 +791,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     } finally {
       updating = false
     }
+    // Nothing a closed review shows can change.
+    if (!open && snapshot === CLOSED) return
     snapshot = null
     for (const listener of [...listeners]) listener()
   }
@@ -697,16 +810,18 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     inputs = nextInputs
     open = nextOpen
     // Protocol picks belong to the mode that lets the person choose; another mode decides every row's protocol.
-    if (inputs.sendRoutes.mode !== 'choose') protocols = {}
+    if (inputs.sendRoutes.mode !== 'choose') protocols = NO_PROTOCOLS
     if (wasOpen && !open) {
       // Closing the review stops the checks nobody waits for any more.
       ports.usenet.cancelChecks(openChecks(ledger, rows(), unsent))
       unsent = EMPTY_PLAN
       ledger = EMPTY_LEDGER
-      lastPlan = ''
+      lastPlan = { plan: null, key: '' }
     }
     // A review that is reopened on its running batch keeps the picks it was started with.
     if (open && pickedFor !== inputs.results) {
+      // A review that opens or switches scope is reviewed at once.
+      immediate = true
       if (!locked()) resetPicks()
       pickedFor = inputs.results
     }
@@ -732,6 +847,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     }
     if (locked()) return
     const ready = sorted().ready
+    // A person's edit is reviewed once the selection settles; the first review after a refresh goes out at once.
+    immediate = command.type === 'refresh'
     switch (command.type) {
       case 'include':
         enabled = { ...enabled, [command.row]: command.included }
@@ -748,8 +865,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         break
       case 'choose': {
         selected = { ...selected, [command.row]: command.option }
-        protocols = { ...protocols }
-        delete protocols[command.row]
+        const { [command.row]: _dropped, ...kept } = protocols
+        protocols = kept
         break
       }
       case 'pick':
@@ -762,7 +879,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         protocols = Object.fromEntries(
           ready.map(group => [
             group.id,
-            command.protocol === 'usenet' && test(group.result, pickedOption(group)) ? 'usenet' : 'torrent',
+            command.protocol === 'usenet' && test(group.result, picked(group)) ? 'usenet' : 'torrent',
           ]),
         )
         break
@@ -771,7 +888,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         forceObservation = true
         unsent = EMPTY_PLAN
         ledger = EMPTY_LEDGER
-        lastPlan = ''
+        lastPlan = { plan: null, key: '' }
         forcePreflight = true
         preflight = null
         failure = null
@@ -785,14 +902,6 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
 
   // ── The snapshot ──
 
-  const usenetLine = (group: ReviewGroup, option: IndexedRelease, planned?: DownloadPreflight | null): UsenetLine => ({
-    row: rows()[rowId(optionRef(group.result, option))],
-    loading: Boolean(availability()?.loading),
-    ...(planned !== undefined
-      ? { planned: plannedProof(planned, { key: group.result.key, release: option.index }) }
-      : {}),
-  })
-
   const build = (): BulkReviewView => {
     const routes = inputs.sendRoutes
     const { job, busy } = inputs
@@ -801,12 +910,14 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     const current = sorted()
     const test = eligible()
     const shown = availability()
+    // The availability rows, read once for every row of the snapshot.
+    const known = shown?.rows ?? NO_ROWS
     const usenetShown = routes.usenetReady
     const pre = currentPreflight()
     const error = currentError()
     const chosen = selections()
-    const unavailable = new Set(unavailableChoices().map(group => group.id))
-    const checkCount = checks()
+    const unavailable = new Set(unavailableChoices(test).map(group => group.id))
+    const checkCount = checks().count
     const usenetChecking =
       usenetShown &&
       usenetSelections().length > 0 &&
@@ -815,18 +926,26 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     const usage = checkCount > 0 || asked ? usageText(shown?.usage) : null
     const serverBlocked = pre?.blocked || []
     const blockReasons = new Map(serverBlocked.map(row => [rowKey(row), row.reason]))
-    const outcomes = job ? jobResult(job).rows : null
+    const outcomes = outcomesOf(job)
+    const proofs = proofsOf(pre)
+    const loading = Boolean(shown?.loading)
+
+    /** One release's availability; `planned` adds how the NZB the review plans for it was proven. */
+    const usenetLine = (group: ReviewGroup, option: IndexedRelease, planned = false): UsenetLine => {
+      const ref = optionRef(group.result, option)
+      return { row: known[rowId(ref)], loading, ...(planned ? { planned: proofs.get(rowKey(ref)) } : {}) }
+    }
 
     const outcomeFor = (group: ReviewGroup) => {
       const index = selected[group.id] ?? group.options[0].index
-      const row = outcomes?.find(entry => entry.key === group.result.key && entry.release === index)
+      const row = outcomes?.get(rowKey({ key: group.result.key, release: index }))
       const status = !outcomes || !included(group) || selected[group.id] === undefined ? null : outcomeOf(row)
       return { status, protocols: row?.protocols || [] }
     }
 
     const methodFor = (group: ReviewGroup, option: IndexedRelease): MethodView | null => {
       if (routes.mode !== 'choose') return null
-      const protocol = protocolFor(group, option)
+      const protocol = protocolOf(routes, known, protocols, group, option)
       const torrentOpen = routes.release(group.result, option.release, undefined).torrent.open
       const usenetOk = test(group.result, option)
       return {
@@ -846,7 +965,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
                 disabled: isLocked || !usenetOk,
                 title: !usenetOk
                   ? 'The selected Usenet source is unavailable. Choose Torrent or exclude this release.'
-                  : awaitsCheck(rows()[rowId(optionRef(group.result, option))])
+                  : awaitsCheck(known[rowId(optionRef(group.result, option))])
                     ? 'Search and check Usenet for this release, and send it to SABnzbd when a copy is found'
                     : 'Send to SABnzbd (whole Usenet source)',
               }
@@ -881,7 +1000,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
               }
             : null,
           method: chosenOption ? methodFor(group, chosenOption) : null,
-          usenet: usenetShown && chosenOption ? usenetLine(group, chosenOption, pre) : null,
+          usenet: usenetShown && chosenOption ? usenetLine(group, chosenOption, true) : null,
           skipped: false,
           notes: unavailable.has(group.id) ? [UNAVAILABLE_USENET] : [],
           choice: {
@@ -904,15 +1023,15 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
           },
         }
       }
-      const option = pickedOption(group)
+      const option = picked(group)
       const { release } = option
       const delta = release.size && localSize ? release.size - localSize : 0
       const reason = blockReasons.get(rowKey({ key: group.result.key, release: option.index }))
-      const usenet = usenetShown ? usenetLine(group, option, pre) : null
+      const usenet = usenetShown ? usenetLine(group, option, true) : null
       const notes: string[] = []
       if (!outcome.status) {
         // A check the daily limit held back already says so in the availability line.
-        if (reason !== undefined && reason !== checkBlockedReason(rows()[rowId(optionRef(group.result, option))]))
+        if (reason !== undefined && reason !== checkBlockedReason(known[rowId(optionRef(group.result, option))]))
           notes.push(reason)
         if (unavailable.has(group.id)) notes.push(UNAVAILABLE_USENET)
       }
@@ -946,8 +1065,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       }
     }
 
+    const byKey = resultsOf(inputs.results)
     const skipped = serverBlocked.flatMap(row => {
-      const item = inputs.results.find(entry => entry.key === row.key)
+      const item = byKey.get(row.key)
       return item ? [{ id: rowKey(row), title: item.title, season: seasonLabel(item), reason: row.reason }] : []
     })
     const pendingChoices = current.ready.filter(
@@ -996,8 +1116,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       emptyText: usenetChecking
         ? 'Checking whether these upgrades are available on Usenet…'
         : 'No eligible upgrades in this scope. Change the review scope to check other library titles.',
-      ready: [...current.ready].sort(byTitleSeasonPart).map(readyRow),
-      blocked: [...current.blocked].sort(byTitleSeasonPart).map(blockedRow),
+      ready: current.shown.ready.map(readyRow),
+      blocked: current.shown.blocked.map(blockedRow),
       skipped,
       plan: { selectionCount: chosen.length, preflight: pre, error, checking, finished, wholeSource, diskSpace },
       footer: job ? null : { pendingChoices, unavailableChoices: unavailable.size, skipped: serverBlocked.length },
@@ -1027,7 +1147,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    getSnapshot: () => (snapshot ??= build()),
+    getSnapshot: () => (snapshot ??= open ? build() : CLOSED),
     dispatch,
     dispose: () => {
       if (disposed) return
