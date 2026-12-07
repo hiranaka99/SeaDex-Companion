@@ -9,7 +9,12 @@ import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
-import { committedResults, currentResults } from '../server/current-results.js'
+import {
+  beginScanResults,
+  committedResults,
+  currentResults,
+  discardPublishedResults,
+} from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
 import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { stubAniList, testAniListRuntime } from './support/anilist.js'
@@ -135,9 +140,52 @@ test('a running scan publishes each title once and keeps the results it already 
           `Result ${position} published after title ${index} is not normalized again`,
         )
     assert.equal(currentResults().results.length, 8)
+    assert.deepEqual(
+      snapshots.map(snapshot => snapshot.length),
+      [0, 2, 4, 6],
+      'A snapshot a reader holds does not grow with later titles',
+    )
+    const committed = committedResults().results
+    for (const [position, result] of snapshots.at(-1)!.entries())
+      assert.equal(committed[position], result, `Result ${position} is committed without being normalized again`)
   } finally {
     setState(before)
   }
+})
+
+test('a scan copies its results for readers only when they read, and never changes what they hold', () => {
+  seedResults([
+    { key: 'kept', library_key: 'Sonarr:item1' },
+    { key: 'dropped', library_key: 'Sonarr:item2' },
+  ])
+  const kept = committedResults().results[0]
+  const scan = beginScanResults(result => result.key === 'kept')
+  try {
+    assert.equal(currentResults().results.length, 2, 'Readers see the committed results until the first title')
+    scan.add([{ key: 'a1' }])
+    scan.add([{ key: 'a2' }, { key: 'a3' }])
+    const first = currentResults().results
+    assert.deepEqual(
+      first.map(result => result.key),
+      ['kept', 'a1', 'a2', 'a3'],
+    )
+    assert.equal(first[0], kept, 'A retained result is passed through as it is')
+    assert.equal(currentResults().results, first, 'A read without new titles shares the snapshot')
+    scan.add([{ key: 'a4' }])
+    const second = currentResults().results
+    assert.deepEqual(
+      second.map(result => result.key),
+      ['kept', 'a1', 'a2', 'a3', 'a4'],
+    )
+    assert.equal(first.length, 4, 'The earlier snapshot stays as it was read')
+    assert.equal(second[1], first[1], 'A title added earlier is not read again')
+  } finally {
+    discardPublishedResults()
+  }
+  assert.deepEqual(
+    currentResults().results.map(result => result.key),
+    ['kept', 'dropped'],
+  )
 })
 
 test('a scan of one library key assesses only that title and reuses a catalog loaded in the last 15 minutes', async () => {
@@ -184,6 +232,11 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
       currentResults().results.filter(result => result.library_key === 'Sonarr:item1'),
       untouched,
       "Other titles' saved results stay as they were",
+    )
+    assert.equal(
+      currentResults().results.find(result => result.library_key === 'Sonarr:item1'),
+      untouched[0],
+      'A retained result is committed as it was, not normalized again',
     )
     assert.equal(currentResults().results.length, 2)
 
