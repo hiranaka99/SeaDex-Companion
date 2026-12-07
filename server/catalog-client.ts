@@ -70,3 +70,44 @@ export function createCatalogClient(
 }
 
 export const loadCatalogPage = createCatalogClient()
+
+/**
+ * What tells whether SeaDex's catalog changed: the latest time any entry was updated and how many entries it lists.
+ * An entry added, removed or edited changes one of them.
+ */
+export interface CatalogFreshness {
+  updated: string
+  count: number
+}
+
+/** The freshness of a catalog as PocketBase gives it, or undefined when the answer does not say. */
+export function readFreshness(updated: unknown, count: unknown): CatalogFreshness | undefined {
+  return typeof updated === 'string' && updated && Number.isSafeInteger(count) && Number(count) >= 0
+    ? { updated, count: Number(count) }
+    : undefined
+}
+
+/** The freshness check waits less than a page: on any doubt the catalog is downloaded anyway. */
+const FRESHNESS_TIMEOUT = 15_000
+
+/**
+ * Asks SeaDex for its catalog's freshness with a single request: the most recently updated entry, and the entry
+ * count PocketBase gives with it. It is tried once, as a failure only means the catalog is downloaded.
+ */
+export function createCatalogFreshness(dependencies: { fetch?: typeof fetchWithTimeout } = {}) {
+  const transport = dependencies.fetch ?? fetchWithTimeout
+  return async function checkFreshness(): Promise<CatalogFreshness> {
+    const url = `${SEADEX}/collections/entries/records?page=1&perPage=1&sort=-updated&fields=updated`
+    const response = await transport(url, {}, FRESHNESS_TIMEOUT)
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const data: JsonObject = await response.json()
+    const freshness = readFreshness(data?.items?.[0]?.updated, data?.totalItems)
+    if (!freshness) throw new Error('the answer gives no latest update and entry count')
+    return freshness
+  }
+}
+
+export const checkCatalogFreshness = createCatalogFreshness()

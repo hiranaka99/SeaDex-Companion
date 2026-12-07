@@ -98,16 +98,23 @@ export function resultSettingsChanged(
   return saved.settings?.library !== undefined && saved.settings.library !== librarySignature(config)
 }
 
-// Scans of single titles (webhooks, import checks, manual match fixes) reuse a recent catalog instead of downloading it again.
+// Scans of single titles (webhooks, import checks, manual match fixes) reuse a recent catalog instead of downloading it
+// again; a full scan reuses it only once SeaDex confirms it is unchanged.
 const CATALOG_REUSE_MS = 15 * 60_000
 type CatalogLoader = (reuse: boolean) => Promise<Map<number, SeaDexEntry>>
-/** One scan service's catalog loads: a scan of single titles takes the catalog loaded in the last 15 minutes. */
+/**
+ * One scan service's catalog loads: a scan of single titles takes the catalog loaded in the last 15 minutes, and a full
+ * scan hands it to the catalog load, which asks SeaDex whether it changed before downloading it again. A catalog
+ * found unchanged is held no longer than when it was downloaded.
+ */
 function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoader {
   let recent: { loadedAt: number; catalog: Map<number, SeaDexEntry> } | null = null
   let expiry: NodeJS.Timeout | undefined
   return async reuse => {
-    if (reuse && recent && now() - recent.loadedAt < CATALOG_REUSE_MS) return recent.catalog
-    const catalog = await load()
+    const held = recent && now() - recent.loadedAt < CATALOG_REUSE_MS ? recent : null
+    if (reuse && held) return held.catalog
+    const catalog = await load(held ? { previous: held.catalog } : {})
+    if (catalog === held?.catalog) return catalog
     recent = { loadedAt: now(), catalog }
     // The catalog is large; it is let go once no scan can reuse it.
     clearTimeout(expiry)

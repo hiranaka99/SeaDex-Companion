@@ -1,4 +1,7 @@
-import { loadCatalogPage } from './catalog-client.js'
+import { checkCatalogFreshness, loadCatalogPage, readFreshness, type CatalogFreshness } from './catalog-client.js'
+import { scanRequests } from './http.js'
+import { log } from './logging.js'
+import { errorMessage } from '../shared/errors.js'
 import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './episode-map.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
@@ -133,6 +136,8 @@ const PAGE_CONCURRENCY = 4
 interface ListedEntry {
   alid: number
   notes: string
+  /** When SeaDex last updated the entry, as PocketBase gives it; empty when the page does not say. */
+  updated: string
   releases: ReleaseCandidate[]
 }
 
@@ -141,6 +146,7 @@ function readPage(data: JsonObject): ListedEntry[] {
   return (data.items as JsonObject[]).map(item => ({
     alid: Number(item.alID),
     notes: item.notes || '',
+    updated: typeof item.updated === 'string' ? item.updated : '',
     releases: ((item.expand?.trs || []) as JsonObject[]).map(torrent =>
       torrentRelease(
         torrent,
@@ -153,10 +159,45 @@ function readPage(data: JsonObject): ListedEntry[] {
   }))
 }
 
+/** The freshness of each downloaded catalog, as its pages gave it, which a later freshness check is compared with. */
+const catalogFreshness = new WeakMap<Map<number, SeaDexEntry>, CatalogFreshness>()
+
+/**
+ * Whether SeaDex still has the catalog `previous` was downloaded as: its latest entry update and its entry count are
+ * unchanged. A catalog whose pages did not give them, or a check that fails, is never taken as current.
+ */
+async function stillCurrent(previous: Map<number, SeaDexEntry>, check: typeof checkCatalogFreshness): Promise<boolean> {
+  const held = catalogFreshness.get(previous)
+  if (!held) return false
+  try {
+    const current = await check()
+    if (current.updated === held.updated && current.count === held.count) {
+      log('INFO', `SeaDex catalog unchanged since it was loaded (${held.count} entries); reusing it`)
+      return true
+    }
+    return false
+  } catch (error) {
+    // Only the scan's own cancellation stops the scan; any other failure downloads the catalog as before.
+    scanRequests.getStore()?.throwIfAborted()
+    log('WARNING', `SeaDex catalog freshness could not be checked (${errorMessage(error)}); downloading it`)
+    return false
+  }
+}
+
+/**
+ * SeaDex's catalog of best releases by AniList ID. Given `previous`, a catalog this downloaded before, it first asks
+ * SeaDex whether that catalog is still current and answers it unchanged if so, instead of downloading every page.
+ */
 export async function seadexBest(
-  dependencies: { loadPage?: typeof loadCatalogPage } = {},
+  dependencies: {
+    loadPage?: typeof loadCatalogPage
+    checkFreshness?: typeof checkCatalogFreshness
+    previous?: Map<number, SeaDexEntry>
+  } = {},
 ): Promise<Map<number, SeaDexEntry>> {
   const loadPage = dependencies.loadPage ?? loadCatalogPage
+  const { previous } = dependencies
+  if (previous && (await stillCurrent(previous, dependencies.checkFreshness ?? checkCatalogFreshness))) return previous
   // The first page gives the page count; the others load at once and are read back in page order, so the catalog
   // is the one loading them one after another gives.
   const first = await loadPage(1)
@@ -165,8 +206,18 @@ export async function seadexBest(
   await forEachBounded(rest, PAGE_CONCURRENCY, async (page, index) => {
     pages[index + 1] = readPage(await loadPage(page))
   })
+  const listings = pages.flat()
+  // The latest update among the entries the pages listed, as they were read: an entry updated during the download
+  // after its page was read keeps its earlier time here, so the next freshness check sees the change.
+  const freshness = listings.every(listed => listed.updated)
+    ? readFreshness(
+        listings.reduce((latest, listed) => (listed.updated > latest ? listed.updated : latest), ''),
+        first.totalItems,
+      )
+    : undefined
   const best = new Map<number, SeaDexEntry>()
-  for (const listed of pages.flat()) {
+  if (freshness) catalogFreshness.set(best, freshness)
+  for (const listed of listings) {
     // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
     // marks its season uncovered with the page's link instead of not listed at all.
     let entry = best.get(listed.alid)
