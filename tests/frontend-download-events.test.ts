@@ -1,5 +1,6 @@
 // The browser's download store over the live event stream, without React or a browser: the tab's event client opens a
-// stand-in for the browser's EventSource that the test feeds and drops, and the store's polls are counted.
+// stand-in for the browser's EventSource that the test feeds and drops, and the store's polls are counted. The tab
+// shares its stream with no other tab.
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
@@ -73,7 +74,12 @@ const progress = (revision: string, ...rows: DownloadProgress[]): AllDownloadPro
  * and are counted, and the stand-in EventSource. Everything is put back when the test ends.
  */
 function fakeBrowser(t: TestContext) {
-  const original = { window: globalThis.window, fetch: globalThis.fetch, EventSource: globalThis.EventSource }
+  const original = {
+    window: globalThis.window,
+    fetch: globalThis.fetch,
+    EventSource: globalThis.EventSource,
+    BroadcastChannel: globalThis.BroadcastChannel,
+  }
   const pending = new Map<number, { callback: () => void; delay: number }>()
   let next = 0
   globalThis.window = {
@@ -111,6 +117,8 @@ function fakeBrowser(t: TestContext) {
   }
   FakeEventSource.opened = []
   globalThis.EventSource = FakeEventSource as unknown as typeof EventSource
+  // A tab of its own: sharing the stream between tabs is the event client's business, tested with it.
+  globalThis.BroadcastChannel = undefined as unknown as typeof BroadcastChannel
   invalidateDownloadProgress()
   t.after(() => {
     unsubscribe()
@@ -119,6 +127,7 @@ function fakeBrowser(t: TestContext) {
     globalThis.window = original.window
     globalThis.fetch = original.fetch
     globalThis.EventSource = original.EventSource
+    globalThis.BroadcastChannel = original.BroadcastChannel
     invalidateDownloadProgress()
   })
   return browser
