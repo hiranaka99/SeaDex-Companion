@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { downloadSpaceCache } from '../frontend/src/download-space.js'
+
+const LOCATIONS = [
+  { client: 'qbittorrent', label: 'Sonarr category', path: '/downloads/tv', free_bytes: 5_000_000_000 },
+  { client: 'sabnzbd', label: 'Completed folder', path: '/usenet/complete', free_bytes: 9_000_000_000 },
+]
+
+/** Answers every free-space request with `LOCATIONS` (or a failure while `failing`) and counts them. */
+async function withSpaceRoute(run: (route: { requests: () => number; fail: (on: boolean) => void }) => Promise<void>) {
+  const originalFetch = globalThis.fetch
+  let requests = 0
+  let failing = false
+  globalThis.fetch = async input => {
+    assert.equal(String(input), '/api/download-space')
+    requests += 1
+    if (failing) return Response.json({ ok: false, error: 'qBittorrent is unreachable' }, { status: 502 })
+    return Response.json({ ok: true, locations: LOCATIONS })
+  }
+  try {
+    await run({ requests: () => requests, fail: on => (failing = on) })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+
+/** A clock the test moves by hand. */
+function manualClock() {
+  let now = 1_000_000
+  return { now: () => now, advance: (ms: number) => (now += ms) }
+}
+
+test('repeated Library visits within a minute read free space once', async () => {
+  await withSpaceRoute(async ({ requests }) => {
+    const clock = manualClock()
+    const space = downloadSpaceCache(clock.now)
+    assert.deepEqual(await space.read(), LOCATIONS)
+    clock.advance(20_000)
+    assert.deepEqual(await space.read(), LOCATIONS)
+    clock.advance(39_000)
+    assert.deepEqual(await space.read(), LOCATIONS)
+    assert.equal(requests(), 1, 'Switching back to the Library within 60 seconds reuses the free space already read')
+  })
+})
+
+test('free space read a minute ago or more is read again', async () => {
+  await withSpaceRoute(async ({ requests }) => {
+    const clock = manualClock()
+    const space = downloadSpaceCache(clock.now)
+    await space.read()
+    clock.advance(60_000)
+    await space.read()
+    assert.equal(requests(), 2, 'The cached answer expires after 60 seconds')
+    clock.advance(59_999)
+    await space.read()
+    assert.equal(requests(), 2, 'The fresh answer is reused for the next minute')
+  })
+})
+
+test('a failed read is not reused, and concurrent asks share one read', async () => {
+  await withSpaceRoute(async ({ requests, fail }) => {
+    const clock = manualClock()
+    const space = downloadSpaceCache(clock.now)
+    fail(true)
+    await assert.rejects(space.read(), /qBittorrent is unreachable/)
+    fail(false)
+    assert.deepEqual(await space.read(), LOCATIONS, 'The next visit asks again after a failure')
+    assert.equal(requests(), 2)
+    clock.advance(60_000)
+    const [first, second] = await Promise.all([space.read(), space.read()])
+    assert.deepEqual([first, second], [LOCATIONS, LOCATIONS])
+    assert.equal(requests(), 3, 'Two asks while one read is on its way share it')
+  })
+})
+
+test('a completed scan or a saved configuration makes the next visit read free space again', async () => {
+  await withSpaceRoute(async ({ requests }) => {
+    const space = downloadSpaceCache(manualClock().now)
+    await space.read()
+    space.invalidate()
+    await space.read()
+    await space.read()
+    assert.equal(requests(), 2, 'One fresh read after the invalidation, then reused')
+    // A read on its way when the change happened answers for the state before it, so it is not kept.
+    space.invalidate()
+    const before = space.read()
+    space.invalidate()
+    assert.deepEqual(await before, LOCATIONS, 'The dropped read still answers the visit it was made for')
+    await space.read()
+    assert.equal(requests(), 4, 'The next visit reads again')
+  })
+})
+
+test('a download completing or being removed, seen as a new active-downloads revision, reads free space again', async () => {
+  await withSpaceRoute(async ({ requests }) => {
+    const space = downloadSpaceCache(manualClock().now)
+    space.observeDownloads({ count: 1, revision: 'boot:4' })
+    await space.read()
+    space.observeDownloads({ count: 1, revision: 'boot:4' })
+    space.observeDownloads(undefined)
+    await space.read()
+    assert.equal(requests(), 1, 'The same revision, or a status without one, keeps the cached answer')
+    space.observeDownloads({ count: 0, revision: 'boot:5' })
+    await space.read()
+    assert.equal(requests(), 2, 'A changed revision reads again')
+    await space.read()
+    assert.equal(requests(), 2)
+  })
+})

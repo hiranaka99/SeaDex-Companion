@@ -1081,6 +1081,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       scanRequests.push(body)
       response = { ok: true }
     } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
+    // No destination reports its free space, so the library summary shows none; the reads are what is counted.
+    else if (path === '/api/download-space') response = { ok: true, locations: [] }
     else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
     else if (path === '/api/history') {
@@ -4307,6 +4309,93 @@ try {
       `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
     )
     console.log('PASS Scan history reopens without reading again until a scan finishes, keeping its summary meanwhile')
+
+    // The Library reads its free space at most once a minute: coming back to it reuses the answer until a scan
+    // finishes, the configuration is saved, or a download completes or is removed.
+    const spaceReadsSince = (start: number) =>
+      apiRequests.slice(start).filter(request => request.path === '/api/download-space').length
+    const showPage = async (route: 'anime' | 'history' | 'config' | 'log') => {
+      await evaluate(`location.hash = ${JSON.stringify(route)}`)
+      if (route === 'anime')
+        await wait(`document.querySelector('[aria-label="Library results"]')?.getClientRects().length`)
+      await pause(200)
+    }
+    const awayAndBack = async (route: 'history' | 'config' | 'log') => {
+      await showPage(route)
+      await showPage('anime')
+    }
+    const settleSpaceRead = async (start: number) => {
+      for (
+        let attempt = 0;
+        attempt < 150 && !apiRequests.slice(start).find(request => request.path === '/api/download-space')?.answered;
+        attempt++
+      )
+        await pause(20)
+    }
+    // A finished scan drops whatever was kept from earlier checks, so the count starts from a fresh read.
+    await showPage('history')
+    statusOverrides = { last_run: '2026-10-04 08:00:00' }
+    await pollStatusNow()
+    let spaceRequestsBefore = apiRequests.length
+    await showPage('anime')
+    await settleSpaceRead(spaceRequestsBefore)
+    for (const route of ['history', 'config', 'log', 'history', 'config'] as const) await awayAndBack(route)
+    assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'Six Library visits within a minute read free space once')
+
+    // A finished scan, seen on the status poll, reads it again on the next visit, once.
+    await showPage('history')
+    spaceRequestsBefore = apiRequests.length
+    statusOverrides = { last_run: '2026-10-04 09:00:00' }
+    await pollStatusNow()
+    await showPage('anime')
+    await settleSpaceRead(spaceRequestsBefore)
+    await awayAndBack('log')
+    assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'A finished scan reads free space again once')
+
+    // A download completing or being removed changes the status's active-downloads revision.
+    await showPage('history')
+    spaceRequestsBefore = apiRequests.length
+    statusOverrides = { ...statusOverrides, active_downloads: { count: 0, revision: 'fixture-download-removed' } }
+    await pollStatusNow()
+    await showPage('anime')
+    await settleSpaceRead(spaceRequestsBefore)
+    await awayAndBack('history')
+    assert.equal(
+      spaceReadsSince(spaceRequestsBefore),
+      1,
+      'A download completing or removed reads free space again once',
+    )
+
+    // A saved configuration may name other clients or folders.
+    spaceRequestsBefore = apiRequests.length
+    await showPage('config')
+    await wait(`document.querySelector('input[name=sonarr_url]')`)
+    const sonarrUrl = await evaluate<string>(`document.querySelector('input[name=sonarr_url]').value`)
+    const savesBefore = saved.length
+    await fill('input[name=sonarr_url]', 'http://free-space.local')
+    await click('Save configuration')
+    for (let attempt = 0; attempt < 150 && saved.length === savesBefore; attempt++) await pause(20)
+    await wait(`!document.body.textContent.includes('Unsaved changes')`)
+    await fill('input[name=sonarr_url]', sonarrUrl)
+    await click('Save configuration')
+    for (let attempt = 0; attempt < 150 && saved.length === savesBefore + 1; attempt++) await pause(20)
+    await wait(`!document.body.textContent.includes('Unsaved changes')`)
+    assert.equal(saved.length, savesBefore + 2, 'Both configuration saves reach the server')
+    assert.equal(spaceReadsSince(spaceRequestsBefore), 0, 'Saving reads no free space while the Library is not shown')
+    await showPage('anime')
+    await settleSpaceRead(spaceRequestsBefore)
+    await awayAndBack('config')
+    assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'A saved configuration reads free space again once')
+    statusOverrides = {}
+    await pollStatusNow()
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
+    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+    // The checks that follow work in Scan history.
+    await showPage('history')
+    await wait(
+      `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
+    )
+    console.log('PASS Library free space is read once a minute at most, and again after a scan, a download or a save')
 
     const historyRoot = `[...document.querySelectorAll('h1')].find(heading => heading.textContent === 'Scan history').closest('section')`
     const historyCards = `[...${historyRoot}.querySelectorAll('article')]`
