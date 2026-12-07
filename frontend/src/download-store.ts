@@ -1,6 +1,6 @@
 import { rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
-import { isCancelable, movingPhase, type DownloadProgress } from '../../shared/download-contracts.js'
+import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
 import { liveEvents } from './live-events.js'
@@ -121,9 +121,11 @@ export const downloadsLoaded = () => loaded
 /**
  * Takes every download's progress, as a read answers it or a `downloads` event carries it. Every card reads the
  * snapshot, so an unchanged answer keeps the same object and renders nothing, and a record whose answer did not change
- * keeps its object, so only the cards it belongs to see a change.
+ * keeps its object, so only the cards it belongs to see a change. Progress of an earlier ledger revision than the store
+ * last took is dropped: a `downloads` event read before a read the store already took would undo what that read saw.
  */
 function takeProgress(all: api.AllDownloadProgress): void {
+  if (all.revision && readRevision && revisionBefore(all.revision, readRevision)) return
   loaded = true
   if (all.revision) readRevision = all.revision
   const next = JSON.stringify([all.downloads, all.unavailable_clients])

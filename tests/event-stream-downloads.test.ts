@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { test, type TestContext } from 'node:test'
 import type { LiveJob } from '../server/download-client-types.js'
 import { invalidateProgressSnapshot, progressSnapshot } from '../server/download-progress.js'
-import { addDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
+import { addDownloadRecord, markDownloadRemoved, resetOwnedRuntime } from '../server/download-store.js'
 import { DOWNLOADS_TICK_MS, createEventHub, downloadProgressTopic } from '../server/event-stream.js'
 import { currentStatus } from '../server/scan-routes.js'
 import type { AllDownloadProgress } from '../shared/download-contracts.js'
@@ -205,6 +205,19 @@ test('several open streams share one progress read per tick', async t => {
     'A new stream is sent the progress at once',
   )
   assert.equal(hub.reads(), 2, 'without a read of its own')
+})
+
+test('a new stream is not sent progress the ledger has moved on from since it was read', async t => {
+  const hub = await serveDownloads(t)
+  const record = hub.send()
+  const stream = await hub.open()
+  await hub.tick()
+  assert.ok((await nextDownloads(stream)).downloads[record.id])
+
+  // Removed from another browser: nothing is on its way, so no tick reads the progress again.
+  markDownloadRemoved(record.id)
+  const late = await hub.open()
+  await assert.rejects(late.next(200), /No event arrived/, 'the progress naming the removed download is not sent')
 })
 
 test('a progress event comes before the status event naming the ledger revision its read left', async t => {

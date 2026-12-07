@@ -337,9 +337,23 @@ export interface AllDownloadProgress {
   unavailable_clients?: DownloadClient[]
   /**
    * The download ledger's revision once this read saved the phases it saw, as the status's `active_downloads` names
-   * it: a reader that has this answer has seen every ledger change up to it.
+   * it: a reader that has this answer has seen every ledger change up to it. See `revisionBefore` for its order.
    */
   revision?: string
+}
+
+/**
+ * Whether ledger revision `revision` names an earlier state of the ledger than `other`. A revision reads
+ * `<server run>:<count>` (`server/run-revision.ts`), the count growing with each change during one run of the
+ * server; revisions of two runs, or that do not read so, cannot be ordered, and neither counts as earlier.
+ */
+export function revisionBefore(revision: string, other: string): boolean {
+  const cut = revision.lastIndexOf(':')
+  const otherCut = other.lastIndexOf(':')
+  if (cut < 0 || revision.slice(0, cut) !== other.slice(0, otherCut)) return false
+  const count = Number(revision.slice(cut + 1))
+  const otherCount = Number(other.slice(otherCut + 1))
+  return Number.isInteger(count) && Number.isInteger(otherCount) && count < otherCount
 }
 
 const CANCELABLE_PHASES: Partial<Record<DownloadPhase, true>> = {

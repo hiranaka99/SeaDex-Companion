@@ -10,7 +10,10 @@ const bootId = randomUUID()
 export interface RunRevision {
   /** Records a change, so the next `current()` differs from every earlier one. */
   bump(): void
-  /** Names the state as of the last bump in this run of the server. */
+  /**
+   * Names the state as of the last bump in this run of the server, as `<run>:<count>`; the browser orders the revisions
+   * of one run by their count (`revisionBefore` in `shared/download-contracts.ts`).
+   */
   current(): string
 }
 

@@ -205,3 +205,20 @@ test('when the stream drops the store polls at once and on, and stops again once
   await settle()
   assert.equal(browser.reads, 3)
 })
+
+test('progress older than what the store holds is ignored, wherever it comes from', async t => {
+  const browser = fakeBrowser(t)
+  browser.answer = progress('boot:5', row('one'))
+  browser.subscribe()
+  await settle()
+  const stream = browser.stream()
+  stream.open()
+  // Read before a download was removed in another browser, and arriving after the read that saw it go.
+  stream.send('downloads', progress('boot:4', row('one'), row('gone')))
+  assert.equal(getDownloadSnapshot().gone, undefined)
+
+  stream.send('downloads', progress('boot:5', row('one', { progress: 0.6 })))
+  assert.equal(getDownloadSnapshot().one.progress, 0.6, 'progress of the same ledger revision is taken')
+  stream.send('downloads', progress('restarted:1', row('two')))
+  assert.deepEqual(Object.keys(getDownloadSnapshot()), ['two'], 'as is progress from a server started again')
+})
