@@ -58,7 +58,7 @@ interface RunningScan {
   shown: boolean
 }
 let running: RunningScan | null = null
-/** Moves with every publish, commit, discard and clear. */
+/** Moves with every title a running scan adds, and every commit, discard of shown scan results and clear. */
 let revisionCount = 0
 /**
  * Tells this run's revisions from an earlier run's. The count starts again at 0 on every start and a scan's snapshot
@@ -93,8 +93,9 @@ let resultViews = new WeakMap<ResultItem, ResultView>()
 let arrayViews = new WeakMap<ResultItem[], { stamp: string; value: ResultItem[] }>()
 
 /**
- * Changes whenever what the reads return may have changed: results published, committed, discarded or cleared,
- * the results file replaced, the user rules or unseen release changes written, or the server restarted.
+ * Changes whenever what the reads return may have changed: a running scan's results added to, committed or
+ * discarded, the results cleared or the results file replaced, the user rules or unseen release changes written, or
+ * the server restarted.
  */
 export function resultsRevision(): string {
   return `${bootId}:${revisionCount}:${fileVersion(RESULTS_FILE)}:${decorationStamp()}`
@@ -170,7 +171,7 @@ export interface ScanResults {
  * never changes.
  */
 export function beginScanResults(keep: (result: ResultItem) => boolean): ScanResults {
-  discardPublishedResults()
+  discardScanResults()
   const scan: RunningScan = { results: (loadSaved()?.results ?? []).filter(keep), snapshot: null, shown: false }
   running = scan
   const ensureRunning = () => {
@@ -200,8 +201,8 @@ function scanSnapshot(scan: RunningScan): ResultItem[] {
   return scan.snapshot
 }
 
-/** Drops a scan's results that will not be committed, as when a scan fails or is cancelled. */
-export function discardPublishedResults(): void {
+/** Drops a running scan's results that will not be committed, as when the scan fails or is cancelled. */
+export function discardScanResults(): void {
   if (!running) return
   const { shown } = running
   running = null

@@ -4,7 +4,7 @@ import { beginScan, endScan, getState, setState, trackPostScan } from './scan-st
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import { beginScanResults, committedResults, discardPublishedResults, loadResultSettings } from './current-results.js'
+import { beginScanResults, committedResults, discardScanResults, loadResultSettings } from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
@@ -565,7 +565,7 @@ async function performScan(
     const cancelled = controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
     const message = errorMessage(error)
     const outcome = cancelled ? 'cancelled' : 'failed'
-    discardPublishedResults()
+    discardScanResults()
     if (cancelled) {
       log('INFO', `Scan cancelled while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s`)
       setState({ ...previousState, running: true, cancelled: true, error: null, message: 'Scan cancelled' })

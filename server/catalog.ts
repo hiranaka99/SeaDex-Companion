@@ -216,7 +216,8 @@ const unmerged = new WeakMap<SeaDexEntry, ReleaseCandidate[]>()
 
 /**
  * A SeaDex entry whose complementary uploads are merged the first time its releases are read, once, so the entries no
- * library title reads (most of the catalog) are never merged.
+ * library title reads (most of the catalog) are never merged. `releases` is an enumerable getter until then: anything
+ * that reads every property of the entry (serializing it, spreading or cloning it) merges it as a read does.
  */
 function listedEntry(
   url: string,

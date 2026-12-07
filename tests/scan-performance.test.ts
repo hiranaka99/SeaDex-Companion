@@ -13,7 +13,7 @@ import {
   beginScanResults,
   committedResults,
   currentResults,
-  discardPublishedResults,
+  discardScanResults,
   loadResultSettings,
 } from '../server/current-results.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
@@ -249,7 +249,7 @@ test('a scan copies its results for readers only when they read, and never chang
     assert.equal(first.length, 4, 'The earlier snapshot stays as it was read')
     assert.equal(second[1], first[1], 'A title added earlier is not read again')
   } finally {
-    discardPublishedResults()
+    discardScanResults()
   }
   assert.deepEqual(
     currentResults().results.map(result => result.key),
