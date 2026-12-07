@@ -742,6 +742,53 @@ test('queued scheduled scans survive restart and clear persistence when absorbed
   })
 })
 
+test('schedule changes persist across restarts while an idle disabled schedule stays off the disk', async () => {
+  const file = join(DATA_DIR, 'scan_schedule_state.json')
+  const stored = () => JSON.parse(readFileSync(file, 'utf8'))
+  const neverScan = async () => assert.fail('No scan is due')
+  const restart = (config: typeof DEFAULT_CONFIG) => {
+    writeFileSync(CONFIG_FILE, JSON.stringify(config))
+    resetRuntimeForTests()
+    clearInterval(startScheduler())
+  }
+  const disabled = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: false } }
+  const enabled = {
+    ...DEFAULT_CONFIG,
+    scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: true, mode: 'interval' as const, interval_minutes: 30 },
+  }
+  const edited = { ...enabled, scan_schedule: { ...enabled.scan_schedule, interval_minutes: 90 } }
+  await preserveFiles([CONFIG_FILE, file], async () => {
+    rmSync(file, { force: true })
+    resetRuntimeForTests()
+    resetWebhookScanState()
+    const now = Date.now() / 1000
+
+    await processAutocheck(disabled, now, neverScan)
+    assert.deepEqual(stored(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
+
+    await processAutocheck(enabled, now, neverScan)
+    assert.deepEqual(stored(), {
+      signature: JSON.stringify(enabled.scan_schedule),
+      next: now + 30 * 60,
+      pending: false,
+    })
+
+    await processAutocheck(edited, now, neverScan)
+    assert.deepEqual(stored(), { signature: JSON.stringify(edited.scan_schedule), next: now + 90 * 60, pending: false })
+    restart(edited)
+    assert.equal(autocheckState.next, now + 90 * 60)
+
+    await processAutocheck(disabled, now, neverScan)
+    assert.deepEqual(stored(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
+    restart(disabled)
+    assert.equal(autocheckState.signature, JSON.stringify(disabled.scan_schedule))
+    rmSync(file)
+    for (let tick = 1; tick <= 20; tick += 1) await processAutocheck(disabled, now + tick * 5, neverScan)
+    assert.equal(existsSync(file), false)
+    resetRuntimeForTests()
+  })
+})
+
 test('missing qBittorrent files remain an error at any progress', () => {
   assert.equal(qbPhase('missingFiles', 0), 'error')
   assert.equal(qbPhase('missingFiles', 0.5), 'error')

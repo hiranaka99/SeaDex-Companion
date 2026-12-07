@@ -149,7 +149,7 @@ describe('scanned data maintenance', () => {
 
       assert.deepEqual(cleared, { cacheEntries: 0, results: 2 })
       assert.deepEqual(JSON.parse(readFileSync(cacheFile, 'utf8')), {})
-      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { results: [], last_run: null })
+      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, count: 0, results: [] })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: true })
       assert.deepEqual(savedResultsInfo(), {
         results: 0,
@@ -239,7 +239,7 @@ describe('scanned data info', () => {
       value: { cleared: 2, info: { results: 0, last_run: null, valid: true } },
       parses: 0,
     })
-    assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { results: [], last_run: null })
+    assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, count: 0, results: [] })
   })
 })
 
@@ -532,6 +532,22 @@ describe('notifications and scheduling', () => {
     })
     assert.equal(scans, 1)
     assert.equal(autocheckState.pending, false)
+  })
+
+  test('a disabled schedule writes its state once and then stays off the disk while idle', async () => {
+    const file = join(DATA_DIR, 'scan_schedule_state.json')
+    const config = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: false } }
+    await processAutocheck(config, 1_000, async () => assert.fail('A disabled schedule never scans'))
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+      signature: JSON.stringify(config.scan_schedule),
+      next: null,
+      pending: false,
+    })
+    rmSync(file)
+    for (let tick = 1; tick <= 50; tick += 1) {
+      await processAutocheck(config, 1_000 + tick * 5, async () => assert.fail('A disabled schedule never scans'))
+    }
+    assert.equal(existsSync(file), false)
   })
 
   test('debounces only new Sonarr and Radarr entries and combines their trigger', async () => {

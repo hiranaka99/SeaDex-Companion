@@ -1,5 +1,5 @@
 import { anilistRuntime } from './anilist.js'
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import { loadScanHistory, scanHistoryRevision } from './history.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
@@ -185,7 +185,7 @@ export const libraryRoutes: Route[] = [
       results: clearResults(),
     }
     setState({ progress: 0, total: 0, message: 'Idle', error: null })
-    usenetRuntime().resultsChanged(loadConfig(), [], readLedger(), 'scanned data cleared')
+    usenetRuntime().resultsChanged(readOnlyConfig(), [], readLedger(), 'scanned data cleared')
     log(
       'INFO',
       `Scanned data cleared (saved results: ${cleared.results}; AniList cache entries: ${cleared.cacheEntries})`,
