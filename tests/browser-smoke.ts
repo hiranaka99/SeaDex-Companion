@@ -217,6 +217,11 @@ let logFailure = false
 let saveDelay = 0
 let progressMode: ProgressMode = 'downloading'
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
+/** Paths of bundled fallback sign-in art the browser downloaded. */
+const authArtRequests: string[] = []
+let liveArtworkRequests = 0
+/** While set, the live sign-in artwork answer waits for it; AniList then has nothing to offer. */
+let liveArtworkHeld: Promise<void> | null = null
 let fixtureResults: FixtureItem[] | null = null
 let failChangeReview = false
 const changeReviewRequests: string[][] = []
@@ -584,7 +589,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         authenticated: authMode === 'authenticated',
         username: authMode === 'authenticated' ? 'Tester' : null,
       }
-    else if (path === '/api/config') {
+    else if (path === '/api/auth/artwork') {
+      liveArtworkRequests++
+      await liveArtworkHeld
+      response = { covers: [] }
+    } else if (path === '/api/config') {
       if (configFailure) {
         res.statusCode = 503
         response = { error: 'Fixture configuration unavailable' }
@@ -976,6 +985,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     res.end(JSON.stringify(response))
     return
   }
+  if (path.startsWith('/auth-art/')) authArtRequests.push(path)
   const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
   if (relative(root, file).startsWith('..') || !existsSync(file)) {
     res.writeHead(404)
@@ -990,6 +1000,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       '.css': 'text/css',
       '.png': 'image/png',
       '.svg': 'image/svg+xml',
+      '.webp': 'image/webp',
     }[extname(file)] || 'application/octet-stream',
   )
   res.end(readFileSync(file))
@@ -4404,6 +4415,43 @@ try {
   )
   if (process.env.SCREENSHOT_DIR)
     writeFileSync(join(process.env.SCREENSHOT_DIR, 'ui-evidence.json'), JSON.stringify(uiEvidence, null, 2))
+  authMode = 'login'
+  let releaseLiveArtwork = () => {}
+  liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await reload()
+  await wait(`document.querySelector('input[name=password]')`)
+  // Longer than the sign-in screen waits for live artwork before it falls back.
+  await pause(3000)
+  assert.deepEqual([...authArtRequests], [], 'A phone downloads no fallback sign-in art')
+  assert.equal(liveArtworkRequests, 0, 'A phone does not ask for live sign-in art')
+  assert.ok(await evaluate(`!document.querySelector('.auth-gallery')`), 'A phone shows no artwork gallery')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+  await wait(`document.querySelector('.auth-gallery')`)
+  await pause(500)
+  assert.equal(liveArtworkRequests, 1, 'The desktop gallery asks for live sign-in art once')
+  assert.ok(
+    await evaluate(`!document.querySelector('.auth-gallery img')`),
+    'The desktop gallery waits for live art before showing fallback art',
+  )
+  const fallbackShown = `(() => { const images = [...document.querySelectorAll('.auth-gallery img')]; return images.length > 0 && images.every(image => image.getAttribute('src').startsWith('/auth-art/') && image.getAttribute('src').endsWith('.webp') && image.complete && image.naturalWidth > 0) })()`
+  await wait(fallbackShown)
+  console.log('PASS sign-in fallback art appears once live art has not arrived within the grace period')
+  releaseLiveArtwork()
+  liveArtworkHeld = null
+  await reload()
+  await wait(`document.querySelector('.auth-gallery')`)
+  const unavailableAt = performance.now()
+  while (!(await evaluate(fallbackShown))) {
+    assert.ok(performance.now() - unavailableAt < 1500, 'Fallback art replaces unavailable live art without waiting')
+    await pause(50)
+  }
+  assert.ok(
+    authArtRequests.length > 0 && authArtRequests.every(path => path.endsWith('.webp')),
+    'Fallback sign-in art is WebP',
+  )
+  console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
   for (const mode of ['login', 'setup'] as const) {
     authMode = mode
     await evaluate(`location.reload()`)
