@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { JsonObject } from './types.js'
-import { acceptedEncoding, compress, COMPRESS_MIN_BYTES } from './compression.js'
+import { acceptedEncoding, compress, COMPRESS_MIN_BYTES, type ContentEncoding } from './compression.js'
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
@@ -36,11 +36,26 @@ export function sendJson(
   // A response is answered once: a failure after this answer began must not start a second one.
   if (compressing.has(response)) return
   const body = Buffer.from(JSON.stringify(value), 'utf8')
-  const base = {
-    ...SECURITY_HEADERS,
-    'Content-Type': 'application/json; charset=utf-8',
+  sendJsonBody(response, status, body, encoding => compress(body, encoding, 'fast'), {
     'Cache-Control': 'no-store',
-  }
+    ...headers,
+  })
+}
+
+/**
+ * Sends JSON already serialized, compressed by `encode` when it is 1 KiB or more and the browser accepts an
+ * encoding, with the same once-only answer and exact `Content-Length` as `sendJson`. `encode` lets a caller hand
+ * out a compressed copy it already holds instead of compressing the body again.
+ */
+export function sendJsonBody(
+  response: ServerResponse,
+  status: number,
+  body: Buffer,
+  encode: (encoding: ContentEncoding) => Promise<Buffer>,
+  headers: Record<string, string>,
+): void {
+  if (compressing.has(response)) return
+  const base = { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
   const encoding = body.length >= COMPRESS_MIN_BYTES ? acceptedEncoding(response.req?.headers['accept-encoding']) : null
   if (!encoding) {
     response.writeHead(status, { ...base, 'Content-Length': body.length, ...headers })
@@ -60,10 +75,20 @@ export function sendJson(
     })
     response.end(sent)
   }
-  compress(body, encoding, 'fast').then(
+  encode(encoding).then(
     compressed => send(compressed, { 'Content-Encoding': encoding }),
     () => send(body, {}),
   )
+}
+
+/**
+ * Whether an `If-None-Match` header names `tag`, compared weakly as revalidation allows: any tag in the list, or
+ * `*`, matches.
+ */
+export function tagMatches(header: string | undefined, tag: string): boolean {
+  if (!header) return false
+  const bare = (value: string) => value.trim().replace(/^W\//, '')
+  return header.split(',').some(candidate => candidate.trim() === '*' || bare(candidate) === bare(tag))
 }
 
 /** A bodiless success or redirect-free acknowledgement. */
