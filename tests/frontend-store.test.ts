@@ -26,8 +26,10 @@ import {
   getStatusUpdatedAt,
   keepUnchangedStatus,
   publishStatusUpdatedAt,
+  statusPoll,
   subscribeStatusUpdatedAt,
 } from '../frontend/src/status-poll.js'
+import { logPoll } from '../frontend/src/log-poll.js'
 import { setImmediate as settle } from 'node:timers/promises'
 import { visiblePoll } from '../frontend/src/visible-poll.js'
 import {
@@ -1566,5 +1568,124 @@ test('a ledger change the store made itself by reading is not read again when th
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
     invalidateDownloadProgress()
+  }
+})
+
+test('the status poll waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  let reads = 0
+  let running = false
+  let failing = false
+  globalThis.fetch = async input => {
+    assert.equal(String(input), '/api/status')
+    reads++
+    if (failing) throw new Error('offline')
+    return Response.json({ ...polledStatus(), usenet_prefetch: undefined, running })
+  }
+  const answered: boolean[] = []
+  const failures: unknown[] = []
+  const poll = statusPoll({
+    asking: () => reads,
+    answered: async polled => {
+      answered.push(polled.running)
+      return true
+    },
+    failed: error => {
+      failures.push(error)
+      return true
+    },
+  })
+  try {
+    await settle()
+    assert.equal(reads, 1, 'The status is read as soon as polling starts')
+    assert.deepEqual(clock.delays(), [10_000], 'An idle server is asked again in ten seconds')
+
+    page.hide()
+    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    clock.runAll()
+    await settle()
+    assert.equal(reads, 1, 'A hidden page asks nothing')
+
+    running = true
+    page.show()
+    await settle()
+    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.deepEqual(answered, [false, true])
+    assert.deepEqual(clock.delays(), [1500], 'A running scan is followed at its faster pace')
+
+    failing = true
+    clock.runAll()
+    await settle()
+    assert.equal(failures.length, 1)
+    assert.deepEqual(clock.delays(), [3000], 'A failed read is retried soon')
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('the status poll stops once a read is no longer the current one', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  globalThis.fetch = async () => Response.json(polledStatus())
+  const poll = statusPoll({ asking: () => null, answered: async () => false, failed: () => false })
+  try {
+    await settle()
+    assert.deepEqual(clock.delays(), [], 'A superseded read schedules nothing')
+  } finally {
+    poll.stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('the log poll waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  let reads = 0
+  globalThis.fetch = async input => {
+    assert.equal(String(input), '/api/logs?lines=500')
+    reads++
+    return Response.json({ lines: [`line ${reads}`], total: reads })
+  }
+  const shown: string[][] = []
+  const poll = logPoll(500, { lines: lines => shown.push(lines), failed: () => {} })
+  try {
+    await settle()
+    assert.equal(reads, 1, 'The log is read as soon as polling starts')
+    assert.deepEqual(clock.delays(), [3000])
+
+    page.hide()
+    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    await settle()
+    assert.equal(reads, 1, 'A hidden page asks nothing')
+
+    page.show()
+    await settle()
+    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.deepEqual(shown, [['line 1'], ['line 2']])
+    assert.deepEqual(clock.delays(), [3000], 'and polling goes on at its pace')
+
+    poll.stop()
+    clock.runAll()
+    page.show()
+    await settle()
+    assert.equal(reads, 2, 'A stopped poll asks nothing more')
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
   }
 })

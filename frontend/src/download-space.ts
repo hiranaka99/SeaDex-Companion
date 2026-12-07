@@ -47,10 +47,8 @@ export function downloadSpaceCache(now: () => number = Date.now): DownloadSpaceC
   }
 }
 
-const shared = downloadSpaceCache()
-/** Free space for the Library, shared by every visit: see `downloadSpaceCache`. */
-export const readDownloadSpace = () => shared.read()
-/** A scan completed or the configuration was saved: the next Library visit reads free space again. */
-export const invalidateDownloadSpace = () => shared.invalidate()
-/** The active-downloads summary of a status poll; a download completed or removed reads free space again. */
-export const observeDownloadSpace = (active: ActiveDownloads | undefined) => shared.observeDownloads(active)
+/**
+ * The Library's free space, shared by every visit. The status poll hands it each active-downloads summary and
+ * invalidates it when a scan completes; a saved configuration invalidates it too.
+ */
+export const downloadSpace = downloadSpaceCache()

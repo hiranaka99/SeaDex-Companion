@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   DEFAULT_LIBRARY_FILTERS,
   libraryFiltersHash,
   parseLibraryFilters,
   type LibraryFilters,
 } from './library-filters'
+import { useAddressFilters } from './useAddressFilters'
 
 export type { LibraryFilters, LibrarySort, LibraryStatusFilter } from './library-filters'
-
-/** How long typing must pause before the search reaches the address. */
-const SEARCH_ADDRESS_DELAY_MS = 250
 
 function writeAddress(filters: LibraryFilters) {
   const next = libraryFiltersHash(filters)
@@ -24,36 +22,7 @@ function writeAddress(filters: LibraryFilters) {
  */
 export function useLibraryFilters(active: boolean) {
   const [filters, setFilters] = useState<LibraryFilters>(() => parseLibraryFilters(window.location.hash))
-  const written = useRef<LibraryFilters | null>(null)
-
-  useEffect(() => {
-    if (!active) {
-      written.current = null
-      return
-    }
-    const previous = written.current
-    const onlySearchChanged =
-      previous !== null &&
-      (Object.keys(filters) as (keyof LibraryFilters)[]).every(
-        key => key === 'search' || previous[key] === filters[key],
-      )
-    if (!onlySearchChanged) {
-      written.current = filters
-      writeAddress(filters)
-      return
-    }
-    const write = () => {
-      written.current = filters
-      writeAddress(filters)
-    }
-    const timer = window.setTimeout(write, SEARCH_ADDRESS_DELAY_MS)
-    // Leaving the page mid-pause still keeps what was typed for the reload or the restored tab.
-    window.addEventListener('pagehide', write)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pagehide', write)
-    }
-  }, [active, filters])
+  useAddressFilters(active, filters, 'search', writeAddress)
 
   const update = useCallback(
     <Key extends keyof LibraryFilters>(key: Key, value: LibraryFilters[Key]) =>

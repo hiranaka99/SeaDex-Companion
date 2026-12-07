@@ -27,6 +27,8 @@ import {
 } from '../history'
 import LazyDetails from './LazyDetails'
 import ReleaseChangeLine from './ReleaseChangeLine'
+import { sameValues } from '../utils'
+import { useAddressFilters } from '../useAddressFilters'
 
 interface Props {
   active: boolean
@@ -49,9 +51,6 @@ type ScanView = 'all' | 'changes' | 'attention'
 const SCAN_VIEWS: ScanView[] = ['all', 'changes', 'attention']
 
 const SCAN_PAGE = 10
-const ROW_PAGE = HISTORY_ROW_PAGE
-/** How long typing must pause before the search reaches the address. */
-const SEARCH_ADDRESS_DELAY_MS = 250
 const SEEN_KEY = 'seadex-history-seen'
 /** One hidden description shared by every title link, so screen readers hear where a title leads. */
 const OPEN_HINT_ID = 'history-open-hint'
@@ -143,8 +142,6 @@ interface TimedEntry {
   /** The full date and time, in the configured format. */
   stamp: string
 }
-const sameChanges = (left: ScanHistoryChange[], right: ScanHistoryChange[]) =>
-  left === right || (left.length === right.length && left.every((change, index) => change === right[index]))
 type CurrentResult = (change: ScanHistoryChange) => ResultItem | undefined
 interface Library {
   /** The library results have loaded, so a missing title is really missing. */
@@ -152,6 +149,10 @@ interface Library {
   currentResult: CurrentResult
   onOpenResult: (key: string) => void
 }
+/** The library result a change's title links to: its current result, or none for a title the scan removed. */
+const linkedResult = (change: ScanHistoryChange, current: ResultItem | undefined) =>
+  change.type === 'removed' ? undefined : current
+
 /** The source a change belongs to, named as the library names its current result's source. */
 const sourceName = (change: ScanHistoryChange, result: ResultItem | undefined) =>
   result ? sourceNameOf(result) : change.arr
@@ -240,7 +241,7 @@ const offscreenRow = '[content-visibility:auto] [contain-intrinsic-size:auto_4re
 
 const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHistoryChange; library: Library }) {
   const current = library.currentResult(change)
-  const result = change.type === 'removed' ? undefined : current
+  const result = linkedResult(change, current)
   const details = useMemo(() => historyDetails(change), [change])
   return (
     <li
@@ -311,7 +312,7 @@ const ChangeGroupRow = memo(function ChangeGroupRow({
             <li key={change.key + ':' + index} className="flex min-w-0 flex-wrap items-center gap-x-1.5">
               <TitleLink
                 change={change}
-                result={change.type === 'removed' ? undefined : library.currentResult(change)}
+                result={linkedResult(change, library.currentResult(change))}
                 onOpenResult={library.onOpenResult}
                 className="font-semibold"
               />
@@ -380,9 +381,9 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
             className="touch-target cursor-pointer text-[13px] font-bold text-accent-bright hover:underline"
             onClick={onMore}
           >
-            {remaining <= ROW_PAGE
+            {remaining <= HISTORY_ROW_PAGE
               ? `Show ${pluralize(remaining, 'more change')}`
-              : `Show ${ROW_PAGE} more · ${remaining.toLocaleString()} remaining`}
+              : `Show ${HISTORY_ROW_PAGE} more · ${remaining.toLocaleString()} remaining`}
           </button>
         </div>
       )}
@@ -621,7 +622,7 @@ const ScanCard = memo(function ScanCard({
           rows={rows}
           limit={limit}
           narrowed={narrowed}
-          onMore={() => onShowRows(scan.id, limit + ROW_PAGE)}
+          onMore={() => onShowRows(scan.id, limit + HISTORY_ROW_PAGE)}
           library={library}
         />
       )}
@@ -721,7 +722,7 @@ const QuietScan = memo(function QuietScan({
             rows={rows}
             limit={limit}
             narrowed={narrowed}
-            onMore={() => onShowRows(scan.id, limit + ROW_PAGE)}
+            onMore={() => onShowRows(scan.id, limit + HISTORY_ROW_PAGE)}
             library={library}
           />
         )}
@@ -776,7 +777,7 @@ const VisitSummary = memo(function VisitSummary({
           <span key={change.key + ':' + change.season} className="inline-flex min-w-0 items-center gap-1">
             <TitleLink
               change={change}
-              result={change.type === 'removed' ? undefined : library.currentResult(change)}
+              result={linkedResult(change, library.currentResult(change))}
               onOpenResult={library.onOpenResult}
               className="font-semibold"
             />
@@ -976,32 +977,8 @@ function HistoryTab({
     if (active && scans[0]) saveSeen(scans[0].id)
   }, [active, scans])
   // Filters reach the address at once; typed search reaches it once typing pauses.
-  const writtenFilters = useRef<HashFilters | null>(null)
-  useEffect(() => {
-    if (!active) {
-      writtenFilters.current = null
-      return
-    }
-    const filters = { query, changeType, source, scanView }
-    const previous = writtenFilters.current
-    const write = () => {
-      writtenFilters.current = filters
-      writeHashFilters(filters)
-    }
-    const onlySearchChanged =
-      previous?.changeType === changeType && previous.source === source && previous.scanView === scanView
-    if (!onlySearchChanged) {
-      write()
-      return
-    }
-    const timer = window.setTimeout(write, SEARCH_ADDRESS_DELAY_MS)
-    // Leaving the page mid-pause still keeps what was typed for the reload or the restored tab.
-    window.addEventListener('pagehide', write)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pagehide', write)
-    }
-  }, [active, query, changeType, source, scanView])
+  const hashFilters = useMemo(() => ({ query, changeType, source, scanView }), [query, changeType, source, scanView])
+  useAddressFilters(active, hashFilters, 'query', writeHashFilters)
 
   // Until the results load, no title can be said to be missing from the library.
   const libraryKnown = !resultsLoading && (results.length > 0 || !resultsError)
@@ -1040,7 +1017,7 @@ function HistoryTab({
       if (scanView === 'changes' && !scan.changes.length) return []
       if (scanView === 'attention' && !needsAttention(scan)) return []
       const earlier = previous.get(scan.id)
-      const entry = earlier?.scan === scan && sameChanges(earlier.changes, changes) ? earlier : { scan, changes }
+      const entry = earlier?.scan === scan && sameValues(earlier.changes, changes) ? earlier : { scan, changes }
       entries.set(scan.id, entry)
       return [entry]
     })
@@ -1111,7 +1088,7 @@ function HistoryTab({
   )
   const showRows = useCallback(
     (id: string, limit: number) =>
-      setRowLimits(current => (limit <= (current[id] ?? ROW_PAGE) ? current : { ...current, [id]: limit })),
+      setRowLimits(current => (limit <= (current[id] ?? HISTORY_ROW_PAGE) ? current : { ...current, [id]: limit })),
     [],
   )
   const activeFilterCount = [changeType, source, scanView !== 'all' ? scanView : ''].filter(Boolean).length
@@ -1342,7 +1319,7 @@ function HistoryTab({
                     latest={block.entry.scan.id === latestId}
                     narrowed={changeFilterActive}
                     open={isOpen(block.entry.scan.id)}
-                    limit={rowLimits[block.entry.scan.id] ?? ROW_PAGE}
+                    limit={rowLimits[block.entry.scan.id] ?? HISTORY_ROW_PAGE}
                     onToggle={toggleScan}
                     onShowRows={showRows}
                     library={library}
@@ -1364,7 +1341,7 @@ function HistoryTab({
                         stamp={stamp}
                         narrowed={false}
                         open={isOpen(entry.scan.id)}
-                        limit={rowLimits[entry.scan.id] ?? ROW_PAGE}
+                        limit={rowLimits[entry.scan.id] ?? HISTORY_ROW_PAGE}
                         onToggle={toggleScan}
                         onShowRows={showRows}
                         library={library}

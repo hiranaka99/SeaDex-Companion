@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import * as api from '../api'
 import { copyText } from '../clipboard'
 import Icon from './Icons'
 import { buttonBase, control, cx } from '../styles'
@@ -24,7 +23,8 @@ import {
   type LogEntry,
   type LogFilter,
 } from '../log-entries'
-import { visiblePoll } from '../visible-poll'
+import { logPoll } from '../log-poll'
+import { sameValues } from '../utils'
 
 interface Props {
   active: boolean
@@ -36,8 +36,6 @@ const FILTERS: Array<[LogFilter, string]> = [
   ['warn', 'Warnings & errors'],
   ['error', 'Errors'],
 ]
-
-const sameLines = (a: string[], b: string[]) => a.length === b.length && a.every((line, index) => line === b[index])
 
 function Highlight({ text, search }: { text: string; search: string }) {
   return (
@@ -113,27 +111,19 @@ function LogTab({ active }: Props) {
 
   useEffect(() => {
     if (!active) return
-    let current = true
     // After the first read, a background tab reads nothing and leaves no timer waiting; showing it reads at once.
-    const polling = visiblePoll(async () => {
-      try {
-        const data = await api.getLogs(LOG_LIMIT)
-        if (current) {
-          const next = data.lines || []
-          setLines(previous => (sameLines(previous, next) ? previous : next))
-          setError('')
-        }
-      } catch (caught) {
-        if (current) setError(caught instanceof Error ? caught.message : 'Could not load logs')
-      }
-      if (!current) return null
-      setLoading(false)
-      return 3000
+    const polling = logPoll(LOG_LIMIT, {
+      lines: next => {
+        setLines(previous => (sameValues(previous, next) ? previous : next))
+        setError('')
+        setLoading(false)
+      },
+      failed: caught => {
+        setError(caught instanceof Error ? caught.message : 'Could not load logs')
+        setLoading(false)
+      },
     })
-    return () => {
-      current = false
-      polling.stop()
-    }
+    return () => polling.stop()
   }, [active, retry])
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 

@@ -1,3 +1,5 @@
+import { sameValues } from './utils.js'
+
 export type LogFilter = 'all' | 'warn' | 'error'
 
 export interface LogEntry {
@@ -16,8 +18,6 @@ export interface LogEntry {
 }
 
 const TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*(?:\[([A-Za-z]+)\])?\s?(.*)$/
-
-const sameLines = (a: string[], b: string[]) => a.length === b.length && a.every((line, index) => line === b[index])
 
 /**
  * Groups raw server lines into entries. Lines without a timestamp continue the previous entry.
@@ -63,7 +63,7 @@ export function parseLogEntries(lines: string[], previous: LogEntry[] = []): Log
   const known = new Map(previous.map(entry => [entry.key, entry]))
   return entries.map(entry => {
     const kept = known.get(entry.key)
-    if (kept && sameLines(kept.raw, entry.raw)) return kept
+    if (kept && sameValues(kept.raw, entry.raw)) return kept
     // Continuation lines join an entry after it is created, so its search text waits until every line is in.
     entry.searchText = entry.raw.join('\n').toLowerCase()
     return entry
