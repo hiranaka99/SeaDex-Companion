@@ -5,7 +5,8 @@
 
 import { isRecord } from '../shared/guards.js'
 import type { UsenetFailureCode, UsenetProvider } from '../shared/usenet-contracts.js'
-import { detectXmlError, findNewznabError, listOf, parseNewznabXml, validateNzbBytes } from './newznab-xml.js'
+import { detectXmlError, findNewznabError, listOf, parseNewznabXml, readNzbDocument } from './newznab-xml.js'
+import type { NzbDocument, NzbFile } from './newznab-xml.js'
 import {
   LOOKUP_MAX_BYTES,
   LOOKUP_TIMEOUT_MS,
@@ -280,14 +281,15 @@ export function errorDocumentFailure(bytes: Uint8Array, source: NewznabSource): 
   return reported ? newznabErrorFailure(reported.code, source) : null
 }
 
-/** What reading an NZB response gave: the validated, decompressed NZB, or why it is not one. */
-export type NzbRead = { kind: 'nzb'; bytes: Uint8Array } | { kind: 'failed'; failure: NewznabFailure }
+/** What reading an NZB response gave: the validated, decompressed NZB with its files, or why it is not one. */
+export type NzbRead = { kind: 'nzb'; bytes: Uint8Array; files: NzbFile[] } | { kind: 'failed'; failure: NewznabFailure }
 
 /**
  * The one step every NZB fetch goes through, for the hash indexers and Prowlarr grabs alike: the body is
- * read under the byte cap, a file-compressed NZB is inflated once, a Newznab error document is read by its
- * code and what is left must be a valid NZB. Every failure is the indexer's. A transport failure while
- * reading is thrown, for the caller to classify the way its other transport failures are.
+ * read under the byte cap, a file-compressed NZB is inflated once, and the result is read once by
+ * `readNzbDocument`: a Newznab error document by its code, and anything else as a valid NZB whose files are
+ * returned with its bytes, so a grade needs no second parse. Every failure is the indexer's. A transport
+ * failure while reading is thrown, for the caller to classify the way its other transport failures are.
  */
 export async function readNzb(response: Response, source: NewznabSource): Promise<NzbRead> {
   const failed = (message: string): NzbRead => ({
@@ -309,15 +311,15 @@ export async function readNzb(response: Response, source: NewznabSource): Promis
     if (error instanceof ResponseTooLargeError) return tooLarge()
     return invalid('compressed NZB response could not be decompressed')
   }
-  // Checked once decompressed, so a compressed error document is recognised too.
-  const reported = errorDocumentFailure(bytes, source)
-  if (reported) return { kind: 'failed', failure: reported }
+  // Read once decompressed, so a compressed error document is recognised too.
+  let document: NzbDocument
   try {
-    validateNzbBytes(bytes)
+    document = readNzbDocument(bytes)
   } catch (error) {
     return invalid(error instanceof Error ? error.message : 'NZB response was not valid')
   }
-  return { kind: 'nzb', bytes }
+  if (document.kind === 'error') return { kind: 'failed', failure: newznabErrorFailure(document.error.code, source) }
+  return { kind: 'nzb', bytes, files: document.files }
 }
 
 /** How a hash indexer's NZB fetch that never got an answer is described. */

@@ -575,7 +575,7 @@ These add to section 11 of the Usenet plan.
 - `link` is Prowlarr's encrypted form of the indexer's download address. Treat it as sensitive: mode `0600`, never sent to the browser, never logged.
 - After a download redirect, the Prowlarr key is not sent to the indexer. This is unchanged.
 - Indexer-supplied text is bounded and cleaned with `safeText` before it is stored or shown. Error descriptions from an indexer are never copied into a message, because an indexer can echo the request address.
-- An NZB is validated with `validateNzbBytes` before it is graded or stored.
+- An NZB is validated, in the same single parse that reads its files (`readNzbDocument`), before it is graded or stored.
 - Entry IDs stay opaque. The browser never receives a download reference.
 
 ## 18. Phases

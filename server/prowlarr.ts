@@ -9,6 +9,7 @@ import type { ProwlarrCoverage } from '../shared/contracts.js'
 import { isRecord } from '../shared/guards.js'
 import { sendReadiness } from '../shared/send-routes.js'
 import { elementText, listOf, newznabAttributeValues, safeByteSize, text } from './newznab-xml.js'
+import type { NzbFile } from './newznab-xml.js'
 import {
   decodeText,
   originRequest,
@@ -728,20 +729,20 @@ export async function prowlarrDownload(
 }
 
 /**
- * Grabs a Usenet result's NZB and returns it decompressed and validated, through the same NZB step as the
- * hash indexers. A body that is not a usable NZB fails with indexer scope, whether Prowlarr passed it on or
- * the indexer sent it after a redirect: an error document as its code says, anything else, too large
- * included, as `invalid_response`.
+ * Grabs a Usenet result's NZB and returns it decompressed and validated, with the files read from it, through
+ * the same NZB step as the hash indexers. A body that is not a usable NZB fails with indexer scope, whether
+ * Prowlarr passed it on or the indexer sent it after a redirect: an error document as its code says, anything
+ * else, too large included, as `invalid_response`.
  */
 export async function prowlarrGrabNzb(
   settings: ProwlarrSettings,
   release: Pick<ProwlarrRelease, 'download_path'>,
   fetchImpl: typeof fetch,
-): Promise<Uint8Array> {
+): Promise<{ bytes: Uint8Array; files: NzbFile[] }> {
   return await download(settings, release, fetchImpl, async response => {
     const nzb = await readNzb(response, DOWNLOAD_SOURCE)
     if (nzb.kind === 'failed') throw prowlarrError(nzb.failure)
-    return nzb.bytes
+    return { bytes: nzb.bytes, files: nzb.files }
   })
 }
 
