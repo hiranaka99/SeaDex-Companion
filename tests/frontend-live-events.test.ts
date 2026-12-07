@@ -639,8 +639,8 @@ let channels = 0
 
 /**
  * Tabs of one origin, each with its own live event client and stand-in streams, sharing a real BroadcastChannel no
- * other test uses. Each tab's page can be told `pagehide`, as when the tab closes, and its channel cut, as when the tab
- * crashes or freezes without a word.
+ * other test uses. Each tab's page can be told `pagehide`, as when the tab closes, hidden and shown, and its channel
+ * cut, as when the tab crashes or freezes without a word.
  */
 function fakeTabs(count: number, optIns: string[] = []) {
   const name = `seadex-live-events-test-${++channels}`
@@ -648,6 +648,11 @@ function fakeTabs(count: number, optIns: string[] = []) {
   const tabs = Array.from({ length: count }, (_, index) => {
     const own: FakeEventSource[] = []
     const page = new EventTarget()
+    const visibility = Object.assign(new EventTarget(), { hidden: false })
+    const setHidden = (hidden: boolean) => {
+      visibility.hidden = hidden
+      visibility.dispatchEvent(new Event('visibilitychange'))
+    }
     let cut = false
     const events = createLiveEvents(
       url => {
@@ -670,6 +675,7 @@ function fakeTabs(count: number, optIns: string[] = []) {
           }
         },
         page,
+        visibility,
         optIns: optIns as LiveEventName[],
         ...FAST,
       },
@@ -681,6 +687,8 @@ function fakeTabs(count: number, optIns: string[] = []) {
       /** The stream this tab holds open, if it holds one. */
       stream: () => own.find(source => !source.closed),
       close: () => page.dispatchEvent(new Event('pagehide')),
+      hide: () => setHidden(true),
+      show: () => setHidden(false),
       crash: () => (cut = true),
     }
   })
@@ -837,5 +845,228 @@ test('a tab in a browser without BroadcastChannel keeps its own stream', () => {
     assert.equal(events.connected(), true)
   } finally {
     stop()
+  }
+})
+
+/**
+ * A stand-in for the browser's `document` as far as visibility goes, installed as the global one so the polling loops
+ * see it too; `hide` and `show` flip it and tell its listeners, as the browser does.
+ */
+function fakePage() {
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { value: page, configurable: true, writable: true })
+  const flip = (hidden: boolean) => {
+    page.hidden = hidden
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  return {
+    page,
+    hide: () => flip(true),
+    show: () => flip(false),
+    restore: () => {
+      if (original) Object.defineProperty(globalThis, 'document', original)
+      else delete (globalThis as { document?: unknown }).document
+    },
+  }
+}
+
+test('a hidden tab closes its event stream and asks nothing, and showing it resumes the stream and reads the status once', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json(status(`Read ${reads}`))
+  }
+  const { events, opened, latest } = fakeLiveEvents()
+  const taken: string[] = []
+  const poll = statusPoll(
+    {
+      asking: () => null,
+      answered: async polled => {
+        taken.push(polled.message)
+        return true
+      },
+      failed: () => true,
+    },
+    events,
+  )
+  try {
+    await settle()
+    const first = latest()
+    first.open()
+    first.dispatchEvent(new MessageEvent('status', { data: JSON.stringify(status('Before')), lastEventId: '41' }))
+    await settle()
+    assert.equal(reads, 1)
+
+    page.hide()
+    await settle()
+    assert.equal(first.closed, true, 'hiding the tab closes the stream')
+    assert.equal(opened.length, 1, 'and opens no other')
+    assert.deepEqual(clock.delays(), [], 'no poll waits while hidden')
+    assert.equal(reads, 1, 'nothing is read while hidden')
+
+    page.show()
+    await settle()
+    assert.equal(opened.length, 2, 'showing the tab opens the stream again at once')
+    assert.equal(latest().url, '/api/events?last_event_id=41', 'resuming after the last event it saw')
+    assert.equal(reads, 2, 'and reads the status once to catch up')
+    latest().open()
+    assert.deepEqual(clock.delays(), [30_000], 'once the stream is back only its watch waits')
+    await settle()
+    assert.equal(reads, 2, 'once the stream is back nothing more is polled')
+    assert.deepEqual(taken, ['Read 1', 'Before', 'Read 2'])
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('the stream stays open while any tab is shown, closes once every tab is hidden, and a tab shown again resumes it', async () => {
+  const { tabs, open, leader } = fakeTabs(2)
+  const { stop } = followStatus(tabs)
+  try {
+    await until(() => open().length === 1, 'a stream opens')
+    const first = leader()
+    const second = tabs.find(tab => tab !== first) as (typeof tabs)[number]
+    first.stream()?.open()
+    await until(() => second.events.connected(), 'the other tab sees the stream connected')
+    first.stream()?.dispatchEvent(new MessageEvent('status', { data: JSON.stringify(status('a')), lastEventId: '7' }))
+
+    first.hide()
+    await until(() => second.stream() !== undefined, 'the shown tab takes the stream over from the hidden one')
+    assert.equal(first.stream(), undefined, 'the hidden tab holds no stream')
+    assert.equal(second.stream()?.url, '/api/events?last_event_id=7')
+    second.stream()?.open()
+    await pause(100)
+    assert.equal(open().length, 1, 'one shown tab keeps the stream open')
+
+    second.hide()
+    assert.equal(open().length, 0, 'with every tab hidden the stream is closed')
+    await pause(200)
+    assert.equal(open().length, 0, 'and no hidden tab opens another')
+
+    first.show()
+    await until(() => first.stream() !== undefined, 'the tab shown again opens the stream')
+    first.stream()?.open()
+    second.show()
+    await until(() => second.events.connected(), 'a tab shown while another holds the stream shares it')
+    await pause(100)
+    assert.equal(open().length, 1)
+    assert.equal(leader(), first)
+  } finally {
+    stop()
+  }
+})
+
+test('a tab opened in the background reads the status once and opens no stream until it is shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  page.page.hidden = true
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json(status(`Read ${reads}`))
+  }
+  const { events, opened, latest } = fakeLiveEvents()
+  const poll = statusPoll({ asking: () => null, answered: async () => true, failed: () => true }, events)
+  try {
+    await settle()
+    assert.equal(reads, 1, 'the status is read at once, so the tab is ready when shown')
+    assert.equal(opened.length, 0, 'a hidden tab opens no stream')
+    assert.deepEqual(clock.delays(), [])
+
+    page.show()
+    await settle()
+    assert.equal(opened.length, 1, 'showing it opens the stream')
+    assert.equal(reads, 2, 'and reads the status at once')
+    latest().open()
+    assert.deepEqual(clock.delays(), [30_000], 'only the watch on the stream waits')
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a refused stream is asked for again when the tab is shown, while the status is polled meanwhile', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json(status(`Read ${reads}`))
+  }
+  const { events, opened, latest } = fakeLiveEvents()
+  const poll = statusPoll({ asking: () => null, answered: async () => true, failed: () => true }, events)
+  try {
+    await settle()
+    latest().fail(true)
+    await settle()
+    const polled = reads
+    page.hide()
+    await settle()
+    assert.deepEqual(clock.delays(), [], 'nothing waits while hidden')
+    assert.equal(reads, polled)
+
+    page.show()
+    await settle()
+    assert.equal(opened.length, 2, 'the stream is asked for again')
+    assert.equal(reads, polled + 1, 'and the status read at once')
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a bulk-job update made while the tab was hidden is shown at once when it is shown again', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  const jobs: Record<string, DownloadJobStatus> = { latest: bulkJob('running-job', 0) }
+  const paths = fakeJobReads(jobs)
+  const { events, latest } = fakeLiveEvents()
+  const store = createBulkJobStore(events)
+  const seen: string[] = []
+  const stop = store.watchDownloadJob(job => seen.push(progress(job)))
+  try {
+    await settle()
+    latest().open()
+    latest().send('download_job', bulkJob('running-job', 1))
+    page.hide()
+    jobs['running-job'] = bulkJob('running-job', 2)
+    clock.runAll()
+    await settle()
+    assert.equal(paths.length, 1, 'a hidden tab reads nothing')
+    assert.deepEqual(clock.delays(), [])
+
+    page.show()
+    await settle()
+    assert.deepEqual(paths.slice(1), ['/api/download-jobs/running-job'], 'showing it reads the job at once')
+    assert.deepEqual(seen, ['running-job:0', 'running-job:1', 'running-job:2'])
+    latest().open()
+    assert.deepEqual(clock.delays(), [30_000], 'and nothing more is polled once the stream is back')
+  } finally {
+    stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
   }
 })

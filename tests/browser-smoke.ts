@@ -1510,13 +1510,25 @@ try {
   })
   /**
    * Opens another tab on `url` with a DevTools connection of its own, for checks that span tabs: `wait(expression)`
-   * waits until the expression holds in that tab, and `close()` closes the tab as a person does.
+   * waits until the expression holds in that tab, and `close()` closes the tab as a person does. The tab opens in a
+   * window of its own, so both tabs are shown: a tab opened beside this one in its window would hide it.
    */
   const openTab = async (url: string) => {
-    const tab = (await (
-      await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })
-    ).json()) as { id: string; webSocketDebuggerUrl: string }
-    const socket = new WebSocket(tab.webSocketDebuggerUrl)
+    const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
+      webSocketDebuggerUrl: string
+    }
+    const browserSocket = new WebSocket(webSocketDebuggerUrl)
+    await once(browserSocket, 'open')
+    const created = new Promise<{ targetId: string }>(resolve =>
+      browserSocket.addEventListener('message', event => {
+        const message = JSON.parse(String(event.data)) as { id?: number; result?: { targetId: string } }
+        if (message.id === 1 && message.result) resolve(message.result)
+      }),
+    )
+    browserSocket.send(JSON.stringify({ id: 1, method: 'Target.createTarget', params: { url, newWindow: true } }))
+    const tab = { id: (await created).targetId }
+    browserSocket.close()
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${tab.id}`)
     await once(socket, 'open')
     const answers = new Map<number, (value: unknown) => void>()
     let asked = 0
@@ -2728,6 +2740,54 @@ try {
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
+
+      // A hidden tab closes the event stream and asks nothing; shown again, it resumes the stream after the last event
+      // it saw and reads the status once, so a scan step taken meanwhile shows at once.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime', trigger: 'manual' }
+      for (const stream of eventStreams) stream.write(`id: 41\n${statusEvent()}`)
+      await wait(`document.body.textContent.includes('Scanning Seen anime')`)
+      await setPageHidden(true)
+      for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 0, 'Hiding the only tab closes the event stream')
+      // Reads asked before the tab was hidden are still answered; only what follows them is checked.
+      await pause(500)
+      const hiddenFrom = apiRequests.length
+      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Missed anime' }
+      await pause(3500)
+      assert.deepEqual(
+        apiRequests.slice(hiddenFrom).map(request => request.path),
+        [],
+        'A hidden tab makes no request, even while a scan runs',
+      )
+      await setPageHidden(false)
+      await wait(`document.body.textContent.includes('Scanning Missed anime')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'Showing the tab opens the event stream again')
+      // A running scan is polled every 1.5 seconds while the stream is down; once it is back nothing more is read.
+      await pause(2000)
+      const resumed = apiRequests.slice(hiddenFrom)
+      assert.deepEqual(
+        resumed.filter(request => request.path === '/api/events').map(request => request.query.get('last_event_id')),
+        ['41'],
+        'The stream resumes after the last event the tab saw',
+      )
+      assert.equal(
+        resumed.filter(request => request.path === '/api/status').length,
+        1,
+        'Showing the tab reads the status once to catch up',
+      )
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log(
+        'PASS a hidden tab closes the event stream and asks nothing, and showing it resumes the stream and catches up',
+      )
     }
 
     {
