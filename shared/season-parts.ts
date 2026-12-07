@@ -73,15 +73,17 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
 export const unnamedPartName = (season: Pick<SeasonPartsSource, 'season'>): string =>
   season.season ? seasonTag(season.season) : 'Movie'
 
-function partView<R extends PartRelease>(season: SeasonPartsSource<R>, record: PartRecord): SeasonPart<R> {
+type IndexedRelease<R> = { index: number; release: R }
+
+function partView<R extends PartRelease>(
+  season: SeasonPartsSource<R>,
+  record: PartRecord,
+  releases: IndexedRelease<R>[],
+): SeasonPart<R> {
   const key = record.label
   // Only a named part of a season whose files name groups per episode knows its own groups.
   const perPart = Boolean(key && season.precise_part_ownership)
   const holders = (perPart ? record.holders : season.have) || []
-  const releases: { index: number; release: R }[] = []
-  season.releases.forEach((release, index) => {
-    if ((release.part || '') === key) releases.push({ index, release })
-  })
   const size = record.local_size
   return {
     key,
@@ -99,10 +101,59 @@ function partView<R extends PartRelease>(season: SeasonPartsSource<R>, record: P
   }
 }
 
-/** The season's parts in layout order; none when the season's match needs review. */
-export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
+/** The season's releases by the key of their part, each with its position in the season's list, read in one pass. */
+function releasesByPart<R extends PartRelease>(releases: readonly R[]): Map<string, IndexedRelease<R>[]> {
+  const byPart = new Map<string, IndexedRelease<R>[]>()
+  releases.forEach((release, index) => {
+    const key = release.part || ''
+    const bucket = byPart.get(key)
+    if (bucket) bucket.push({ index, release })
+    else byPart.set(key, [{ index, release }])
+  })
+  return byPart
+}
+
+/** Reads the season's parts. Every season field it reads, here or in `partView`, is listed in `partsSource`. */
+function readParts<R extends PartRelease>(season: SeasonPartsSource<R>): SeasonPart<R>[] {
   if (isUnmatched(season)) return []
-  return (season.parts || []).map(record => partView(season, record))
+  const byPart = releasesByPart(season.releases)
+  return (season.parts || []).map(record => partView(season, record, byPart.get(record.label) || []))
+}
+
+/**
+ * What a season's parts were read from. A season result is never changed once made, so its parts are read once;
+ * should a field the parts are read from be replaced, they are read again.
+ */
+interface ReadParts {
+  parts: readonly SeasonPart[]
+  from: readonly unknown[]
+}
+
+/** The fields `readParts` reads; a field missing here would leave a replaced value's parts unread. */
+const partsSource = (season: SeasonPartsSource): readonly unknown[] => [
+  season.parts,
+  season.releases,
+  season.have,
+  season.precise_part_ownership,
+  season.match_status,
+  season.anilist_id,
+  season.status,
+  season.season,
+]
+
+const readCache = new WeakMap<object, ReadParts>()
+
+/**
+ * The season's parts in layout order; none when the season's match needs review. Every caller shares the same
+ * list, so it is frozen.
+ */
+export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>): readonly SeasonPart<R>[] {
+  const from = partsSource(season)
+  const cached = readCache.get(season)
+  if (cached?.from.every((value, index) => value === from[index])) return cached.parts as readonly SeasonPart<R>[]
+  const parts = Object.freeze(readParts(season))
+  readCache.set(season, { parts, from })
+  return parts
 }
 
 /** One part of the season by its key (`''` for the unnamed part), or undefined when the season has no such part. */
@@ -110,9 +161,7 @@ export function seasonPart<R extends PartRelease>(
   season: SeasonPartsSource<R>,
   key: string | undefined,
 ): SeasonPart<R> | undefined {
-  if (isUnmatched(season)) return undefined
-  const record = season.parts?.find(part => part.label === (key || ''))
-  return record && partView(season, record)
+  return seasonParts(season).find(part => part.key === (key || ''))
 }
 
 // The season's AniList entries (#163).
@@ -152,15 +201,45 @@ export function unavailableParts<R extends PartRelease>(season: SeasonPartsSourc
 
 // Season summaries: what follows for the whole season from its parts' outcomes.
 
+/** What a season's parts say of why SeaDex offers the season nothing, read in one pass over its parts. */
+export interface SeasonUnavailable {
+  /** The release preferences rule out every release SeaDex lists for some part the library does not settle. */
+  preferencesBlockAPart: boolean
+  /**
+   * SeaDex lists the season's unavailable parts only on private trackers, which public-tracker mode leaves out: some
+   * part is unavailable, and every unavailable one is private only.
+   */
+  privateOnly: boolean
+  /** The unnamed part's outcome; undefined when the season has no unnamed part, or its match needs review. */
+  unnamedOutcome?: PartOutcome
+}
+
+/** What the season's parts say of why SeaDex offers the season nothing. */
+export function seasonUnavailable(season: SeasonPartsSource): SeasonUnavailable {
+  let preferencesBlock = false
+  let unavailable = 0
+  let privateParts = 0
+  let unnamedOutcome: PartOutcome | undefined
+  for (const part of seasonParts(season)) {
+    if (!part.key && unnamedOutcome === undefined) unnamedOutcome = part.outcome
+    if (part.outcome === 'listed') continue
+    unavailable++
+    if (part.outcome === 'private_only') privateParts++
+    if (part.outcome === 'outside_preferences') preferencesBlock = true
+  }
+  return {
+    preferencesBlockAPart: preferencesBlock,
+    privateOnly: unavailable > 0 && privateParts === unavailable,
+    unnamedOutcome,
+  }
+}
+
 /** Whether the release preferences rule out every release SeaDex lists for some part the library does not settle. */
 export const preferencesBlockAPart = (season: SeasonPartsSource): boolean =>
-  seasonParts(season).some(part => part.outcome === 'outside_preferences')
+  seasonUnavailable(season).preferencesBlockAPart
 
 /**
  * Whether SeaDex lists the season's unavailable parts only on private trackers, which public-tracker mode leaves out:
  * some part is unavailable, and every unavailable one is private only.
  */
-export function privateOnly(season: SeasonPartsSource): boolean {
-  const unavailable = offeringNothing(season)
-  return unavailable.length > 0 && unavailable.every(part => part.outcome === 'private_only')
-}
+export const privateOnly = (season: SeasonPartsSource): boolean => seasonUnavailable(season).privateOnly

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { onSidebarSettled, sidebarMoving } from './sidebar-motion'
 
 interface Position {
   x: number
@@ -12,6 +13,8 @@ const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revision: string, active: boolean) {
   const positions = useRef(new Map<string, Position>())
   const motions = useRef(new Map<string, Animation>())
+  /** Cards have been laid out since the collection was shown, so later cards are new to the viewer and reveal. */
+  const laidOutCards = useRef(false)
 
   useEffect(
     () => () => {
@@ -30,6 +33,8 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     if (!grid || !active) {
       stop()
       positions.current.clear()
+      // A filter that shows no cards removes the grid; only leaving the collection makes its next layout a first one.
+      if (!active) laidOutCards.current = false
       return
     }
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -53,6 +58,10 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
       const previous = positions.current.get(key)
       return { card, key, next, previous, tx, ty }
     })
+    // A collection laid out for the first time has nothing to continue from, so its cards appear in place. Cards back
+    // after a filter that showed none are new to the viewer, so they reveal.
+    const firstLayout = !laidOutCards.current
+    if (cards.length) laidOutCards.current = true
     stop()
     positions.current = new Map(measurements.map(({ key, next }) => [key, next]))
 
@@ -85,11 +94,12 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
               easing: EASE,
             })
           }
-        } else if (!previous) {
+        } else if (!previous && !firstLayout) {
           animation = card.animate(
             [
-              { opacity: 0.72, clipPath: 'inset(0 0 12px 0 round 14px)' },
-              { opacity: 1, clipPath: 'inset(0 round 14px)' },
+              // Compositor-only properties: a reveal never repaints or re-lays out the card.
+              { opacity: 0.72, transform: 'translateY(12px)' },
+              { opacity: 1, transform: 'translateY(0)' },
             ],
             { duration: 180, delay: Math.min(revealIndex++ * 18, 72), easing: EASE, fill: 'backwards' },
           )
@@ -111,13 +121,24 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     // Download rows and artwork can change a card's height independently of
     // the collection. Refresh the baseline without animating those updates.
     let width = origin.width
-    const observer = new ResizeObserver(() => {
+    let deferred = false
+    const refresh = () => {
+      deferred = false
       const nextWidth = grid.getBoundingClientRect().width
       if (Math.abs(nextWidth - width) > 1) {
         stop()
         width = nextWidth
       }
       rememberLayout()
+    }
+    // The grid resizes every frame while the sidebar is dragged or animates; measure once it settles.
+    const observer = new ResizeObserver(() => {
+      if (!sidebarMoving()) return refresh()
+      if (!deferred) stop()
+      deferred = true
+    })
+    const stopWaiting = onSidebarSettled(() => {
+      if (deferred && current) refresh()
     })
     observer.observe(grid)
     for (const card of cards) observer.observe(card)
@@ -135,6 +156,7 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     return () => {
       current = false
       observer.disconnect()
+      stopWaiting()
       preference.removeEventListener('change', reduceMotion)
       document.removeEventListener('visibilitychange', visibility)
     }

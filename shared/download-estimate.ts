@@ -1,4 +1,4 @@
-import { normalizeTorrentPath as normalizePath, planTorrents } from './download-plan.js'
+import { planTorrents, torrentPathNormalizer } from './download-plan.js'
 export interface TorrentFiles {
   hash: string
   files: { name: string; length: number }[]
@@ -34,13 +34,18 @@ export interface DownloadEstimate {
 const validBytes = (size: unknown): size is number =>
   typeof size === 'number' && Number.isSafeInteger(size) && size >= 0
 
-/** Mirrors bulk add: a hash is added once, file scopes are united, and any whole-torrent request wins. */
+/**
+ * Mirrors bulk add: a hash is added once, file scopes are united, and any whole-torrent request wins. Planning and
+ * sizing meet the same file names again, so each is normalized once; pass `normalizePath` to share that work with
+ * other estimates over the same files.
+ */
 export function estimateDownloads(
-  selections: { release: EstimatableRelease; category: string }[],
+  selections: readonly { release: EstimatableRelease; category: string }[],
   existingHashes: string[] = [],
+  normalizePath: (path: string) => string = torrentPathNormalizer(),
 ): DownloadEstimate {
   const existing = new Set(existingHashes.map(hash => hash.toLowerCase()))
-  const torrents: EstimatedTorrent[] = planTorrents(selections).map(entry => {
+  const torrents: EstimatedTorrent[] = planTorrents(selections, normalizePath).map(entry => {
     const { hash, category } = entry
     const whole = !entry.selectedFiles
     const wanted = new Set((entry.selectedFiles || []).map(normalizePath))
@@ -52,8 +57,10 @@ export function estimateDownloads(
         if (!metadata.files.length || metadata.files.some(file => !file.name || !validBytes(file.length)))
           invalidMetadata = true
         for (const file of metadata.files)
-          if (file.name && validBytes(file.length))
-            files.set(normalizePath(file.name), Math.max(files.get(normalizePath(file.name)) || 0, file.length))
+          if (file.name && validBytes(file.length)) {
+            const path = normalizePath(file.name)
+            files.set(path, Math.max(files.get(path) || 0, file.length))
+          }
       }
     let bytes: number | null = null
     let approximate = false

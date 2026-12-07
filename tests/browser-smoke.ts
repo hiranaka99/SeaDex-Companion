@@ -1150,6 +1150,64 @@ const pollStatusNow = async () => {
   assert.ok(statusRequests > before, 'Showing the tab polls the status')
   await pause(250)
 }
+// React reports every commit to a DevTools hook, in production builds too. This one, installed before the app loads,
+// lists the components that rendered while a recording runs, each by where it sits on the page: `timestamp` for the
+// mobile "Updated …" line, otherwise the element it renders (or, rendering nothing, the element it sits in).
+const renderRecorder = `(() => {
+  const PERFORMED_WORK = 1
+  const COMPOSITE = new Set([0, 1, 11, 14, 15])
+  const HOST = 5
+  const hostOf = fiber => {
+    for (let node = fiber; node; node = node.child) if (node.tag === HOST) return node.stateNode
+    for (let node = fiber.return; node; node = node.return) if (node.tag === HOST) return node.stateNode
+    return null
+  }
+  // A library card's part that renders nothing, or renders outside the card (a dialog), still belongs to that card.
+  const cardAbove = fiber => {
+    for (let node = fiber; node; node = node.return) {
+      let child = node.child
+      while (child && child.tag !== HOST) child = child.child
+      if (child?.stateNode.matches?.('article[data-library-key]')) return child.stateNode
+    }
+    return null
+  }
+  const describe = fiber => {
+    const element = hostOf(fiber)
+    if (!element) return 'detached'
+    if (element.closest('.connection-status')) return 'timestamp'
+    const card = element.closest('article[data-library-key]') || cardAbove(fiber)
+    if (card) return 'card ' + card.dataset.libraryKey
+    const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
+    return element.tagName.toLowerCase() + (className ? '.' + className : '')
+  }
+  const visit = (fiber, renders) => {
+    for (let node = fiber; node; node = node.sibling) {
+      if (COMPOSITE.has(node.tag) && node.flags & PERFORMED_WORK) renders.push(describe(node))
+      // A subtree React left alone in this commit keeps its children; it rendered nothing.
+      if (!node.alternate || node.alternate.child !== node.child) visit(node.child, renders)
+    }
+  }
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true,
+    renderers: new Map(),
+    inject: () => 1,
+    checkDCE() {},
+    onScheduleFiberRoot() {},
+    onCommitFiberUnmount() {},
+    onPostCommitFiberRoot() {},
+    onCommitFiberRoot(_renderer, root) {
+      if (window.__seadexRenders) visit(root.current.child, window.__seadexRenders)
+    },
+  }
+})()`
+/** The components that rendered while `during` ran, as `renderRecorder` names them. */
+const recordRenders = async (during: () => Promise<void>) => {
+  await evaluate(`window.__seadexRenders = []`)
+  await during()
+  return evaluate<string[]>(
+    `(() => { const renders = window.__seadexRenders; window.__seadexRenders = null; return renders })()`,
+  )
+}
 // Fixture download state changed server-side: re-read progress now instead of waiting for the next poll.
 const refreshDownloadProgress = () =>
   evaluate(`window.dispatchEvent(new Event('seadex:download-progress-invalidated'))`)
@@ -1168,6 +1226,16 @@ const select = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
+// The library's source and sort options render only while their popover is open: open it, choose, and close it again.
+const chooseViewOption = async (selector: string, value: string) => {
+  const trigger = `document.querySelector('.toolbar-view > button')`
+  await wait(trigger)
+  await evaluate(`${trigger}.getAttribute('aria-expanded') === 'true' || ${trigger}.click()`)
+  await wait(`document.querySelector(${JSON.stringify(selector)})`)
+  await select(selector, value)
+  await evaluate(`${trigger}.click()`)
+  await wait(`!document.querySelector(${JSON.stringify(selector)})`)
+}
 const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
@@ -1237,6 +1305,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', event => setTimeout(() => { throw new Error('Content Security Policy blocked ' + event.blockedURI) }))`,
   })
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: renderRecorder })
   const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -1475,6 +1544,122 @@ try {
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
     console.log('PASS a page or dialog that cannot be loaded says how to recover')
 
+    // Each viewport mounts only its own chrome; the other one is not kept alive behind `display: none`.
+    const chrome = () =>
+      evaluate<{ sidebar: boolean; resizer: boolean; header: boolean; navigation: boolean; connection: boolean }>(
+        `({ sidebar: Boolean(document.querySelector('aside.sidebar')), resizer: Boolean(document.querySelector('[aria-label="Resize sidebar"]')), header: Boolean(document.querySelector('header.mobile-header')), navigation: Boolean(document.querySelector('nav.mobile-navigation')), connection: Boolean(document.querySelector('.connection-status')) })`,
+      )
+    // Near-opaque surfaces stay legible without paying for a background blur.
+    const surface = (selector: string) =>
+      evaluate<{ blur: string; alpha: number } | null>(
+        `(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return null; const style = getComputedStyle(element); const alpha = style.backgroundColor.match(/[\\/,]\\s*([\\d.]+)\\)$/); return { blur: style.backdropFilter, alpha: alpha ? Number(alpha[1]) : 1 } })()`,
+      )
+    // The download row in a card: the fill covers the share of the track the bar announces.
+    const progressBar = async () => {
+      await pause(600)
+      return evaluate<{ now: number; ratio: number; width: string; transition: string } | null>(
+        `(() => { const bar = [...document.querySelectorAll('[role=progressbar][aria-label^="Download progress"]')].find(bar => bar.getClientRects().length); const fill = bar?.firstElementChild; if (!bar || !fill) return null; return { now: Number(bar.getAttribute('aria-valuenow')), ratio: fill.getBoundingClientRect().width / bar.getBoundingClientRect().width, width: fill.style.width, transition: getComputedStyle(fill).transitionProperty } })()`,
+      )
+    }
+    const assertProgressBar = async (viewport: string) => {
+      const bar = await progressBar()
+      assert.ok(bar, `A download progress bar shows on ${viewport}`)
+      assert.equal(bar.now, 50, `The ${viewport} download announces its progress`)
+      assert.ok(Math.abs(bar.ratio - 0.5) < 0.01, `The ${viewport} progress fill covers half the track (${bar.ratio})`)
+      assert.equal(bar.width, '', `The ${viewport} progress fill keeps its full width and scales instead`)
+      assert.ok(!/\bwidth\b|\ball\b/.test(bar.transition), `The ${viewport} progress fill animates on the compositor`)
+    }
+    const toastText = 'SeaDex Companion was updated to v9.9.9'
+    const toastSelector = '[aria-live="polite"] > [role=status]'
+
+    await reload(`sessionStorage.setItem('seadex:updated-to', '9.9.9')`)
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+    await wait(
+      `document.querySelector(${JSON.stringify(toastSelector)})?.textContent.includes(${JSON.stringify(toastText)})`,
+    )
+    assert.deepEqual(
+      await chrome(),
+      { sidebar: true, resizer: true, header: false, navigation: false, connection: false },
+      'Desktop mounts the sidebar and resizer, and no mobile chrome',
+    )
+    assert.ok(
+      await evaluate(`Boolean(document.querySelector('.sidebar-selection')?.style.height)`),
+      'The desktop selection marker is placed on the current page',
+    )
+    const desktopToast = await surface(toastSelector)
+    assert.equal(desktopToast?.blur, 'none', 'Desktop toasts have no backdrop blur')
+    assert.ok(desktopToast.alpha >= 0.9, 'Desktop toasts stay near-opaque')
+    await assertProgressBar('desktop')
+
+    // Crossing the breakpoint swaps the chrome live, without a reload, while the toast stays up.
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await wait(`document.querySelector('header.mobile-header') && !document.querySelector('aside.sidebar')`)
+    assert.deepEqual(
+      await chrome(),
+      { sidebar: false, resizer: false, header: true, navigation: true, connection: true },
+      'Mobile mounts the header, bottom navigation and connection status, and no sidebar',
+    )
+    await wait(`document.documentElement.style.getPropertyValue('--mobile-header-height')`)
+    for (const [name, selector] of [
+      ['header', 'header.mobile-header'],
+      ['bottom navigation', 'nav.mobile-navigation'],
+      ['toast', toastSelector],
+    ]) {
+      const style = await surface(selector)
+      assert.equal(style?.blur, 'none', `The mobile ${name} has no backdrop blur`)
+      assert.ok(style.alpha >= 0.9, `The mobile ${name} stays near-opaque`)
+    }
+    await assertProgressBar('mobile')
+    await capture('library-chrome-mobile')
+    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector('aside.sidebar') && !document.querySelector('header.mobile-header')`)
+    assert.deepEqual(
+      await chrome(),
+      { sidebar: true, resizer: true, header: false, navigation: false, connection: false },
+      'Returning to desktop unmounts the mobile chrome again',
+    )
+    assert.ok(
+      await evaluate(`Boolean(document.querySelector('.sidebar-selection')?.style.height)`),
+      'The remounted selection marker is placed on the current page',
+    )
+    assert.equal(
+      await evaluate(`document.documentElement.style.getPropertyValue('--mobile-header-height')`),
+      '',
+      'Desktop reserves no mobile chrome space',
+    )
+
+    // Release details is built from the shared button styles.
+    await click('Details')
+    await wait(`document.querySelector('dialog[open] button')`)
+    // Each button's animated properties; the initial `all` with no duration animates nothing.
+    const buttonTransitions = await evaluate<string[]>(
+      `[...document.querySelectorAll('dialog[open] button')].filter(button => button.getClientRects().length).map(button => { const style = getComputedStyle(button); const durations = style.transitionDuration.split(', '); return style.transitionProperty.split(', ').filter((property, index) => parseFloat(durations[index % durations.length]) > 0).join(', ') })`,
+    )
+    assert.deepEqual(
+      buttonTransitions.filter(transition => transition.split(', ').includes('all')),
+      [],
+      'No button transitions every property',
+    )
+    assert.ok(
+      buttonTransitions.some(transition =>
+        ['color', 'background-color', 'border-color', 'opacity', 'transform'].every(property =>
+          transition.split(', ').includes(property),
+        ),
+      ),
+      `Shared buttons transition color, background, border, opacity and transform (${JSON.stringify(buttonTransitions)})`,
+    )
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    // Focus returns to the card. Release it there: a reorder moving that card would otherwise shift focus and close
+    // the sort popover the next check drives by script.
+    await wait(`document.activeElement?.getAttribute('aria-label')?.startsWith('Details for ')`)
+    await evaluate(`document.activeElement.blur()`)
+    console.log(
+      'PASS viewport-specific chrome switches live, blur-free mobile chrome and toasts, compositor progress bars, and explicit button transitions',
+    )
+
     // Observe real browser animation calls while exercising title continuity.
     // Leave enough vertical room that a late download row cannot change the
     // scrollbar width during this test of card reordering.
@@ -1484,7 +1669,11 @@ try {
     await evaluate(
       `(() => { window.libraryMotionCalls = []; const original = Element.prototype.animate; Element.prototype.animate = function(frames, options) { if (this.matches('article[data-library-key]')) window.libraryMotionCalls.push({ key: this.dataset.libraryKey, frames, options }); return original.call(this, frames, options) }; window.restoreLibraryMotion = () => { Element.prototype.animate = original } })()`,
     )
-    await select('[aria-label="Sort library"]', 'title')
+    assert.ok(
+      await evaluate(`!document.querySelector('[aria-label="Sort library"], select[aria-label="Source"]')`),
+      'A closed popover leaves out its options',
+    )
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.ok(
       await evaluate(
@@ -1492,8 +1681,12 @@ try {
       ),
       'Sorting animates existing titles from their old positions',
     )
+    // Both choices in one opening of the popover, so the second interrupts the first reorder.
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
+    await wait(`document.querySelector('[aria-label="Sort library"]')`)
     await select('[aria-label="Sort library"]', 'recommended')
     await select('[aria-label="Sort library"]', 'title')
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
     await pause(320)
     assert.ok(
       await evaluate(
@@ -1516,13 +1709,32 @@ try {
       'Typing with the same visible titles does not remeasure cards',
     )
     await evaluate(`window.restoreLibraryGeometry()`)
+    await evaluate(`window.libraryMotionCalls = []`)
     await fill('input[type=search]', '')
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await wait(`window.libraryMotionCalls.some(call => 'opacity' in call.frames[0])`)
+    assert.ok(
+      await evaluate(
+        `window.libraryMotionCalls.every(call => call.frames.every(frame => Object.keys(frame).every(property => ['transform', 'opacity', 'offset', 'easing'].includes(property))))`,
+      ),
+      'Card reveals and moves animate only transform and opacity',
+    )
+    await pause(320)
+    await fill('input[type=search]', 'No title matches this')
+    await wait(`!document.querySelector('.library-grid')`)
+    await evaluate(`window.libraryMotionCalls = []`)
+    await fill('input[type=search]', '')
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await pause(50)
+    assert.ok(
+      await evaluate(`window.libraryMotionCalls.some(call => 'opacity' in call.frames[0])`),
+      'Cards back after a search that showed none reveal',
+    )
     await pause(320)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await pause(100)
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`window.libraryMotionCalls.some(call => call.frames[0].transform)`)
     await capture('library-motion-mobile')
     await evaluate(
@@ -1537,7 +1749,7 @@ try {
       'Changing the motion preference cancels movement immediately',
     )
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'title')
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.equal(
       await evaluate(`window.libraryMotionCalls.length`),
@@ -1546,12 +1758,151 @@ try {
     )
     await send('Emulation.setEmulatedMedia', { features: [] })
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await capture('library-motion-desktop')
     await evaluate(`window.restoreLibraryMotion()`)
     console.log(
       'PASS library reorder continuity, rapid interruption, mobile motion, and live reduced-motion preference',
     )
+
+    // Sidebar drag, keyboard resize and collapse with cards on screen. `renderRecorder` lists the components that
+    // render; the page also records the observers watching card titles, the animations cards play, and how often the
+    // grid and its cards are measured.
+    const sidebarProbe = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.titleObservers = new Set()
+        const observe = ResizeObserver.prototype.observe
+        ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('.library-card-copy')) window.titleObservers.add(this); return observe.call(this, target, options) }
+        window.cardAnimations = []
+        const animate = Element.prototype.animate
+        Element.prototype.animate = function (frames, options) { if (this.matches('article[data-library-key]')) window.cardAnimations.push({ key: this.dataset.libraryKey, frames }); return animate.call(this, frames, options) }
+        window.libraryGeometryReads = 0
+        const measure = Element.prototype.getBoundingClientRect
+        Element.prototype.getBoundingClientRect = function () { if (this.matches('.library-grid, article[data-library-key]')) window.libraryGeometryReads++; return measure.call(this) }
+      })()`,
+    })
+    const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
+    const sidebarWidth = () => evaluate<number>(`document.querySelector('.sidebar').getBoundingClientRect().width`)
+    const resizerValue = () =>
+      evaluate<string>(`document.querySelector('[aria-label="Resize sidebar"]').getAttribute('aria-valuenow')`)
+    await reload(`localStorage.removeItem('seadex-sidebar-width'); localStorage.removeItem('seadex-sidebar-collapsed')`)
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await pause(400)
+    assert.deepEqual(
+      await evaluate(`window.cardAnimations.filter(call => 'opacity' in call.frames[0]).map(call => call.key)`),
+      [],
+      'Cards appear without a reveal animation on first mount',
+    )
+    assert.equal(await evaluate(`window.titleObservers.size`), 1, 'One shared observer watches every card title')
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('.library-grid article')].every(card => { const contain = getComputedStyle(card).contain; return contain.includes('layout') && contain.includes('style') })`,
+      ),
+      'Cards contain their layout and style',
+    )
+    await evaluate(
+      `(() => { const title = document.querySelector('.library-grid article h3'); window.originalCardTitle = title.textContent; title.textContent = 'A title far too long for its card '.repeat(12) })()`,
+    )
+    await wait(`document.querySelector('.library-grid article .library-card-copy').getAttribute('role') === 'group'`)
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.library-grid article .library-card-copy').getAttribute('aria-label').endsWith('scroll to read the full title')`,
+      ),
+      'A truncated title offers scrolling to read it in full',
+    )
+    await evaluate(`document.querySelector('.library-grid article h3').textContent = window.originalCardTitle`)
+    await wait(`!document.querySelector('.library-grid article .library-card-copy').hasAttribute('role')`)
+
+    // Dragging: the sidebar follows the pointer without React commits or card measurements until release.
+    await pollStatusNow()
+    const handle = await evaluate<{ x: number; y: number }>(
+      `(() => { const box = document.querySelector('[aria-label="Resize sidebar"]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`,
+    )
+    assert.equal(await sidebarWidth(), 248, 'The sidebar starts at its default width')
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...handle })
+    await send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      ...handle,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    })
+    await evaluate(nextFrames)
+    await evaluate(`window.libraryGeometryReads = 0`)
+    const dragRenders = await recordRenders(async () => {
+      for (let step = 1; step <= 8; step++) {
+        await send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: handle.x + step * 10,
+          y: handle.y,
+          button: 'left',
+          buttons: 1,
+        })
+        await evaluate(nextFrames)
+      }
+    })
+    const dragging = await evaluate<{ reads: number; width: number; handle: number }>(
+      `({ reads: window.libraryGeometryReads, width: document.querySelector('.sidebar').getBoundingClientRect().width, handle: (box => box.left + box.width / 2)(document.querySelector('[aria-label="Resize sidebar"]').getBoundingClientRect()) })`,
+    )
+    assert.equal(dragging.width, 328, 'The sidebar follows the pointer while dragged')
+    assert.equal(dragging.handle, handle.x + 80, 'The resize handle stays on the sidebar edge while dragged')
+    assert.deepEqual(dragRenders, [], 'Dragging the sidebar does not re-render the app')
+    assert.equal(dragging.reads, 0, 'Cards are not measured while the sidebar is dragged')
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: handle.x + 80,
+      y: handle.y,
+      button: 'left',
+      buttons: 0,
+      clickCount: 1,
+    })
+    await evaluate(nextFrames)
+    assert.equal(await resizerValue(), '328', 'Releasing the handle keeps the dragged width')
+    assert.equal(await evaluate(`localStorage.getItem('seadex-sidebar-width')`), '328', 'The dragged width is saved')
+    assert.ok(await evaluate(`window.libraryGeometryReads > 0`), 'Card positions are refreshed once the drag ends')
+
+    // Keyboard: a nudge saves the width at once and moves the sidebar.
+    await evaluate(`document.querySelector('[aria-label="Resize sidebar"]').focus()`)
+    await key('ArrowLeft')
+    assert.equal(await resizerValue(), '312', 'The arrow keys resize the sidebar')
+    assert.equal(await evaluate(`localStorage.getItem('seadex-sidebar-width')`), '312', 'A keyboard resize is saved')
+    await pause(400)
+    assert.equal(await sidebarWidth(), 312, 'The sidebar settles at the keyboard width')
+    await reload()
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    assert.equal(await sidebarWidth(), 312, 'The sidebar width persists across reloads')
+    assert.equal(await resizerValue(), '312', 'The resize handle reports the saved width after a reload')
+
+    // Collapse and expand: cards wait for the sidebar to settle before they are measured again.
+    await pause(400)
+    await evaluate(
+      `(() => { window.libraryGeometryReads = 0; document.querySelector('[aria-label="Collapse sidebar"]').click() })()`,
+    )
+    await pause(120)
+    assert.equal(await evaluate(`window.libraryGeometryReads`), 0, 'Cards are not measured while the sidebar collapses')
+    await pause(400)
+    assert.equal(await sidebarWidth(), 76, 'The sidebar collapses to its rail')
+    assert.ok(
+      await evaluate(`window.libraryGeometryReads > 0`),
+      'Card positions are refreshed once the sidebar settles',
+    )
+    assert.equal(await evaluate(`document.querySelectorAll('.library-grid article').length`), 2, 'Cards stay on screen')
+    await evaluate(
+      `(() => { window.libraryGeometryReads = 0; document.querySelector('[aria-label="Expand sidebar"]').click() })()`,
+    )
+    await pause(120)
+    assert.equal(await evaluate(`window.libraryGeometryReads`), 0, 'Cards are not measured while the sidebar expands')
+    await pause(400)
+    assert.equal(await sidebarWidth(), 312, 'Expanding restores the saved width')
+    assert.equal(
+      await evaluate(`localStorage.getItem('seadex-sidebar-collapsed')`),
+      '0',
+      'The expanded sidebar is saved',
+    )
+    await send('Page.removeScriptToEvaluateOnNewDocument', sidebarProbe)
+    await reload(`localStorage.removeItem('seadex-sidebar-width'); localStorage.removeItem('seadex-sidebar-collapsed')`)
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    console.log('PASS sidebar drag, keyboard resize and collapse with cards on screen')
 
     const changeFixture = (id: string, kind: ReleaseChange['kind'], detected_at: string): ReleaseChange => ({
       id,
@@ -1588,7 +1939,15 @@ try {
           { ...noteChange, id: 'note-change', detected_at: '2026-11-04T12:30:00.000Z' },
         ],
       },
-      { ...example, key: 'quiet', library_key: 'Sonarr:item3', anilist_id: 3, group_id: 3, title: 'Quiet anime' },
+      {
+        ...example,
+        key: 'quiet',
+        library_key: 'Sonarr:item3',
+        anilist_id: 3,
+        group_id: 3,
+        title: 'Quiet anime',
+        missing_episode_count: 3,
+      },
     ]
     progressMode = 'absent'
     revision++
@@ -1596,6 +1955,76 @@ try {
     await wait(
       `document.querySelector('[aria-label="Unseen changes (2 titles)"]') && document.querySelectorAll('.library-grid article').length === 3`,
     )
+    const shownTitles = `[...document.querySelectorAll('.library-grid article h3')].map(title => title.textContent).join(' | ')`
+    const statusFilter = (label: string) =>
+      `[...document.querySelectorAll('[role=group][aria-label="Filter by status"] button')].find(button => button.querySelector('span').textContent === ${JSON.stringify(label)})`
+    const statusCount = (label: string) =>
+      evaluate(`${statusFilter(label)}.querySelector('.toolbar-status-count').textContent`)
+    const episodesFilter = `[...document.querySelectorAll('.toolbar-status-filter')].find(button => button.getClientRects().length && button.textContent.startsWith('Episodes missing'))`
+    await chooseViewOption('[aria-label="Sort library"]', 'changed')
+    await wait(`${shownTitles} === 'Recent anime | Example anime | Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Upgrade available'), await statusCount('Best owned')],
+      ['3', '2', '1'],
+      'Every status counts the titles it would show',
+    )
+    await evaluate(`${statusFilter('Best owned')}.click()`)
+    await wait(`${shownTitles} === 'Recent anime' && document.querySelector('[aria-label="Unseen changes (1 title)"]')`)
+    assert.equal(
+      await evaluate(`${episodesFilter}.textContent`),
+      'Episodes missing0',
+      'Toggles count within the status',
+    )
+    await evaluate(`${statusFilter('All')}.click()`)
+    await evaluate(`${episodesFilter}.click()`)
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Best owned'), await evaluate(`location.hash`)],
+      ['1', '0', '#anime?sort=changed&episodes=1'],
+      'Episodes missing narrows the status counts and is kept in the address',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await chooseViewOption('[aria-label="Sort library"]', 'size')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime'`)
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
+
+    // The search box echoes a keystroke before the cards follow it, and the address waits for a pause in typing.
+    assert.deepEqual(
+      await evaluate(
+        `(async () => { const input = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Q'); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => queueMicrotask(resolve)); return [input.value, document.querySelectorAll('.library-grid article').length] })()`,
+      ),
+      ['Q', 3],
+      'The typed character shows before the cards are filtered',
+    )
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    await evaluate(`document.querySelector('input[type=search]').focus()`)
+    for (const character of 'uiet') {
+      await send('Input.insertText', { text: character })
+      await pause(40)
+      assert.equal(await evaluate(`location.hash`), '#anime', 'Typing does not write each keystroke to the address')
+    }
+    assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Quiet')
+    await wait(`location.hash === '#anime?q=Quiet' && ${shownTitles} === 'Quiet anime'`)
+    await send('Input.insertText', { text: ' a' })
+    await evaluate(`${episodesFilter}.click()`)
+    assert.equal(
+      await evaluate(`location.hash`),
+      '#anime?q=Quiet+a&episodes=1',
+      'A filter click writes the address at once, with the search typed so far',
+    )
+    await reload()
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await evaluate(`document.querySelector('input[type=search]').value`), await evaluate(`location.hash`)],
+      ['Quiet a', '#anime?q=Quiet+a&episodes=1'],
+      'Reloading after typing restores the same search',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await fill('input[type=search]', '')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS typing a library search echoes at once, filters the cards and reaches the address after a pause')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
@@ -1777,6 +2206,8 @@ try {
     )
     await capture('scan-cancelled-desktop')
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    // The mobile operations banner mounts once the viewport crosses the breakpoint.
+    await wait(`document.querySelector('.operation-center [aria-label="Dismiss scan cancellation"]')`)
     assert.ok(
       await evaluate(
         `document.querySelector('.operation-center [aria-label="Dismiss scan cancellation"]').getBoundingClientRect().height >= 44`,
@@ -1816,6 +2247,59 @@ try {
     await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
+
+    {
+      // Without downloads in flight, only status polls reach the page.
+      const progressBefore = progressMode
+      progressMode = 'absent'
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      await pause(500)
+      // The "Updated" time shows only on a phone, so on desktop a poll that reports no change re-renders nothing.
+      assert.deepEqual(
+        await recordRenders(pollStatusNow),
+        [],
+        'On desktop, an idle poll that reports no change re-renders nothing',
+      )
+
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
+      await pollStatusNow()
+      await wait(`document.body.textContent.includes('Scanning Example anime')`)
+      assert.deepEqual(
+        await recordRenders(pollStatusNow),
+        [],
+        'On desktop, a scanning poll that reports no change re-renders nothing',
+      )
+      await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+      await wait(`document.querySelector('.connection-status')?.textContent.startsWith('Updated')`)
+      await pause(300)
+      const scanRenders = await recordRenders(pollStatusNow)
+      assert.ok(scanRenders.includes('timestamp'), 'On a phone, the scanning poll updates the "Updated" time')
+      assert.deepEqual(
+        scanRenders.filter(where => where !== 'timestamp'),
+        [],
+        'On a phone, a scanning poll that reports no change re-renders nothing but the "Updated" time',
+      )
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+      assert.equal(
+        await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
+        2,
+        'The library keeps its cards while the scan runs',
+      )
+
+      statusOverrides = {}
+      progressMode = progressBefore
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log(
+        'PASS idle and scanning status polls that report no change re-render nothing on desktop and only the "Updated" time on a phone',
+      )
+    }
 
     await evaluate(
       `(() => { const button = document.querySelector('button[aria-label="Details for Example anime"]'); button.focus(); button.click() })()`,
@@ -3351,6 +3835,68 @@ try {
     await wait(`document.querySelectorAll('dialog[open]').length === 0 && !document.querySelector('dialog')`)
     console.log('PASS release identity changes, download errors, and removal of completed torrents')
 
+    {
+      // Browsing a full library page while one download runs: its progress reaches only the card it belongs to.
+      const beforeBrowsing = { fixtureResults, progressMode }
+      fixtureResults = Array.from({ length: 65 }, (_, index) => ({
+        ...example,
+        key: `browse-${index}`,
+        library_key: `Sonarr:browse${index}`,
+        anilist_id: 300 + index,
+        group_id: 300 + index,
+        title: `Browsing anime ${index}`,
+      }))
+      const browsingRecord = (progress: number): DownloadProgress => ({
+        ...progressFor(),
+        record_id: 'record-browsing',
+        title: 'Browsing anime 7',
+        associations: [{ key: 'browse-7', release: 1 }],
+        progress,
+        downloaded: progress * 200,
+      })
+      progressOverrides = { 'record-browsing': browsingRecord(0.5) }
+      revision++
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      const tiedCard = `[...document.querySelectorAll('[aria-label="Library results"] article')].find(card => card.querySelector('h3')?.textContent === 'Browsing anime 7')`
+      const tiedProgress = (percent: number) =>
+        `${tiedCard}?.querySelector('[aria-label="Active downloads"] [role="progressbar"]')?.getAttribute('aria-valuenow') === '${percent}'`
+      const onlyTiedCardDownloads = `[...document.querySelectorAll('[aria-label="Active downloads"]')].every(region => region.closest('article')?.querySelector('h3')?.textContent === 'Browsing anime 7')`
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(50))
+      assert.ok(await evaluate(onlyTiedCardDownloads), 'Only the card of the download shows it')
+      await pause(500)
+      const tiedKey = await evaluate<string>(`${tiedCard}.dataset.libraryKey`)
+      const tickRenders = await recordRenders(async () => {
+        progressOverrides = { 'record-browsing': browsingRecord(0.75) }
+        await refreshDownloadProgress()
+        await wait(tiedProgress(75))
+        await pause(250)
+      })
+      assert.ok(tickRenders.includes(`card ${tiedKey}`), 'The card of the download shows its live progress')
+      assert.deepEqual(
+        [...new Set(tickRenders.filter(where => where !== 'timestamp'))],
+        [`card ${tiedKey}`],
+        'A progress update re-renders only the card of that download',
+      )
+
+      await fill('input[type=search]', 'Browsing anime 7')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+      await wait(tiedProgress(75))
+      await fill('input[type=search]', '')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
+      await wait(tiedProgress(75))
+      assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
+
+      progressOverrides = null
+      ;({ fixtureResults, progressMode } = beforeBrowsing)
+      revision++
+      await reload()
+      await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+      console.log('PASS browsing the library while a download runs re-renders only the card of that download')
+    }
+
     const beforeSharedProgress = { fixtureResults, progressMode }
     const sharedRelease = { ...release('Shared current acquisition', 'b'), selected_files: ['01.mkv'] }
     const sharedSecondSeason = {
@@ -3408,7 +3954,36 @@ try {
       'An obsolete acquisition does not block its replacement',
     )
     await key('Escape')
-    await wait(`!document.querySelector('dialog[open]')`)
+    await wait(`!document.querySelector('dialog')`)
+    // A card's dialogs exist only while open: each shows its content when opened and is gone once closed.
+    await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+    await wait(`document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`)
+    assert.ok(
+      await evaluate(
+        `(() => { const dialog = document.querySelector('dialog[open]'); return Boolean(dialog.querySelector('[aria-label="Release quality summary"] h3')?.textContent && dialog.querySelector('[aria-label="Anime links"]')?.textContent.includes('Correct match')) })()`,
+      ),
+      'Release details show the quality summary and the title links',
+    )
+    await click('Correct match')
+    await wait(
+      `document.querySelectorAll('dialog[open]').length === 2 && [...document.querySelectorAll('dialog[open]')].at(-1).querySelector('input')?.value === 'Example anime'`,
+    )
+    // Its own button, not Escape: dialogs opened without a real user gesture close together on one Escape.
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-label="Close"]').click()`,
+    )
+    await wait(
+      `document.querySelectorAll('dialog').length === 1 && document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`,
+    )
+    await evaluate(`document.querySelector('dialog[open] button[aria-label="Close details"]').click()`)
+    await wait(`!document.querySelector('dialog')`)
+    await evaluate(
+      `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
+    )
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Remove download from qBittorrent')`)
+    await click('Cancel')
+    await wait(`!document.querySelector('dialog')`)
+    console.log('PASS a card opens and closes Release details, manual match and a confirm dialog')
     await evaluate(
       `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
     )
@@ -3590,8 +4165,7 @@ try {
     preflightMode = 'enough'
     revision++
     await reload(`location.hash='anime'`)
-    await wait(`document.querySelector('select[aria-label="Source"]')`)
-    await select('select[aria-label="Source"]', 'Radarr')
+    await chooseViewOption('select[aria-label="Source"]', 'Radarr')
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
     await click('Bulk download')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)
@@ -3660,6 +4234,42 @@ try {
     await capture('priorities-submitted-batch')
     await click('Continue in background')
     assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 0)
+    {
+      // The library stays browsable while the batch runs, and its progress ticks touch only the operation indicators.
+      await chooseViewOption('select[aria-label="Source"]', '')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
+      await fill('input[type=search]', 'Other')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+      await fill('input[type=search]', '')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
+      await pause(500)
+      // On desktop the sidebar status is the only operation indicator; the mobile banner is not mounted.
+      const banner = `document.querySelector('.sidebar-status').textContent`
+      assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The sidebar status shows the running batch')
+      const held = bulkState
+      const tickRenders = await recordRenders(async () => {
+        // A unit the client accepted, while the job is still running: a progress-only tick.
+        bulkState = { ...held, pending: [], added: held.pending }
+        await wait(`${banner}.includes('1 sent')`)
+        await pause(250)
+      })
+      const indicators = ['div.sidebar-status']
+      assert.deepEqual(
+        indicators.filter(where => !tickRenders.includes(where)),
+        [],
+        'The progress tick re-renders the sidebar status',
+      )
+      // The sidebar status's progress bar fills in as part of that indicator.
+      assert.deepEqual(
+        tickRenders.filter(where => !indicators.includes(where) && where !== 'div.progress-fill'),
+        [],
+        'A progress tick re-renders neither the app shell, the library page nor its cards',
+      )
+      bulkState = held
+      await wait(`${banner}.includes('0 sent · 1 pending')`)
+      await chooseViewOption('select[aria-label="Source"]', 'Radarr')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+    }
     await click('Configuration')
     await click('Review batch')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Radarr movie')`)
@@ -3773,7 +4383,7 @@ try {
     )
     await dismissToasts()
     console.log(
-      'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, and client-scoped cancellation',
+      'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, browsing while a batch runs, and client-scoped cancellation',
     )
 
     const beforeLargeScope = { config, fixtureResults, preflightMode, progressMode }
@@ -4336,13 +4946,15 @@ try {
       'Sonarr request failed: ' +
       'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
   }
+  // The sidebar exists only on desktop, so its bounded diagnostics are checked there.
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
   await reload(`location.hash='config'`)
-  await wait(`document.querySelector('[aria-label="Application operations"] details')`)
+  await wait(`document.querySelector('.sidebar-status details')`)
   assert.ok(
-    await evaluate(`!document.querySelector('[aria-label="Application operations"] details').open`),
+    await evaluate(`!document.querySelector('.sidebar-status details').open`),
     'Full diagnostics start collapsed',
   )
-  await evaluate(`document.querySelector('[aria-label="Application operations"] summary').click()`)
+  await evaluate(`document.querySelector('.sidebar-status summary').click()`)
   await pause(100)
   assert.ok(
     await evaluate(
@@ -4357,6 +4969,7 @@ try {
     ),
     'The sidebar keeps scan status visible without scrolling',
   )
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   statusOverrides = {}
   fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
   await reload(`location.hash='anime'`)
@@ -4426,7 +5039,7 @@ try {
           saveBottom: number
           navTop: number | null
         }>(
-          `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
+          `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav?.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
         )
         assert.ok(geometry.saveTop >= geometry.paneBottom, 'Save controls never overlay the scrolling configuration')
         if (geometry.navTop !== null)
@@ -4669,10 +5282,9 @@ try {
   await wait(
     `document.querySelector('.sidebar-status')?.textContent.includes('1 already queued') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
   )
-  assert.equal(
-    await evaluate(`getComputedStyle(document.querySelector('.operation-center')).display`),
-    'none',
-    'Desktop keeps scan and bulk notifications in the sidebar instead of the top banner',
+  assert.ok(
+    await evaluate(`!document.querySelector('.operation-center')`),
+    'Desktop keeps scan and bulk notifications in the sidebar and mounts no top banner',
   )
   assert.ok(
     await evaluate(

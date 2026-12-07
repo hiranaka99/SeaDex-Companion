@@ -1,9 +1,11 @@
+import { memo } from 'react'
 import { type Status } from '../types'
 import { buttonBase, cx } from '../styles'
 import { displayDateTime } from '../datetime'
 import { usenetPauseText } from '../utils'
 import { sweepProgress } from '../usenet-review'
 import Icon from './Icons'
+import ProgressFill from './ProgressFill'
 import type { BulkOperationState } from '../bulk-operation'
 import { useBulkOperation } from '../useBulkOperation'
 
@@ -49,8 +51,8 @@ export function bulkOperationSummary(bulk: BulkOperationState): string {
   return bulk.phase === 'error' ? 'Review the error details before retrying.' : bulk.message
 }
 
-/** Mobile operations banner (<= 900px); on desktop all operation notices render in SidebarStatus. */
-export default function OperationCenter({
+/** Mobile operations banner (below 900px), mounted only there by the app shell; on desktop all operation notices render in SidebarStatus. */
+function OperationCenter({
   status,
   scanCompleted,
   scanCancelledDismissed = false,
@@ -74,7 +76,7 @@ export default function OperationCenter({
 
   return (
     <section
-      className="operation-center sticky top-0 z-40 mb-5 hidden divide-y divide-line rounded-card border border-line bg-canvas-soft px-4 max-[900px]:block"
+      className="operation-center sticky top-0 z-40 mb-5 divide-y divide-line rounded-card border border-line bg-canvas-soft px-4"
       aria-label="Application operations"
     >
       {scanVisible && (
@@ -197,10 +199,7 @@ export default function OperationCenter({
           )}
           {status.running && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <div
-                className="h-full rounded-full bg-accent transition-[width] duration-500"
-                style={{ width: `${Math.max(progress, status.total ? 2 : 0)}%` }}
-              />
+              <ProgressFill percent={progress} sliver={Boolean(status.total)} className="bg-accent" />
             </div>
           )}
         </div>
@@ -219,9 +218,9 @@ export default function OperationCenter({
             </span>
           </div>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-panel-raised">
-            <div
-              className="h-full rounded-full bg-sky transition-[width] duration-500"
-              style={{ width: `${Math.max(sweep.total ? Math.round((sweep.checked / sweep.total) * 100) : 0, 2)}%` }}
+            <ProgressFill
+              percent={sweep.total ? Math.round((sweep.checked / sweep.total) * 100) : 0}
+              className="bg-sky"
             />
           </div>
           {usenetPauseText(usenet.paused) && (
@@ -307,10 +306,7 @@ export default function OperationCenter({
           )}
           {bulk.phase === 'running' && bulk.total > 0 && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <div
-                className="h-full rounded-full bg-linear-to-r from-accent to-good transition-[width] duration-500"
-                style={{ width: `${Math.max(bulkProgress, 2)}%` }}
-              />
+              <ProgressFill percent={bulkProgress} className="bg-linear-to-r from-accent to-good" />
             </div>
           )}
         </div>
@@ -318,3 +314,6 @@ export default function OperationCenter({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(OperationCenter)

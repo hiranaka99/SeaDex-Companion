@@ -5,7 +5,8 @@ import { upgradeAvailable } from '../shared/season-status.js'
 import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { groupResults, upgradeSummary } from '../frontend/src/utils.js'
+import { groupResults } from '../frontend/src/utils.js'
+import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
 import { seasonResult, type PartFixture, type SeasonFields } from './support/results.js'
 import {
   baseConfig,
@@ -252,14 +253,16 @@ describe('the library summary line follows wanted parts', () => {
         releases: cour1Held().releases,
       }),
     ])
-    const summary = upgradeSummary(groups)
+    const summary = libraryUpgradeSummary(libraryTitles(groups))
     assert.equal(summary.titles, 1)
     assert.equal(summary.download.bytes, 2000)
     assert.equal(summary.growth, 1500)
   })
 
   test('nothing is counted when every upgrade is ignored', () => {
-    const summary = upgradeSummary(groupResults([season('ignored', 'Ignored', { excluded: true })]))
+    const summary = libraryUpgradeSummary(
+      libraryTitles(groupResults([season('ignored', 'Ignored', { excluded: true })])),
+    )
     assert.deepEqual(summary, { titles: 0, download: { bytes: 0, unknown: 0 }, growth: 0 })
   })
 })

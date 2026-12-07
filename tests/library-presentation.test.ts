@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { upgradeDownloadEstimate } from '../frontend/src/utils.js'
+import { describe, test } from 'node:test'
+import { groupResults } from '../frontend/src/utils.js'
+import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../frontend/src/library-view.js'
 import { displayTimeAgo } from '../frontend/src/datetime.js'
-import { DEFAULT_LIBRARY_FILTERS, libraryFiltersHash, parseLibraryFilters } from '../frontend/src/library-filters.js'
+import {
+  DEFAULT_LIBRARY_FILTERS,
+  libraryFiltersHash,
+  parseLibraryFilters,
+  type LibraryFilters,
+  type LibraryStatusFilter,
+} from '../frontend/src/library-filters.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
@@ -42,13 +49,222 @@ const season = (overrides: SeasonFields = {}): ResultItem =>
 
 test('the download estimate counts each torrent once and reports unknown sizes', () => {
   const shared = release({ info_hashes: ['b'.repeat(40)], size: 5000 })
-  const estimate = upgradeDownloadEstimate([
-    season({ key: 'one', releases: [shared] }),
-    season({ key: 'two', releases: [shared] }),
-    season({ key: 'three', releases: [release({ info_hashes: ['c'.repeat(40)], size: 0 })] }),
-    season({ key: 'owned', status: 'best', have: ['Group A'], releases: [release({ info_hashes: ['d'.repeat(40)] })] }),
+  const summary = libraryUpgradeSummary(
+    libraryTitles(
+      groupResults([
+        season({ key: 'one', releases: [shared] }),
+        season({ key: 'two', releases: [shared] }),
+        season({ key: 'three', releases: [release({ info_hashes: ['c'.repeat(40)], size: 0 })] }),
+        season({
+          key: 'owned',
+          status: 'best',
+          have: ['Group A'],
+          releases: [release({ info_hashes: ['d'.repeat(40)] })],
+        }),
+      ]),
+    ),
+  )
+  assert.deepEqual(summary.download, { bytes: 5000, unknown: 1 })
+})
+
+const change = (id: string, detected_at: string) => ({
+  id,
+  detected_at,
+  kind: 'best' as const,
+  description: `New best release: ${id}`,
+})
+const titled = (title: string, overrides: SeasonFields = {}) =>
+  season({ key: `Sonarr:${title}:1`, group_id: title.length * 100 + title.charCodeAt(0), title, ...overrides })
+const titlesOf = (titles: { group: { title: string } }[]) => titles.map(entry => entry.group.title)
+
+test('sorting by latest release change puts the newest unseen change first, then titles A–Z', () => {
+  const titles = libraryTitles(
+    groupResults([
+      titled('Bravo', { unseen_changes: [change('b1', '2026-11-01T10:00:00Z')] }),
+      titled('Alpha'),
+      titled('Charlie', {
+        unseen_changes: [change('c1', '2026-10-01T10:00:00Z'), change('c2', '2026-11-03T10:00:00Z')],
+      }),
+      titled('Delta', { unseen_changes: [change('d1', '2026-11-01T10:00:00Z')] }),
+      titled('Echo', { unseen_changes: [change('e1', 'not a date')] }),
+    ]),
+  )
+  assert.deepEqual(titlesOf(sortLibraryTitles(titles, 'changed', false)), [
+    'Charlie',
+    'Bravo',
+    'Delta',
+    'Alpha',
+    'Echo',
   ])
-  assert.deepEqual(estimate, { bytes: 5000, unknown: 1 })
+  assert.deepEqual(
+    titlesOf(sortLibraryTitles(titles, 'title', true)),
+    ['Charlie', 'Bravo', 'Delta', 'Alpha', 'Echo'],
+    'Unseen changes always lists the latest change first',
+  )
+  assert.deepEqual(titlesOf(sortLibraryTitles(titles, 'title', false)), ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'])
+})
+
+describe('library filters count and narrow the titles in one pass', () => {
+  const owned = release({ ownership: 'named' })
+  const library = libraryTitles(
+    groupResults([
+      titled('Akira', { missing_episode_count: 2, unseen_changes: [change('a1', '2026-11-02T10:00:00Z')] }),
+      titled('Berserk', { status: 'best', have: ['Group A'], releases: [owned] }),
+      titled('Claymore', {
+        status: 'missing',
+        match_status: 'unmatched',
+        unseen_changes: [change('c1', '2026-11-01T10:00:00Z')],
+      }),
+      titled('Durarara', { status: 'partial', upgrade_available: true, missing_episode_count: 1 }),
+      titled('Eden', {
+        arr: 'Radarr',
+        season: 0,
+        status: 'missing',
+        releases: [],
+        best_group: null,
+        unseen_changes: [change('e1', '2026-11-03T10:00:00Z')],
+      }),
+    ]),
+  )
+  const recommended = sortLibraryTitles(library, 'recommended', false)
+  const view = (filters: Partial<LibraryFilters>) => {
+    const chosen = { ...DEFAULT_LIBRARY_FILTERS, ...filters }
+    const result = libraryView(sortLibraryTitles(library, chosen.sort, chosen.unseen), chosen)
+    return {
+      titles: titlesOf(result.titles),
+      groups: result.groups.map(group => group.title),
+      counts: result.statusCounts,
+      episodes: result.episodeCount,
+      unseen: titlesOf(result.unseenTitles),
+    }
+  }
+  const counts = (overrides: Partial<Record<LibraryStatusFilter, number>>) => ({
+    '': 0,
+    review: 0,
+    upgrade: 0,
+    partial: 0,
+    missing: 0,
+    best: 0,
+    ...overrides,
+  })
+
+  test('the fixture covers every title status', () => {
+    assert.deepEqual(
+      recommended.map(({ group }) => [group.title, group.titleStatus.kind, group.titleStatus.upgradeAvailable]),
+      [
+        ['Claymore', 'review', false],
+        ['Akira', 'upgrade', true],
+        ['Durarara', 'partial', true],
+        ['Eden', 'missing', false],
+        ['Berserk', 'best', false],
+      ],
+    )
+  })
+
+  test('without filters every title shows, and an upgradable partial title counts under both', () => {
+    assert.deepEqual(view({}), {
+      titles: ['Claymore', 'Akira', 'Durarara', 'Eden', 'Berserk'],
+      groups: ['Claymore', 'Akira', 'Durarara', 'Eden', 'Berserk'],
+      counts: counts({ '': 5, review: 1, upgrade: 2, partial: 1, missing: 1, best: 1 }),
+      episodes: 2,
+      unseen: ['Claymore', 'Akira', 'Eden'],
+    })
+  })
+
+  test('a status filter narrows the titles and the toggles but not the status counts', () => {
+    assert.deepEqual(view({ statusFilter: 'upgrade' }), {
+      titles: ['Akira', 'Durarara'],
+      groups: ['Akira', 'Durarara'],
+      counts: counts({ '': 5, review: 1, upgrade: 2, partial: 1, missing: 1, best: 1 }),
+      episodes: 2,
+      unseen: ['Akira'],
+    })
+  })
+
+  test('Episodes missing narrows the status counts and the unseen count', () => {
+    assert.deepEqual(view({ episodes: true }), {
+      titles: ['Akira', 'Durarara'],
+      groups: ['Akira', 'Durarara'],
+      counts: counts({ '': 2, upgrade: 2, partial: 1 }),
+      episodes: 2,
+      unseen: ['Akira'],
+    })
+  })
+
+  test('Unseen changes lists the latest change first and narrows the episode count', () => {
+    assert.deepEqual(view({ unseen: true }), {
+      titles: ['Eden', 'Akira', 'Claymore'],
+      groups: ['Eden', 'Akira', 'Claymore'],
+      counts: counts({ '': 3, review: 1, upgrade: 1, missing: 1 }),
+      episodes: 1,
+      unseen: ['Eden', 'Akira', 'Claymore'],
+    })
+  })
+
+  test('source and search narrow everything, search ignoring case and surrounding spaces', () => {
+    assert.deepEqual(view({ source: 'Radarr' }), {
+      titles: ['Eden'],
+      groups: ['Eden'],
+      counts: counts({ '': 1, missing: 1 }),
+      episodes: 0,
+      unseen: ['Eden'],
+    })
+    assert.deepEqual(view({ search: '  MOVIE ' }).titles, ['Eden'])
+    assert.deepEqual(view({ search: 'old GROUP' }).titles, ['Claymore', 'Akira', 'Durarara', 'Eden'])
+    assert.deepEqual(
+      view({ search: 'durarara', statusFilter: 'best' }).counts,
+      counts({ '': 1, upgrade: 1, partial: 1 }),
+    )
+    assert.deepEqual(view({ search: 'nothing like it' }).titles, [])
+    assert.deepEqual(view({ search: '   ' }).titles, ['Claymore', 'Akira', 'Durarara', 'Eden', 'Berserk'])
+  })
+})
+
+describe('the library summary line', () => {
+  const hash = (digit: string) => digit.repeat(40)
+  const files = [
+    { name: 'Show/E01.mkv', length: 100 },
+    { name: 'Show/E02.mkv', length: 200 },
+    { name: 'Show/extra.txt', length: 50 },
+  ]
+  const batch = (selected_files?: string[]) =>
+    release({ info_hashes: [hash('b')], size: 350, torrent_files: [{ hash: hash('b'), files }], selected_files })
+  const summary = (...results: ResultItem[]) => libraryUpgradeSummary(libraryTitles(groupResults(results)))
+
+  test('counts each torrent once across titles and seasons, and torrents without a known size', () => {
+    assert.deepEqual(
+      summary(
+        titled('One', { releases: [batch()] }),
+        titled('Two', { releases: [batch()] }),
+        titled('Two', { key: 'Sonarr:Two:2', season: 2, releases: [batch()] }),
+        titled('Three', { releases: [release({ info_hashes: [hash('c')], size: 0 })] }),
+        titled('Owned', { status: 'best', have: ['Group A'], releases: [release({ ownership: 'named' })] }),
+      ),
+      { titles: 3, download: { bytes: 350, unknown: 1 }, growth: 2400 },
+    )
+  })
+
+  test('titles that fetch different files of one torrent add up to the files they fetch together', () => {
+    assert.deepEqual(
+      summary(
+        titled('One', { releases: [batch(['Show/E01.mkv'])] }),
+        titled('Two', { releases: [batch(['./show\\E02.mkv'])] }),
+      ).download,
+      { bytes: 300, unknown: 0 },
+    )
+    assert.deepEqual(summary(titled('One', { releases: [batch(['Show/E01.mkv'])] })).download, {
+      bytes: 100,
+      unknown: 0,
+    })
+  })
+
+  test('a title whose upgrade is ignored adds nothing', () => {
+    assert.deepEqual(summary(titled('Ignored', { excluded: true, releases: [batch()] })), {
+      titles: 0,
+      download: { bytes: 0, unknown: 0 },
+      growth: 0,
+    })
+  })
 })
 
 test('library filters survive the URL round trip and ignore anything unrecognised', () => {

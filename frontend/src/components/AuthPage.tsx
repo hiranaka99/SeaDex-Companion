@@ -1,22 +1,15 @@
-import { type SubmitEvent, useId, useState, useSyncExternalStore } from 'react'
+import { type SubmitEvent, useId, useState } from 'react'
 import * as api from '../api'
 import type { AuthState } from '../types'
 import { buttonPrimary, control } from '../styles'
 import AuthGallery, { AUTH_GALLERY_MEDIA } from './AuthGallery'
 import Icon from './Icons'
+import { useMediaQuery } from '../useMediaQuery'
 
 interface Props {
   setupRequired: boolean
   onAuthenticated: (state: AuthState) => void
 }
-/** Phones never mount the gallery, so they download no artwork at all. */
-function subscribeGalleryMedia(onChange: () => void): () => void {
-  const media = window.matchMedia(AUTH_GALLERY_MEDIA)
-  media.addEventListener('change', onChange)
-  return () => media.removeEventListener('change', onChange)
-}
-const galleryMediaMatches = () => window.matchMedia(AUTH_GALLERY_MEDIA).matches
-
 export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -27,7 +20,8 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [showConfirmation, setShowConfirmation] = useState(false)
   const id = useId()
   const mismatch = error === 'Passwords do not match'
-  const wide = useSyncExternalStore(subscribeGalleryMedia, galleryMediaMatches)
+  // Phones never mount the gallery, so they download no artwork at all.
+  const wide = useMediaQuery(AUTH_GALLERY_MEDIA)
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()

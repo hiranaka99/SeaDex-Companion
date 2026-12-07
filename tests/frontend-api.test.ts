@@ -113,7 +113,7 @@ test('an unchanged download answer keeps the snapshot and notifies nobody, and a
     speed = 10
   globalThis.fetch = async () => {
     reads += 1
-    return Response.json({ ok: true, downloads: { 't:record': { record_id: 't:record', speed } } })
+    return Response.json({ ok: true, downloads: { 't:record': { record_id: 't:record', speed, associations: [] } } })
   }
   let notified = 0
   const unsubscribe = subscribeDownloads(() => {

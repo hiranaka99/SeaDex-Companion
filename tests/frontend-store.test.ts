@@ -6,7 +6,10 @@ import {
   controlDownload,
   currentDownloadAssociations,
   getDownloadSnapshot,
+  getDownloadsBySeason,
+  hasCancelableDownload,
   refreshDownloads,
+  reloadDownloads,
   subscribeDownloads,
 } from '../frontend/src/download-store.js'
 import {
@@ -16,7 +19,13 @@ import {
   type SelectionInput,
   type UsenetAvailabilityResult,
 } from '../frontend/src/api.js'
-import type { ResultItem } from '../frontend/src/types.js'
+import type { ResultItem, Status } from '../frontend/src/types.js'
+import {
+  getStatusUpdatedAt,
+  keepUnchangedStatus,
+  publishStatusUpdatedAt,
+  subscribeStatusUpdatedAt,
+} from '../frontend/src/status-poll.js'
 import { setImmediate as settle } from 'node:timers/promises'
 import {
   availabilityKey,
@@ -132,6 +141,67 @@ test('record-keyed snapshot reloads after control commands even without subscrib
     assert.equal(getDownloadSnapshot()[recordId]?.phase, 'downloading')
     again()
   } finally {
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+    invalidateDownloadProgress()
+  }
+})
+
+test('a progress update changes only its own download; the others keep their objects and the season index', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
+    typeof globalThis
+  const row = (record_id: string, key: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
+    record_id,
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    source_hash: 'a'.repeat(40),
+    native_id: record_id,
+    phase: 'downloading',
+    state: 'downloading',
+    category: 'anime',
+    labels: [],
+    title: 'Show',
+    season: 1,
+    part: '',
+    release_group: 'Group',
+    tracker: 'Nyaa',
+    size: 100,
+    associations: [{ key, release: 0 }],
+    progress: 0.5,
+    downloaded: 50,
+    total_size: 100,
+    speed: 10,
+    capabilities: { pause: true, resume: true, remove: true, remove_files: true },
+    updated_at: '2026-12-01T00:00:00.000Z',
+    ...changes,
+  })
+  let answer: DownloadProgress[] = []
+  globalThis.fetch = async () =>
+    Response.json({ ok: true, downloads: Object.fromEntries(answer.map(item => [item.record_id, item])) })
+  const cancelable: boolean[] = []
+  const unsubscribe = subscribeDownloads(() => void cancelable.push(hasCancelableDownload()))
+  try {
+    answer = [row('active', 'show-1'), row('done', 'other-1', { phase: 'complete', progress: 1, downloaded: 100 })]
+    await reloadDownloads()
+    const done = getDownloadSnapshot().done
+    const otherSeason = getDownloadsBySeason().get('other-1')
+    assert.deepEqual(otherSeason, [done], 'Each download is indexed under the season it is associated with')
+    assert.equal(hasCancelableDownload(), true)
+
+    answer = [row('active', 'show-1', { progress: 0.75, downloaded: 75 }), answer[1]]
+    await reloadDownloads()
+    assert.equal(getDownloadSnapshot().done, done, 'An unchanged download keeps its object')
+    assert.equal(getDownloadsBySeason().get('other-1')?.[0], done)
+    assert.equal(getDownloadsBySeason().get('show-1')?.[0].downloaded, 75, 'The changed download is re-indexed')
+    assert.deepEqual(cancelable, [true, true], 'Whether anything can be cancelled holds across progress updates')
+
+    answer = [row('active', 'show-1', { phase: 'complete', progress: 1, downloaded: 100 }), answer[1]]
+    await reloadDownloads()
+    assert.equal(hasCancelableDownload(), false, 'Nothing is cancelable once every download finished')
+  } finally {
+    unsubscribe()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
     invalidateDownloadProgress()
@@ -682,4 +752,62 @@ test('a row-level refresh failure warns without replacing successful cached hash
     assert.equal(row.checked_at, '2026-11-18T10:00:00.000Z')
     assert.equal(timers.size, 0)
   })
+})
+
+const polledStatus = (): Status => ({
+  results_revision: 'r1',
+  running: true,
+  progress: 3,
+  total: 10,
+  message: 'Scanning Show',
+  error: null,
+  cancelled: false,
+  trigger: 'manual',
+  source_errors: { sonarr: 'Timed out' },
+  last_run: '2026-12-01T10:00:00.000Z',
+  next_check: 1_800_000_000,
+  webhook_scan: { queued: false, due_at: null, sources: ['sonarr'] },
+  usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 0, total: 2 } },
+})
+
+test('a status poll that reports no change keeps the status already shown', () => {
+  const shown = polledStatus()
+  assert.equal(keepUnchangedStatus(shown, polledStatus()), shown)
+})
+
+test('a status poll that reports any change replaces the status shown', () => {
+  const shown = polledStatus()
+  const changes: Partial<Status>[] = [
+    { progress: 4 },
+    { message: 'Scanning Other' },
+    { source_errors: {} },
+    { source_errors: { sonarr: 'Refused' } },
+    { webhook_scan: { queued: true, due_at: null, sources: ['sonarr'] } },
+    { webhook_scan: { queued: false, due_at: null, sources: ['sonarr', 'radarr'] } },
+    { usenet_prefetch: undefined },
+    { usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 1, total: 2 } } },
+    { settings_changed: true },
+  ]
+  for (const change of changes) {
+    const next = { ...polledStatus(), ...change }
+    assert.equal(keepUnchangedStatus(shown, next), next, `${JSON.stringify(change)} must replace the status`)
+  }
+})
+
+test('the time of the last answered status poll reaches only its own readers', () => {
+  const seen: (Date | null)[] = []
+  const unsubscribe = subscribeStatusUpdatedAt(() => seen.push(getStatusUpdatedAt()))
+  try {
+    const answered = new Date('2026-12-07T09:30:00.000Z')
+    publishStatusUpdatedAt(answered)
+    assert.deepEqual(seen, [answered])
+    unsubscribe()
+    publishStatusUpdatedAt(new Date('2026-12-07T09:30:10.000Z'))
+    assert.equal(seen.length, 1, 'An unsubscribed reader hears nothing more')
+    assert.deepEqual(getStatusUpdatedAt(), new Date('2026-12-07T09:30:10.000Z'))
+    publishStatusUpdatedAt(null)
+    assert.equal(getStatusUpdatedAt(), null, 'Once polling stops, the next session has not been answered yet')
+  } finally {
+    unsubscribe()
+  }
 })

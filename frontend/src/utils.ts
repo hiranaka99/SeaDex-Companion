@@ -1,9 +1,7 @@
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
-import { wantedParts } from '../../shared/download-plan.js'
 import { titleStatus, upgradeAvailable } from '../../shared/season-status.js'
-import { estimateDownloads } from '../../shared/download-estimate.js'
 import type { GroupedCard, ResultItem } from './types.js'
 
 /** Short explanation for a background Usenet sweep that is waiting on paused providers or Prowlarr indexers. */
@@ -21,22 +19,6 @@ export function usenetPauseText(
   return `${names} ${paused.length > 1 ? 'are' : 'is'} ${cause}. Resuming in about ${wait}.`
 }
 
-/**
- * Roughly what Bulk download would fetch for these results: the default release of every
- * upgradable season or cour, with shared torrents counted once. `unknown` counts torrents
- * whose size the saved results do not reveal.
- */
-export function upgradeDownloadEstimate(results: ResultItem[]): { bytes: number; unknown: number } {
-  const estimate = estimateDownloads(
-    results.flatMap(result =>
-      wantedParts(result).flatMap(part =>
-        part.options[0] ? [{ release: part.options[0].release, category: '' }] : [],
-      ),
-    ),
-  )
-  return { bytes: estimate.new_bytes, unknown: estimate.unknown_torrents }
-}
-
 /** Display names for Usenet indexers, in lookup order. */
 export const PROVIDER_LABEL: Record<string, string> = {
   animetosho: 'AnimeTosho',
@@ -49,26 +31,6 @@ export function providerNames(providers: (string | undefined)[]): string[] {
   return [...new Set(providers)]
     .filter((provider): provider is string => Boolean(provider))
     .map(provider => PROVIDER_LABEL[provider] || provider)
-}
-
-/**
- * The library summary line: what Bulk download would do for these cards. Like bulk review it counts wanted
- * parts only, so a title whose remaining parts are all ignored is not counted.
- */
-export function upgradeSummary(groups: GroupedCard[]): {
-  titles: number
-  download: { bytes: number; unknown: number }
-  growth: number
-} {
-  const wanted = (season: ResultItem) => wantedParts(season).length > 0
-  // The library's size is known per season, not per part, so a season with an ignored part counts whole.
-  const growth = (season: ResultItem) => (wanted(season) ? (season.best_size || 0) - (season.local_size || 0) : 0)
-  const seasons = groups.flatMap(group => group.seasons)
-  return {
-    titles: groups.filter(group => group.seasons.some(wanted)).length,
-    download: upgradeDownloadEstimate(seasons),
-    growth: seasons.reduce((sum, season) => sum + growth(season), 0),
-  }
 }
 
 /** Potential library growth if every upgradable season used its target release. */
