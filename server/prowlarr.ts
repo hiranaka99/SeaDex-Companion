@@ -746,10 +746,17 @@ export async function prowlarrGrabNzb(
 
 /** Read-only connection test: the version and what the configured indexers can search. */
 export async function testProwlarr(settings: ProwlarrSettings, fetchImpl: typeof fetch): Promise<string> {
-  const status = await getJson(settings, '/api/v1/system/status', API_TIMEOUT_MS, 'status check', fetchImpl)
+  // Both reads go out at once; a URL that does not answer like Prowlarr is reported before any indexer failure.
+  const [statusRead, indexersRead] = await Promise.allSettled([
+    getJson(settings, '/api/v1/system/status', API_TIMEOUT_MS, 'status check', fetchImpl),
+    prowlarrIndexers(settings, fetchImpl, true),
+  ])
+  if (statusRead.status === 'rejected') throw statusRead.reason
+  const status = statusRead.value
   if (!isRecord(status) || typeof status.version !== 'string')
     throw new ProwlarrError('invalid_response', 'The URL did not answer like Prowlarr. Check the URL and URL base.')
-  const indexers = await prowlarrIndexers(settings, fetchImpl, true)
+  if (indexersRead.status === 'rejected') throw indexersRead.reason
+  const indexers = indexersRead.value
   const usenet = indexers.filter(indexer => indexer.protocol === 'usenet').length
   const privateTorrent = indexers.filter(
     indexer => indexer.protocol === 'torrent' && indexer.privacy !== 'public',
