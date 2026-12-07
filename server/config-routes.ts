@@ -8,7 +8,7 @@ import { arrScopeOptions, isArrService } from './integration-tests.js'
 import { logRevision, readLogTail } from './logging.js'
 import { route, type Route } from './router.js'
 import { getState } from './scan-state.js'
-import { postScanSettled } from './scan.js'
+import { scansIdle } from './scan.js'
 import { downloadJobs } from './download-jobs.js'
 import { requestRestart } from './lifecycle.js'
 import { checkForUpdates, installUpdate, updateStatus } from './updates.js'
@@ -50,10 +50,9 @@ export const configRoutes: Route[] = [
     sendJson(response, 200, { ok: true, ...options })
   }),
   route('POST', '/api/arr-tags/remove', async ({ response }) => {
-    if (getState().running)
+    // The last scan may still be writing its status tags, and a scan may start while they finish.
+    if (!(await scansIdle()))
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
-    // The last scan may still be writing its status tags.
-    await postScanSettled()
     const result = await removeArrTags(loadConfig())
     const failed = Object.entries(result.errors)
     if (failed.length)
@@ -68,8 +67,8 @@ export const configRoutes: Route[] = [
   route('POST', '/api/update/install', async ({ response }) => {
     if (getState().running) throw new HttpError(409, 'Wait for the current scan to finish before updating')
     if (downloadJobs.active()) throw new HttpError(409, 'Wait for the bulk download to finish before updating')
-    // The restart would cut off the last scan's status tags and notifications.
-    await postScanSettled()
+    // The restart would cut off the last scan's status tags and notifications, and a scan may start meanwhile.
+    if (!(await scansIdle())) throw new HttpError(409, 'Wait for the current scan to finish before updating')
     const { version } = await installUpdate()
     // Restart only after the browser has the answer; it then waits for the new version.
     response.once('finish', () => setTimeout(requestRestart, 250))

@@ -1,6 +1,6 @@
 import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
-import { beginScan, endScan, getState, setState } from './scan-state.js'
+import { beginScan, endScan, getState, setState, trackPostScan } from './scan-state.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
@@ -152,6 +152,20 @@ let postScanWork = { tags: Promise.resolve(), notifications: Promise.resolve() }
 /** Resolves once the last scan's status tags and notifications are done. */
 export async function postScanSettled(): Promise<void> {
   await Promise.all([postScanWork.tags, postScanWork.notifications])
+}
+
+/**
+ * Resolves true once no scan runs and no scan's status tags or notifications are in flight, or false as soon as a
+ * scan is found running, before or after the wait.
+ */
+export async function scansIdle(): Promise<boolean> {
+  for (;;) {
+    if (getState().running) return false
+    const work = postScanWork
+    await Promise.all([work.tags, work.notifications])
+    // A whole scan may have run during the wait: its own status tags and notifications are waited for in turn.
+    if (work === postScanWork && !getState().running) return true
+  }
 }
 
 /** Resolves when `work` is done, or rejects as soon as the scan is cancelled. */
@@ -526,6 +540,8 @@ async function performScan(
           }
         })()
     postScanWork = { tags: tagsWritten, notifications: notified }
+    // Cancelling after the scan unlocks still stops them.
+    trackPostScan(controller, Promise.all([tagsWritten, notified]))
     const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
