@@ -24,15 +24,14 @@ import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
 import {
+  beginScanResults,
   clearResults,
   commitResults,
-  discardPublishedResults,
   committedResults,
   currentResults,
-  publishResults,
+  discardScanResults,
   savedResultsInfo,
 } from '../server/current-results.js'
-import { normalizeResults } from '../server/result-model.js'
 import { DATA_DIR, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import {
   loadStringSet,
@@ -135,7 +134,7 @@ describe('scanned data maintenance', () => {
         JSON.stringify({ results: [{ key: 'one' }, { key: 'two' }], last_run: 'yesterday' }),
         'utf8',
       )
-      publishResults(normalizeResults([{ key: 'runtime' }]))
+      beginScanResults(() => false).add([{ key: 'runtime' }])
 
       const anilist = createAniList({ cacheFile })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })
@@ -931,7 +930,7 @@ describe('background JSON writes', () => {
   afterEach(async () => {
     await settleJsonWrites()
     for (const directory of scratches.splice(0)) rmSync(directory, { recursive: true, force: true })
-    discardPublishedResults()
+    discardScanResults()
     clearResults()
     rmSync(USER_RULES_FILE, { force: true })
   })
@@ -1012,7 +1011,7 @@ describe('background JSON writes', () => {
 
   test('a scan commit is normalized, written, then shown', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
-    publishResults(normalizeResults([{ key: 'snapshot' }]))
+    beginScanResults(() => false).add([{ key: 'snapshot' }])
     const commit = commitResults([{ key: 'finished', unknown_field: true }], '2026-02-02T00:00:00.000Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
@@ -1041,7 +1040,7 @@ describe('background JSON writes', () => {
   test('a scan commit whose write fails rejects and changes nothing readers see', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
     const before = readFileSync(RESULTS_FILE, 'utf8')
-    publishResults(normalizeResults([{ key: 'snapshot' }]))
+    beginScanResults(() => false).add([{ key: 'snapshot' }])
     const unwritable = {
       assessment: 'signature',
       toJSON() {

@@ -1,6 +1,6 @@
 import { isRecord } from '../shared/guards.js'
 import { existsSync } from 'node:fs'
-import { arrBaseUrl } from './arr-urls.js'
+import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
   decryptSecretValues,
@@ -233,6 +233,7 @@ export function saveConfig(config: Config): void {
     version: configFilesVersion(),
     config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
   }
+  forgetSonarrApiRoots()
 }
 
 /** Startup migration only; ordinary configuration reads never write. */

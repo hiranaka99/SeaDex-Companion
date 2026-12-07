@@ -1,5 +1,5 @@
 import { createAniListRuntime } from '../../server/anilist.js'
-import { discardPublishedResults } from '../../server/current-results.js'
+import { discardScanResults } from '../../server/current-results.js'
 import { autocheckState, setState } from '../../server/scan-state.js'
 import { resetQbRuntime } from '../../server/qbittorrent.js'
 import { resetOwnedRuntime } from '../../server/download-store.js'
@@ -17,7 +17,7 @@ export function resetRuntimeForTests(): void {
     trigger: null,
     source_errors: {},
   })
-  discardPublishedResults()
+  discardScanResults()
   resetQbRuntime()
   resetOwnedRuntime()
   autocheckState.next = null

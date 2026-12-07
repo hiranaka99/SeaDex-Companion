@@ -81,6 +81,10 @@ for (const version of [4, 5]) {
             absoluteEpisodeNumber: 1,
             title: 'Start',
             episodeFileId: 20,
+            // Sonarr answers with the episode file inline when it is asked for.
+            ...(url.searchParams.get('includeEpisodeFile') === 'true'
+              ? { episodeFile: { id: 20, releaseGroup: 'IK', size: 300 } }
+              : {}),
             airDate: '2024-01-01',
           },
           { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, episodeFileId: 0, airDate: '2024-01-08' },
@@ -142,11 +146,11 @@ for (const version of [4, 5]) {
           },
         },
       ])
-      // The episodes come from the requests the scan already makes: none is added per series.
+      // The episodes and their files come from one request per series, followed through its redirect.
       const prefix = `/sonarr/api/${apiVersion}`
       assert.deepEqual(
-        requests.filter(path => path.startsWith(`${prefix}/episode`)).sort(),
-        [`${prefix}/episode`, `${prefix}/episodefile`, `${prefix}/episode/`].sort(),
+        requests.filter(path => path.startsWith(`${prefix}/episode`)),
+        [`${prefix}/episode`, `${prefix}/episode/`],
       )
     } finally {
       await fixture.close()
@@ -287,5 +291,83 @@ test('a series where some regular episodes lack an absolute number has them coun
     ])
   } finally {
     await fixture.close()
+  }
+})
+
+test('episode files come inline with the episodes, and only a series with some left out asks for them separately', async () => {
+  const files = {
+    20: { id: 20, releaseGroup: 'IK', size: 600 },
+    21: { id: 21, releaseGroup: 'Yameii', size: 250 },
+  }
+  // A file spanning two episodes, one for a single episode, an aired episode without a file and one not yet aired.
+  const episodes = [
+    { seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: 1, episodeFileId: 20, airDate: '2024-01-01' },
+    { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, episodeFileId: 20, airDate: '2024-01-08' },
+    { seasonNumber: 1, episodeNumber: 3, absoluteEpisodeNumber: 3, episodeFileId: 21, airDate: '2024-01-15' },
+    { seasonNumber: 1, episodeNumber: 4, absoluteEpisodeNumber: 4, episodeFileId: 0, airDate: '2024-01-22' },
+    { seasonNumber: 1, episodeNumber: 5, absoluteEpisodeNumber: 5, episodeFileId: 0, airDate: '2999-01-01' },
+  ]
+  // Which episodes Sonarr answers with their file inline: every one, all but the third, or none.
+  const load = async (inline: (episode: (typeof episodes)[number]) => boolean) => {
+    const requests: string[] = []
+    const fixture = await serve((request, response) => {
+      const url = new URL(request.url!, 'http://fixture')
+      requests.push(`${url.pathname}${url.search}`)
+      const json = (data: unknown) => {
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify(data))
+      }
+      if (url.pathname === '/api') return json({ current: 'v3', deprecated: [] })
+      if (url.pathname === '/api/v3/series')
+        return json([
+          {
+            id: 10,
+            title: 'Example',
+            titleSlug: 'example',
+            seasons: [{ seasonNumber: 1, statistics: { sizeOnDisk: 850 } }],
+          },
+        ])
+      if (url.pathname === '/api/v3/episode' && url.searchParams.get('seriesId') === '10')
+        return json(
+          episodes.map(episode =>
+            url.searchParams.get('includeEpisodeFile') === 'true' && episode.episodeFileId && inline(episode)
+              ? { ...episode, episodeFile: files[episode.episodeFileId as 20 | 21] }
+              : episode,
+          ),
+        )
+      if (url.pathname === '/api/v3/episodefile' && url.searchParams.get('seriesId') === '10')
+        return json(Object.values(files))
+      response.writeHead(404).end()
+    })
+    try {
+      const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
+      return { items, requests: requests.filter(path => path.startsWith('/api/v3/episode')) }
+    } finally {
+      await fixture.close()
+    }
+  }
+  const inline = await load(() => true)
+  assert.deepEqual(inline.requests, ['/api/v3/episode?seriesId=10&includeEpisodeFile=true'], 'One request per series')
+  assert.deepEqual(inline.items[0].seasons[1], {
+    groups: [],
+    size: 850,
+    episode_numbers: [1, 2, 3, 4, 5],
+    episode_count: 5,
+    missing_episode_count: 1,
+    groups_by_episode: { IK: [1, 2], Yameii: [3] },
+    sizes_by_episode: { 1: 300, 2: 300, 3: 250 },
+    files: [
+      { size: 600, episodes: [1, 2], group: 'IK' },
+      { size: 250, episodes: [3], group: 'Yameii' },
+    ],
+  })
+  for (const omitted of [(episode: { episodeNumber: number }) => episode.episodeNumber !== 3, () => false]) {
+    const fallback = await load(omitted)
+    assert.deepEqual(
+      fallback.requests,
+      ['/api/v3/episode?seriesId=10&includeEpisodeFile=true', '/api/v3/episodefile?seriesId=10'],
+      'An episode with a file but none inline costs the episode-file request',
+    )
+    assert.deepEqual(fallback.items, inline.items, 'The item is the same either way')
   }
 })

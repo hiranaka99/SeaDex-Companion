@@ -15,7 +15,7 @@ import type {
   ReviewKind,
 } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from './types.js'
-import { downloadCategory } from '../shared/arr-instances.js'
+import { instanceCategoryOf, instanceFinder } from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
 import { downloadRecords } from './download-store.js'
@@ -266,6 +266,8 @@ function resolveRows(
   const seenParts = new Set<string>()
   const rows: ResolvedRow[] = []
   const sendRouteRules = sendRoutes(config)
+  const siblingsOf = splitSiblings(results)
+  const instanceFor = instanceFinder(config)
   for (const selection of selections) {
     const result = resultsByKey.get(selection.key)
     const release = result?.releases[selection.release]
@@ -318,11 +320,9 @@ function resolveRows(
       identity: releaseIdentity(release),
       protocol,
       source: selection.whole_release ? wholeRelease(release) : release,
-      ...(selection.whole_release
-        ? { whole_release: true as const, links: splitSiblings(result, release, results) }
-        : {}),
+      ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
-      category: downloadCategory(config, result, protocol),
+      category: instanceCategoryOf(instanceFor(result), protocol),
       label: selectionLabel(result, release),
       search: searchContext(result, release),
       ...(selection.nzb ? { nzb: selection.nzb } : {}),

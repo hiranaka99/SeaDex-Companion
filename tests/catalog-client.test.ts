@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createCatalogClient } from '../server/catalog-client.js'
-import { seadexBest } from '../server/catalog.js'
+import { createCatalogClient, createCatalogFreshness } from '../server/catalog-client.js'
+import { privateTrackers, seadexBest } from '../server/catalog.js'
+import { labelledEpisodes } from '../server/episode-map.js'
 import { filesSourceId } from '../server/source-files.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
@@ -11,6 +12,8 @@ import { createScanService } from '../server/scan.js'
 import { committedResults, currentResults } from '../server/current-results.js'
 import { cancelScan, getState, setState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
+import { stubAniList } from './support/anilist.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 const pageData = (totalPages = 1, id = 42) => ({ totalPages, items: [{ alID: id }] })
 
@@ -170,6 +173,70 @@ test('catalog pagination retries the failed page without reloading earlier pages
   assert.deepEqual([...best.keys()], [1, 2])
 })
 
+test('catalog loads the first page, then the others at most four at a time without counting the total again', async () => {
+  const requested: string[] = []
+  let inFlight = 0,
+    mostInFlight = 0
+  const waiting: Array<() => void> = []
+  const loadPage = createCatalogClient({
+    fetch: async url => {
+      const params = new URL(url).searchParams
+      const page = Number(params.get('page'))
+      requested.push(`${page}${params.get('skipTotal') === '1' ? ' skipTotal' : ''}`)
+      inFlight++
+      mostInFlight = Math.max(mostInFlight, inFlight)
+      // Pages answer once every lane is busy, the latest first; a page waits at most 50ms for the others.
+      await new Promise<void>(resolve => {
+        waiting.push(resolve)
+        setTimeout(resolve, 50)
+        if (page === 1 || waiting.length === 4 || page === 7) while (waiting.length) waiting.pop()!()
+      })
+      inFlight--
+      // PocketBase answers -1 for the total when asked to skip counting it.
+      const totalPages = params.get('skipTotal') === '1' ? -1 : 7
+      // Entry 30 is listed on pages 2 and 6 alike; the first listing's notes stand.
+      const items = [
+        {
+          alID: page * 10,
+          notes: `page ${page}`,
+          expand: { trs: [{ releaseGroup: 'Group', infoHash: String(page).repeat(40) }] },
+        },
+        ...(page === 2 || page === 6
+          ? [
+              {
+                alID: 30,
+                notes: `30 on page ${page}`,
+                expand: { trs: [{ releaseGroup: 'Group', infoHash: String(page).repeat(40) }] },
+              },
+            ]
+          : []),
+      ]
+      return Response.json({ totalPages, items })
+    },
+    sleep: async () => {},
+  })
+  const best = await seadexBest({ loadPage })
+  assert.equal(requested[0], '1', 'The first page gives the total, so it is counted')
+  assert.deepEqual(
+    requested.slice(1).sort(),
+    [2, 3, 4, 5, 6, 7].map(page => `${page} skipTotal`),
+  )
+  assert.equal(mostInFlight, 4)
+  assert.deepEqual(
+    [...best].map(([id, entry]) => [id, entry.notes, entry.releases.map(release => release.info_hashes[0][0])]),
+    [
+      [10, 'page 1', ['1']],
+      [20, 'page 2', ['2']],
+      [30, '30 on page 2', ['2', '3', '6']],
+      [40, 'page 4', ['4']],
+      [50, 'page 5', ['5']],
+      [60, 'page 6', ['6']],
+      [70, 'page 7', ['7']],
+    ],
+    'Entries and their releases read in page order, as if loaded one page after another',
+  )
+})
+
 test('catalog cancellation interrupts an in-flight request without retrying', async () => {
   const original = globalThis.fetch
   const controller = new AbortController()
@@ -206,8 +273,252 @@ test('catalog cancellation interrupts an in-flight request without retrying', as
   }
 })
 
-test('scan cancellation interrupts catalog backoff and preserves previous results', async () => {
+/** What the fixture SeaDex holds: the update time of each entry and of each torrent, which live apart. */
+interface SeaDexState {
+  updated: string[]
+  torrents?: string[]
+  /** An answer to the freshness query of a collection, instead of the one the state gives. */
+  freshness?: (collection: string) => Response | undefined
+}
+
+/**
+ * SeaDex as its API answers: catalog pages of two entries each, and the freshness query of the entries or the
+ * torrents collection, which sorts its records by their latest update and gives their count. Each request is counted
+ * as a page or as the freshness check of its collection.
+ */
+function seadexApi(state: SeaDexState) {
+  const requests: string[] = []
+  const fetch: typeof fetchWithTimeout = async url => {
+    const { pathname, searchParams: params } = new URL(url)
+    if (params.get('sort') === '-updated') {
+      const collection = pathname.split('/').at(-2)!
+      requests.push(`${collection} freshness`)
+      const answer = state.freshness?.(collection)
+      if (answer) return answer
+      assert.equal(params.get('perPage'), '1')
+      assert.equal(params.get('fields'), 'updated')
+      const records = collection === 'torrents' ? (state.torrents ?? state.updated) : state.updated
+      assert.ok(collection === 'entries' || collection === 'torrents', collection)
+      // As PocketBase answers (checked against seadex.moe): the latest record's update and the collection's count.
+      return Response.json({
+        items: [{ updated: [...records].sort().at(-1) }],
+        page: 1,
+        perPage: 1,
+        totalItems: records.length,
+        totalPages: records.length,
+      })
+    }
+    const page = Number(params.get('page'))
+    requests.push(`page ${page}`)
+    const items = state.updated
+      .map((updated, index) => ({
+        alID: index + 1,
+        notes: `entry ${index + 1}`,
+        updated,
+        expand: { trs: [{ releaseGroup: 'Group', infoHash: String(index + 1).repeat(40) }] },
+      }))
+      .slice((page - 1) * 2, page * 2)
+    const totalPages = Math.ceil(state.updated.length / 2)
+    return Response.json(
+      params.get('skipTotal') === '1'
+        ? { page, totalItems: -1, totalPages: -1, items }
+        : { page, totalItems: state.updated.length, totalPages, items },
+    )
+  }
+  const options = { loadPage: createCatalogClient({ fetch }), checkFreshness: createCatalogFreshness({ fetch }) }
+  return { options, requests }
+}
+
+const SEADEX_UPDATES = ['2026-11-01 10:00:00.000Z', '2026-12-06 20:58:40.308Z', '2026-10-15 08:30:00.000Z']
+
+test('a catalog SeaDex has not changed since it was loaded is reused after one freshness check', async () => {
+  const seadex = seadexApi({ updated: SEADEX_UPDATES })
+  const loaded = await seadexBest(seadex.options)
+  assert.deepEqual(
+    seadex.requests,
+    ['torrents freshness', 'page 1', 'page 2'],
+    'The first load reads the torrents freshness before it downloads every page',
+  )
+  seadex.requests.length = 0
+  const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
+  assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness'])
+  assert.equal(reloaded, loaded, 'The held catalog is the result')
+})
+
+test('a catalog is downloaded again once SeaDex changed an entry or a torrent, or either count changed', async () => {
+  const changes: Array<[string, (state: Required<Pick<SeaDexState, 'updated' | 'torrents'>>) => void]> = [
+    ['an entry updated', ({ updated }) => (updated[0] = '2026-12-07 09:00:00.000Z')],
+    ['an entry added with an older update', ({ updated }) => updated.push('2025-01-01 00:00:00.000Z')],
+    ['an entry removed', ({ updated }) => updated.splice(2, 1)],
+    ['a torrent edited without its entry', ({ torrents }) => (torrents[0] = '2026-12-07 09:00:00.000Z')],
+    ['a torrent removed without its entry', ({ torrents }) => torrents.splice(2, 1)],
+  ]
+  for (const [change, apply] of changes) {
+    const state = { updated: [...SEADEX_UPDATES], torrents: [...SEADEX_UPDATES] }
+    const seadex = seadexApi(state)
+    const loaded = await seadexBest(seadex.options)
+    apply(state)
+    seadex.requests.length = 0
+    const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
+    assert.deepEqual(seadex.requests.slice(0, 3), ['entries freshness', 'torrents freshness', 'page 1'], change)
+    assert.notEqual(reloaded, loaded, change)
+    assert.deepEqual(
+      [...reloaded.keys()],
+      state.updated.map((_, index) => index + 1),
+      change,
+    )
+    // The downloaded catalog is checked against SeaDex as it is now, so nothing more is downloaded next time.
+    seadex.requests.length = 0
+    assert.equal(await seadexBest({ ...seadex.options, previous: reloaded }), reloaded, change)
+    assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness'], change)
+  }
+})
+
+test('a freshness check that fails downloads the catalog as before, without failing', async () => {
+  const failures: Array<[string, () => Response]> = [
+    ['an HTTP error', () => new Response('', { status: 503 })],
+    [
+      'a network failure',
+      () => {
+        throw new TypeError('fetch failed')
+      },
+    ],
+    [
+      'a timeout',
+      () => {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+      },
+    ],
+    ['malformed JSON', () => new Response('invalid JSON')],
+    ['an answer without the count', () => Response.json({ items: [{ updated: SEADEX_UPDATES[1] }] })],
+    ['an answer without an entry', () => Response.json({ totalItems: 0, items: [] })],
+  ]
+  for (const [failure, freshness] of failures) {
+    for (const failing of ['entries', 'torrents']) {
+      const state: SeaDexState = { updated: SEADEX_UPDATES }
+      const seadex = seadexApi(state)
+      const loaded = await seadexBest(seadex.options)
+      state.freshness = collection => (collection === failing ? freshness() : undefined)
+      seadex.requests.length = 0
+      const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
+      assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness', 'page 1', 'page 2'], failure)
+      assert.notEqual(reloaded, loaded, `${failure} of the ${failing}`)
+      assert.deepEqual([...reloaded.keys()], [1, 2, 3], failure)
+    }
+  }
+})
+
+test('a catalog whose pages give no update times or count is never taken as current', async () => {
+  const requests: string[] = []
+  const loaded = await seadexBest({ loadPage: async () => ({ totalPages: 1, items: [{ alID: 1 }] }) })
+  const reloaded = await seadexBest({
+    loadPage: async () => {
+      requests.push('page')
+      return { totalPages: 1, items: [{ alID: 1 }] }
+    },
+    checkFreshness: async collection => {
+      requests.push(`${collection} freshness`)
+      return { updated: SEADEX_UPDATES[1], count: 1 }
+    },
+    previous: loaded,
+  })
+  assert.deepEqual(
+    requests,
+    ['torrents freshness', 'page'],
+    'Nothing can tell the entries are current, so they are not asked; the torrents are, for the download',
+  )
+  assert.notEqual(reloaded, loaded)
+})
+
+test('cancelling a scan during the freshness check stops it instead of downloading the catalog', async () => {
+  const controller = new AbortController()
+  const seadex = seadexApi({ updated: SEADEX_UPDATES })
+  const loaded = await seadexBest(seadex.options)
+  seadex.requests.length = 0
+  const pending = scanRequests.run(controller.signal, () =>
+    seadexBest({
+      ...seadex.options,
+      checkFreshness: () => {
+        controller.abort()
+        return Promise.reject(controller.signal.reason)
+      },
+      previous: loaded,
+    }),
+  )
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.deepEqual(seadex.requests, [], 'No page is downloaded')
+})
+
+test('a full scan right after another asks SeaDex whether its catalog changed instead of downloading it again', async () => {
   const before = getState()
+  let clock = 5_000_000
+  const seadex = seadexApi({ updated: SEADEX_UPDATES })
+  const service = createScanService({
+    now: () => clock,
+    seadexBest: options => seadexBest({ ...options, ...seadex.options }),
+    localItems: async () => [
+      { arr: 'Sonarr', id: 1, title: 'Anime 2', seasons: { 1: { groups: [], size: 0, episode_count: 1 } } },
+    ],
+    anilist: stubAniList({ chain: () => [{ season: 1, id: 2, ids: [2], parts: [{ id: 2, episodeCount: 1 }] }] }),
+    loadUserRules: () => ({ mappings: {}, exclusions: [] }),
+    recordReleaseChanges: async () => {},
+    autoNotifyNew: async () => 0,
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
+      buildScanHistoryEntry(comparison, runAt, trigger, metadata),
+  })
+  try {
+    setState({ error: null })
+    await seedResults([])
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(getState().error, null)
+    const first = currentResults().results
+    assert.equal(first[0]?.url, 'https://seadex.moe/2/', 'The title is judged against its SeaDex entry')
+    assert.deepEqual(seadex.requests, ['torrents freshness', 'page 1', 'page 2'])
+
+    seadex.requests.length = 0
+    clock += 5 * 60_000
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(getState().error, null)
+    assert.deepEqual(
+      seadex.requests,
+      ['entries freshness', 'torrents freshness'],
+      'The unchanged catalog is not downloaded again',
+    )
+    assert.deepEqual(currentResults().results, first, 'The scan gives the same results')
+
+    seadex.requests.length = 0
+    clock += 11 * 60_000
+    await service.run(DEFAULT_CONFIG)
+    assert.deepEqual(
+      seadex.requests,
+      ['torrents freshness', 'page 1', 'page 2'],
+      'A catalog loaded 16 minutes ago is no longer held, so it is downloaded',
+    )
+  } finally {
+    setState(before)
+    await seedResults([])
+  }
+})
+
+/** A library that loads until the scan stops it, and whether it was stopped. */
+function libraryUntilStopped() {
+  const library = {
+    stopped: false,
+    load: () =>
+      new Promise<never>((_resolve, reject) => {
+        const signal = scanRequests.getStore()!
+        signal.addEventListener('abort', () => {
+          library.stopped = true
+          reject(signal.reason)
+        })
+      }),
+  }
+  return library
+}
+
+test('scan cancellation interrupts catalog backoff and the library loading alongside, and preserves previous results', async () => {
+  const before = getState()
+  const library = libraryUntilStopped()
   let waiting!: () => void,
     calls = 0
   const ready = new Promise<void>(resolve => {
@@ -226,7 +537,7 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
   })
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage }),
-    localItems: async () => assert.fail('Cancelled catalog must not start library loading'),
+    localItems: library.load,
     recordReleaseChanges: async () => {},
     recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
@@ -239,6 +550,7 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
     assert.equal(cancelScan(), true)
     await pending
     assert.equal(calls, 1)
+    assert.equal(library.stopped, true, 'The library stops loading too')
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.deepEqual(currentResults(), previous)
     assert.equal(getState().cancelled, true)
@@ -250,8 +562,9 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
   }
 })
 
-test('exhausted catalog retries preserve previous scan results and record useful failure details', async () => {
+test('exhausted catalog retries stop the library loading alongside, preserve previous scan results and record useful failure details', async () => {
   const before = getState()
+  const library = libraryUntilStopped()
   const client = fixture([
     () => {
       throw new TypeError('fetch failed')
@@ -260,7 +573,7 @@ test('exhausted catalog retries preserve previous scan results and record useful
   let history: ScanHistoryEntry | undefined
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage: client.loadPage }),
-    localItems: async () => assert.fail('Failed catalog must not start library loading'),
+    localItems: library.load,
     recordReleaseChanges: async () => {},
     recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
@@ -270,6 +583,7 @@ test('exhausted catalog retries preserve previous scan results and record useful
     const previous = committedResults()
     await service.run(DEFAULT_CONFIG, 'scheduled')
     assert.equal(client.calls(), 3)
+    assert.equal(library.stopped, true, 'The library stops loading once the catalog fails')
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.deepEqual(currentResults(), previous)
     assert.equal(getState().running, false)
@@ -362,6 +676,11 @@ test('the catalog gives each SeaDex entry one release per torrent, with every fi
     releases[0].source_files?.map(file => file.name),
     batch,
   )
+  assert.equal(
+    releases[0].torrent_files?.[0].files,
+    releases[0].source_files,
+    "The torrent's files are listed once and shared, not copied",
+  )
   assert.deepEqual(catalog.get(2)!.releases, [], 'An entry SeaDex lists without torrents has no releases')
 })
 
@@ -440,4 +759,66 @@ test('a private-tracker release is identified by every file of its torrent', asy
     },
   ])
   assert.equal(visible.private_sources, undefined, 'A torrent with its info hash is no private source')
+})
+
+/**
+ * The catalog of `readCatalog`, with every reading of an upload's file names recorded by the first letter of its info
+ * hash, and the episodes read as file names give them.
+ */
+async function readCatalogCounting(entries: Record<number, ReturnType<typeof listedTorrent>[]>) {
+  const read: string[] = []
+  const catalog = await seadexBest({
+    loadPage: async () => ({
+      totalPages: 1,
+      items: Object.entries(entries).map(([alID, trs]) => ({ alID: Number(alID), expand: { trs } })),
+    }),
+    labelledEpisodes: release => {
+      read.push(release.source_files?.[0]?.name.at(-5) ?? '?')
+      return labelledEpisodes(release)
+    },
+  })
+  return { catalog, read }
+}
+
+test('an entry merges its complementary uploads when a title first reads it, reading file names only where uploads may complement', async () => {
+  const { catalog, read } = await readCatalogCounting({
+    1: [
+      listedTorrent('a'.repeat(40), ['Show S01E01 a.mkv']),
+      listedTorrent('b'.repeat(40), ['Show S01E02 b.mkv']),
+      listedTorrent('c'.repeat(40), ['Show S01E01 c.mkv'], { releaseGroup: 'Alone' }),
+      listedTorrent('d'.repeat(40), ['Show S01E01 d.mkv'], { tracker: 'Other' }),
+    ],
+    2: [listedTorrent('e'.repeat(40), ['Show S01E01 e.mkv']), listedTorrent('f'.repeat(40), ['Show S01E02 f.mkv'])],
+  })
+  assert.deepEqual(read, [], 'Loading the catalog reads no file names')
+  const releases = catalog.get(1)!.releases
+  assert.deepEqual(
+    releases.map(release => release.info_hashes.map(hash => hash[0]).join('')),
+    ['ab', 'c', 'd'],
+  )
+  assert.deepEqual(read, ['a', 'b'], 'Only the uploads of one group on one tracker are read')
+  assert.equal(catalog.get(1)!.releases, releases, 'The entry is merged once')
+  assert.deepEqual(read, ['a', 'b'], 'Entry 2, which no title read, is never merged')
+})
+
+test("the catalog's private trackers are those its merged releases name, read without merging where uploads tell", async () => {
+  const { catalog, read } = await readCatalogCounting({
+    // Two private uploads of AB merge into one private release.
+    1: [
+      listedTorrent('<redacted>', ['Show S01E01 a.mkv'], { tracker: 'AB' }),
+      listedTorrent('<redacted>', ['Show S01E02 b.mkv'], { tracker: 'AB' }),
+      listedTorrent('c'.repeat(40), ['Show S01E01 c.mkv'], { tracker: 'Nyaa' }),
+    ],
+    // A private upload complementing a public one makes one public release; overlapping ones stay apart.
+    2: [
+      listedTorrent('<redacted>', ['Show S01E01 d.mkv'], { tracker: 'Mixed' }),
+      listedTorrent('e'.repeat(40), ['Show S01E02 e.mkv'], { tracker: 'Mixed' }),
+      listedTorrent('<redacted>', ['Show S01E01 f.mkv'], { tracker: 'Apart' }),
+      listedTorrent('0'.repeat(40), ['Show S01E01 g.mkv'], { tracker: 'Apart' }),
+    ],
+  })
+  assert.deepEqual(privateTrackers(catalog.get(1)!), ['ab'])
+  assert.deepEqual(read, [], 'Uploads that are all private or all public need no file names read')
+  assert.deepEqual(privateTrackers(catalog.get(2)!), ['apart'])
+  assert.deepEqual(privateTrackers(seadexEntry(catalog.get(2)!.releases)), ['apart'])
 })

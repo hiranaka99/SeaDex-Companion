@@ -359,3 +359,19 @@ test('entries that add up to a season and its leading episode share the season',
   const alone = layoutSeasons({ item: title(unnumbered), chain: [entry(1, 100, 13), entry(2, 200, 13)] })
   assert.deepEqual(aligned(alone.seasons), [[100]])
 })
+
+test('a long-running title lays out every season against its chain promptly', () => {
+  // Each season is laid out against the one alignment of the title's chain, so a title of many seasons and entries
+  // takes no longer to lay out than its alignment does once.
+  const counts = range(1, 60).map(number => 10 + (number % 4))
+  const long = series(...counts.map((episodes, index) => ({ season: index + 1, episodes })))
+  const chain = counts.map((episodes, index) => entry(index + 1, (index + 1) * 100, episodes - 5, 5))
+  const started = performance.now()
+  const { seasons } = layoutSeasons({ item: title(long), chain })
+  const elapsed = performance.now() - started
+  assert.deepEqual(
+    aligned(seasons),
+    range(1, 60).map(number => [number * 100, number * 100 + 1]),
+  )
+  assert.ok(elapsed < 1000, `60 seasons laid out in ${Math.round(elapsed)} ms`)
+})
