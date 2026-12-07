@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
+import { gzipSync } from 'node:zlib'
+import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
@@ -137,6 +139,7 @@ const OTHER_NZB = nzb(
 )
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const NZB_DOCTYPE = '<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">'
 
 // --- Fake Prowlarr ------------------------------------------------------------------
 
@@ -1204,6 +1207,28 @@ test('a near-exact NZB makes the source available, labelled near-exact', async t
     file_count: 14,
     proof: 'near_exact',
   })
+})
+
+test('a fetched NZB is decoded, validated and parsed once on its way to its grade', async t => {
+  // Posted with the standard DTD and compressed, as indexers send large NZBs.
+  const text = new TextDecoder().decode(EXACT_NZB).replace('?>', `?>${NZB_DOCTYPE}`)
+  const posted = new TextEncoder().encode(text)
+  setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(gzipSync(posted)) })
+  const isNzb = (value: unknown) =>
+    (typeof value === 'string' && value.includes('<nzb')) ||
+    (value instanceof Uint8Array && value.byteLength === posted.byteLength)
+  const decodes = t.mock.method(TextDecoder.prototype, 'decode')
+  // oxlint-disable-next-line typescript/no-deprecated -- the server validates with it, as newznab-xml.ts says.
+  const validations = t.mock.method(XMLValidator, 'validate')
+  const parses = t.mock.method(XMLParser.prototype, 'parse')
+  const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  assert.equal(outcome.availability.proof, 'exact')
+  const counted = (calls: { arguments: unknown[] }[]) => calls.filter(call => isNzb(call.arguments[0])).length
+  assert.deepEqual(
+    [counted(decodes.mock.calls), counted(validations.mock.calls), counted(parses.mock.calls)],
+    [1, 1, 1],
+    'decodes, validations and parses of the NZB',
+  )
 })
 
 test('probable, size-only and unverified NZBs leave the source without a match, and each can be chosen by its entry', async t => {

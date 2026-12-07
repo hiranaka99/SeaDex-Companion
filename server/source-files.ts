@@ -2,12 +2,10 @@
 // sizes even though it withholds the info hash; that list is what a copy found elsewhere is checked against.
 
 import { createHash } from 'node:crypto'
-import { XMLParser } from 'fast-xml-parser'
 import { VIDEO_FILE } from '../shared/releases.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
-import { isRecord } from '../shared/guards.js'
 import type { UsenetProof } from '../shared/usenet-contracts.js'
-import { listOf, safeByteSize, validateNzbBytes } from './newznab-xml.js'
+import { readNzbDocument, type NzbFile } from './newznab-xml.js'
 
 export interface SourceFile {
   name: string
@@ -38,60 +36,17 @@ export function sameFiles(actual: SourceFile[], expected: SourceFile[]): boolean
   return true
 }
 
-export interface NzbFile {
-  /** File name from the subject line; empty when the subject does not parse. */
-  name: string
-  /** Decoded size from the subject line; null when the poster did not include it. */
-  size: number | null
-  /** Sum of the file's `<segment bytes>`: its encoded size on Usenet, a few percent above the decoded one. */
-  bytes: number
-}
-
-const nzbParser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', parseTagValue: false })
+export type { NzbFile }
 
 /**
- * Posting tools such as Nyuu and ngPost write subjects like
- * `[3/24] - "Show - 01.mkv" yEnc (1/812) 1234567890`; the trailing number is the decoded file size. Some
- * indexers rebuild NZBs with the marker left out, as `Show - 01.mkv (1/0)`, so `yEnc` is optional.
- */
-const QUOTED_SUBJECT = /"([^"]+)"\s*(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
-const BARE_SUBJECT = /^(?:\[\d+\/\d+\]\s*-?\s*)?(.+?)\s+(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
-
-/** Numeric character references the XML parser leaves in attribute values, such as `&#039;` in subjects. */
-function decodeCharacterReferences(value: string): string {
-  return value.replace(/&#(x[0-9a-f]+|\d+);/gi, (reference, code: string) => {
-    const point = code[0].toLowerCase() === 'x' ? parseInt(code.slice(1), 16) : Number(code)
-    return Number.isInteger(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : reference
-  })
-}
-
-/** Validation has already required a safe, non-negative byte count on every segment. */
-function segmentBytes(file: Record<string, unknown>): number {
-  let sum = 0
-  for (const segment of listOf(isRecord(file.segments) ? file.segments.segment : undefined))
-    sum += (isRecord(segment) && safeByteSize(segment['@_bytes'])) || 0
-  return sum
-}
-
-/**
- * Every `<file>` of an NZB: the name and decoded size its subject discloses, and the sum of its segment bytes.
- * A subject that does not parse gives a file with an empty name instead of being dropped, so an obfuscated
- * post can still be compared by size.
+ * Every `<file>` of an NZB, read by `readNzbDocument`: the name and decoded size its subject discloses, and
+ * the sum of its segment bytes. For NZB bytes kept earlier; a fetched NZB comes with its files already read.
+ * Anything that is not a valid NZB, a Newznab error document included, is thrown.
  */
 export function nzbFiles(bytes: Uint8Array): NzbFile[] {
-  validateNzbBytes(bytes)
-  const xml = new TextDecoder('utf-8').decode(bytes).replace(/<!DOCTYPE[^>]*>/i, '')
-  const document = nzbParser.parse(xml)
-  const nzb = isRecord(document) && isRecord(document.nzb) ? document.nzb : undefined
-  const files: NzbFile[] = []
-  for (const file of listOf(nzb?.file)) {
-    if (!isRecord(file)) continue
-    const subject = typeof file['@_subject'] === 'string' ? file['@_subject'].trim() : ''
-    const match = subject.match(QUOTED_SUBJECT) || subject.match(BARE_SUBJECT)
-    const size = match?.[2] === undefined ? null : (safeByteSize(match[2]) ?? null)
-    files.push({ name: match ? decodeCharacterReferences(match[1].trim()) : '', size, bytes: segmentBytes(file) })
-  }
-  return files
+  const document = readNzbDocument(bytes)
+  if (document.kind === 'error') throw new Error('NZB response had the wrong root element')
+  return document.files
 }
 
 /**
