@@ -1,4 +1,5 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, statSync } from 'node:fs'
+import { fileVersion } from './file-version.js'
 import { LOG_DIR, LOG_FILE } from './paths.js'
 
 export function timestamp(date = new Date()): string {
@@ -19,8 +20,20 @@ function rotateLog(): void {
   }
 }
 
+/** Lines this process has written to the log. */
+let sequence = 0
+
+/**
+ * Changes whenever the log tail may have changed: every line written moves the log sequence, and the log file's
+ * version covers lines written before a restart and a file rotated or truncated from outside.
+ */
+export function logRevision(): string {
+  return `${sequence}|${fileVersion(LOG_FILE)}`
+}
+
 export function log(level: 'INFO' | 'WARNING' | 'ERROR', message: string): void {
   const line = `${timestamp()} [${level}] ${message}`
+  sequence += 1
   rotateLog()
   try {
     mkdirSync(LOG_DIR, { recursive: true })

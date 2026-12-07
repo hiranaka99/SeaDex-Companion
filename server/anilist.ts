@@ -15,12 +15,12 @@ const METADATA_BATCH_SIZE = 50
 const CACHE_FLUSH_DELAY_MS = 30_000
 
 const MEDIA_FIELDS =
-  'id format season seasonYear episodes title{romaji english native} coverImage{large extraLarge} bannerImage relations{edges{relationType node{id type}}}'
+  'id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage relations{edges{relationType node{id type}}}'
 const BATCH_QUERY = `query($ids:[Int]){Page(page:1,perPage:${METADATA_BATCH_SIZE}){media(id_in:$ids,type:ANIME){${MEDIA_FIELDS}}}}`
 const LOOKUP_SEARCH_QUERY =
-  'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format season seasonYear episodes title{romaji english native} coverImage{large extraLarge} bannerImage}}}'
+  'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage}}}'
 const INTERACTIVE_SEARCH_QUERY =
-  'query($t:String){Page(perPage:12){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native} coverImage{large extraLarge}}}}'
+  'query($t:String){Page(perPage:12){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native} coverImage{medium}}}}'
 
 export interface AniListSearchResult {
   id: number
@@ -464,7 +464,7 @@ function mediaPart(id: number, data: JsonObject, fallback: JsonObject = {}): Cha
   const titles = data.title || {}
   return {
     id,
-    cover: cover.extraLarge || cover.large || fallback.cover,
+    cover: cover.large || fallback.cover,
     banner: data.bannerImage || fallback.banner,
     episodeCount: data.episodes ?? null,
     title: titles.english || titles.romaji,
@@ -567,7 +567,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
         const cover = data.coverImage || {}
         const entry = {
           id: data.id,
-          cover: cover.extraLarge || cover.large,
+          cover: cover.large,
           banner: data.bannerImage,
           format: data.format ?? null,
         }
@@ -733,7 +733,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
           year: media.seasonYear || null,
           format: media.format || null,
           episodes: media.episodes ?? null,
-          cover: cover.extraLarge || cover.large || null,
+          cover: cover.medium || null,
         }
       })
     },

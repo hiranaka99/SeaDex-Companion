@@ -1,7 +1,17 @@
 import type { ImgHTMLAttributes } from 'react'
+import amenzb from '../assets/brands/amenzb.png'
+import animetosho from '../assets/brands/animetosho.png'
+import discord from '../assets/brands/discord.svg'
+import prowlarr from '../assets/brands/prowlarr.svg'
+import qbittorrent from '../assets/brands/qbittorrent.svg'
+import radarr from '../assets/brands/radarr.svg'
+import sabnzbd from '../assets/brands/sabnzbd.svg'
+import sonarr from '../assets/brands/sonarr.svg'
 
-export type BrandName =
-  'sonarr' | 'radarr' | 'prowlarr' | 'qbittorrent' | 'sabnzbd' | 'animetosho' | 'amenzb' | 'discord'
+// The bundler gives each file a content-hashed name, so browsers keep it until the artwork changes.
+const sources = { sonarr, radarr, prowlarr, qbittorrent, sabnzbd, animetosho, amenzb, discord }
+
+export type BrandName = keyof typeof sources
 
 interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height'> {
   name: BrandName
@@ -11,8 +21,6 @@ interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' 
 }
 
 // Service names and link labels carry the accessible text; brand artwork is decorative.
-const extensions: Partial<Record<BrandName, string>> = { animetosho: 'png', amenzb: 'png' }
-
 export default function BrandLogo({ name, size = 20, tile = false, ...props }: Props) {
   const image = (
     <img
@@ -27,7 +35,7 @@ export default function BrandLogo({ name, size = 20, tile = false, ...props }: P
       }
       {...props}
       style={{ ...props.style, width: size, height: size }}
-      src={`/brands/${name}.${extensions[name] ?? 'svg'}`}
+      src={sources[name]}
       width={size}
       height={size}
       alt=""

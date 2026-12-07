@@ -2,7 +2,7 @@
 
 @font-face {
   font-family: Manrope;
-  src: url('/fonts/manrope-variable.ttf') format('truetype');
+  src: url('./assets/fonts/manrope-variable.woff2') format('woff2');
   font-style: normal;
   font-weight: 200 800;
   font-display: swap;
@@ -1142,6 +1142,11 @@ details[open] > summary .disclosure-chevron {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* A poster reused as the backdrop is blurred so its crop reads as color and light, not a second picture. */
+.library-card-backdrop {
+  filter: blur(14px) saturate(1.2);
+  clip-path: inset(0 round var(--radius-lg));
 }
 .library-card-info::before {
   content: '';

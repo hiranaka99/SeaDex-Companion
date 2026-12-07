@@ -1,6 +1,6 @@
 import { errorMessage } from '../../../shared/errors.js'
 import { useReleaseActions } from '../useReleaseActions'
-import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { seasonAnilistIds } from '../../../shared/season-parts'
 import { seasonStatus } from '../../../shared/season-status'
@@ -27,12 +27,15 @@ import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { STATUS_PRESENTATION } from '../status-presentation'
 
+/** AniList's `large` cover size; the attributes reserve the 2:3 poster frame before the image arrives. */
+const POSTER_WIDTH = 230
+const POSTER_HEIGHT = 345
+
 interface CardProps {
   active: boolean
   openRequested?: boolean
   onOpened?: () => void
   group: GroupedCard
-  index: number
   config: Config | null
   onRulesChanged: () => Promise<void>
   onRescan: () => void
@@ -82,7 +85,6 @@ function Card({
   openRequested,
   onOpened,
   group,
-  index,
   config,
   onRulesChanged,
   onRescan,
@@ -103,11 +105,20 @@ function Card({
   const titleId = useId()
   const copyRef = useRef<HTMLDivElement>(null)
   const [copyOverflows, setCopyOverflows] = useState(false)
+  const posterRef = useRef<HTMLDivElement>(null)
+  const [posterOnScreen, setPosterOnScreen] = useState(false)
   const toast = useToast()
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
   // An additional instance is named on the card, so the same anime in two libraries can be told apart.
   const namedSource = group.source !== group.arr
   const titleKind = group.titleStatus.kind
+
+  // A poster on screen when its card mounts loads first; the browser fetches the rest as the reader scrolls near them.
+  // Measuring before paint switches the image to eager before its lazy load is scheduled.
+  useLayoutEffect(() => {
+    const frame = posterRef.current?.getBoundingClientRect()
+    if (frame && frame.height > 0 && frame.bottom > 0 && frame.top < window.innerHeight) setPosterOnScreen(true)
+  }, [])
 
   useEffect(() => {
     const copy = copyRef.current
@@ -360,7 +371,7 @@ function Card({
         className={cx(CARD_BASE, 'library-card-readable')}
       >
         <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
-          <div className="library-card-poster">
+          <div ref={posterRef} className="library-card-poster">
             <span className="absolute inset-0 grid place-items-center text-muted-dim" aria-hidden="true">
               <Icon name="library" size={32} />
             </span>
@@ -369,7 +380,10 @@ function Card({
                 className="absolute inset-0 h-full w-full object-cover"
                 src={group.image}
                 alt=""
-                loading={index < 4 ? 'eager' : 'lazy'}
+                width={POSTER_WIDTH}
+                height={POSTER_HEIGHT}
+                loading={posterOnScreen ? 'eager' : 'lazy'}
+                fetchPriority={posterOnScreen ? 'high' : 'auto'}
                 decoding="async"
                 onError={event => {
                   event.currentTarget.style.display = 'none'
@@ -378,13 +392,15 @@ function Card({
             )}
           </div>
           <div className="library-card-info">
-            {group.banner && (
+            {/* The backdrop reuses the poster the card already loads; only a card without one falls back to its banner. */}
+            {(group.image || group.banner) && (
               <img
-                src={group.banner}
+                src={group.image || group.banner || undefined}
                 alt=""
-                loading={index < 4 ? 'eager' : 'lazy'}
+                loading="lazy"
+                fetchPriority="low"
                 decoding="async"
-                className="library-card-banner"
+                className={cx('library-card-banner', group.image && 'library-card-backdrop')}
                 onError={event => {
                   event.currentTarget.style.display = 'none'
                 }}
@@ -585,7 +601,16 @@ function Card({
                     />
                   )}
                   <header className="anime-details-header relative flex items-start">
-                    {group.image && <img src={group.image} alt="" className="anime-details-cover" />}
+                    {group.image && (
+                      <img
+                        src={group.image}
+                        alt=""
+                        width={POSTER_WIDTH}
+                        height={POSTER_HEIGHT}
+                        decoding="async"
+                        className="anime-details-cover"
+                      />
+                    )}
                     <div className="min-w-0 flex-1">
                       <h2
                         id={titleId}

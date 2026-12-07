@@ -1008,7 +1008,6 @@ export default function AnimeTab({
                   openRequested={group.seasons.some(season => season.key === openResultKey)}
                   onOpened={onResultOpened}
                   group={group}
-                  index={index}
                   config={config}
                   onRulesChanged={onResultsChanged}
                   onRescan={onScan}
