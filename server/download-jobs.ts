@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DATA_DIR } from './paths.js'
 import { HttpError } from './http-error.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
+import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import type {
@@ -158,10 +159,16 @@ const UNIT_FLUSH_DELAY_MS = 1000
  * unit's ownership intent and native ID, so a restart that loses those unit ticks only marks the units
  * interrupted. A job's units may settle in any order, since its sends run side by side; its finish lists them in
  * the order the job began with, so a job reads as it would had its units been sent one at a time. Readers get copies.
+ *
+ * `changed` is called after each change to a job (its beginning, each unit it settles, its finish), once a read sees
+ * it, so the event stream can send every step; restoring the jobs at startup changes nothing anyone follows yet.
  */
 export function createDownloadJobStore(
   storage: { read: () => unknown; write: (jobs: DownloadJob[]) => void },
-  { flushDelayMs = UNIT_FLUSH_DELAY_MS }: { flushDelayMs?: number } = {},
+  {
+    flushDelayMs = UNIT_FLUSH_DELAY_MS,
+    changed = () => undefined,
+  }: { flushDelayMs?: number; changed?: () => void } = {},
 ) {
   let jobs: DownloadJob[] = []
   let restored = false
@@ -216,6 +223,7 @@ export function createDownloadJobStore(
       return unit ? change({ ...job, pending: job.pending.filter(candidate => candidate !== unit) }, unit) : job
     })
     schedule()
+    changed()
   }
   return {
     restore() {
@@ -262,6 +270,7 @@ export function createDownloadJobStore(
       })
       save([...jobs.slice(-19), job])
       unitOrder.set(job.id, new Map(units.map((unit, index) => [unit.unit_id, index])))
+      changed()
       return structuredClone(job)
     },
     added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }): void {
@@ -279,6 +288,7 @@ export function createDownloadJobStore(
         jobs = replaced(id, change)
         schedule()
       }
+      changed()
     },
     finish(id: string, error = 'The download did not settle; check the client before retrying.'): DownloadJob {
       const next = replaced(id, job => ({
@@ -293,6 +303,7 @@ export function createDownloadJobStore(
       }))
       save(next)
       unitOrder.delete(id)
+      changed()
       return structuredClone(next[indexOf(id)])
     },
     /** Writes the unit ticks still waiting, as at shutdown. */
@@ -306,7 +317,10 @@ export function createDownloadJobStore(
 }
 
 const JOBS_FILE = join(DATA_DIR, 'download_jobs.json')
-export const downloadJobs = createDownloadJobStore({
-  read: () => readJson<unknown>(JOBS_FILE, []),
-  write: jobs => writeJsonAtomic(JOBS_FILE, { version: 2, jobs }),
-})
+export const downloadJobs = createDownloadJobStore(
+  {
+    read: () => readJson<unknown>(JOBS_FILE, []),
+    write: jobs => writeJsonAtomic(JOBS_FILE, { version: 2, jobs }),
+  },
+  { changed: () => liveChanged('download_job') },
+)

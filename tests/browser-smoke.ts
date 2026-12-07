@@ -546,6 +546,15 @@ const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus()
 const sendStatusEvent = () => {
   for (const stream of eventStreams) sendOnStream(stream, statusEvent())
 }
+/** The fixture's latest bulk job as one event of the stream. */
+const downloadJobEvent = () => `event: download_job
+data: ${JSON.stringify(bulkState)}
+
+`
+/** Sends the fixture's latest bulk job to every open event stream, as the server does at each change to the job. */
+const sendDownloadJobEvent = () => {
+  for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
+}
 /** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
@@ -766,9 +775,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         eventStreams.delete(res)
         bufferedEvents.delete(res)
       })
-      // Like the server, a new stream is sent a heartbeat naming its interval and the status at once.
+      // Like the server, a new stream is sent a heartbeat naming its interval, the status and the latest bulk job at once.
       sendOnStream(res, 'event: heartbeat\ndata: {"interval_ms":20000}\n\n')
       sendOnStream(res, statusEvent())
+      sendOnStream(res, downloadJobEvent())
       return
     } else if (path === '/api/results') {
       resultRequests++
@@ -1483,6 +1493,42 @@ try {
     } else if (message.method === 'Runtime.exceptionThrown' && message.params)
       errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
+  /**
+   * Opens another tab on `url` with a DevTools connection of its own, for checks that span tabs: `wait(expression)`
+   * waits until the expression holds in that tab, and `close()` closes the tab as a person does.
+   */
+  const openTab = async (url: string) => {
+    const tab = (await (
+      await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })
+    ).json()) as { id: string; webSocketDebuggerUrl: string }
+    const socket = new WebSocket(tab.webSocketDebuggerUrl)
+    await once(socket, 'open')
+    const answers = new Map<number, (value: unknown) => void>()
+    let asked = 0
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data)) as { id?: number; result?: EvaluateResult }
+      if (message.id) answers.get(message.id)?.(message.result?.result?.value)
+    })
+    const evaluateInTab = (expression: string) =>
+      new Promise<unknown>(resolve => {
+        const id = ++asked
+        answers.set(id, resolve)
+        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+      })
+    return {
+      wait: async (expression: string) => {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (await evaluateInTab(`document.readyState !== 'loading' && Boolean(${expression})`)) return
+          await pause(50)
+        }
+        throw new Error('The other tab did not reach expected state: ' + expression)
+      },
+      close: async () => {
+        socket.close()
+        await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`)
+      },
+    }
+  }
   console.log('Connected to browser target: ' + target.url)
   console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
@@ -2630,6 +2676,96 @@ try {
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS behind a buffering proxy the library polls the status until the event stream delivers')
+
+      // Two tabs share one event stream, and closing the tab that holds it hands it to the other. This tab leaves the
+      // app first, so the second tab opened is the one that takes the stream.
+      eventStreamServed = true
+      await send('Page.navigate', { url: 'about:blank' })
+      for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
+      const other = await openTab(base)
+      await other.wait(`document.querySelector('[aria-label="Library results"] article')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      const otherStream = [...eventStreams][0]
+      assert.ok(otherStream, 'The other tab opens the event stream')
+      await send('Page.navigate', { url: base })
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      // Leave time for an election to settle, and for a stream a second leader might open to arrive.
+      await pause(1000)
+      assert.deepEqual([...eventStreams], [otherStream], 'Two open tabs hold one event stream')
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Shared anime', trigger: 'manual' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Shared anime')`)
+      await other.wait(`document.body.textContent.includes('Scanning Shared anime')`)
+
+      await other.close()
+      for (let attempt = 0; attempt < 100 && [...eventStreams].every(stream => stream === otherStream); attempt++)
+        await pause(50)
+      assert.ok(
+        eventStreams.size === 1 && !eventStreams.has(otherStream),
+        'Closing the tab that holds the stream hands it to the other tab',
+      )
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Handed over anime' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Handed over anime')`)
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
+    }
+
+    {
+      // With the event stream served, a bulk download started in another browser arrives over it: its progress and
+      // its outcome show as they happen, and the library reads no job meanwhile.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The latest job read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const requestsBefore = apiRequests.length
+      const before = bulkState
+      const streamedUnit = (index: number): DownloadUnitEntry => ({
+        unit_id: `torrent:${String(index).repeat(40)}`,
+        protocol: 'torrent',
+        source_hash: String(index).repeat(40),
+        label: `Streamed release ${index}`,
+        selections: [{ key: 'streamed', release: 0 }],
+      })
+      const units = [streamedUnit(1), streamedUnit(2)]
+      const operations = `(document.querySelector('[aria-label="Application operations"]')?.textContent ?? '')`
+      bulkState = {
+        ...before,
+        id: 'streamed-job',
+        finished: false,
+        pending: units,
+        added: [],
+        existing: [],
+        failures: [],
+      }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('0 sent · 2 pending')`)
+      // A running job is polled every 700 ms while the stream is down.
+      await pause(1000)
+      bulkState = { ...bulkState, pending: units.slice(1), added: units.slice(0, 1) }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('1 sent · 1 pending')`)
+      bulkState = { ...bulkState, finished: true, pending: [], added: units }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('2 sent') && !${operations}.includes('pending')`)
+      assert.deepEqual(
+        apiRequests.slice(requestsBefore).filter(request => request.path.startsWith('/api/download-jobs')),
+        [],
+        'While the event stream is connected the library reads no bulk job',
+      )
+      bulkState = before
+      eventStreamServed = false
+      endEventStreams()
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS bulk download progress and its outcome arrive over the event stream with no job polls')
     }
 
     await evaluate(
