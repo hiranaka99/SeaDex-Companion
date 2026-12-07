@@ -7,6 +7,7 @@ import {
   preferencesBlockAPart,
   privateOnly,
   sameGroup,
+  seasonUnavailable,
   seasonAnilistIds,
   seasonPart,
   seasonParts,
@@ -186,6 +187,25 @@ describe('the parts of a season', () => {
     assert.equal(seasonPart(result, 'Cour 3'), undefined)
     assert.equal(seasonPart(season({ match_status: 'unmatched', parts: [record('')] }), ''), undefined)
   })
+
+  test('a season result is read once: later reads give the same parts, and another result its own', () => {
+    const result = season({
+      parts: [record('Cour 1'), record('Cour 2')],
+      releases: [release('Cour 1'), release('Cour 2')],
+    })
+    const parts = seasonParts(result)
+    assert.equal(seasonParts(result), parts)
+    assert.equal(seasonPart(result, 'Cour 2'), parts[1])
+    const settled = { ...result, parts: [record('Cour 1', { settled: true }), record('Cour 2')] }
+    assert.deepEqual(
+      seasonParts(settled).map(part => part.settled),
+      [true, false],
+    )
+    assert.deepEqual(
+      seasonParts(result).map(part => part.settled),
+      [false, false],
+    )
+  })
 })
 
 describe('the groups that hold a part', () => {
@@ -297,8 +317,30 @@ describe('what the parts say about the whole season', () => {
       parts: outcomes.map((outcome, index) => record(`Cour ${index + 1}`, { outcome })),
       releases: [release('Cour 1')],
     })
-  const cases: { name: string; season: ResultItem; blocked: boolean; privateOnly: boolean }[] = [
+  const cases: {
+    name: string
+    season: ResultItem
+    blocked: boolean
+    privateOnly: boolean
+    unnamed?: PartOutcome
+  }[] = [
     { name: 'every part listed', season: outcomes('listed'), blocked: false, privateOnly: false },
+    {
+      name: 'an unnamed part SeaDex lists no releases for',
+      season: season({ parts: [record('', { outcome: 'no_releases' })] }),
+      blocked: false,
+      privateOnly: false,
+      unnamed: 'no_releases',
+    },
+    {
+      name: 'an unnamed part beside a named part outside the preferences',
+      season: season({
+        parts: [record('', { outcome: 'not_listed' }), record('Cour 2', { outcome: 'outside_preferences' })],
+      }),
+      blocked: true,
+      privateOnly: false,
+      unnamed: 'not_listed',
+    },
     {
       name: 'a part outside the preferences',
       season: outcomes('outside_preferences', 'not_listed'),
@@ -330,10 +372,15 @@ describe('what the parts say about the whole season', () => {
       privateOnly: false,
     },
   ]
-  for (const { name, season: result, blocked, privateOnly: onlyPrivate } of cases)
+  for (const { name, season: result, blocked, privateOnly: onlyPrivate, unnamed } of cases)
     test(name, () => {
       assert.equal(preferencesBlockAPart(result), blocked, 'preferences block a part')
       assert.equal(privateOnly(result), onlyPrivate, 'private only')
+      assert.deepEqual(seasonUnavailable(result), {
+        preferencesBlockAPart: blocked,
+        privateOnly: onlyPrivate,
+        unnamedOutcome: unnamed,
+      })
     })
 })
 
