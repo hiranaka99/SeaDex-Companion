@@ -133,9 +133,12 @@ export function writeJsonAtomicAsync(
   return turn
 }
 
-/** Resolves once every background write asked for so far has settled, as a graceful shutdown waits for. */
+/**
+ * Resolves once every background write asked for so far has settled, as a graceful shutdown waits for. Writes asked
+ * for after the call are not waited for, so writes that keep coming, as a running scan's can, never hold it up.
+ */
 export async function settleJsonWrites(): Promise<void> {
-  while (writeQueues.size) await Promise.all(writeQueues.values())
+  await Promise.all(writeQueues.values())
 }
 
 async function writeInBackground(

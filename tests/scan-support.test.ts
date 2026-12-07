@@ -986,6 +986,27 @@ describe('background JSON writes', () => {
     assert.deepEqual(readJson(file, null), { second: true })
   })
 
+  test('settling waits for the writes asked for before it, not for those that keep coming after', async () => {
+    const file = join(scratch(), 'store.json')
+    // Each write asks for the next as it lands, as a running scan or AniList saves can while a shutdown waits.
+    let writing = true
+    let landed = 0
+    const next = (): void => {
+      void writeJsonAtomicAsync(file, () => {
+        landed += 1
+        if (writing) setImmediate(next)
+        return { landed }
+      })
+    }
+    next()
+    try {
+      await settleJsonWrites()
+      assert.ok(landed >= 1, 'The write asked for before settling landed')
+    } finally {
+      writing = false
+    }
+  })
+
   test('a scan commit is normalized, written, then shown', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
     publishResults(normalizeResults([{ key: 'snapshot' }]))
