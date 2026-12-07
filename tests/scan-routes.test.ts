@@ -53,22 +53,22 @@ async function postScan(body?: unknown) {
   return { ...answer, started }
 }
 
-function seedTwoTitles() {
-  seedResults([
+async function seedTwoTitles() {
+  await seedResults([
     seasonResult({ arr: 'Sonarr', library_key: 'Sonarr:item1', title: 'One', season: 1 }),
     seasonResult({ arr: 'Sonarr', library_key: 'Sonarr:item2', title: 'Two', season: 1 }),
   ])
 }
 
 test('a manual scan request naming a library key scans only that title', async () => {
-  seedTwoTitles()
+  await seedTwoTitles()
   const answer = await postScan({ library_key: 'Sonarr:item2' })
   assert.equal(answer.status, 200)
   assert.deepEqual(answer.started, [{ trigger: 'manual', scope: { sonarrIds: [2] } }])
 })
 
 test('a manual scan request without a library key scans the whole library', async () => {
-  seedTwoTitles()
+  await seedTwoTitles()
   for (const body of [undefined, {}]) {
     const answer = await postScan(body)
     assert.equal(answer.status, 200)
@@ -77,7 +77,7 @@ test('a manual scan request without a library key scans the whole library', asyn
 })
 
 test('a malformed or unknown library key is refused and starts no scan', async () => {
-  seedTwoTitles()
+  await seedTwoTitles()
   for (const [libraryKey, status] of [
     ['nonsense', 400],
     [42, 400],
@@ -183,7 +183,11 @@ test('the status reads the last run and stale settings from a saved results file
     [currentSignatures(), false],
     [{ assessment: 'settings of an older version' }, true],
   ] as const) {
-    commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', settings)
+    await commitResults(
+      [seasonResult({ library_key: 'Sonarr:item1', season: 1 })],
+      '2026-03-04T05:06:07.000Z',
+      settings,
+    )
     const text = readFileSync(RESULTS_FILE, 'utf8')
     const results = text.indexOf('"results":[')
     assert.ok(text.indexOf('"last_run"') < results, 'The last run and settings are saved ahead of the results')
@@ -194,7 +198,7 @@ test('the status reads the last run and stale settings from a saved results file
     assert.equal(status.last_run, '2026-03-04T05:06:07.000Z')
     assert.equal(status.settings_changed, changed)
   }
-  seedResults([])
+  await seedResults([])
 })
 
 test('the status reads a results file saved with its results ahead of the last run', async () => {
@@ -204,7 +208,7 @@ test('the status reads a results file saved with its results ahead of the last r
   const status = await getStatus()
   assert.equal(status.last_run, '2025-12-31T00:00:00.000Z')
   assert.equal(status.settings_changed, true, 'Results saved without settings predate the settings now saved')
-  seedResults([])
+  await seedResults([])
 })
 
 test('the status reports no last run and nothing to refresh before the first scan, and the scan once it commits', async () => {
@@ -213,25 +217,25 @@ test('the status reports no last run and nothing to refresh before the first sca
   assert.equal(cold.last_run, null)
   assert.equal(cold.settings_changed, false)
   assert.equal(typeof cold.results_revision, 'string')
-  commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-05-06T07:08:09.000Z', {
+  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-05-06T07:08:09.000Z', {
     assessment: 'settings of an older version',
   })
   const scanned = await getStatus()
   assert.equal(scanned.last_run, '2026-05-06T07:08:09.000Z')
   assert.equal(scanned.settings_changed, true)
   assert.notEqual(scanned.results_revision, cold.results_revision)
-  seedResults([])
+  await seedResults([])
 })
 
 test('the status follows rule and release-change edits, settings saves, and results replaced outside the app', async () => {
   const config = loadConfig()
   try {
     const season = seasonResult({ library_key: 'Sonarr:item1', season: 1 })
-    commitResults([season], '2026-06-01T00:00:00.000Z', currentSignatures())
+    await commitResults([season], '2026-06-01T00:00:00.000Z', currentSignatures())
     const before = await getStatus()
     assert.equal(before.settings_changed, false)
 
-    setExclusion('Sonarr:item1', 1, '', true)
+    await setExclusion('Sonarr:item1', 1, '', true)
     const ruled = await getStatus()
     assert.notEqual(ruled.results_revision, before.results_revision, 'An ignore rule changes what readers see')
     assert.equal(ruled.last_run, '2026-06-01T00:00:00.000Z')
@@ -260,9 +264,9 @@ test('the status follows rule and release-change edits, settings saves, and resu
     assert.notEqual(outside.results_revision, saved.results_revision)
   } finally {
     saveSettings({ tracker_mode: config.tracker_mode })
-    setExclusion('Sonarr:item1', 1, '', false)
+    await setExclusion('Sonarr:item1', 1, '', false)
     rmSync(RELEASE_CHANGES_FILE, { force: true })
-    seedResults([])
+    await seedResults([])
   }
 })
 

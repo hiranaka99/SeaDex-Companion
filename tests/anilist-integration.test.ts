@@ -229,15 +229,15 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
       sources.set(id, seadexEntry([candidate], { url: `https://seadex.moe/${id}` }))
     }
     setState({ running: false, error: null })
-    seedResults([])
+    await seedResults([])
     await createScanService({
       localItems: async () => [item],
       seadexBest: async () => sources,
       loadUserRules: () => ({ mappings: {}, season_mappings: { 'Sonarr:item1:2': [100] }, exclusions: [] }),
       anilist,
-      recordReleaseChanges: () => {},
+      recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
-      recordScanHistory: (comparison, at) => buildScanHistoryEntry(comparison, at),
+      recordScanHistory: async (comparison, at) => buildScanHistoryEntry(comparison, at),
     }).run(DEFAULT_CONFIG)
     const results = currentResults().results
     assert.equal(getState().error, null)

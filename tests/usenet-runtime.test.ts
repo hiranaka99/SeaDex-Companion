@@ -276,7 +276,7 @@ test('changed Usenet eligibility sweeps the saved results again, and an unrelate
     if (saved) fs.writeFileSync(RESULTS_FILE, saved)
     else fs.rmSync(RESULTS_FILE, { force: true })
   })
-  commitResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
+  await commitResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
   const torrents = config({
     sabnzbd_url: 'http://sab.test:8080/',
     sabnzbd_key: 'sab-key',
@@ -311,9 +311,9 @@ test('a season restored after the last scan is swept again without a rescan', as
   // Saved while the season was ignored, by a version that stored the flag with the results.
   const ignored = { ...result([release(HASH)]), library_key: 'Sonarr:item1', season: 1, excluded: true }
   fs.writeFileSync(RESULTS_FILE, JSON.stringify({ results: [ignored], last_run: '2026-11-27T00:00:00Z' }))
-  setExclusion('Sonarr:item1', 1, '', true)
+  await setExclusion('Sonarr:item1', 1, '', true)
   assert.equal(committedResults().results[0].excluded, true)
-  setExclusion('Sonarr:item1', 1, '', false)
+  await setExclusion('Sonarr:item1', 1, '', false)
   assert.equal(committedResults().results[0].excluded, false, 'the rules decide, not the saved flag')
 
   const torrents = config({

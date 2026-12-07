@@ -577,7 +577,7 @@ test('the search status reports eligible and pending sources and the latest summ
   )
   await until(() => hashLookups(fake).length === 1 && !usenetPrefetchProgress().running)
   const results = [...searched, privateRow('Gamma'), fallback.row, unknownHash.row]
-  seedResults(results)
+  await seedResults(results)
   t.after(() => seedResults([]))
   fake.calls.length = 0
 

@@ -4,7 +4,7 @@ import { errorMessage } from '../shared/errors.js'
 import { ANILIST, fetchWithTimeout, scanRequests, sleep as httpSleep } from './http.js'
 import { log } from './logging.js'
 import { CACHE_FILE } from './paths.js'
-import { writeJsonAtomic } from './persistence.js'
+import { writeJsonAtomic, writeJsonAtomicAsync } from './persistence.js'
 import type { SeasonMatch } from './season-layout.js'
 import type { ChainEntry, ChainPart, JsonObject } from './types.js'
 
@@ -93,8 +93,16 @@ export interface AniList {
   cachedTitles(ids: readonly number[]): string[]
   /** Entry count and validity of the cache (detects corrupt disk JSON before first read). */
   cacheInfo(): AniListCacheInfo
-  /** Cancels pending flush timer and atomically writes dirty metadata; returns whether anything was written. */
+  /**
+   * Cancels pending flush timer and atomically writes dirty metadata before returning, as a graceful shutdown
+   * needs; returns whether anything was written.
+   */
   flush(): boolean
+  /**
+   * Cancels pending flush timer and atomically writes dirty metadata off the event loop, as the debounce and a
+   * scan's end do; resolves with whether anything was written. A failed write rejects and keeps the metadata dirty.
+   */
+  save(): Promise<boolean>
   /** Cancels pending timer, clears in-memory cache, writes `{}` when disk-backed; returns cleared count. */
   clear(): number
   /** Cancels pending timer without writing (used when a runtime is replaced). */
@@ -102,7 +110,7 @@ export interface AniList {
 }
 
 /** Narrow scan-facing interface accepted by `ScanDependencies.anilist`. */
-export type AniListScanner = Pick<AniList, 'warm' | 'resolveTitle' | 'flush'>
+export type AniListScanner = Pick<AniList, 'warm' | 'resolveTitle' | 'save'>
 
 // ---------------------------------------------------------------------------
 // Internal source adapters (GraphQL over fetch vs offline snapshot map)
@@ -342,6 +350,7 @@ interface CacheStore {
   markDirty(): void
   info(): AniListCacheInfo
   flush(): boolean
+  save(): Promise<boolean>
   clear(): number
   discard(): void
 }
@@ -389,16 +398,27 @@ function createFileStore(filePath: string): CacheStore {
     return true
   }
 
+  async function save(): Promise<boolean> {
+    clearTimer()
+    if (!dirty || !entries) return false
+    dirty = false
+    try {
+      // The entries as they stand when the write's turn comes; a clear or shutdown flush made meanwhile wins.
+      const written = (await writeJsonAtomicAsync(filePath, () => entries ?? undefined)) !== null
+      if (written) valid = true
+      return written
+    } catch (error) {
+      dirty = true
+      throw error
+    }
+  }
+
   return {
     data: ensureLoaded,
     markDirty() {
       dirty = true
       flushTimer ??= setTimeout(() => {
-        try {
-          flush()
-        } catch (error) {
-          log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`)
-        }
+        save().catch((error: unknown) => log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`))
       }, CACHE_FLUSH_DELAY_MS)
       flushTimer.unref?.()
     },
@@ -407,6 +427,7 @@ function createFileStore(filePath: string): CacheStore {
       return { entries: Object.keys(current).length, valid }
     },
     flush,
+    save,
     clear() {
       const cleared = Object.keys(ensureLoaded()).length
       clearTimer()
@@ -430,6 +451,7 @@ function createMemoryStore(): CacheStore {
     markDirty() {},
     info: () => ({ entries: Object.keys(entries).length, valid: true }),
     flush: () => false,
+    save: () => Promise.resolve(false),
     clear() {
       const cleared = Object.keys(entries).length
       entries = {}
@@ -860,6 +882,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
 
     cacheInfo: () => store.info(),
     flush: () => store.flush(),
+    save: () => store.save(),
     clear: () => store.clear(),
     discard: () => store.discard(),
   }

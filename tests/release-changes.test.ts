@@ -57,10 +57,10 @@ const result = (overrides: SeasonFields = {}): ResultItem =>
     }),
   ]).map(item => ({ ...item, ...(overrides.unseen_changes ? { unseen_changes: overrides.unseen_changes } : {}) }))[0]
 const alternative = release({ kind: 'alt', releaseGroup: 'Group B', info_hashes: ['b'.repeat(40)] })
-const fixture = (run: (file: string) => void) => {
+const fixture = async (run: (file: string) => void | Promise<void>) => {
   const dir = mkdtempSync(join(tmpdir(), 'seadex-release-changes-'))
   try {
-    run(join(dir, 'changes.json'))
+    await run(join(dir, 'changes.json'))
   } finally {
     assert.equal(
       resolve(dir).startsWith(resolve(tmpdir()) + '\\') || resolve(dir).startsWith(resolve(tmpdir()) + '/'),
@@ -189,7 +189,7 @@ test('a part without SeaDex notes reads the same in results saved before part re
 })
 
 test('history and unseen changes keep the same before/after data after a later scan', () =>
-  fixture(file => {
+  fixture(async file => {
     const historyFile = file + '.history'
     const previousNote = 'Use the weekly releases.\nThe specials are separate.'
     const currentNote = 'Use the season batch.\nThe specials are separate.'
@@ -220,10 +220,10 @@ test('history and unseen changes keep the same before/after data after a later s
       releases: current.releases,
       parts: [{ key: 'Cour 1', notes: 'Final guidance' }, { key: 'Cour 2' }],
     })
-    recordReleaseChanges(compareScans([previous], [current]), file, '2026-11-18T10:00:00Z')
-    recordScanHistory(compareScans([previous], [current]), '2026-11-18T10:00:00Z', historyFile)
-    recordReleaseChanges(compareScans([current], [later]), file, '2026-11-18T11:00:00Z')
-    recordScanHistory(compareScans([current], [later]), '2026-11-18T11:00:00Z', historyFile)
+    await recordReleaseChanges(compareScans([previous], [current]), file, '2026-11-18T10:00:00Z')
+    await recordScanHistory(compareScans([previous], [current]), '2026-11-18T10:00:00Z', historyFile)
+    await recordReleaseChanges(compareScans([current], [later]), file, '2026-11-18T11:00:00Z')
+    await recordScanHistory(compareScans([current], [later]), '2026-11-18T11:00:00Z', historyFile)
     const oldHistory = loadScanHistory(historyFile)[1].changes[0]
     assert.equal(oldHistory.type, 'resolved')
     const [replacement, editedNote, addedNote] = oldHistory.release_changes!
@@ -243,100 +243,100 @@ test('history and unseen changes keep the same before/after data after a later s
   }))
 
 test('first scan establishes a baseline and unseen events survive unchanged scans and reloads', () =>
-  fixture(file => {
+  fixture(async file => {
     const old = result(),
       next = result({ releases: [release(), alternative] })
-    recordReleaseChanges(compareScans([], [old]), file)
+    await recordReleaseChanges(compareScans([], [old]), file)
     assert.deepEqual(withReleaseChanges([old], file)[0].unseen_changes, [])
-    recordReleaseChanges(compareScans([old], [next]), file, '2026-11-04T12:00:00.000Z')
+    await recordReleaseChanges(compareScans([old], [next]), file, '2026-11-04T12:00:00.000Z')
     const saved = readFileSync(file, 'utf8')
-    recordReleaseChanges(compareScans([next], [next]), file)
+    await recordReleaseChanges(compareScans([next], [next]), file)
     assert.equal(readFileSync(file, 'utf8'), saved)
     assert.equal(withReleaseChanges([next], file)[0].unseen_changes?.length, 1)
     assert.equal(Object.keys(loadReleaseChanges(file)).length, 1)
   }))
 
 test('a scan keeps the stored list of every season it adds nothing to', () =>
-  fixture(file => {
+  fixture(async file => {
     const second = { key: 'Sonarr:2:1:Group A', library_key: 'Sonarr:item2', anilist_id: 2 }
     const old = [result(), result(second)]
     const next = old.map(item => ({ ...item, releases: [release(), alternative] }))
-    recordReleaseChanges(compareScans(old, next), file)
+    await recordReleaseChanges(compareScans(old, next), file)
     const before = loadReleaseChanges(file)
     const newest = [result({ releases: [release({ quality: '2160p' }), alternative] }), next[1]]
-    recordReleaseChanges(compareScans(next, newest), file)
+    await recordReleaseChanges(compareScans(next, newest), file)
     const after = loadReleaseChanges(file)
     assert.equal(after[releaseResultIdentity(newest[0])].length, 2)
     assert.equal(after[releaseResultIdentity(newest[1])], before[releaseResultIdentity(next[1])])
   }))
 
 test('reviewing a snapshot never clears events from a later scan, and unchanged scans stay reviewed', () =>
-  fixture(file => {
+  fixture(async file => {
     const old = result(),
       next = result({ releases: [release(), alternative] })
-    recordReleaseChanges(compareScans([old], [next]), file)
+    await recordReleaseChanges(compareScans([old], [next]), file)
     const seen = withReleaseChanges([next], file)[0].unseen_changes!.map(change => change.id)
     const newest = result({ releases: [release({ quality: '2160p' }), alternative] })
-    recordReleaseChanges(compareScans([next], [newest]), file)
-    assert.equal(reviewReleaseChanges(seen, file), 1)
+    await recordReleaseChanges(compareScans([next], [newest]), file)
+    assert.equal(await reviewReleaseChanges(seen, file), 1)
     const remaining = withReleaseChanges([newest], file)[0].unseen_changes!
     assert.equal(remaining.length, 1)
     assert.match(remaining[0].description, /2160p/)
-    assert.equal(reviewReleaseChanges(seen, file), 0)
+    assert.equal(await reviewReleaseChanges(seen, file), 0)
     assert.equal(
-      reviewReleaseChanges(
+      await reviewReleaseChanges(
         remaining.map(change => change.id),
         file,
       ),
       1,
     )
-    recordReleaseChanges(compareScans([newest], [newest]), file)
+    await recordReleaseChanges(compareScans([newest], [newest]), file)
     assert.deepEqual(withReleaseChanges([newest], file)[0].unseen_changes, [])
   }))
 
 test('undoing a review restores exactly the reviewed changes, once, beside newer ones', () =>
-  fixture(file => {
+  fixture(async file => {
     const old = result(),
       next = result({ releases: [release(), alternative] })
-    recordReleaseChanges(compareScans([old], [next]), file)
+    await recordReleaseChanges(compareScans([old], [next]), file)
     const reviewed = withReleaseChanges([next], file)[0].unseen_changes!
     const newest = result({ releases: [release({ quality: '2160p' }), alternative] })
-    recordReleaseChanges(compareScans([next], [newest]), file)
+    await recordReleaseChanges(compareScans([next], [newest]), file)
     assert.equal(
-      reviewReleaseChanges(
+      await reviewReleaseChanges(
         reviewed.map(change => change.id),
         file,
       ),
       1,
     )
     const entries = reviewed.map(change => ({ key: releaseResultIdentity(newest), change }))
-    assert.equal(restoreReleaseChanges(entries, file), 1)
-    assert.equal(restoreReleaseChanges(entries, file), 0, 'A repeated undo adds nothing twice')
+    assert.equal(await restoreReleaseChanges(entries, file), 1)
+    assert.equal(await restoreReleaseChanges(entries, file), 0, 'A repeated undo adds nothing twice')
     const unseen = withReleaseChanges([newest], file)[0].unseen_changes!
     assert.equal(unseen.length, 2, 'The newer change stays and the reviewed one comes back')
     assert.ok(unseen.some(change => change.id === reviewed[0].id))
   }))
 
 test('the library marks changes reviewed and undoes it as the server does, keeping every other title as it was', () =>
-  fixture(file => {
+  fixture(async file => {
     const old = [result(), result({ key: 'Sonarr:2:1:Group A', library_key: 'Sonarr:item2', anilist_id: 2 })]
     const next = old.map(item => ({ ...item, releases: [release(), alternative] }))
-    recordReleaseChanges(compareScans(old, next), file, '2026-01-01T00:00:00.000Z')
+    await recordReleaseChanges(compareScans(old, next), file, '2026-01-01T00:00:00.000Z')
     const newest = next.map(item => ({ ...item, releases: [release({ quality: '2160p' }), alternative] }))
-    recordReleaseChanges(compareScans(next, newest), file, '2026-01-02T00:00:00.000Z')
+    await recordReleaseChanges(compareScans(next, newest), file, '2026-01-02T00:00:00.000Z')
     const shown = withReleaseChanges(newest, file)
     const [first, second] = shown.map(item => item.unseen_changes!)
     assert.deepEqual([first.length, second.length], [2, 2])
 
     const ids = [first[0].id]
-    reviewReleaseChanges(ids, file)
+    await reviewReleaseChanges(ids, file)
     const reviewed = withChangesReviewed(shown, ids)
     assert.deepEqual(reviewed, withReleaseChanges(newest, file), 'The shown results match what the server reads')
     assert.equal(reviewed[1], shown[1], 'A title with no reviewed change keeps its result')
     assert.equal(withChangesReviewed(reviewed, ids), reviewed, 'Reviewing nothing new keeps the results')
 
     const entries = [{ key: releaseResultIdentity(shown[0]), change: first[0] }]
-    restoreReleaseChanges(entries, file)
+    await restoreReleaseChanges(entries, file)
     const restored = withChangesRestored(reviewed, entries)
     assert.deepEqual(restored, withReleaseChanges(newest, file), 'Undo puts the change back where the server does')
     assert.deepEqual(restored, shown)
@@ -345,26 +345,26 @@ test('the library marks changes reviewed and undoes it as the server does, keepi
   }))
 
 test('a title re-added under a new item ID keeps the release changes it had not reviewed', () =>
-  fixture(file => {
+  fixture(async file => {
     const old = result(),
       next = result({ releases: [release(), alternative] })
-    recordReleaseChanges(compareScans([old], [next]), file)
+    await recordReleaseChanges(compareScans([old], [next]), file)
     const unseen = withReleaseChanges([next], file)[0].unseen_changes!
     const readded = result({ library_key: 'Sonarr:item2', releases: [release(), alternative] })
-    recordReleaseChanges(compareScans([next], [readded]), file)
+    await recordReleaseChanges(compareScans([next], [readded]), file)
     assert.deepEqual(withReleaseChanges([readded], file)[0].unseen_changes, unseen)
     assert.deepEqual(Object.keys(loadReleaseChanges(file)), [releaseResultIdentity(readded)])
   }))
 
 test('removed titles and cleared scan baselines prune stale events; malformed storage recovers', () =>
-  fixture(file => {
+  fixture(async file => {
     const old = result(),
       next = result({ releases: [release(), alternative] })
-    recordReleaseChanges(compareScans([old], [next]), file)
-    recordReleaseChanges(compareScans([], [next]), file)
+    await recordReleaseChanges(compareScans([old], [next]), file)
+    await recordReleaseChanges(compareScans([], [next]), file)
     assert.deepEqual(loadReleaseChanges(file), {})
-    recordReleaseChanges(compareScans([old], [next]), file)
-    recordReleaseChanges(compareScans([next], []), file)
+    await recordReleaseChanges(compareScans([old], [next]), file)
+    await recordReleaseChanges(compareScans([next], []), file)
     assert.deepEqual(loadReleaseChanges(file), {})
     writeFileSync(
       file,

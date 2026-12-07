@@ -15,6 +15,7 @@ import { LAUNCHER_ENV, READY_MESSAGE, RESTART_EXIT_CODE } from './launcher.js'
 import { libraryRoutes } from './library-routes.js'
 import { onRestartRequest } from './lifecycle.js'
 import { log } from './logging.js'
+import { settleJsonWrites } from './persistence.js'
 import { anilistRuntime } from './anilist.js'
 import { DATA_DIR, STATIC_DIR } from './paths.js'
 import { committedResults } from './current-results.js'
@@ -150,10 +151,12 @@ function main(): void {
       process.exit(restart ? RESTART_EXIT_CODE : 1)
     }, 10_000)
     deadline.unref()
-    closeServer(server, error => {
-      clearTimeout(deadline)
+    const finish = async (error?: Error) => {
       if (error) log('ERROR', `Shutdown failed: ${error.message}`)
       else log('INFO', 'Server stopped')
+      // Results, rules, release changes and history written in the background land before the process exits.
+      await settleJsonWrites()
+      clearTimeout(deadline)
       try {
         downloadJobs.flush()
       } catch (error) {
@@ -166,7 +169,8 @@ function main(): void {
       }
       const usenetSaved = usenet.flush()
       process.exit(restart ? RESTART_EXIT_CODE : error || !usenetSaved ? 1 : 0)
-    })
+    }
+    closeServer(server, error => void finish(error))
   }
   if (process.env[LAUNCHER_ENV] === '1') onRestartRequest(() => shutdown('restart', true))
   process.once('SIGINT', () => shutdown('SIGINT'))
