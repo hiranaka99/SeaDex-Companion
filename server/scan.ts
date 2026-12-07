@@ -461,6 +461,7 @@ async function performScan(
         outOfScope: loaded.outOfScope,
         results: committed,
         sourceErrors,
+        tags: loaded.tags,
       })
     } catch (error) {
       log(

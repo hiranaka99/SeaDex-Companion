@@ -357,3 +357,86 @@ test('removing the tags clears them from every title and nothing else', async ()
   const failed = await withFetch(failing, () => removeArrTags(config()))
   assert.deepEqual(Object.keys(failed.errors).sort(), ['Radarr', 'Sonarr'])
 })
+
+test("a scan's tag sync reuses the tags the scan loaded instead of reading them again", async () => {
+  const calls: Call[] = []
+  const movie: LocalItem = { arr: 'Radarr', id: 3, title: 'Movie', tags: [], seasons: {} }
+  const movieResult: ResultItem = {
+    ...season('best', { arr: 'Radarr', season: 0 }),
+    key: 'Radarr:3:0',
+    library_key: 'Radarr:item3',
+  }
+  await withFetch(serve({ radarr: [{ id: 4, label: 'seadex-best' }] }, calls), () =>
+    syncArrTags(config(), {
+      items: [show(1), show(2, [5]), movie],
+      outOfScope: [],
+      results: [forShow(1, season('best')), forShow(2, season('upgrade')), movieResult],
+      sourceErrors: {},
+      tags: { sonarr: new Map([['seadex-best', 5]]) },
+    }),
+  )
+  assert.equal(
+    calls.some(call => call.method === 'GET' && call.route === 'sonarr/api/v3/tag'),
+    false,
+    'Sonarr, whose tags the scan loaded, is not asked for them again',
+  )
+  assert.equal(
+    calls.filter(call => call.method === 'GET' && call.route === 'radarr/api/v3/tag').length,
+    1,
+    'Radarr, whose tags the scan did not load, is asked once',
+  )
+  assert.deepEqual(
+    writes(calls).filter(([, route]) => String(route).startsWith('sonarr')),
+    [
+      ['PUT', 'sonarr/api/v3/series/editor', { seriesIds: [1], tags: [5], applyTags: 'add' }],
+      ['PUT', 'sonarr/api/v3/series/editor', { seriesIds: [2], tags: [5], applyTags: 'remove' }],
+      ['POST', 'sonarr/api/v3/tag', { label: 'seadex-upgradable' }],
+      ['PUT', 'sonarr/api/v3/series/editor', { seriesIds: [2], tags: [70], applyTags: 'add' }],
+    ],
+    'A tag the scan did not know of is still created',
+  )
+  assert.deepEqual(
+    writes(calls).filter(([, route]) => String(route).startsWith('radarr')),
+    [['PUT', 'radarr/api/v3/movie/editor', { movieIds: [3], tags: [4], applyTags: 'add' }]],
+  )
+})
+
+/** Serves like `serve`, each request taking a moment, and records the most instances it saw waiting at once. */
+function slowServe(tags: Record<string, JsonObject[]>, calls: Call[], titles: Record<string, JsonObject[]> = {}) {
+  const base = serve(tags, calls, titles)
+  const waiting = new Map<string, number>()
+  const seen = { most: 0 }
+  const handler = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const host = new URL(String(input)).host
+    waiting.set(host, (waiting.get(host) || 0) + 1)
+    seen.most = Math.max(seen.most, [...waiting.values()].filter(Boolean).length)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    waiting.set(host, waiting.get(host)! - 1)
+    return base(input, init)
+  }) as typeof fetch
+  return { handler, seen }
+}
+
+test('instances sync and remove their status tags at the same time', async () => {
+  const movie: LocalItem = { arr: 'Radarr', id: 3, title: 'Movie', tags: [], seasons: {} }
+  const movieResult: ResultItem = {
+    ...season('best', { arr: 'Radarr', season: 0 }),
+    key: 'Radarr:3:0',
+    library_key: 'Radarr:item3',
+  }
+  const tags = { sonarr: [{ id: 5, label: 'seadex-best' }], radarr: [{ id: 4, label: 'seadex-best' }] }
+  const syncing = slowServe(tags, [])
+  await withFetch(syncing.handler, () =>
+    syncArrTags(config(), {
+      items: [show(1), movie],
+      outOfScope: [],
+      results: [forShow(1, season('best')), movieResult],
+      sourceErrors: {},
+    }),
+  )
+  assert.equal(syncing.seen.most, 2, 'Sonarr and Radarr are tagged together')
+  const removing = slowServe(tags, [], { sonarr: [{ id: 1, tags: [5] }], radarr: [{ id: 3, tags: [4] }] })
+  const outcome = await withFetch(removing.handler, () => removeArrTags(config()))
+  assert.deepEqual(outcome, { removed: 2, errors: {} })
+  assert.equal(removing.seen.most, 2, 'Sonarr and Radarr are cleared together')
+})
