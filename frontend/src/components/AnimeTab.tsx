@@ -58,7 +58,6 @@ interface Props {
   onOpenConfig: () => void
   /** A scan notice shows above the library, so the toolbar does not stick to the top. */
   scanNoticeVisible: boolean
-  onResultsChanged: () => Promise<void>
   /** Shows a change to the results at once and makes it on the server; see the library data hook. */
   onChangeResults: ChangeResults
   /** Opens the library with one status filter, e.g. from a scan history total. */
@@ -247,7 +246,6 @@ function AnimeTab({
   onReloadResults,
   onOpenConfig,
   scanNoticeVisible,
-  onResultsChanged,
   onChangeResults,
   filterRequest,
 }: Props) {
@@ -959,7 +957,7 @@ function AnimeTab({
                   onOpened={onResultOpened}
                   group={group}
                   config={config}
-                  onRulesChanged={onResultsChanged}
+                  onChangeResults={onChangeResults}
                   onRescan={onRescanTitle}
                   reviewingChanges={reviewingChanges}
                   onReviewChanges={handleReviewChanges}

@@ -11,6 +11,7 @@ import { currentResults, resultsRevision } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RELEASE_CHANGES_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
+import { withIgnoreRule } from '../frontend/src/ignore-rules.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import { seasonPart } from '../shared/season-parts.js'
 import type { ReleaseChange, Release, ResultItem } from '../shared/contracts.js'
@@ -117,6 +118,51 @@ test('ignoring and restoring a whole season through the route matches a full rea
   assert.equal(restored[2].excluded, false)
   for (const index of [0, 1, 3]) assert.equal(restored[index], before[index], `Result ${index} keeps its object`)
   assert.deepEqual(restored, readAfresh())
+})
+
+test('ignoring and restoring through the route answers with the results revisions before and after the rule', async () => {
+  start()
+  for (const [season, part, excluded] of [
+    [1, 'Cour 2', true],
+    [1, 'Cour 2', false],
+    [null, '', true],
+    [null, '', false],
+  ] as const) {
+    const revision = resultsRevision()
+    const library_key = season === null ? 'Radarr:item12' : 'Sonarr:item10'
+    assert.deepEqual((await post('/api/exclusions', { library_key, season, part, excluded })).body, {
+      ok: true,
+      excluded,
+      previous_results_revision: revision,
+      results_revision: resultsRevision(),
+    })
+    assert.notEqual(resultsRevision(), revision, 'The revision moves with the rule')
+  }
+})
+
+test('the library ignores and restores a season or part as the server does, keeping every other title as it was', async () => {
+  start()
+  for (const [libraryKey, season, part, ignored, touched] of [
+    ['Sonarr:item10', 1, 'Cour 2', true, 0],
+    ['Sonarr:item10', 1, '', true, 0],
+    ['Sonarr:item10', 1, 'Cour 2', false, 0],
+    ['Sonarr:item10', 1, '', false, 0],
+    ['Radarr:item12', null, '', true, 3],
+    ['Radarr:item12', null, '', false, 3],
+  ] as const) {
+    const shown = currentResults().results
+    const patched = withIgnoreRule(shown, { libraryKey, season, part, ignored })
+    await post('/api/exclusions', { library_key: libraryKey, season, part, excluded: ignored })
+    const label = `${ignored ? 'Ignoring' : 'Restoring'} ${libraryKey} ${part || 'season'}`
+    assert.deepEqual(patched, currentResults().results, `${label} shows what the server reads`)
+    for (const [index, result] of shown.entries())
+      if (index !== touched) assert.equal(patched[index], result, `${label} keeps result ${index}`)
+    assert.equal(
+      withIgnoreRule(patched, { libraryKey, season, part, ignored }),
+      patched,
+      `${label} again changes nothing`,
+    )
+  }
 })
 
 test('reviewing and restoring a change through the routes reads only its season again', async () => {

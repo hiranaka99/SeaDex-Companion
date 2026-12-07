@@ -456,10 +456,11 @@
       }
     },
     {
-      // The ignore rules mark the part records. The season scope's `parts` are the layout's, and the Usenet runtime's its
-      // own components.
+      // The ignore rules mark the part records, on the server and in the library as it shows a rule at once. The season
+      // scope's `parts` are the layout's, and the Usenet runtime's its own components.
       "files": [
         "server/user-rules.ts",
+        "frontend/src/ignore-rules.ts",
         "server/season-scope.ts",
         "server/usenet-runtime.ts"
       ],

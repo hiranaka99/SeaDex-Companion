@@ -20,6 +20,8 @@ import SeasonBadge from './SeasonBadge'
 import LibrarySizeChange from './LibrarySizeChange'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
+import { withIgnoreRule } from '../ignore-rules'
+import type { ChangeResults } from '../useLibraryData'
 import { STATUS_PRESENTATION } from '../status-presentation'
 import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
@@ -30,7 +32,8 @@ interface CardProps {
   onOpened?: () => void
   group: GroupedCard
   config: Config | null
-  onRulesChanged: () => Promise<void>
+  /** Shows a change to the results at once and makes it on the server; see the library data hook. */
+  onChangeResults: ChangeResults
   /** Rescans the title a library key names. */
   onRescan: (libraryKey: string) => void
   reviewingChanges: boolean
@@ -45,7 +48,7 @@ function Card({
   onOpened,
   group,
   config,
-  onRulesChanged,
+  onChangeResults,
   onRescan,
   reviewingChanges,
   onReviewChanges,
@@ -188,8 +191,12 @@ function Card({
     const id = `${season.key}:${part || '*'}`
     setRuleBusy(id)
     try {
-      await api.setExclusion(season.library_key, season.season, part, excluded)
-      await onRulesChanged()
+      // The rule shows at once; the server is told alongside.
+      const libraryKey = season.library_key
+      await onChangeResults(
+        shown => withIgnoreRule(shown, { libraryKey, season: season.season, part, ignored: excluded }),
+        () => api.setExclusion(libraryKey, season.season, part, excluded),
+      )
       toast.show(
         `${part || seasonLabel(season)} ${excluded ? 'ignored' : 'restored'} for bulk downloads and notifications`,
         'success',

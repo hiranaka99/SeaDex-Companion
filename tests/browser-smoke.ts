@@ -11,6 +11,7 @@ import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
   ConfigUpdate,
   PublicArrInstance,
+  ExclusionChange,
   PublicConfig,
   Release,
   ReleaseChange,
@@ -244,6 +245,10 @@ const changeReviewRequests: string[][] = []
 /** While set, the review route waits for it before answering. */
 let changeReviewHeld: Promise<void> | null = null
 const changeRestoreRequests: string[][] = []
+const exclusionRequests: { library_key: string; season: number | null; part: string; excluded: boolean }[] = []
+/** While set, the exclusions route waits for it before answering. */
+let exclusionHeld: Promise<void> | null = null
+let failExclusion = false
 let fixtureHistory: ScanHistoryEntry[] | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
@@ -748,6 +753,35 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         previous_results_revision: previous,
         results_revision: String(revision),
       } satisfies ReleaseChangeRestore
+    } else if (path === '/api/exclusions') {
+      const rule = body as (typeof exclusionRequests)[number]
+      exclusionRequests.push(rule)
+      await exclusionHeld
+      if (failExclusion) {
+        res.statusCode = 503
+        response = { error: 'Fixture rules unavailable' }
+      } else {
+        assert.ok(fixtureResults, 'Rules are set on fixture results')
+        // A rule on the whole season marks the season, and a rule on a part every part record of that label.
+        fixtureResults = served(fixtureResults).map(result =>
+          result.library_key === rule.library_key && (result.season || 0) === (rule.season || 0)
+            ? {
+                ...result,
+                ...(rule.part ? {} : { excluded: rule.excluded }),
+                parts: result.parts!.map(part =>
+                  part.label === rule.part ? { ...part, ignored: rule.excluded } : part,
+                ),
+              }
+            : result,
+        )
+        const previous = String(revision++)
+        response = {
+          ok: true,
+          excluded: rule.excluded,
+          previous_results_revision: previous,
+          results_revision: String(revision),
+        } satisfies ExclusionChange
+      }
     } else if (path === '/api/downloads')
       response = {
         ok: true,
@@ -2755,6 +2789,88 @@ try {
       'Not on SeaDex',
       'Unavailable cours remain in the overview',
     )
+
+    // Ignore and Restore for bulk show at once and send one request: neither the click nor the next status poll reads
+    // the results, the downloads or free space again.
+    const thirdSeason = `document.querySelectorAll('.details-season-disclosure')[2]`
+    const ignoreCour = `${thirdSeason}.querySelector('[aria-label="Ignore Cour 1 for bulk downloads and notifications"]')`
+    const courIgnored = (ignored: boolean) =>
+      `${ignoreCour}.getAttribute('aria-pressed') === '${ignored}' && ${ignoreCour}.textContent === '${ignored ? 'Cour 1 ignored for bulk' : 'Ignore Cour 1 for bulk'}'`
+    const toastSays = (text: string) =>
+      `[...document.querySelectorAll('[role="status"], [role="alert"]')].some(toast => toast.textContent.includes(${JSON.stringify(text)}))`
+    // Download progress keeps its own 3-second poll, which showing the tab also fires, so it is not counted here.
+    const ruleReads = ['/api/exclusions', '/api/results', '/api/download-space']
+    const askedSinceRule = (start: number) =>
+      ruleReads.map(path => apiRequests.slice(start).filter(request => request.path === path).length)
+    await evaluate(
+      `(() => { const cour = ${thirdSeason}.querySelector('.details-cour'); if (!cour.open) cour.querySelector('summary').click() })()`,
+    )
+    await wait(ignoreCour)
+    let answerRule!: () => void
+    exclusionHeld = new Promise<void>(resolve => {
+      answerRule = resolve
+    })
+    let ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(courIgnored(true))
+    assert.equal(
+      apiRequests.slice(ruleRequestsBefore).find(request => request.path === '/api/exclusions')?.answered,
+      false,
+      'The cour shows ignored before the server answers',
+    )
+    answerRule()
+    exclusionHeld = null
+    await wait(toastSays('Cour 1 ignored for bulk downloads and notifications'))
+    assert.deepEqual(exclusionRequests.at(-1), {
+      library_key: example.library_key,
+      season: 3,
+      part: 'Cour 1',
+      excluded: true,
+    })
+    await pollStatusNow()
+    assert.deepEqual(
+      askedSinceRule(ruleRequestsBefore),
+      [1, 0, 0],
+      'One ignore request, and no results or free-space read, across the next status poll',
+    )
+    assert.ok(await evaluate(courIgnored(true)), 'The cour stays ignored after the status poll')
+
+    ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(courIgnored(false))
+    await wait(toastSays('Cour 1 restored for bulk downloads and notifications'))
+    await pollStatusNow()
+    assert.deepEqual(
+      askedSinceRule(ruleRequestsBefore),
+      [1, 0, 0],
+      'One restore request, and no results or free-space read, across the next status poll',
+    )
+
+    // A refused rule is taken back without reading the results.
+    failExclusion = true
+    ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(`${toastSays('Could not update the exclusion')} && ${courIgnored(false)} && !${ignoreCour}.disabled`)
+    assert.deepEqual(askedSinceRule(ruleRequestsBefore), [1, 0, 0], 'A refused ignore is taken back without a reload')
+    failExclusion = false
+
+    // While a scan runs, other titles change under the rule, so the results are read again after it.
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    ruleRequestsBefore = apiRequests.length
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(courIgnored(true))
+    for (let attempt = 0; attempt < 150 && !askedSinceRule(ruleRequestsBefore)[1]; attempt++) await pause(20)
+    assert.ok(askedSinceRule(ruleRequestsBefore)[1] > 0, 'An ignore during a scan reads the results again')
+    assert.ok(await evaluate(courIgnored(true)), 'The results read again keep the cour ignored')
+    statusOverrides = {}
+    await pollStatusNow()
+    await wait(`!${ignoreCour}.disabled`)
+    await evaluate(`${ignoreCour}.click()`)
+    await wait(`${courIgnored(false)} && !${ignoreCour}.disabled`)
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
+    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+    console.log('PASS Ignore and Restore for bulk show at once with one request and no reads across the next poll')
     await key('Escape')
     // A single-part season whose only part SeaDex offers nothing for says why in its release details, and a cour
     // whose files have no recorded size claims no size change on the card or in bulk review.
