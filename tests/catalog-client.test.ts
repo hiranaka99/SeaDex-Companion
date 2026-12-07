@@ -270,8 +270,25 @@ test('catalog cancellation interrupts an in-flight request without retrying', as
   }
 })
 
-test('scan cancellation interrupts catalog backoff and preserves previous results', async () => {
+/** A library that loads until the scan stops it, and whether it was stopped. */
+function libraryUntilStopped() {
+  const library = {
+    stopped: false,
+    load: () =>
+      new Promise<never>((_resolve, reject) => {
+        const signal = scanRequests.getStore()!
+        signal.addEventListener('abort', () => {
+          library.stopped = true
+          reject(signal.reason)
+        })
+      }),
+  }
+  return library
+}
+
+test('scan cancellation interrupts catalog backoff and the library loading alongside, and preserves previous results', async () => {
   const before = getState()
+  const library = libraryUntilStopped()
   let waiting!: () => void,
     calls = 0
   const ready = new Promise<void>(resolve => {
@@ -290,7 +307,7 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
   })
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage }),
-    localItems: async () => assert.fail('Cancelled catalog must not start library loading'),
+    localItems: library.load,
     recordReleaseChanges: () => {},
     recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
@@ -303,6 +320,7 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
     assert.equal(cancelScan(), true)
     await pending
     assert.equal(calls, 1)
+    assert.equal(library.stopped, true, 'The library stops loading too')
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.deepEqual(currentResults(), previous)
     assert.equal(getState().cancelled, true)
@@ -314,8 +332,9 @@ test('scan cancellation interrupts catalog backoff and preserves previous result
   }
 })
 
-test('exhausted catalog retries preserve previous scan results and record useful failure details', async () => {
+test('exhausted catalog retries stop the library loading alongside, preserve previous scan results and record useful failure details', async () => {
   const before = getState()
+  const library = libraryUntilStopped()
   const client = fixture([
     () => {
       throw new TypeError('fetch failed')
@@ -324,7 +343,7 @@ test('exhausted catalog retries preserve previous scan results and record useful
   let history: ScanHistoryEntry | undefined
   const service = createScanService({
     seadexBest: () => seadexBest({ loadPage: client.loadPage }),
-    localItems: async () => assert.fail('Failed catalog must not start library loading'),
+    localItems: library.load,
     recordReleaseChanges: () => {},
     recordScanHistory: (comparison, runAt, _file, trigger, metadata) =>
       (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
@@ -334,6 +353,7 @@ test('exhausted catalog retries preserve previous scan results and record useful
     const previous = committedResults()
     await service.run(DEFAULT_CONFIG, 'scheduled')
     assert.equal(client.calls(), 3)
+    assert.equal(library.stopped, true, 'The library stops loading once the catalog fails')
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.deepEqual(currentResults(), previous)
     assert.equal(getState().running, false)
