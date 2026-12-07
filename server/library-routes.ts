@@ -1,6 +1,6 @@
 import { anilistRuntime } from './anilist.js'
 import { loadConfig } from './config.js'
-import { loadScanHistory } from './history.js'
+import { loadScanHistory, scanHistoryRevision } from './history.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
@@ -21,6 +21,8 @@ function requireIdleScan(): void {
 
 /** The library results, kept serialized and compressed per results revision. */
 const results = cachedJson()
+/** The scan history, kept serialized and compressed per history revision. */
+const history = cachedJson()
 
 export const libraryRoutes: Route[] = [
   route('GET', '/api/results', ({ response }) => {
@@ -31,7 +33,9 @@ export const libraryRoutes: Route[] = [
       () => ({ ...currentResults(), results_revision: revision }) satisfies ResultsResponse,
     )
   }),
-  route('GET', '/api/history', ({ response }) => sendJson(response, 200, { scans: loadScanHistory() })),
+  route('GET', '/api/history', ({ response }) =>
+    history.send(response, scanHistoryRevision(), () => ({ scans: loadScanHistory() })),
+  ),
   route('GET', '/api/anilist/search', async ({ response, url }) => {
     const query = String(url.searchParams.get('q') || '').trim()
     if (query.length < 2) throw new HttpError(400, 'Enter at least two characters')

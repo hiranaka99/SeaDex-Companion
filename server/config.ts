@@ -1,5 +1,5 @@
 import { isRecord } from '../shared/guards.js'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { arrBaseUrl } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
@@ -10,6 +10,8 @@ import {
   type EncryptedSecretsPayload,
   type SecretValues,
 } from './config-secrets.js'
+import { currentGeneration } from './config-generation.js'
+import { fileVersion } from './file-version.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { log } from './logging.js'
@@ -95,26 +97,27 @@ export function sabnzbdApiUrl(config: Config): string {
   return base ? `${base.replace(/\/api$/i, '')}/api` : ''
 }
 
-/** Identifies one version of a file on disk; empty when it does not exist. */
-function fileVersion(file: string): string {
-  try {
-    const stat = statSync(file)
-    return `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
-  } catch {
-    return ''
-  }
-}
-
 /**
  * The configuration as last read, kept until the configuration, the encryption key or the legacy secrets
  * file changes. The scheduler and most requests ask for it, and reading it means parsing and decrypting.
  */
 let loadedConfig: { version: string; config: Config } | null = null
 
+const configFilesVersion = (): string =>
+  [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
+
+/**
+ * Changes whenever the saved configuration may have changed: every save bumps the configuration generation, and
+ * a file replaced on disk, also while the server was stopped, changes its version.
+ */
+export function configRevision(): string {
+  return `${currentGeneration()}|${configFilesVersion()}`
+}
+
 /** The saved configuration. Every caller gets its own copy, so changing it never affects another reader. */
 export function loadConfig(): Config {
   // Taken before reading, so a file replaced during the read is read again next time.
-  const version = [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
+  const version = configFilesVersion()
   if (loadedConfig?.version !== version) loadedConfig = { version, config: readConfig() }
   return structuredClone(loadedConfig.config)
 }
