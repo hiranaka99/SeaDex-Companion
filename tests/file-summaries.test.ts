@@ -10,7 +10,7 @@ import { currentResults } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
-import { libraryRelease } from '../server/results-view.js'
+import { libraryRelease, libraryResult } from '../server/results-view.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -70,7 +70,6 @@ test('a torrent whose metadata has a missing or invalid size leaves its total un
         ],
       },
       { hash: 'b'.repeat(40), files: [{ name: 'Show - 03.mkv', length: 1.5 }] },
-      { hash: 'd'.repeat(40), files: [{ name: '', length: 10 }] },
     ],
   })
   assert.deepEqual(
@@ -78,9 +77,32 @@ test('a torrent whose metadata has a missing or invalid size leaves its total un
     [
       { total_bytes: null, file_count: 2 },
       { total_bytes: null, file_count: 1 },
-      { total_bytes: null, file_count: 1 },
     ],
   )
+})
+
+test('a file without a name leaves the torrent sized but unestimated, as with every file listed', () => {
+  const unnamed: Release = {
+    ...base,
+    size: 50,
+    info_hashes: [a],
+    torrent_available: true,
+    torrent_files: [
+      {
+        hash: a,
+        files: [
+          { name: '', length: 10 },
+          { name: 'Show - 01.mkv', length: 30 },
+        ],
+      },
+    ],
+  }
+  const [torrent] = libraryRelease(unnamed).torrent_files!
+  assert.deepEqual([torrent.total_bytes, torrent.file_count], [40, 2])
+  // The whole release is sized from its files' sizes alone; the download estimate still needs each file named.
+  assert.equal(wholeRelease(unnamed).size, 40)
+  assert.equal(estimateDownloads([{ release: unnamed, category: '' }]).approximate_torrents, 1)
+  assertParity([unnamed])
 })
 
 // ── Parity: a release reduced to its summaries and its season scope's files estimates as the full release does ──
@@ -280,6 +302,48 @@ test('the library upgrade summary unites the scopes of titles and split seasons 
   assert.deepEqual(summary(slim).download, { bytes: 12 * GiB + 3 + (2 * GiB + 1), unknown: 0 })
 })
 
+test('a result saved before results named their library title keeps every file named, as it has no manifest', () => {
+  const titled = libraryResult(seasonResult({ key: 'Sonarr:1:2', library_key: 'Sonarr:1', releases: [batch(2)] }))
+  const saved = libraryResult(
+    seasonResult({ key: 'Sonarr:1:2', releases: [batch(2), { ...batch(2), selected_files: undefined }] }),
+  )
+  assert.equal(titled.releases[0].torrent_files![0].scope_files?.length, 2)
+  assert.deepEqual(
+    saved.releases.map(release => release.torrent_files![0].scope_files),
+    [batch(2).torrent_files![0].files, batch(2).torrent_files![0].files],
+  )
+})
+
+test('a release whose file lists share a path names every file, so the path is counted once', () => {
+  const twice: Release = {
+    ...base,
+    info_hashes: [c, d],
+    torrent_available: true,
+    selected_files: ['Show - 01.mkv'],
+    torrent_files: [
+      {
+        hash: c,
+        files: [
+          { name: 'Show - 01.mkv', length: 10 },
+          { name: 'Extras/NCOP.mkv', length: 1 },
+        ],
+      },
+      {
+        hash: d,
+        files: [
+          { name: 'Show - 02.mkv', length: 10 },
+          { name: 'extras/ncop.mkv', length: 1 },
+        ],
+      },
+    ],
+  }
+  assert.deepEqual(
+    reduced(twice).torrent_files!.map(catalog => catalog.scope_files),
+    twice.torrent_files!.map(catalog => catalog.files),
+  )
+  assertParity([twice, { ...twice, selected_files: undefined }])
+})
+
 // ── The results the browser reads ──
 
 /** Reads `/api/results` as the browser does, uncompressed. */
@@ -307,6 +371,7 @@ test('the results the browser reads carry each file summary, while the results f
   seedResults([
     seasonResult({
       key: 'Sonarr:1:2',
+      library_key: 'Sonarr:1',
       arr: 'Sonarr',
       title: 'Show',
       season: 2,

@@ -61,8 +61,12 @@ The files of a listed release that one season, part or split season takes: its o
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **File summary**:
-The whole byte total and file count of one torrent or private source a release lists, worked out from its complete file list as the library results are projected for the browser, which carry it in place of that list, and never saved. The total is unknown when a file has no name or no valid size. Every download estimate, the whole release's size and a send's file count read these, and file names and sizes only for the season scope's files, so the browser needs no other file of the release.
+The whole byte total and file count of one torrent or private source a release lists, worked out from its complete file list as the library results are projected for the browser, which carry it in place of that list, and never saved. The total is unknown when a file has no valid size; a file without a name leaves the total known but the torrent unestimated, as a download estimate sizes a torrent's files by name. Every download estimate, the whole release's size and a send's file count read these, and file names and sizes only for the season scope's files, so the browser needs no other file of the release.
 _Avoid_: manifest (the complete file lists), torrent size (SeaDex's release size)
+
+**Title file manifest**:
+Every season of one library title with the complete file lists of its listed releases (torrents, private sources and selected files), read from the results of one results revision, each release named by its identity. Release details read what they inspect from it (the file list, per-file sizes, episode ranges, bundled specials and transfer names), as the library results carry only file summaries and season scopes. A result saved before results named their library title has none; the library results name every file of its releases instead.
+_Avoid_: file listing (a replay listing is something else), file summary (one list's total and count)
 
 **Bundled special**:
 A special that a listed release labels as one of Sonarr's (`S00E01`), taken along with the season's or part's own episodes. Of the seasons and parts that list the release, the one whose stretch of Sonarr's absolute numbering holds the special takes it (Eris the Goblin Slayer, absolute 17, goes with Mushoku Tensei Season 1's second part); a special without an absolute number, or one no stretch of theirs holds, goes with the last of them. It shows in the size of what is downloaded, but nothing is judged by it: not the download target, ownership, missing episodes, the per-episode size limit or whether an upgrade is available.

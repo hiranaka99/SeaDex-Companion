@@ -25,7 +25,7 @@ import type { ChangeResults } from '../useLibraryData'
 import { STATUS_PRESENTATION } from '../status-presentation'
 import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
-import { titleFiles } from '../title-files'
+import { titleFiles, titleKeysOf } from '../title-files'
 
 interface CardProps {
   active: boolean
@@ -183,8 +183,7 @@ function Card({
    */
   const preloadDetails = useCallback(() => {
     DetailsSeason.preload()
-    for (const libraryKey of new Set(group.seasons.flatMap(season => season.library_key ?? [])))
-      titleFiles.load(libraryKey)
+    for (const libraryKey of titleKeysOf(group.seasons)) titleFiles.load(libraryKey)
   }, [group.seasons])
   // Stable while the card's seasons are, so its season badges skip the card's other updates.
   const handleSeasonSelect = useCallback(

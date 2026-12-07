@@ -6,13 +6,12 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
   ActiveDownloads,
   ConfigUpdate,
-  LibraryRelease,
-  LibraryResult,
   PublicArrInstance,
   IgnoreRuleChange,
   PublicConfig,
@@ -56,7 +55,9 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+import type * as ResultsView from '../server/results-view.ts'
 import { SECURITY_HEADERS } from '../server/security-headers.ts'
+import type * as TitleFilesModule from '../server/title-files.ts'
 import { partRecord, seasonResult } from './support/season-result.ts'
 
 // The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
@@ -147,32 +148,13 @@ const release = (group: string, hash: string): FixtureRelease => ({
   ],
 })
 /**
- * The library results as `GET /api/results` sends them (`server/results-view.ts`, which this file cannot import under
- * Node's type stripping): no search titles, and each file list reduced to its summary and the season scope's files.
+ * A module of the built server (`npm run build:server`). Node's type stripping cannot run the server's sources, whose
+ * imports name the `.js` files they compile to, so the fixture answers with the server's own compiled code.
  */
-const libraryView = (items: FixtureItem[]): LibraryResult[] =>
-  items.map(({ search_titles: _searchTitles, ...item }) => ({
-    ...item,
-    releases: item.releases.map(({ torrent_files: torrents, private_sources: sources, ...release }): LibraryRelease => {
-      const scope = release.selected_files?.length ? new Set(release.selected_files) : null
-      const summarized = (files: { name: string; length: number }[]) => ({
-        total_bytes: files.every(file => file.name && Number.isSafeInteger(file.length) && file.length >= 0)
-          ? files.reduce((sum, file) => sum + file.length, 0)
-          : null,
-        file_count: files.length,
-        ...(scope ? { scope_files: files.filter(file => scope.has(file.name)) } : {}),
-      })
-      return {
-        ...release,
-        ...(torrents
-          ? { torrent_files: torrents.map(({ files, ...torrent }) => ({ ...torrent, ...summarized(files) })) }
-          : {}),
-        ...(sources
-          ? { private_sources: sources.map(({ files, ...source }) => ({ ...source, ...summarized(files) })) }
-          : {}),
-      }
-    }),
-  }))
+const builtServer = <T>(path: string): Promise<T> => import(pathToFileURL(resolve('dist/server', path)).href)
+/** The library results as `GET /api/results` sends them, and a title's file manifest as its endpoint does. */
+const { libraryResults } = await builtServer<typeof ResultsView>('results-view.js')
+const { titleFiles } = await builtServer<typeof TitleFilesModule>('title-files.js')
 const canonicalIdentity = (release: Partial<Release>) =>
   JSON.stringify([
     release.part || '',
@@ -778,7 +760,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       await resultsHeld
       loadOrder.push('results')
       response = {
-        results: libraryView(servedResults()),
+        results: libraryResults(servedResults()),
         last_run: '2026-10-02 12:00:00',
         results_revision: String(revision),
       } satisfies ResultsResponse
@@ -786,29 +768,15 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
       await titleFilesHeld
-      const seasons = servedResults().filter(result => result.library_key === libraryKey)
+      const manifest = titleFiles(servedResults(), libraryKey, String(revision))
       if (titleFilesFailures > 0) {
         titleFilesFailures--
         res.statusCode = 503
         response = { error: 'Fixture files unavailable' }
-      } else if (!seasons.length) {
+      } else if (!manifest) {
         res.statusCode = 404
         response = { error: 'Library title not found — run a scan first' }
-      } else
-        response = {
-          library_key: libraryKey,
-          results_revision: String(revision),
-          seasons: seasons.map(season => ({
-            key: season.key,
-            releases: season.releases.map(listed => ({
-              identity: canonicalIdentity(listed),
-              selected_files: listed.selected_files,
-              bundled_specials: listed.bundled_specials,
-              torrent_files: listed.torrent_files,
-              private_sources: listed.private_sources,
-            })),
-          })),
-        } satisfies TitleFiles
+      } else response = manifest satisfies TitleFiles
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
@@ -2723,6 +2691,8 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelectorAll('.release-row').length === 2`)
+    // Bundled specials are read from the title's manifest, which the rows wait for.
+    await wait(`!document.querySelector('.release-files-loading')`)
     assert.ok(
       await evaluate(
         `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); return !example.querySelector('.release-bundled') && alternative.querySelector('.release-bundled')?.textContent === 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.' })()`,

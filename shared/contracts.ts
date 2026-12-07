@@ -1,6 +1,5 @@
 import type { DownloadMode } from './download-contracts.js'
-import type { TorrentFiles, TorrentSummary } from './download-estimate.js'
-import type { SummarizedFiles } from './file-summaries.js'
+import type { SummarizedFiles, TorrentFiles, TorrentSummary } from './file-summaries.js'
 
 /**
  * A torrent SeaDex lists on a private tracker, without a public info hash. Its file list identifies it, so a

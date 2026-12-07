@@ -10,8 +10,8 @@ import { downloadCategory } from '../../shared/arr-instances.js'
 import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
-import { estimateDownloads, type TorrentListing } from '../../shared/download-estimate.js'
-import { fileSummary, namedFiles, namesEveryFile } from '../../shared/file-summaries.js'
+import { estimateDownloads } from '../../shared/download-estimate.js'
+import { fileSummary, namedFiles, namesEveryFile, totalBytes, type AnyTorrent } from '../../shared/file-summaries.js'
 import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '../../shared/episode-order.js'
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
@@ -40,14 +40,15 @@ import type { ReleasePart } from './release-status.js'
 import { partStatus, seasonStatus } from '../../shared/season-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
-import type {
-  AnyRelease,
-  Release as ListedRelease,
-  ReleaseFiles,
-  SeasonFiles,
-  TitleFiles,
-} from '../../shared/contracts.js'
-import type { TitleFilesState } from './title-files.js'
+import type { AnyRelease } from '../../shared/contracts.js'
+import {
+  inspectedRelease,
+  LOADING,
+  seasonFilesOf,
+  titleKeysOf,
+  type Loadable,
+  type TitleFilesCache,
+} from './title-files.js'
 import {
   availabilityErrors,
   availabilityKey,
@@ -112,38 +113,35 @@ export interface ReleaseFileScope {
 
 /**
  * What a send of the release covers. A library release names only its season scope's files, enough for the counts and
- * sizes; the release its title manifest lists (`ListedRelease`) names every file, as Release details inspect them.
+ * sizes; the release with its title manifest's lists (`inspectedRelease`) names every file, as Release details
+ * inspect them.
  */
 function releaseFileScope(rel: AnyRelease): ReleaseFileScope {
   const estimate = estimateDownloads([{ release: rel, category: '' }])
   const privateSources = rel.torrent_available ? [] : rel.private_sources || []
-  const privateSummaries = privateSources.map(fileSummary)
-  const privateFiles = privateSources.flatMap(namedFiles)
   const selectedByKey = new Map((rel.selected_files || []).map(name => [normalizeFile(name), name]))
   const selected = [...selectedByKey.values()]
   // SeaDex lists a private torrent's files with exact sizes, even without its hash. A season scope's files are listed
   // by name; the whole torrent's size comes from its summary.
-  const privateTotals = privateSummaries.map(summary => summary.total_bytes)
-  const privateBytes = privateSummaries.some(summary => summary.file_count > 0)
+  const privateBytes = privateSources.some(source => fileSummary(source).file_count > 0)
     ? selected.length
-      ? privateFiles
+      ? privateSources
+          .flatMap(namedFiles)
           .filter(file => selectedByKey.has(normalizeFile(file.name)))
           .reduce((sum, file) => sum + file.length, 0)
-      : privateTotals.every(total => total !== null)
-        ? privateTotals.reduce((sum, total) => sum + total, 0)
-        : null
+      : totalBytes(privateSources)
     : null
   const exact =
     privateBytes !== null ||
     (estimate.torrents.length > 0 && estimate.unknown_torrents === 0 && estimate.approximate_torrents === 0)
   const catalogs = new Map<string, { name: string; sizes: number[] }>()
   const hashes = new Set(rel.info_hashes.map(hash => hash.toLowerCase()))
-  const listings = [
+  const lists = [
     ...(rel.torrent_files || []).filter(catalog => hashes.has(catalog.hash.toLowerCase())),
     ...privateSources,
   ]
-  for (const catalog of listings) {
-    for (const file of namedFiles(catalog)) {
+  for (const list of lists) {
+    for (const file of namedFiles(list)) {
       const key = normalizeFile(file.name)
       const current = catalogs.get(key) || { name: file.name, sizes: [] }
       current.sizes.push(file.length)
@@ -151,13 +149,17 @@ function releaseFileScope(rel: AnyRelease): ReleaseFileScope {
     }
   }
   const names = selected.length ? selected : [...catalogs.values()].map(file => file.name)
-  // A library release names only its season scope's files; each list's summary still counts every file it has.
+  // Files listed under one path count once. A library release names only its season scope's files, and then no two of
+  // its lists share a path (`server/results-view.ts` names every file otherwise), so their summaries count them.
+  const everyNamed = lists.every(namesEveryFile)
   return {
     selected: selected.length > 0,
     count: selected.length
       ? selected.length
-      : listings.reduce((sum, listing) => sum + fileSummary(listing).file_count, 0),
-    allNamed: Boolean(selected.length) || listings.every(namesEveryFile),
+      : everyNamed
+        ? catalogs.size
+        : lists.reduce((sum, list) => sum + fileSummary(list).file_count, 0),
+    allNamed: Boolean(selected.length) || everyNamed,
     exact,
     bytes: privateBytes ?? estimate.new_bytes,
     approximateBytes:
@@ -182,41 +184,11 @@ const wholeEpisodesOf = perRelease(rel => {
   return scope.allNamed ? episodeRangeLabel(scope.files.map(file => file.name)) : null
 })
 
-/** A title manifest's seasons by result key, worked out once per manifest. */
-const manifestSeasons = new WeakMap<TitleFiles, Map<string, SeasonFiles>>()
-const seasonFilesOf = (files: TitleFiles, key: string): SeasonFiles | undefined => {
-  let seasons = manifestSeasons.get(files)
-  if (!seasons) manifestSeasons.set(files, (seasons = new Map(files.seasons.map(season => [season.key, season]))))
-  return seasons.get(key)
-}
-
-/** Each release with the file lists of a manifest entry, kept per release and entry. */
-const listedReleases = perRelease(() => new WeakMap<ReleaseFiles, ListedRelease>())
-/** The release with the complete file lists its title manifest gives it, in place of the summaries the result carries. */
-function listedRelease(rel: Release, entry: ReleaseFiles): ListedRelease {
-  const kept = listedReleases(rel)
-  let found = kept.get(entry)
-  if (!found) {
-    found = {
-      ...rel,
-      selected_files: entry.selected_files,
-      bundled_specials: entry.bundled_specials,
-      torrent_files: entry.torrent_files,
-      private_sources: entry.private_sources,
-    }
-    kept.set(entry, found)
-  }
-  return found
-}
-
 /**
- * A release's file lists for Release details: on their way, failed, or the release holding them. A result saved before
- * results named their library title has no manifest; its own release, naming its season scope's files, is listed.
+ * The release Release details inspect: on its way with its title manifest, failed, or in. A result saved before results
+ * named their library title has no manifest; its own release, which the library results name in full, is inspected.
  */
-type ReleaseListing =
-  { state: 'loading' } | { state: 'failed'; error: string } | { state: 'ready'; release: AnyRelease }
-
-const LISTING_LOADING: ReleaseListing = Object.freeze({ state: 'loading' })
+type Inspection = Loadable<{ release: AnyRelease }>
 
 /** What a release row's download button offers, decided in one place. */
 export interface SendVerdict {
@@ -255,7 +227,7 @@ interface SendVerdictInput {
   /** The releases whose buttons lead, from `recommendedReleases`; derived from the result alone otherwise. */
   recommended?: ReadonlySet<number>
   /** The release with its title manifest's file lists, which name its episodes; null while they are not in. */
-  listed: AnyRelease | null
+  inspected: AnyRelease | null
 }
 
 /**
@@ -317,7 +289,7 @@ function sendVerdict({
   availability,
   transfers,
   recommended: leaders = recommendedReleases(r),
-  listed,
+  inspected,
 }: SendVerdictInput): SendVerdict {
   const fileScope = fileScopeOf(rel)
   const active = transfers.filter(transfer => transfer.phase !== 'complete')
@@ -367,7 +339,7 @@ function sendVerdict({
               ? 'Re-download'
               : 'Download release'
   // Movies have no episodes; a number in a movie's filename is a version, year or audio layout.
-  const episodes = r.arr === 'Sonarr' && listed ? episodesOf(listed) : null
+  const episodes = r.arr === 'Sonarr' && inspected ? episodesOf(inspected) : null
   const facts = enabled
     ? [
         protocol === 'usenet' ? 'Whole Usenet source' : fileScope.selected ? fileCount : 'Whole release',
@@ -407,7 +379,7 @@ function wholeReleaseVerdict({
   sendRoute,
   availability,
   transfers,
-  listed,
+  inspected,
 }: SendVerdictInput): SendVerdict | null {
   const offered = wholeReleaseOf(r, rel)
   if (!offered) return null
@@ -456,7 +428,7 @@ function wholeReleaseVerdict({
             usenetBytes ? `~${formatBytes(usenetBytes)}` : 'size unknown',
           ]
         : [
-            r.arr === 'Sonarr' && listed ? wholeEpisodesOf(listed) : null,
+            r.arr === 'Sonarr' && inspected ? wholeEpisodesOf(inspected) : null,
             // Without the torrent's file list there is no count to claim.
             scope.count ? `${scope.count} file${scope.count === 1 ? '' : 's'}` : null,
             scope.exact
@@ -580,17 +552,9 @@ export interface CardHost {
 
 /**
  * The title file manifests (`title-files.ts`): each library title's complete file lists, which Release details
- * inspect, kept for the results revision shown.
+ * inspect, kept for the results revision shown. Only the library moves the revision on.
  */
-export interface FilesPort {
-  /** The title's manifest; undefined until it is asked for. The same object until it changes. */
-  get(libraryKey: string): TitleFilesState | undefined
-  /** Asks for the title's manifest, unless it is held, on its way, or failed. */
-  load(libraryKey: string): void
-  /** Asks again for a manifest whose request failed. */
-  retry(libraryKey: string): void
-  subscribe(listener: () => void): () => void
-}
+export type FilesPort = Omit<TitleFilesCache, 'setRevision'>
 
 export interface ReleaseActionsPorts {
   review: ReviewPort
@@ -764,14 +728,11 @@ export interface RowView {
     usenet: { usable: boolean; title: string }
   } | null
   usenet: UsenetRowView | null
-  /** The release's files, where the row lists them: on their way from the title manifest, failed, or listed. */
+  /** The release's files, where the row lists them: on their way from the title manifest, failed, or in. */
   files: RowFiles | null
 }
 
-export type RowFiles =
-  | { state: 'loading' }
-  | { state: 'failed'; error: string }
-  | ({ state: 'ready'; fullRelease: boolean } & ReleaseFileScope)
+export type RowFiles = Loadable<{ fullRelease: boolean } & ReleaseFileScope>
 
 export interface ReleaseActions {
   subscribe: (listener: () => void) => () => void
@@ -851,19 +812,24 @@ const PHASE_ORDER: DownloadPhase[] = [
 /** Names a transfer by its file when the selection, SeaDex's file list, or the client knows it. */
 function transferName(
   transfer: DownloadEntry,
-  listing: TorrentListing | undefined,
+  torrent: AnyTorrent | undefined | typeof FILES_WAITING,
   title: string,
 ): TransferView['name'] {
   const scope = transfer.scope || []
   if (scope.length === 1) return { label: baseName(scope[0]), path: scope[0] }
-  // A torrent of one file is named by it; a release carrying only its season scope's files may list one of many.
-  const only = listing && fileSummary(listing).file_count === 1 ? namedFiles(listing)[0] : undefined
+  // A torrent of one file is named by it, which only the title's manifest can tell; until it is in, no name is shown,
+  // so the name never changes when it lands.
+  if (torrent === FILES_WAITING) return null
+  const only = torrent && fileSummary(torrent).file_count === 1 ? namedFiles(torrent)[0] : undefined
   if (only) return { label: baseName(only.name), path: only.name }
   const live = transfer.title.trim()
   if (live && live !== title && !live.startsWith('usenet:') && !HASH_NAME.test(live)) return { label: live, path: live }
   if (scope.length > 1) return { label: `${scope.length} selected files`, path: scope.join('\n') }
   return null
 }
+
+/** A transfer's torrent while its title's manifest, which names its files, is still to come. */
+const FILES_WAITING = Symbol('files waiting')
 
 /** One season's downloads by release index. */
 type SeasonDownloads = Record<number, DownloadEntry[]>
@@ -891,19 +857,19 @@ interface CardDownloads {
 /** The combined progress of a release's transfers; SeaDex's file list fills in sizes the client does not know yet. */
 function multiTransferProgress(
   transfers: DownloadEntry[],
-  catalog: (transfer: DownloadEntry) => TorrentListing | undefined,
+  catalog: (transfer: DownloadEntry) => AnyTorrent | undefined,
 ): MultiTransferProgress {
-  const expectedBytes = (transfer: DownloadEntry) => {
+  /** The bytes the transfer is expected to fetch; null when nothing says. */
+  const expectedBytes = (transfer: DownloadEntry): number | null => {
     if (transfer.total_size > 0) return transfer.total_size
-    const listing = catalog(transfer)
-    if (!listing) return 0
+    const torrent = catalog(transfer)
+    if (!torrent) return null
     // The whole torrent's size is its summary's; a scope's is that of the files it names. A release carrying only its
     // season scope's files cannot size a scope that also takes other seasons' files, so that one stays unknown.
-    const summary = fileSummary(listing)
-    if (!transfer.scope?.length) return summary.total_bytes ?? 0
-    const sizes = new Map(namedFiles(listing).map(file => [normalizeFile(file.name), file.length]))
+    if (!transfer.scope?.length) return fileSummary(torrent).total_bytes
+    const sizes = new Map(namedFiles(torrent).map(file => [normalizeFile(file.name), file.length]))
     const scope = [...new Set(transfer.scope.map(normalizeFile))]
-    if (!namesEveryFile(listing) && scope.some(name => !sizes.has(name))) return 0
+    if (!namesEveryFile(torrent) && scope.some(name => !sizes.has(name))) return null
     return scope.reduce((sum, name) => sum + (sizes.get(name) ?? 0), 0)
   }
   let downloaded = 0
@@ -913,6 +879,7 @@ function multiTransferProgress(
   let attention = 0
   const counts = new Map<DownloadPhase, number>()
   for (const transfer of transfers) {
+    // A transfer expected to fetch nothing is sized as one nothing is known of: by what it fetched, once complete.
     const bytes = expectedBytes(transfer) || (transfer.phase === 'complete' ? transfer.downloaded : 0)
     if (bytes > 0) {
       total += bytes
@@ -984,11 +951,10 @@ function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): Ca
   return { seasons: { ...details.seasons, [prompt.key]: { ...season, rows } } }
 }
 
-/** What a row's file inspection shows: the listed release's files, or where its title manifest stands. */
-function rowFiles(listing: ReleaseListing, rel: Release): RowFiles | null {
-  if (listing.state !== 'ready') return listing
-  const scope = fileScopeOf(listing.release)
-  // A release of a result without a manifest names no file it takes whole, so it has none to inspect.
+/** What a row's file inspection shows: the inspected release's files, or where its title manifest stands. */
+function rowFiles(inspection: Inspection, rel: Release): RowFiles | null {
+  if (inspection.state !== 'ready') return inspection
+  const scope = fileScopeOf(inspection.release)
   if (!scope.files.length) return null
   return {
     state: 'ready',
@@ -1005,7 +971,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   let stopRevision: (() => void) | null = null
   let stopFiles: (() => void) | null = null
   /** The card's title manifests as the view last read them. */
-  let filesSeen: (TitleFilesState | undefined)[] = []
+  let filesSeen: ReturnType<FilesPort['get']>[] = []
   const openSeasons = new Set<string>()
   let availability: Record<string, SeasonAvailability> = {}
   const requests = new Map<string, { controller: AbortController; signature: string }>()
@@ -1053,34 +1019,37 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   // ── Title manifests ──
 
   /** The library titles of the card's seasons; results saved without library keys carry their own file lists. */
-  const titleKeys = () => [...new Set(inputs.group.seasons.flatMap(season => season.library_key ?? []))]
-  /** Asks for every manifest of the card that is not held or on its way; `again` also asks again for failed ones. */
-  const requestFiles = (again = false) => {
-    for (const libraryKey of titleKeys()) {
-      if (again && ports.files.get(libraryKey)?.state === 'failed') ports.files.retry(libraryKey)
-      else ports.files.load(libraryKey)
-    }
+  const titleKeys = () => titleKeysOf(inputs.group.seasons)
+  /** The card's title manifests, as the view reads them. */
+  const readFiles = () => titleKeys().map(libraryKey => ports.files.get(libraryKey))
+  /** Asks for every manifest of the card that is not held, on its way, or failed. */
+  const requestFiles = () => {
+    for (const libraryKey of titleKeys()) ports.files.load(libraryKey)
+  }
+  /** Asks again for the card's manifests that failed; how many it asked for. */
+  const retryFiles = () => {
+    const failed = titleKeys().filter(libraryKey => ports.files.get(libraryKey)?.state === 'failed')
+    for (const libraryKey of failed) ports.files.retry(libraryKey)
+    return failed.length
   }
   const onFiles = () => {
     // A new results revision forgets every manifest, so the open card asks for its own again.
     requestFiles()
-    const now = titleKeys().map(libraryKey => ports.files.get(libraryKey))
+    const now = readFiles()
     if (sameValues(now, filesSeen)) return
     filesSeen = now
     changed()
   }
-  /** The release's complete file lists, from its title's manifest. */
-  const listingOf = (item: ResultItem, index: number): ReleaseListing => {
+  /** The release as Release details inspect it, with the complete file lists of its title's manifest. */
+  const inspectionOf = (item: ResultItem, index: number): Inspection => {
     const rel = item.releases[index]
     if (!item.library_key) return { state: 'ready', release: rel }
     const manifest = ports.files.get(item.library_key)
-    if (!manifest || manifest.state === 'loading') return LISTING_LOADING
+    if (!manifest || manifest.state === 'loading') return LOADING
     if (manifest.state === 'failed') return manifest
     // A manifest read at another revision lists the files of this very release only; others wait for their results.
     const entry = seasonFilesOf(manifest.files, item.key)?.releases[index]
-    return entry?.identity === identityOf(rel)
-      ? { state: 'ready', release: listedRelease(rel, entry) }
-      : LISTING_LOADING
+    return entry?.identity === identityOf(rel) ? { state: 'ready', release: inspectedRelease(rel, entry) } : LOADING
   }
 
   /** The card's owned downloads by season and release, and the ones still worth showing on a closed card. */
@@ -1224,8 +1193,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     // decides it, and the season's own send then explains why it cannot.
     const sendRoute = send.release(item, rel, rowAvailability, chosen ?? wholeRoute?.protocol)
     const fileScope = fileScopeOf(rel)
-    const listing = listingOf(item, index)
-    const listed = listing.state === 'ready' ? listing.release : null
+    const inspection = inspectionOf(item, index)
+    const inspected = inspection.state === 'ready' ? inspection.release : null
     const verdictInput: SendVerdictInput = {
       result: item,
       release: rel,
@@ -1235,7 +1204,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       availability: rowAvailability,
       transfers: entries,
       recommended,
-      listed,
+      inspected,
     }
     const verdict = sendVerdict(verdictInput)
     const wholeVerdict = wholeRoute ? wholeReleaseVerdict({ ...verdictInput, sendRoute: wholeRoute }) : null
@@ -1354,20 +1323,24 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           }
         : null
 
-    // The manifest's complete lists once they are in; until then the release's summaries, which size a whole torrent
-    // and the season scope's files.
-    const catalogByHash = new Map(
-      ((listed ?? rel).torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog]),
-    )
-    const catalog = (transfer: DownloadEntry) =>
-      transfer.source_hash ? catalogByHash.get(transfer.source_hash.toLowerCase()) : undefined
+    // Progress is sized from the manifest's complete lists once they are in, and until then from the release's
+    // summaries, which size a whole torrent and the season scope's files. Transfer names wait for the manifest.
+    const torrentOf = (release: AnyRelease) => {
+      const byHash = new Map((release.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog]))
+      return (transfer: DownloadEntry) =>
+        transfer.source_hash ? byHash.get(transfer.source_hash.toLowerCase()) : undefined
+    }
+    const catalog = torrentOf(inspected ?? rel)
 
     const row: RowView = {
       ref,
       identity,
       yourFiles: ownership,
       owned,
-      transfers: entries.map(entry => ({ entry, name: transferName(entry, catalog(entry), item.title) })),
+      transfers: entries.map(entry => ({
+        entry,
+        name: transferName(entry, inspected ? catalog(entry) : FILES_WAITING, item.title),
+      })),
       overall: entries.length > 1 ? multiTransferProgress(entries, catalog) : null,
       inClient,
       complete,
@@ -1397,7 +1370,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       leader,
       exclusion: exclusionNote(item, rel),
       wrongEpisodes: wrongEpisodesNote(rel),
-      bundledSpecials: forbidden || !listed ? null : bundledSpecialsNote(listed),
+      bundledSpecials: forbidden || !inspected ? null : bundledSpecialsNote(inspected),
       forbidden,
       manualOnly,
       publicOnly,
@@ -1470,7 +1443,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             }
           : null,
       usenet,
-      files: inClient || complete || protocol === 'usenet' || manualOnly ? null : rowFiles(listing, rel),
+      files: inClient || complete || protocol === 'usenet' || manualOnly ? null : rowFiles(inspection, rel),
     }
     const failure = failures.get(sendKey(ref))
     if (failure?.identity === identity)
@@ -1850,8 +1823,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       stopRevision = ports.usenet.subscribe(onRevision)
       stopFiles = ports.files.subscribe(onFiles)
       // Details opened again after a manifest failed ask for it again.
-      requestFiles(true)
-      filesSeen = titleKeys().map(libraryKey => ports.files.get(libraryKey))
+      retryFiles()
+      requestFiles()
+      filesSeen = readFiles()
     } else if (closed) {
       // Unanswered prompts end with Details; a running send settles and reports on its own.
       if (prompt) details = withoutPrompt(details, prompt)
@@ -1860,7 +1834,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     } else if (inputsChanged && detailsOpen) {
       // The card may show another title now.
       requestFiles()
-      filesSeen = titleKeys().map(libraryKey => ports.files.get(libraryKey))
+      filesSeen = readFiles()
     }
     const loads = reconcile()
     if (inputsChanged || opened || closed) changed()
@@ -1918,12 +1892,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           : load(key, false, command.work === 'search' ? { search: release } : { verify: release }))
         return true
       }
-      case 'files': {
-        if (!detailsOpen) return false
-        const failed = titleKeys().filter(libraryKey => ports.files.get(libraryKey)?.state === 'failed')
-        for (const libraryKey of failed) ports.files.retry(libraryKey)
-        return failed.length > 0
-      }
+      case 'files':
+        return detailsOpen && retryFiles() > 0
       case 'pause':
       case 'resume':
         return control(command.entry, command.type)

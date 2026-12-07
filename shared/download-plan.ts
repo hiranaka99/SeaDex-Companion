@@ -158,13 +158,13 @@ export function planTorrents(
     const catalogs = (release.torrent_files || []).map(catalog => ({
       hash: catalog.hash.toLowerCase(),
       paths: namedFiles(catalog).map(file => normalize(file.name)),
-      listed: fileSummary(catalog).file_count > 0,
+      hasFiles: fileSummary(catalog).file_count > 0,
     }))
     const allPaths = new Set(catalogs.flatMap(catalog => catalog.paths))
     const wanted = release.selected_files?.map(name => [normalize(name), name] as const)
     const hashes = torrentHashes(release)
     const completeScope =
-      hashes.every(hash => catalogs.some(catalog => catalog.hash === hash && catalog.listed)) &&
+      hashes.every(hash => catalogs.some(catalog => catalog.hash === hash && catalog.hasFiles)) &&
       wanted?.every(([path]) => allPaths.has(path))
     for (const hash of hashes) {
       const ownPaths = new Set(catalogs.filter(catalog => catalog.hash === hash).flatMap(catalog => catalog.paths))

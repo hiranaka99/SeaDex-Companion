@@ -1,28 +1,12 @@
 import { planTorrents, torrentPathNormalizer, type PlannedTorrent } from './download-plan.js'
-import { fileSummary, namedFiles, type CompleteFiles, type SummarizedFiles } from './file-summaries.js'
-
-/** A listed torrent with its complete file list, as the server keeps it. */
-export interface TorrentFiles extends CompleteFiles {
-  hash: string
-}
-
-/**
- * A listed torrent as the library results carry it (`server/results-view.ts`): its summary, and the files of the
- * release's season scope alone.
- */
-export interface TorrentSummary extends SummarizedFiles {
-  hash: string
-}
-
-/** A listed torrent as either results carry it. */
-export type TorrentListing = TorrentFiles | TorrentSummary
+import { fileSummary, namedFiles, type AnyTorrent } from './file-summaries.js'
 
 /** What an estimate reads of a release: its torrents as the server's results list them, or as the library results do. */
-export interface EstimatableRelease<T extends TorrentListing = TorrentListing> {
+export interface EstimatableRelease {
   info_hashes: string[]
   size?: number
   selected_files?: string[]
-  torrent_files?: T[]
+  torrent_files?: AnyTorrent[]
 }
 
 export interface EstimatedTorrent {
@@ -84,7 +68,7 @@ export function estimatePlannedDownloads(
       for (const metadata of release.torrent_files || []) {
         if (metadata.hash.toLowerCase() !== hash) continue
         const summary = fileSummary(metadata)
-        if (!summary.file_count || summary.total_bytes === null) invalidMetadata = true
+        if (!summary.file_count || summary.total_bytes === null || summary.unnamed) invalidMetadata = true
         else wholeBytes = Math.max(wholeBytes ?? 0, summary.total_bytes)
         if (whole) continue
         for (const file of namedFiles(metadata))

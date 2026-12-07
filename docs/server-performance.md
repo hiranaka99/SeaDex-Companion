@@ -74,14 +74,29 @@ The server serializes and compresses the results once per results revision, so t
 after each scan or library change, not per request. What remains is mostly the torrent summaries with the scoped batches'
 season-scope files (806 kB) and those batches' selected files (376 kB), then each season's part records (236 kB) and
 the releases' and seasons' own fields. A library whose releases are mostly
-taken whole sends correspondingly less. Release details now fetch the complete file lists of one title from
+taken whole sends correspondingly less.
+
+This "before" is not the 9.57 MB measured above, and the two tables should not be compared with each other. The
+script behind the first table is not in the repository, so this fixture was rebuilt from that table's description,
+which leaves open how many torrents each release lists, how many files a batch has, and how large the other fields
+are, and its choices there give a smaller body. The
+compressed figures differ further because the server's fast Brotli setting was quality 4 when the first table was
+measured and is quality 2 now. Within this table both columns come from the same fixture and the same script.
+
+The raw body shrinks by 60%, below the 70–85% the spec estimated. That estimate counted every per-torrent file list
+as removable, as for a library whose releases are taken whole. Here the 1,000 seasons of the two-season series each
+scope a shared batch, and the library results keep those season-scope files (806 kB) and the selected files that
+release identity needs (376 kB). Without those 1,182 kB the body would be about 1,740 kB, 76% smaller than before,
+within the estimate. The file summaries that replace the lists add a little, and the smaller baseline leaves the
+fields that stay (part records, the releases' and seasons' own fields) a larger share of what remains. Release details now fetch the complete file lists of one title from
 `GET /api/titles/:libraryKey/files` when they open; that answer is a few kilobytes per title.
 
 Changes:
 
 - `GET /api/results` leaves out `search_titles` and every complete file list. Each listed torrent and private source
   keeps its hash or identity, its tracker page, its whole byte total and its file count, and only the names and sizes
-  of the files of the release's season scope; a release taken whole names none of its files.
+  of the files of the release's season scope; a release taken whole names none of its files. A release of a result
+  saved before results named their library title, or one whose file lists share a path, keeps every file named.
 - The server keeps the full results in memory and on disk for download review, acceptance, Usenet checks, Prowlarr
   searching and scan comparison.
 

@@ -5,7 +5,7 @@
 import type { Release, ResultItem, WholeRelease } from './contracts.js'
 import type { DownloadProtocol, DownloadSelectionRef } from './download-contracts.js'
 import type { EstimatableRelease } from './download-estimate.js'
-import { fileSummary, type FileListing } from './file-summaries.js'
+import { fileSummary, totalBytes, type AnyFiles } from './file-summaries.js'
 import { releaseForbidden, torrentHashes } from './download-plan.js'
 import { releaseOwned } from './release-ownership.js'
 import { releaseIdentity } from './releases.js'
@@ -46,7 +46,7 @@ export function wholeReleaseIdentity(release: {
  * private-tracker release's sources; otherwise it is unknown (0), never the season's size. The totals come from each
  * file list's summary, so a library release, which names only its season scope's files, has the same whole release.
  */
-export function wholeRelease<R extends EstimatableRelease & { private_sources?: FileListing[] }>(release: R): R {
+export function wholeRelease<R extends EstimatableRelease & { private_sources?: AnyFiles[] }>(release: R): R {
   const { selected_files: _selected, ...rest } = release
   const hashes = listedHashes(release)
   const catalogs = hashes.map(hash =>
@@ -54,13 +54,12 @@ export function wholeRelease<R extends EstimatableRelease & { private_sources?: 
       catalog => catalog.hash.toLowerCase() === hash && fileSummary(catalog).file_count > 0,
     ),
   )
-  const listings: FileListing[] = hashes.length
+  const lists: AnyFiles[] = hashes.length
     ? catalogs.every(Boolean)
-      ? (catalogs as FileListing[])
+      ? (catalogs as AnyFiles[])
       : []
     : release.private_sources || []
-  const totals = listings.map(listing => fileSummary(listing).total_bytes)
-  const size = totals.every(total => total !== null) ? totals.reduce((sum, total) => sum + total, 0) : 0
+  const size = totalBytes(lists) ?? 0
   return { ...rest, info_hashes: hashes.length ? hashes : rest.info_hashes, size } as R
 }
 

@@ -1356,6 +1356,35 @@ test('Release details take the file list, episodes, specials and transfer names 
   assert.equal(details.row().send.facts, 'Whole release · Eps 2–3 · to qBittorrent')
 })
 
+test("a transfer's name waits for the manifest with the other file details, rather than changing when it lands", async () => {
+  const world = memoryWorld({
+    files: 'hold',
+    downloads: [progress({ title: 'Show Batch [Group A]' })],
+  })
+  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], world)
+  assert.equal(row().transfers[0].name, null, 'The client’s name is not shown while the manifest may name the file')
+  world.answerHeldFiles()
+  assert.deepEqual(row().transfers[0].name, { label: 'Show - 01.mkv', path: 'Show - 01.mkv' })
+
+  // A transfer of one selected file is named by it at once, as no manifest could name it otherwise.
+  const selected: Release = {
+    ...publicRelease,
+    selected_files: ['Show - 01.mkv'],
+    torrent_files: [
+      {
+        hash: 'a'.repeat(40),
+        files: [
+          { name: 'Show - 01.mkv', length: 1000 },
+          { name: 'Show - 02.mkv', length: 1000 },
+        ],
+      },
+    ],
+  }
+  const scoped = memoryWorld({ files: 'hold', downloads: [progress({ scope: ['Show - 01.mkv'] })] })
+  const opened = await openCard(config('torrent_only'), [season([selected])], scoped)
+  assert.deepEqual(opened.row().transfers[0].name, { label: 'Show - 01.mkv', path: 'Show - 01.mkv' })
+})
+
 test('a manifest about other releases than the results shown is not applied to them', async () => {
   const world = memoryWorld({ files: 'hold' })
   const shown = season([publicRelease])
@@ -1391,7 +1420,7 @@ test('a manifest arriving rebuilds only the seasons of its title', async () => {
   assert.notEqual(after.other, before.other)
 })
 
-test('a result saved before results named their library title lists the files its season scope names, with no manifest', async () => {
+test('a result saved before results named their library title inspects every file, with no manifest', async () => {
   const world = memoryWorld()
   const saved = (release: Release) => {
     const { library_key: _libraryKey, ...result } = splitSeason(release)
@@ -1414,12 +1443,20 @@ test('a result saved before results named their library title lists the files it
     fullRelease: false,
   })
   assert.equal(row().send.facts, '2 selected files · Eps 3–4 · to qBittorrent')
-  // Its whole release is counted and sized from the summary, but its other files are not named, nor their episodes.
-  assert.equal(wholeOf(row())?.facts, '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent')
-  // A release taken whole names no file: its count and size show, and there is no file list to inspect.
-  const whole = (await openCard(config('torrent_only'), [saved({ ...publicRelease })], memoryWorld())).row()
-  assert.equal(whole.send.facts, 'Whole release · to qBittorrent')
-  assert.equal(whole.files, null)
+  // Its whole release names its every file, so its episodes show as they did before the results were slimmed.
+  assert.equal(wholeOf(row())?.facts, 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent')
+  // A release taken whole lists its files for inspection, with their episodes.
+  const batch: Release = {
+    ...publicRelease,
+    size: 2 * GiB,
+    torrent_files: [{ hash: 'a'.repeat(40), files: splitFiles.slice(0, 2) }],
+  }
+  const whole = (await openCard(config('torrent_only'), [saved(batch)], memoryWorld())).row()
+  assert.equal(whole.send.facts, 'Whole release · Eps 1–2 · to qBittorrent')
+  assert.deepEqual(
+    whole.files?.state === 'ready' && whole.files.files,
+    splitFiles.slice(0, 2).map(file => ({ name: file.name, size: GiB })),
+  )
 })
 
 // ── The library results (`libraryResults`): each release reduced to its summaries and its season scope's files ──
@@ -1456,6 +1493,20 @@ test("a season's own send and its whole release read the same sizes and counts f
   assert.deepEqual(row().files, full.files)
   assert.deepEqual(wholeOf(row()), wholeOf(full))
   assert.match(wholeOf(row())!.facts, /^Eps 1–6 · 6 files/)
+})
+
+test('files listed under one path count once, as they always have', async () => {
+  // SeaDex lists the torrent twice, so every path of it is listed twice.
+  const twice: Release = {
+    ...splitRelease(),
+    torrent_files: [
+      { hash: 'a'.repeat(40), files: splitFiles },
+      { hash: 'a'.repeat(40), files: splitFiles },
+    ],
+  }
+  const { full, reduced } = await fullAndReduced(splitSeason(twice))
+  assert.match(wholeOf(full)!.facts, /^Eps 1–6 · 6 files · /)
+  assert.deepEqual(wholeOf(reduced), wholeOf(full))
 })
 
 test('a private-tracker release reads its sizes and counts from its sources the same way', async () => {
