@@ -170,6 +170,70 @@ test('catalog pagination retries the failed page without reloading earlier pages
   assert.deepEqual([...best.keys()], [1, 2])
 })
 
+test('catalog loads the first page, then the others at most four at a time without counting the total again', async () => {
+  const requested: string[] = []
+  let inFlight = 0,
+    mostInFlight = 0
+  const waiting: Array<() => void> = []
+  const loadPage = createCatalogClient({
+    fetch: async url => {
+      const params = new URL(url).searchParams
+      const page = Number(params.get('page'))
+      requested.push(`${page}${params.get('skipTotal') === '1' ? ' skipTotal' : ''}`)
+      inFlight++
+      mostInFlight = Math.max(mostInFlight, inFlight)
+      // Pages answer once every lane is busy, the latest first; a page waits at most 50ms for the others.
+      await new Promise<void>(resolve => {
+        waiting.push(resolve)
+        setTimeout(resolve, 50)
+        if (page === 1 || waiting.length === 4 || page === 7) while (waiting.length) waiting.pop()!()
+      })
+      inFlight--
+      // PocketBase answers -1 for the total when asked to skip counting it.
+      const totalPages = params.get('skipTotal') === '1' ? -1 : 7
+      // Entry 30 is listed on pages 2 and 6 alike; the first listing's notes stand.
+      const items = [
+        {
+          alID: page * 10,
+          notes: `page ${page}`,
+          expand: { trs: [{ releaseGroup: 'Group', infoHash: String(page).repeat(40) }] },
+        },
+        ...(page === 2 || page === 6
+          ? [
+              {
+                alID: 30,
+                notes: `30 on page ${page}`,
+                expand: { trs: [{ releaseGroup: 'Group', infoHash: String(page).repeat(40) }] },
+              },
+            ]
+          : []),
+      ]
+      return Response.json({ totalPages, items })
+    },
+    sleep: async () => {},
+  })
+  const best = await seadexBest({ loadPage })
+  assert.equal(requested[0], '1', 'The first page gives the total, so it is counted')
+  assert.deepEqual(
+    requested.slice(1).sort(),
+    [2, 3, 4, 5, 6, 7].map(page => `${page} skipTotal`),
+  )
+  assert.equal(mostInFlight, 4)
+  assert.deepEqual(
+    [...best].map(([id, entry]) => [id, entry.notes, entry.releases.map(release => release.info_hashes[0][0])]),
+    [
+      [10, 'page 1', ['1']],
+      [20, 'page 2', ['2']],
+      [30, '30 on page 2', ['2', '3', '6']],
+      [40, 'page 4', ['4']],
+      [50, 'page 5', ['5']],
+      [60, 'page 6', ['6']],
+      [70, 'page 7', ['7']],
+    ],
+    'Entries and their releases read in page order, as if loaded one page after another',
+  )
+})
+
 test('catalog cancellation interrupts an in-flight request without retrying', async () => {
   const original = globalThis.fetch
   const controller = new AbortController()
@@ -361,6 +425,11 @@ test('the catalog gives each SeaDex entry one release per torrent, with every fi
   assert.deepEqual(
     releases[0].source_files?.map(file => file.name),
     batch,
+  )
+  assert.equal(
+    releases[0].torrent_files?.[0].files,
+    releases[0].source_files,
+    "The torrent's files are listed once and shared, not copied",
   )
   assert.deepEqual(catalog.get(2)!.releases, [], 'An entry SeaDex lists without torrents has no releases')
 })
