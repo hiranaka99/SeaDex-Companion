@@ -312,11 +312,12 @@ test('webhook credentials are trusted for five minutes', async t => {
   const baseUrl = await serve(t)
   await setupWithTrustedWebhook(baseUrl)
   const now = Date.now()
+  let later = 4 * 60 * 1000
+  t.mock.method(Date, 'now', () => now + later)
   await watchingArgon2(1, async runs => {
-    t.mock.method(Date, 'now', () => now + 4 * 60 * 1000)
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
     assert.equal(runs.total(), 0, 'Still trusted after four minutes')
-    t.mock.method(Date, 'now', () => now + 5 * 60 * 1000 + 1_000)
+    later = 5 * 60 * 1000 + 1_000
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
     assert.equal(runs.total(), 1, 'Verified again once five minutes have passed')
   })
