@@ -1,6 +1,6 @@
 import { rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
-import type { DownloadProgress } from '../../shared/download-contracts.js'
+import { isCancelable, type DownloadProgress } from '../../shared/download-contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
 import type { ResultItem } from './types.js'
 
@@ -39,11 +39,30 @@ export function currentDownloadAssociations(
   })
 }
 
+/** Progress rows by the season key they are associated with; a row associated with several seasons is in each. */
+export type DownloadsBySeason = ReadonlyMap<string, readonly DownloadProgress[]>
+
+/** Indexes progress rows by the season keys of their associations, each row once per season. */
+export function indexDownloadsBySeason(records: Record<string, DownloadProgress>): DownloadsBySeason {
+  const index = new Map<string, DownloadProgress[]>()
+  for (const item of Object.values(records))
+    for (const key of new Set(item.associations.map(ref => ref.key))) {
+      const list = index.get(key)
+      if (list) list.push(item)
+      else index.set(key, [item])
+    }
+  return index
+}
+
 const listeners = new Set<() => void>()
 let snapshot: Record<string, DownloadProgress> = {}
+let bySeason: DownloadsBySeason = new Map()
+let cancelable = false
 let unavailableClients: api.AllDownloadProgress['unavailable_clients']
 /** The answer the snapshot was built from, to tell a changed answer from a repeated one. */
 let serialized = ''
+/** Each record as last answered, so a record that did not change keeps its object. */
+let serializedRecords = new Map<string, string>()
 let timer: number | undefined
 let polling = false
 let generation = 0
@@ -54,6 +73,10 @@ const emit = () => {
 
 /** Progress rows keyed by download record_id. */
 export const getDownloadSnapshot = () => snapshot
+/** The snapshot's rows by season key, built once per snapshot; the same object until the snapshot changes. */
+export const getDownloadsBySeason = () => bySeason
+/** Whether any download could be cancelled: a primitive, so a progress-only update changes nothing for its readers. */
+export const hasCancelableDownload = () => cancelable
 export const getUnavailableClients = () => unavailableClients
 
 /** A background tab reads nothing; it catches up as soon as it is shown again. */
@@ -72,7 +95,18 @@ export function refreshDownloads(): Promise<void> {
       const next = JSON.stringify([all.downloads, all.unavailable_clients])
       if (next === serialized) return
       serialized = next
-      snapshot = all.downloads
+      // A record whose answer did not change keeps its object, so only the cards it belongs to see a change.
+      const records: Record<string, DownloadProgress> = {}
+      const answered = new Map<string, string>()
+      for (const [id, item] of Object.entries(all.downloads)) {
+        const text = JSON.stringify(item)
+        answered.set(id, text)
+        records[id] = serializedRecords.get(id) === text && snapshot[id] ? snapshot[id] : item
+      }
+      serializedRecords = answered
+      snapshot = records
+      bySeason = indexDownloadsBySeason(records)
+      cancelable = Object.values(records).some(isCancelable)
       unavailableClients = all.unavailable_clients
       emit()
     })

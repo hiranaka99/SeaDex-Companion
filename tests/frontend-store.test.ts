@@ -6,7 +6,10 @@ import {
   controlDownload,
   currentDownloadAssociations,
   getDownloadSnapshot,
+  getDownloadsBySeason,
+  hasCancelableDownload,
   refreshDownloads,
+  reloadDownloads,
   subscribeDownloads,
 } from '../frontend/src/download-store.js'
 import {
@@ -138,6 +141,67 @@ test('record-keyed snapshot reloads after control commands even without subscrib
     assert.equal(getDownloadSnapshot()[recordId]?.phase, 'downloading')
     again()
   } finally {
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+    invalidateDownloadProgress()
+  }
+})
+
+test('a progress update changes only its own download; the others keep their objects and the season index', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
+    typeof globalThis
+  const row = (record_id: string, key: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
+    record_id,
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    source_hash: 'a'.repeat(40),
+    native_id: record_id,
+    phase: 'downloading',
+    state: 'downloading',
+    category: 'anime',
+    labels: [],
+    title: 'Show',
+    season: 1,
+    part: '',
+    release_group: 'Group',
+    tracker: 'Nyaa',
+    size: 100,
+    associations: [{ key, release: 0 }],
+    progress: 0.5,
+    downloaded: 50,
+    total_size: 100,
+    speed: 10,
+    capabilities: { pause: true, resume: true, remove: true, remove_files: true },
+    updated_at: '2026-12-01T00:00:00.000Z',
+    ...changes,
+  })
+  let answer: DownloadProgress[] = []
+  globalThis.fetch = async () =>
+    Response.json({ ok: true, downloads: Object.fromEntries(answer.map(item => [item.record_id, item])) })
+  const cancelable: boolean[] = []
+  const unsubscribe = subscribeDownloads(() => void cancelable.push(hasCancelableDownload()))
+  try {
+    answer = [row('active', 'show-1'), row('done', 'other-1', { phase: 'complete', progress: 1, downloaded: 100 })]
+    await reloadDownloads()
+    const done = getDownloadSnapshot().done
+    const otherSeason = getDownloadsBySeason().get('other-1')
+    assert.deepEqual(otherSeason, [done], 'Each download is indexed under the season it is associated with')
+    assert.equal(hasCancelableDownload(), true)
+
+    answer = [row('active', 'show-1', { progress: 0.75, downloaded: 75 }), answer[1]]
+    await reloadDownloads()
+    assert.equal(getDownloadSnapshot().done, done, 'An unchanged download keeps its object')
+    assert.equal(getDownloadsBySeason().get('other-1')?.[0], done)
+    assert.equal(getDownloadsBySeason().get('show-1')?.[0].downloaded, 75, 'The changed download is re-indexed')
+    assert.deepEqual(cancelable, [true, true], 'Whether anything can be cancelled holds across progress updates')
+
+    answer = [row('active', 'show-1', { phase: 'complete', progress: 1, downloaded: 100 }), answer[1]]
+    await reloadDownloads()
+    assert.equal(hasCancelableDownload(), false, 'Nothing is cancelable once every download finished')
+  } finally {
+    unsubscribe()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
     invalidateDownloadProgress()
