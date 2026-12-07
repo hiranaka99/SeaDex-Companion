@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
+import { observeActiveDownloadJob } from './bulk-job-store'
+import { observeActiveDownloads } from './download-store'
 import { setDateTimeFormat } from './datetime'
 import { keepUnchangedStatus, publishStatusUpdatedAt } from './status-poll'
 import type { Config, ResultItem, Status } from './types'
@@ -130,8 +132,12 @@ export function useLibraryData() {
       try {
         const changesBefore = changesSent.current
         const changing = changesPending.current > 0
-        const next = await api.getStatus()
+        const { active_downloads: activeDownloads, active_download_job_id: activeJob, ...next } = await api.getStatus()
         if (!current()) return
+        // The download and bulk-job stores poll for these themselves; kept out of the status, a download changing
+        // phase re-renders nothing that reads it.
+        observeActiveDownloads(activeDownloads)
+        observeActiveDownloadJob(activeJob)
         const crossedChange = changing || changesSent.current !== changesBefore
         if (next.running || !next.cancelled) setScanCancelledDismissed(false)
         if (next.running || next.error || next.cancelled) setScanCompleted(null)

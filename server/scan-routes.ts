@@ -19,6 +19,8 @@ import {
   webhookScanState,
 } from './scheduler.js'
 import { usenetPrefetchProgress } from './usenet-prefetch.js'
+import { activeDownloads } from './download-progress.js'
+import { downloadJobs } from './download-jobs.js'
 import { errorMessage } from '../shared/errors.js'
 import type { Status } from '../shared/contracts.js'
 import type { Config, ScanScope, ScanTrigger } from './types.js'
@@ -99,6 +101,9 @@ export function createScanRoutes(
           due_at: webhookScanState.dueAt,
           sources: [...webhookScanState.sources],
         },
+        // Read from memory, so the polling views learn of downloads and bulk jobs without asking the clients.
+        active_downloads: activeDownloads(),
+        active_download_job_id: downloadJobs.activeId(),
       } satisfies Status)
     }),
     route('POST', '/api/scan', async ({ request, response }) => {

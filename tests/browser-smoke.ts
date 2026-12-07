@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
+  ActiveDownloads,
   ConfigUpdate,
   PublicArrInstance,
   IgnoreRuleChange,
@@ -483,6 +484,22 @@ let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
+/** What the fixture's download clients hold now, as a progress read reports it. */
+const fixtureDownloads = (): Record<string, DownloadProgress> => ({
+  ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
+  // The server derives its cancellation list from this same progress read.
+  ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
+})
+/** The phases `movingPhase` counts active; the shared module itself does not load in this script. */
+const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing', 'unpacking', 'post_processing'])
+/** The status's download indicators, as the server derives them from its ledger: its revision follows every phase. */
+const activeFixtureDownloads = (): ActiveDownloads => {
+  const downloads = Object.values(fixtureDownloads())
+  return {
+    count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
+    revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+  }
+}
 let holdNextAvailability = false
 let releaseAvailability: (() => void) | null = null
 /** Lets the held availability response go out. */
@@ -687,6 +704,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           last_run: '2026-10-02 12:00:00',
           next_check: null,
           webhook_scan: { queued: false, due_at: null, sources: [] },
+          active_downloads: activeFixtureDownloads(),
+          active_download_job_id: bulkState.finished ? null : bulkState.id,
           ...statusOverrides,
         } satisfies Status
     } else if (path === '/api/results') {
@@ -791,14 +810,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         } satisfies IgnoreRuleChange
       }
     } else if (path === '/api/downloads')
-      response = {
-        ok: true,
-        downloads: {
-          ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
-          // The server derives its cancellation list from this same progress read.
-          ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
-        },
-      } satisfies AllDownloadProgress
+      response = { ok: true, downloads: fixtureDownloads() } satisfies AllDownloadProgress
     else if (path === '/api/logs') {
       if (logFailure) {
         res.statusCode = 503
@@ -4251,8 +4263,11 @@ try {
       'An errored row announces itself',
     )
     progressMode = 'complete'
+    // Nothing moves while a download is in error, so the client is read at the idle pace; a refresh reads it now.
+    await refreshDownloadProgress()
     await wait(`!document.querySelector('[aria-label="Active downloads"]')`)
     progressMode = 'absent'
+    await refreshDownloadProgress()
     await click('Scan history')
     await click('Example anime')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Correct match')`)
