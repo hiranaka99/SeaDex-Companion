@@ -1,3 +1,4 @@
+import { formatLocaleTime } from '../../shared/datetime-format.js'
 import { errorMessage } from '../../shared/errors.js'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import TopBar from './components/TopBar'
@@ -31,7 +32,7 @@ const pageLoading = (
 /** The mobile "Updated …" line, the only part of the shell that re-renders on every status poll. */
 function StatusUpdatedAt() {
   const updatedAt = useSyncExternalStore(subscribeStatusUpdatedAt, getStatusUpdatedAt)
-  return updatedAt && <span>Updated {updatedAt.toLocaleTimeString()}</span>
+  return updatedAt && <span>Updated {formatLocaleTime(updatedAt)}</span>
 }
 
 interface AuthenticatedAppProps {
