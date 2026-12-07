@@ -64,12 +64,12 @@ test('only the same release on the same title in the same instance is linked', (
   const linked = linkSplitSeasons([splitSeason(1), otherRelease, otherInstance])
   // Season 1 is the only season of its title that lists Group's release, so it has no whole release.
   assert.equal(wholeOf(linked, 1), undefined)
-  assert.deepEqual(splitSiblings(splitSeason(1), listing(1), [splitSeason(1), splitSeason(2), otherInstance]), [
+  assert.deepEqual(splitSiblings([splitSeason(1), splitSeason(2), otherInstance])(splitSeason(1), listing(1)), [
     { key: 'bleach-2', release: 0 },
   ])
   // A season outside the title's split seasons is not a sibling either.
   const unsplit = splitSeason(4, { split_seasons: undefined })
-  assert.deepEqual(splitSiblings(splitSeason(1), listing(1), [splitSeason(1), unsplit]), [])
+  assert.deepEqual(splitSiblings([splitSeason(1), unsplit])(splitSeason(1), listing(1)), [])
 })
 
 test('a release that misfits the episode order on any split season offers no whole release on any', () => {
@@ -80,6 +80,30 @@ test('a release that misfits the episode order on any split season offers no who
   const preferred = { excluded_by: 'Not your quality', excluded_kind: 'preferences' as const }
   const kept = linkSplitSeasons([splitSeason(1), splitSeason(2, {}, preferred), splitSeason(3)])
   assert.deepEqual(wholeOf(kept, 1)?.seasons, [1, 2, 3])
+})
+
+test("a large library's split seasons are linked promptly, each to its own title's seasons", () => {
+  // 2,000 titles of four split seasons, each season listing six releases: linking reads each title's seasons once
+  // rather than the whole library for every release.
+  const titles = 2000
+  const results = Array.from({ length: titles }, (_, title) =>
+    [1, 2, 3, 4].map(season =>
+      splitSeason(
+        season,
+        { key: `title-${title}-${season}`, library_key: `Sonarr:item${title}`, split_seasons: [1, 2, 3, 4] },
+        {},
+      ),
+    ),
+  ).flat()
+  for (const result of results)
+    result.releases = ['A', 'B', 'C', 'D', 'E', 'F'].map(group => listing(result.season!, { releaseGroup: group }))
+  const started = performance.now()
+  const linked = linkSplitSeasons(results)
+  const elapsed = performance.now() - started
+  assert.equal(linked.length, titles * 4)
+  for (const result of linked)
+    for (const release of result.releases) assert.deepEqual(release.whole_release, { seasons: [1, 2, 3, 4], held: [] })
+  assert.ok(elapsed < 1000, `${linked.length} split seasons linked in ${Math.round(elapsed)} ms`)
 })
 
 test('linking again replaces what was saved, so saved results offer only what the current rules allow', () => {

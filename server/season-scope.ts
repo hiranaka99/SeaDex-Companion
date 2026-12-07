@@ -173,15 +173,11 @@ function labelledSeason(release: ReleaseCandidate, season: number): Pick<Release
   return { size: files.reduce((sum, file) => sum + (file.length || 0), 0), file_count: files.length }
 }
 
-/** Whether two listings are of one source: they share a torrent, or a private-tracker torrent's file list. */
-function sameSource(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
-  const sources = (release: ReleaseCandidate) => [
-    ...torrentHashes(release),
-    ...(release.private_sources || []).map(source => source.id),
-  ]
-  const own = new Set(sources(left))
-  return sources(right).some(source => own.has(source))
-}
+/** What a listing's source is known by: its torrents, and its private-tracker torrents' file lists. */
+const releaseSources = (release: ReleaseCandidate): string[] => [
+  ...torrentHashes(release),
+  ...(release.private_sources || []).map(source => source.id),
+]
 
 /** One season, part or split season, as the episode map reads the releases of its SeaDex entry. */
 interface MappedPart {
@@ -210,15 +206,22 @@ interface MappedSeason {
 /** A release as one Sonarr season's part lists it, with what the part takes of it, its `season_scope`. */
 type ScopedRelease = ReleaseCandidate & { season_scope: SeasonScope }
 
-/** Items grouped by the source of their release: those sharing a torrent, or a private tracker's file list, are one. */
+/**
+ * Items grouped by the source of their release: those sharing a torrent, or a private tracker's file list, are one.
+ * An item joins the first group, in the order they were begun, any member of which shares a source with it.
+ */
 function bySource<Item extends { candidate: ReleaseCandidate }>(items: Item[]): Item[][] {
-  const sources: Item[][] = []
+  const groups: Item[][] = []
+  // The first group a member of which has each source.
+  const groupOf = new Map<string, number>()
   for (const item of items) {
-    const source = sources.find(members => members.some(member => sameSource(member.candidate, item.candidate)))
-    if (source) source.push(item)
-    else sources.push([item])
+    const sources = releaseSources(item.candidate)
+    const joined = Math.min(...sources.map(source => groupOf.get(source) ?? Infinity))
+    const group = Number.isFinite(joined) ? joined : groups.push([]) - 1
+    groups[group].push(item)
+    for (const source of sources) groupOf.set(source, group)
   }
-  return sources
+  return groups
 }
 
 /** Whether `names` hold every file a release lists, so a selection of them is the whole release. */
@@ -285,12 +288,15 @@ function mappedSeasonScopes({
       ...(episodeOrder ? { episodeOrder } : {}),
     })
     const leadingFiles = new Set(map.files.filter(item => item.episode?.season === 0).map(item => item.file))
+    const takenFiles = new Set(map.taken)
+    const unplaced = new Set(map.missing)
+    const placesAny = map.files.some(item => item.episode)
     for (const { index, at, candidate } of members) {
       const own = parts[index].anchor
-      const onOwn = (item: PlacedFile) =>
-        item.episode?.season === own.season && own.episodes.includes(item.episode.episode)
+      const ownEpisodes = new Set(own.episodes)
+      const onOwn = (item: PlacedFile) => item.episode?.season === own.season && ownEpisodes.has(item.episode.episode)
       // A split season lists only the releases holding every one of its episodes.
-      if (own.entryStart !== undefined && own.episodes.some(episode => map.missing.includes(episode))) continue
+      if (own.entryStart !== undefined && own.episodes.some(episode => unplaced.has(episode))) continue
       if (map.misfit) {
         const listed = unscoped(candidate)
         scopes[index][at] = {
@@ -303,7 +309,7 @@ function mappedSeasonScopes({
       // The leading episodes are the first part's, the one whose anchor gives them.
       const takesLeading = Boolean(own.leading?.length)
       const taken = map.files.filter(
-        item => map.taken.includes(item.file) && (onOwn(item) || (takesLeading && leadingFiles.has(item.file))),
+        item => takenFiles.has(item.file) && (onOwn(item) || (takesLeading && leadingFiles.has(item.file))),
       )
       const names = new Set(listedFiles(candidate).map(file => normalizeTorrentPath(file.name)))
       const files = uniqueFiles(
@@ -311,7 +317,7 @@ function mappedSeasonScopes({
         item => item.file,
       )
       // A release the map places files of, none on this part's own episodes, is another part's.
-      if (!map.whole && !files.length && map.files.some(item => item.episode)) continue
+      if (!map.whole && !files.length && placesAny) continue
       // A release none of whose files the map places on an episode the series has is taken whole, as nothing says
       // which of its files are the part's.
       if (map.whole || !files.length) {
@@ -392,11 +398,12 @@ function withTitleBundledSpecials(episodes: SonarrEpisode[], seasons: ScopedSeas
   // Every copy of a release a part takes, in season and part order.
   const copies = seasons.flatMap((season, seasonIndex) =>
     season.scopes.flatMap((part, partIndex) =>
-      part.flatMap((candidate, at) =>
-        candidate && !candidate.episode_misfit
-          ? [{ season: seasonIndex, part: partIndex, at, candidate, files: listedFiles(candidate) }]
-          : [],
-      ),
+      part.flatMap((candidate, at) => {
+        if (!candidate || candidate.episode_misfit) return []
+        const files = listedFiles(candidate)
+        const paths = new Set(files.map(file => normalizeTorrentPath(file.name)))
+        return [{ season: seasonIndex, part: partIndex, at, candidate, files, paths }]
+      }),
     ),
   )
   for (const members of bySource(copies)) {
@@ -413,7 +420,7 @@ function withTitleBundledSpecials(episodes: SonarrEpisode[], seasons: ScopedSeas
     ).filter(({ special }) => !leading.has(episodeKey(special)))
     for (const bundled of specials) {
       const path = normalizeTorrentPath(bundled.file.name)
-      const holders = members.filter(({ files }) => files.some(file => normalizeTorrentPath(file.name) === path))
+      const holders = members.filter(({ paths }) => paths.has(path))
       const taker = bundlingPart(
         bundled.special,
         holders.map(({ season, part }) => ({ season, part, stretch: seasons[season].parts[part].absoluteStretch })),
@@ -444,7 +451,9 @@ function labelledSpecials(files: ListedFile[], episodes: SonarrEpisode[]): Bundl
     const special = episode.season === 0 && episode.explicit ? specials.get(episode.episode) : undefined
     return special ? [{ special, file }] : []
   })
-  return labelled.filter(item => labelled.filter(other => other.special === item.special).length === 1)
+  const labels = new Map<SonarrEpisode, number>()
+  for (const { special } of labelled) labels.set(special, (labels.get(special) || 0) + 1)
+  return labelled.filter(item => labels.get(item.special) === 1)
 }
 
 /**
@@ -495,14 +504,19 @@ function seasonsAlsoListing(
   catalog: Map<number, SeaDexEntry>,
 ): (release: ReleaseCandidate) => number[] {
   const split = (laid.split?.seasons || []).filter(other => other !== laid.season)
-  return release => [
-    ...split,
-    ...laid.otherSeasons.flatMap(other =>
-      other.ids.some(id => (catalog.get(id)?.releases || []).some(listed => sameSource(listed, release)))
-        ? [other.season]
-        : [],
-    ),
-  ]
+  // Every source each other season's SeaDex entries list, gathered when a release is first looked up.
+  let listedSources: { season: number; sources: Set<string> }[] | undefined
+  return release => {
+    listedSources ??= laid.otherSeasons.map(other => ({
+      season: other.season,
+      sources: new Set(other.ids.flatMap(id => (catalog.get(id)?.releases || []).flatMap(releaseSources))),
+    }))
+    const own = releaseSources(release)
+    return [
+      ...split,
+      ...listedSources.flatMap(other => (own.some(source => other.sources.has(source)) ? [other.season] : [])),
+    ]
+  }
 }
 
 /** A title as its season scope is worked out: its library item, the SeaDex entries of its parts and its layout. */

@@ -387,19 +387,55 @@ function containsAll(outer: number[], inner: number[]): boolean {
  * different torrents are two releases; `lenient` lets the group name decide only for a listing without a torrent, such as a private-tracker copy.
  */
 export function sameRelease(left: Listing, right: Listing, lenient = false): boolean {
+  return sameReading(listingReading(left), listingReading(right), lenient)
+}
+
+/**
+ * `sameRelease` for comparing the same listings with one another many times, as a part's releases are: each listing's
+ * torrents and video files are read once, when it is first compared. The listings must not change meanwhile.
+ */
+export function releaseComparison(): (left: Listing, right: Listing, lenient?: boolean) => boolean {
+  const readings = new Map<Listing, ListingReading>()
+  const read = (listing: Listing): ListingReading => {
+    let reading = readings.get(listing)
+    if (!reading) readings.set(listing, (reading = listingReading(listing)))
+    return reading
+  }
+  return (left, right, lenient = false) => sameReading(read(left), read(right), lenient)
+}
+
+/** What `sameRelease` compares of a listing, each read the first time it is asked for. */
+interface ListingReading {
+  releaseGroup: string
+  torrents: () => Set<string>
+  sizes: () => number[]
+}
+
+function listingReading(listing: Listing): ListingReading {
+  let torrents: Set<string> | undefined
+  let sizes: number[] | undefined
+  return {
+    releaseGroup: listing.releaseGroup,
+    torrents: () =>
+      (torrents ??= new Set(
+        (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)),
+      )),
+    sizes: () => (sizes ??= videoSizes(listing)),
+  }
+}
+
+function sameReading(left: ListingReading, right: ListingReading, lenient: boolean): boolean {
   if (!sameGroup(left.releaseGroup, right.releaseGroup)) return false
-  const torrents = (listing: Listing) =>
-    (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))
-  const leftTorrents = torrents(left)
-  const rightTorrents = torrents(right)
-  if (rightTorrents.some(hash => leftTorrents.includes(hash))) return true
-  const leftFiles = videoSizes(left)
-  const rightFiles = videoSizes(right)
+  const leftTorrents = left.torrents()
+  const rightTorrents = right.torrents()
+  for (const hash of rightTorrents) if (leftTorrents.has(hash)) return true
+  const leftFiles = left.sizes()
+  const rightFiles = right.sizes()
   // One upload can add extras to the same encode, such as an OVA beside the season's episodes.
   if (leftFiles.length && rightFiles.length) {
     return leftFiles.length <= rightFiles.length
       ? containsAll(rightFiles, leftFiles)
       : containsAll(leftFiles, rightFiles)
   }
-  return lenient && (!leftTorrents.length || !rightTorrents.length)
+  return lenient && (!leftTorrents.size || !rightTorrents.size)
 }
