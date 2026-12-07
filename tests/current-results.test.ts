@@ -129,7 +129,12 @@ test('reviewing and restoring a change through the routes reads only its season 
   assert.equal(before[1].unseen_changes?.length, 2)
   let revision = resultsRevision()
 
-  assert.deepEqual((await post('/api/release-changes/review', { ids: ['reviewed'] })).body, { ok: true, reviewed: 1 })
+  assert.deepEqual((await post('/api/release-changes/review', { ids: ['reviewed'] })).body, {
+    ok: true,
+    reviewed: 1,
+    previous_results_revision: revision,
+    results_revision: resultsRevision(),
+  })
   const afterReview = currentResults().results
   assert.notEqual(resultsRevision(), revision, 'The revision moves with the review')
   assert.deepEqual(
@@ -145,6 +150,8 @@ test('reviewing and restoring a change through the routes reads only its season 
   assert.deepEqual((await post('/api/release-changes/restore', { changes: [{ key, change: reviewed }] })).body, {
     ok: true,
     restored: 1,
+    previous_results_revision: revision,
+    results_revision: resultsRevision(),
   })
   const afterRestore = currentResults().results
   assert.notEqual(resultsRevision(), revision, 'The revision moves with the undo')

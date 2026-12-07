@@ -42,10 +42,12 @@ import {
   type ConfigUpdate,
   type ProwlarrCoverage,
   type ProwlarrSearchStatus,
-  type ReleaseChange,
+  type ReleaseChangeRestore,
+  type ReleaseChangeReview,
   type ResultsResponse,
   type SecretConfigKey,
 } from '../../shared/contracts.js'
+import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
@@ -232,15 +234,15 @@ export const getResults = () => api<ResultsResponse>('/api/results')
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 
 export const reviewReleaseChanges = (ids: string[]) =>
-  api<{ ok: boolean; reviewed: number }>('/api/release-changes/review', {
+  api<ReleaseChangeReview>('/api/release-changes/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids }),
   })
 
 /** Undoes a review; `key` is the release identity of the result each change belongs to. */
-export const restoreReleaseChanges = (changes: { key: string; change: ReleaseChange }[]) =>
-  api<{ ok: boolean; restored: number }>('/api/release-changes/restore', {
+export const restoreReleaseChanges = (changes: readonly ReviewedChange[]) =>
+  api<ReleaseChangeRestore>('/api/release-changes/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ changes }),
