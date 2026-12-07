@@ -4,6 +4,7 @@ import { observeActiveDownloadJob } from './bulk-job-store'
 import { observeActiveDownloads } from './download-store'
 import { setDateTimeFormat } from './datetime'
 import { keepUnchangedStatus, publishStatusUpdatedAt } from './status-poll'
+import { visiblePoll, type VisiblePoll } from './visible-poll'
 import type { Config, ResultItem, Status } from './types'
 import type { ResultsMutation } from '../../shared/contracts'
 
@@ -61,7 +62,7 @@ export function useLibraryData() {
   const [scanCancelledDismissed, setScanCancelledDismissed] = useState(false)
 
   const mounted = useRef(true)
-  const pollTimer = useRef<number | null>(null)
+  const poll = useRef<VisiblePoll | null>(null)
   const pollGeneration = useRef(0)
   const resultsRequest = useRef(0)
   /** The results read on its way, which a status poll waits for instead of reading the results again. */
@@ -118,22 +119,18 @@ export function useLibraryData() {
     [showResults],
   )
 
+  /**
+   * Reads the status once and answers when to read it next; null once this read is no longer the current one.
+   * `visiblePoll` runs it, so a background tab asks nothing after its first answer and polls at once when shown.
+   */
   const pollStatus = useCallback(
-    async (generation: number): Promise<void> => {
+    async (generation: number): Promise<number | null> => {
       const current = () => mounted.current && generation === pollGeneration.current
-      const pollAgainIn = (delay: number) => {
-        pollTimer.current = window.setTimeout(() => void pollStatus(generation), delay)
-      }
-      // Once it has its first answer, a background tab asks nothing; showing it again polls at once.
-      if (document.hidden && statusInitialized.current) {
-        pollAgainIn(POLL_IDLE_MS)
-        return
-      }
       try {
         const changesBefore = changesSent.current
         const changing = changesPending.current > 0
         const { active_downloads: activeDownloads, active_download_job_id: activeJob, ...next } = await api.getStatus()
-        if (!current()) return
+        if (!current()) return null
         // The download and bulk-job stores poll for these themselves; kept out of the status, a download changing
         // phase re-renders nothing that reads it.
         observeActiveDownloads(activeDownloads)
@@ -154,31 +151,25 @@ export function useLibraryData() {
         publishStatusUpdatedAt(new Date())
         // Results still on their way, such as those asked for on mount, may already be of this revision.
         if (pendingResults.current) await pendingResults.current
-        if (!current()) return
+        if (!current()) return null
         const resultsChanged =
           !crossedChange && (!next.results_revision || next.results_revision !== lastLoadedRevision.current)
         const resultsDue = !next.running || Date.now() - lastResultsLoad.current >= SCAN_RESULTS_REFRESH_MS
         if (resultsChanged && resultsDue) await loadResults(generation)
-        if (!current()) return
-        pollAgainIn(
-          next.running ? POLL_SCANNING_MS : next.usenet_prefetch?.running ? POLL_PREFETCHING_MS : POLL_IDLE_MS,
-        )
+        if (!current()) return null
+        return next.running ? POLL_SCANNING_MS : next.usenet_prefetch?.running ? POLL_PREFETCHING_MS : POLL_IDLE_MS
       } catch (error) {
         console.error('Status poll failed:', error)
-        if (!current()) return
+        if (!current()) return null
         setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
-        pollAgainIn(POLL_RETRY_MS)
+        return POLL_RETRY_MS
       }
     },
     [loadResults],
   )
 
   /** Drops the pending poll and starts a fresh polling chain right away. */
-  const restartPolling = useCallback(() => {
-    if (pollTimer.current) window.clearTimeout(pollTimer.current)
-    pollTimer.current = null
-    void pollStatus(++pollGeneration.current)
-  }, [pollStatus])
+  const restartPolling = useCallback(() => poll.current?.restart(), [])
 
   const loadConfig = useCallback(async () => {
     try {
@@ -194,23 +185,17 @@ export function useLibraryData() {
 
   useEffect(() => {
     mounted.current = true
-    const generation = ++pollGeneration.current
     void loadConfig()
     // The results do not wait for the status: they carry their revision, which the status poll compares.
     void loadResults()
-    void pollStatus(generation)
-    const catchUp = () => {
-      if (document.hidden) return
-      if (pollTimer.current) window.clearTimeout(pollTimer.current)
-      pollTimer.current = null
-      void pollStatus(++pollGeneration.current)
-    }
-    document.addEventListener('visibilitychange', catchUp)
+    // Each read is a generation of its own, so the answer of one a restart superseded changes nothing.
+    const polling = visiblePoll(() => pollStatus(++pollGeneration.current))
+    poll.current = polling
     return () => {
       mounted.current = false
       pollGeneration.current += 1
-      if (pollTimer.current) window.clearTimeout(pollTimer.current)
-      document.removeEventListener('visibilitychange', catchUp)
+      polling.stop()
+      if (poll.current === polling) poll.current = null
       // The next session, after signing in again, has not been answered yet.
       publishStatusUpdatedAt(null)
     }
