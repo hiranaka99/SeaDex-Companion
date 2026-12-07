@@ -545,7 +545,7 @@ test('AniList metadata is written when a scan ends instead of after every title'
   }
 })
 
-test('Sonarr series are read four at a time and keep the library order', async () => {
+test('Sonarr series are read eight at a time and keep the library order', async () => {
   const originalFetch = globalThis.fetch
   let active = 0,
     peak = 0
@@ -554,7 +554,7 @@ test('Sonarr series are read four at a time and keep the library order', async (
     if (url.pathname === '/api') return Response.json({ current: 'v3' })
     if (url.pathname.endsWith('/series'))
       return Response.json(
-        Array.from({ length: 12 }, (_, index) => ({
+        Array.from({ length: 20 }, (_, index) => ({
           id: index + 1,
           title: `Show ${index + 1}`,
           titleSlug: `show-${index + 1}`,
@@ -565,7 +565,7 @@ test('Sonarr series are read four at a time and keep the library order', async (
     active += 1
     peak = Math.max(peak, active)
     // Later series answer first, so the order of the result cannot come from the order of the answers.
-    await new Promise(resolve => setTimeout(resolve, Number(url.searchParams.get('seriesId')) % 4 === 1 ? 20 : 2))
+    await new Promise(resolve => setTimeout(resolve, Number(url.searchParams.get('seriesId')) % 8 === 1 ? 20 : 2))
     active -= 1
     return Response.json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' }])
   }
@@ -573,9 +573,9 @@ test('Sonarr series are read four at a time and keep the library order', async (
     const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
     assert.deepEqual(
       items.map(item => item.id),
-      Array.from({ length: 12 }, (_, index) => index + 1),
+      Array.from({ length: 20 }, (_, index) => index + 1),
     )
-    assert.equal(peak, 4)
+    assert.equal(peak, 8)
   } finally {
     globalThis.fetch = originalFetch
   }
