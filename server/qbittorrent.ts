@@ -15,7 +15,10 @@ interface QbConnection {
   locks: Map<string, Promise<void>>
   /** Recent storage readings by requested categories, so a review and its confirmation read storage once. */
   storage: Map<string, { promise: Promise<QbStorageReading>; timestamp: number }>
-  /** This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. */
+  /**
+   * This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. Saving
+   * settings forgets it, so an upgraded client is asked again.
+   */
   pathApiUnsupported: boolean
   /** The server answered /pause and /resume where /stop and /start were missing: qBittorrent v4. */
   legacyStateEndpoints: boolean
@@ -710,9 +713,14 @@ export function resetQbRuntime(): void {
   endpointLocks.clear()
 }
 
+/**
+ * Settings were saved: every connection drops its torrent list and storage readings, and forgets that its client
+ * lacked per-path free space, so the next read asks qBittorrent afresh.
+ */
 export function invalidateQbSnapshots(): void {
   for (const connection of connections.values()) {
     connection.storage.clear()
+    connection.pathApiUnsupported = false
     connection.cache = null
     connection.pending = null
     connection.revision += 1
