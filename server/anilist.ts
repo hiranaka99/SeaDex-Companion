@@ -52,6 +52,11 @@ export interface AniListWarmTargets {
   overrides?: Iterable<number>
   /** Titles matched automatically: each is looked up, and its match starts a sequel chain. */
   titles?: Iterable<string>
+  /**
+   * The Sonarr seasons each title (by name) or manual override (by AniList ID) must find in its chain. A recent
+   * chain that does not reach them has its relations refreshed in the shared batches, as `resolveChain` would.
+   */
+  requiredSeasons?: ReadonlyMap<string | number, readonly number[]>
 }
 
 export interface AniListTitleRequest {
@@ -84,9 +89,10 @@ export interface AniList {
   /**
    * Loads a scan's AniList metadata before its titles are resolved: manual IDs and cached lookup and chain IDs
    * first, then each title's lookup, then the sequels of every chain that needs traversing, level by level
-   * across all titles, in 50-entry pages. `onLookup` hears of each title about to be searched.
+   * across all titles, in 50-entry pages. `onLookup` hears of each title about to be searched, with how many of
+   * the searches are done and how many there are.
    */
-  warm(targets: AniListWarmTargets, onLookup?: (title: string) => void): Promise<void>
+  warm(targets: AniListWarmTargets, onLookup?: (title: string, done: number, total: number) => void): Promise<void>
   /** Resolves one title's automatic chain, manual season matches, and canonical groupId fallback. */
   resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
   /** Resolves one title's automatic sequel chain. */
@@ -637,6 +643,13 @@ function sequelWalk(baseId: number): SequelWalk {
   }
 }
 
+/** Whether a cached chain was checked through the latest Sonarr season a title needs. */
+function chainCovers(cached: JsonObject, requiredSeason: number): boolean {
+  return (
+    Array.isArray(cached.chain) && requiredSeason <= Math.max(cached.checked_through_season || 0, cached.chain.length)
+  )
+}
+
 function freshCache(entry: unknown, now: number): boolean {
   if (!isRecord(entry)) return false
   return typeof entry.fetched_at === 'number' && entry.fetched_at <= now && now - entry.fetched_at < ANILIST_CACHE_TTL
@@ -671,6 +684,8 @@ export function createAniList(options: AniListOptions = {}): AniList {
   const searches = new Map<string, { results: AniListSearchResult[]; at: number }>()
   /** Title lookups the last `warm` made, each kept until the title's resolution takes it. */
   const warmedLookups = new Map<string, JsonObject | null>()
+  /** Media the last `warm` refreshed for a newly required season, each kept until a chain's resolution takes it. */
+  const warmedRefreshes = new Set<number>()
 
   async function loadMedia(ids: number[], refreshIds: number[] = []): Promise<Map<number, JsonObject>> {
     const cache = store.data()
@@ -778,17 +793,14 @@ export function createAniList(options: AniListOptions = {}): AniList {
     const requiredSeason = Math.max(0, ...(chainOptions.requiredSeasons || []))
     // A newly observed Sonarr season triggers one refresh even for a recent chain.
     // Remember that check so disconnected sequels do not force requests on every scan.
-    if (
-      freshCache(cached, currentNow) &&
-      Array.isArray(cached.chain) &&
-      requiredSeason <= Math.max(cached.checked_through_season || 0, cached.chain.length)
-    )
-      return cached.chain as ChainEntry[]
+    if (freshCache(cached, currentNow) && chainCovers(cached, requiredSeason)) return cached.chain as ChainEntry[]
     const knownIds: number[] = (Array.isArray(cached?.chain) ? cached.chain : []).flatMap(
       (entry: ChainEntry) => entry.ids || [entry.id],
     )
-    // Newly observed seasons must recheck relations even if raw metadata is fresh.
-    const refreshIds = freshCache(cached, currentNow) ? [base.id, ...knownIds] : []
+    // Newly observed seasons must recheck relations even if raw metadata is fresh, unless warming just did.
+    const refreshIds = freshCache(cached, currentNow)
+      ? [...new Set([base.id, ...knownIds])].filter(id => !warmedRefreshes.delete(id))
+      : []
     await loadMedia([base.id, ...knownIds], refreshIds)
     const walk = sequelWalk(base.id)
     for (let ids = walk.next(); ids.length; ids = walk.next()) walk.visit(ids, await loadMedia(ids))
@@ -836,8 +848,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
   }
 
   return {
-    async warm({ ids = [], overrides = [], titles = [] }, onLookup) {
+    async warm({ ids = [], overrides = [], titles = [], requiredSeasons = new Map() }, onLookup) {
       warmedLookups.clear()
+      warmedRefreshes.clear()
       const cache = store.data()
       const validId = (id: unknown): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0
       const collected: number[] = []
@@ -856,22 +869,36 @@ export function createAniList(options: AniListOptions = {}): AniList {
       // Saved matches load first, so a lookup sees the format that decides whether it is searched again.
       if (collected.length) await loadMedia(collected)
 
-      const roots = new Set(overrideIds.filter(validId))
+      /** Each chain's root with the latest Sonarr season its titles need it to reach. */
+      const roots = new Map<number, number>()
+      const addRoot = (id: number, key: string | number) =>
+        roots.set(id, Math.max(roots.get(id) ?? 0, ...(requiredSeasons.get(key) ?? [])))
+      for (const id of overrideIds) if (validId(id)) addRoot(id, id)
+      const searched = titleList.filter(title => !settledLookup(title))
+      let lookups = 0
       for (const title of titleList) {
-        if (!settledLookup(title)) onLookup?.(title)
+        if (searched.includes(title)) onLookup?.(title, lookups++, searched.length)
         const found = await lookupTitle(title)
         warmedLookups.set(title, found)
-        if (validId(found?.id)) roots.add(found.id)
+        if (validId(found?.id)) addRoot(found.id, title)
       }
 
-      // A fresh chain is either reused as it is or has its relations refreshed by `resolveChain`.
+      // A fresh chain is reused as it is unless it misses a required season: then its relations are refreshed here,
+      // together with every other such chain's, and `resolveChain` finds them refreshed.
       const currentNow = now()
-      const walks = [...roots]
-        .filter(id => {
-          const cached = cache[`chain:v9:${id}`]
-          return !(freshCache(cached, currentNow) && Array.isArray(cached.chain))
-        })
-        .map(sequelWalk)
+      const refreshIds: number[] = []
+      const walked = [...roots].filter(([id, requiredSeason]) => {
+        const cached = cache[`chain:v9:${id}`]
+        if (!freshCache(cached, currentNow) || !Array.isArray(cached.chain)) return true
+        if (chainCovers(cached, requiredSeason)) return false
+        refreshIds.push(id, ...(cached.chain as ChainEntry[]).flatMap(entry => entry.ids || [entry.id]))
+        return true
+      })
+      if (refreshIds.length) {
+        await loadMedia(refreshIds, refreshIds)
+        for (const id of refreshIds) warmedRefreshes.add(id)
+      }
+      const walks = walked.map(([id]) => sequelWalk(id))
       // Each level's new sequels, from every title at once, share the 50-entry pages.
       for (;;) {
         const levels = walks.map(walk => walk.next())

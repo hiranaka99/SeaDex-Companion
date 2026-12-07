@@ -348,6 +348,65 @@ test('warming follows sequels across titles in shared 50-ID batches, so title re
   assert.equal(library.requests.length, 7, 'A warm cache makes no further requests')
 })
 
+test('warming refreshes recent chains that miss a newly required season in shared batches', async () => {
+  // Three titles and an override, each cached as a one-season chain; then Sonarr adds season 2 to three of them.
+  const titleIds: Record<string, number> = { 'Show A': 100, 'Show B': 200, 'Show C': 300 }
+  const sequels: Record<number, number[]> = {}
+  const requests: Array<string | number[]> = []
+  const runtime = createAniList({
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (Array.isArray(variables.ids)) {
+        const ids = variables.ids as number[]
+        requests.push(ids)
+        return Response.json({ data: { Page: { media: ids.map(id => media(id, sequels[id])) } } })
+      }
+      const title = String(variables.t)
+      requests.push(title)
+      const id = titleIds[title]
+      return Response.json({
+        data: { Page: { media: id ? [media(id, sequels[id], { title: { english: title } })] : [] } },
+      })
+    },
+  })
+  const titles = Object.keys(titleIds)
+  await runtime.warm({ overrides: [500], titles })
+  for (const title of titles) await runtime.resolveTitle({ title, requiredSeasons: [1] })
+  await runtime.resolveTitle({ title: 'Mapped', mappingId: 500, requiredSeasons: [1] })
+  requests.length = 0
+
+  Object.assign(sequels, { 100: [101], 200: [201], 500: [501] })
+  const required = new Map<string | number, number[]>([
+    ['Show A', [1, 2]],
+    ['Show B', [2]],
+    ['Show C', [1]],
+    [500, [1, 2]],
+  ])
+  await runtime.warm({ overrides: [500], titles, requiredSeasons: required })
+  assert.deepEqual(
+    requests,
+    [
+      [500, 100, 200],
+      [501, 101, 201],
+    ],
+    'Refreshes and new sequels share batches',
+  )
+  const chains: number[][][] = []
+  for (const title of titles)
+    chains.push(
+      (await runtime.resolveTitle({ title, requiredSeasons: required.get(title) })).chain.map(entry => entry.ids),
+    )
+  chains.push(
+    (await runtime.resolveTitle({ title: 'Mapped', mappingId: 500, requiredSeasons: [1, 2] })).chain.map(
+      entry => entry.ids,
+    ),
+  )
+  assert.deepEqual(chains, [[[100], [101]], [[200], [201]], [[300]], [[500], [501]]])
+  assert.equal(requests.length, 2, 'Title resolution has nothing left to refresh')
+})
+
 test('warming searches an unmatched title once, caches an omitted sequel as missing, and propagates batch errors', async () => {
   const requests: Array<string | number[]> = []
   let failBatches = false

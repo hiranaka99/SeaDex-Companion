@@ -401,25 +401,31 @@ async function performScan(
     const warmIds: number[] = []
     const warmOverrides: number[] = []
     const warmTitles: string[] = []
+    // The seasons each chain must reach, so a recent chain missing a new Sonarr season is refreshed with the rest.
+    const warmSeasons = new Map<string | number, number[]>()
     for (const item of items) {
       const libraryKey = libraryItemKey(item)
-      let needsAutomatic = false
+      const requiredSeasons: number[] = []
       for (const season of Object.keys(item.seasons).map(Number)) {
         const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
         if (ids) warmIds.push(...ids)
-        else needsAutomatic = true
+        else requiredSeasons.push(season)
       }
-      if (!needsAutomatic) continue
+      if (!requiredSeasons.length) continue
       const mappingId = rules.mappings[libraryKey]
       if (mappingId) warmOverrides.push(mappingId)
       else warmTitles.push(item.title)
+      const chainKey = mappingId || item.title
+      warmSeasons.set(chainKey, [...(warmSeasons.get(chainKey) ?? []), ...requiredSeasons])
     }
     if (warmIds.length || warmOverrides.length || warmTitles.length) {
       stage = 'refreshing AniList metadata'
       setState({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm({ ids: warmIds, overrides: warmOverrides, titles: warmTitles }, title =>
-        setState({ message: `Looking up on AniList: ${title}` }),
+      await anilist.warm(
+        { ids: warmIds, overrides: warmOverrides, titles: warmTitles, requiredSeasons: warmSeasons },
+        (title, done, total) => setState({ message: `Looking up on AniList: ${title}`, progress: done, total }),
       )
+      setState({ progress: 0, total: items.length })
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(

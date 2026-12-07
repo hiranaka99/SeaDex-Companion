@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { libraryKeyScope, localItems } from '../server/library.js'
 import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
+import { ANILIST_CACHE_TTL, createAniList, type AniListWarmTargets } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { assessmentSignature, createScanService, type ScanDependencies } from '../server/scan.js'
@@ -844,5 +844,45 @@ test('the configuration is read once per file version and every reader gets its 
       if (data) writeFileSync(file, data)
       else rmSync(file, { force: true })
     })
+  }
+})
+
+test('warming hears which seasons each chain must reach, and the lookups advance the progress', async () => {
+  const before = getState()
+  const items: LocalItem[] = [
+    { arr: 'Sonarr', id: 1, title: 'Show A', seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 } } },
+    { arr: 'Sonarr', id: 2, title: 'Mapped', seasons: { 3: { groups: [], size: 0 } } },
+  ]
+  let targets: AniListWarmTargets | undefined
+  const progress: Array<[string, number, number]> = []
+  try {
+    await scanFixture({
+      localItems: async () => items,
+      loadUserRules: () => ({ mappings: { 'Sonarr:item2': 500 }, exclusions: [] }),
+      anilist: stubAniList({
+        onWarm: (warmed, onLookup) => {
+          targets = warmed
+          for (const [done, title] of ['Show A', 'Show B'].entries()) {
+            onLookup?.(title, done, 2)
+            const { message, progress: value, total } = getState()
+            progress.push([message, value, total])
+          }
+        },
+      }),
+    }).run(DEFAULT_CONFIG)
+    assert.deepEqual(
+      [...(targets?.requiredSeasons ?? [])],
+      [
+        ['Show A', [1, 2]],
+        [500, [3]],
+      ],
+    )
+    assert.deepEqual(progress, [
+      ['Looking up on AniList: Show A', 0, 2],
+      ['Looking up on AniList: Show B', 1, 2],
+    ])
+    assert.equal(getState().total, items.length, 'Resolving the titles counts the library again')
+  } finally {
+    setState(before)
   }
 })
