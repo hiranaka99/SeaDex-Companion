@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { estimateDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
+import { estimateDownloads, estimatePlannedDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
+import { planTorrents } from '../shared/download-plan.js'
 import { mergeComplementaryCandidates } from '../server/catalog.js'
 
 const a = 'a'.repeat(40)
@@ -99,4 +100,16 @@ test('complementary merges preserve the complete per-torrent file catalog', () =
   }
   const merged = mergeComplementaryCandidates([candidate, second])[0]
   assert.equal(merged.torrent_files!.length, 2)
+})
+
+test('torrents planned once estimate exactly as planning from the selections', () => {
+  const selections = [
+    select({ ...release, selected_files: [files[0].name] }),
+    select({ ...release, info_hashes: [a, b], size: 900, selected_files: [files[1].name] }),
+    select({ info_hashes: [b], size: 500 }),
+    select({ ...release, size: 0, selected_files: ['missing.mkv'] }),
+  ]
+  const planned = planTorrents(selections)
+  assert.deepEqual(estimatePlannedDownloads(planned, [b.toUpperCase()]), estimateDownloads(selections, [b]))
+  assert.deepEqual(estimatePlannedDownloads([]), estimateDownloads([]))
 })

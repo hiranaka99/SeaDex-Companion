@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { DATA_DIR } from './paths.js'
 import { HttpError } from './http-error.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
+import { log } from './logging.js'
+import { errorMessage } from '../shared/errors.js'
 import type {
   DownloadJob,
   DownloadProtocol,
@@ -145,32 +147,66 @@ function decodeJobs(value: unknown): DownloadJob[] {
   })
 }
 
-export function createDownloadJobStore(storage: { read: () => unknown; write: (jobs: DownloadJob[]) => void }) {
+/** How long settled units may wait in memory before the jobs file is written again. */
+const UNIT_FLUSH_DELAY_MS = 1000
+
+/**
+ * Keeps the last 20 download jobs and their file. A job's beginning, its finish, a storage failure that stops it,
+ * and the restart recovery are written before memory changes, so a failed write leaves the job as it was. A unit
+ * settling within a running job changes memory at once and is written with the units that settle after it, at
+ * most once per `flushDelayMs`; the finish writes whatever is still waiting. The ledger already holds each sent
+ * unit's ownership intent and native ID, so a restart that loses those unit ticks only marks the units
+ * interrupted. Readers get copies.
+ */
+export function createDownloadJobStore(
+  storage: { read: () => unknown; write: (jobs: DownloadJob[]) => void },
+  { flushDelayMs = UNIT_FLUSH_DELAY_MS }: { flushDelayMs?: number } = {},
+) {
   let jobs: DownloadJob[] = []
   let restored = false
+  let pending: NodeJS.Timeout | null = null
+  const cancelFlush = () => {
+    if (pending) clearTimeout(pending)
+    pending = null
+  }
+  /** Writes `next` and only then publishes it. */
   const save = (next: DownloadJob[]) => {
-    storage.write(structuredClone(next))
+    storage.write(next)
+    cancelFlush()
     jobs = next
   }
-  const update = (id: string, mutate: (job: DownloadJob) => void): DownloadJob => {
-    const next = structuredClone(jobs)
-    const job = next.find(job => job.id === id)
-    if (!job) throw new Error('Download job not found')
-    mutate(job)
-    save(next)
-    return structuredClone(job)
+  const flush = () => {
+    pending = null
+    try {
+      storage.write(jobs)
+    } catch (error) {
+      // Memory stays authoritative; the next unit or the finish writes again.
+      log('WARNING', `Download job progress could not be saved: ${errorMessage(error)}`)
+    }
   }
-  const mutateUnit = (
-    id: string,
-    unitId: string,
-    settle: (job: DownloadJob, unit: DownloadUnitEntry) => void,
-  ): DownloadJob =>
-    update(id, job => {
-      const unit = job.pending.find(unit => unit.unit_id === unitId)
-      if (!unit) return
-      job.pending = job.pending.filter(candidate => candidate.unit_id !== unitId)
-      settle(job, unit)
+  const schedule = () => {
+    if (pending) return
+    pending = setTimeout(flush, flushDelayMs)
+    pending.unref()
+  }
+  const indexOf = (id: string): number => {
+    const index = jobs.findIndex(job => job.id === id)
+    if (index < 0) throw new Error('Download job not found')
+    return index
+  }
+  /** Replaces one job in a new list, leaving the stored list and job untouched. */
+  const replaced = (id: string, change: (job: DownloadJob) => DownloadJob): DownloadJob[] => {
+    const index = indexOf(id)
+    return jobs.with(index, change(jobs[index]))
+  }
+  /** Settles one pending unit in memory and leaves its write to the next flush. */
+  const settle = (id: string, unitId: string, change: (job: DownloadJob, unit: DownloadUnitEntry) => DownloadJob) => {
+    jobs = replaced(id, job => {
+      const unit = job.pending.find(candidate => candidate.unit_id === unitId)
+      return unit ? change({ ...job, pending: job.pending.filter(candidate => candidate !== unit) }, unit) : job
     })
+    schedule()
+  }
   return {
     restore() {
       if (restored) return
@@ -201,35 +237,50 @@ export function createDownloadJobStore(storage: { read: () => unknown; write: (j
     ): DownloadJob {
       restored = true
       if (jobs.some(job => !job.finished)) throw new DownloadJobConflict('Another bulk operation is already running')
-      const job: DownloadJob = {
+      const job: DownloadJob = structuredClone({
         id: randomUUID(),
         finished: false,
-        pending: structuredClone(units),
+        pending: units,
         added: [],
-        failures: structuredClone(initial?.failures || []),
-        existing: structuredClone(initial?.existing || []),
-        targets: structuredClone(targets),
-      }
+        failures: initial?.failures || [],
+        existing: initial?.existing || [],
+        targets,
+      })
       save([...jobs.slice(-19), job])
       return structuredClone(job)
     },
-    added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }) {
-      return mutateUnit(id, unitId, (job, unit) => {
-        job.added.push({ ...unit, ...extra })
-      })
+    added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }): void {
+      settle(id, unitId, (job, unit) => ({ ...job, added: [...job.added, { ...unit, ...extra }] }))
     },
-    failure(id: string, failure: DownloadUnitFailure) {
-      return update(id, job => {
-        job.pending = job.pending.filter(unit => unit.unit_id !== failure.unit_id)
-        job.failures.push(failure)
+    /** Records a unit that was not sent. A storage failure stops the job, so it is written at once. */
+    failure(id: string, failure: DownloadUnitFailure): void {
+      const change = (job: DownloadJob): DownloadJob => ({
+        ...job,
+        pending: job.pending.filter(unit => unit.unit_id !== failure.unit_id),
+        failures: [...job.failures, structuredClone(failure)],
       })
+      if (failure.code === 'storage') save(replaced(id, change))
+      else {
+        jobs = replaced(id, change)
+        schedule()
+      }
     },
-    finish(id: string, error = 'The download did not settle; check the client before retrying.') {
-      return update(id, job => {
-        job.failures.push(...job.pending.map(unit => ({ ...unit, code: 'unsettled', error })))
-        job.pending = []
-        job.finished = true
-      })
+    finish(id: string, error = 'The download did not settle; check the client before retrying.'): DownloadJob {
+      const next = replaced(id, job => ({
+        ...job,
+        failures: [...job.failures, ...job.pending.map(unit => ({ ...unit, code: 'unsettled', error }))],
+        pending: [],
+        finished: true,
+      }))
+      save(next)
+      return structuredClone(next[indexOf(id)])
+    },
+    /** Writes the unit ticks still waiting, as at shutdown. */
+    flush(): void {
+      if (pending) {
+        cancelFlush()
+        storage.write(jobs)
+      }
     },
   }
 }

@@ -17,6 +17,8 @@ interface QbConnection {
   storage: Map<string, { promise: Promise<QbStorageReading>; timestamp: number }>
   /** This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. */
   pathApiUnsupported: boolean
+  /** The server answered /pause and /resume where /stop and /start were missing: qBittorrent v4. */
+  legacyStateEndpoints: boolean
 }
 const connections = new Map<string, QbConnection>()
 const endpointLocks = new Map<string, Map<string, Promise<void>>>()
@@ -37,6 +39,7 @@ function connectionFor(config: Config): QbConnection {
       locks,
       storage: new Map(),
       pathApiUnsupported: false,
+      legacyStateEndpoints: false,
     }
     connections.set(key, connection)
   }
@@ -49,6 +52,8 @@ function invalidateQbCache(config: Config): void {
   connection.revision += 1
 }
 const QB_METADATA_TIMEOUT_MS = 15_000
+/** Waits between looks at a magnet's file list; the last one repeats until the metadata budget runs out. */
+const QB_METADATA_POLL_DELAYS_MS = [100, 150, 250, 400, 600, 1_000]
 
 async function withTorrentLocks<T>(config: Config, hashes: string[], operation: () => Promise<T>): Promise<T> {
   const locks = connectionFor(config).locks
@@ -168,7 +173,11 @@ function magnetInfoHash(magnet: string): string | null {
 
 const normalizedTorrentPath = (value: unknown) => normalizeTorrentPath(String(value || ''))
 
-async function qbPostWithFallback(config: Config, paths: string[], body: URLSearchParams): Promise<void> {
+/**
+ * Posts to the first of `paths` the server knows, moving on only when one is missing (404 or 405).
+ * Gives the path that answered.
+ */
+async function qbPostWithFallback(config: Config, paths: string[], body: URLSearchParams): Promise<string> {
   let lastError = ''
   for (const [index, path] of paths.entries()) {
     const response = await qbRequest(config, path, {
@@ -177,11 +186,28 @@ async function qbPostWithFallback(config: Config, paths: string[], body: URLSear
       body,
     })
     const text = await response.text()
-    if (response.status === 200) return
+    if (response.status === 200) return path
     lastError = `HTTP ${response.status}${text ? `: ${text.slice(0, 120)}` : ''}`
     if (index === paths.length - 1 || (response.status !== 404 && response.status !== 405)) break
   }
   throw new Error(`qBittorrent request failed (${lastError})`)
+}
+
+const QB_STATE_ENDPOINTS = {
+  stop: { modern: '/api/v2/torrents/stop', legacy: '/api/v2/torrents/pause' },
+  start: { modern: '/api/v2/torrents/start', legacy: '/api/v2/torrents/resume' },
+} as const
+
+/**
+ * Stops or starts torrents. qBittorrent v5 names these /stop and /start, v4 /pause and /resume; the connection
+ * remembers which one the server answered, so a v4 server is not probed with a 404 on every call. A remembered
+ * legacy endpoint that has gone missing (the server was upgraded) falls back to the modern one and is forgotten.
+ */
+async function qbSetTorrentState(config: Config, state: 'stop' | 'start', body: URLSearchParams): Promise<void> {
+  const connection = connectionFor(config)
+  const { modern, legacy } = QB_STATE_ENDPOINTS[state]
+  const paths = connection.legacyStateEndpoints ? [legacy, modern] : [modern, legacy]
+  connection.legacyStateEndpoints = (await qbPostWithFallback(config, paths, body)) === legacy
 }
 
 async function qbTorrentExists(config: Config, hash: string): Promise<boolean> {
@@ -211,14 +237,14 @@ async function qbSelectTorrentFiles(
   // then stop it before changing any priorities so the final download
   // contains only the requested cour. A torrent added from its .torrent file
   // already has its file list, so it stays stopped until the priorities are set.
-  if (!metadataKnown) await qbPostWithFallback(config, ['/api/v2/torrents/start', '/api/v2/torrents/resume'], stateBody)
+  if (!metadataKnown) await qbSetTorrentState(config, 'start', stateBody)
   let files: JsonObject[] | null = null
   const metadataDeadline = Date.now() + timeoutMs
   try {
-    // The file list is polled with exponential backoff (100ms → 2s) instead of a
-    // fixed 100ms so we stop hammering qBittorrent once the metadata clearly
-    // needs more time to arrive, while staying responsive when it does.
-    let pollDelay = 100
+    // The file list is polled on a ramp (100ms → 1s) instead of a fixed 100ms so
+    // we stop hammering qBittorrent once the metadata clearly needs more time to
+    // arrive, while staying responsive when it does.
+    let poll = 0
     while (Date.now() < metadataDeadline) {
       try {
         const response = await qbRequest(
@@ -243,12 +269,11 @@ async function qbSelectTorrentFiles(
         // hard failure that aborts this torrent.
         if (!isTimeoutLikeError(error)) throw error
       }
-      await sleep(pollDelay)
-      pollDelay = Math.min(pollDelay * 2, 2000)
+      await sleep(QB_METADATA_POLL_DELAYS_MS[Math.min(poll++, QB_METADATA_POLL_DELAYS_MS.length - 1)])
     }
   } catch (error) {
     try {
-      await qbPostWithFallback(config, ['/api/v2/torrents/stop', '/api/v2/torrents/pause'], stateBody)
+      await qbSetTorrentState(config, 'stop', stateBody)
     } catch {
       /* preserve the metadata error */
     }
@@ -258,7 +283,7 @@ async function qbSelectTorrentFiles(
     throw new Error(
       `Metadata fetching failed: qBittorrent did not load the torrent metadata within ${Math.ceil(timeoutMs / 1000)} seconds`,
     )
-  if (!metadataKnown) await qbPostWithFallback(config, ['/api/v2/torrents/stop', '/api/v2/torrents/pause'], stateBody)
+  if (!metadataKnown) await qbSetTorrentState(config, 'stop', stateBody)
 
   const wanted = new Set(selectedFiles.map(normalizedTorrentPath).filter(Boolean))
   const indexedFiles = files.map((file, index) => ({ file, index }))
@@ -271,19 +296,18 @@ async function qbSelectTorrentFiles(
   }
   if (!selected.length) throw new Error('The selected cour files could not be matched in qBittorrent')
 
-  const allIds = files.map((file, index) => String(file.index ?? index)).join('|')
-  const selectedIds = selected.map(({ file, index }) => String(file.index ?? index)).join('|')
-  await qbPostWithFallback(
-    config,
-    ['/api/v2/torrents/filePrio'],
-    new URLSearchParams({ hash, id: allIds, priority: '0' }),
-  )
-  await qbPostWithFallback(
-    config,
-    ['/api/v2/torrents/filePrio'],
-    new URLSearchParams({ hash, id: selectedIds, priority: '1' }),
-  )
-  await qbPostWithFallback(config, ['/api/v2/torrents/start', '/api/v2/torrents/resume'], stateBody)
+  // A newly added torrent wants every file, so switching off the rest leaves exactly the selection.
+  const selectedIndexes = new Set(selected.map(({ index }) => index))
+  const unselectedIds = indexedFiles
+    .filter(({ index }) => !selectedIndexes.has(index))
+    .map(({ file, index }) => String(file.index ?? index))
+  if (unselectedIds.length)
+    await qbPostWithFallback(
+      config,
+      ['/api/v2/torrents/filePrio'],
+      new URLSearchParams({ hash, id: unselectedIds.join('|'), priority: '0' }),
+    )
+  await qbSetTorrentState(config, 'start', stateBody)
 }
 
 /**
@@ -671,15 +695,12 @@ export async function qbControlTorrents(
 
   return withTorrentLocks(config, validHashes, async () => {
     const body = new URLSearchParams({ hashes: validHashes.join('|') })
-    let paths: string[]
-    if (action === 'pause') paths = ['/api/v2/torrents/stop', '/api/v2/torrents/pause']
-    else if (action === 'resume') paths = ['/api/v2/torrents/start', '/api/v2/torrents/resume']
+    if (action === 'pause') await qbSetTorrentState(config, 'stop', body)
+    else if (action === 'resume') await qbSetTorrentState(config, 'start', body)
     else {
-      paths = ['/api/v2/torrents/delete']
       body.set('deleteFiles', String(deleteFiles))
+      await qbPostWithFallback(config, ['/api/v2/torrents/delete'], body)
     }
-
-    await qbPostWithFallback(config, paths, body)
     invalidateQbCache(config)
   })
 }

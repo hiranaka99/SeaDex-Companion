@@ -575,9 +575,18 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
       await assert.rejects(completion, /accepted job persistence failed/)
       const finished = downloadJobs.get(job.id)!
       assert.equal(finished.finished, true)
-      assert.deepEqual(finished.added, [])
-      assert.equal(finished.failures.length, 1)
-      assert.match(finished.failures[0].error, /accepted job persistence failed/)
+      if (failedFile === 'owned_downloads.json.tmp') {
+        assert.deepEqual(finished.added, [])
+        assert.equal(finished.failures.length, 1)
+        assert.match(finished.failures[0].error, /accepted job persistence failed/)
+      } else {
+        // The unit's outcome waits for the finish, whose failed write stops the job with the unit still added.
+        assert.deepEqual(
+          finished.added.map(unit => unit.native_id),
+          ['accepted-nzo'],
+        )
+        assert.deepEqual(finished.failures, [])
+      }
       resetOwnedRuntime()
       assert.equal(downloadRecords().length, 1)
       assert.equal(downloadRecords()[0].removed_at, undefined)

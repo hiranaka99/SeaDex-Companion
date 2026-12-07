@@ -1,12 +1,14 @@
 import { errorMessage } from '../shared/errors.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { setTimeout as delay } from 'node:timers/promises'
+import timers from 'node:timers/promises'
 import { log } from './logging.js'
 
 export const SEADEX = 'https://seadex.moe/api'
 export const ANILIST = 'https://graphql.anilist.co'
 export const scanRequests = new AsyncLocalStorage<AbortSignal>()
-export const sleep = (milliseconds: number) => delay(milliseconds, undefined, { signal: scanRequests.getStore() })
+// Read through the module's default export at each call, so tests' mocked timers (`t.mock.timers`) reach it.
+export const sleep = (milliseconds: number) =>
+  timers.setTimeout(milliseconds, undefined, { signal: scanRequests.getStore() })
 
 /** An HTTP response's status, as errors name it: `HTTP 404`. */
 export const httpStatus = (response: Response): string => `HTTP ${response.status}`
