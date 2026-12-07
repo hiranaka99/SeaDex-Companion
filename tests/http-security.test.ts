@@ -3,11 +3,12 @@ import { scryptSync } from 'node:crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { createServer as createHttpServer, request as httpRequest } from 'node:http'
+import { createServer as createHttpServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { sendJson } from '../server/http-response.js'
 
 let child: ChildProcessWithoutNullStreams
@@ -453,7 +454,21 @@ test('built files are compressed, and unchanged ones are not downloaded again', 
   assert.equal((await fetch(`${baseUrl}/`, { headers: { 'If-None-Match': page.headers.get('etag')! } })).status, 304)
 })
 
-test('large JSON answers are compressed for browsers that accept it', async () => {
+/** A response as it arrives on the wire: its headers and the body bytes, still compressed. */
+function rawGet(url: string, acceptEncoding: string): Promise<{ headers: IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(url, { headers: { 'Accept-Encoding': acceptEncoding } }, response => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => chunks.push(chunk))
+      response.once('end', () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }))
+      response.once('error', reject)
+    })
+    request.once('error', reject)
+    request.end()
+  })
+}
+
+test('large JSON answers are compressed for browsers that accept it, with an exact length', async () => {
   const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
   const server = createHttpServer((request, response) =>
     sendJson(response, 200, request.url === '/large' ? large : { ok: true }, { 'X-Extra': 'kept' }),
@@ -463,22 +478,54 @@ test('large JSON answers are compressed for browsers that accept it', async () =
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
   const origin = `http://127.0.0.1:${address.port}`
+  const decoders = { br: brotliDecompressSync, gzip: gunzipSync }
   try {
-    for (const encoding of ['br', 'gzip']) {
-      const response = await fetch(`${origin}/large`, { headers: { 'Accept-Encoding': encoding } })
-      assert.equal(response.headers.get('content-encoding'), encoding)
-      assert.equal(response.headers.get('vary'), 'Accept-Encoding')
-      assert.equal(response.headers.get('cache-control'), 'no-store')
-      assert.equal(response.headers.get('x-extra'), 'kept')
-      assert.deepEqual(await response.json(), large)
+    for (const [accepted, encoding] of [
+      ['br', 'br'],
+      ['gzip', 'gzip'],
+      ['gzip, deflate, br', 'br'],
+      ['br;q=0, gzip', 'gzip'],
+    ] as const) {
+      const { headers, body } = await rawGet(`${origin}/large`, accepted)
+      assert.equal(headers['content-encoding'], encoding)
+      assert.equal(headers.vary, 'Accept-Encoding')
+      assert.equal(headers['cache-control'], 'no-store')
+      assert.equal(headers['x-extra'], 'kept')
+      assert.equal(headers['transfer-encoding'], undefined, 'The length is known, so the body is not chunked')
+      assert.equal(headers['content-length'], String(body.length))
+      assert.deepEqual(JSON.parse(decoders[encoding](body).toString('utf8')), large)
     }
-    const plain = await fetch(`${origin}/large`, { headers: { 'Accept-Encoding': 'identity' } })
-    assert.equal(plain.headers.get('content-encoding'), null)
-    assert.equal(plain.headers.get('content-length'), String(Buffer.byteLength(JSON.stringify(large))))
-    assert.deepEqual(await plain.json(), large)
-    const small = await fetch(`${origin}/small`, { headers: { 'Accept-Encoding': 'br, gzip' } })
-    assert.equal(small.headers.get('content-encoding'), null, 'A short answer is sent as it is')
-    assert.deepEqual(await small.json(), { ok: true })
+    for (const accepted of ['identity', '']) {
+      const plain = await rawGet(`${origin}/large`, accepted)
+      assert.equal(plain.headers['content-encoding'], undefined)
+      assert.equal(plain.headers['content-length'], String(Buffer.byteLength(JSON.stringify(large))))
+      assert.deepEqual(JSON.parse(plain.body.toString('utf8')), large)
+    }
+    const small = await rawGet(`${origin}/small`, 'br, gzip')
+    assert.equal(small.headers['content-encoding'], undefined, 'A short answer is sent as it is')
+    assert.equal(small.headers['content-length'], String(small.body.length))
+    assert.deepEqual(JSON.parse(small.body.toString('utf8')), { ok: true })
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+})
+
+test('a failure while a JSON answer is being compressed does not start a second response', async () => {
+  const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
+  const server = createHttpServer((_request, response) => {
+    sendJson(response, 200, large)
+    // What the request handler does when the route fails after answering.
+    sendJson(response, 500, { error: 'Failed after answering' })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, { headers: { 'Accept-Encoding': 'br' } })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), large)
   } finally {
     server.close()
     await once(server, 'close')

@@ -4,6 +4,7 @@ import { loadScanHistory } from './history.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
+import { cachedJson } from './cached-json.js'
 import { clearResults, currentResults, resultsRevision, savedResultsInfo } from './current-results.js'
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
 import { route, type Route } from './router.js'
@@ -18,10 +19,18 @@ function requireIdleScan(): void {
   if (getState().running) throw new HttpError(409, 'Wait for the current scan to finish before changing a match')
 }
 
+/** The library results, kept serialized and compressed per results revision. */
+const results = cachedJson()
+
 export const libraryRoutes: Route[] = [
-  route('GET', '/api/results', ({ response }) =>
-    sendJson(response, 200, { ...currentResults(), results_revision: resultsRevision() } satisfies ResultsResponse),
-  ),
+  route('GET', '/api/results', ({ response }) => {
+    const revision = resultsRevision()
+    results.send(
+      response,
+      revision,
+      () => ({ ...currentResults(), results_revision: revision }) satisfies ResultsResponse,
+    )
+  }),
   route('GET', '/api/history', ({ response }) => sendJson(response, 200, { scans: loadScanHistory() })),
   route('GET', '/api/anilist/search', async ({ response, url }) => {
     const query = String(url.searchParams.get('q') || '').trim()
