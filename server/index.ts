@@ -22,11 +22,13 @@ import { matchRoute, type Route } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
-import { serveStatic, warmStaticCompression } from './static-files.js'
+import { staticFiles } from './static-files.js'
 import { createUsenetRuntime, readLedger, usenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
 const routes: Route[] = [...scanRoutes, ...authRoutes, ...configRoutes, ...libraryRoutes, ...downloadRoutes]
+/** The built frontend, its directory resolved once at startup. */
+const frontend = staticFiles(STATIC_DIR)
 
 async function handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
   const method = request.method || 'GET'
@@ -37,7 +39,8 @@ async function handle(request: IncomingMessage, response: ServerResponse, url: U
   if (path.startsWith('/api/')) {
     if (!isAuthenticated(request)) return sendJson(response, 401, { error: 'Authentication required' })
     if (match) return match.route.handle({ request, response, url, params: match.params })
-  } else if ((method === 'GET' || method === 'HEAD') && serveStatic(path, response, method === 'HEAD')) return
+  } else if ((method === 'GET' || method === 'HEAD') && (await frontend.serve(path, response, method === 'HEAD')))
+    return
   sendJson(response, 404, { error: 'Not found' })
 }
 
@@ -133,7 +136,7 @@ function main(): void {
     )
     // Tells the launcher this version started, so it is kept instead of rolled back.
     process.send?.({ type: READY_MESSAGE, version: APP_VERSION })
-    warmStaticCompression()
+    void frontend.warm()
     try {
       reportRestoredState()
       reportUpdateState()
