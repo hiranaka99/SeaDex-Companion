@@ -1128,8 +1128,9 @@ const wait = async (expression: string) => {
   throw new Error('UI did not reach expected state: ' + expression)
 }
 // Waiting on an element the page already shows can pass before the reload replaces the document, so wait for the new one.
-const reload = async () => {
-  await evaluate(`window.__seadexBeforeReload = true; location.reload()`)
+// `before` runs in the page first, for example to change the hash the reload opens.
+const reload = async (before = '') => {
+  await evaluate(`${before}; window.__seadexBeforeReload = true; location.reload()`)
   await wait(`!window.__seadexBeforeReload`)
 }
 const click = async (text: string) => {
@@ -1591,7 +1592,7 @@ try {
     ]
     progressMode = 'absent'
     revision++
-    await evaluate('location.reload()')
+    await reload()
     await wait(
       `document.querySelector('[aria-label="Unseen changes (2 titles)"]') && document.querySelectorAll('.library-grid article').length === 3`,
     )
@@ -1717,7 +1718,7 @@ try {
     await capture('unseen-details-mobile')
     await evaluate(`document.querySelector('[aria-label="Close details"]').click()`)
     await wait(`!document.querySelector('dialog[open]')`)
-    await evaluate('location.reload()')
+    await reload()
     await wait(`document.querySelector('[aria-label="Unseen changes (1 title)"]')`)
     assert.equal(
       await evaluate(`document.querySelector('[aria-label="Unseen changes for Recent anime"]')`),
@@ -1734,7 +1735,7 @@ try {
       unseen_changes: [changeFixture(`event-${index}`, 'alternative', '2026-11-04T12:00:00.000Z')],
     }))
     revision++
-    await evaluate('location.reload()')
+    await reload()
     await wait(
       `document.querySelector('[aria-label="Unseen changes (65 titles)"]') && document.querySelectorAll('.library-grid article').length === 60`,
     )
@@ -1757,7 +1758,7 @@ try {
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     // Start the next checks from an unfiltered library; filters otherwise survive the reload.
-    await evaluate(`history.replaceState(null, '', '#anime'); location.reload()`)
+    await reload(`history.replaceState(null, '', '#anime')`)
     await wait(
       `document.body.textContent.includes('Unmatched anime') && document.querySelectorAll('.library-grid article').length === 2`,
     )
@@ -1767,7 +1768,7 @@ try {
     )
 
     statusOverrides = { cancelled: true }
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('[aria-label="Dismiss scan cancellation"]')`)
     assert.equal(
       await evaluate(`getComputedStyle(document.querySelector('.library-toolbar')).position`),
@@ -1812,7 +1813,7 @@ try {
     )
     statusOverrides = {}
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
 
@@ -1870,7 +1871,7 @@ try {
     )
     const savedFileMetadata = example.releases[0].torrent_files
     delete example.releases[0].torrent_files
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.release-row')`)
@@ -1883,12 +1884,12 @@ try {
     await key('Escape')
     await wait(`!document.querySelector('dialog[open]')`)
     example.releases[0].torrent_files = savedFileMetadata
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log('PASS details file scope, missing-metadata uncertainty, progress semantics, and focus restoration')
 
     example.releases[1].bundled_specials = [{ episode: 1, title: 'Eris the Goblin Slayer', file: '02.mkv' }]
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelectorAll('.release-row').length === 2`)
@@ -2004,7 +2005,7 @@ try {
     progressMode = progressBeforeDetailsReview
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS enlarged-text details, owned summaries, upgrade navigation, recommendation order, bulk scope, and movie terminology',
@@ -2048,7 +2049,7 @@ try {
         deviceScaleFactor: 1,
         mobile: width < 900,
       })
-      await evaluate(`location.reload()`)
+      await reload()
       await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
       await click('Details')
       await wait(`document.querySelector('.details-verdict[data-quality="best"]')`)
@@ -2110,7 +2111,7 @@ try {
         { key: 'Cour 3', outcome: 'not_listed' },
       ],
     })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
@@ -2142,7 +2143,7 @@ try {
       releases: [],
       parts: [{ outcome: 'not_listed', holders: ['sam'] }],
     })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-verdict[data-quality="upgrade"]')`)
@@ -2178,7 +2179,7 @@ try {
     progressMode = beforeOverviewProgress
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS release overview, per-cour ownership, independent keyboard disclosures, partial coverage, and responsive details at 320/390/1440px',
@@ -2189,7 +2190,7 @@ try {
     progressMode = 'absent'
     preflightMode = 'enough'
     availabilityRequests.length = 0
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
@@ -2319,7 +2320,7 @@ try {
     availabilityRefreshing = true
     availabilityStale = true
     fixtureResults = [{ ...example, releases: [example.releases[0], release('Unchecked alternative', 'f')] }]
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
@@ -2391,7 +2392,7 @@ try {
     availabilityMode = 'available'
     config = { ...config, download_mode: 'torrent_only', sabnzbd_url: '', sabnzbd_key_configured: false }
     progressMode = beforeOverviewProgress
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS Usenet availability rows, whole-source warnings, cached versus refreshed lookups, and per-release protocol choice',
@@ -2429,7 +2430,7 @@ try {
     preflightMode = 'enough'
     availabilityMode = 'mixed'
     availabilityDelay = 1000
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(
       `document.querySelector('h1')?.textContent === 'Anime library' && document.body.textContent.includes('Available anime')`,
     )
@@ -2620,7 +2621,7 @@ try {
     await key('Escape')
     fixtureResults = [bulkAnime('Private retry anime', '8', 'lookup_failed', false)]
     availabilityMode = 'mixed'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.body.textContent.includes('Private retry anime')`)
     await click('Bulk download')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Fixture provider timed out')`)
@@ -2700,7 +2701,7 @@ try {
     fixtureResults[0].releases[0].usenet_verified = 'available'
     const verifyRequests = () => availabilityRequests.filter(request => request.verify)
     const verifiedBefore = verifyRequests().length
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.body.textContent.includes('Unsearched anime')`)
     await click('Bulk download')
     await wait(
@@ -2722,7 +2723,7 @@ try {
     await key('Escape')
     ;({ config, fixtureResults, progressMode, preflightMode } = beforeBulkUsenet)
     availabilityMode = 'available'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
       'PASS bulk Usenet cached and missing snapshots, refresh retention, polling cancellation, private retry, and mobile layout',
@@ -2758,7 +2759,7 @@ try {
     const torrentConfigBeforeWhole = config
     config = { ...config, download_mode: 'usenet_only', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
     preflightMode = 'enough'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Bulk download')
     await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
@@ -2791,7 +2792,7 @@ try {
     )
     await key('Escape')
     config = torrentConfigBeforeWhole
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Bulk download')
     await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
@@ -3127,7 +3128,7 @@ try {
       `[...document.querySelectorAll('[role=status]')].some(notice => notice.getClientRects().length && notice.textContent.includes('These results still reflect the earlier settings'))`,
     )
     statusOverrides = overridesBefore
-    await evaluate('location.reload()')
+    await reload()
     await wait(`document.querySelector('.library-grid')`)
     await click('Configuration')
     await wait(`document.querySelector('input[name=sonarr_url]') && !document.querySelector('[id^="instance-"]')`)
@@ -3323,7 +3324,7 @@ try {
     console.log('PASS history opens current details and nested modal keyboard handling')
 
     progressMode = 'error'
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Error')`)
     assert.ok(
       await evaluate(
@@ -3382,7 +3383,7 @@ try {
       release_group: 'Original obsolete acquisition',
     }
     progressOverrides = { [sharedRecord.record_id]: sharedRecord, [obsoleteRecord.record_id]: obsoleteRecord }
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('Original obsolete acquisition')`,
     )
@@ -3422,7 +3423,7 @@ try {
     assert.equal(last(controlRequests).delete_files, false, 'Original-record cleanup keeps its files by default')
     progressOverrides = null
     ;({ fixtureResults, progressMode } = beforeSharedProgress)
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     // Single release: one click sends it. Failures are reported as notifications and can be retried.
     const sendFirstRelease = () =>
@@ -3554,7 +3555,7 @@ try {
     console.log('PASS mobile layout and visible connection failure/recovery')
 
     configFailure = true
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
     await wait(`document.body.textContent.includes('Could not load configuration')`)
@@ -3588,7 +3589,7 @@ try {
     fixtureResults = [example, movie, other]
     preflightMode = 'enough'
     revision++
-    await evaluate(`location.hash='anime'; location.reload()`)
+    await reload(`location.hash='anime'`)
     await wait(`document.querySelector('select[aria-label="Source"]')`)
     await select('select[aria-label="Source"]', 'Radarr')
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
@@ -3815,7 +3816,7 @@ try {
     progressMode = 'absent'
     preflightMode = 'enough'
     availabilityMode = 'available'
-    await evaluate(`location.hash='anime'; location.reload()`)
+    await reload(`location.hash='anime'`)
     await wait(`document.querySelector('button[aria-label="Details for Whole-library anime 0"]')`)
     await click('Bulk download')
     await select('[aria-label="Bulk action scope"]', 'all')
@@ -3860,7 +3861,7 @@ try {
     }
     fixtureResults = []
     statusOverrides = { last_run: null }
-    await evaluate(`location.hash='config'; location.reload()`)
+    await reload(`location.hash='config'`)
     await wait(`document.querySelector('[aria-label="Connection checklist"]')`)
     assert.ok(
       await evaluate(
@@ -3914,7 +3915,7 @@ try {
     statusOverrides = {}
     cancelableDownloads = []
     bulkState = { id: null, ok: true, finished: true, pending: [], added: [], existing: [], failures: [], targets: [] }
-    await evaluate(`location.hash='anime'; location.reload()`)
+    await reload(`location.hash='anime'`)
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     console.log('PASS optional first-run setup, source choice, test/save/scan sequence, and expert settings access')
   }
@@ -4037,7 +4038,7 @@ try {
   ]
   progressMode = 'absent'
   revision++
-  await evaluate(`localStorage.setItem('seadex-library-view', 'table'); location.hash = 'anime'; location.reload()`)
+  await reload(`localStorage.setItem('seadex-library-view', 'table'); location.hash = 'anime'`)
   await wait(`document.querySelector('[aria-label="Library page"]')`)
   assert.equal(
     await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
@@ -4125,7 +4126,7 @@ try {
   fixtureHistory = null
   fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)
   revision++
-  await evaluate(`location.hash = 'log'; location.reload()`)
+  await reload(`location.hash = 'log'`)
   await wait(`document.querySelector('pre')?.textContent.includes('Log entry 99')`)
   await evaluate(`document.querySelector('.log-scrollbar').scrollTop = 0`)
   await wait(
@@ -4170,7 +4171,7 @@ try {
     '2026-10-03 09:15:00 [WARNING] Nyaa rate limit approaching',
   ]
   revision++
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(`document.querySelectorAll('.log-entry').length === 3`)
   assert.equal(
     await evaluate(`document.querySelectorAll('.log-date').length`),
@@ -4335,7 +4336,7 @@ try {
       'Sonarr request failed: ' +
       'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
   }
-  await evaluate(`location.hash='config'; location.reload()`)
+  await reload(`location.hash='config'`)
   await wait(`document.querySelector('[aria-label="Application operations"] details')`)
   assert.ok(
     await evaluate(`!document.querySelector('[aria-label="Application operations"] details').open`),
@@ -4358,7 +4359,7 @@ try {
   )
   statusOverrides = {}
   fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
-  await evaluate(`location.hash='anime'; location.reload()`)
+  await reload(`location.hash='anime'`)
   await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
   console.log(
     'PASS long cancellation metadata, file-preserving defaults, visible filter state, enlarged navigation, and bounded recovery diagnostics',
@@ -4386,7 +4387,7 @@ try {
     }),
   )
   progressMode = 'absent'
-  await evaluate(`location.hash = 'anime'; location.reload()`)
+  await reload(`location.hash = 'anime'`)
   await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)
   const uiEvidence: Record<string, unknown>[] = [
     { width: 390, route: 'paginated-library', firstCardTop: mobileFirstCard },
@@ -4538,7 +4539,7 @@ try {
       },
     ]
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 900 })
-    await evaluate(`location.hash = 'anime'; location.reload()`)
+    await reload(`location.hash = 'anime'`)
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
     await wait(`document.querySelector('button[aria-label="Correct Season 2 match"]')`)
@@ -4604,7 +4605,7 @@ try {
         partRecord({ key: 'Cour 2', anilistId: 201, outcome: 'not_listed' }),
       ],
     }
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
     await click('Details')
     await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
@@ -4639,7 +4640,7 @@ try {
     ],
     targets: [{ key: example.key, release: 1 }],
   }
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(
     `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('1 already queued')`,
   )
@@ -4655,7 +4656,7 @@ try {
     'Finished bulk banner offers dismissal',
   )
   await wait(`!document.querySelector('[aria-label="Dismiss bulk operation"]')`)
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(`document.querySelector('h1')`)
   await pause(1200)
   assert.ok(
@@ -4664,7 +4665,7 @@ try {
   )
   bulkState = { ...bulkState, id: 'newer-bulk-job' }
   statusOverrides = { cancelled: true }
-  await evaluate(`location.reload()`)
+  await reload()
   await wait(
     `document.querySelector('.sidebar-status')?.textContent.includes('1 already queued') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
   )
@@ -4807,7 +4808,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
   for (const mode of ['login', 'setup'] as const) {
     authMode = mode
-    await evaluate(`location.reload()`)
+    await reload()
     await wait(`document.querySelector('input[name=password]')`)
     await capture(`review-320-${mode}`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
