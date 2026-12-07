@@ -1025,7 +1025,11 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
   ] as ResultItem[]
   try {
     await reloadDownloads()
-    assert.deepEqual(seedCancelList(results), { items: [], enabled: {}, known: false }, 'An empty store knows nothing')
+    assert.deepEqual(
+      seedCancelList(results),
+      { items: [], enabled: {}, known: true },
+      'A loaded store with nothing to cancel is known: the dialog shows it is empty, not loading',
+    )
 
     rows = [
       cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
@@ -1038,7 +1042,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     ]
     await reloadDownloads()
     const seeded = seedCancelList(results)
-    assert.equal(seeded.known, true, 'A store holding cancelable downloads is enough to show them')
+    assert.equal(seeded.known, true, 'A loaded store is enough to show its downloads')
     assert.deepEqual(
       seeded.items.map(item => [item.record_id, item.associations, item.phase]),
       [
@@ -1081,7 +1085,11 @@ test('a background refresh updates the bulk-cancel list in place and keeps the s
     )
     rows = []
     await reloadDownloads()
-    assert.equal(seedCancelList([]).known, false, 'An emptied store shows the dialog loading again')
+    assert.deepEqual(
+      seedCancelList([]),
+      { items: [], enabled: {}, known: true },
+      'An emptied store shows the dialog empty, not loading',
+    )
   } finally {
     restore()
   }

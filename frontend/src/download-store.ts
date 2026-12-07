@@ -59,6 +59,8 @@ let snapshot: Record<string, DownloadProgress> = {}
 let bySeason: DownloadsBySeason = new Map()
 let cancelable = false
 let unavailableClients: api.AllDownloadProgress['unavailable_clients']
+/** Whether the server has answered a progress read yet; until then the store knows nothing, not that nothing runs. */
+let loaded = false
 /** The answer the snapshot was built from, to tell a changed answer from a repeated one. */
 let serialized = ''
 /** Each record as last answered, so a record that did not change keeps its object. */
@@ -87,6 +89,8 @@ export const hasCancelableDownload = () => cancelable
  * card's downloads change with it, so no card re-renders: a reader that shows them must read them here.
  */
 export const getUnavailableClients = () => unavailableClients
+/** Whether the snapshot holds a server answer, so an empty snapshot means no downloads rather than none read yet. */
+export const downloadsLoaded = () => loaded
 
 /** A background tab reads nothing; it catches up as soon as it is shown again. */
 // `document?.hidden` would throw where `document` is not declared at all, as in the Node tests.
@@ -100,6 +104,7 @@ export function refreshDownloads(): Promise<void> {
     .getAllDownloadProgress()
     .then(all => {
       if (current !== generation) return
+      loaded = true
       // Every card reads this snapshot, so an unchanged answer keeps the same object and renders nothing.
       const next = JSON.stringify([all.downloads, all.unavailable_clients])
       if (next === serialized) return
