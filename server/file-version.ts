@@ -3,7 +3,7 @@ import { statSync } from 'node:fs'
 /**
  * Identifies one version of a file on disk: its identity, modification and change times and size, or empty when it
  * does not exist. A file replaced takes a new identity, and one written in place moves its times, its size or both.
- * An absent file is the common case for optional files asked about on every status poll, so it costs no exception.
+ * A missing file costs no exception: optional files are asked about on every status poll.
  */
 export function fileVersion(file: string): string {
   try {

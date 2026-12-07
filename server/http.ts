@@ -25,6 +25,11 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
 /** What an API read takes: its URL, the API key, the request, and whether redirects to the same origin are followed. */
 type ApiRequest = [url: string, key?: string, init?: RequestInit, followSameOriginRedirects?: boolean]
 
+/**
+ * Reads one API resource as JSON. Any other answer than a success fails with its status (`HTTP 500`), its unread
+ * body cancelled so the connection goes back to the pool; callers that need an error body read it through
+ * `fetchWithTimeout`.
+ */
 export function api(...request: ApiRequest) {
   return apiRequest(request, false)
 }
@@ -64,6 +69,8 @@ async function apiRequest(
       return null
     }
     if (!response.ok) {
+      // The body goes unread; cancelling it lets Undici return the keep-alive socket to its pool.
+      await response.body?.cancel()
       log('ERROR', `API ${url} → HTTP ${response.status}`)
       throw new Error(`HTTP ${response.status}`)
     }

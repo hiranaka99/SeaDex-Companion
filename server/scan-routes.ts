@@ -1,6 +1,6 @@
 import { authenticateBasic } from './auth-routes.js'
 import { findArrInstance, instanceSourceKey, parseLibraryKey } from '../shared/arr-instances.js'
-import { loadConfig } from './config.js'
+import { readOnlyConfig } from './config.js'
 import { libraryKeyScope } from './library.js'
 import { currentGeneration } from './config-generation.js'
 import { HttpError } from './http-error.js'
@@ -39,7 +39,7 @@ function settingsChangedSinceScan(): boolean {
   if (settingsFlag?.key !== key) {
     let changed = false
     try {
-      changed = resultSettingsChanged(loadConfig(), loadResultSettings())
+      changed = resultSettingsChanged(readOnlyConfig(), loadResultSettings())
     } catch {
       /* an unreadable configuration is reported by its own endpoints */
     }
@@ -69,7 +69,7 @@ export function createScanRoutes(
         await authenticateBasic(request)
         const data = await readJson(request)
         // An additional instance has its own webhook address, so its item IDs are never confused with another library's.
-        const instance = findArrInstance(params[1] ? loadConfig() : {}, params[1] || source)
+        const instance = findArrInstance(params[1] ? readOnlyConfig() : {}, params[1] || source)
         if (!instance || instance.kind !== source) throw new HttpError(404, 'Unknown instance')
         if (isImportAttentionEvent(data.eventType)) {
           requestImportFollow()
@@ -122,9 +122,9 @@ export function createScanRoutes(
         log('WARNING', 'Manual scan request ignored: a scan is already running')
         throw new HttpError(409, 'Scan already running', { ok: false })
       }
-      let config: Config
+      let config: Readonly<Config>
       try {
-        config = loadConfig()
+        config = readOnlyConfig()
       } catch (error) {
         log('ERROR', `Manual scan could not start: ${errorMessage(error)}`)
         throw new HttpError(500, errorMessage(error), { ok: false })
