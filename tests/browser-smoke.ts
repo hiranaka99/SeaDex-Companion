@@ -1288,6 +1288,8 @@ const renderRecorder = `(() => {
     if (reviewRow) return 'review-row ' + reviewRow.dataset.reviewRow
     const card = element.closest('article[data-library-key]') || cardAbove(fiber)
     if (card) return 'card ' + card.dataset.libraryKey
+    const settingsPanel = element.closest('[data-settings-tab]')
+    if (settingsPanel) return 'settings-panel ' + settingsPanel.dataset.settingsTab
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
     return element.tagName.toLowerCase() + (className ? '.' + className : '')
   }
@@ -3813,6 +3815,86 @@ try {
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
     saveDelay = 0
     console.log('PASS pending settings save protects newer edits')
+
+    // Typing and toggling re-render only the panel being edited; the six other panels stay mounted and untouched.
+    // The first keystroke makes the draft unsaved, which other panels show, so the recording starts after it.
+    const settingsPanelsRendered = (renders: string[]) =>
+      [...new Set(renders.filter(where => where.startsWith('settings-panel ')))].sort()
+    assert.equal(
+      await evaluate(`document.querySelectorAll('[data-settings-tab]').length`),
+      7,
+      'Every settings panel stays mounted',
+    )
+    await fill('input[name=sonarr_url]', 'http://typing.local')
+    await wait(`document.body.textContent.includes('Unsaved changes')`)
+    const typingRenders = await recordRenders(async () => {
+      await fill('input[name=sonarr_url]', 'http://typing.local/library')
+      await pause(100)
+    })
+    assert.deepEqual(
+      settingsPanelsRendered(typingRenders),
+      ['settings-panel library'],
+      'Typing in a library field re-renders the library panel alone',
+    )
+    await openSettingsTab('Notifications')
+    const discordSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Discord notifications')`
+    const toggleRenders = await recordRenders(async () => {
+      await evaluate(`${discordSwitch}.click()`)
+      await wait(`${discordSwitch}.getAttribute('aria-checked') === 'true'`)
+      await pause(100)
+    })
+    assert.deepEqual(
+      settingsPanelsRendered(toggleRenders),
+      ['settings-panel notifications'],
+      'Toggling a notification setting re-renders the notifications panel alone',
+    )
+    await evaluate(`${discordSwitch}.click()`)
+    await fill('input[name=sonarr_url]', 'http://next.local')
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+
+    // A schedule time keeps its input, and with it focus and the cursor, while it is edited.
+    await openSettingsTab('Automation')
+    const scheduleSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic scans')`
+    await evaluate(`${scheduleSwitch}.click()`)
+    await wait(`[...document.querySelectorAll('select')].some(select => select.value === 'interval')`)
+    const scheduleMode = `[...document.querySelectorAll('select')].find(select => select.querySelector('option[value=daily]'))`
+    await evaluate(
+      `(() => { const select = ${scheduleMode}; select.value = 'daily'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
+    )
+    await wait(`document.querySelector('input[aria-label="Scan time"]')?.value === '03:00'`)
+    await evaluate(
+      `(() => { window.__scheduleTime = document.querySelector('input[aria-label="Scan time"]'); window.__scheduleTime.focus() })()`,
+    )
+    await fill('input[aria-label="Scan time"]', '04:30')
+    await wait(`document.querySelector('input[aria-label="Scan time"]').value === '04:30'`)
+    assert.ok(
+      await evaluate(
+        `window.__scheduleTime.isConnected && document.activeElement === window.__scheduleTime && document.querySelector('input[aria-label="Scan time"]') === window.__scheduleTime`,
+      ),
+      'Editing a schedule time keeps focus in the same input',
+    )
+    await fill('input[aria-label="Scan time"]', '03:00')
+    await fill('input[placeholder="America/New_York"]', 'UTC')
+    await evaluate(
+      `(() => { const select = ${scheduleMode}; select.value = 'interval'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
+    )
+    await evaluate(`${scheduleSwitch}.click()`)
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+
+    // The confirmation dialogs are mounted only while they are open.
+    await openSettingsTab('Library sources')
+    assert.equal(
+      await evaluate(`document.querySelectorAll('dialog').length`),
+      0,
+      'No confirmation dialog is in the page before one is opened',
+    )
+    await evaluate(`document.querySelector('[aria-label="Clear stored sonarr key"]').click()`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Clear stored credential?')`)
+    await click('Cancel')
+    await wait(`document.querySelectorAll('dialog').length === 0`)
+    console.log(
+      'PASS settings typing re-renders only the active panel, schedule times keep focus, and confirmation dialogs mount on demand',
+    )
 
     // Switching settings tabs keeps the strip's one ResizeObserver, slides the indicator on the compositor, and
     // reuses Prowlarr's search status; a save reads it again.
