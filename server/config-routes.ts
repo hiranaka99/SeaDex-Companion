@@ -5,7 +5,7 @@ import { saveSettings, testSubmittedIntegration } from './config-service.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { arrScopeOptions, isArrService } from './integration-tests.js'
-import { logRevision, readLogTail } from './logging.js'
+import { LOG_LINES_KEPT, recentLog } from './logging.js'
 import { route, type Route } from './router.js'
 import { getState } from './scan-state.js'
 import { downloadJobs } from './download-jobs.js'
@@ -15,11 +15,10 @@ import { errorMessage } from '../shared/errors.js'
 import { asRecord } from '../shared/guards.js'
 
 const DEFAULT_LOG_LINES = 500
-const MAX_LOG_LINES = 2000
 
 /** The public configuration, kept serialized and compressed per configuration revision. */
 const publicSettings = cachedJson()
-/** The log tail, kept serialized and compressed per log revision and number of lines. */
+/** The log tail, kept in memory, serialized and compressed per log revision and number of lines. */
 const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
@@ -72,9 +71,10 @@ export const configRoutes: Route[] = [
   }),
   route('GET', '/api/logs', ({ response, url }) => {
     const requested = Number.parseInt(url.searchParams.get('lines') || String(DEFAULT_LOG_LINES), 10)
-    const count = Math.max(1, Math.min(Number.isFinite(requested) ? requested : DEFAULT_LOG_LINES, MAX_LOG_LINES))
-    logTail.send(response, `${logRevision()}|${count}`, () => {
-      const lines = readLogTail().slice(-count)
+    const count = Math.max(1, Math.min(Number.isFinite(requested) ? requested : DEFAULT_LOG_LINES, LOG_LINES_KEPT))
+    const recent = recentLog()
+    logTail.send(response, `${recent.revision}|${count}`, () => {
+      const lines = recent.lines.slice(-count)
       return { lines, total: lines.length }
     })
   }),

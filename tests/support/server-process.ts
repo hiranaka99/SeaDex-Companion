@@ -35,7 +35,8 @@ export async function startServer(env: Record<string, string>): Promise<ServerPr
     baseUrl: `http://127.0.0.1:${port}`,
     child,
     async stop() {
-      if (child.exitCode !== null) return
+      // A server stopped by a signal has no exit code, only the signal.
+      if (child.exitCode !== null || child.signalCode !== null) return
       child.kill('SIGTERM')
       await once(child, 'exit')
     },
