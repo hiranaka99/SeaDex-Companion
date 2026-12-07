@@ -1,7 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { randomUUID } from 'node:crypto'
 import { RELEASE_CHANGES_FILE } from './paths.js'
-import { readJson, writeJsonAtomicAsync } from './persistence.js'
+import { changeStampedFile, readJson } from './persistence.js'
 import { stampedFile } from './file-version.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import type { ScanComparison } from './scan-comparison.js'
@@ -41,20 +41,16 @@ export function loadReleaseChanges(file = RELEASE_CHANGES_FILE): ChangeStore {
 }
 
 /**
- * Changes the store as the writes before this one left it, off the event loop: `change` answers the new store, or
- * none to leave the file alone, and a result. Changes are applied one at a time, so two made at once never lose
- * either. A written store is the store the next read returns. Resolves with `change`'s result; a failed write
- * rejects and leaves the previous store.
+ * Changes the store as the writes before this one left it, off the event loop (`changeStampedFile`): `change`
+ * answers the new store, or none to leave the file alone, and a result. Two changes made at once never lose either,
+ * and a written store is the store the next read returns. Resolves with `change`'s result; a failed write rejects and
+ * leaves the previous store.
  */
-async function changeReleaseChanges<Result>(
+function changeReleaseChanges<Result>(
   file: string,
-  change: (stored: ChangeStore) => { store?: ChangeStore; result: Result },
+  change: (stored: ChangeStore) => { value?: ChangeStore; result: Result },
 ): Promise<Result> {
-  let outcome: { store?: ChangeStore; result: Result } | undefined
-  const stamp = await writeJsonAtomicAsync(file, () => (outcome = change(loadReleaseChanges(file))).store)
-  if (!outcome) throw new Error('The unseen release changes were not read')
-  if (stamp !== null && outcome.store) changeFiles.wrote(file, outcome.store, stamp)
-  return outcome.result
+  return changeStampedFile(changeFiles, file, change)
 }
 
 function parseReleaseChanges(file: string): ChangeStore {
@@ -94,7 +90,7 @@ export function recordReleaseChanges(
       const changes = additions.length ? [...earlier, ...additions] : earlier
       if (changes.length) next[releaseResultIdentity(season.current)] = changes
     }
-    return { store: JSON.stringify(next) !== JSON.stringify(stored) ? next : undefined, result: undefined }
+    return { value: JSON.stringify(next) !== JSON.stringify(stored) ? next : undefined, result: undefined }
   })
 }
 
@@ -114,7 +110,7 @@ export function reviewReleaseChanges(ids: string[], file = RELEASE_CHANGES_FILE)
       count += changes.length - remaining.length
       if (remaining.length) next[key] = remaining.length === changes.length ? changes : remaining
     }
-    return { store: count ? next : undefined, result: count }
+    return { value: count ? next : undefined, result: count }
   })
 }
 
@@ -136,6 +132,6 @@ export function restoreReleaseChanges(
       stored[key] = [...(stored[key] || []), change].sort((a, b) => a.detected_at.localeCompare(b.detected_at))
       count++
     }
-    return { store: count ? stored : undefined, result: count }
+    return { value: count ? stored : undefined, result: count }
   })
 }

@@ -1,6 +1,6 @@
 import { isRecord } from '../shared/guards.js'
 import { USER_RULES_FILE } from './paths.js'
-import { readJson, writeJsonAtomicAsync } from './persistence.js'
+import { changeStampedFile, readJson } from './persistence.js'
 import { stampedFile } from './file-version.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import type { LocalItem, ResultItem } from './types.js'
@@ -53,26 +53,25 @@ export function saveUserRules(rules: UserRules, file = USER_RULES_FILE): Promise
 }
 
 /**
- * Changes the rules as the writes before this one left them, and writes them off the event loop. Changes are
- * applied one at a time, so two made at once never lose either. The written rules are the rules the next read
- * returns. A failed write rejects and leaves the previous rules.
+ * Changes the rules as the writes before this one left them, and writes them off the event loop
+ * (`changeStampedFile`): two changes made at once never lose either, and the written rules are the rules the next
+ * read returns. A failed write rejects and leaves the previous rules.
  */
-async function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RULES_FILE): Promise<void> {
-  let saved: UserRules | undefined
-  const stamp = await writeJsonAtomicAsync(
+function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RULES_FILE): Promise<void> {
+  return changeStampedFile(
+    rulesFiles,
     file,
-    () => {
-      const rules = change(loadUserRules(file))
-      saved = {
+    current => {
+      const rules = change(current)
+      const value: UserRules = {
         mappings: { ...rules.mappings },
         season_mappings: { ...rules.season_mappings },
         exclusions: [...new Set(rules.exclusions)].sort(),
       }
-      return saved
+      return { value, result: undefined }
     },
     { pretty: true, mode: 0o600 },
   )
-  if (stamp !== null && saved) rulesFiles.wrote(file, saved, stamp)
 }
 
 export function validSeasonMappingIds(ids: unknown): ids is number[] {

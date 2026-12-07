@@ -23,16 +23,19 @@ export async function fileVersionAsync(file: string): Promise<string> {
   return versionOf(await stat(file).catch(() => undefined))
 }
 
+/** A file's parsed values, as `stampedFile` keeps them. */
+export interface StampedFile<Value> {
+  read: (file: string) => Value
+  wrote: (file: string, value: Value, stamp?: string) => void
+}
+
 /**
  * A file's parsed value, kept per path until the file's version changes, so a reader that asks often parses it once.
  * The value is shared between callers, who must not modify it. `wrote` records what the app itself just wrote, so
  * the next read takes it without parsing the file back. A write that finished earlier passes the `fileVersion` it
  * left, so a file replaced since is still read again.
  */
-export function stampedFile<Value>(parse: (file: string) => Value): {
-  read: (file: string) => Value
-  wrote: (file: string, value: Value, stamp?: string) => void
-} {
+export function stampedFile<Value>(parse: (file: string) => Value): StampedFile<Value> {
   const kept = new Map<string, { stamp: string; value: Value }>()
   return {
     read(file) {

@@ -2,7 +2,7 @@ import { errorMessage } from '../shared/errors.js'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { fileVersion } from './file-version.js'
+import { fileVersion, type StampedFile } from './file-version.js'
 import { log } from './logging.js'
 
 export function readJson<T>(file: string, fallback: T, warning?: string): T {
@@ -46,6 +46,14 @@ async function ensureDirectoryOffLoop(directory: string): Promise<void> {
   ensuredDirectories.add(directory)
 }
 
+/**
+ * Whether `error` says a directory this process created or found has been removed since, so the write that failed
+ * creates it again and tries once more.
+ */
+function directoryRemoved(error: unknown, directory: string): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT' && ensuredDirectories.delete(directory)
+}
+
 /** Runs `write` in `file`'s directory, and once more after creating it again when it had been removed. */
 function inDirectory<T>(file: string, write: () => T): T {
   const directory = resolve(dirname(file))
@@ -53,19 +61,20 @@ function inDirectory<T>(file: string, write: () => T): T {
   try {
     return write()
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !ensuredDirectories.delete(directory)) throw error
+    if (!directoryRemoved(error, directory)) throw error
     ensureDirectory(directory)
     return write()
   }
 }
 
+/** `inDirectory`, without blocking the event loop on the disk. */
 async function inDirectoryOffLoop<T>(file: string, write: () => Promise<T>): Promise<T> {
   const directory = resolve(dirname(file))
   await ensureDirectoryOffLoop(directory)
   try {
     return await write()
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !ensuredDirectories.delete(directory)) throw error
+    if (!directoryRemoved(error, directory)) throw error
     await ensureDirectoryOffLoop(directory)
     return await write()
   }
@@ -139,6 +148,25 @@ export function writeJsonAtomicAsync(
  */
 export async function settleJsonWrites(): Promise<void> {
   await Promise.all(writeQueues.values())
+}
+
+/**
+ * Changes a file whose parsed value `stamped` keeps, off the event loop, as the background writes before this one
+ * left it: `change` answers the new value, or none to leave the file alone, and a result. Changes to one file are
+ * applied one at a time, so two made at once never lose either, and a written value is what the next read returns
+ * without parsing the file back. Resolves with `change`'s result; a failed write rejects and leaves the previous file.
+ */
+export async function changeStampedFile<Value, Result>(
+  stamped: StampedFile<Value>,
+  file: string,
+  change: (current: Value) => { value?: Value; result: Result },
+  options?: { pretty?: boolean; mode?: number },
+): Promise<Result> {
+  let outcome: { value?: Value; result: Result } | undefined
+  const stamp = await writeJsonAtomicAsync(file, () => (outcome = change(stamped.read(file))).value, options)
+  if (!outcome) throw new Error(`${file} was not read`)
+  if (stamp !== null && outcome.value !== undefined) stamped.wrote(file, outcome.value, stamp)
+  return outcome.result
 }
 
 async function writeInBackground(
