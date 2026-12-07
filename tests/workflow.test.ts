@@ -20,7 +20,7 @@ const { addDownloadRecord, downloadRecords, downloadRows, migrateOwnedDownloads,
   await import('../server/download-store.js')
 const { findAcquisitionRecord } = await import('./support/ledger.js')
 const { setState } = await import('../server/scan-state.js')
-const { discardPublishedResults, publishResults, resultsRevision } = await import('../server/current-results.js')
+const { beginScanResults, discardPublishedResults, resultsRevision } = await import('../server/current-results.js')
 
 const LEDGER_FILE = join(DATA_DIR, 'owned_downloads.json')
 function preserveFiles(files: string[], action: () => void) {
@@ -214,11 +214,12 @@ test('a damaged acquisition ledger starts empty instead of failing requests', ()
 })
 
 test('result revisions change for new results but stay stable for status-only updates', () => {
-  publishResults([])
+  const scan = beginScanResults(() => false)
+  scan.add([{ key: 'first' }])
   const revision = resultsRevision()
   setState({ message: 'Still idle' })
   assert.equal(resultsRevision(), revision)
-  publishResults([])
+  scan.add([{ key: 'second' }])
   assert.notEqual(resultsRevision(), revision)
   discardPublishedResults()
 })

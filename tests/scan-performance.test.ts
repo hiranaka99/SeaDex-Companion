@@ -9,7 +9,12 @@ import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
-import { committedResults, currentResults } from '../server/current-results.js'
+import {
+  beginScanResults,
+  committedResults,
+  currentResults,
+  discardPublishedResults,
+} from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
 import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { stubAniList, testAniListRuntime } from './support/anilist.js'
@@ -99,6 +104,70 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
   }
 })
 
+test('a cold scan of multi-season titles loads their sequels in batches across titles', async () => {
+  const before = getState()
+  const batches: number[][] = []
+  const searches: string[] = []
+  // Sixty three-season titles: title n is AniList entry n, followed by sequels 1000 + n and 2000 + n.
+  // Title 1 is overridden by hand to entry 61.
+  const items: LocalItem[] = Array.from({ length: 60 }, (_, index) => ({
+    arr: 'Sonarr',
+    id: index + 1,
+    title: `Anime ${index + 1}`,
+    seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 }, 3: { groups: [], size: 0 } },
+  }))
+  const sequelOf = (id: number) => (id < 1000 ? [id + 1000] : id < 2000 ? [id + 1000] : [])
+  const anilist = createAniList({
+    cacheFile: null,
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (!Array.isArray(variables.ids)) {
+        const title = String(variables.t)
+        searches.push(title)
+        return Response.json({ data: { Page: { media: [media(Number(title.split(' ')[1]))] } } })
+      }
+      const ids = variables.ids as number[]
+      batches.push(ids)
+      return Response.json({ data: { Page: { media: ids.map(id => media(id, sequelOf(id))) } } })
+    },
+  })
+  const service = scanFixture({
+    localItems: async () => items,
+    loadUserRules: () => ({ mappings: { 'Sonarr:item1': 61 }, exclusions: [] }),
+    anilist,
+  })
+  try {
+    setState({ error: null })
+    seedResults([])
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(getState().error, null)
+    assert.equal(searches.length, 59, 'Each title without an override is looked up once')
+    assert.deepEqual(
+      batches.map(batch => batch.length),
+      [1, 50, 9, 50, 10, 50, 10],
+      "After the override's entry, each level of sequels loads in pages of 50 shared by all titles",
+    )
+    const seasons = (title: string) =>
+      currentResults()
+        .results.filter(result => result.title === title)
+        .map(result => [result.season, result.anilist_id])
+    assert.deepEqual(seasons('Anime 7'), [
+      [1, 7],
+      [2, 1007],
+      [3, 2007],
+    ])
+    assert.deepEqual(seasons('Anime 1'), [
+      [1, 61],
+      [2, 1061],
+      [3, 2061],
+    ])
+  } finally {
+    setState(before)
+  }
+})
+
 test('a running scan publishes each title once and keeps the results it already published', async () => {
   const before = getState()
   const items: LocalItem[] = Array.from({ length: 4 }, (_, index) => ({
@@ -135,9 +204,52 @@ test('a running scan publishes each title once and keeps the results it already 
           `Result ${position} published after title ${index} is not normalized again`,
         )
     assert.equal(currentResults().results.length, 8)
+    assert.deepEqual(
+      snapshots.map(snapshot => snapshot.length),
+      [0, 2, 4, 6],
+      'A snapshot a reader holds does not grow with later titles',
+    )
+    const committed = committedResults().results
+    for (const [position, result] of snapshots.at(-1)!.entries())
+      assert.equal(committed[position], result, `Result ${position} is committed without being normalized again`)
   } finally {
     setState(before)
   }
+})
+
+test('a scan copies its results for readers only when they read, and never changes what they hold', () => {
+  seedResults([
+    { key: 'kept', library_key: 'Sonarr:item1' },
+    { key: 'dropped', library_key: 'Sonarr:item2' },
+  ])
+  const kept = committedResults().results[0]
+  const scan = beginScanResults(result => result.key === 'kept')
+  try {
+    assert.equal(currentResults().results.length, 2, 'Readers see the committed results until the first title')
+    scan.add([{ key: 'a1' }])
+    scan.add([{ key: 'a2' }, { key: 'a3' }])
+    const first = currentResults().results
+    assert.deepEqual(
+      first.map(result => result.key),
+      ['kept', 'a1', 'a2', 'a3'],
+    )
+    assert.equal(first[0], kept, 'A retained result is passed through as it is')
+    assert.equal(currentResults().results, first, 'A read without new titles shares the snapshot')
+    scan.add([{ key: 'a4' }])
+    const second = currentResults().results
+    assert.deepEqual(
+      second.map(result => result.key),
+      ['kept', 'a1', 'a2', 'a3', 'a4'],
+    )
+    assert.equal(first.length, 4, 'The earlier snapshot stays as it was read')
+    assert.equal(second[1], first[1], 'A title added earlier is not read again')
+  } finally {
+    discardPublishedResults()
+  }
+  assert.deepEqual(
+    currentResults().results.map(result => result.key),
+    ['kept', 'dropped'],
+  )
 })
 
 test('a scan of one library key assesses only that title and reuses a catalog loaded in the last 15 minutes', async () => {
@@ -184,6 +296,11 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
       currentResults().results.filter(result => result.library_key === 'Sonarr:item1'),
       untouched,
       "Other titles' saved results stay as they were",
+    )
+    assert.equal(
+      currentResults().results.find(result => result.library_key === 'Sonarr:item1'),
+      untouched[0],
+      'A retained result is committed as it was, not normalized again',
     )
     assert.equal(currentResults().results.length, 2)
 

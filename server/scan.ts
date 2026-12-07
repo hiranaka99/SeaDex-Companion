@@ -4,14 +4,7 @@ import { beginScan, endScan, getState, setState } from './scan-state.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import {
-  commitResults,
-  committedResults,
-  discardPublishedResults,
-  loadResultSettings,
-  publishResults,
-} from './current-results.js'
-import { normalizeResults } from './result-model.js'
+import { beginScanResults, committedResults, discardPublishedResults, loadResultSettings } from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
@@ -298,9 +291,10 @@ async function performScan(
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
-    // Reuse saved title matches and sequel IDs to refresh the library in 50-entry batches.
-    // Unknown titles still go through the normal title matching rules.
+    // Load the library's AniList metadata before its titles resolve: saved matches and chains, each new title's
+    // lookup, then every chain's sequels, all in 50-entry batches shared across titles.
     const warmIds: number[] = []
+    const warmOverrides: number[] = []
     const warmTitles: string[] = []
     for (const item of items) {
       const libraryKey = libraryItemKey(item)
@@ -312,13 +306,15 @@ async function performScan(
       }
       if (!needsAutomatic) continue
       const mappingId = rules.mappings[libraryKey]
-      if (mappingId) warmIds.push(mappingId)
+      if (mappingId) warmOverrides.push(mappingId)
       else warmTitles.push(item.title)
     }
-    if (warmIds.length || warmTitles.length) {
+    if (warmIds.length || warmOverrides.length || warmTitles.length) {
       stage = 'refreshing AniList metadata'
       setState({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm({ ids: warmIds, titles: warmTitles })
+      await anilist.warm({ ids: warmIds, overrides: warmOverrides, titles: warmTitles }, title =>
+        setState({ message: `Looking up on AniList: ${title}` }),
+      )
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
@@ -326,18 +322,15 @@ async function performScan(
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
-    const retainedResults = previousResults.filter(result => {
+    // The committed results this scan keeps, as they are, then each title's seasons, normalized once as they are added.
+    const scanResults = beginScanResults(result => {
       if (sourceErrors[sourceNameOf(result)]) return true
       if (scopedKeys.size > 0) return !scopedKeys.has(String(result.library_key || ''))
       return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
     })
-    const results: ResultItem[] = []
-    // The snapshot shown while scanning; each title's seasons are normalized once, as they are added.
-    let published = normalizeResults(retainedResults)
     stage = 'resolving library titles'
     for (const [itemIndex, item] of items.entries()) {
       if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
-      const firstResult = results.length
       setState({ progress: itemIndex, message: `Resolving: ${item.title}` })
       const arrUrl = arrItemUrl(config, item)
       const libraryKey = libraryItemKey(item)
@@ -364,25 +357,22 @@ async function performScan(
           `${mappingId ? `Manual AniList override ${mappingId} produced no match for` : 'No AniList match for'}: ${item.title}`,
         )
       }
-      results.push(
-        ...assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
+      scanResults.add(
+        assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
       )
-      // A new array each time, so a published snapshot never changes under its readers.
-      published = published.concat(normalizeResults(results.slice(firstResult)))
-      publishResults(published)
       setState({ progress: itemIndex + 1 })
     }
     if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     const lastRun = timestamp()
     // Compare the normalized results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
-    const finalResults = normalizeResults([...retainedResults, ...results])
+    const finalResults = scanResults.results()
     // Release changes, history and notifications all read this one comparison with the previous results.
     const comparison = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
     dependencies.recordReleaseChanges(comparison)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
-    commitResults(finalResults, lastRun, scoped ? savedSettings : signatures)
+    scanResults.commit(lastRun, scoped ? savedSettings : signatures)
     setState({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
