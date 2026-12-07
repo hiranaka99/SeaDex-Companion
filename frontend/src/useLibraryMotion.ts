@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { onSidebarSettled, sidebarMoving } from './sidebar-motion'
 
 interface Position {
   x: number
@@ -53,6 +54,8 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
       const previous = positions.current.get(key)
       return { card, key, next, previous, tx, ty }
     })
+    // A collection laid out for the first time has nothing to continue from, so its cards appear in place.
+    const firstLayout = positions.current.size === 0
     stop()
     positions.current = new Map(measurements.map(({ key, next }) => [key, next]))
 
@@ -85,7 +88,7 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
               easing: EASE,
             })
           }
-        } else if (!previous) {
+        } else if (!previous && !firstLayout) {
           animation = card.animate(
             [
               { opacity: 0.72, clipPath: 'inset(0 0 12px 0 round 14px)' },
@@ -111,13 +114,24 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     // Download rows and artwork can change a card's height independently of
     // the collection. Refresh the baseline without animating those updates.
     let width = origin.width
-    const observer = new ResizeObserver(() => {
+    let deferred = false
+    const refresh = () => {
+      deferred = false
       const nextWidth = grid.getBoundingClientRect().width
       if (Math.abs(nextWidth - width) > 1) {
         stop()
         width = nextWidth
       }
       rememberLayout()
+    }
+    // The grid resizes every frame while the sidebar is dragged or animates; measure once it settles.
+    const observer = new ResizeObserver(() => {
+      if (!sidebarMoving()) return refresh()
+      if (!deferred) stop()
+      deferred = true
+    })
+    const stopWaiting = onSidebarSettled(() => {
+      if (deferred && current) refresh()
     })
     observer.observe(grid)
     for (const card of cards) observer.observe(card)
@@ -135,6 +149,7 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     return () => {
       current = false
       observer.disconnect()
+      stopWaiting()
       preference.removeEventListener('change', reduceMotion)
       document.removeEventListener('visibilitychange', visibility)
     }
