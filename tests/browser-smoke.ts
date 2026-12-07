@@ -15,6 +15,8 @@ import type {
   Release,
   ReleaseChange,
   ReleaseChangeDetail,
+  ReleaseChangeRestore,
+  ReleaseChangeReview,
   ResultItem,
   ResultsResponse,
   ScanHistoryChange,
@@ -239,6 +241,9 @@ let heldScript: { name: string; release: Promise<void> } | null = null
 /** A script whose name starts with this is not found, as one from a replaced version would be. */
 let missingScript = ''
 const changeReviewRequests: string[][] = []
+/** While set, the review route waits for it before answering. */
+let changeReviewHeld: Promise<void> | null = null
+const changeRestoreRequests: string[][] = []
 let fixtureHistory: ScanHistoryEntry[] | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
@@ -700,6 +705,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/release-changes/review') {
       const { ids } = body as { ids: string[] }
       changeReviewRequests.push(ids)
+      await changeReviewHeld
       if (failChangeReview) {
         res.statusCode = 503
         response = { error: 'Fixture review unavailable' }
@@ -710,9 +716,38 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           ...result,
           unseen_changes: (result.unseen_changes || []).filter(change => !reviewed.has(change.id)),
         }))
-        revision++
-        response = { ok: true, reviewed: reviewed.size }
+        const previous = String(revision++)
+        response = {
+          ok: true,
+          reviewed: reviewed.size,
+          previous_results_revision: previous,
+          results_revision: String(revision),
+        } satisfies ReleaseChangeReview
       }
+    } else if (path === '/api/release-changes/restore') {
+      const { changes } = body as { changes: { key: string; change: ReleaseChange }[] }
+      changeRestoreRequests.push(changes.map(entry => entry.change.id))
+      assert.ok(fixtureResults, 'Changes are restored on fixture results')
+      fixtureResults = fixtureResults.map(result => {
+        // The release identity of a result with a library key, as the library sends it.
+        const key = JSON.stringify([result.library_key, result.season || 0])
+        const back = changes.filter(entry => entry.key === key).map(entry => entry.change)
+        return back.length
+          ? {
+              ...result,
+              unseen_changes: [...(result.unseen_changes || []), ...back].sort((a, b) =>
+                a.detected_at.localeCompare(b.detected_at),
+              ),
+            }
+          : result
+      })
+      const previous = String(revision++)
+      response = {
+        ok: true,
+        restored: changes.length,
+        previous_results_revision: previous,
+        results_revision: String(revision),
+      } satisfies ReleaseChangeRestore
     } else if (path === '/api/downloads')
       response = {
         ok: true,
@@ -2110,8 +2145,14 @@ try {
     await capture('unseen-details-desktop')
     await evaluate(`document.querySelector('[aria-label="Close details"]').click()`)
     await wait(`!document.querySelector('dialog[open]')`)
+    /** How many times each path was asked for since the given point in the request log. */
+    const askedSince = (start: number, path: string) =>
+      apiRequests.slice(start).filter(request => request.path === path).length
+    const markRecentReviewed = `document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`
+    const dismissNotifications = `document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`
     failChangeReview = true
-    await evaluate(`document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`)
+    let requestsBefore = apiRequests.length
+    await evaluate(markRecentReviewed)
     await wait(
       `document.body.textContent.includes('Could not mark changes reviewed') && !document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').disabled`,
     )
@@ -2120,11 +2161,66 @@ try {
       2,
       'Failed review leaves unseen changes in place',
     )
+    assert.equal(askedSince(requestsBefore, '/api/results'), 0, 'A failed review is taken back without a reload')
     failChangeReview = false
-    await evaluate(`document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`)
+    await evaluate(dismissNotifications)
+
+    // Marking reviewed shows at once, sends one request, and the next status poll does not read the results again.
+    let answerReview!: () => void
+    changeReviewHeld = new Promise<void>(resolve => {
+      answerReview = resolve
+    })
+    requestsBefore = apiRequests.length
+    await evaluate(markRecentReviewed)
     await wait(`document.querySelectorAll('.library-grid article').length === 1`)
     assert.deepEqual(changeReviewRequests.at(-1), ['quality-change', 'note-change'])
-    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
+    assert.equal(
+      apiRequests.slice(requestsBefore).find(request => request.path === '/api/release-changes/review')?.answered,
+      false,
+      'The reviewed title leaves the unseen changes before the server answers',
+    )
+    answerReview()
+    changeReviewHeld = null
+    await wait(`document.body.textContent.includes('2 changes marked reviewed')`)
+    await pollStatusNow()
+    assert.deepEqual(
+      ['/api/release-changes/review', '/api/results', '/api/download-space'].map(path =>
+        askedSince(requestsBefore, path),
+      ),
+      [1, 0, 0],
+      'One review request, and no results or free-space read, across the next status poll',
+    )
+
+    // Undo puts the changes back at once, the same way.
+    requestsBefore = apiRequests.length
+    await click('Undo')
+    await wait(
+      `document.querySelectorAll('.library-grid article').length === 2 && document.querySelector('[aria-label="Unseen changes for Recent anime"]')`,
+    )
+    assert.deepEqual(changeRestoreRequests.at(-1), ['quality-change', 'note-change'])
+    await wait(`document.body.textContent.includes('Changes are unseen again')`)
+    await pollStatusNow()
+    assert.deepEqual(
+      ['/api/release-changes/restore', '/api/results', '/api/download-space'].map(path =>
+        askedSince(requestsBefore, path),
+      ),
+      [1, 0, 0],
+      'One undo request, and no results or free-space read, across the next status poll',
+    )
+    await evaluate(dismissNotifications)
+
+    // While a scan runs, other titles change under the review, so the results are read again after it.
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    requestsBefore = apiRequests.length
+    await evaluate(markRecentReviewed)
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    for (let attempt = 0; attempt < 150 && !askedSince(requestsBefore, '/api/results'); attempt++) await pause(20)
+    assert.ok(askedSince(requestsBefore, '/api/results') > 0, 'A review during a scan reads the results again')
+    statusOverrides = {}
+    await pollStatusNow()
+    await evaluate(dismissNotifications)
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await capture('unseen-mobile')
     assert.ok(
