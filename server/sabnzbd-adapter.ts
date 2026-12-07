@@ -4,6 +4,7 @@ import {
   sabAddNzb,
   sabCategories,
   sabDeleteHistoryJob,
+  sabDeleteJobs,
   sabDeleteQueueJob,
   sabDiskSpace,
   sabFindJobsByName,
@@ -306,6 +307,17 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       if (!settings) throw new OwnershipError('SABnzbd is not configured.')
       if (job?.active) await sabDeleteQueueJob(settings, nativeId, removeFiles)
       else await sabDeleteHistoryJob(settings, nativeId, removeFiles)
+    },
+    async removeMany(removals) {
+      if (!settings) throw new OwnershipError('SABnzbd is not configured.')
+      return sabDeleteJobs(
+        settings,
+        removals.map(({ nativeId, removeFiles, job }) => ({
+          nzoId: nativeId,
+          queue: job.active,
+          delFiles: removeFiles,
+        })),
+      )
     },
     diskChecks,
     freeSpace,
