@@ -11,6 +11,7 @@ import { createEventHub, HEARTBEAT_MS, LOG_REPLAY_LINES, MAX_STREAMS_PER_SESSION
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
 import { downloadJobs } from '../server/download-jobs.js'
+import { liveChanged } from '../server/live-changes.js'
 import { LOG_LINES_KEPT, log } from '../server/logging.js'
 import { getState, setState } from '../server/scan-state.js'
 import { shutDown } from '../server/shutdown.js'
@@ -354,6 +355,7 @@ test('a hub holds no more streams than its total cap, whatever the sessions', as
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
   const streams: OpenEventStream[] = []
   t.after(async () => {
+    hub.close()
     streams.forEach(stream => stream.close())
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
@@ -363,6 +365,39 @@ test('a hub holds no more streams than its total cap, whatever the sessions', as
     assert.equal(streams.at(-1)?.status, 200)
   }
   await assertRefused(await openEventStream(url, { Cookie: 'seadex_session=third' }))
+})
+
+test('a closed hub ends its streams, refuses new ones and reads nothing more on a signal', async t => {
+  let reads = 0
+  const hub = createEventHub({
+    snapshots: {
+      status: () => {
+        reads++
+        return { reads }
+      },
+    },
+  })
+  const server = createServer((request, response) => hub.open(request, response))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    hub.close()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+  const stream = await openEventStream(url)
+  assert.equal((await stream.next(500)).event, 'status')
+
+  hub.close()
+  await stream.ended
+  const late = await openEventStream(url)
+  await late.ended
+  assert.equal(late.status, 503, 'a stream asked for after the hub closed is refused')
+  const before = reads
+  liveChanged('status')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(reads, before, 'a closed hub no longer hears signals')
 })
 
 /** The next `log` or `log_reset` event of a stream that asked for log lines, past the snapshots it is also sent. */

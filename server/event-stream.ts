@@ -105,6 +105,11 @@ export interface EventHub {
    * request that arrives while the server shuts down is refused.
    */
   end(response: ServerResponse): void
+  /**
+   * Ends every stream, stops hearing the owners' signals and refuses every stream asked for from now on with a 503:
+   * a hub made for one test, or one whose server is gone, holds nothing afterwards.
+   */
+  close(): void
 }
 
 /** One snapshot topic: how it is read, what was last sent, and the send waiting, if any. */
@@ -214,7 +219,8 @@ export function createEventHub({
     }, wait)
     snapshot.timer.unref()
   }
-  for (const snapshot of topics) onLiveChange(snapshot.topic, () => changed(snapshot))
+  const unlisten = topics.map(snapshot => onLiveChange(snapshot.topic, () => changed(snapshot)))
+  let closed = false
 
   /**
    * Reads `source` once for every stream, unless it has nothing to read or a read is still on its way. A read can
@@ -303,7 +309,7 @@ export function createEventHub({
 
   return {
     open(request, response) {
-      if (refused.has(response)) return sendEmpty(response, 503)
+      if (closed || refused.has(response)) return sendEmpty(response, 503)
       const session = requestToken(request)
       const holding = held.get(session) ?? 0
       if (streams.size >= maxStreams || holding >= maxStreamsPerSession)
@@ -335,6 +341,11 @@ export function createEventHub({
       if (log && wantsLog(request)) openLog(request, response, log)
     },
     end,
+    close() {
+      closed = true
+      for (const stop of unlisten.splice(0)) stop()
+      for (const response of [...streams.keys()]) end(response)
+    },
   }
 }
 

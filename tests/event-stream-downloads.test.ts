@@ -55,6 +55,8 @@ async function serveDownloads(t: TestContext, { status = false } = {}) {
   const closed = new Set<Promise<unknown>>()
   server.on('request', (_request, response) => closed.add(once(response, 'close')))
   t.after(async () => {
+    // The hub stops hearing signals, so a later test's signal reads nothing for it.
+    hub.close()
     for (const stream of streams) stream.close()
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
@@ -68,6 +70,11 @@ async function serveDownloads(t: TestContext, { status = false } = {}) {
   return {
     memory,
     reads: () => reads,
+    /**
+     * Resolves once the server has seen every stream opened so far close. A client that drops its stream sees it end
+     * at once, while the hub hears of it only when the server does, which may be a turn of the event loop later.
+     */
+    closedOnServer: () => Promise.all(closed),
     async open() {
       const stream = await openEventStream(url)
       streams.push(stream)
@@ -148,8 +155,7 @@ test('with no stream open the server reads no progress for the stream', async t 
   await hub.tick()
   assert.equal(hub.reads(), 1)
   stream.close()
-  await stream.ended
-  await new Promise(resolve => setImmediate(resolve))
+  await hub.closedOnServer()
   await hub.tick()
   assert.equal(hub.reads(), 1, 'Once the last stream closed, reading stops')
 })
