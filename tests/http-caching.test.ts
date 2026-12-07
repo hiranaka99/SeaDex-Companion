@@ -125,6 +125,25 @@ test('a request without a valid session is refused before its tag is compared', 
   }
 })
 
+test('a tag from before a restart is never revalidated, even when the saved results look the same', async () => {
+  // A scan's snapshot never reaches disk, so after a restart the same file can stand for other results.
+  saveResults([1, 2])
+  const restart = async () => {
+    await server.stop()
+    server = await startServer({ DATA_DIR: dataDir })
+  }
+  await restart()
+  const tag = (await results()).headers.get('etag')!
+  await restart()
+  const after = await results({ 'If-None-Match': tag })
+  assert.equal(after.status, 200)
+  assert.notEqual(after.headers.get('etag'), tag)
+  assert.deepEqual(
+    (await after.json()).results.map((result: { season: number }) => result.season),
+    [1, 2],
+  )
+})
+
 const get = (path: string, headers: Record<string, string> = {}) =>
   fetch(`${server.baseUrl}${path}`, { headers: { Cookie: session, ...headers } })
 

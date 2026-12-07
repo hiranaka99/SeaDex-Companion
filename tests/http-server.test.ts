@@ -65,6 +65,45 @@ test('shutdown does not wait for a client holding an idle keep-alive connection'
   }
 })
 
+test('shutdown finishes the request under way and then closes its connection at once', async () => {
+  const running = makeServer()
+  running.listen(0, '127.0.0.1')
+  await once(running, 'listening')
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+  try {
+    const body = JSON.stringify({ username: 'administrator', password: 'not the password' })
+    // The body arrives only after shutdown began, so the request is still being handled when it does.
+    const sent = request({
+      host: '127.0.0.1',
+      port: (running.address() as AddressInfo).port,
+      path: '/api/auth/login',
+      method: 'POST',
+      agent,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    })
+    sent.flushHeaders()
+    await once(running, 'request')
+    let timer: NodeJS.Timeout | undefined
+    const closed = Promise.race([
+      new Promise<{ error?: Error }>(resolve => closeServer(running, error => resolve({ error }))),
+      new Promise<'waiting'>(resolve => (timer = setTimeout(resolve, 2_000, 'waiting'))),
+    ])
+    sent.end(body)
+    const [response] = (await once(sent, 'response')) as [IncomingMessage]
+    response.resume()
+    await once(response, 'end')
+    assert.ok(response.statusCode, 'the request under way is answered')
+    assert.equal(response.headers.connection, 'close')
+    const outcome = await closed
+    clearTimeout(timer)
+    assert.notEqual(outcome, 'waiting', 'shutdown should not wait out the keep-alive timeout')
+    assert.deepEqual(outcome, { error: undefined })
+  } finally {
+    agent.destroy()
+    if (running.listening) running.close()
+  }
+})
+
 test('a request finds the first route registered for its method and path', () => {
   const names = new Map<Route, string>()
   const named = (name: string, method: string, path: string | RegExp) => {
