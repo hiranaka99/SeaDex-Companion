@@ -5,21 +5,11 @@
 // or a key.
 
 import { createHash } from 'node:crypto'
-import {
-  appendFileSync,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { gunzipSync, gzip } from 'node:zlib'
 import type { UsenetSearchSummary } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
@@ -105,6 +95,13 @@ export interface UsenetSearchStoreOptions {
 
 export const NZB_STORE_BUDGET_BYTES = 256 * 1024 * 1024
 export const NZB_STORE_HARD_LIMIT_BYTES = 512 * 1024 * 1024
+
+const gzipAsync = promisify(gzip)
+/** Fast gzip: an NZB is mostly repeated XML, so level 1 already shrinks it several times. */
+const NZB_GZIP_LEVEL = 1
+
+/** Names an NZB in the store: the SHA-256 of its uncompressed bytes, in hex. */
+export const nzbSha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
@@ -419,6 +416,8 @@ export class UsenetSearchStore {
   private nzbs?: Map<string, number>
   /** NZBs this process stored that no record names yet, with the time each was stored. */
   private readonly pending = new Map<string, number>()
+  /** NZB writes in flight, by SHA-256, so the same NZB stored twice at once is written once. */
+  private readonly writing = new Map<string, Promise<string>>()
   private loaded = false
   /** Counts changes; the snapshot on disk holds them up to `saved`. */
   private changes = 0
@@ -717,8 +716,9 @@ export class UsenetSearchStore {
       const path = join(this.nzbDir, name)
       try {
         // A temporary file left behind is a write the process did not finish.
-        if (match[2]) rmSync(path, { force: true })
-        else found.set(match[1], statSync(path).size)
+        if (match[2]) {
+          if (!this.writing.has(match[1])) rmSync(path, { force: true })
+        } else found.set(match[1], statSync(path).size)
       } catch {
         /* The file is gone or cannot be touched; it is not counted. */
       }
@@ -740,35 +740,42 @@ export class UsenetSearchStore {
   }
 
   /**
-   * Stores an NZB gzipped under the SHA-256 of its uncompressed bytes and returns that hash. It never
-   * throws: when the bytes cannot be written the NZB counts as evicted, and `hasNzb` says so. The file is
-   * kept for the record that names it in `check.nzb_sha256`, so `put` that record next.
+   * Stores an NZB gzipped under the SHA-256 of its uncompressed bytes and resolves to that hash. Compression
+   * and the write run off the event loop. It never rejects: when the bytes cannot be written the NZB counts
+   * as evicted, and `hasNzb` says so. The file is kept for the record that names it in `check.nzb_sha256`,
+   * so `put` that record next. Pass `sha256` when the caller already hashed these bytes.
    */
-  storeNzb(bytes: Uint8Array): string {
-    const sha256 = createHash('sha256').update(bytes).digest('hex')
+  storeNzb(bytes: Uint8Array, sha256 = nzbSha256(bytes)): Promise<string> {
     if (!bytes.length || bytes.length > NZB_MAX_BYTES) {
       log('WARNING', 'Usenet NZB store refused an NZB of an unusable size')
-      return sha256
+      return Promise.resolve(sha256)
     }
+    const inFlight = this.writing.get(sha256)
+    if (inFlight) return inFlight
+    // Listed before the temporary file exists, so the listing never takes it for an unfinished write.
+    this.index()
+    const write = this.writeNzb(bytes, sha256).finally(() => this.writing.delete(sha256))
+    this.writing.set(sha256, write)
+    return write
+  }
+
+  private async writeNzb(bytes: Uint8Array, sha256: string): Promise<string> {
     const path = this.nzbPath(sha256)
     const temporary = `${path}.tmp`
     try {
-      const packed = gzipSync(bytes)
-      const sizes = this.index()
-      mkdirSync(this.nzbDir, { recursive: true, mode: 0o700 })
+      const packed = await gzipAsync(bytes, { level: NZB_GZIP_LEVEL })
+      await mkdir(this.nzbDir, { recursive: true, mode: 0o700 })
       // Written beside its final name and renamed, so a torn file is never read as an NZB.
-      writeFileSync(temporary, packed, { mode: 0o600 })
-      chmodSync(temporary, 0o600)
-      renameSync(temporary, path)
-      sizes.set(sha256, packed.length)
+      await writeFile(temporary, packed, { mode: 0o600 })
+      await chmod(temporary, 0o600)
+      await rename(temporary, path)
+      this.nzbs?.set(sha256, packed.length)
       this.pending.set(sha256, this.now())
     } catch (error) {
       log('ERROR', `Usenet NZB store could not save a file: ${errorMessage(error)}`)
-      try {
-        rmSync(temporary, { force: true })
-      } catch {
+      await rm(temporary, { force: true }).catch(() => {
         /* Nothing was written. */
-      }
+      })
     }
     return sha256
   }
@@ -792,7 +799,7 @@ export class UsenetSearchStore {
     }
     try {
       const bytes = gunzipSync(packed, { maxOutputLength: NZB_MAX_BYTES })
-      if (createHash('sha256').update(bytes).digest('hex') === sha256) return new Uint8Array(bytes)
+      if (nzbSha256(bytes) === sha256) return new Uint8Array(bytes)
     } catch {
       /* Not gzip, or larger than any NZB: handled as a failed check below. */
     }

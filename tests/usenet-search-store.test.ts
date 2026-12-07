@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import fs from 'node:fs'
+import fsPromises from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { createHash, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import zlib, { gzipSync } from 'node:zlib'
 import { DATA_DIR } from '../server/paths.js'
 import {
   UsenetSearchStore,
@@ -119,7 +121,7 @@ function record(
   }
 }
 
-test('a fetch recorded with a durable put is on disk before put returns, a search-only update only after a flush', t => {
+test('a fetch recorded with a durable put is on disk before put returns, a search-only update only after a flush', async t => {
   const { file, open } = workspace(t)
   const store = open()
   store.put(record())
@@ -127,7 +129,7 @@ test('a fetch recorded with a durable put is on disk before put returns, a searc
   assert.equal(open().get(FINGERPRINT, SOURCE), undefined)
 
   const bytes = nzb('checked post')
-  const stored = store.storeNzb(bytes)
+  const stored = await store.storeNzb(bytes)
   const found = store.get(FINGERPRINT, SOURCE)!
   found.candidates[0].check = checked(SEARCHED_AT + MINUTE, stored)
   store.put(found, { durable: true })
@@ -303,10 +305,10 @@ test('records are copied on the way in and out, so a caller cannot change stored
   assert.equal(store.size, 1)
 })
 
-test('a proven candidate, its check, a rejection and the sweep summary survive a restart', t => {
+test('a proven candidate, its check, a rejection and the sweep summary survive a restart', async t => {
   const { open } = workspace(t)
   const store = open()
-  const proven = store.storeNzb(nzb('proven post'))
+  const proven = await store.storeNzb(nzb('proven post'))
   const saved = record(
     PRIVATE_SOURCE,
     [
@@ -485,11 +487,11 @@ test('put refuses a record without a usable identity', t => {
   assert.equal(store.flush(), true)
 })
 
-test('storeNzb and readNzb round-trip by SHA-256, and a corrupted file reads as null', t => {
+test('storeNzb and readNzb round-trip by SHA-256, and a corrupted file reads as null', async t => {
   const { nzbDir, open } = workspace(t)
   const store = open()
   const bytes = nzb('round trip')
-  const name = store.storeNzb(bytes)
+  const name = await store.storeNzb(bytes)
   const path = join(nzbDir, `${name}.nzb.gz`)
   assert.equal(name, sha256(bytes))
   assert.deepEqual(fs.readdirSync(nzbDir), [`${name}.nzb.gz`], 'no temporary file is left behind')
@@ -507,51 +509,106 @@ test('storeNzb and readNzb round-trip by SHA-256, and a corrupted file reads as 
   assert.equal(store.readNzb(name), null, 'content that does not hash to its name is not an NZB')
   assert.equal(store.hasNzb(name), false, 'and the file is removed')
 
-  assert.equal(store.storeNzb(bytes), name)
+  assert.equal(await store.storeNzb(bytes), name)
   fs.writeFileSync(path, fs.readFileSync(path).subarray(0, 12))
   assert.equal(store.readNzb(name), null, 'a torn file is not an NZB')
 
-  assert.equal(store.storeNzb(new Uint8Array(0)), sha256(new Uint8Array(0)))
+  assert.equal(await store.storeNzb(new Uint8Array(0)), sha256(new Uint8Array(0)))
   assert.equal(store.hasNzb(sha256(new Uint8Array(0))), false, 'an empty NZB is not stored')
 })
 
-test('eviction beyond the budget removes the oldest NZBs, spares those checked in the last day up to the hard limit, and keeps every check', t => {
+test('storeNzb compresses at gzip level 1 and writes off the event loop, in a private directory', async t => {
+  const { nzbDir, open } = workspace(t)
+  const store = open()
+  const bytes = new TextEncoder().encode(`<nzb>${'<file subject="Show - 01.mkv"><segments/></file>'.repeat(400)}</nzb>`)
+  // Checking candidates must not freeze the server: no synchronous gzip and no synchronous write of the file.
+  t.mock.method(zlib, 'gzipSync', () => {
+    throw new Error('synchronous gzip')
+  })
+  const writeFileSync = fs.writeFileSync
+  t.mock.method(fs, 'writeFileSync', (path: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (String(path).startsWith(nzbDir)) throw new Error('synchronous NZB write')
+    return Reflect.apply(writeFileSync, fs, [path, ...rest])
+  })
+  syncBuiltinESMExports()
+  t.after(() => syncBuiltinESMExports())
+
+  const pending = store.storeNzb(bytes)
+  assert.ok(pending instanceof Promise)
+  const name = await pending
+  t.mock.restoreAll()
+  syncBuiltinESMExports()
+  assert.equal(name, sha256(bytes))
+  const path = join(nzbDir, `${name}.nzb.gz`)
+  assert.deepEqual(fs.readFileSync(path), zlib.gzipSync(bytes, { level: 1 }), 'fast gzip')
+  assert.deepEqual(store.readNzb(name), bytes)
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(path).mode & 0o777, 0o600)
+    assert.equal(fs.statSync(nzbDir).mode & 0o777, 0o700)
+  }
+})
+
+test('the same NZB stored twice at once is written once, and a write that fails leaves nothing under its name', async t => {
+  const { nzbDir, logged, open } = workspace(t)
+  const store = open()
+  const bytes = nzb('stored by two checks at once')
+  const [first, second] = await Promise.all([store.storeNzb(bytes), store.storeNzb(bytes)])
+  assert.equal(first, sha256(bytes))
+  assert.equal(second, first)
+  assert.deepEqual(fs.readdirSync(nzbDir), [`${first}.nzb.gz`])
+  assert.deepEqual(open().readNzb(first), bytes)
+
+  const refused = nzb('the disk refuses this one')
+  t.mock.method(fsPromises, 'rename', async () => {
+    throw new Error('rename refused')
+  })
+  syncBuiltinESMExports()
+  t.after(() => syncBuiltinESMExports())
+  assert.equal(await store.storeNzb(refused), sha256(refused), 'storing never throws')
+  t.mock.restoreAll()
+  syncBuiltinESMExports()
+  assert.equal(store.hasNzb(sha256(refused)), false, 'the NZB counts as evicted')
+  assert.deepEqual(fs.readdirSync(nzbDir), [`${first}.nzb.gz`], 'its temporary file is removed')
+  assert.ok(logged.some(line => line.includes('could not save a file')))
+})
+
+test('eviction beyond the budget removes the oldest NZBs, spares those checked in the last day up to the hard limit, and keeps every check', async t => {
   const { nzbDir, open } = workspace(t)
   const payload = () => new Uint8Array(randomBytes(2048))
   const probe = open()
-  const size = fs.statSync(join(nzbDir, `${probe.storeNzb(payload())}.nzb.gz`)).size
+  const size = fs.statSync(join(nzbDir, `${await probe.storeNzb(payload())}.nzb.gz`)).size
   probe.retainFingerprint(null)
   assert.deepEqual(fs.readdirSync(nzbDir), [])
 
   const store = open({ nzbBudgetBytes: size * 2 + 16, nzbHardLimitBytes: size * 4 + 16 })
   const now = Date.now()
   let sources = 0
-  const check = (age: number) => {
-    const name = store.storeNzb(payload())
+  const check = async (age: number) => {
+    const name = await store.storeNzb(payload())
     const id = source(++sources)
     store.put(record(id, [candidate(1, 'a', { check: checked(now - age, name) })]), { durable: true })
     return { id, name, check: checked(now - age, name) }
   }
   const stored = (...entries: { name: string }[]) => entries.map(entry => store.hasNzb(entry.name))
 
-  const threeDays = check(3 * DAY)
-  const twoDays = check(2 * DAY)
+  const threeDays = await check(3 * DAY)
+  const twoDays = await check(2 * DAY)
   assert.deepEqual(stored(threeDays, twoDays), [true, true], 'within the budget nothing is evicted')
-  const overADay = check(DAY + HOUR)
+  const overADay = await check(DAY + HOUR)
   assert.deepEqual(stored(threeDays, twoDays, overADay), [false, true, true], 'the oldest goes first')
   assert.deepEqual(store.get(FINGERPRINT, threeDays.id)?.candidates[0].check, threeDays.check)
 
-  const twoHours = check(2 * HOUR)
-  const oneHour = check(HOUR)
+  const twoHours = await check(2 * HOUR)
+  const oneHour = await check(HOUR)
   assert.deepEqual(stored(twoDays, overADay, twoHours, oneHour), [false, false, true, true])
-  const halfHour = check(30 * MINUTE)
-  const tenMinutes = check(10 * MINUTE)
+  const halfHour = await check(30 * MINUTE)
+  const tenMinutes = await check(10 * MINUTE)
   assert.deepEqual(
     stored(twoHours, oneHour, halfHour, tenMinutes),
     [true, true, true, true],
     'NZBs checked in the last 24 hours stay although the budget is exceeded',
   )
-  const justNow = check(0)
+  const justNow = await check(0)
   assert.deepEqual(
     stored(twoHours, oneHour, halfHour, tenMinutes, justNow),
     [false, true, true, true, true],
@@ -567,7 +624,7 @@ test('eviction beyond the budget removes the oldest NZBs, spares those checked i
   assert.equal(restarted.readNzb(justNow.name)?.length, 2048)
 })
 
-test('retainSources drops the records of sources that left the results with their NZBs, and a shared NZB survives while one candidate names it', t => {
+test('retainSources drops the records of sources that left the results with their NZBs, and a shared NZB survives while one candidate names it', async t => {
   const { file, nzbDir, open } = workspace(t)
   fs.mkdirSync(nzbDir, { recursive: true })
   const unreferenced = join(nzbDir, `${'9'.repeat(64)}.nzb.gz`)
@@ -577,8 +634,8 @@ test('retainSources drops the records of sources that left the results with thei
 
   const store = open()
   const now = Date.now()
-  const shared = store.storeNzb(nzb('shared by two sources'))
-  const own = store.storeNzb(nzb('of one source'))
+  const shared = await store.storeNzb(nzb('shared by two sources'))
+  const own = await store.storeNzb(nzb('of one source'))
   store.put(record(SOURCE, [candidate(1, 'a', { check: checked(now, shared) })]), { durable: true })
   store.put(record(PRIVATE_SOURCE, [candidate(1, 'b', { check: checked(now, shared) })]), { durable: true })
   store.put(record(THIRD_SOURCE, [candidate(2, 'c', { check: checked(now, own) }), candidate(2, 'd')]), {
@@ -590,7 +647,7 @@ test('retainSources drops the records of sources that left the results with thei
     'files no candidate names are removed when the store prunes; files that are not NZBs are left alone',
   )
 
-  const waiting = store.storeNzb(nzb('stored, its record not written yet'))
+  const waiting = await store.storeNzb(nzb('stored, its record not written yet'))
   assert.equal(store.retainSources(new Set([SOURCE, source(1)])), 2)
   assert.deepEqual(store.get(FINGERPRINT, SOURCE)?.candidates[0].check, checked(now, shared))
   assert.equal(store.get(FINGERPRINT, PRIVATE_SOURCE), undefined)
@@ -610,12 +667,12 @@ test('retainSources drops the records of sources that left the results with thei
   assert.equal(open().size, 0)
 })
 
-test('retainFingerprint drops the records, counters, summary and NZBs of another connection, and null drops everything', t => {
+test('retainFingerprint drops the records, counters, summary and NZBs of another connection, and null drops everything', async t => {
   const { nzbDir, open } = workspace(t)
   const store = open()
   const now = Date.now()
-  const kept = store.storeNzb(nzb('of this connection'))
-  const dropped = store.storeNzb(nzb('of the other connection'))
+  const kept = await store.storeNzb(nzb('of this connection'))
+  const dropped = await store.storeNzb(nzb('of the other connection'))
   store.put(record(SOURCE, [candidate(1, 'a', { check: checked(now, kept) })]), { durable: true })
   store.put(record(SOURCE, [candidate(1, 'b', { check: checked(now, dropped) })], { fingerprint: OTHER_FINGERPRINT }), {
     durable: true,
