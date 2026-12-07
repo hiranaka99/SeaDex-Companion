@@ -88,8 +88,7 @@ const sonarrRoutes = (host: string, shows: JsonObject[], tags: JsonObject[] = []
   ...Object.fromEntries(
     shows.flatMap(show => [
       [`${host}/api/v3/series/${show.id}`, show],
-      [`${host}/api/v3/episode?seriesId=${show.id}`, episodes(2)],
-      [`${host}/api/v3/episodefile?seriesId=${show.id}`, []],
+      [`${host}/api/v3/episode?seriesId=${show.id}&includeEpisodeFile=true`, episodes(2)],
     ]),
   ),
 })
@@ -139,7 +138,7 @@ test('a library scope keeps only anime series, wanted tags, and chosen root fold
   )
   assert.deepEqual(
     calls.filter(call => call.includes('/episode')),
-    ['GET sonarr/api/v3/episode?seriesId=1', 'GET sonarr/api/v3/episodefile?seriesId=1'],
+    ['GET sonarr/api/v3/episode?seriesId=1&includeEpisodeFile=true'],
     'Titles outside the scope cost no episode requests',
   )
 })
