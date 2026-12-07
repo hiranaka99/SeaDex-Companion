@@ -155,6 +155,11 @@ function main(): void {
       if (error) log('ERROR', `Shutdown failed: ${error.message}`)
       else log('INFO', 'Server stopped')
       try {
+        downloadJobs.flush()
+      } catch (error) {
+        log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
+      }
+      try {
         anilistRuntime().flush()
       } catch (error) {
         log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
