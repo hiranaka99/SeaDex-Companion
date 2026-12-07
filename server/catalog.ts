@@ -4,6 +4,7 @@ import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { groupKey } from '../shared/season-parts.js'
 import { filesSourceId } from './source-files.js'
+import { forEachBounded } from './concurrency.js'
 
 /** Trackers SeaDex links with a site-relative path instead of a full address. */
 const TRACKER_ORIGINS: Record<string, string> = { AB: 'https://animebytes.tv' }
@@ -96,7 +97,10 @@ export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): Re
   return merged
 }
 
-/** One torrent of a SeaDex entry as a release, with every file SeaDex lists for it. */
+/**
+ * One torrent of a SeaDex entry as a release, with every file SeaDex lists for it. The release's fields share the one
+ * list of files, which is never changed once listed.
+ */
 function torrentRelease(torrent: JsonObject, files: { name: string; length: number }[]): ReleaseCandidate {
   const hash = String(torrent.infoHash || '')
   const page = trackerPage(torrent)
@@ -117,36 +121,60 @@ function torrentRelease(torrent: JsonObject, files: { name: string; length: numb
     info_hashes: hash ? [hash] : [],
     ...(privateSource ? { private_sources: [privateSource] } : {}),
     is_best: Boolean(torrent.isBest),
-    source_files: files.map(file => ({ ...file })),
-    torrent_files: hash ? [{ hash: hash.toLowerCase(), files: files.map(file => ({ ...file })) }] : [],
+    source_files: files,
+    torrent_files: hash ? [{ hash: hash.toLowerCase(), files }] : [],
   }
+}
+
+/** Catalog pages loaded at once after the first. */
+const PAGE_CONCURRENCY = 4
+
+/** One listing of a SeaDex page: an entry with the releases of its torrents. */
+interface ListedEntry {
+  alid: number
+  notes: string
+  releases: ReleaseCandidate[]
+}
+
+/** The entries of one catalog page, in its order, so the page's raw answer can be let go once read. */
+function readPage(data: JsonObject): ListedEntry[] {
+  return (data.items as JsonObject[]).map(item => ({
+    alid: Number(item.alID),
+    notes: item.notes || '',
+    releases: ((item.expand?.trs || []) as JsonObject[]).map(torrent =>
+      torrentRelease(
+        torrent,
+        (torrent.files || []).map((file: JsonObject) => ({
+          name: String(file.name || ''),
+          length: Number(file.length || 0),
+        })),
+      ),
+    ),
+  }))
 }
 
 export async function seadexBest(
   dependencies: { loadPage?: typeof loadCatalogPage } = {},
 ): Promise<Map<number, SeaDexEntry>> {
   const loadPage = dependencies.loadPage ?? loadCatalogPage
+  // The first page gives the page count; the others load at once and are read back in page order, so the catalog
+  // is the one loading them one after another gives.
+  const first = await loadPage(1)
+  const pages: ListedEntry[][] = [readPage(first)]
+  const rest = Array.from({ length: Math.max(0, Number(first.totalPages) - 1) }, (_, index) => index + 2)
+  await forEachBounded(rest, PAGE_CONCURRENCY, async (page, index) => {
+    pages[index + 1] = readPage(await loadPage(page))
+  })
   const best = new Map<number, SeaDexEntry>()
-  let page = 1
-  while (true) {
-    const data = await loadPage(page)
-    for (const item of data.items as JsonObject[]) {
-      const alid = Number(item.alID)
-      const torrents = item.expand?.trs || []
-      // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
-      // marks its season uncovered with the page's link instead of not listed at all.
-      if (!best.has(alid)) best.set(alid, { url: `https://seadex.moe/${alid}/`, notes: item.notes || '', releases: [] })
-      const entry = best.get(alid)!
-      for (const torrent of torrents) {
-        const files = (torrent.files || []).map((file: JsonObject) => ({
-          name: String(file.name || ''),
-          length: Number(file.length || 0),
-        }))
-        entry.releases.push(torrentRelease(torrent, files))
-      }
+  for (const listed of pages.flat()) {
+    // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
+    // marks its season uncovered with the page's link instead of not listed at all.
+    let entry = best.get(listed.alid)
+    if (!entry) {
+      entry = { url: `https://seadex.moe/${listed.alid}/`, notes: listed.notes, releases: [] }
+      best.set(listed.alid, entry)
     }
-    if (page >= data.totalPages) break
-    page += 1
+    for (const release of listed.releases) entry.releases.push(release)
   }
   // Once per entry, so uploads labelled with different seasons are complementary too.
   for (const entry of best.values())

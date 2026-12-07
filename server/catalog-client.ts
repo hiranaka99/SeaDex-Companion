@@ -21,8 +21,9 @@ export function createCatalogClient(
   const now = dependencies.now ?? Date.now
   const random = dependencies.random ?? Math.random
 
+  /** One page of SeaDex entries. Pages after the first skip counting the total, which the first page gives. */
   return async function loadPage(page: number): Promise<JsonObject> {
-    const url = `${SEADEX}/collections/entries/records?page=${page}&perPage=500&expand=trs`
+    const url = `${SEADEX}/collections/entries/records?page=${page}&perPage=500&expand=trs${page > 1 ? '&skipTotal=1' : ''}`
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       scanRequests.getStore()?.throwIfAborted()
       let retryable = true

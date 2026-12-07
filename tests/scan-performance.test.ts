@@ -8,14 +8,19 @@ import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { createScanService, type ScanDependencies } from '../server/scan.js'
+import { assessmentSignature, createScanService, type ScanDependencies } from '../server/scan.js'
 import {
   beginScanResults,
   committedResults,
   currentResults,
   discardPublishedResults,
+  loadResultSettings,
 } from '../server/current-results.js'
-import { getState, setState } from '../server/scan-state.js'
+import { cancelScan, getState, setState } from '../server/scan-state.js'
+import { scanRequests } from '../server/http.js'
+import { readLogTail } from '../server/logging.js'
+import type { ProwlarrIndexer } from '../server/prowlarr.js'
+import type { ScanHistoryEntry } from '../shared/contracts.js'
 import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { stubAniList, testAniListRuntime } from './support/anilist.js'
 import { seedResults } from './support/results.js'
@@ -311,6 +316,181 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
     setState(before)
   }
 })
+
+/** Reachable-tracker mode with Prowlarr, which a scan asks for the trackers it covers. */
+const REACHABLE: Config = {
+  ...DEFAULT_CONFIG,
+  tracker_mode: 'reachable',
+  prowlarr_enabled: true,
+  prowlarr_url: 'http://prowlarr.test',
+  prowlarr_key: 'key',
+}
+const ANIMEBYTES: ProwlarrIndexer = {
+  id: 1,
+  name: 'AnimeBytes',
+  protocol: 'torrent',
+  privacy: 'private',
+  aliases: ['animebytes'],
+  tvSearchParams: [],
+  movieSearchParams: [],
+}
+/** A catalog with one release SeaDex lists on AnimeBytes, a private tracker, and one on Nyaa. */
+const privateCatalog = () =>
+  new Map([
+    [
+      42,
+      seadexEntry(
+        (['AB', 'Nyaa'] as const).map(tracker => ({
+          releaseGroup: tracker,
+          tracker,
+          quality: '1080p',
+          tags: [],
+          size: 1,
+          file_count: 1,
+          info_hashes: [tracker === 'AB' ? '<redacted>' : 'a'.repeat(40)],
+          is_best: true,
+        })),
+      ),
+    ],
+  ])
+
+/** Waits until the scan stops this stage, noting that it did, and fails as a cancelled request does. */
+const untilStopped = (signal: AbortSignal | undefined, stopped: string[], stage: string) =>
+  new Promise<never>((_resolve, reject) => {
+    assert.ok(signal, `${stage} runs under the scan's signal`)
+    signal.addEventListener('abort', () => {
+      stopped.push(stage)
+      reject(signal.reason)
+    })
+  })
+
+test("a scan loads the catalog, the library and Prowlarr's indexers at once, and works out coverage once all are in", async () => {
+  const before = getState()
+  const started: string[] = []
+  let finishedBeforeAllStarted = false
+  let allStarted!: () => void
+  const together = new Promise<void>(resolve => (allStarted = resolve))
+  /** One stage: it answers once the others have started too, or after 200ms without them. */
+  const stage = async <T>(name: string, value: T): Promise<T> => {
+    started.push(name)
+    if (started.length === 3) allStarted()
+    await Promise.race([together, new Promise(resolve => setTimeout(resolve, 200))])
+    if (started.length < 3) finishedBeforeAllStarted = true
+    return value
+  }
+  const service = scanFixture({
+    seadexBest: () => stage('catalog', privateCatalog()),
+    localItems: () =>
+      stage('library', [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: { groups: [], size: 0 } } }]),
+    prowlarrIndexers: () => stage('prowlarr', [ANIMEBYTES]),
+    anilist: stubAniList({ chain: () => [] }),
+  })
+  try {
+    setState({ error: null })
+    seedResults([])
+    await service.run(REACHABLE)
+    assert.equal(getState().error, null)
+    assert.deepEqual([...started].sort(), ['catalog', 'library', 'prowlarr'])
+    assert.equal(finishedBeforeAllStarted, false, 'No stage waits for another to finish before it starts')
+    assert.equal(currentResults().results.length, 1)
+    assert.equal(
+      loadResultSettings().settings?.assessment,
+      assessmentSignature(REACHABLE, ['ab']),
+      "The catalog's private trackers that Prowlarr covers are judged against",
+    )
+  } finally {
+    setState(before)
+  }
+})
+
+test(
+  'cancelling a scan while it loads the catalog, the library and Prowlarr stops all three',
+  { timeout: 5000 },
+  async () => {
+    const before = getState()
+    const stopped: string[] = []
+    let history: ScanHistoryEntry | undefined
+    let started = 0
+    let allStarted!: () => void
+    const together = new Promise<void>(resolve => (allStarted = resolve))
+    const stage = (signal: AbortSignal | undefined, name: string) => {
+      if (++started === 3) allStarted()
+      return untilStopped(signal, stopped, name)
+    }
+    const service = scanFixture({
+      seadexBest: () => stage(scanRequests.getStore(), 'catalog'),
+      localItems: () => stage(scanRequests.getStore(), 'library'),
+      prowlarrIndexers: settings => stage(settings.signal, 'prowlarr'),
+      recordScanHistory: (comparison, at, _file, trigger, metadata) =>
+        (history = buildScanHistoryEntry(comparison, at, trigger, metadata)),
+    })
+    try {
+      seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+      const previous = committedResults()
+      const pending = service.run(REACHABLE)
+      await together
+      assert.equal(cancelScan(), true)
+      await pending
+      assert.deepEqual(stopped.sort(), ['catalog', 'library', 'prowlarr'])
+      assert.equal(getState().cancelled, true)
+      assert.equal(history?.outcome, 'cancelled')
+      assert.deepEqual(committedResults(), previous, 'Nothing is committed')
+    } finally {
+      setState(before)
+      seedResults([])
+    }
+  },
+)
+
+test(
+  'a scan stage that fails while the others load stops them and fails the scan, naming the stage',
+  { timeout: 5000 },
+  async () => {
+    const before = getState()
+    const stopped: string[] = []
+    let history: ScanHistoryEntry | undefined
+    let started = 0
+    let allStarted!: () => void
+    const together = new Promise<void>(resolve => (allStarted = resolve))
+    const begin = () => {
+      if (++started === 3) allStarted()
+    }
+    const service = scanFixture({
+      seadexBest: () => {
+        begin()
+        return untilStopped(scanRequests.getStore(), stopped, 'catalog')
+      },
+      localItems: async () => {
+        begin()
+        await together
+        throw new Error('Sonarr is down')
+      },
+      prowlarrIndexers: settings => {
+        begin()
+        return untilStopped(settings.signal, stopped, 'prowlarr')
+      },
+      recordScanHistory: (comparison, at, _file, trigger, metadata) =>
+        (history = buildScanHistoryEntry(comparison, at, trigger, metadata)),
+    })
+    try {
+      seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+      const previous = committedResults()
+      await service.run(REACHABLE)
+      assert.deepEqual(stopped.sort(), ['catalog', 'prowlarr'], 'The other stages are stopped')
+      assert.equal(getState().cancelled, false)
+      assert.equal(getState().error, 'Sonarr is down')
+      assert.equal(history?.outcome, 'failed')
+      assert.match(
+        readLogTail().findLast(line => line.includes('Scan failed'))!,
+        /Scan failed while loading the Sonarr\/Radarr library after [\d.]+s: Sonarr is down/,
+      )
+      assert.deepEqual(committedResults(), previous, 'Nothing is committed')
+    } finally {
+      setState(before)
+      seedResults([])
+    }
+  },
+)
 
 test('a library key reads back as a scan scope of that one item, or nothing when it names no title', () => {
   const config: Config = {
