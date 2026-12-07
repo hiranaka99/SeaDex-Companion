@@ -71,15 +71,6 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     },
     [changeTab],
   )
-  // Trackers named by the current results, offered as one-click choices in the release preferences.
-  const { results } = library
-  const knownTrackers = useMemo(
-    () =>
-      [
-        ...new Set(results.flatMap(result => result.releases.map(release => release.tracker.trim()).filter(Boolean))),
-      ].sort((left, right) => left.localeCompare(right)),
-    [results],
-  )
   // Every callback handed to the top bar, the pages and the cards keeps its identity across renders, so a poll or
   // progress tick that re-renders this shell does not re-render them.
   const openConfig = useCallback(() => changeTab('config'), [changeTab])
@@ -130,6 +121,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
 
   return (
     <div
+      ref={sidebar.shellRef}
       className="app-shell relative grid h-dvh grid-cols-[var(--sidebar)_minmax(0,1fr)] overflow-hidden max-[900px]:grid-cols-1"
       style={{ ['--sidebar' as string]: `${sidebar.width}px` }}
     >
@@ -230,7 +222,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       config={config}
                       status={status}
                       username={username}
-                      knownTrackers={knownTrackers}
+                      results={library.results}
                       onRunScan={runScan}
                       onAccountUpdated={onAccountUpdated}
                       onSaved={library.applySavedConfig}

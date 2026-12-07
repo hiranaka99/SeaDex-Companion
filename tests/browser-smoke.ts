@@ -1226,6 +1226,16 @@ const select = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
+// The library's source and sort options render only while their popover is open: open it, choose, and close it again.
+const chooseViewOption = async (selector: string, value: string) => {
+  const trigger = `document.querySelector('.toolbar-view > button')`
+  await wait(trigger)
+  await evaluate(`${trigger}.getAttribute('aria-expanded') === 'true' || ${trigger}.click()`)
+  await wait(`document.querySelector(${JSON.stringify(selector)})`)
+  await select(selector, value)
+  await evaluate(`${trigger}.click()`)
+  await wait(`!document.querySelector(${JSON.stringify(selector)})`)
+}
 const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
@@ -1543,7 +1553,11 @@ try {
     await evaluate(
       `(() => { window.libraryMotionCalls = []; const original = Element.prototype.animate; Element.prototype.animate = function(frames, options) { if (this.matches('article[data-library-key]')) window.libraryMotionCalls.push({ key: this.dataset.libraryKey, frames, options }); return original.call(this, frames, options) }; window.restoreLibraryMotion = () => { Element.prototype.animate = original } })()`,
     )
-    await select('[aria-label="Sort library"]', 'title')
+    assert.ok(
+      await evaluate(`!document.querySelector('[aria-label="Sort library"], select[aria-label="Source"]')`),
+      'A closed popover leaves out its options',
+    )
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.ok(
       await evaluate(
@@ -1551,8 +1565,12 @@ try {
       ),
       'Sorting animates existing titles from their old positions',
     )
+    // Both choices in one opening of the popover, so the second interrupts the first reorder.
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
+    await wait(`document.querySelector('[aria-label="Sort library"]')`)
     await select('[aria-label="Sort library"]', 'recommended')
     await select('[aria-label="Sort library"]', 'title')
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
     await pause(320)
     assert.ok(
       await evaluate(
@@ -1581,7 +1599,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await pause(100)
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`window.libraryMotionCalls.some(call => call.frames[0].transform)`)
     await capture('library-motion-mobile')
     await evaluate(
@@ -1596,7 +1614,7 @@ try {
       'Changing the motion preference cancels movement immediately',
     )
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'title')
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.equal(
       await evaluate(`window.libraryMotionCalls.length`),
@@ -1605,12 +1623,151 @@ try {
     )
     await send('Emulation.setEmulatedMedia', { features: [] })
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await capture('library-motion-desktop')
     await evaluate(`window.restoreLibraryMotion()`)
     console.log(
       'PASS library reorder continuity, rapid interruption, mobile motion, and live reduced-motion preference',
     )
+
+    // Sidebar drag, keyboard resize and collapse with cards on screen. `renderRecorder` lists the components that
+    // render; the page also records the observers watching card titles, the animations cards play, and how often the
+    // grid and its cards are measured.
+    const sidebarProbe = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.titleObservers = new Set()
+        const observe = ResizeObserver.prototype.observe
+        ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('.library-card-copy')) window.titleObservers.add(this); return observe.call(this, target, options) }
+        window.cardAnimations = []
+        const animate = Element.prototype.animate
+        Element.prototype.animate = function (frames, options) { if (this.matches('article[data-library-key]')) window.cardAnimations.push({ key: this.dataset.libraryKey, frames }); return animate.call(this, frames, options) }
+        window.libraryGeometryReads = 0
+        const measure = Element.prototype.getBoundingClientRect
+        Element.prototype.getBoundingClientRect = function () { if (this.matches('.library-grid, article[data-library-key]')) window.libraryGeometryReads++; return measure.call(this) }
+      })()`,
+    })
+    const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
+    const sidebarWidth = () => evaluate<number>(`document.querySelector('.sidebar').getBoundingClientRect().width`)
+    const resizerValue = () =>
+      evaluate<string>(`document.querySelector('[aria-label="Resize sidebar"]').getAttribute('aria-valuenow')`)
+    await reload(`localStorage.removeItem('seadex-sidebar-width'); localStorage.removeItem('seadex-sidebar-collapsed')`)
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await pause(400)
+    assert.deepEqual(
+      await evaluate(`window.cardAnimations.filter(call => 'opacity' in call.frames[0]).map(call => call.key)`),
+      [],
+      'Cards appear without a reveal animation on first mount',
+    )
+    assert.equal(await evaluate(`window.titleObservers.size`), 1, 'One shared observer watches every card title')
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('.library-grid article')].every(card => { const contain = getComputedStyle(card).contain; return contain.includes('layout') && contain.includes('style') })`,
+      ),
+      'Cards contain their layout and style',
+    )
+    await evaluate(
+      `(() => { const title = document.querySelector('.library-grid article h3'); window.originalCardTitle = title.textContent; title.textContent = 'A title far too long for its card '.repeat(12) })()`,
+    )
+    await wait(`document.querySelector('.library-grid article .library-card-copy').getAttribute('role') === 'group'`)
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.library-grid article .library-card-copy').getAttribute('aria-label').endsWith('scroll to read the full title')`,
+      ),
+      'A truncated title offers scrolling to read it in full',
+    )
+    await evaluate(`document.querySelector('.library-grid article h3').textContent = window.originalCardTitle`)
+    await wait(`!document.querySelector('.library-grid article .library-card-copy').hasAttribute('role')`)
+
+    // Dragging: the sidebar follows the pointer without React commits or card measurements until release.
+    await pollStatusNow()
+    const handle = await evaluate<{ x: number; y: number }>(
+      `(() => { const box = document.querySelector('[aria-label="Resize sidebar"]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`,
+    )
+    assert.equal(await sidebarWidth(), 248, 'The sidebar starts at its default width')
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...handle })
+    await send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      ...handle,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    })
+    await evaluate(nextFrames)
+    await evaluate(`window.libraryGeometryReads = 0`)
+    const dragRenders = await recordRenders(async () => {
+      for (let step = 1; step <= 8; step++) {
+        await send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: handle.x + step * 10,
+          y: handle.y,
+          button: 'left',
+          buttons: 1,
+        })
+        await evaluate(nextFrames)
+      }
+    })
+    const dragging = await evaluate<{ reads: number; width: number; handle: number }>(
+      `({ reads: window.libraryGeometryReads, width: document.querySelector('.sidebar').getBoundingClientRect().width, handle: (box => box.left + box.width / 2)(document.querySelector('[aria-label="Resize sidebar"]').getBoundingClientRect()) })`,
+    )
+    assert.equal(dragging.width, 328, 'The sidebar follows the pointer while dragged')
+    assert.equal(dragging.handle, handle.x + 80, 'The resize handle stays on the sidebar edge while dragged')
+    assert.deepEqual(dragRenders, [], 'Dragging the sidebar does not re-render the app')
+    assert.equal(dragging.reads, 0, 'Cards are not measured while the sidebar is dragged')
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: handle.x + 80,
+      y: handle.y,
+      button: 'left',
+      buttons: 0,
+      clickCount: 1,
+    })
+    await evaluate(nextFrames)
+    assert.equal(await resizerValue(), '328', 'Releasing the handle keeps the dragged width')
+    assert.equal(await evaluate(`localStorage.getItem('seadex-sidebar-width')`), '328', 'The dragged width is saved')
+    assert.ok(await evaluate(`window.libraryGeometryReads > 0`), 'Card positions are refreshed once the drag ends')
+
+    // Keyboard: a nudge saves the width at once and moves the sidebar.
+    await evaluate(`document.querySelector('[aria-label="Resize sidebar"]').focus()`)
+    await key('ArrowLeft')
+    assert.equal(await resizerValue(), '312', 'The arrow keys resize the sidebar')
+    assert.equal(await evaluate(`localStorage.getItem('seadex-sidebar-width')`), '312', 'A keyboard resize is saved')
+    await pause(400)
+    assert.equal(await sidebarWidth(), 312, 'The sidebar settles at the keyboard width')
+    await reload()
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    assert.equal(await sidebarWidth(), 312, 'The sidebar width persists across reloads')
+    assert.equal(await resizerValue(), '312', 'The resize handle reports the saved width after a reload')
+
+    // Collapse and expand: cards wait for the sidebar to settle before they are measured again.
+    await pause(400)
+    await evaluate(
+      `(() => { window.libraryGeometryReads = 0; document.querySelector('[aria-label="Collapse sidebar"]').click() })()`,
+    )
+    await pause(120)
+    assert.equal(await evaluate(`window.libraryGeometryReads`), 0, 'Cards are not measured while the sidebar collapses')
+    await pause(400)
+    assert.equal(await sidebarWidth(), 76, 'The sidebar collapses to its rail')
+    assert.ok(
+      await evaluate(`window.libraryGeometryReads > 0`),
+      'Card positions are refreshed once the sidebar settles',
+    )
+    assert.equal(await evaluate(`document.querySelectorAll('.library-grid article').length`), 2, 'Cards stay on screen')
+    await evaluate(
+      `(() => { window.libraryGeometryReads = 0; document.querySelector('[aria-label="Expand sidebar"]').click() })()`,
+    )
+    await pause(120)
+    assert.equal(await evaluate(`window.libraryGeometryReads`), 0, 'Cards are not measured while the sidebar expands')
+    await pause(400)
+    assert.equal(await sidebarWidth(), 312, 'Expanding restores the saved width')
+    assert.equal(
+      await evaluate(`localStorage.getItem('seadex-sidebar-collapsed')`),
+      '0',
+      'The expanded sidebar is saved',
+    )
+    await send('Page.removeScriptToEvaluateOnNewDocument', sidebarProbe)
+    await reload(`localStorage.removeItem('seadex-sidebar-width'); localStorage.removeItem('seadex-sidebar-collapsed')`)
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    console.log('PASS sidebar drag, keyboard resize and collapse with cards on screen')
 
     const changeFixture = (id: string, kind: ReleaseChange['kind'], detected_at: string): ReleaseChange => ({
       id,
@@ -1647,7 +1804,15 @@ try {
           { ...noteChange, id: 'note-change', detected_at: '2026-11-04T12:30:00.000Z' },
         ],
       },
-      { ...example, key: 'quiet', library_key: 'Sonarr:item3', anilist_id: 3, group_id: 3, title: 'Quiet anime' },
+      {
+        ...example,
+        key: 'quiet',
+        library_key: 'Sonarr:item3',
+        anilist_id: 3,
+        group_id: 3,
+        title: 'Quiet anime',
+        missing_episode_count: 3,
+      },
     ]
     progressMode = 'absent'
     revision++
@@ -1655,6 +1820,40 @@ try {
     await wait(
       `document.querySelector('[aria-label="Unseen changes (2 titles)"]') && document.querySelectorAll('.library-grid article').length === 3`,
     )
+    const shownTitles = `[...document.querySelectorAll('.library-grid article h3')].map(title => title.textContent).join(' | ')`
+    const statusFilter = (label: string) =>
+      `[...document.querySelectorAll('[role=group][aria-label="Filter by status"] button')].find(button => button.querySelector('span').textContent === ${JSON.stringify(label)})`
+    const statusCount = (label: string) =>
+      evaluate(`${statusFilter(label)}.querySelector('.toolbar-status-count').textContent`)
+    const episodesFilter = `[...document.querySelectorAll('.toolbar-status-filter')].find(button => button.getClientRects().length && button.textContent.startsWith('Episodes missing'))`
+    await chooseViewOption('[aria-label="Sort library"]', 'changed')
+    await wait(`${shownTitles} === 'Recent anime | Example anime | Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Upgrade available'), await statusCount('Best owned')],
+      ['3', '2', '1'],
+      'Every status counts the titles it would show',
+    )
+    await evaluate(`${statusFilter('Best owned')}.click()`)
+    await wait(`${shownTitles} === 'Recent anime' && document.querySelector('[aria-label="Unseen changes (1 title)"]')`)
+    assert.equal(
+      await evaluate(`${episodesFilter}.textContent`),
+      'Episodes missing0',
+      'Toggles count within the status',
+    )
+    await evaluate(`${statusFilter('All')}.click()`)
+    await evaluate(`${episodesFilter}.click()`)
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Best owned'), await evaluate(`location.hash`)],
+      ['1', '0', '#anime?sort=changed&episodes=1'],
+      'Episodes missing narrows the status counts and is kept in the address',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await chooseViewOption('[aria-label="Sort library"]', 'size')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime'`)
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
@@ -3567,7 +3766,36 @@ try {
       'An obsolete acquisition does not block its replacement',
     )
     await key('Escape')
-    await wait(`!document.querySelector('dialog[open]')`)
+    await wait(`!document.querySelector('dialog')`)
+    // A card's dialogs exist only while open: each shows its content when opened and is gone once closed.
+    await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+    await wait(`document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`)
+    assert.ok(
+      await evaluate(
+        `(() => { const dialog = document.querySelector('dialog[open]'); return Boolean(dialog.querySelector('[aria-label="Release quality summary"] h3')?.textContent && dialog.querySelector('[aria-label="Anime links"]')?.textContent.includes('Correct match')) })()`,
+      ),
+      'Release details show the quality summary and the title links',
+    )
+    await click('Correct match')
+    await wait(
+      `document.querySelectorAll('dialog[open]').length === 2 && [...document.querySelectorAll('dialog[open]')].at(-1).querySelector('input')?.value === 'Example anime'`,
+    )
+    // Its own button, not Escape: dialogs opened without a real user gesture close together on one Escape.
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-label="Close"]').click()`,
+    )
+    await wait(
+      `document.querySelectorAll('dialog').length === 1 && document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`,
+    )
+    await evaluate(`document.querySelector('dialog[open] button[aria-label="Close details"]').click()`)
+    await wait(`!document.querySelector('dialog')`)
+    await evaluate(
+      `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
+    )
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Remove download from qBittorrent')`)
+    await click('Cancel')
+    await wait(`!document.querySelector('dialog')`)
+    console.log('PASS a card opens and closes Release details, manual match and a confirm dialog')
     await evaluate(
       `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
     )
@@ -3749,8 +3977,7 @@ try {
     preflightMode = 'enough'
     revision++
     await reload(`location.hash='anime'`)
-    await wait(`document.querySelector('select[aria-label="Source"]')`)
-    await select('select[aria-label="Source"]', 'Radarr')
+    await chooseViewOption('select[aria-label="Source"]', 'Radarr')
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
     await click('Bulk download')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)
