@@ -1654,7 +1654,15 @@ try {
           { ...noteChange, id: 'note-change', detected_at: '2026-11-04T12:30:00.000Z' },
         ],
       },
-      { ...example, key: 'quiet', library_key: 'Sonarr:item3', anilist_id: 3, group_id: 3, title: 'Quiet anime' },
+      {
+        ...example,
+        key: 'quiet',
+        library_key: 'Sonarr:item3',
+        anilist_id: 3,
+        group_id: 3,
+        title: 'Quiet anime',
+        missing_episode_count: 3,
+      },
     ]
     progressMode = 'absent'
     revision++
@@ -1662,6 +1670,40 @@ try {
     await wait(
       `document.querySelector('[aria-label="Unseen changes (2 titles)"]') && document.querySelectorAll('.library-grid article').length === 3`,
     )
+    const shownTitles = `[...document.querySelectorAll('.library-grid article h3')].map(title => title.textContent).join(' | ')`
+    const statusFilter = (label: string) =>
+      `[...document.querySelectorAll('[role=group][aria-label="Filter by status"] button')].find(button => button.querySelector('span').textContent === ${JSON.stringify(label)})`
+    const statusCount = (label: string) =>
+      evaluate(`${statusFilter(label)}.querySelector('.toolbar-status-count').textContent`)
+    const episodesFilter = `[...document.querySelectorAll('.toolbar-status-filter')].find(button => button.getClientRects().length && button.textContent.startsWith('Episodes missing'))`
+    await select('[aria-label="Sort library"]', 'changed')
+    await wait(`${shownTitles} === 'Recent anime | Example anime | Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Upgrade available'), await statusCount('Best owned')],
+      ['3', '2', '1'],
+      'Every status counts the titles it would show',
+    )
+    await evaluate(`${statusFilter('Best owned')}.click()`)
+    await wait(`${shownTitles} === 'Recent anime' && document.querySelector('[aria-label="Unseen changes (1 title)"]')`)
+    assert.equal(
+      await evaluate(`${episodesFilter}.textContent`),
+      'Episodes missing0',
+      'Toggles count within the status',
+    )
+    await evaluate(`${statusFilter('All')}.click()`)
+    await evaluate(`${episodesFilter}.click()`)
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Best owned'), await evaluate(`location.hash`)],
+      ['1', '0', '#anime?sort=changed&episodes=1'],
+      'Episodes missing narrows the status counts and is kept in the address',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await select('[aria-label="Sort library"]', 'size')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime'`)
+    await select('[aria-label="Sort library"]', 'recommended')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
