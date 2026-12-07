@@ -14,7 +14,7 @@ import { libraryRoutes } from '../server/library-routes.js'
 import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
-import { matchRoute } from '../server/router.js'
+import { routeTable } from '../server/router.js'
 import { autocheckState } from '../server/scan-state.js'
 import { seedResults } from './support/results.js'
 import { filesSourceId } from '../server/source-files.js'
@@ -449,12 +449,14 @@ test('clearing the scanned data stops the running sweep', async t => {
     end: () => {},
   } as unknown as ServerResponse
   const url = new URL('http://companion.test/api/scanned-data')
-  await matchRoute(libraryRoutes, 'DELETE', url.pathname)!.route.handle({
-    request: {} as never,
-    response,
-    url,
-    params: [],
-  })
+  await routeTable(libraryRoutes)
+    .match('DELETE', url.pathname)!
+    .route.handle({
+      request: {} as never,
+      response,
+      url,
+      params: [],
+    })
   assert.equal(answer.status, 200)
   assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
   hold.open()
@@ -475,7 +477,7 @@ async function searchStatusRoute(): Promise<{ status: number; text: string }> {
     },
   } as unknown as ServerResponse
   const url = new URL('http://companion.test/api/prowlarr/search-status')
-  const match = matchRoute(downloadRoutes, 'GET', url.pathname)!
+  const match = routeTable(downloadRoutes).match('GET', url.pathname)!
   assert.equal(match.route.access, 'session', 'the route needs a session like the other Prowlarr routes')
   await match.route.handle({ request: {} as never, response, url, params: [] })
   return answer
