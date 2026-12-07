@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { localItems } from '../server/library.js'
+import { libraryKeyScope, localItems } from '../server/library.js'
 import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
@@ -11,7 +11,7 @@ import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { committedResults, currentResults } from '../server/current-results.js'
 import { getState, setState } from '../server/scan-state.js'
-import type { JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
+import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { stubAniList, testAniListRuntime } from './support/anilist.js'
 import { seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
@@ -138,6 +138,86 @@ test('a running scan publishes each title once and keeps the results it already 
   } finally {
     setState(before)
   }
+})
+
+test('a scan of one library key assesses only that title and reuses a catalog loaded in the last 15 minutes', async () => {
+  const before = getState()
+  let clock = 5_000_000
+  let catalogLoads = 0
+  const assessed: string[] = []
+  const items: LocalItem[] = [1, 2].map(id => ({
+    arr: 'Sonarr',
+    id,
+    title: `Anime ${id}`,
+    seasons: { 1: { groups: [], size: 0 } },
+  }))
+  const service = scanFixture({
+    now: () => clock,
+    seadexBest: async () => {
+      catalogLoads += 1
+      return new Map()
+    },
+    localItems: async (_config, scope = {}) =>
+      items.filter(item => !scope.sonarrIds || scope.sonarrIds.includes(Number(item.id))),
+    anilist: stubAniList({
+      chain: title => {
+        assessed.push(title)
+        return []
+      },
+    }),
+  })
+  try {
+    setState({ error: null })
+    seedResults([])
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(getState().error, null)
+    assert.deepEqual(assessed, ['Anime 1', 'Anime 2'])
+    const untouched = currentResults().results.filter(result => result.library_key === 'Sonarr:item1')
+    assessed.length = 0
+
+    clock += 14 * 60_000
+    await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
+    assert.equal(getState().error, null)
+    assert.deepEqual(assessed, ['Anime 2'], 'Only the named title is assessed again')
+    assert.equal(catalogLoads, 1, 'A catalog loaded 14 minutes ago is reused')
+    assert.deepEqual(
+      currentResults().results.filter(result => result.library_key === 'Sonarr:item1'),
+      untouched,
+      "Other titles' saved results stay as they were",
+    )
+    assert.equal(currentResults().results.length, 2)
+
+    clock += 2 * 60_000
+    await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
+    assert.equal(catalogLoads, 2, 'A catalog loaded 16 minutes ago is loaded again')
+  } finally {
+    setState(before)
+  }
+})
+
+test('a library key reads back as a scan scope of that one item, or nothing when it names no title', () => {
+  const config: Config = {
+    ...DEFAULT_CONFIG,
+    arr_instances: [
+      {
+        id: 'uhd4k',
+        kind: 'sonarr',
+        name: 'UHD',
+        url: 'http://uhd.test',
+        key: 'k',
+        category: '',
+        sabnzbd_category: '',
+        scope: DEFAULT_CONFIG.sonarr_scope,
+      },
+    ],
+  }
+  assert.deepEqual(libraryKeyScope(config, 'Sonarr:item2'), { sonarrIds: [2] })
+  assert.deepEqual(libraryKeyScope(config, 'Radarr:item7'), { radarrIds: [7] })
+  assert.deepEqual(libraryKeyScope(config, 'Sonarr@uhd4k:item3'), { instances: { uhd4k: [3] } })
+  assert.equal(libraryKeyScope(config, 'Radarr@uhd4k:item3'), null, 'The instance is a Sonarr instance')
+  assert.equal(libraryKeyScope(config, 'Sonarr@gone:item3'), null, 'No such instance')
+  assert.equal(libraryKeyScope(config, 'Sonarr:item'), null)
+  assert.equal(libraryKeyScope(config, 'anything'), null)
 })
 
 test('fully manual seasons skip automatic lookup and retain continuous episode ranges and show anchor', async () => {
