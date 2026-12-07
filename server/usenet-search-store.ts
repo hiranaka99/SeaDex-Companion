@@ -5,9 +5,9 @@
 // or a key.
 
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzipSync, gzip } from 'node:zlib'
 import type { UsenetSearchSummary } from '../shared/contracts.js'
@@ -77,6 +77,14 @@ export interface SearchRecord {
   candidates: StoredCandidate[]
 }
 
+/** A value read in place: neither it nor anything in it may be changed. */
+export type Peeked<T> = T extends object ? { readonly [K in keyof T]: Peeked<T[K]> } : T
+
+/** A stored record read in place with `peek`. */
+export type PeekedRecord = Peeked<SearchRecord>
+/** A candidate of a record read in place with `peek`. */
+export type PeekedCandidate = Peeked<StoredCandidate>
+
 export type UsageKind = 'search' | 'fetch'
 
 export interface IndexerUsage {
@@ -105,7 +113,7 @@ export const nzbSha256 = (bytes: Uint8Array): string => createHash('sha256').upd
 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
-/** Search-only updates are batched; an update that records a fetch is written at once. */
+/** Snapshot compaction delay. Updates that record a fetch are already in the journal. */
 const WRITE_DELAY_MS = 30_000
 const WRITE_RETRY_MS = 60_000
 /** An NZB checked this recently is evicted only at the hard limit. */
@@ -154,6 +162,13 @@ interface Dropped {
   entries: number
 }
 
+/** A counted fetch as the journal holds it. */
+interface JournaledFetch {
+  fingerprint: string
+  indexer_id: number
+  at: number
+}
+
 interface UsageSeries {
   fingerprint: string
   indexer_id: number
@@ -168,6 +183,11 @@ const whole = (value: unknown): value is number =>
 const recordKey = (fingerprint: string, sourceId: string) => `${fingerprint}\u0000${sourceId}`
 const usageKey = (fingerprint: string, indexerId: number) => `${fingerprint}\u0000${indexerId}`
 const usageField = (kind: UsageKind) => (kind === 'search' ? 'searches' : 'fetches')
+
+/** The append-only journal beside the search store file. */
+export function usenetSearchJournalFile(file: string): string {
+  return `${file.replace(/\.json$/, '')}.journal.jsonl`
+}
 
 /** An hour's counts leave the window 24 hours after the hour ends, so a limit holds in any 24 hours. */
 const usageExpiry = (hour: number) => (hour + 1) * HOUR + DAY
@@ -384,16 +404,17 @@ const nzbReferences = (record: SearchRecord | undefined): string =>
     .join(',')
 
 /**
- * Search records, usage counters and the sweep summary persist as one atomic snapshot; NZBs are separate
- * files named by their SHA-256.
+ * Search records, usage counters and the sweep summary persist as one atomic snapshot plus an append-only
+ * journal beside it; NZBs are separate files named by their SHA-256.
  *
  * - Records handed in and out are copies. Change what `get` returned and hand it back to `put`, without
  *   awaiting in between: `put` replaces the whole record, so a copy read before a wait can undo a check
  *   another caller recorded meanwhile.
- * - `put` with `durable`, `countFetch` and a `retainFingerprint` that removes something write the snapshot
- *   before they return, so a fetch is never spent twice after a crash. Everything else is written at most
- *   every 30 seconds and by `flush`.
- * - The file is read on first use, and every record is validated field by field.
+ * - `put` with `durable`, `countFetch` and a `retainFingerprint` that removes something append to the
+ *   journal before they return, so a fetch is never spent twice after a crash. The snapshot is rewritten in
+ *   the background at most every 30 seconds, and synchronously by `flush`; each rewrite removes the journal
+ *   it absorbed.
+ * - The file is read on first use, the journal replayed over it, and every record is validated field by field.
  */
 export class UsenetSearchStore {
   private readonly stored = new Map<string, SearchRecord>()
@@ -406,8 +427,19 @@ export class UsenetSearchStore {
   /** NZB writes in flight, by SHA-256, so the same NZB stored twice at once is written once. */
   private readonly writing = new Map<string, Promise<string>>()
   private loaded = false
-  private dirty = false
+  /** Counts changes; the snapshot on disk holds them up to `saved`. */
+  private changes = 0
+  private saved = 0
+  /** The background write under way. */
+  private compaction?: Promise<void>
+  /** Moved by `reset`, so a compaction of the state before it never lands. */
+  private generation = 0
   private timer?: NodeJS.Timeout
+  private readonly journal: string
+  /** Sequence number of the latest journal entry, or of the latest one the snapshot absorbed. */
+  private sequence = 0
+  /** The journal may end without a newline, as a process killed in the middle of an append leaves it. */
+  private torn = false
   private readonly budget: number
   private readonly hardLimit: number
   private readonly now: () => number
@@ -420,11 +452,25 @@ export class UsenetSearchStore {
     this.budget = options.nzbBudgetBytes ?? NZB_STORE_BUDGET_BYTES
     this.hardLimit = Math.max(this.budget, options.nzbHardLimitBytes ?? NZB_STORE_HARD_LIMIT_BYTES)
     this.now = options.now ?? (() => Date.now())
+    this.journal = usenetSearchJournalFile(file)
   }
 
   private load(): void {
     if (this.loaded) return
     this.loaded = true
+    const dropped: Dropped = { records: 0, entries: 0 }
+    this.loadSnapshot(dropped)
+    this.replay(dropped)
+    if (dropped.records || dropped.entries) {
+      log(
+        'WARNING',
+        `Usenet search store ignored ${dropped.records} invalid records and ${dropped.entries} invalid entries`,
+      )
+      this.changed()
+    }
+  }
+
+  private loadSnapshot(dropped: Dropped): void {
     // No parser message is logged: it quotes the text around the error, which can be part of a link.
     const unreadable = Symbol('unreadable')
     const stored = readJson<unknown>(this.file, unreadable)
@@ -436,7 +482,7 @@ export class UsenetSearchStore {
       log('WARNING', 'Usenet search store could not be restored (invalid schema), starting empty')
       return
     }
-    const dropped: Dropped = { records: 0, entries: 0 }
+    if (whole(stored.journal_seq)) this.sequence = stored.journal_seq
     for (const value of stored.records) {
       const record = storedRecord(value, dropped)
       if (record) this.stored.set(recordKey(record.fingerprint, record.source_id), record)
@@ -470,12 +516,96 @@ export class UsenetSearchStore {
         ...(typeof fingerprint === 'string' && FINGERPRINT_PATTERN.test(fingerprint) ? { fingerprint } : {}),
       }
     } else if (stored.summary !== undefined) dropped.entries++
-    if (dropped.records || dropped.entries) {
-      log(
-        'WARNING',
-        `Usenet search store ignored ${dropped.records} invalid records and ${dropped.entries} invalid entries`,
+  }
+
+  /**
+   * Replays the journal over the snapshot, in order. An entry the snapshot already absorbed (its sequence
+   * number is not above the snapshot's) is skipped, so a journal an interrupted compaction left behind never
+   * rolls back newer state; a line that does not parse, as the torn last line of a killed process, is skipped.
+   */
+  private replay(dropped: Dropped): void {
+    let text: string
+    try {
+      if (!existsSync(this.journal)) return
+      text = readFileSync(this.journal, 'utf8')
+    } catch (error) {
+      log('WARNING', `Usenet search store journal could not be read: ${errorMessage(error)}`)
+      return
+    }
+    this.torn = text.length > 0 && !text.endsWith('\n')
+    const absorbed = this.sequence
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      let entry: unknown
+      try {
+        entry = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (!isRecord(entry) || !whole(entry.seq)) {
+        dropped.entries++
+        continue
+      }
+      this.sequence = Math.max(this.sequence, entry.seq)
+      if (entry.seq <= absorbed) continue
+      if (!this.apply(entry, dropped)) dropped.entries++
+    }
+    // The next rewrite absorbs the journal, even one that held only entries the snapshot had absorbed.
+    if (text.length) this.changed()
+  }
+
+  /** Applies one journal entry; false when it is not usable. */
+  private apply(entry: Record<string, unknown>, dropped: Dropped): boolean {
+    if (entry.put !== undefined) {
+      const record = storedRecord(entry.put, dropped)
+      if (!record) return false
+      this.stored.set(recordKey(record.fingerprint, record.source_id), record)
+      return true
+    }
+    if (entry.fetch !== undefined) {
+      const fetch = entry.fetch
+      if (
+        !isRecord(fetch) ||
+        typeof fetch.fingerprint !== 'string' ||
+        !FINGERPRINT_PATTERN.test(fetch.fingerprint) ||
+        !whole(fetch.indexer_id) ||
+        !whole(fetch.at)
       )
-      this.changed()
+        return false
+      const now = this.now()
+      const hour = Math.floor(fetch.at / HOUR)
+      // As on load: an hour that left the window, or one a wrong clock placed far ahead, is not counted.
+      if (usageExpiry(hour) > now && hour * HOUR <= now + DAY)
+        this.bucket(fetch.fingerprint, fetch.indexer_id, hour).fetches++
+      return true
+    }
+    if (entry.retain !== undefined) {
+      const fingerprint = entry.retain
+      if (fingerprint !== null && (typeof fingerprint !== 'string' || !FINGERPRINT_PATTERN.test(fingerprint)))
+        return false
+      this.dropOthers(fingerprint)
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Appends one entry to the journal before the call that made it returns. When the append fails, the
+   * snapshot is written at once instead.
+   */
+  private append(entry: { put: SearchRecord } | { fetch: JournaledFetch } | { retain: string | null }): void {
+    // The number is used even when the append fails, so a partly written line never shares it.
+    this.sequence++
+    const line = `${JSON.stringify({ seq: this.sequence, ...entry })}\n`
+    try {
+      mkdirSync(dirname(this.journal), { recursive: true })
+      // A torn last line of a killed process must not swallow the first line this process appends.
+      appendFileSync(this.journal, this.torn ? `\n${line}` : line, { encoding: 'utf8', mode: 0o600 })
+      this.torn = false
+    } catch (error) {
+      this.torn = true
+      log('WARNING', `Usenet search store journal could not be written: ${errorMessage(error)}`)
+      this.flush()
     }
   }
 
@@ -484,6 +614,16 @@ export class UsenetSearchStore {
     this.load()
     const record = this.stored.get(recordKey(fingerprint, sourceId))
     return record && structuredClone(record)
+  }
+
+  /**
+   * The stored record of one source on one Prowlarr connection, without a copy, for a caller that only reads
+   * it: a status or availability check, or a version check before `get`. The store never changes it in place;
+   * a `put` stores a new record, so a record read earlier keeps what it said.
+   */
+  peek(fingerprint: string, sourceId: string): PeekedRecord | undefined {
+    this.load()
+    return this.stored.get(recordKey(fingerprint, sourceId))
   }
 
   /** Copies of every record of one Prowlarr connection. */
@@ -517,7 +657,7 @@ export class UsenetSearchStore {
     const previous = this.stored.get(key)
     this.stored.set(key, next)
     this.changed()
-    if (options.durable) this.flush()
+    if (options.durable) this.append({ put: next })
     if (nzbReferences(previous) !== nzbReferences(next)) this.pruneNzbs()
   }
 
@@ -527,6 +667,18 @@ export class UsenetSearchStore {
    */
   retainFingerprint(fingerprint: string | null): number {
     this.load()
+    const { removed, other } = this.dropOthers(fingerprint)
+    if (fingerprint === null) this.pending.clear()
+    if (removed || other) {
+      this.changed()
+      this.append({ retain: fingerprint })
+    }
+    this.pruneNzbs()
+    return removed
+  }
+
+  /** Drops the records, counters and summary of every connection but this one; null drops them all. */
+  private dropOthers(fingerprint: string | null): { removed: number; other: boolean } {
     let removed = 0
     let other = false
     for (const [key, record] of this.stored) {
@@ -543,13 +695,7 @@ export class UsenetSearchStore {
       this.latest = undefined
       other = true
     }
-    if (fingerprint === null) this.pending.clear()
-    if (removed || other) {
-      this.changed()
-      this.flush()
-    }
-    this.pruneNzbs()
-    return removed
+    return { removed, other }
   }
 
   /**
@@ -758,7 +904,7 @@ export class UsenetSearchStore {
   /** Counts one NZB fetch on an indexer, and writes it before returning. Call it before the fetch. */
   countFetch(fingerprint: string, indexerId: number, now = this.now()): void {
     this.count('fetch', fingerprint, indexerId, now)
-    this.flush()
+    this.append({ fetch: { fingerprint, indexer_id: indexerId, at: now } })
   }
 
   /** Searches and fetches counted on an indexer in the last 24 hours. */
@@ -814,7 +960,7 @@ export class UsenetSearchStore {
   }
 
   private changed(): void {
-    this.dirty = true
+    this.changes++
     this.schedule(WRITE_DELAY_MS)
   }
 
@@ -822,7 +968,14 @@ export class UsenetSearchStore {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      this.flush()
+      // One background write at a time; changes made meanwhile wait for the next.
+      if (this.compaction) {
+        this.schedule(WRITE_DELAY_MS)
+        return
+      }
+      this.compaction = this.compact().finally(() => {
+        this.compaction = undefined
+      })
     }, delay)
     this.timer.unref?.()
   }
@@ -837,6 +990,7 @@ export class UsenetSearchStore {
     }
     return {
       version: 1,
+      journal_seq: this.sequence,
       records: [...this.stored.values()],
       usage,
       ...(this.latest
@@ -848,19 +1002,71 @@ export class UsenetSearchStore {
     }
   }
 
-  /** Writes pending changes now. Returns false, and retries after a minute, when the write fails. */
+  /**
+   * Writes pending changes now and removes the journal the snapshot absorbed. Returns false, and retries
+   * after a minute, when the write fails.
+   */
   flush(): boolean {
     clearTimeout(this.timer)
     this.timer = undefined
-    if (!this.dirty) return true
+    const changes = this.changes
+    if (changes === this.saved) return true
     try {
       writeJsonAtomic(this.file, this.snapshot(this.now()), false, 0o600)
-      this.dirty = false
-      return true
+      this.saved = changes
     } catch (error) {
       log('ERROR', `Usenet search store could not be persisted: ${errorMessage(error)}`)
       this.schedule(WRITE_RETRY_MS)
       return false
+    }
+    this.removeJournal()
+    return true
+  }
+
+  /**
+   * Writes the snapshot without blocking: the periodic write. A change made meanwhile is journaled after
+   * the snapshot was taken, so the journal is removed only when nothing was appended since.
+   */
+  private async compact(): Promise<void> {
+    if (this.changes === this.saved) return
+    const { generation, changes, sequence } = this
+    // Apart from the temporary file of `flush`, which can run while this write is under way.
+    const temporary = `${this.file}.compact.tmp`
+    try {
+      const text = JSON.stringify(this.snapshot(this.now()))
+      await mkdir(dirname(this.file), { recursive: true })
+      await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
+      await chmod(temporary, 0o600)
+      // A reset, or a flush that wrote newer state, makes this snapshot one that must not land.
+      if (generation !== this.generation || this.saved >= changes) {
+        await rm(temporary, { force: true })
+        return
+      }
+      // Renamed synchronously, so no flush lands between the check above and the rename.
+      renameSync(temporary, this.file)
+      this.saved = changes
+      if (this.sequence === sequence) this.removeJournal()
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => undefined)
+      // A reset store is one whose process is gone: it neither reports nor retries.
+      if (generation !== this.generation) return
+      log('ERROR', `Usenet search store could not be persisted: ${errorMessage(error)}`)
+      this.schedule(WRITE_RETRY_MS)
+    }
+  }
+
+  /** Resolves once the background write under way, if any, has ended. */
+  async settled(): Promise<void> {
+    await this.compaction
+  }
+
+  private removeJournal(): void {
+    try {
+      rmSync(this.journal, { force: true })
+      this.torn = false
+    } catch (error) {
+      // What is left is skipped on load: the snapshot names the last entry it absorbed.
+      log('WARNING', `Usenet search store journal could not be removed: ${errorMessage(error)}`)
     }
   }
 
@@ -874,6 +1080,10 @@ export class UsenetSearchStore {
     this.latest = undefined
     this.nzbs = undefined
     this.loaded = !restoreFromDisk
-    this.dirty = false
+    this.changes = 0
+    this.saved = 0
+    this.generation++
+    this.sequence = 0
+    this.torn = false
   }
 }

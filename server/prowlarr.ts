@@ -23,6 +23,7 @@ import { errorDocumentFailure, readNzb, searchNewznab } from './usenet-provider-
 import type { NewznabFailureScope, NewznabSource } from './usenet-provider-types.js'
 import { usenetParts } from './usenet-runtime.js'
 import { settleAll } from './concurrency.js'
+import { connectionSha256 } from './fingerprint-memo.js'
 
 export interface ProwlarrSettings {
   baseUrl: string
@@ -148,7 +149,7 @@ export function privateSearchSettings(config: Config): ProwlarrSettings | null {
 
 /** Credential-free identity of a Prowlarr connection, for cache keys. */
 export function prowlarrFingerprint(settings: ProwlarrSettings): string {
-  return createHash('sha256').update(`${settings.baseUrl}\u0000${settings.apiKey}`).digest('hex').slice(0, 24)
+  return connectionSha256(`${settings.baseUrl}\u0000${settings.apiKey}`).slice(0, 24)
 }
 
 function failureFromStatus(response: Response): ProwlarrError {
