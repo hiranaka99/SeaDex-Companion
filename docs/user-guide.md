@@ -318,7 +318,7 @@ Filter by library app, by scans with changes or failed scans, or search a title,
 
 ### Server log
 
-**Server log** shows the latest 500 backend lines and refreshes every 3 seconds. Filter by severity, with counts for what the latest lines hold, or search any part of a line, including stack traces. New output stays in view while you are at the bottom; scrolling up pauses following and shows how many entries arrived since, and **Follow latest** resumes. **Copy** and **Download** hand the visible entries to a bug report; the download keeps each line exactly as the server wrote it.
+**Server log** shows the latest 500 backend lines and refreshes every 3 seconds. Filter by severity, with counts for what the latest lines hold, or search any part of a line, including stack traces. New output stays in view while you are at the bottom; scrolling up pauses following and shows how many entries arrived since, and **Follow latest** resumes. **Copy** and **Download** hand the visible entries to a bug report; the download keeps each line exactly as the server wrote it. Switching to another page and back keeps the lines, the severity filter and the search as you left them; the log is not refreshed while another page is open, and it catches up at once when you return to it or to the browser tab.
 
 ## General settings
 
