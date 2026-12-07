@@ -1269,6 +1269,8 @@ const renderRecorder = `(() => {
     const element = hostOf(fiber)
     if (!element) return 'detached'
     if (element.closest('.connection-status')) return 'timestamp'
+    const reviewRow = element.closest('[data-review-row]')
+    if (reviewRow) return 'review-row ' + reviewRow.dataset.reviewRow
     const card = element.closest('article[data-library-key]') || cardAbove(fiber)
     if (card) return 'card ' + card.dataset.libraryKey
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
@@ -3451,6 +3453,84 @@ try {
       undefined,
       'A manual refresh is consumed and does not force normal reopens',
     )
+    await key('Escape')
+    // A 200-row review: a click re-renders only the row it changed, and rows off screen are not laid out until
+    // they are scrolled or tabbed to.
+    fixtureResults = Array.from({ length: 200 }, (_, index) => {
+      const title = `Large review ${String(index).padStart(3, '0')}`
+      const item = bulkAnime(title, 'c', 'no_match')
+      const hash = (index + 1).toString(16).padStart(40, '0')
+      const [first] = item.releases
+      return {
+        ...item,
+        group_id: 5000 + index,
+        releases: [
+          {
+            ...first,
+            info_hashes: [hash],
+            torrent_files: first.torrent_files?.map(source => ({ ...source, hash })),
+          },
+        ],
+      }
+    })
+    await reload()
+    await wait(`document.body.textContent.includes('Large review 000')`)
+    await click('Bulk download')
+    await wait(`document.querySelectorAll('dialog[open] [data-review-row]').length === 200`)
+    await wait(
+      `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New torrents')?.nextElementSibling?.textContent !== '—' && !document.querySelector('dialog[open]').textContent.includes('Refreshing Usenet availability')`,
+    )
+    const reviewRow = (title: string) =>
+      `document.querySelector('dialog[open] [data-review-row="Sonarr:bulk:${title}::all"]')`
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('dialog[open] [data-review-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
+      ),
+      'Every review row skips its layout while off screen',
+    )
+    assert.equal(
+      await evaluate(
+        `${reviewRow('Large review 199')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
+      ),
+      false,
+      'The last row is not laid out while it is far off screen',
+    )
+    const rendered = await recordRenders(async () => {
+      await evaluate(`${reviewRow('Large review 005')}.querySelector('input[type=checkbox]').click()`)
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`)
+    })
+    assert.equal(
+      await evaluate(`${reviewRow('Large review 005')}.querySelector('input[type=checkbox]').checked`),
+      false,
+      'The click leaves the row out',
+    )
+    assert.deepEqual(
+      [...new Set(rendered.filter(name => name.startsWith('review-row ')))],
+      ['review-row Sonarr:bulk:Large review 005::all'],
+      'Leaving one row out re-renders that row alone',
+    )
+    await evaluate(`${reviewRow('Large review 199')}.scrollIntoView()`)
+    await wait(`${reviewRow('Large review 199')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); const body = ${reviewRow('Large review 199')}.closest('.app-scrollbar').getBoundingClientRect(); return box.height > 0 && box.top < body.bottom && box.bottom > body.top })()`,
+      ),
+      'Scrolling to the last row lays it out in view',
+    )
+    await evaluate(`${reviewRow('Large review 100')}.querySelector('input[type=checkbox]').focus()`)
+    // The row's own controls (its checkbox and its method buttons) come first.
+    for (let presses = 0; presses < 5; presses++) {
+      await key('Tab')
+      if (await evaluate(`document.activeElement.closest('[data-review-row]') !== ${reviewRow('Large review 100')}`))
+        break
+    }
+    assert.ok(
+      await evaluate(
+        `document.activeElement.closest('[data-review-row]') === ${reviewRow('Large review 101')} && document.activeElement.closest('[data-review-row]').firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
+      ),
+      'Tab moves from one row to the next, which is laid out once focused',
+    )
+    console.log('PASS a 200-row bulk review re-renders only the edited row and skips laying out rows off screen')
     await key('Escape')
     fixtureResults = [bulkAnime('Private retry anime', '8', 'lookup_failed', false)]
     availabilityMode = 'mixed'

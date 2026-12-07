@@ -13,6 +13,8 @@ export const bulkDialog = {
   closeButton:
     'grid touch-target size-9 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel hover:text-ink',
   row: 'flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-xs transition-colors',
+  /** A review row off screen is not laid out; once it was, it keeps the height it last had. */
+  offscreenRow: '[content-visibility:auto] [contain-intrinsic-size:auto_3rem]',
   rowSelected: 'border-line bg-panel hover:border-line-strong',
   rowUnchecked: 'border-line/60 bg-canvas-soft text-muted',
   seasonBadge: 'rounded border border-line-strong bg-canvas-soft px-1.5 py-0.5 text-xs font-extrabold text-ink',

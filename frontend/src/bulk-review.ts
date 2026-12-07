@@ -451,6 +451,33 @@ const without = (list: AvailabilityRow[], sent: readonly AvailabilityRow[]) => {
   return list.filter(row => !received.has(row))
 }
 
+// ── Keeping unchanged rows ─────────────────────────────────────────────────────────────────────────────────────
+
+/** Whether two snapshot values hold the same data. A snapshot holds plain objects, arrays and primitives only. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => sameData(value, b[i]))
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key => key in right && sameData(left[key], right[key]))
+}
+
+/**
+ * The rows of a new snapshot, each the very object the last snapshot showed while its data is the same, and the
+ * last list itself when no row changed. The dialog re-renders only the rows whose object is new.
+ */
+function keepUnchanged<Row extends { id: string }>(last: readonly Row[], next: Row[]): Row[] {
+  const before = new Map(last.map(row => [row.id, row]))
+  const rows = next.map(row => {
+    const previous = before.get(row.id)
+    return previous && sameData(previous, row) ? previous : row
+  })
+  return rows.length === last.length && rows.every((row, index) => row === last[index]) ? (last as Row[]) : rows
+}
+
 // ── Implementation ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /** How long the selection must settle after a person's edit before the server reviews it. */
@@ -541,6 +568,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
 
   const listeners = new Set<() => void>()
   let snapshot: BulkReviewView | null = null
+  /** The last open snapshot; its unchanged rows are kept in the next one. */
+  let shownBefore: BulkReviewView = CLOSED
   let disposed = false
 
   // Derivations, each kept until what it reads changes.
@@ -1116,9 +1145,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       emptyText: usenetChecking
         ? 'Checking whether these upgrades are available on Usenet…'
         : 'No eligible upgrades in this scope. Change the review scope to check other library titles.',
-      ready: current.shown.ready.map(readyRow),
-      blocked: current.shown.blocked.map(blockedRow),
-      skipped,
+      ready: keepUnchanged(shownBefore.ready, current.shown.ready.map(readyRow)),
+      blocked: keepUnchanged(shownBefore.blocked, current.shown.blocked.map(blockedRow)),
+      skipped: keepUnchanged(shownBefore.skipped, skipped),
       plan: { selectionCount: chosen.length, preflight: pre, error, checking, finished, wholeSource, diskSpace },
       footer: job ? null : { pendingChoices, unavailableChoices: unavailable.size, skipped: serverBlocked.length },
       start: {
@@ -1147,7 +1176,13 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    getSnapshot: () => (snapshot ??= open ? build() : CLOSED),
+    getSnapshot: () => {
+      if (!snapshot) {
+        snapshot = open ? build() : CLOSED
+        shownBefore = snapshot
+      }
+      return snapshot
+    },
     dispatch,
     dispose: () => {
       if (disposed) return
