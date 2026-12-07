@@ -511,6 +511,22 @@ describe('notifications and scheduling', () => {
     assert.equal(autocheckState.pending, false)
   })
 
+  test('a disabled schedule writes its state once and then stays off the disk while idle', async () => {
+    const file = join(DATA_DIR, 'scan_schedule_state.json')
+    const config = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: false } }
+    await processAutocheck(config, 1_000, async () => assert.fail('A disabled schedule never scans'))
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+      signature: JSON.stringify(config.scan_schedule),
+      next: null,
+      pending: false,
+    })
+    rmSync(file)
+    for (let tick = 1; tick <= 50; tick += 1) {
+      await processAutocheck(config, 1_000 + tick * 5, async () => assert.fail('A disabled schedule never scans'))
+    }
+    assert.equal(existsSync(file), false)
+  })
+
   test('debounces only new Sonarr and Radarr entries and combines their trigger', async () => {
     const config = { ...DEFAULT_CONFIG }
     assert.deepEqual(queueWebhookScan('sonarr', 'Download', 10, 1_000), { accepted: false, dueAt: null })
