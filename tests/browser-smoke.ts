@@ -3802,6 +3802,46 @@ try {
     saveDelay = 0
     console.log('PASS pending settings save protects newer edits')
 
+    // Switching settings tabs keeps the strip's one ResizeObserver, slides the indicator on the compositor, and
+    // reuses Prowlarr's search status; a save reads it again.
+    const configBeforeTabs = config
+    config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
+    await reload(`location.hash='config'`)
+    await wait(`document.querySelector('.settings-tab-indicator')`)
+    const searchStatusReads = () => apiRequests.filter(request => request.path === '/api/prowlarr/search-status').length
+    const readsBeforeTabs = searchStatusReads()
+    await evaluate(
+      `(() => { window.__tabStripObserves = 0; const observe = ResizeObserver.prototype.observe; ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('[role=tablist], .settings-tabs-scroller')) window.__tabStripObserves += 1; return observe.call(this, target, options) } })()`,
+    )
+    await openSettingsTab('Downloads')
+    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs; attempt++) await pause(20)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 1, 'The Downloads settings read the search status')
+    for (const label of ['Library sources', 'Downloads', 'Notifications', 'Downloads']) await openSettingsTab(label)
+    await pause(400)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 1, 'Switching settings tabs reads the search status once')
+    assert.equal(await evaluate(`window.__tabStripObserves`), 0, 'Switching settings tabs keeps the one ResizeObserver')
+    const indicator = await evaluate<{
+      transition: string
+      left: string
+      width: string
+      transform: string
+      gap: number
+    }>(
+      `(() => { const bar = document.querySelector('.settings-tab-indicator'); const tab = document.querySelector('[role=tab][aria-selected=true]').getBoundingClientRect(); const box = bar.getBoundingClientRect(); const style = getComputedStyle(bar); return { transition: style.transitionProperty, left: bar.style.left, width: style.width, transform: bar.style.transform, gap: Math.max(Math.abs(box.left - tab.left), Math.abs(box.right - tab.right)) } })()`,
+    )
+    assert.equal(indicator.transition, 'transform', 'The indicator animates its transform only')
+    assert.equal(indicator.left, '', 'The indicator is not placed by left')
+    assert.match(indicator.transform, /^translateX\([\d.]+px\) scaleX\([\d.]+\)$/, 'The indicator moves by transform')
+    assert.ok(indicator.gap <= 1, `The indicator spans the selected tab (${indicator.gap}px off)`)
+    await fill('input[name=sonarr_url]', 'http://tabs.local')
+    await click('Save configuration')
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 1; attempt++) await pause(20)
+    assert.equal(searchStatusReads(), readsBeforeTabs + 2, 'Saving the configuration reads the search status again')
+    config = configBeforeTabs
+    await reload(`location.hash='config'`)
+    console.log('PASS settings tabs keep one ResizeObserver, slide by transform, and reuse the search status')
+
     // Download delivery: method choice, SABnzbd client, and Usenet source cards.
     await wait(`document.querySelector('input[name=download_mode]')`)
     await openSettingsTab('Downloads')
