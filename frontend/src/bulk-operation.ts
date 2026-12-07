@@ -94,6 +94,12 @@ export function subscribeBulkOperation(listener: () => void): () => void {
 
 export const getBulkOperation = (): BulkOperationSnapshot => snapshot
 
+// Primitive readings for views that only care whether a batch runs, shows or asks for a review: a progress tick
+// replaces the snapshot but leaves these values equal, so subscribers reading them do not re-render.
+export const isBulkOperationRunning = (): boolean => snapshot.operation?.phase === 'running'
+export const isBulkOperationShown = (): boolean => snapshot.operation !== null
+export const getBulkReviewRequest = (): number => snapshot.reviewRequest
+
 /** A bulk download was confirmed; its job reports progress through the shared observer once accepted. */
 export function bulkDownloadStarting(): void {
   update({

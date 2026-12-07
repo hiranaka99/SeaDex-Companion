@@ -9,7 +9,7 @@ import ErrorBoundary, { PageErrorFallback } from './components/ErrorBoundary'
 import { useToast } from './components/Toast'
 import type { AuthState, LibraryFilterRequest, TabId } from './types'
 import * as api from './api'
-import { useBulkOperation, useBulkReviewRequest } from './useBulkOperation'
+import { useBulkOperationRunning, useBulkReviewRequest } from './useBulkOperation'
 import { useHashTab } from './useHashTab'
 import { useLibraryData } from './useLibraryData'
 import { getStatusUpdatedAt, subscribeStatusUpdatedAt } from './status-poll'
@@ -45,7 +45,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
   const { tab, changeTab, visited } = useHashTab()
   const sidebar = useSidebar()
   const library = useLibraryData()
-  const bulk = useBulkOperation()
+  const bulkRunning = useBulkOperationRunning()
   const toast = useToast()
   const mobile = useMobileLayout()
   const [openResultKey, setOpenResultKey] = useState<string | null>(null)
@@ -54,7 +54,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
   const { status, config, scanCompleted, scanCancelledDismissed } = library
   // The library also needs what Prowlarr's indexers cover; settings keep the plain saved configuration.
   const libraryConfig = useProwlarrCoverage(config, library.results, !library.resultsLoading)
-  const busy = status.running || bulk.running
+  const busy = status.running || bulkRunning
 
   // Reviewing the current batch, from either operation banner, opens the library where the review lives.
   useBulkReviewRequest(() => changeTab('anime'))
