@@ -2,6 +2,7 @@ import type { Config, ResultItem } from './types.js'
 import type {
   BulkSubmissionResult,
   DownloadJob,
+  DownloadProtocol,
   DownloadReceipt,
   DownloadSelectionRef,
   DownloadUnitEntry,
@@ -40,6 +41,12 @@ export class PlanRejected extends HttpError {
 }
 
 const UNSETTLED = 'The submission did not settle; check the download client before retrying.'
+
+/**
+ * How many units of one job each client is sent at once. A torrent add may wait seconds for magnet metadata before
+ * its files are chosen; a Usenet send fetches its NZB from the indexer first, so it stays the gentler.
+ */
+export const SUBMISSION_LIMITS: Readonly<Record<DownloadProtocol, number>> = { torrent: 4, usenet: 2 }
 
 // One submission chain: a second confirmation of the same plan can never race a
 // first one into a duplicate NZB or torrent, whatever the client-side debounce says.
@@ -203,11 +210,12 @@ export async function acceptDownloadPlan(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const completion = serialized(async () => {
     try {
-      for (const unit of newUnits) {
+      await sendConcurrently(newUnits, unit => {
         const library = libraryTargets([...unit.selections, ...(unit.links || [])], resultsByKey)
-        if (unit.widens && unit.existing_record_id) await widenUnit(clients[unit.protocol], job.id, unit, library)
-        else await submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey), library)
-      }
+        return unit.widens && unit.existing_record_id
+          ? widenUnit(clients[unit.protocol], job.id, unit, library)
+          : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey), library)
+      })
       return jobResult(downloadJobs.finish(job.id))
     } catch (error) {
       try {
@@ -223,6 +231,43 @@ export async function acceptDownloadPlan(
     }
   })
   return { job, completion }
+}
+
+/**
+ * Sends the units of one job: the torrent and Usenet units as two streams side by side, each holding at most its
+ * client's `SUBMISSION_LIMITS` sends at once, in the order given. A unit that throws means ownership could not be
+ * persisted: no further unit of either stream is started, the sends already running settle and report, and then the
+ * first such error is thrown. The units never started stay pending, for the finish to report as unsettled.
+ */
+async function sendConcurrently(
+  units: readonly SubmissionUnit[],
+  send: (unit: SubmissionUnit) => Promise<void>,
+): Promise<void> {
+  // Set by the first unit that throws; read by every worker before it starts another unit.
+  const stop: { error?: unknown; stopped: boolean } = { stopped: false }
+  const stream = async (queue: SubmissionUnit[], limit: number) => {
+    let next = 0
+    const worker = async () => {
+      while (!stop.stopped && next < queue.length) {
+        const unit = queue[next++]
+        try {
+          await send(unit)
+        } catch (error) {
+          if (!stop.stopped) Object.assign(stop, { stopped: true, error })
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker))
+  }
+  await Promise.all(
+    (Object.keys(SUBMISSION_LIMITS) as DownloadProtocol[]).map(protocol =>
+      stream(
+        units.filter(unit => unit.protocol === protocol),
+        SUBMISSION_LIMITS[protocol],
+      ),
+    ),
+  )
+  if (stop.stopped) throw stop.error
 }
 
 /**
