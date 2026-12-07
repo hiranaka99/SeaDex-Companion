@@ -694,6 +694,8 @@ export interface ReleaseActions {
 /** Last-known availability stays visible while an open season observes refresh work. */
 interface SeasonAvailability {
   signature: string
+  /** When this answer arrived, by `Date.now()`. */
+  observedAt: number
   loading: boolean
   error: string | null
   byRelease: Record<number, UsenetAvailabilityResult>
@@ -733,6 +735,8 @@ const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || 
 /** qBittorrent names a magnet by its hash until the metadata arrives. */
 const HASH_NAME = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i
 const ATTENTION_PHASES = new Set<DownloadPhase>(['error', 'missing', 'acceptance_unknown'])
+/** How long a fresh Usenet answer Details observed stands for the single review of a send that follows it. */
+const FRESH_OBSERVATION_MS = 60_000
 /** Order of the per-phase counts in a multi-torrent summary: active work first. */
 const PHASE_ORDER: DownloadPhase[] = [
   'downloading',
@@ -1010,6 +1014,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             ...availability,
             [key]: {
               signature,
+              observedAt: Date.now(),
               loading: next.loading,
               error: next.error,
               byRelease: Object.fromEntries(Object.values(next.rows).map(row => [row.release, row])),
@@ -1368,6 +1373,27 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   }
 
   /**
+   * Whether Details observed this release's Usenet availability fresh moments ago. Its single review then reads that
+   * answer as it stands; a stale, refreshing, failed, old or missing one is asked again.
+   */
+  const freshlyObserved = (ref: ReleaseRef) => {
+    const season = seasonOf(ref.key)
+    const release = season?.releases[ref.release]
+    const stored = season && currentSeasonAvailability(season)
+    const row = release && currentAvailability(stored?.byRelease, release, ref.release)
+    return Boolean(
+      stored &&
+      row &&
+      !stored.error &&
+      row.checked_at &&
+      !row.stale &&
+      !row.refreshing &&
+      !row.refresh_error &&
+      Date.now() - stored.observedAt < FRESH_OBSERVATION_MS,
+    )
+  }
+
+  /**
    * Everything a season's view is built from. A season whose inputs are all the very values they were keeps its view,
    * so a protocol pick, an availability answer or a download's progress rebuilds only the season it is about.
    */
@@ -1568,7 +1594,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         },
       ],
       'single',
-      true,
+      !freshlyObserved(ref),
       signal,
     )
     if (signal.aborted) return null

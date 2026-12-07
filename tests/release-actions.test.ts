@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -406,6 +406,36 @@ test('a proven Usenet copy sends the whole source to SABnzbd', async () => {
     recommended: true,
     facts: 'Whole Usenet source · to SABnzbd (category: anime-nzb)',
   })
+})
+
+test('a send right after a fresh Usenet answer reviews without refreshing it; a stale, old or missing one refreshes', async () => {
+  const settings = config('choose')
+  const fresh = usenetRow('available', { checked_at: '2026-12-07T10:00:00.000Z' })
+  const refreshOf = async (answer: UsenetAvailabilityResult | WorldOptions['availability'], wait = 0) => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-07T10:00:00.000Z') })
+    try {
+      const availability = typeof answer === 'function' ? answer : answer && everyRelease(answer)
+      const world = memoryWorld({ availability })
+      const { card } = await openCard(settings, [season([publicRelease])], world)
+      mock.timers.tick(wait)
+      await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+      assert.equal(world.calls.preflight.length, 1)
+      return world.calls.preflight[0][2]
+    } finally {
+      mock.timers.reset()
+    }
+  }
+  assert.equal(await refreshOf(fresh), false, 'Availability observed fresh moments ago is not asked again')
+  assert.equal(await refreshOf(fresh, 5 * 60_000), true, 'An answer observed minutes ago is asked again')
+  assert.equal(await refreshOf({ ...fresh, stale: true }), true, 'A stale answer is asked again')
+  assert.equal(await refreshOf({ ...fresh, refreshing: true }), true, 'An answer still refreshing is asked again')
+  assert.equal(await refreshOf({ ...fresh, checked_at: '' }), true, 'A release never checked is asked about')
+  assert.equal(await refreshOf(() => undefined), true, 'A release with no answer yet is asked about')
+  assert.equal(
+    await refreshOf(() => ({ ...fresh, identity: releaseIdentity(privateRelease) })),
+    true,
+    'An answer about another release is no observation of this one',
+  )
 })
 
 test('availability answers only for the release it was asked about', async () => {
