@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
 import type { DownloadAcknowledge, DownloadJobStatus, DownloadUnitFailure } from './api'
-import { bulkCancelFinished, bulkCancelStarting, bulkDownloadStarting, bulkOperationFailed } from './bulk-operation'
+import {
+  bulkCancelFinished,
+  bulkCancelStarting,
+  bulkDownloadStarting,
+  bulkOperationFailed,
+  isBulkOperationRunning,
+  resetBulkReview,
+} from './bulk-operation'
 import type { BulkScope } from './components/BulkScopeSelector'
 import { useToast } from './components/Toast'
 import type { ResultItem } from './types'
 import { groupResults } from './utils'
-import { useBulkOperation, useBulkReviewRequest } from './useBulkOperation'
+import { useBulkOperationRunning, useBulkOperationShown, useBulkReviewRequest } from './useBulkOperation'
 import { errorMessage } from '../../shared/errors.js'
 
 type BulkAction = 'start' | 'cancel'
@@ -16,6 +23,32 @@ export interface BulkReviewSnapshot {
   filtered: ResultItem[]
   all: ResultItem[]
   description: string
+}
+
+/**
+ * The job the bulk download review follows. Only the review reads it, so the progress ticks of a live batch
+ * re-render the review rather than the library page around it.
+ */
+export interface FollowedJob {
+  subscribe: (listener: () => void) => () => void
+  get: () => DownloadJobStatus | null
+}
+
+function followedJob(): FollowedJob & { set: (job: DownloadJobStatus | null) => void } {
+  let current: DownloadJobStatus | null = null
+  const listeners = new Set<() => void>()
+  return {
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    get: () => current,
+    set(job) {
+      if (job === current) return
+      current = job
+      for (const listener of [...listeners]) listener()
+    },
+  }
 }
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
@@ -33,11 +66,14 @@ export function useBulkActions(active: boolean) {
   const [confirm, setConfirm] = useState<BulkAction | null>(null)
   const [busy, setBusy] = useState<BulkAction | null>(null)
   const inFlight = useRef(false)
-  const [job, setJob] = useState<DownloadJobStatus | null>(null)
+  const [job] = useState(followedJob)
+  /** A batch was started from this review, so its scope can no longer change. */
+  const [jobStarted, setJobStarted] = useState(false)
   const [scope, setScope] = useState<BulkScope>('filtered')
   const [review, setReview] = useState<BulkReviewSnapshot | null>(null)
   const toast = useToast()
-  const operation = useBulkOperation()
+  const operationRunning = useBulkOperationRunning()
+  const operationShown = useBulkOperationShown()
 
   const reviewResults = useMemo(
     () => (review ? (scope === 'filtered' ? review.filtered : review.all) : []),
@@ -57,16 +93,17 @@ export function useBulkActions(active: boolean) {
   useBulkReviewRequest(() => setConfirm('start'))
 
   const open = (action: BulkAction, snapshot: BulkReviewSnapshot) => {
-    operation.resetReview()
+    resetBulkReview()
     setScope('filtered')
     setReview(snapshot)
-    setJob(null)
+    job.set(null)
+    setJobStarted(false)
     setConfirm(action)
   }
 
   /** Runs one confirmed batch at a time, reporting it to the operation banner from start to finish. */
   const run = async (action: BulkAction, total: number, work: () => Promise<void>) => {
-    if (inFlight.current || operation.running) return
+    if (inFlight.current || isBulkOperationRunning()) return
     inFlight.current = true
     setBusy(action)
     try {
@@ -85,7 +122,8 @@ export function useBulkActions(active: boolean) {
       bulkDownloadStarting()
       const { job_id } = await api.startDownloadJob(planId, acknowledge)
       // The banner follows the job through the shared observer; the review shows the same job's rows.
-      const finished = await api.followJob(job_id, setJob)
+      setJobStarted(true)
+      const finished = await api.followJob(job_id, job.set)
       const { count, failures } = api.jobResult(finished)
       if (count > 0 && !failures.length) toast.show(`Sent ${plural(count, 'download')}`, 'success')
       else if (count > 0)
@@ -119,12 +157,13 @@ export function useBulkActions(active: boolean) {
 
   return {
     /** Another bulk operation is already running somewhere in the app. */
-    operationActive: operation.running,
+    operationActive: operationRunning,
     /** The operation banner shows a bulk operation. */
-    operationShown: Boolean(operation.operation),
+    operationShown,
     confirm,
     busy,
-    job,
+    job: job as FollowedJob,
+    jobStarted,
     scope,
     setScope,
     review,

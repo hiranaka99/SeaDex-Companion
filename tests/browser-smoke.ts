@@ -3746,6 +3746,40 @@ try {
     await capture('priorities-submitted-batch')
     await click('Continue in background')
     assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 0)
+    {
+      // The library stays browsable while the batch runs, and its progress ticks touch only the operation indicators.
+      await select('select[aria-label="Source"]', '')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
+      await fill('input[type=search]', 'Other')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+      await fill('input[type=search]', '')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
+      await pause(500)
+      const banner = `document.querySelector('.app-content').textContent`
+      assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The banner shows the running batch')
+      const held = bulkState
+      const tickRenders = await recordRenders(async () => {
+        // A unit the client accepted, while the job is still running: a progress-only tick.
+        bulkState = { ...held, pending: [], added: held.pending }
+        await wait(`${banner}.includes('1 sent')`)
+        await pause(250)
+      })
+      const indicators = ['div.sidebar-status', 'section.operation-center']
+      assert.deepEqual(
+        indicators.filter(where => !tickRenders.includes(where)),
+        [],
+        'The progress tick re-renders the sidebar status and the operation banner',
+      )
+      assert.deepEqual(
+        tickRenders.filter(where => !indicators.includes(where)),
+        [],
+        'A progress tick re-renders neither the app shell, the library page nor its cards',
+      )
+      bulkState = held
+      await wait(`${banner}.includes('0 sent · 1 pending')`)
+      await select('select[aria-label="Source"]', 'Radarr')
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+    }
     await click('Configuration')
     await click('Review batch')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Radarr movie')`)
@@ -3859,7 +3893,7 @@ try {
     )
     await dismissToasts()
     console.log(
-      'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, and client-scoped cancellation',
+      'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, browsing while a batch runs, and client-scoped cancellation',
     )
 
     const beforeLargeScope = { config, fixtureResults, preflightMode, progressMode }

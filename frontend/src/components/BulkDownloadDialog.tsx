@@ -1,23 +1,24 @@
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ResultItem } from '../types'
 import { cx } from '../styles'
 import Icon from './Icons'
 import Modal from './Modal'
 import { bulkDialog } from './bulk-dialog-styles'
-import type { DownloadAcknowledge, DownloadJobStatus } from '../api'
+import type { DownloadAcknowledge } from '../api'
 import BulkPlanSummary from './BulkPlanSummary'
 import { OutcomeLabel, ReleaseSummary, UsenetStatus } from './BulkReviewParts'
 import type { BlockedRow, BulkReviewCommand, MethodView, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
 import { useBulkReview } from '../useBulkReview'
 import type { BrowserSendRoutes } from '../send-routes'
+import type { FollowedJob } from '../useBulkActions'
 
 interface Props {
   open: boolean
   results: ResultItem[]
   scopeControl: ReactNode
   busy: boolean
-  /** Live/last bulk submission state while the dialog stays open. */
-  job: DownloadJobStatus | null
+  /** Live/last bulk submission state, followed only while the dialog is open. */
+  job: FollowedJob
   /** What each release can be sent through under the current configuration and Prowlarr coverage. */
   sendRoutes: BrowserSendRoutes
   /** Release preferences are set, so their target is chosen where several releases are offered. */
@@ -331,6 +332,7 @@ function UnavailableRow({ row, locked, dispatch }: { row: BlockedRow; locked: bo
 }
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+const ignoreJob = () => () => {}
 
 export default function BulkDownloadDialog({
   open,
@@ -343,7 +345,9 @@ export default function BulkDownloadDialog({
   onConfirm,
   onClose,
 }: Props) {
-  const { view, dispatch } = useBulkReview(open, { results, sendRoutes, preferTarget, job, busy })
+  // A closed review does not follow the job, so a live batch running in the background does not re-render it.
+  const followed = useSyncExternalStore(open ? job.subscribe : ignoreJob, job.get)
+  const { view, dispatch } = useBulkReview(open, { results, sendRoutes, preferTarget, job: followed, busy })
   const cancelRef = useRef<HTMLButtonElement>(null)
   // The store opens the review a layout effect after `open` turns true, so focus follows what it shows.
   const shown = open && view.open

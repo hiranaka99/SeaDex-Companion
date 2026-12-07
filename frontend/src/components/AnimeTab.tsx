@@ -517,7 +517,7 @@ function AnimeTab({
       filteredCount={bulk.reviewCounts.filtered}
       allCount={bulk.reviewCounts.all}
       description={bulk.review?.description || 'Current library results'}
-      disabled={bulk.busy !== null || Boolean(bulk.job)}
+      disabled={bulk.busy !== null || bulk.jobStarted}
     />
   )
   const dialogFailed = (what: string) => () => {
