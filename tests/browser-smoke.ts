@@ -494,12 +494,19 @@ const fixtureDownloads = (): Record<string, DownloadProgress> => ({
 })
 /** The phases `movingPhase` counts active; the shared module itself does not load in this script. */
 const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing', 'unpacking', 'post_processing'])
-/** The status's download indicators, as the server derives them from its ledger: its revision follows every phase. */
+/**
+ * The status's download indicators, as the server derives them from its ledger: its revision follows every phase, and
+ * its finished revision the downloads that completed.
+ */
 const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
   return {
     count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
     revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+    finished: downloads
+      .filter(item => item.phase === 'complete' || item.phase === 'seeding')
+      .map(item => item.record_id)
+      .join(' '),
   }
 }
 let holdNextAvailability = false
@@ -4373,10 +4380,27 @@ try {
     await awayAndBack('log')
     assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'A finished scan reads free space again once')
 
-    // A download completing or being removed changes the status's active-downloads revision.
+    // A download sent or changing phase on its way changes the ledger revision only, and reads no free space.
+    const finishedBefore = activeFixtureDownloads().finished
     await showPage('history')
     spaceRequestsBefore = apiRequests.length
-    statusOverrides = { ...statusOverrides, active_downloads: { count: 0, revision: 'fixture-download-removed' } }
+    statusOverrides = {
+      ...statusOverrides,
+      active_downloads: { count: 1, revision: 'fixture-download-moving', finished: finishedBefore },
+    }
+    await pollStatusNow()
+    await showPage('anime')
+    await pause(200)
+    await awayAndBack('history')
+    assert.equal(spaceReadsSince(spaceRequestsBefore), 0, 'A download changing phase reads no free space')
+
+    // A download completing or being removed changes the status's finished revision.
+    await showPage('history')
+    spaceRequestsBefore = apiRequests.length
+    statusOverrides = {
+      ...statusOverrides,
+      active_downloads: { count: 0, revision: 'fixture-download-removed', finished: 'fixture-download-removed' },
+    }
     await pollStatusNow()
     await showPage('anime')
     await settleSpaceRead(spaceRequestsBefore)

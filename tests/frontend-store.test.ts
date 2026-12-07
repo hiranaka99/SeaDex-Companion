@@ -1258,13 +1258,13 @@ test('download polling backs off while nothing downloads and returns to its fast
     assert.equal(reads, 1)
     assert.deepEqual(clock.delays(), [30_000], 'With nothing downloading the next read waits the idle interval')
 
-    observeActiveDownloads({ count: 0, revision: 'r1' })
+    observeActiveDownloads({ count: 0, revision: 'r1', finished: '' })
     await settle()
     assert.equal(reads, 1, 'A status reporting nothing new asks the clients nothing')
     assert.deepEqual(clock.delays(), [30_000])
 
     rows = [...rows, controlled('idle:sent')]
-    observeActiveDownloads({ count: 1, revision: 'r2' })
+    observeActiveDownloads({ count: 1, revision: 'r2', finished: '' })
     await settle()
     assert.equal(reads, 2, 'A download reported active is read at once')
     assert.deepEqual(clock.delays(), [3000], 'and followed at the fast pace')
@@ -1274,13 +1274,13 @@ test('download polling backs off while nothing downloads and returns to its fast
     assert.deepEqual(clock.delays(), [3000])
 
     rows = [rows[0], controlled('idle:sent', { phase: 'complete', progress: 1, speed: 0 })]
-    observeActiveDownloads({ count: 0, revision: 'r3' })
+    observeActiveDownloads({ count: 0, revision: 'r3', finished: '' })
     await settle()
     assert.equal(reads, 4, 'A changed ledger is read at once')
     assert.deepEqual(clock.delays(), [30_000], 'Once nothing downloads, polling backs off again')
 
     rows = [rows[0]]
-    observeActiveDownloads({ count: 0, revision: 'r4' })
+    observeActiveDownloads({ count: 0, revision: 'r4', finished: '' })
     await settle()
     assert.equal(reads, 5, 'A removed download is noticed at once')
     assert.equal(getDownloadSnapshot()['idle:sent'], undefined)
@@ -1461,5 +1461,110 @@ test('Usenet observation waits for nothing while the page is hidden and reads at
     page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
+  }
+})
+
+test('the bulk-job store waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  const running: DownloadJobStatus = {
+    id: 'hidden-job',
+    existing: [],
+    targets: [{ key: 'show-1', release: 0 }],
+    ok: true,
+    finished: false,
+    pending: [unit],
+    added: [],
+    failures: [],
+  }
+  let job = running
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json(job)
+  }
+  const seen: boolean[] = []
+  const stop = watchDownloadJob(update => seen.push(update.finished))
+  try {
+    observeActiveDownloadJob('hidden-job')
+    await settle()
+    const first = reads
+    assert.deepEqual(clock.delays(), [700], 'A running job is polled at its pace')
+
+    page.hide()
+    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    await settle()
+    assert.equal(reads, first, 'A hidden page asks nothing')
+
+    job = { ...running, finished: true, pending: [], added: [unit] }
+    page.show()
+    await settle()
+    assert.equal(reads, first + 1, 'Showing the page reads at once')
+    assert.equal(seen.at(-1), true, 'and catches up with the job finishing meanwhile')
+    assert.deepEqual(clock.delays(), [], 'A finished job leaves nothing waiting')
+  } finally {
+    stop()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a ledger change the store made itself by reading is not read again when the status reports it', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  let ledger = 'self:1'
+  let reads = 0
+  const answers: (() => void)[] = []
+  let hold = false
+  globalThis.fetch = async () => {
+    reads++
+    // Each read saves the phases it saw, which moves the ledger, and answers with the revision it left.
+    ledger = `self:${reads + 1}`
+    const answer = Response.json({
+      ok: true,
+      downloads: { 'self:done': controlled('self:done', { phase: 'complete', progress: 1, speed: 0 }) },
+      revision: ledger,
+    })
+    if (hold) await new Promise<void>(resolve => answers.push(resolve))
+    return answer
+  }
+  invalidateDownloadProgress()
+  // The status the store starts from, reported before it polls.
+  observeActiveDownloads({ count: 0, revision: 'self:1', finished: 'f' })
+  const unsubscribe = subscribeDownloads(() => {})
+  try {
+    await settle()
+    assert.equal(reads, 1)
+    observeActiveDownloads({ count: 0, revision: ledger, finished: 'f' })
+    await settle()
+    assert.equal(reads, 1, 'The revision the read answered with is not news')
+    assert.deepEqual(clock.delays(), [30_000])
+
+    hold = true
+    invalidateDownloadProgress()
+    clock.runAll()
+    await settle()
+    assert.equal(reads, 2)
+    observeActiveDownloads({ count: 0, revision: ledger, finished: 'f' })
+    answers.shift()!()
+    await settle()
+    assert.equal(reads, 2, 'A status naming the revision of the read on its way asks nothing more once it answers')
+    assert.deepEqual(clock.delays(), [30_000])
+
+    hold = false
+    observeActiveDownloads({ count: 0, revision: 'self:elsewhere', finished: 'f' })
+    await settle()
+    assert.equal(reads, 3, 'A change made elsewhere is still read at once')
+  } finally {
+    unsubscribe()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+    invalidateDownloadProgress()
   }
 })

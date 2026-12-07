@@ -335,6 +335,11 @@ export interface AllDownloadProgress {
   downloads: Record<string, DownloadProgress>
   /** Client endpoints whose state could not be read; last-known progress is preserved. */
   unavailable_clients?: DownloadClient[]
+  /**
+   * The download ledger's revision once this read saved the phases it saw, as the status's `active_downloads` names
+   * it: a reader that has this answer has seen every ledger change up to it.
+   */
+  revision?: string
 }
 
 const CANCELABLE_PHASES: Partial<Record<DownloadPhase, true>> = {

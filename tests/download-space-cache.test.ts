@@ -92,19 +92,32 @@ test('a completed scan or a saved configuration makes the next visit read free s
   })
 })
 
-test('a download completing or being removed, seen as a new active-downloads revision, reads free space again', async () => {
+test('a download completing or being removed, seen as a new finished revision, reads free space again', async () => {
   await withSpaceRoute(async ({ requests }) => {
     const space = downloadSpaceCache(manualClock().now)
-    space.observeDownloads({ count: 1, revision: 'boot:4' })
+    space.observeDownloads({ count: 1, revision: 'boot:4', finished: 'boot:1' })
     await space.read()
-    space.observeDownloads({ count: 1, revision: 'boot:4' })
+    space.observeDownloads({ count: 1, revision: 'boot:4', finished: 'boot:1' })
     space.observeDownloads(undefined)
     await space.read()
-    assert.equal(requests(), 1, 'The same revision, or a status without one, keeps the cached answer')
-    space.observeDownloads({ count: 0, revision: 'boot:5' })
+    assert.equal(requests(), 1, 'The same revisions, or a status without them, keep the cached answer')
+    space.observeDownloads({ count: 0, revision: 'boot:5', finished: 'boot:2' })
     await space.read()
-    assert.equal(requests(), 2, 'A changed revision reads again')
+    assert.equal(requests(), 2, 'A download completing or removed reads again')
     await space.read()
     assert.equal(requests(), 2)
+  })
+})
+
+test('a download sent or changing phase on its way keeps the free space read', async () => {
+  await withSpaceRoute(async ({ requests }) => {
+    const space = downloadSpaceCache(manualClock().now)
+    space.observeDownloads({ count: 0, revision: 'boot:4', finished: 'boot:1' })
+    await space.read()
+    space.observeDownloads({ count: 1, revision: 'boot:5', finished: 'boot:1' })
+    space.observeDownloads({ count: 1, revision: 'boot:6', finished: 'boot:1' })
+    space.observeDownloads({ count: 0, revision: 'boot:7', finished: 'boot:1' })
+    await space.read()
+    assert.equal(requests(), 1, 'Sending, downloading and pausing change the free space of no destination')
   })
 })

@@ -99,7 +99,7 @@ async function getStatus(): Promise<Status> {
   return body!
 }
 
-test('the status reports how many downloads are active and changes its download revision with the ledger', async () => {
+test('the status reports how many downloads are active, a revision of the ledger, and one of finished downloads', async () => {
   const before = await getStatus()
   assert.equal(typeof before.active_downloads?.count, 'number')
   const record = addDownloadRecord({
@@ -114,16 +114,27 @@ test('the status reports how many downloads are active and changes its download 
     const sent = await getStatus()
     assert.equal(sent.active_downloads?.count, before.active_downloads!.count + 1, 'a sent download is active')
     assert.notEqual(sent.active_downloads?.revision, before.active_downloads?.revision)
+    assert.equal(sent.active_downloads?.finished, before.active_downloads?.finished, 'sending finishes nothing')
     setDownloadPhase(record.id, 'downloading')
     const downloading = await getStatus()
     assert.equal(downloading.active_downloads?.count, before.active_downloads!.count + 1)
+    assert.equal(
+      downloading.active_downloads?.finished,
+      sent.active_downloads?.finished,
+      'a phase change finishes nothing',
+    )
     setDownloadPhase(record.id, 'complete')
     const complete = await getStatus()
     assert.equal(complete.active_downloads?.count, before.active_downloads!.count, 'a finished download is not active')
     assert.notEqual(complete.active_downloads?.revision, downloading.active_downloads?.revision)
+    assert.notEqual(complete.active_downloads?.finished, downloading.active_downloads?.finished, 'completing finishes')
+    setDownloadPhase(record.id, 'seeding')
+    const seeding = await getStatus()
+    assert.equal(seeding.active_downloads?.finished, complete.active_downloads?.finished, 'seeding stays finished')
     markDownloadRemoved(record.id)
     const removed = await getStatus()
     assert.notEqual(removed.active_downloads?.revision, complete.active_downloads?.revision)
+    assert.notEqual(removed.active_downloads?.finished, seeding.active_downloads?.finished, 'removing finishes')
   } finally {
     markDownloadRemoved(record.id)
   }
