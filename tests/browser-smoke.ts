@@ -528,7 +528,7 @@ const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus()
 const sendStatusEvent = () => {
   for (const stream of eventStreams) stream.write(statusEvent())
 }
-/** The open event streams that asked for log lines (`?log=1`). */
+/** The open event streams that asked for log lines (`?opt_in=log`). */
 const logEventStreams = new Set<ServerResponse>()
 /** The sequence number of the fixture's newest log line, which `writeLogLine` numbers; ids read `fixture.<number>`. */
 let logSequence = 0
@@ -756,7 +756,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       res.once('close', () => eventStreams.delete(res))
       // Like the server, a new stream is sent the status at once.
       res.write(statusEvent())
-      if (url.searchParams.get('log') === '1') {
+      if ((url.searchParams.get('opt_in') ?? '').split(',').includes('log')) {
         logEventStreams.add(res)
         res.once('close', () => logEventStreams.delete(res))
         // Lines the stream missed are not replayed: it is told to read the log once, unless it is up to date.
@@ -1478,6 +1478,42 @@ try {
     } else if (message.method === 'Runtime.exceptionThrown' && message.params)
       errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
+  /**
+   * Opens another tab on `url` with a DevTools connection of its own, for checks that span tabs: `wait(expression)`
+   * waits until the expression holds in that tab, and `close()` closes the tab as a person does.
+   */
+  const openTab = async (url: string) => {
+    const tab = (await (
+      await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })
+    ).json()) as { id: string; webSocketDebuggerUrl: string }
+    const socket = new WebSocket(tab.webSocketDebuggerUrl)
+    await once(socket, 'open')
+    const answers = new Map<number, (value: unknown) => void>()
+    let asked = 0
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data)) as { id?: number; result?: EvaluateResult }
+      if (message.id) answers.get(message.id)?.(message.result?.result?.value)
+    })
+    const evaluateInTab = (expression: string) =>
+      new Promise<unknown>(resolve => {
+        const id = ++asked
+        answers.set(id, resolve)
+        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+      })
+    return {
+      wait: async (expression: string) => {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (await evaluateInTab(`document.readyState !== 'loading' && Boolean(${expression})`)) return
+          await pause(50)
+        }
+        throw new Error('The other tab did not reach expected state: ' + expression)
+      },
+      close: async () => {
+        socket.close()
+        await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`)
+      },
+    }
+  }
   console.log('Connected to browser target: ' + target.url)
   console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
@@ -2594,6 +2630,43 @@ try {
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS with the event stream blocked the library still shows scan progress by polling')
+
+      // Two tabs share one event stream, and closing the tab that holds it hands it to the other. This tab leaves the
+      // app first, so the second tab opened is the one that takes the stream.
+      eventStreamServed = true
+      await send('Page.navigate', { url: 'about:blank' })
+      for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
+      const other = await openTab(base)
+      await other.wait(`document.querySelector('[aria-label="Library results"] article')`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      const otherStream = [...eventStreams][0]
+      assert.ok(otherStream, 'The other tab opens the event stream')
+      await send('Page.navigate', { url: base })
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      // Leave time for an election to settle, and for a stream a second leader might open to arrive.
+      await pause(1000)
+      assert.deepEqual([...eventStreams], [otherStream], 'Two open tabs hold one event stream')
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Shared anime', trigger: 'manual' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Shared anime')`)
+      await other.wait(`document.body.textContent.includes('Scanning Shared anime')`)
+
+      await other.close()
+      for (let attempt = 0; attempt < 100 && [...eventStreams].every(stream => stream === otherStream); attempt++)
+        await pause(50)
+      assert.ok(
+        eventStreams.size === 1 && !eventStreams.has(otherStream),
+        'Closing the tab that holds the stream hands it to the other tab',
+      )
+      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Handed over anime' }
+      sendStatusEvent()
+      await wait(`document.body.textContent.includes('Scanning Handed over anime')`)
+      eventStreamServed = false
+      endEventStreams()
+      statusOverrides = {}
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
     }
 
     await evaluate(

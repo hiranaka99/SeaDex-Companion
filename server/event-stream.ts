@@ -16,6 +16,11 @@ const EVENT_SPACING_MS = 50
  * download changing phase in the ledger. Only a topic that reads differently is sent.
  */
 const RECHECK_MS = 1_000
+/**
+ * The most log lines a stream is replayed when it resumes: as many as the Log page shows. A client further behind,
+ * such as a Log page opened again long after it was left, is sent a `log_reset` and reads the log once instead.
+ */
+export const LOG_REPLAY_LINES = 500
 
 /** The headers that keep a stream from being buffered, cached or compressed on its way to the browser. */
 const STREAM_HEADERS = {
@@ -71,9 +76,9 @@ interface Snapshot {
  * needs no read of its own to begin. Every stream carries a comment heartbeat, and one whose session has ended is
  * closed then. Nothing is read or timed while no stream is open.
  *
- * A stream that asks for log lines (`?log=1`) is sent, after the snapshots, the lines logged since its last event id,
- * or a `log_reset` when they are not all kept, and then each line as it is logged, as a `log` event whose id is the
- * line's. The hub hears of new lines only while such a stream is open.
+ * A stream that asks for log lines (`?opt_in=log`) is sent, after the snapshots, the lines logged since its last event
+ * id, or a `log_reset` when they are not all kept or too many, and then each line as it is logged, as a `log` event
+ * whose id is the line's. The hub hears of new lines only while such a stream is open.
  */
 export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: EventHubOptions): EventHub {
   const streams = new Map<ServerResponse, IncomingMessage>()
@@ -152,12 +157,14 @@ export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: E
     response.end()
   }
   /**
-   * Sends `response` the log lines logged after its last event id, or, when they are not all kept or it names none, a
-   * `log_reset` naming the newest line, so the client reads the log once; then every line as it is logged.
+   * Sends `response` the log lines logged after its last event id, or, when they are not all kept, are more than
+   * `LOG_REPLAY_LINES`, or it names none, a `log_reset` naming the newest line, so the client reads the log once; then
+   * every line as it is logged.
    */
   const openLog = (request: IncomingMessage, response: ServerResponse, source: LogSource) => {
     const replay = source.since(lastEventId(request))
-    if (replay.lines) for (const line of replay.lines) write(response, logFrame(line))
+    if (replay.lines && replay.lines.length <= LOG_REPLAY_LINES)
+      for (const line of replay.lines) write(response, logFrame(line))
     else write(response, frame('log_reset', JSON.stringify({ id: replay.lastId }), replay.lastId))
     logStreams.add(response)
     stopLines ??= source.onLine(line => {
@@ -197,14 +204,15 @@ export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: E
   }
 }
 
-/** The query of a stream request, as `?log=1&last_event_id=…`. */
+/** The query of a stream request, as `?opt_in=log&last_event_id=…`. */
 const query = (request: IncomingMessage) => new URL(request.url ?? '/', 'http://localhost').searchParams
 
 /**
- * Whether a stream asks for log lines: `?log=1`. A client that comes to want them, or no longer does, opens a new
- * stream with the new query, passing its last event id as `last_event_id` so no line is missed.
+ * Whether a stream asks for log lines: `log` among the comma-separated events of its `opt_in` parameter. A client that
+ * comes to want them, or no longer does, opens a new stream with the new query, passing its last event id as
+ * `last_event_id` so no line is missed (`frontend/src/live-events.ts`).
  */
-const wantsLog = (request: IncomingMessage) => query(request).get('log') === '1'
+const wantsLog = (request: IncomingMessage) => (query(request).get('opt_in') ?? '').split(',').includes('log')
 
 /**
  * The id of the last event the client took: the `Last-Event-ID` header the browser sends when it reconnects a stream
