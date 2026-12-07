@@ -210,6 +210,8 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       results={library.results}
                       resultsLoading={library.resultsLoading}
                       resultsError={library.resultsError}
+                      lastRun={status.last_run}
+                      scanRunning={status.running}
                       scanDisabled={busy}
                       onScan={runScan}
                       onOpenResult={handleOpenHistoryResult}

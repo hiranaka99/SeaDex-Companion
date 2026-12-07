@@ -30,6 +30,10 @@ interface Props {
   /** True until the library results have loaded once. */
   resultsLoading: boolean
   resultsError: string
+  /** When the last scan finished, as the status reports it; the shown history is read again once it changes. */
+  lastRun: string | null
+  /** A scan is running: the history is read again once it ends. */
+  scanRunning: boolean
   /** A scan or bulk download is already running. */
   scanDisabled: boolean
   onScan: () => void
@@ -797,6 +801,8 @@ function HistoryTab({
   results,
   resultsLoading,
   resultsError,
+  lastRun,
+  scanRunning,
   scanDisabled,
   onScan,
   onOpenResult,
@@ -806,6 +812,8 @@ function HistoryTab({
   const initialFilters = useMemo(readHashFilters, [])
   const [scans, setScans] = useState<ScanHistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
+  /** The history has been read once, so a later read refreshes what is shown instead of replacing a placeholder. */
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const [query, setQuery] = useState(() => initialFilters.get('q') || '')
@@ -824,9 +832,21 @@ function HistoryTab({
   const [scanLimit, setScanLimit] = useState(SCAN_PAGE)
   const [seenId] = useState(readSeen)
   const request = useRef(0)
-  const loaded = useRef(false)
+  // What the shown history was read after: the last finished scan the status reported then (undefined until a read
+  // succeeds), and whether a scan has been seen running since. A scan that failed or was cancelled is recorded in the
+  // history without a new finish time, so the running flag catches those.
+  const readAfterRun = useRef<string | null | undefined>(undefined)
+  const scanSinceRead = useRef(false)
+  const scanNow = useRef({ lastRun, scanRunning })
+  useEffect(() => {
+    scanNow.current = { lastRun, scanRunning }
+    if (scanRunning) scanSinceRead.current = true
+    // The status arrives after the page opens; a history read before it already covers the scans it reports.
+    if (readAfterRun.current === null && !scanSinceRead.current) readAfterRun.current = lastRun
+  }, [lastRun, scanRunning])
   const load = useCallback(async () => {
     const current = ++request.current
+    const scan = scanNow.current
     setLoading(true)
     setAnnouncement('')
     try {
@@ -835,8 +855,10 @@ function HistoryTab({
         setScans(response.scans || [])
         setError('')
         // The first load is announced by the page itself; a refresh changes nothing visible but the list.
-        if (loaded.current) setAnnouncement('Scan history updated')
-        loaded.current = true
+        if (readAfterRun.current !== undefined) setAnnouncement('Scan history updated')
+        readAfterRun.current = scan.lastRun
+        scanSinceRead.current = scan.scanRunning
+        setLoaded(true)
       }
     } catch (caught) {
       if (current === request.current)
@@ -845,12 +867,21 @@ function HistoryTab({
       if (current === request.current) setLoading(false)
     }
   }, [])
+  // Opening the page shows what was read before at once, and reads the history again only when it has not been read
+  // yet or a scan has finished since; while the page is open, a scan finishing reads it again too.
   useEffect(() => {
-    if (active) void load()
-    return () => {
+    if (!active) return
+    const readRun = readAfterRun.current
+    const stale =
+      readRun === undefined || (!scanRunning && (scanSinceRead.current || (readRun !== null && lastRun !== readRun)))
+    if (stale) void load()
+  }, [active, lastRun, scanRunning, load])
+  useEffect(
+    () => () => {
       request.current += 1
-    }
-  }, [active, load])
+    },
+    [],
+  )
   useEffect(() => setScanLimit(SCAN_PAGE), [query, changeType, source, scanView])
   useEffect(() => {
     if (active && scans[0]) saveSeen(scans[0].id)
@@ -1025,7 +1056,7 @@ function HistoryTab({
       <span id={OPEN_HINT_ID} hidden>
         Opens in the library
       </span>
-      {!loading && !error && !filterActive && (
+      {loaded && !error && !filterActive && (
         <VisitSummary
           scans={scans}
           seenId={seenId}
@@ -1153,14 +1184,14 @@ function HistoryTab({
           </button>
         </div>
       )}
-      {loading && !scans.length && !error && (
+      {!loaded && !error && (
         <div role="status" aria-label="Loading scan history" className="space-y-3">
           {[0, 1, 2].map(index => (
             <div key={index} className="skeleton h-[78px] rounded-2xl border border-line" />
           ))}
         </div>
       )}
-      {!loading && !error && !filtered.length && (
+      {loaded && !error && !filtered.length && (
         <div className="rounded-xl border border-dashed border-line p-10 text-center text-sm text-muted">
           {scans.length ? (
             <>

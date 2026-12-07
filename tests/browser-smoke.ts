@@ -253,6 +253,8 @@ const exclusionRequests: { library_key: string; season: number | null; part: str
 let exclusionHeld: Promise<void> | null = null
 let failExclusion = false
 let fixtureHistory: ScanHistoryEntry[] | null = null
+/** While set, the history route waits for it before answering. */
+let historyHeld: Promise<void> | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
   description: 'Best release changed: Old group → New group',
@@ -1069,7 +1071,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
     else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
-    else if (path === '/api/history')
+    else if (path === '/api/history') {
+      await historyHeld
       response = {
         scans:
           fixtureHistory ||
@@ -1094,7 +1097,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
             },
           ] satisfies ScanHistoryEntry[]),
       }
-    else if (path === '/api/anilist/search') response = { results: anilistSearchResults }
+    } else if (path === '/api/anilist/search') response = { results: anilistSearchResults }
     else if (path === '/api/mapping-overrides') {
       const mapping = body as MappingOverrideRequest
       mappingRequests.push(mapping)
@@ -4108,6 +4111,66 @@ try {
     await capture('history-clear-mobile')
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     console.log('PASS action-first history details and unchanged-status context on desktop and mobile')
+
+    // Scan history keeps what it shows while no scan runs, and reads the history again once after a scan.
+    const historyReadsSince = (start: number) =>
+      apiRequests.slice(start).filter(request => request.path === '/api/history').length
+    const historyDigestShown = `Boolean(document.querySelector('[aria-labelledby="history-digest-title"]')?.getClientRects().length)`
+    const historyRowsShown = `[...document.querySelectorAll('article [data-history-row]')].some(row => row.getClientRects().length)`
+    let historyRequestsBefore = apiRequests.length
+    for (let round = 0; round < 2; round++) {
+      await click('Library')
+      await click('Scan history')
+      assert.ok(
+        await evaluate(`${historyDigestShown} && ${historyRowsShown}`),
+        'Scan history shows its visit summary and scans as soon as it opens',
+      )
+    }
+    await pause(300)
+    assert.equal(
+      historyReadsSince(historyRequestsBefore),
+      0,
+      'Returning to Scan history with no scan in between reads no history',
+    )
+    await click('Library')
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    statusOverrides = { last_run: '2026-10-03 09:00:00' }
+    await pollStatusNow()
+    let releaseHistoryRead = () => {}
+    historyHeld = new Promise(resolve => {
+      releaseHistoryRead = resolve
+    })
+    historyRequestsBefore = apiRequests.length
+    await click('Scan history')
+    for (let attempt = 0; attempt < 150 && !historyReadsSince(historyRequestsBefore); attempt++) await pause(20)
+    assert.equal(historyReadsSince(historyRequestsBefore), 1, 'Returning to Scan history after a scan reads it again')
+    assert.ok(
+      await evaluate(
+        `${historyDigestShown} && ${historyRowsShown} && !document.querySelector('[aria-label="Loading scan history"]')`,
+      ),
+      'The visit summary and scans stay shown while the history reloads',
+    )
+    releaseHistoryRead()
+    historyHeld = null
+    for (
+      let attempt = 0;
+      attempt < 150 &&
+      !apiRequests.slice(historyRequestsBefore).find(request => request.path === '/api/history')?.answered;
+      attempt++
+    )
+      await pause(20)
+    await click('Library')
+    await click('Scan history')
+    await pause(300)
+    assert.equal(historyReadsSince(historyRequestsBefore), 1, 'A finished scan reads Scan history again only once')
+    statusOverrides = {}
+    await pollStatusNow()
+    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
+    await wait(
+      `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
+    )
+    console.log('PASS Scan history reopens without reading again until a scan finishes, keeping its summary meanwhile')
 
     const historyRoot = `[...document.querySelectorAll('h1')].find(heading => heading.textContent === 'Scan history').closest('section')`
     const historyCards = `[...${historyRoot}.querySelectorAll('article')]`
