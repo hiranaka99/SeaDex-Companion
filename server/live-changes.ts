@@ -18,3 +18,10 @@ export function onLiveChange(topic: LiveTopic, listener: () => void): () => void
   registered.add(listener)
   return () => void registered.delete(listener)
 }
+
+/** How many listeners are registered, over every topic; the test leak guard checks that a test leaves none behind. */
+export function liveChangeListenerCount(): number {
+  let count = 0
+  for (const registered of listeners.values()) count += registered.size
+  return count
+}
