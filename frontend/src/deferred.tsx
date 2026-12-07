@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState, type ComponentType } from 'react'
+import { lazy, memo, useEffect, useState, type ComponentType } from 'react'
 import { useToast } from './components/Toast'
 
 /** Code that could not be fetched, for example in a tab left open across an update that replaced it. */
@@ -29,11 +29,12 @@ export function deferred<Props extends object>(load: Loader<Props>, label = 'Thi
       },
     ))
   const Deferred = lazy(fetchCode)
-  function Part(props: Props) {
+  // Memoized, so a part given the props it had skips the render as a memoized part's own code would.
+  const Part = memo(function Part(props: Props) {
     // Chosen once per mount: changing the component later would discard what it holds, such as a draft.
     const [Component] = useState<ComponentType<Props>>(() => Loaded ?? Deferred)
     return <Component {...props} />
-  }
+  })
   return Object.assign(Part, {
     preload: () => void fetchCode().catch(() => {}),
     /** Rejects with a `ChunkLoadError` when the code cannot be fetched. */

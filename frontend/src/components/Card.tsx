@@ -181,10 +181,10 @@ function Card({
     (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
     [group.seasons, openDetails],
   )
-  const openMapping = (season: ResultItem | null) => {
+  const openMapping = useCallback((season: ResultItem | null) => {
     setMappingSeason(season)
     setMappingOpen(true)
-  }
+  }, [])
 
   const toggleExclusion = async (season: ResultItem, part: string, excluded: boolean) => {
     if (!season.library_key) return
@@ -207,6 +207,14 @@ function Card({
       setRuleBusy('')
     }
   }
+
+  // Stable for Release details' seasons, which skip a render while their own view is unchanged.
+  const latestToggle = useRef(toggleExclusion)
+  latestToggle.current = toggleExclusion
+  const handleToggleExclusion = useCallback(
+    (season: ResultItem, part: string, excluded: boolean) => void latestToggle.current(season, part, excluded),
+    [],
+  )
 
   const applyMapping = async (anilistIds: number[] | null) => {
     const libraryKey = mappingSeason?.library_key || group.seasons[0]?.library_key
@@ -467,7 +475,7 @@ function Card({
             initialSeasonIndex={initialSeason}
             dispatch={dispatch}
             ruleBusy={ruleBusy}
-            onToggleExclusion={(season, part, excluded) => void toggleExclusion(season, part, excluded)}
+            onToggleExclusion={handleToggleExclusion}
             onCorrectMatch={openMapping}
           />
         )}

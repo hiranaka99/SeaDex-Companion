@@ -82,6 +82,7 @@ interface Props {
   initialSeasonIndex: number | null
   dispatch: Dispatch
   ruleBusy: string
+  /** Stable, as is `onCorrectMatch`: the seasons get them as they are, so a season whose view is unchanged skips its render. */
   onToggleExclusion: (season: ResultItem, part: string, excluded: boolean) => void
   /** Opens manual matching for one season, or for the whole title when given none. */
   onCorrectMatch: (season: ResultItem | null) => void
@@ -367,9 +368,8 @@ export default function TitleDetails({
                       view={seasonView}
                       dispatch={dispatch}
                       ruleBusy={ruleBusy}
-                      onToggleExclusion={(part, excluded) => onToggleExclusion(season, part, excluded)}
-                      onCorrectMatch={() => onCorrectMatch(season)}
-                      onCorrectTitleMatch={() => onCorrectMatch(null)}
+                      onToggleExclusion={onToggleExclusion}
+                      onCorrectMatch={onCorrectMatch}
                     />
                   )
                 })}
