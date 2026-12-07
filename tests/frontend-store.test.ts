@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
-import { waitForDownloadJob } from '../frontend/src/bulk-job-store.js'
+import { observeActiveDownloadJob, waitForDownloadJob, watchDownloadJob } from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
   controlDownload,
@@ -9,6 +9,7 @@ import {
   getDownloadSnapshot,
   getDownloadsBySeason,
   hasCancelableDownload,
+  observeActiveDownloads,
   refreshDownloads,
   reloadDownloads,
   subscribeDownloads,
@@ -1150,5 +1151,143 @@ test('a background refresh updates the bulk-cancel list in place and keeps the s
     )
   } finally {
     restore()
+  }
+})
+
+/** A fake browser clock: every timer the stores schedule, with its delay, run only when the test says so. */
+function fakeTimers() {
+  const pending = new Map<number, { callback: () => void; delay: number }>()
+  let next = 0
+  const window = {
+    setTimeout: (callback: () => void, delay = 0) => {
+      pending.set(++next, { callback, delay })
+      return next
+    },
+    clearTimeout: (id: number | undefined) => {
+      if (id !== undefined) pending.delete(id)
+    },
+    dispatchEvent: () => true,
+    addEventListener: () => {},
+  } as unknown as Window & typeof globalThis
+  return {
+    window,
+    /** The delays of the timers waiting now. */
+    delays: () => [...pending.values()].map(timer => timer.delay),
+    /** Runs every timer waiting now. */
+    runAll: () => {
+      const due = [...pending.values()]
+      pending.clear()
+      for (const timer of due) timer.callback()
+    },
+  }
+}
+
+test('the bulk-job store stops polling a finished job and restarts for a job the status reports running', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const done: DownloadJobStatus = {
+    id: 'done-job',
+    existing: [],
+    targets: [{ key: 'show-1', release: 0 }],
+    ok: true,
+    finished: true,
+    pending: [],
+    added: [unit],
+    failures: [],
+  }
+  const running: DownloadJobStatus = { ...done, id: 'other-tab-job', finished: false, pending: [unit], added: [] }
+  let jobs: Record<string, DownloadJobStatus> = { latest: done }
+  const paths: string[] = []
+  globalThis.fetch = async input => {
+    const path = String(input)
+    paths.push(path)
+    return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
+  }
+  const seen: string[] = []
+  const stop = watchDownloadJob(job => seen.push(`${job.id}:${job.finished}`))
+  try {
+    await settle()
+    assert.deepEqual(paths, ['/api/download-jobs/latest'])
+    assert.deepEqual(clock.delays(), [], 'A finished job is not polled again')
+
+    observeActiveDownloadJob(null)
+    observeActiveDownloadJob('done-job')
+    await settle()
+    assert.deepEqual(paths, ['/api/download-jobs/latest'], 'A status naming no new job asks nothing')
+
+    jobs = { 'other-tab-job': running }
+    observeActiveDownloadJob('other-tab-job')
+    await settle()
+    assert.deepEqual(paths.slice(1), ['/api/download-jobs/other-tab-job'], 'A job started elsewhere is followed')
+    assert.equal(clock.delays().length, 1, 'A running job is polled until it finishes')
+    observeActiveDownloadJob('other-tab-job')
+    await settle()
+    assert.equal(paths.length, 2, 'A status repeating the job followed asks nothing more')
+
+    jobs = { 'other-tab-job': { ...running, finished: true, pending: [], added: [unit] } }
+    clock.runAll()
+    await settle()
+    assert.deepEqual(seen.slice(-3), ['done-job:true', 'other-tab-job:false', 'other-tab-job:true'])
+    assert.deepEqual(clock.delays(), [], 'Polling stops again once the job finished')
+    assert.equal(paths.length, 3)
+  } finally {
+    stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('download polling backs off while nothing downloads and returns to its fast pace when the status reports one', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  let rows: DownloadProgress[] = [controlled('idle:done', { phase: 'complete', progress: 1, speed: 0 })]
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json({ ok: true, downloads: Object.fromEntries(rows.map(row => [row.record_id, row])) })
+  }
+  invalidateDownloadProgress()
+  const unsubscribe = subscribeDownloads(() => {})
+  try {
+    await settle()
+    assert.equal(reads, 1)
+    assert.deepEqual(clock.delays(), [30_000], 'With nothing downloading the next read waits the idle interval')
+
+    observeActiveDownloads({ count: 0, revision: 'r1' })
+    await settle()
+    assert.equal(reads, 1, 'A status reporting nothing new asks the clients nothing')
+    assert.deepEqual(clock.delays(), [30_000])
+
+    rows = [...rows, controlled('idle:sent')]
+    observeActiveDownloads({ count: 1, revision: 'r2' })
+    await settle()
+    assert.equal(reads, 2, 'A download reported active is read at once')
+    assert.deepEqual(clock.delays(), [3000], 'and followed at the fast pace')
+    clock.runAll()
+    await settle()
+    assert.equal(reads, 3)
+    assert.deepEqual(clock.delays(), [3000])
+
+    rows = [rows[0], controlled('idle:sent', { phase: 'complete', progress: 1, speed: 0 })]
+    observeActiveDownloads({ count: 0, revision: 'r3' })
+    await settle()
+    assert.equal(reads, 4, 'A changed ledger is read at once')
+    assert.deepEqual(clock.delays(), [30_000], 'Once nothing downloads, polling backs off again')
+
+    rows = [rows[0]]
+    observeActiveDownloads({ count: 0, revision: 'r4' })
+    await settle()
+    assert.equal(reads, 5, 'A removed download is noticed at once')
+    assert.equal(getDownloadSnapshot()['idle:sent'], undefined)
+    assert.deepEqual(clock.delays(), [30_000])
+  } finally {
+    unsubscribe()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+    invalidateDownloadProgress()
   }
 })

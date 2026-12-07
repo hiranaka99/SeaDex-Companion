@@ -455,6 +455,18 @@ export interface Status {
   webhook_scan: { queued: boolean; due_at: number | null; sources: Array<'sonarr' | 'radarr'> }
   /** Background Usenet availability sweep; absent or not running when idle. */
   usenet_prefetch?: UsenetPrefetchProgress
+  /** The app's downloads as the ledger knows them, read without asking the download clients. */
+  active_downloads?: ActiveDownloads
+  /** The bulk download job still running, from whichever tab or browser started it; null when none runs. */
+  active_download_job_id?: string | null
+}
+
+/** How many of the app's downloads are still on their way, and a revision of the download ledger. */
+export interface ActiveDownloads {
+  /** Downloads sent and not yet finished, paused, failed or gone: the ones whose progress still moves. */
+  count: number
+  /** Changes whenever a download is sent, changes phase, or is removed, so a reader can tell to read progress again. */
+  revision: string
 }
 
 export interface UsenetPrefetchProgress {

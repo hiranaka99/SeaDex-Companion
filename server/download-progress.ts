@@ -9,7 +9,8 @@ import type {
   DownloadImport,
   DownloadProgress,
 } from '../shared/download-contracts.js'
-import { cancelablePhase } from '../shared/download-contracts.js'
+import { cancelablePhase, movingPhase } from '../shared/download-contracts.js'
+import type { ActiveDownloads } from '../shared/contracts.js'
 import { cancelableDownloads } from '../shared/cancelable-downloads.js'
 import { arrInstances, parseLibraryKey } from '../shared/arr-instances.js'
 import {
@@ -17,6 +18,7 @@ import {
   downloadRecords,
   downloadRows,
   findDownloadRecord,
+  ledgerRevision,
   markDownloadRemoved,
   setDownloadNative,
   setDownloadPhase,
@@ -207,6 +209,18 @@ function isStaleUnobserved(record: OwnedDownloadRecord): boolean {
   if (record.last_phase || record.state !== 'accepted') return false
   const added = Date.parse(record.added_at)
   return Number.isFinite(added) && Date.now() - added > UNOBSERVED_GRACE_MS
+}
+
+/**
+ * The downloads still on their way, read from the ledger alone so a status poll never asks the clients. A sent
+ * download no read has seen yet counts while it is given time to appear; after that only a read can tell.
+ */
+export function activeDownloads(): ActiveDownloads {
+  let count = 0
+  for (const record of downloadRecords())
+    if (record.last_phase ? movingPhase(record.last_phase) : record.state === 'accepted' && !isStaleUnobserved(record))
+      count++
+  return { count, revision: ledgerRevision() }
 }
 
 interface ProgressRead {
