@@ -526,7 +526,8 @@ export type Dispatch = (command: Command) => Promise<boolean>
 export interface CardSnapshot {
   /** All a closed card shows: downloads still worth showing, and the one a control is running on. */
   downloads: { active: DownloadEntry[]; busy: string | null }
-  /** Null until Details first opens. Closing Details keeps the last view, without its prompt, for the way out. */
+  /** Null until Details first opens. Closing Details keeps the view last built, as it was but without its prompt, for
+   * the way out. */
   details: { seasons: Record<string, SeasonView> } | null
 }
 
@@ -820,6 +821,15 @@ function promptHolds(prompt: StoredPrompt, row: RowView): boolean {
   return true
 }
 
+/** The same view with the prompt's row no longer asking; every other season and row is the very object it was. */
+function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): CardSnapshot['details'] {
+  const season = details?.seasons[prompt.key]
+  const row = season?.rows[prompt.release]
+  if (!details || !season || !row?.prompt) return details
+  const rows = season.rows.map(each => (each === row ? { ...row, prompt: null } : each))
+  return { seasons: { ...details.seasons, [prompt.key]: { ...season, rows } } }
+}
+
 export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardInputs): ReleaseActions {
   let inputs = initial
   let detailsOpen = false
@@ -841,7 +851,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const listeners = new Set<() => void>()
   let stopDownloads: (() => void) | null = null
   let snapshot: CardSnapshot | null = null
-  let frozenDetails: CardSnapshot['details'] = null
+  /** The details last built while open, which closing keeps as they are for the way out. */
+  let details: CardSnapshot['details'] = null
   let grouped: CardDownloads | null = null
   /** The downloads the snapshot was built from. */
   let built: CardDownloads | null = null
@@ -1355,7 +1366,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const { active } = current
     snapshot = {
       downloads: { active, busy },
-      details: detailsOpen ? buildDetails() : frozenDetails,
+      details: detailsOpen ? (details = buildDetails()) : details,
     }
     return snapshot
   }
@@ -1536,8 +1547,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       stopRevision = ports.usenet.subscribe(onRevision)
     } else if (closed) {
       // Unanswered prompts end with Details; a running send settles and reports on its own.
+      if (prompt) details = withoutPrompt(details, prompt)
       prompt = null
-      frozenDetails = buildDetails()
       closeDetails()
     }
     const loads = reconcile()

@@ -1,4 +1,4 @@
-import { Suspense, type RefObject } from 'react'
+import { Suspense, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { SeasonStatus } from '../../../shared/season-status'
 import { type GroupedCard, type ResultItem } from '../types'
 import { detailsSeasonName, formatBytes } from '../utils'
@@ -20,10 +20,10 @@ export const POSTER_WIDTH = 230
 export const POSTER_HEIGHT = 345
 
 /** The id of a season's section in a title's Release details. */
-export const detailsSectionId = (titleId: string, index: number) => `${titleId}-season-${index}`
+const detailsSectionId = (titleId: string, index: number) => `${titleId}-season-${index}`
 
 /** Opens and scrolls to a season; `landing` narrows the landing to the release row it matches inside that season. */
-export function jumpToDetails(id: string, landing?: string) {
+function jumpToDetails(id: string, landing?: string) {
   const section = document.getElementById(id)
   const body = section?.closest<HTMLElement>('.anime-details-body')
   if (!section || !body) return
@@ -43,18 +43,23 @@ export function jumpToDetails(id: string, landing?: string) {
       if (parent instanceof HTMLDetailsElement) parent.open = true
     target = row
   }
-  window.requestAnimationFrame(() => {
-    const top = body.scrollTop + target.getBoundingClientRect().top - body.getBoundingClientRect().top
-    body.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-    target.focus({ preventScroll: true })
-    // A short tint marks where the jump landed, then fades instead of leaving a focus ring around the section.
-    target.classList.remove('details-landing')
-    // Reading offsetWidth forces a reflow so the animation restarts when the class is added again.
-    // oxlint-disable-next-line typescript/no-meaningless-void-operator -- the read is the side effect.
-    void target.offsetWidth
-    target.classList.add('details-landing')
-    target.addEventListener('animationend', () => target.classList.remove('details-landing'), { once: true })
-  })
+  window.requestAnimationFrame(() =>
+    landOn(body, target, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'),
+  )
+}
+
+/** Scrolls Details' body to `target` and moves focus there, marking where it landed. */
+function landOn(body: HTMLElement, target: HTMLElement, behavior: ScrollBehavior) {
+  const top = body.scrollTop + target.getBoundingClientRect().top - body.getBoundingClientRect().top
+  body.scrollTo({ top, behavior })
+  target.focus({ preventScroll: true })
+  // A short tint marks where the jump landed, then fades instead of leaving a focus ring around the section.
+  target.classList.remove('details-landing')
+  // Reading offsetWidth forces a reflow so the animation restarts when the class is added again.
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator -- the read is the side effect.
+  void target.offsetWidth
+  target.classList.add('details-landing')
+  target.addEventListener('animationend', () => target.classList.remove('details-landing'), { once: true })
 }
 
 interface Props {
@@ -73,6 +78,8 @@ interface Props {
   reviewingChanges: boolean
   onReviewChanges: (ids: string[]) => Promise<void>
   details: CardSnapshot['details']
+  /** The season a season badge opened Details on: it mounts expanded and is in view from the first frame. */
+  initialSeasonIndex: number | null
   dispatch: Dispatch
   ruleBusy: string
   onToggleExclusion: (season: ResultItem, part: string, excluded: boolean) => void
@@ -96,6 +103,7 @@ export default function TitleDetails({
   reviewingChanges,
   onReviewChanges,
   details,
+  initialSeasonIndex,
   dispatch,
   ruleBusy,
   onToggleExclusion,
@@ -153,11 +161,17 @@ export default function TitleDetails({
     .join(' · ')
   const manualMatch = group.seasons.some(season => season.mapping_override)
   const changeIds = unseenChanges.map(({ change }) => change.id)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  // Before the first paint, with the dialog already shown by its own layout effect, so there is no jump to watch.
+  useLayoutEffect(() => {
+    const section = initialSeasonIndex === null ? null : document.getElementById(sectionId(initialSeasonIndex))
+    if (section && bodyRef.current) landOn(bodyRef.current, section, 'auto')
+  }, [])
   const titleLink =
     'touch-target inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-accent-bright hover:bg-panel-raised hover:no-underline'
 
   return (
-    <Modal open labelledBy={titleId} onClose={onClose} className="overflow-clip bg-transparent p-0">
+    <Modal open labelledBy={titleId} onClose={onClose} ownBackdrop className="overflow-clip p-0">
       <div className={cx('details-backdrop absolute inset-0 bg-black/65', visible && 'details-backdrop-visible')} />
       <div
         className={cx(
@@ -267,7 +281,10 @@ export default function TitleDetails({
               </button>
             </header>
           </div>
-          <div className="anime-details-body app-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <div
+            ref={bodyRef}
+            className="anime-details-body app-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
+          >
             <div className="anime-details-content">
               <section className="details-verdict" data-quality={overview.kind} aria-label="Release quality summary">
                 <Icon name={PRECISE_ICONS[overview.kind]} size={20} className="details-verdict-icon shrink-0" />
@@ -339,14 +356,13 @@ export default function TitleDetails({
                 }
               >
                 {group.seasons.map((season, index) => {
-                  // Details render one pass before the store has seen them open; that pass lists no seasons.
                   const seasonView = details?.seasons[season.key]
                   if (!seasonView) return null
                   return (
                     <DetailsSeason
                       key={season.key}
                       sectionId={sectionId(index)}
-                      defaultOpen={seasonCount === 1 || decisionTargets.has(index)}
+                      defaultOpen={seasonCount === 1 || decisionTargets.has(index) || index === initialSeasonIndex}
                       r={season}
                       view={seasonView}
                       dispatch={dispatch}

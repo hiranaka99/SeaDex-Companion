@@ -21,7 +21,7 @@ import LibrarySizeChange from './LibrarySizeChange'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { STATUS_PRESENTATION } from '../status-presentation'
-import TitleDetails, { detailsSectionId, jumpToDetails, POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
+import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
 
 interface CardProps {
@@ -51,6 +51,8 @@ function Card({
 }: CardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsVisible, setDetailsVisible] = useState(false)
+  /** The season a season badge opened Details on; null when they opened on the title. */
+  const [initialSeason, setInitialSeason] = useState<number | null>(null)
   const [removeTarget, setRemoveTarget] = useState<DownloadEntry | null>(null)
   const [deleteFiles, setDeleteFiles] = useState(false)
   const [mappingOpen, setMappingOpen] = useState(false)
@@ -84,15 +86,37 @@ function Card({
     return watchOverflow(copy, setCopyOverflows)
   }, [group.title, titleKind])
 
-  const handleOpenDetails = useCallback(() => {
-    const open = () => {
-      setDetailsVisible(false)
-      setDetailsOpen(true)
-    }
-    // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
-    if (DetailsSeason.isReady()) open()
-    else DetailsSeason.ready().then(open, open)
-  }, [])
+  const {
+    view,
+    dispatch,
+    open: openReleaseActions,
+  } = useReleaseActions(group, config, {
+    notify: toast.show,
+    detailsOpen: detailsOpen && !closing.current,
+    confirmRemove: entry => {
+      setDeleteFiles(false)
+      setRemoveTarget(entry)
+    },
+  })
+
+  const openDetails = useCallback(
+    (season: number | null) => {
+      const open = () => {
+        // Details already on their way out finish closing; the store must not open under them.
+        if (closing.current) return
+        // In the same update as the details themselves, so their first render shows the seasons.
+        openReleaseActions()
+        setInitialSeason(season)
+        setDetailsVisible(false)
+        setDetailsOpen(true)
+      }
+      // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
+      if (DetailsSeason.isReady()) open()
+      else DetailsSeason.ready().then(open, open)
+    },
+    [openReleaseActions],
+  )
+  const handleOpenDetails = useCallback(() => openDetails(null), [openDetails])
 
   useEffect(() => {
     if (!active) {
@@ -104,14 +128,6 @@ function Card({
       onOpened?.()
     }
   }, [active, openRequested])
-  const { view, dispatch } = useReleaseActions(group, config, {
-    notify: toast.show,
-    detailsOpen: detailsOpen && !closing.current,
-    confirmRemove: entry => {
-      setDeleteFiles(false)
-      setRemoveTarget(entry)
-    },
-  })
 
   const seasonCount = group.seasons.length
   const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
@@ -149,7 +165,8 @@ function Card({
       setDetailsVisible(true)
       openFrame.current = null
     })
-    closeRef.current?.focus()
+    // Details opened on a season have already moved focus to it.
+    if (initialSeason === null) closeRef.current?.focus()
     return () => {
       document.body.style.overflow = previousOverflow
     }
@@ -157,12 +174,8 @@ function Card({
 
   // Stable while the card's seasons are, so its season badges skip the card's other updates.
   const handleSeasonSelect = useCallback(
-    (season: ResultItem) => {
-      const index = group.seasons.indexOf(season)
-      handleOpenDetails()
-      window.setTimeout(() => jumpToDetails(detailsSectionId(titleId, index)), 280)
-    },
-    [group.seasons, titleId, handleOpenDetails],
+    (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
+    [group.seasons, openDetails],
   )
   const openMapping = (season: ResultItem | null) => {
     setMappingSeason(season)
@@ -443,6 +456,7 @@ function Card({
             reviewingChanges={reviewingChanges}
             onReviewChanges={onReviewChanges}
             details={view.details}
+            initialSeasonIndex={initialSeason}
             dispatch={dispatch}
             ruleBusy={ruleBusy}
             onToggleExclusion={(season, part, excluded) => void toggleExclusion(season, part, excluded)}

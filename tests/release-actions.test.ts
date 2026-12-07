@@ -683,6 +683,26 @@ test('a prompt goes away once its question does: the release entered a client, o
   assert.equal(row(0).prompt, null)
 })
 
+test('closing Details keeps the view it showed, without rebuilding it, and clears only the open prompt', async () => {
+  const other = season([publicRelease], { key: 'other', title: 'Other' })
+  const prompted = season([{ ...publicRelease, ownership: 'verified' }, secondBest])
+  const { card, close } = await openCard(config('torrent_only'), [prompted, other])
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  const before = card.getSnapshot().details!
+  assert.equal(before.seasons.show.rows[0].prompt?.kind, 'redownload')
+
+  await close()
+  const after = card.getSnapshot().details!
+  assert.equal(after.seasons.other, before.seasons.other, 'A season without the prompt is the very view it was')
+  assert.equal(after.seasons.show.rows[1], before.seasons.show.rows[1], 'Rows beside the prompt are kept as they were')
+  assert.equal(after.seasons.show.rows[0].prompt, null, 'The prompt is gone from the view kept for the way out')
+  assert.deepEqual(
+    { ...after.seasons.show.rows[0], prompt: before.seasons.show.rows[0].prompt },
+    before.seasons.show.rows[0],
+    'The row that held the prompt is otherwise unchanged',
+  )
+})
+
 test('Try again repeats the NZB that failed only while that NZB can still be chosen', async () => {
   const world = memoryWorld({
     outcome: () => ({ kind: 'rejected', reason: 'SABnzbd refused it' }),
