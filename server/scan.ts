@@ -297,9 +297,10 @@ async function performScan(
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
-    // Reuse saved title matches and sequel IDs to refresh the library in 50-entry batches.
-    // Unknown titles still go through the normal title matching rules.
+    // Load the library's AniList metadata before its titles resolve: saved matches and chains, each new title's
+    // lookup, then every chain's sequels, all in 50-entry batches shared across titles.
     const warmIds: number[] = []
+    const warmOverrides: number[] = []
     const warmTitles: string[] = []
     for (const item of items) {
       const libraryKey = libraryItemKey(item)
@@ -311,13 +312,15 @@ async function performScan(
       }
       if (!needsAutomatic) continue
       const mappingId = rules.mappings[libraryKey]
-      if (mappingId) warmIds.push(mappingId)
+      if (mappingId) warmOverrides.push(mappingId)
       else warmTitles.push(item.title)
     }
-    if (warmIds.length || warmTitles.length) {
+    if (warmIds.length || warmOverrides.length || warmTitles.length) {
       stage = 'refreshing AniList metadata'
       setState({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm({ ids: warmIds, titles: warmTitles })
+      await anilist.warm({ ids: warmIds, overrides: warmOverrides, titles: warmTitles }, title =>
+        setState({ message: `Looking up on AniList: ${title}` }),
+      )
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
