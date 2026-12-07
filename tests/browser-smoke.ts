@@ -1168,6 +1168,16 @@ const select = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
+// The library's source and sort options render only while their popover is open: open it, choose, and close it again.
+const chooseViewOption = async (selector: string, value: string) => {
+  const trigger = `document.querySelector('.toolbar-view > button')`
+  await wait(trigger)
+  await evaluate(`${trigger}.getAttribute('aria-expanded') === 'true' || ${trigger}.click()`)
+  await wait(`document.querySelector(${JSON.stringify(selector)})`)
+  await select(selector, value)
+  await evaluate(`${trigger}.click()`)
+  await wait(`!document.querySelector(${JSON.stringify(selector)})`)
+}
 const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
@@ -1484,7 +1494,11 @@ try {
     await evaluate(
       `(() => { window.libraryMotionCalls = []; const original = Element.prototype.animate; Element.prototype.animate = function(frames, options) { if (this.matches('article[data-library-key]')) window.libraryMotionCalls.push({ key: this.dataset.libraryKey, frames, options }); return original.call(this, frames, options) }; window.restoreLibraryMotion = () => { Element.prototype.animate = original } })()`,
     )
-    await select('[aria-label="Sort library"]', 'title')
+    assert.ok(
+      await evaluate(`!document.querySelector('[aria-label="Sort library"], select[aria-label="Source"]')`),
+      'A closed popover leaves out its options',
+    )
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.ok(
       await evaluate(
@@ -1492,8 +1506,12 @@ try {
       ),
       'Sorting animates existing titles from their old positions',
     )
+    // Both choices in one opening of the popover, so the second interrupts the first reorder.
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
+    await wait(`document.querySelector('[aria-label="Sort library"]')`)
     await select('[aria-label="Sort library"]', 'recommended')
     await select('[aria-label="Sort library"]', 'title')
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
     await pause(320)
     assert.ok(
       await evaluate(
@@ -1522,7 +1540,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await pause(100)
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`window.libraryMotionCalls.some(call => call.frames[0].transform)`)
     await capture('library-motion-mobile')
     await evaluate(
@@ -1537,7 +1555,7 @@ try {
       'Changing the motion preference cancels movement immediately',
     )
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'title')
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.equal(
       await evaluate(`window.libraryMotionCalls.length`),
@@ -1546,7 +1564,7 @@ try {
     )
     await send('Emulation.setEmulatedMedia', { features: [] })
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await capture('library-motion-desktop')
     await evaluate(`window.restoreLibraryMotion()`)
     console.log(
@@ -3408,7 +3426,36 @@ try {
       'An obsolete acquisition does not block its replacement',
     )
     await key('Escape')
-    await wait(`!document.querySelector('dialog[open]')`)
+    await wait(`!document.querySelector('dialog')`)
+    // A card's dialogs exist only while open: each shows its content when opened and is gone once closed.
+    await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+    await wait(`document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`)
+    assert.ok(
+      await evaluate(
+        `(() => { const dialog = document.querySelector('dialog[open]'); return Boolean(dialog.querySelector('[aria-label="Release quality summary"] h3')?.textContent && dialog.querySelector('[aria-label="Anime links"]')?.textContent.includes('Correct match')) })()`,
+      ),
+      'Release details show the quality summary and the title links',
+    )
+    await click('Correct match')
+    await wait(
+      `document.querySelectorAll('dialog[open]').length === 2 && [...document.querySelectorAll('dialog[open]')].at(-1).querySelector('input')?.value === 'Example anime'`,
+    )
+    // Its own button, not Escape: dialogs opened without a real user gesture close together on one Escape.
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-label="Close"]').click()`,
+    )
+    await wait(
+      `document.querySelectorAll('dialog').length === 1 && document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`,
+    )
+    await evaluate(`document.querySelector('dialog[open] button[aria-label="Close details"]').click()`)
+    await wait(`!document.querySelector('dialog')`)
+    await evaluate(
+      `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
+    )
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Remove download from qBittorrent')`)
+    await click('Cancel')
+    await wait(`!document.querySelector('dialog')`)
+    console.log('PASS a card opens and closes Release details, manual match and a confirm dialog')
     await evaluate(
       `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
     )
@@ -3590,8 +3637,7 @@ try {
     preflightMode = 'enough'
     revision++
     await reload(`location.hash='anime'`)
-    await wait(`document.querySelector('select[aria-label="Source"]')`)
-    await select('select[aria-label="Source"]', 'Radarr')
+    await chooseViewOption('select[aria-label="Source"]', 'Radarr')
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
     await click('Bulk download')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { seasonParts } from '../../../shared/season-parts'
 import { partStatus, seasonStatus, type PartKind } from '../../../shared/season-status'
 import type { ResultItem } from '../types'
@@ -16,7 +17,8 @@ const TONES: Record<PartKind, { classes: string; color: string; icon: IconName }
   review: { classes: 'border-warn/45 bg-canvas-soft', color: 'var(--color-warn)', icon: 'search' },
 }
 
-export default function SeasonBadge({
+/** A season's chip; with `onSelect`, a button that hands its season to that handler. */
+function SeasonBadge({
   season,
   className,
   animeTitle = season.title,
@@ -25,7 +27,8 @@ export default function SeasonBadge({
   season: ResultItem
   className: string
   animeTitle?: string
-  onSelect?: () => void
+  /** Shared by all of a card's badges, so a stable handler lets an unchanged badge skip the card's updates. */
+  onSelect?: (season: ResultItem) => void
 }) {
   // One segment per part SeaDex lists releases for, in layout order; the season's own reading without any.
   const segments = seasonParts(season)
@@ -58,7 +61,7 @@ export default function SeasonBadge({
   const Tag = onSelect ? 'button' : 'span'
   return (
     <Tag
-      {...(onSelect ? { type: 'button' as const, onClick: onSelect } : {})}
+      {...(onSelect ? { type: 'button' as const, onClick: () => onSelect(season) } : {})}
       className={cx(
         badgeClass,
         onSelect && 'touch-target cursor-pointer transition-colors hover:border-accent-bright',
@@ -87,3 +90,5 @@ export default function SeasonBadge({
     </Tag>
   )
 }
+
+export default memo(SeasonBadge)

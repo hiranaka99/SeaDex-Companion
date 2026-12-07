@@ -193,7 +193,8 @@ function Popover({
           panelClassName,
         )}
       >
-        {children}
+        {/* A closed panel renders nothing inside it, so the library's other updates skip what it holds. */}
+        {open && children}
       </div>
     </div>
   )
