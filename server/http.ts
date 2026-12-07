@@ -2,7 +2,6 @@ import { errorMessage } from '../shared/errors.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import timers from 'node:timers/promises'
 import { log } from './logging.js'
-import { forgetSonarrApiRootOf } from './sonarr-api-roots.js'
 
 export const SEADEX = 'https://seadex.moe/api'
 export const ANILIST = 'https://graphql.anilist.co'
@@ -11,8 +10,32 @@ export const scanRequests = new AsyncLocalStorage<AbortSignal>()
 export const sleep = (milliseconds: number) =>
   timers.setTimeout(milliseconds, undefined, { signal: scanRequests.getStore() })
 
+/**
+ * Settles with `work`, or rejects with the signal's reason once `signal` (by default the scan's requests') aborts.
+ * The work itself goes on.
+ */
+export function untilCancelled<T>(work: Promise<T>, signal = scanRequests.getStore()): Promise<T> {
+  if (!signal) return work
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(signal.reason)
+    if (signal.aborted) return cancel()
+    signal.addEventListener('abort', cancel, { once: true })
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+  })
+}
+
 /** An HTTP response's status, as errors name it: `HTTP 404`. */
 export const httpStatus = (response: Response): string => `HTTP ${response.status}`
+
+/** An API request the API answered with an error status; its message names the status, as in `HTTP 404`. */
+export class ApiStatusError extends Error {
+  /** Whether the API answered HTTP 404. */
+  readonly notFound: boolean
+  constructor(response: Response, message = httpStatus(response)) {
+    super(message)
+    this.notFound = response.status === 404
+  }
+}
 
 export async function fetchWithTimeout(url: string, init: RequestInit = {}, timeout = 60_000): Promise<Response> {
   const timeoutSignal = AbortSignal.timeout(timeout)
@@ -20,10 +43,7 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
     Boolean(signal),
   )
   const signal = AbortSignal.any(signals)
-  const response = await fetch(url, { ...init, redirect: 'manual', signal })
-  // A Sonarr that no longer has the API version it advertised, as after an upgrade, is asked for it again.
-  if (response.status === 404) forgetSonarrApiRootOf(url)
-  return response
+  return fetch(url, { ...init, redirect: 'manual', signal })
 }
 
 /** What an API read takes: its URL, the API key, the request, and whether redirects to the same origin are followed. */
@@ -69,7 +89,7 @@ async function apiRequest(
     }
     if (!response.ok) {
       log('ERROR', `API ${url} → HTTP ${response.status}`)
-      throw new Error(`HTTP ${response.status}`)
+      throw new ApiStatusError(response)
     }
     return await response.json()
   } catch (error) {

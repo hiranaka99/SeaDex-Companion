@@ -1,10 +1,10 @@
 import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
-import { beginScan, endScan, getState, setState } from './scan-state.js'
+import { beginScan, endScan, getState, setState, trackPostScan } from './scan-state.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import { beginScanResults, committedResults, discardPublishedResults, loadResultSettings } from './current-results.js'
+import { beginScanResults, committedResults, discardScanResults, loadResultSettings } from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
@@ -152,6 +152,20 @@ let postScanWork = { tags: Promise.resolve(), notifications: Promise.resolve() }
 /** Resolves once the last scan's status tags and notifications are done. */
 export async function postScanSettled(): Promise<void> {
   await Promise.all([postScanWork.tags, postScanWork.notifications])
+}
+
+/**
+ * Resolves true once no scan runs and no scan's status tags or notifications are in flight, or false as soon as a
+ * scan is found running, before or after the wait.
+ */
+export async function scansIdle(): Promise<boolean> {
+  for (;;) {
+    if (getState().running) return false
+    const work = postScanWork
+    await Promise.all([work.tags, work.notifications])
+    // A whole scan may have run during the wait: its own status tags and notifications are waited for in turn.
+    if (work === postScanWork && !getState().running) return true
+  }
 }
 
 /** Resolves when `work` is done, or rejects as soon as the scan is cancelled. */
@@ -387,25 +401,31 @@ async function performScan(
     const warmIds: number[] = []
     const warmOverrides: number[] = []
     const warmTitles: string[] = []
+    // The seasons each chain must reach, so a recent chain missing a new Sonarr season is refreshed with the rest.
+    const warmSeasons = new Map<string | number, number[]>()
     for (const item of items) {
       const libraryKey = libraryItemKey(item)
-      let needsAutomatic = false
+      const requiredSeasons: number[] = []
       for (const season of Object.keys(item.seasons).map(Number)) {
         const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
         if (ids) warmIds.push(...ids)
-        else needsAutomatic = true
+        else requiredSeasons.push(season)
       }
-      if (!needsAutomatic) continue
+      if (!requiredSeasons.length) continue
       const mappingId = rules.mappings[libraryKey]
       if (mappingId) warmOverrides.push(mappingId)
       else warmTitles.push(item.title)
+      const chainKey = mappingId || item.title
+      warmSeasons.set(chainKey, [...(warmSeasons.get(chainKey) ?? []), ...requiredSeasons])
     }
     if (warmIds.length || warmOverrides.length || warmTitles.length) {
       stage = 'refreshing AniList metadata'
       setState({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm({ ids: warmIds, overrides: warmOverrides, titles: warmTitles }, title =>
-        setState({ message: `Looking up on AniList: ${title}` }),
+      await anilist.warm(
+        { ids: warmIds, overrides: warmOverrides, titles: warmTitles, requiredSeasons: warmSeasons },
+        (title, done, total) => setState({ message: `Looking up on AniList: ${title}`, progress: done, total }),
       )
+      setState({ progress: 0, total: items.length })
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
@@ -526,6 +546,8 @@ async function performScan(
           }
         })()
     postScanWork = { tags: tagsWritten, notifications: notified }
+    // Cancelling after the scan unlocks still stops them.
+    trackPostScan(controller, Promise.all([tagsWritten, notified]))
     const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
@@ -543,7 +565,7 @@ async function performScan(
     const cancelled = controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
     const message = errorMessage(error)
     const outcome = cancelled ? 'cancelled' : 'failed'
-    discardPublishedResults()
+    discardScanResults()
     if (cancelled) {
       log('INFO', `Scan cancelled while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s`)
       setState({ ...previousState, running: true, cancelled: true, error: null, message: 'Scan cancelled' })

@@ -5,6 +5,7 @@ import { boundedMemo } from '../shared/bounded-memo.js'
 import {
   CREDITLESS,
   FILE_NAME_MEMO_LIMIT,
+  PATH_SEPARATOR,
   VIDEO_FILE,
   episodeFromFilename,
   episodeTitle,
@@ -22,9 +23,6 @@ export interface EpisodeFile {
 
 /** Folders of bonus content; their files are never regular episodes, whatever numbers their names carry. */
 const EXTRAS_FOLDER = /^(?:extras?|specials?|bonus(?:es)?|nc(?:op|ed)?s?|menus?)$/i
-
-/** The separator of a path's folders. */
-const PATH_SEPARATOR = /[\\/]/
 
 const inExtrasFolder = (name: string): boolean =>
   name

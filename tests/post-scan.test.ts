@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
+import type { ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
+import { configRoutes } from '../server/config-routes.js'
+import { HttpError } from '../server/http-error.js'
+import { scanRequests } from '../server/http.js'
+import { routeTable } from '../server/router.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, postScanSettled, type ScanDependencies } from '../server/scan.js'
 import { readLogTail } from '../server/logging.js'
@@ -244,3 +250,43 @@ test('Discord messages are spaced out, with no pause after the last one', async 
     globalThis.fetch = original
   }
 })
+
+test('cancelling after a scan unlocks stops its status tags and notifications', () =>
+  withScanState(async () => {
+    /** Post-scan work that runs until the scan's requests are cancelled, as a request through the HTTP client does. */
+    const untilCancelled = () =>
+      new Promise<never>((_resolve, reject) => {
+        const signal = scanRequests.getStore()
+        signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      })
+    const service = scanFixture({ syncArrTags: untilCancelled, autoNotifyNew: untilCancelled })
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(getState().running, false, 'The scan unlocked')
+    assert.equal(cancelScan(), true, 'The status tags and notifications can still be cancelled')
+    await postScanSettled()
+    const log = readLogTail()
+    assert.ok(log.some(line => line.includes('Status tags were cancelled')))
+    assert.ok(log.some(line => line.includes('Scan results were saved, but notifications were cancelled')))
+    assert.equal(cancelScan(), false, 'Nothing is left to cancel')
+  }))
+
+test('removing status tags waits for the last scan, and refuses when a scan starts meanwhile', () =>
+  withScanState(async () => {
+    const tags = deferred()
+    await scanFixture({ syncArrTags: () => tags.promise }).run(DEFAULT_CONFIG)
+    const response = { writeHead: () => {}, end: () => {} } as unknown as ServerResponse
+    const url = new URL('http://companion.test/api/arr-tags/remove')
+    const answer = routeTable(configRoutes)
+      .match('POST', url.pathname)!
+      .route.handle({ request: Readable.from([]) as never, response, url, params: [] })
+    const refused = assert.rejects(Promise.resolve(answer), (error: unknown) => {
+      assert.ok(error instanceof HttpError)
+      assert.equal(error.status, 409)
+      return true
+    })
+    await idle()
+    // A scan starts while the route waits for the last scan's status tags.
+    setState({ running: true })
+    tags.resolve()
+    await refused
+  }))

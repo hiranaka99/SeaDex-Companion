@@ -1,7 +1,7 @@
 import { api } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { arrApiBase } from './library.js'
+import { withArrApi } from './library.js'
 import { configuredArrInstances, parseLibraryKey, type ArrInstance } from '../shared/arr-instances.js'
 import { loadConfig } from './config.js'
 import {
@@ -15,6 +15,7 @@ import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
+import { addToList } from '../shared/maps.js'
 
 /** Time Sonarr or Radarr gets to notice a finished download before its absence from the queue means anything. */
 const GRACE_MS = 2 * 60_000
@@ -172,13 +173,9 @@ export interface ArrQueueItem {
 
 /** The download queue of one Sonarr or Radarr instance, including downloads it could not match to a title. */
 export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[]> {
-  const base = await arrApiBase(instance)
   const unknown = instance.kind === 'sonarr' ? 'includeUnknownSeriesItems' : 'includeUnknownMovieItems'
-  const data = (await api(
-    `${base}/queue?page=1&pageSize=1000&${unknown}=true`,
-    instance.key,
-    {},
-    instance.kind === 'sonarr',
+  const data = (await withArrApi(instance, base =>
+    api(`${base}/queue?page=1&pageSize=1000&${unknown}=true`, instance.key, {}, instance.kind === 'sonarr'),
   )) as JsonObject
   const records: JsonObject[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
   return records.map(record => {
@@ -302,9 +299,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
     if (!instance) continue
-    const records = byInstance.get(instance)
-    if (records) records.push(record)
-    else byInstance.set(instance, [record])
+    addToList(byInstance, instance, record)
   }
   // The downloads each instance still has in its queue window; the instances with any are read together.
   const watchedBy = new Map<ArrInstance, OwnedDownloadRecord[]>()

@@ -72,16 +72,25 @@ export function createCatalogClient(
 export const loadCatalogPage = createCatalogClient()
 
 /**
- * What tells whether SeaDex's catalog changed: the latest time any entry was updated and how many entries it lists.
- * An entry added, removed or edited changes one of them.
+ * What tells whether one PocketBase collection changed: the latest time any of its records was updated and how many
+ * it holds. A record added, removed or edited changes one of them.
  */
-export interface CatalogFreshness {
+export interface CollectionFreshness {
   updated: string
   count: number
 }
 
-/** The freshness of a catalog as PocketBase gives it, or undefined when the answer does not say. */
-export function readFreshness(updated: unknown, count: unknown): CatalogFreshness | undefined {
+/** The SeaDex collections a catalog is read from: the entries, and the torrents they list, which live apart. */
+export type CatalogCollection = 'entries' | 'torrents'
+
+/**
+ * What tells whether SeaDex's catalog changed: the freshness of its entries and of its torrents. A torrent can be
+ * edited, added or removed without its entry being updated, so the entries alone do not tell.
+ */
+export type CatalogFreshness = Record<CatalogCollection, CollectionFreshness>
+
+/** The freshness of a collection as PocketBase gives it, or undefined when the answer does not say. */
+export function readFreshness(updated: unknown, count: unknown): CollectionFreshness | undefined {
   return typeof updated === 'string' && updated && Number.isSafeInteger(count) && Number(count) >= 0
     ? { updated, count: Number(count) }
     : undefined
@@ -91,13 +100,14 @@ export function readFreshness(updated: unknown, count: unknown): CatalogFreshnes
 const FRESHNESS_TIMEOUT = 15_000
 
 /**
- * Asks SeaDex for its catalog's freshness with a single request: the most recently updated entry, and the entry
- * count PocketBase gives with it. It is tried once, as a failure only means the catalog is downloaded.
+ * Asks SeaDex for the freshness of one of its catalog's collections with a single request: the most recently updated
+ * record, and the record count PocketBase gives with it. It is tried once, as a failure only means the catalog is
+ * downloaded.
  */
 export function createCatalogFreshness(dependencies: { fetch?: typeof fetchWithTimeout } = {}) {
   const transport = dependencies.fetch ?? fetchWithTimeout
-  return async function checkFreshness(): Promise<CatalogFreshness> {
-    const url = `${SEADEX}/collections/entries/records?page=1&perPage=1&sort=-updated&fields=updated`
+  return async function checkFreshness(collection: CatalogCollection): Promise<CollectionFreshness> {
+    const url = `${SEADEX}/collections/${collection}/records?page=1&perPage=1&sort=-updated&fields=updated`
     const response = await transport(url, {}, FRESHNESS_TIMEOUT)
     if (!response.ok) {
       await response.body?.cancel()
@@ -105,7 +115,7 @@ export function createCatalogFreshness(dependencies: { fetch?: typeof fetchWithT
     }
     const data: JsonObject = await response.json()
     const freshness = readFreshness(data?.items?.[0]?.updated, data?.totalItems)
-    if (!freshness) throw new Error('the answer gives no latest update and entry count')
+    if (!freshness) throw new Error(`the ${collection} answer gives no latest update and record count`)
     return freshness
   }
 }

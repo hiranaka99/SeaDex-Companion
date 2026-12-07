@@ -273,25 +273,39 @@ test('catalog cancellation interrupts an in-flight request without retrying', as
   }
 })
 
+/** What the fixture SeaDex holds: the update time of each entry and of each torrent, which live apart. */
+interface SeaDexState {
+  updated: string[]
+  torrents?: string[]
+  /** An answer to the freshness query of a collection, instead of the one the state gives. */
+  freshness?: (collection: string) => Response | undefined
+}
+
 /**
- * SeaDex as its API answers: catalog pages of two entries each, and the freshness query, which sorts the entries by
- * their latest update and gives their count. Each request is counted as a page or a freshness check.
+ * SeaDex as its API answers: catalog pages of two entries each, and the freshness query of the entries or the
+ * torrents collection, which sorts its records by their latest update and gives their count. Each request is counted
+ * as a page or as the freshness check of its collection.
  */
-function seadexApi(state: { updated: string[]; freshness?: () => Response }) {
+function seadexApi(state: SeaDexState) {
   const requests: string[] = []
   const fetch: typeof fetchWithTimeout = async url => {
-    const params = new URL(url).searchParams
+    const { pathname, searchParams: params } = new URL(url)
     if (params.get('sort') === '-updated') {
-      requests.push('freshness')
-      if (state.freshness) return state.freshness()
+      const collection = pathname.split('/').at(-2)!
+      requests.push(`${collection} freshness`)
+      const answer = state.freshness?.(collection)
+      if (answer) return answer
       assert.equal(params.get('perPage'), '1')
-      const latest = [...state.updated].sort().at(-1)
+      assert.equal(params.get('fields'), 'updated')
+      const records = collection === 'torrents' ? (state.torrents ?? state.updated) : state.updated
+      assert.ok(collection === 'entries' || collection === 'torrents', collection)
+      // As PocketBase answers (checked against seadex.moe): the latest record's update and the collection's count.
       return Response.json({
+        items: [{ updated: [...records].sort().at(-1) }],
         page: 1,
         perPage: 1,
-        totalItems: state.updated.length,
-        totalPages: state.updated.length,
-        items: [{ updated: latest }],
+        totalItems: records.length,
+        totalPages: records.length,
       })
     }
     const page = Number(params.get('page'))
@@ -320,27 +334,33 @@ const SEADEX_UPDATES = ['2026-11-01 10:00:00.000Z', '2026-12-06 20:58:40.308Z', 
 test('a catalog SeaDex has not changed since it was loaded is reused after one freshness check', async () => {
   const seadex = seadexApi({ updated: SEADEX_UPDATES })
   const loaded = await seadexBest(seadex.options)
-  assert.deepEqual(seadex.requests.sort(), ['page 1', 'page 2'], 'The first load downloads every page')
+  assert.deepEqual(
+    seadex.requests,
+    ['torrents freshness', 'page 1', 'page 2'],
+    'The first load reads the torrents freshness before it downloads every page',
+  )
   seadex.requests.length = 0
   const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
-  assert.deepEqual(seadex.requests, ['freshness'])
+  assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness'])
   assert.equal(reloaded, loaded, 'The held catalog is the result')
 })
 
-test('a catalog is downloaded again once SeaDex updated an entry or the entry count changed', async () => {
-  const changes: Array<[string, (updated: string[]) => void]> = [
-    ['an entry updated', updated => (updated[0] = '2026-12-07 09:00:00.000Z')],
-    ['an entry added with an older update', updated => updated.push('2025-01-01 00:00:00.000Z')],
-    ['an entry removed', updated => updated.splice(2, 1)],
+test('a catalog is downloaded again once SeaDex changed an entry or a torrent, or either count changed', async () => {
+  const changes: Array<[string, (state: Required<Pick<SeaDexState, 'updated' | 'torrents'>>) => void]> = [
+    ['an entry updated', ({ updated }) => (updated[0] = '2026-12-07 09:00:00.000Z')],
+    ['an entry added with an older update', ({ updated }) => updated.push('2025-01-01 00:00:00.000Z')],
+    ['an entry removed', ({ updated }) => updated.splice(2, 1)],
+    ['a torrent edited without its entry', ({ torrents }) => (torrents[0] = '2026-12-07 09:00:00.000Z')],
+    ['a torrent removed without its entry', ({ torrents }) => torrents.splice(2, 1)],
   ]
   for (const [change, apply] of changes) {
-    const state = { updated: [...SEADEX_UPDATES] }
+    const state = { updated: [...SEADEX_UPDATES], torrents: [...SEADEX_UPDATES] }
     const seadex = seadexApi(state)
     const loaded = await seadexBest(seadex.options)
-    apply(state.updated)
+    apply(state)
     seadex.requests.length = 0
     const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
-    assert.deepEqual(seadex.requests.slice(0, 2), ['freshness', 'page 1'], change)
+    assert.deepEqual(seadex.requests.slice(0, 3), ['entries freshness', 'torrents freshness', 'page 1'], change)
     assert.notEqual(reloaded, loaded, change)
     assert.deepEqual(
       [...reloaded.keys()],
@@ -350,7 +370,7 @@ test('a catalog is downloaded again once SeaDex updated an entry or the entry co
     // The downloaded catalog is checked against SeaDex as it is now, so nothing more is downloaded next time.
     seadex.requests.length = 0
     assert.equal(await seadexBest({ ...seadex.options, previous: reloaded }), reloaded, change)
-    assert.deepEqual(seadex.requests, ['freshness'], change)
+    assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness'], change)
   }
 })
 
@@ -374,15 +394,17 @@ test('a freshness check that fails downloads the catalog as before, without fail
     ['an answer without an entry', () => Response.json({ totalItems: 0, items: [] })],
   ]
   for (const [failure, freshness] of failures) {
-    const state: Parameters<typeof seadexApi>[0] = { updated: SEADEX_UPDATES }
-    const seadex = seadexApi(state)
-    const loaded = await seadexBest(seadex.options)
-    state.freshness = freshness
-    seadex.requests.length = 0
-    const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
-    assert.deepEqual(seadex.requests.sort(), ['freshness', 'page 1', 'page 2'], failure)
-    assert.notEqual(reloaded, loaded, failure)
-    assert.deepEqual([...reloaded.keys()], [1, 2, 3], failure)
+    for (const failing of ['entries', 'torrents']) {
+      const state: SeaDexState = { updated: SEADEX_UPDATES }
+      const seadex = seadexApi(state)
+      const loaded = await seadexBest(seadex.options)
+      state.freshness = collection => (collection === failing ? freshness() : undefined)
+      seadex.requests.length = 0
+      const reloaded = await seadexBest({ ...seadex.options, previous: loaded })
+      assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness', 'page 1', 'page 2'], failure)
+      assert.notEqual(reloaded, loaded, `${failure} of the ${failing}`)
+      assert.deepEqual([...reloaded.keys()], [1, 2, 3], failure)
+    }
   }
 })
 
@@ -394,13 +416,17 @@ test('a catalog whose pages give no update times or count is never taken as curr
       requests.push('page')
       return { totalPages: 1, items: [{ alID: 1 }] }
     },
-    checkFreshness: async () => {
-      requests.push('freshness')
+    checkFreshness: async collection => {
+      requests.push(`${collection} freshness`)
       return { updated: SEADEX_UPDATES[1], count: 1 }
     },
     previous: loaded,
   })
-  assert.deepEqual(requests, ['page'], 'Nothing can tell it is current, so it is not asked')
+  assert.deepEqual(
+    requests,
+    ['torrents freshness', 'page'],
+    'Nothing can tell the entries are current, so they are not asked; the torrents are, for the download',
+  )
   assert.notEqual(reloaded, loaded)
 })
 
@@ -447,21 +473,25 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
     assert.equal(getState().error, null)
     const first = currentResults().results
     assert.equal(first[0]?.url, 'https://seadex.moe/2/', 'The title is judged against its SeaDex entry')
-    assert.deepEqual(seadex.requests.sort(), ['page 1', 'page 2'])
+    assert.deepEqual(seadex.requests, ['torrents freshness', 'page 1', 'page 2'])
 
     seadex.requests.length = 0
     clock += 5 * 60_000
     await service.run(DEFAULT_CONFIG)
     assert.equal(getState().error, null)
-    assert.deepEqual(seadex.requests, ['freshness'], 'The unchanged catalog is not downloaded again')
+    assert.deepEqual(
+      seadex.requests,
+      ['entries freshness', 'torrents freshness'],
+      'The unchanged catalog is not downloaded again',
+    )
     assert.deepEqual(currentResults().results, first, 'The scan gives the same results')
 
     seadex.requests.length = 0
     clock += 11 * 60_000
     await service.run(DEFAULT_CONFIG)
     assert.deepEqual(
-      seadex.requests.sort(),
-      ['page 1', 'page 2'],
+      seadex.requests,
+      ['torrents freshness', 'page 1', 'page 2'],
       'A catalog loaded 16 minutes ago is no longer held, so it is downloaded',
     )
   } finally {

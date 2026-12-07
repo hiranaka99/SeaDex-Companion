@@ -20,7 +20,7 @@ const { addDownloadRecord, downloadRecords, downloadRows, migrateOwnedDownloads,
   await import('../server/download-store.js')
 const { findAcquisitionRecord } = await import('./support/ledger.js')
 const { setState } = await import('../server/scan-state.js')
-const { beginScanResults, discardPublishedResults, resultsRevision } = await import('../server/current-results.js')
+const { beginScanResults, discardScanResults, resultsRevision } = await import('../server/current-results.js')
 
 const LEDGER_FILE = join(DATA_DIR, 'owned_downloads.json')
 function preserveFiles(files: string[], action: () => void) {
@@ -221,5 +221,5 @@ test('result revisions change for new results but stay stable for status-only up
   assert.equal(resultsRevision(), revision)
   scan.add([{ key: 'second' }])
   assert.notEqual(resultsRevision(), revision)
-  discardPublishedResults()
+  discardScanResults()
 })

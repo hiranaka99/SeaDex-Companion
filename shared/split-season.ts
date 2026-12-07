@@ -8,6 +8,7 @@ import type { EstimatableRelease } from './download-estimate.js'
 import { releaseForbidden, torrentHashes } from './download-plan.js'
 import { releaseOwned } from './release-ownership.js'
 import { releaseIdentity } from './releases.js'
+import { addToList, getOrCreate } from './maps.js'
 
 /**
  * Every torrent a release lists: those its season scope takes files of, and the release's other torrents, which a
@@ -76,17 +77,10 @@ interface Listing<T extends SplitResult> {
 function splitListings<T extends SplitResult>(results: T[]) {
   const seasonsByLibrary = new Map<string, T[]>()
   for (const result of results) {
-    if (!result.library_key || result.season === null) continue
-    const seasons = seasonsByLibrary.get(result.library_key)
-    if (seasons) seasons.push(result)
-    else seasonsByLibrary.set(result.library_key, [result])
+    if (result.library_key && result.season !== null) addToList(seasonsByLibrary, result.library_key, result)
   }
   const identities = new WeakMap<Release, string>()
-  const identity = (release: Release): string => {
-    let known = identities.get(release)
-    if (known === undefined) identities.set(release, (known = wholeReleaseIdentity(release)))
-    return known
-  }
+  const identity = (release: Release): string => getOrCreate(identities, release, () => wholeReleaseIdentity(release))
   // Each season's first listing of every whole release it lists.
   const positions = new WeakMap<T, Map<string, number>>()
   const position = (result: T, wanted: string): number => {

@@ -3,7 +3,7 @@ import type { PartOutcome } from '../shared/contracts.js'
 import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { releaseComparison, sameRelease } from '../shared/releases.js'
-import { trackerCoverage } from '../shared/send-routes.js'
+import { trackerCoverage, trackerKey } from '../shared/send-routes.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
 import type { AssessmentSettings } from './assessment.js'
 import { partOwnership, type PartHoldings } from './part-ownership.js'
@@ -218,22 +218,17 @@ const excluded = (candidate: ScopedCandidate, release: Partial<ReleaseCandidate>
   release: { ...candidate.release, ...release },
 })
 
-/** A group or tracker name as the preferences compare it: trimmed and in lower case. A missing name is empty. */
-const nameKey = (name: unknown): string =>
-  String(name || '')
-    .trim()
-    .toLowerCase()
-
 /** Why the saved preferences never target a candidate, judged on what its part takes of it; undefined when they allow it. */
 type PreferenceExclusion = (candidate: ScopedCandidate) => string | undefined
 
 /** The preferences' exclusion, with their ignored groups and trackers read once for every candidate it judges. */
 function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusion {
-  const groups = new Set(preferences.ignored_groups.map(nameKey))
-  const trackers = new Set(preferences.ignored_trackers.map(nameKey))
+  // Group names compare as release groups do, and trackers as trackers are matched. A missing name is empty.
+  const groups = new Set(preferences.ignored_groups.map(group => groupKey(group || '')))
+  const trackers = new Set(preferences.ignored_trackers.map(trackerKey))
   return ({ release, facts }) => {
-    if (groups.has(nameKey(release.releaseGroup))) return 'Ignored release group'
-    if (trackers.has(nameKey(release.tracker))) return 'Ignored tracker'
+    if (groups.has(groupKey(release.releaseGroup || ''))) return 'Ignored release group'
+    if (trackers.has(trackerKey(release.tracker))) return 'Ignored tracker'
     if (preferences.max_episode_gb > 0 && facts.episode_bytes > preferences.max_episode_gb * 1024 ** 3)
       return `Over ${preferences.max_episode_gb} GB per episode`
     return undefined

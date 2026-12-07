@@ -5,6 +5,7 @@
 import type { ChainEntry, ChainPart, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
 import { regularEpisodes, type EpisodeAnchor, type EpisodeRef } from './episode-map.js'
 import { seriesEpisodes } from './library.js'
+import { addToList, getOrCreate } from '../shared/maps.js'
 
 /** The user's manual match of one Sonarr season: the AniList IDs chosen, and their entry once AniList has it. */
 export interface SeasonMatch {
@@ -406,10 +407,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   // Each season's own episodes in episode order: of Sonarr's season of specials, its specials.
   const bySeason = new Map<number, SonarrEpisode[]>()
   for (const episode of episodes) {
-    if (!(episode.episode > 0)) continue
-    const own = bySeason.get(episode.season)
-    if (own) own.push(episode)
-    else bySeason.set(episode.season, [episode])
+    if (episode.episode > 0) addToList(bySeason, episode.season, episode)
   }
   for (const own of bySeason.values()) own.sort((left, right) => left.episode - right.episode)
   const ownEpisodes = (season: number) => bySeason.get(season) ?? []
@@ -430,14 +428,8 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     item.arr === 'Sonarr' ? leadingSpecials(specialsByAbsolute, ownEpisodes(season), anilistEpisodes).length : 0
   // The unbroken seasons are aligned once with each chain they are resolved against, however many seasons are.
   const alignments = new Map<ChainEntry[], Map<number, AlignedSeason>>()
-  const alignment = (entries: ChainEntry[]) => {
-    let aligned = alignments.get(entries)
-    if (!aligned) {
-      aligned = alignSeasons(unbroken.map(count), entries, leadingOf)
-      alignments.set(entries, aligned)
-    }
-    return aligned
-  }
+  const alignment = (entries: ChainEntry[]) =>
+    getOrCreate(alignments, entries, () => alignSeasons(unbroken.map(count), entries, leadingOf))
   const resolve = (season: number, entries: ChainEntry[]) =>
     resolveSeason(shown, unbroken, count, season, entries, alignment)
   const automatic = shownSeasons.every(season => matches.has(season))
