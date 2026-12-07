@@ -16,7 +16,13 @@ import {
   type SelectionInput,
   type UsenetAvailabilityResult,
 } from '../frontend/src/api.js'
-import type { ResultItem } from '../frontend/src/types.js'
+import type { ResultItem, Status } from '../frontend/src/types.js'
+import {
+  getStatusUpdatedAt,
+  keepUnchangedStatus,
+  publishStatusUpdatedAt,
+  subscribeStatusUpdatedAt,
+} from '../frontend/src/status-poll.js'
 import { setImmediate as settle } from 'node:timers/promises'
 import {
   availabilityKey,
@@ -682,4 +688,60 @@ test('a row-level refresh failure warns without replacing successful cached hash
     assert.equal(row.checked_at, '2026-11-18T10:00:00.000Z')
     assert.equal(timers.size, 0)
   })
+})
+
+const polledStatus = (): Status => ({
+  results_revision: 'r1',
+  running: true,
+  progress: 3,
+  total: 10,
+  message: 'Scanning Show',
+  error: null,
+  cancelled: false,
+  trigger: 'manual',
+  source_errors: { sonarr: 'Timed out' },
+  last_run: '2026-12-01T10:00:00.000Z',
+  next_check: 1_800_000_000,
+  webhook_scan: { queued: false, due_at: null, sources: ['sonarr'] },
+  usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 0, total: 2 } },
+})
+
+test('a status poll that reports no change keeps the status already shown', () => {
+  const shown = polledStatus()
+  assert.equal(keepUnchangedStatus(shown, polledStatus()), shown)
+})
+
+test('a status poll that reports any change replaces the status shown', () => {
+  const shown = polledStatus()
+  const changes: Partial<Status>[] = [
+    { progress: 4 },
+    { message: 'Scanning Other' },
+    { source_errors: {} },
+    { source_errors: { sonarr: 'Refused' } },
+    { webhook_scan: { queued: true, due_at: null, sources: ['sonarr'] } },
+    { webhook_scan: { queued: false, due_at: null, sources: ['sonarr', 'radarr'] } },
+    { usenet_prefetch: undefined },
+    { usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 1, total: 2 } } },
+    { settings_changed: true },
+  ]
+  for (const change of changes) {
+    const next = { ...polledStatus(), ...change }
+    assert.equal(keepUnchangedStatus(shown, next), next, `${JSON.stringify(change)} must replace the status`)
+  }
+})
+
+test('the time of the last answered status poll reaches only its own readers', () => {
+  const seen: (Date | null)[] = []
+  const unsubscribe = subscribeStatusUpdatedAt(() => seen.push(getStatusUpdatedAt()))
+  try {
+    const answered = new Date('2026-12-07T09:30:00.000Z')
+    publishStatusUpdatedAt(answered)
+    assert.deepEqual(seen, [answered])
+    unsubscribe()
+    publishStatusUpdatedAt(new Date('2026-12-07T09:30:10.000Z'))
+    assert.equal(seen.length, 1, 'An unsubscribed reader hears nothing more')
+    assert.deepEqual(getStatusUpdatedAt(), new Date('2026-12-07T09:30:10.000Z'))
+  } finally {
+    unsubscribe()
+  }
 })

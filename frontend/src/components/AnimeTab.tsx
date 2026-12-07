@@ -1,6 +1,7 @@
 import { libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -14,7 +15,8 @@ import {
 } from 'react'
 import { type ResultItem, type Config, type Status, type GroupedCard, type LibraryFilterRequest } from '../types'
 import { browserSendRoutes } from '../send-routes'
-import { groupResults, seasonLabel, cardSizeDelta, formatBytes, upgradeSummary } from '../utils'
+import { groupResults, formatBytes } from '../utils'
+import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../library-view'
 import { STATUS_LABEL } from '../../../shared/season-status'
 
 import { displayDateTime, displayTimeAgo } from '../datetime'
@@ -30,9 +32,8 @@ import BulkScopeSelector from './BulkScopeSelector'
 import { useLibraryMotion } from '../useLibraryMotion'
 import { useBulkActions } from '../useBulkActions'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
-import { groupReleaseChanges, latestReleaseChange } from '../release-changes'
+import { groupReleaseChanges } from '../release-changes'
 import { preferencesAreDefault } from '../../../shared/settings'
-import { wantedParts } from '../../../shared/download-plan'
 import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
@@ -61,9 +62,6 @@ interface Props {
 
 const PAGE_SIZE = 60
 const UNDO_MS = 12000
-const TITLE_ORDER = new Intl.Collator(undefined, { sensitivity: 'base' })
-const SIZE_TITLE_ORDER = new Intl.Collator()
-const STATUS_RANK: Record<string, number> = { review: 0, upgrade: 1, partial: 2, missing: 3, best: 4 }
 const SORT_LABEL: Record<LibrarySort, string> = {
   recommended: 'Recommended order',
   title: 'Title A–Z',
@@ -74,8 +72,6 @@ const SORT_LABEL: Record<LibrarySort, string> = {
 function cardKey(group: GroupedCard): string {
   return group.key
 }
-
-const hasMissingEpisodes = (group: GroupedCard) => group.seasons.some(season => (season.missing_episode_count || 0) > 0)
 
 function SkeletonCards() {
   return (
@@ -193,7 +189,8 @@ function Popover({
           panelClassName,
         )}
       >
-        {children}
+        {/* A closed panel renders nothing inside it, so the library's other updates skip what it holds. */}
+        {open && children}
       </div>
     </div>
   )
@@ -230,7 +227,7 @@ function StatusGuideList() {
   )
 }
 
-export default function AnimeTab({
+function AnimeTab({
   active,
   openResultKey,
   onResultOpened,
@@ -292,87 +289,27 @@ export default function AnimeTab({
     // A source restored from the URL waits for the results that name it.
     if (arr && allGroups.length && !sources.includes(arr)) update('source', '')
   }, [arr, sources, allGroups.length])
+  // Each title's metadata is worked out once per results change, not per filter, search or sort change.
+  const titles = useMemo(() => libraryTitles(allGroups), [allGroups])
   // Filtering preserves this order, so typing never sorts the collection again.
-  const orderedGroups = useMemo(() => {
-    const ordered = [...allGroups]
-    if (showUnseen || sort === 'changed')
-      return ordered.sort(
-        (a, b) => latestReleaseChange(b) - latestReleaseChange(a) || TITLE_ORDER.compare(a.title, b.title),
-      )
-    if (sort === 'size') {
-      const deltas = new Map(allGroups.map(group => [group, Math.abs(cardSizeDelta(group))]))
-      return ordered.sort((a, b) => deltas.get(b)! - deltas.get(a)! || SIZE_TITLE_ORDER.compare(a.title, b.title))
-    }
-    return ordered.sort(
-      (a, b) =>
-        (sort === 'title' ? 0 : STATUS_RANK[a.titleStatus.kind] - STATUS_RANK[b.titleStatus.kind]) ||
-        TITLE_ORDER.compare(a.title, b.title),
-    )
-  }, [allGroups, sort, showUnseen])
-  // Build searchable text once per scan, rather than once per keystroke/filter.
-  const searchText = useMemo(
+  const orderedTitles = useMemo(() => sortLibraryTitles(titles, sort, showUnseen), [titles, sort, showUnseen])
+  const {
+    titles: shownTitles,
+    groups,
+    statusCounts,
+    episodeCount,
+    unseenTitles,
+  } = useMemo(
     () =>
-      new Map(
-        allGroups.map(group => [
-          group,
-          `${group.title} ${group.seasons.map(season => `${season.title} ${season.best_group || ''} ${season.have.join(' ')} ${seasonLabel(season)}`).join(' ')}`.toLowerCase(),
-        ]),
-      ),
-    [allGroups],
-  )
-  const searchQuery = search.trim().toLowerCase()
-  const scopeGroups = useMemo(
-    () =>
-      orderedGroups.filter(group => {
-        if (arr && group.source !== arr) return false
-        return !searchQuery || searchText.get(group)!.includes(searchQuery)
+      libraryView(orderedTitles, {
+        search,
+        source: arr,
+        statusFilter,
+        episodes: showEpisodes,
+        unseen: showUnseen,
       }),
-    [orderedGroups, arr, searchText, searchQuery],
+    [orderedTitles, search, arr, statusFilter, showEpisodes, showUnseen],
   )
-  const matchesStatus = useCallback(
-    (group: GroupedCard) =>
-      !statusFilter ||
-      (statusFilter === 'upgrade' ? group.titleStatus.upgradeAvailable : group.titleStatus.kind === statusFilter),
-    [statusFilter],
-  )
-  // Status counts honour the two toggles; each toggle counts within the chosen status and the other toggle.
-  const toggledGroups = useMemo(
-    () =>
-      scopeGroups.filter(
-        group => (!showEpisodes || hasMissingEpisodes(group)) && (!showUnseen || latestReleaseChange(group) > 0),
-      ),
-    [scopeGroups, showEpisodes, showUnseen],
-  )
-  const statusCounts = useMemo(() => {
-    const counts: Record<LibraryStatusFilter, number> = {
-      '': toggledGroups.length,
-      review: 0,
-      upgrade: 0,
-      partial: 0,
-      missing: 0,
-      best: 0,
-    }
-    for (const group of toggledGroups) {
-      if (group.titleStatus.kind !== 'upgrade') counts[group.titleStatus.kind]++
-      if (group.titleStatus.upgradeAvailable) counts.upgrade++
-    }
-    return counts
-  }, [toggledGroups])
-  const episodeCount = useMemo(
-    () =>
-      scopeGroups.filter(
-        group => matchesStatus(group) && hasMissingEpisodes(group) && (!showUnseen || latestReleaseChange(group) > 0),
-      ).length,
-    [scopeGroups, matchesStatus, showUnseen],
-  )
-  const unseenGroups = useMemo(
-    () =>
-      scopeGroups.filter(
-        group => matchesStatus(group) && latestReleaseChange(group) > 0 && (!showEpisodes || hasMissingEpisodes(group)),
-      ),
-    [scopeGroups, matchesStatus, showEpisodes],
-  )
-  const groups = useMemo(() => toggledGroups.filter(matchesStatus), [toggledGroups, matchesStatus])
 
   const handleReviewChanges = useCallback(
     async (ids: string[]) => {
@@ -443,7 +380,7 @@ export default function AnimeTab({
     titles: shownUpgrades,
     download: downloadEstimate,
     growth: totalDelta,
-  } = useMemo(() => upgradeSummary(groups), [groups])
+  } = useMemo(() => libraryUpgradeSummary(shownTitles), [shownTitles])
   const shownReviews = useMemo(() => groups.filter(group => group.titleStatus.kind === 'review').length, [groups])
   const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(cardKey)), [visibleGroups])
@@ -464,11 +401,7 @@ export default function AnimeTab({
   }
 
   // The same rule bulk review applies, so the button is offered exactly when the review has something to show.
-  const upgradeSeasonCount = useMemo(
-    () => new Set(results.filter(result => wantedParts(result).length > 0).map(result => result.key)).size,
-    [results],
-  )
-  const hasUpgrades = upgradeSeasonCount > 0
+  const hasUpgrades = useMemo(() => titles.some(title => title.wantedPartCount > 0), [titles])
   // Offer cancellation only while a client reports something the review would list.
   const downloadSnapshot = useSyncExternalStore(subscribeDownloads, getDownloadSnapshot)
   const hasCancelable = Object.values(downloadSnapshot).some(isCancelable)
@@ -679,7 +612,7 @@ export default function AnimeTab({
               toggleChip(showUnseen),
               'max-[600px]:border max-[600px]:border-line max-[600px]:bg-panel max-[600px]:px-3 max-[600px]:py-2.5',
             )}
-            aria-label={`Unseen changes (${unseenGroups.length} ${unseenGroups.length === 1 ? 'title' : 'titles'})`}
+            aria-label={`Unseen changes (${unseenTitles.length} ${unseenTitles.length === 1 ? 'title' : 'titles'})`}
             aria-pressed={showUnseen}
             onClick={() => update('unseen', !showUnseen)}
           >
@@ -687,7 +620,7 @@ export default function AnimeTab({
             <span className="min-[601px]:hidden">Unseen</span>
             <span className="max-[600px]:hidden">Unseen changes</span>
             <span className="toolbar-status-count text-xs tabular-nums text-muted">
-              {loadingCount(unseenGroups.length)}
+              {loadingCount(unseenTitles.length)}
             </span>
           </button>
           <Popover
@@ -802,7 +735,7 @@ export default function AnimeTab({
             <span className="min-w-0 flex-1 basis-48 text-xs text-muted">
               Latest changes first · stays unseen until reviewed
             </span>
-            {unseenGroups.length > 0 && (
+            {unseenTitles.length > 0 && (
               <button
                 type="button"
                 className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
@@ -810,7 +743,7 @@ export default function AnimeTab({
                 disabled={reviewingChanges || loading}
                 onClick={() =>
                   void handleReviewChanges(
-                    unseenGroups.flatMap(group => groupReleaseChanges(group).map(({ change }) => change.id)),
+                    unseenTitles.flatMap(({ group }) => groupReleaseChanges(group).map(({ change }) => change.id)),
                   )
                 }
               >
@@ -1097,3 +1030,6 @@ export default function AnimeTab({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(AnimeTab)

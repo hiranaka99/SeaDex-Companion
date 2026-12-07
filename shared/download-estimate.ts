@@ -1,4 +1,4 @@
-import { normalizeTorrentPath as normalizePath, planTorrents } from './download-plan.js'
+import { planTorrents, torrentPathNormalizer } from './download-plan.js'
 export interface TorrentFiles {
   hash: string
   files: { name: string; length: number }[]
@@ -40,7 +40,9 @@ export function estimateDownloads(
   existingHashes: string[] = [],
 ): DownloadEstimate {
   const existing = new Set(existingHashes.map(hash => hash.toLowerCase()))
-  const torrents: EstimatedTorrent[] = planTorrents(selections).map(entry => {
+  // Planning and sizing meet the same file names again; each is normalized once.
+  const normalizePath = torrentPathNormalizer()
+  const torrents: EstimatedTorrent[] = planTorrents(selections, normalizePath).map(entry => {
     const { hash, category } = entry
     const whole = !entry.selectedFiles
     const wanted = new Set((entry.selectedFiles || []).map(normalizePath))
@@ -52,8 +54,10 @@ export function estimateDownloads(
         if (!metadata.files.length || metadata.files.some(file => !file.name || !validBytes(file.length)))
           invalidMetadata = true
         for (const file of metadata.files)
-          if (file.name && validBytes(file.length))
-            files.set(normalizePath(file.name), Math.max(files.get(normalizePath(file.name)) || 0, file.length))
+          if (file.name && validBytes(file.length)) {
+            const path = normalizePath(file.name)
+            files.set(path, Math.max(files.get(path) || 0, file.length))
+          }
       }
     let bytes: number | null = null
     let approximate = false

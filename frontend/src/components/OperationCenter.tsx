@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { type Status } from '../types'
 import { buttonBase, cx } from '../styles'
 import { displayDateTime } from '../datetime'
@@ -52,7 +53,7 @@ export function bulkOperationSummary(bulk: BulkOperationState): string {
 }
 
 /** Mobile operations banner (below 900px), mounted only there; on desktop all operation notices render in SidebarStatus. */
-export default function OperationCenter({
+function OperationCenter({
   status,
   scanCompleted,
   scanCancelledDismissed = false,
@@ -315,3 +316,6 @@ export default function OperationCenter({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(OperationCenter)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import { setDateTimeFormat } from './datetime'
+import { keepUnchangedStatus, publishStatusUpdatedAt } from './status-poll'
 import type { Config, ResultItem, Status } from './types'
 
 const INITIAL_STATUS: Status = {
@@ -36,7 +37,6 @@ const SCAN_RESULTS_REFRESH_MS = 10_000
 export function useLibraryData() {
   const [status, setStatus] = useState<Status>(INITIAL_STATUS)
   const [statusError, setStatusError] = useState('')
-  const [lastStatusUpdate, setLastStatusUpdate] = useState<Date | null>(null)
   const [results, setResults] = useState<ResultItem[]>([])
   const [lastRun, setLastRun] = useState<string | null>(null)
   const [resultsLoading, setResultsLoading] = useState(true)
@@ -112,9 +112,10 @@ export function useLibraryData() {
         scanWasRunning.current = next.running
         lastSeenRun.current = next.last_run
         statusInitialized.current = true
-        setStatus(next)
+        // A poll that reports nothing new keeps the status shown, so nothing that reads it re-renders.
+        setStatus(shown => keepUnchangedStatus(shown, next))
         setStatusError('')
-        setLastStatusUpdate(new Date())
+        publishStatusUpdatedAt(new Date())
         // Results still on their way, such as those asked for on mount, may already be of this revision.
         if (pendingResults.current) await pendingResults.current
         if (!current()) return
@@ -191,10 +192,36 @@ export function useLibraryData() {
     await loadResults()
   }, [loadResults])
 
+  const { cancelled } = status
+  const dismissScan = useCallback(() => {
+    setScanCompleted(null)
+    setScanCancelledDismissed(cancelled)
+  }, [cancelled])
+
+  const applySavedConfig = useCallback((saved: Config) => {
+    setDateTimeFormat(saved.datetime_format)
+    setConfig(saved)
+  }, [])
+
+  /** Empties the shown results after the server cleared its scanned data. */
+  const clearResults = useCallback(() => {
+    resultsRequest.current += 1
+    lastLoadedRevision.current = undefined
+    setResults([])
+    setLastRun(null)
+    setStatus(previous => ({
+      ...INITIAL_STATUS,
+      next_check: previous.next_check,
+      webhook_scan: previous.webhook_scan,
+    }))
+    setResultsError('')
+    setScanCompleted(null)
+  }, [])
+
+  // Every callback keeps its identity across polls, so the memoized pages and cards they reach do not re-render.
   return {
     status,
     statusError,
-    lastStatusUpdate,
     results,
     lastRun,
     resultsLoading,
@@ -207,27 +234,8 @@ export function useLibraryData() {
     reloadResults,
     restartPolling,
     startScan,
-    dismissScan: () => {
-      setScanCompleted(null)
-      setScanCancelledDismissed(status.cancelled)
-    },
-    applySavedConfig: (saved: Config) => {
-      setDateTimeFormat(saved.datetime_format)
-      setConfig(saved)
-    },
-    /** Empties the shown results after the server cleared its scanned data. */
-    clearResults: () => {
-      resultsRequest.current += 1
-      lastLoadedRevision.current = undefined
-      setResults([])
-      setLastRun(null)
-      setStatus(previous => ({
-        ...INITIAL_STATUS,
-        next_check: previous.next_check,
-        webhook_scan: previous.webhook_scan,
-      }))
-      setResultsError('')
-      setScanCompleted(null)
-    },
+    dismissScan,
+    applySavedConfig,
+    clearResults,
   }
 }

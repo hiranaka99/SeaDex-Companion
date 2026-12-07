@@ -18,9 +18,9 @@ import {
   EMPTY_LIBRARY_SCOPE,
   type ArrTagKey,
 } from '../../../shared/settings'
-import { useEffect, useRef, useState, useId, type SubmitEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { type Config, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
+import { type Config, type ResultItem, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
 import * as api from '../api'
 import Icon from './Icons'
 import ConfirmDialog from './ConfirmDialog'
@@ -96,13 +96,14 @@ interface Props {
   config: Config | null
   status: Status
   username: string
-  knownTrackers: string[]
+  /** The current library results, whose trackers the release preferences offer as choices. */
+  results: readonly ResultItem[]
   onRunScan: () => void
   onAccountUpdated: (username: string) => void
   onSaved: (config: Config) => void
   onScannedDataCleared: () => void
 }
-export default function ConfigTab({
+function ConfigTab({
   active,
   scanDisabled,
   footerTarget,
@@ -111,12 +112,20 @@ export default function ConfigTab({
   config,
   status,
   username,
-  knownTrackers,
+  results,
   onRunScan,
   onAccountUpdated,
   onSaved,
   onScannedDataCleared,
 }: Props) {
+  // Trackers named by the current results, offered as one-click choices in the release preferences.
+  const knownTrackers = useMemo(
+    () =>
+      [
+        ...new Set(results.flatMap(result => result.releases.map(release => release.tracker.trim()).filter(Boolean))),
+      ].sort((left, right) => left.localeCompare(right)),
+    [results],
+  )
   const formId = useId()
   const methodId = useId()
   const [form, setForm] = useState<ConfigDraft>({})
@@ -1391,3 +1400,6 @@ export default function ConfigTab({
     </section>
   )
 }
+
+/** Re-renders only when its props change, not whenever the app shell around it does. */
+export default memo(ConfigTab)

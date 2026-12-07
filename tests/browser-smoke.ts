@@ -1150,6 +1150,53 @@ const pollStatusNow = async () => {
   assert.ok(statusRequests > before, 'Showing the tab polls the status')
   await pause(250)
 }
+// React reports every commit to a DevTools hook, in production builds too. This one, installed before the app loads,
+// lists the components that rendered while a recording runs, each by where it sits on the page: `timestamp` for the
+// mobile "Updated …" line, otherwise the element it renders (or, rendering nothing, the element it sits in).
+const renderRecorder = `(() => {
+  const PERFORMED_WORK = 1
+  const COMPOSITE = new Set([0, 1, 11, 14, 15])
+  const HOST = 5
+  const hostOf = fiber => {
+    for (let node = fiber; node; node = node.child) if (node.tag === HOST) return node.stateNode
+    for (let node = fiber.return; node; node = node.return) if (node.tag === HOST) return node.stateNode
+    return null
+  }
+  const describe = fiber => {
+    const element = hostOf(fiber)
+    if (!element) return 'detached'
+    if (element.closest('.connection-status')) return 'timestamp'
+    const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
+    return element.tagName.toLowerCase() + (className ? '.' + className : '')
+  }
+  const visit = (fiber, renders) => {
+    for (let node = fiber; node; node = node.sibling) {
+      if (COMPOSITE.has(node.tag) && node.flags & PERFORMED_WORK) renders.push(describe(node))
+      // A subtree React left alone in this commit keeps its children; it rendered nothing.
+      if (!node.alternate || node.alternate.child !== node.child) visit(node.child, renders)
+    }
+  }
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true,
+    renderers: new Map(),
+    inject: () => 1,
+    checkDCE() {},
+    onScheduleFiberRoot() {},
+    onCommitFiberUnmount() {},
+    onPostCommitFiberRoot() {},
+    onCommitFiberRoot(_renderer, root) {
+      if (window.__seadexRenders) visit(root.current.child, window.__seadexRenders)
+    },
+  }
+})()`
+/** The components that rendered while `during` ran, as `renderRecorder` names them. */
+const recordRenders = async (during: () => Promise<void>) => {
+  await evaluate(`window.__seadexRenders = []`)
+  await during()
+  return evaluate<string[]>(
+    `(() => { const renders = window.__seadexRenders; window.__seadexRenders = null; return renders })()`,
+  )
+}
 // Fixture download state changed server-side: re-read progress now instead of waiting for the next poll.
 const refreshDownloadProgress = () =>
   evaluate(`window.dispatchEvent(new Event('seadex:download-progress-invalidated'))`)
@@ -1168,6 +1215,16 @@ const select = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
+// The library's source and sort options render only while their popover is open: open it, choose, and close it again.
+const chooseViewOption = async (selector: string, value: string) => {
+  const trigger = `document.querySelector('.toolbar-view > button')`
+  await wait(trigger)
+  await evaluate(`${trigger}.getAttribute('aria-expanded') === 'true' || ${trigger}.click()`)
+  await wait(`document.querySelector(${JSON.stringify(selector)})`)
+  await select(selector, value)
+  await evaluate(`${trigger}.click()`)
+  await wait(`!document.querySelector(${JSON.stringify(selector)})`)
+}
 const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
@@ -1237,6 +1294,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', event => setTimeout(() => { throw new Error('Content Security Policy blocked ' + event.blockedURI) }))`,
   })
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: renderRecorder })
   const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -1583,6 +1641,10 @@ try {
     )
     await key('Escape')
     await wait(`!document.querySelector('dialog[open]')`)
+    // Focus returns to the card. Release it there: a reorder moving that card would otherwise shift focus and close
+    // the sort popover the next check drives by script.
+    await wait(`document.activeElement?.getAttribute('aria-label')?.startsWith('Details for ')`)
+    await evaluate(`document.activeElement.blur()`)
     console.log(
       'PASS viewport-specific chrome switches live, blur-free mobile chrome and toasts, compositor progress bars, and explicit button transitions',
     )
@@ -1596,7 +1658,11 @@ try {
     await evaluate(
       `(() => { window.libraryMotionCalls = []; const original = Element.prototype.animate; Element.prototype.animate = function(frames, options) { if (this.matches('article[data-library-key]')) window.libraryMotionCalls.push({ key: this.dataset.libraryKey, frames, options }); return original.call(this, frames, options) }; window.restoreLibraryMotion = () => { Element.prototype.animate = original } })()`,
     )
-    await select('[aria-label="Sort library"]', 'title')
+    assert.ok(
+      await evaluate(`!document.querySelector('[aria-label="Sort library"], select[aria-label="Source"]')`),
+      'A closed popover leaves out its options',
+    )
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.ok(
       await evaluate(
@@ -1604,8 +1670,12 @@ try {
       ),
       'Sorting animates existing titles from their old positions',
     )
+    // Both choices in one opening of the popover, so the second interrupts the first reorder.
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
+    await wait(`document.querySelector('[aria-label="Sort library"]')`)
     await select('[aria-label="Sort library"]', 'recommended')
     await select('[aria-label="Sort library"]', 'title')
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
     await pause(320)
     assert.ok(
       await evaluate(
@@ -1642,7 +1712,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await pause(100)
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`window.libraryMotionCalls.some(call => call.frames[0].transform)`)
     await capture('library-motion-mobile')
     await evaluate(
@@ -1657,7 +1727,7 @@ try {
       'Changing the motion preference cancels movement immediately',
     )
     await evaluate(`window.libraryMotionCalls = []`)
-    await select('[aria-label="Sort library"]', 'title')
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.equal(
       await evaluate(`window.libraryMotionCalls.length`),
@@ -1666,7 +1736,7 @@ try {
     )
     await send('Emulation.setEmulatedMedia', { features: [] })
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await select('[aria-label="Sort library"]', 'recommended')
+    await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await capture('library-motion-desktop')
     await evaluate(`window.restoreLibraryMotion()`)
     console.log(
@@ -1708,7 +1778,15 @@ try {
           { ...noteChange, id: 'note-change', detected_at: '2026-11-04T12:30:00.000Z' },
         ],
       },
-      { ...example, key: 'quiet', library_key: 'Sonarr:item3', anilist_id: 3, group_id: 3, title: 'Quiet anime' },
+      {
+        ...example,
+        key: 'quiet',
+        library_key: 'Sonarr:item3',
+        anilist_id: 3,
+        group_id: 3,
+        title: 'Quiet anime',
+        missing_episode_count: 3,
+      },
     ]
     progressMode = 'absent'
     revision++
@@ -1716,6 +1794,40 @@ try {
     await wait(
       `document.querySelector('[aria-label="Unseen changes (2 titles)"]') && document.querySelectorAll('.library-grid article').length === 3`,
     )
+    const shownTitles = `[...document.querySelectorAll('.library-grid article h3')].map(title => title.textContent).join(' | ')`
+    const statusFilter = (label: string) =>
+      `[...document.querySelectorAll('[role=group][aria-label="Filter by status"] button')].find(button => button.querySelector('span').textContent === ${JSON.stringify(label)})`
+    const statusCount = (label: string) =>
+      evaluate(`${statusFilter(label)}.querySelector('.toolbar-status-count').textContent`)
+    const episodesFilter = `[...document.querySelectorAll('.toolbar-status-filter')].find(button => button.getClientRects().length && button.textContent.startsWith('Episodes missing'))`
+    await select('[aria-label="Sort library"]', 'changed')
+    await wait(`${shownTitles} === 'Recent anime | Example anime | Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Upgrade available'), await statusCount('Best owned')],
+      ['3', '2', '1'],
+      'Every status counts the titles it would show',
+    )
+    await evaluate(`${statusFilter('Best owned')}.click()`)
+    await wait(`${shownTitles} === 'Recent anime' && document.querySelector('[aria-label="Unseen changes (1 title)"]')`)
+    assert.equal(
+      await evaluate(`${episodesFilter}.textContent`),
+      'Episodes missing0',
+      'Toggles count within the status',
+    )
+    await evaluate(`${statusFilter('All')}.click()`)
+    await evaluate(`${episodesFilter}.click()`)
+    await wait(`${shownTitles} === 'Quiet anime'`)
+    assert.deepEqual(
+      [await statusCount('All'), await statusCount('Best owned'), await evaluate(`location.hash`)],
+      ['1', '0', '#anime?sort=changed&episodes=1'],
+      'Episodes missing narrows the status counts and is kept in the address',
+    )
+    await evaluate(`${episodesFilter}.click()`)
+    await select('[aria-label="Sort library"]', 'size')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime'`)
+    await select('[aria-label="Sort library"]', 'recommended')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
@@ -1938,6 +2050,44 @@ try {
     await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
+
+    {
+      // Without downloads in flight, only status polls reach the page.
+      const progressBefore = progressMode
+      progressMode = 'absent'
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      await pause(500)
+      const idleRenders = await recordRenders(pollStatusNow)
+      assert.ok(idleRenders.includes('timestamp'), 'The idle poll updates the "Updated" time')
+      assert.deepEqual(
+        idleRenders.filter(where => where !== 'timestamp'),
+        [],
+        'An idle poll that reports no change re-renders nothing but the "Updated" time',
+      )
+
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
+      await pollStatusNow()
+      await wait(`document.body.textContent.includes('Scanning Example anime')`)
+      const scanRenders = await recordRenders(pollStatusNow)
+      assert.ok(scanRenders.includes('timestamp'), 'The scanning poll updates the "Updated" time')
+      assert.deepEqual(
+        scanRenders.filter(where => where !== 'timestamp'),
+        [],
+        'A scanning poll that reports no change re-renders nothing but the "Updated" time',
+      )
+      assert.equal(
+        await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
+        2,
+        'The library keeps its cards while the scan runs',
+      )
+
+      statusOverrides = {}
+      progressMode = progressBefore
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS idle and scanning status polls that report no change re-render only the "Updated" time')
+    }
 
     await evaluate(
       `(() => { const button = document.querySelector('button[aria-label="Details for Example anime"]'); button.focus(); button.click() })()`,
@@ -3530,7 +3680,36 @@ try {
       'An obsolete acquisition does not block its replacement',
     )
     await key('Escape')
-    await wait(`!document.querySelector('dialog[open]')`)
+    await wait(`!document.querySelector('dialog')`)
+    // A card's dialogs exist only while open: each shows its content when opened and is gone once closed.
+    await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+    await wait(`document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`)
+    assert.ok(
+      await evaluate(
+        `(() => { const dialog = document.querySelector('dialog[open]'); return Boolean(dialog.querySelector('[aria-label="Release quality summary"] h3')?.textContent && dialog.querySelector('[aria-label="Anime links"]')?.textContent.includes('Correct match')) })()`,
+      ),
+      'Release details show the quality summary and the title links',
+    )
+    await click('Correct match')
+    await wait(
+      `document.querySelectorAll('dialog[open]').length === 2 && [...document.querySelectorAll('dialog[open]')].at(-1).querySelector('input')?.value === 'Example anime'`,
+    )
+    // Its own button, not Escape: dialogs opened without a real user gesture close together on one Escape.
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-label="Close"]').click()`,
+    )
+    await wait(
+      `document.querySelectorAll('dialog').length === 1 && document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`,
+    )
+    await evaluate(`document.querySelector('dialog[open] button[aria-label="Close details"]').click()`)
+    await wait(`!document.querySelector('dialog')`)
+    await evaluate(
+      `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
+    )
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Remove download from qBittorrent')`)
+    await click('Cancel')
+    await wait(`!document.querySelector('dialog')`)
+    console.log('PASS a card opens and closes Release details, manual match and a confirm dialog')
     await evaluate(
       `[...document.querySelectorAll('[aria-label="Active downloads"] button')].find(button => button.getAttribute('aria-label')?.includes('Remove download') && button.getAttribute('aria-label')?.includes('Original obsolete acquisition')).click()`,
     )
@@ -3712,8 +3891,7 @@ try {
     preflightMode = 'enough'
     revision++
     await reload(`location.hash='anime'`)
-    await wait(`document.querySelector('select[aria-label="Source"]')`)
-    await select('select[aria-label="Source"]', 'Radarr')
+    await chooseViewOption('select[aria-label="Source"]', 'Radarr')
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
     await click('Bulk download')
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)

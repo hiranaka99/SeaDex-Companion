@@ -51,26 +51,6 @@ export function providerNames(providers: (string | undefined)[]): string[] {
     .map(provider => PROVIDER_LABEL[provider] || provider)
 }
 
-/**
- * The library summary line: what Bulk download would do for these cards. Like bulk review it counts wanted
- * parts only, so a title whose remaining parts are all ignored is not counted.
- */
-export function upgradeSummary(groups: GroupedCard[]): {
-  titles: number
-  download: { bytes: number; unknown: number }
-  growth: number
-} {
-  const wanted = (season: ResultItem) => wantedParts(season).length > 0
-  // The library's size is known per season, not per part, so a season with an ignored part counts whole.
-  const growth = (season: ResultItem) => (wanted(season) ? (season.best_size || 0) - (season.local_size || 0) : 0)
-  const seasons = groups.flatMap(group => group.seasons)
-  return {
-    titles: groups.filter(group => group.seasons.some(wanted)).length,
-    download: upgradeDownloadEstimate(seasons),
-    growth: seasons.reduce((sum, season) => sum + growth(season), 0),
-  }
-}
-
 /** Potential library growth if every upgradable season used its target release. */
 export function cardSizeDelta(group: GroupedCard): number {
   return group.seasons.reduce(
