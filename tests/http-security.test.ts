@@ -1,40 +1,23 @@
 import assert from 'node:assert/strict'
 import { scryptSync } from 'node:crypto'
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { createServer as createHttpServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http'
+import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { sendJson } from '../server/http-response.js'
+import { rawGet } from './support/http-client.js'
+import { startServer, type ServerProcess } from './support/server-process.js'
 
-let child: ChildProcessWithoutNullStreams
+/** The composed server under test; tests of `sendJson` alone start their own. */
+let app: ServerProcess
 let baseUrl = ''
 let dataDir = ''
 /** Large and repetitive enough to be worth compressing. */
 const SCRIPT = "console.log('SeaDex Companion');\n".repeat(200)
 const FONT = Buffer.alloc(4096, 'font-table-data ')
-
-async function availablePort(): Promise<number> {
-  const server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Could not allocate test port')
-  server.close()
-  await once(server, 'close')
-  return address.port
-}
-
-async function waitForStartup(): Promise<void> {
-  for (;;) {
-    const [chunk] = (await once(child.stdout, 'data')) as [Buffer]
-    if (chunk.toString('utf8').includes('Server listening on')) return
-  }
-}
 
 function cookie(response: Response): string {
   const value = response.headers.get('set-cookie')
@@ -59,20 +42,12 @@ before(async () => {
       covers: [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`),
     }),
   )
-  const port = await availablePort()
-  baseUrl = `http://127.0.0.1:${port}`
-  child = spawn(process.execPath, ['dist/server/index.js'], {
-    env: { ...process.env, DATA_DIR: dataDir, STATIC_DIR: staticDir, PORT: String(port) },
-    stdio: 'pipe',
-  })
-  await waitForStartup()
+  app = await startServer({ DATA_DIR: dataDir, STATIC_DIR: staticDir })
+  baseUrl = app.baseUrl
 })
 
 after(async () => {
-  if (child?.exitCode === null) {
-    child.kill('SIGTERM')
-    await once(child, 'exit')
-  }
+  await app?.stop()
   if (dataDir) rmSync(dataDir, { recursive: true, force: true })
 })
 
@@ -432,7 +407,7 @@ test('malformed request targets return 400 without terminating the server', asyn
     })
     assert.equal(status, 400)
     assert.equal((await fetch(baseUrl + '/healthz')).status, 200)
-    assert.equal(child.exitCode, null)
+    assert.equal(app.child.exitCode, null)
   }
 })
 
@@ -473,20 +448,6 @@ test('built files are compressed, and unchanged ones are not downloaded again', 
   assert.equal(page.headers.get('cache-control'), 'no-cache')
   assert.equal((await fetch(`${baseUrl}/`, { headers: { 'If-None-Match': page.headers.get('etag')! } })).status, 304)
 })
-
-/** A response as it arrives on the wire: its headers and the body bytes, still compressed. */
-function rawGet(url: string, acceptEncoding: string): Promise<{ headers: IncomingHttpHeaders; body: Buffer }> {
-  return new Promise((resolve, reject) => {
-    const request = httpRequest(url, { headers: { 'Accept-Encoding': acceptEncoding } }, response => {
-      const chunks: Buffer[] = []
-      response.on('data', (chunk: Buffer) => chunks.push(chunk))
-      response.once('end', () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }))
-      response.once('error', reject)
-    })
-    request.once('error', reject)
-    request.end()
-  })
-}
 
 test('large JSON answers are compressed for browsers that accept it, with an exact length', async () => {
   const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }

@@ -70,7 +70,13 @@ export function makeServer() {
   downloadJobs.restore()
   // Idle connections outlive the 10-second status poll, so a click after a pause reuses its socket.
   const options = { keepAliveTimeout: 65_000, headersTimeout: 66_000 }
-  return createServer(options, (request, response) => {
+  const answering = new Set<ServerResponse>()
+  const server = createServer(options, (request, response) => {
+    if (closing.has(server)) endConnectionAfter(server, response)
+    else {
+      answering.add(response)
+      response.once('close', () => answering.delete(response))
+    }
     let url: URL
     try {
       url = new URL(request.url || '/', 'http://localhost')
@@ -80,13 +86,33 @@ export function makeServer() {
     }
     void handle(request, response, url).catch((error: unknown) => sendFailure(request, response, url, error))
   })
+  inFlight.set(server, answering)
+  return server
+}
+
+/** The responses each server made by `makeServer` has not finished yet. */
+const inFlight = new WeakMap<Server, Set<ServerResponse>>()
+/** Servers shutting down: every answer they still give ends its connection. */
+const closing = new WeakSet<Server>()
+
+/**
+ * Ends the connection once `response` is sent, so a client does not hold it open for the keep-alive timeout. A
+ * response not yet started says `Connection: close`; one already under way has its connection closed as soon as
+ * it goes idle.
+ */
+function endConnectionAfter(server: Server, response: ServerResponse): void {
+  if (!response.headersSent) response.setHeader('Connection', 'close')
+  response.once('finish', () => setImmediate(() => server.closeIdleConnections()))
 }
 
 /**
  * Stops accepting connections and calls back once the requests under way have finished. Idle keep-alive
- * connections are closed at once, so a browser holding one open does not delay a restart.
+ * connections are closed at once, and each request under way ends its connection once answered, so a browser
+ * holding one open does not delay a restart.
  */
 export function closeServer(server: Server, done: (error?: Error) => void): void {
+  closing.add(server)
+  for (const response of inFlight.get(server) ?? []) endConnectionAfter(server, response)
   server.close(done)
   server.closeIdleConnections()
 }

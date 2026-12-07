@@ -1,4 +1,5 @@
 import { deferred, deferredDialog } from './deferred'
+import type { TabId } from './types'
 
 /**
  * Everything the library's own script leaves out: the sign-in screen, the other pages and the dialogs. Each is fetched
@@ -8,7 +9,7 @@ export const AuthPage = deferred(() => import('./components/AuthPage'), 'The sig
 export const HistoryTab = deferred(() => import('./components/HistoryTab'))
 export const ConfigTab = deferred(() => import('./components/ConfigTab'))
 export const LogTab = deferred(() => import('./components/LogTab'))
-export const DEFERRED_PAGES: Partial<Record<string, { preload: () => void }>> = {
+export const DEFERRED_PAGES: Partial<Record<TabId, { preload: () => void }>> = {
   history: HistoryTab,
   config: ConfigTab,
   log: LogTab,

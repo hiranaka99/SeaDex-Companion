@@ -7,7 +7,7 @@ import OperationCenter, { isScanNoticeVisible } from './components/OperationCent
 import SidebarResizer from './components/SidebarResizer'
 import ErrorBoundary, { PageErrorFallback } from './components/ErrorBoundary'
 import { useToast } from './components/Toast'
-import type { AuthState, LibraryFilterRequest } from './types'
+import type { AuthState, LibraryFilterRequest, TabId } from './types'
 import * as api from './api'
 import { useBulkOperation, useBulkReviewRequest } from './useBulkOperation'
 import { useHashTab } from './useHashTab'
@@ -18,7 +18,7 @@ import { whenIdle } from './deferred'
 import { AuthPage, ConfigTab, DEFERRED_PAGES, HistoryTab, LogTab, preloadLikelyParts } from './deferred-parts'
 
 /** Fetches the page a navigation button leads to as soon as the pointer or focus reaches the button. */
-const preloadPage = (tab: string) => DEFERRED_PAGES[tab]?.preload()
+const preloadPage = (tab: TabId) => DEFERRED_PAGES[tab]?.preload()
 
 const pageLoading = (
   <p className="py-16 text-center text-sm text-muted" role="status">
