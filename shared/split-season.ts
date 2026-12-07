@@ -151,13 +151,17 @@ export function linkSplitSeasons<T extends ResultItem>(results: T[]): T[] {
 }
 
 /**
- * The rows a whole-release send also downloads: the same release on the title's other split seasons, whatever season
- * scope each takes.
+ * The rows a whole-release send of a row of `results` also downloads: the same release on the title's other split
+ * seasons, whatever season scope each takes. The results are read once, for every row asked about.
  */
-export function splitSiblings(result: SplitResult, release: Release, results: SplitResult[]): DownloadSelectionRef[] {
-  return splitListings(results)(result, release)
-    .filter(listing => listing.result.key !== result.key)
-    .map(listing => ({ key: listing.result.key, release: listing.index }))
+export function splitSiblings(
+  results: SplitResult[],
+): (result: SplitResult, release: Release) => DownloadSelectionRef[] {
+  const listings = splitListings(results)
+  return (result, release) =>
+    listings(result, release)
+      .filter(listing => listing.result.key !== result.key)
+      .map(listing => ({ key: listing.result.key, release: listing.index }))
 }
 
 /** A whole release a split season's row offers, and whether every split season it covers already holds it. */

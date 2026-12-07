@@ -64,12 +64,12 @@ test('only the same release on the same title in the same instance is linked', (
   const linked = linkSplitSeasons([splitSeason(1), otherRelease, otherInstance])
   // Season 1 is the only season of its title that lists Group's release, so it has no whole release.
   assert.equal(wholeOf(linked, 1), undefined)
-  assert.deepEqual(splitSiblings(splitSeason(1), listing(1), [splitSeason(1), splitSeason(2), otherInstance]), [
+  assert.deepEqual(splitSiblings([splitSeason(1), splitSeason(2), otherInstance])(splitSeason(1), listing(1)), [
     { key: 'bleach-2', release: 0 },
   ])
   // A season outside the title's split seasons is not a sibling either.
   const unsplit = splitSeason(4, { split_seasons: undefined })
-  assert.deepEqual(splitSiblings(splitSeason(1), listing(1), [splitSeason(1), unsplit]), [])
+  assert.deepEqual(splitSiblings([splitSeason(1), unsplit])(splitSeason(1), listing(1)), [])
 })
 
 test('a release that misfits the episode order on any split season offers no whole release on any', () => {
