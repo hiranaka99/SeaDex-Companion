@@ -1243,6 +1243,46 @@ test('probable, size-only and unverified NZBs leave the source without a match, 
   assert.equal(downloads(fake).length, 3)
 })
 
+test('checking three candidates journals each grab and check without rewriting the store, and a crash keeps them', async t => {
+  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
+    title: `[Vault] Show ${index + 1}`,
+    link,
+    size: 1.08 + index * 0.02,
+  }))
+  const bodies: Record<string, typeof EXACT_NZB> = {
+    probable: PROBABLE_NZB,
+    size_only: SIZE_ONLY_NZB,
+    unverified: OTHER_NZB,
+  }
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, posts),
+    download: (_indexerId, link) => new Response(bodies[link]),
+  })
+  const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(outcome.fetched, 3)
+  assert.equal(fs.existsSync(usenet.paths.search), false, 'the request path rewrites no snapshot')
+
+  // The process is killed here, without a flush.
+  usenet.restart()
+  fake.calls.length = 0
+  assert.deepEqual(
+    record()?.candidates.map(candidate => candidate.check?.proof),
+    ['probable', 'size_only', 'unverified'],
+  )
+  assert.equal((await resolveSource(config(), SOURCE, TERMS, { limit: 3 })).fetched, 0, 'nothing is fetched twice')
+  assert.deepEqual(downloads(fake), [])
+  assert.deepEqual(prowlarrIndexerUsage(config()), [{ indexer: 'Geek', fetches_left: 17 }], 'every grab is counted')
+
+  // Graceful shutdown writes the snapshot, and a failed write is reported.
+  assert.equal(usenet.runtime.flush(), true)
+  assert.equal(fs.existsSync(usenet.paths.search), true)
+  const blocked = `${usenet.paths.search}.blocked`
+  fs.writeFileSync(blocked, '')
+  const unwritable = usenet.restart({ paths: { search: `${blocked}/usenet_search.json` } })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(unwritable.flush(), false, 'the process then exits with code 1')
+})
+
 test('a bulk check fetches one NZB, and a source checked without a proof is not checked again on its own', async t => {
   const fake = setup(t, {
     search: indexerId => feed(indexerId, TWO_POSTS),

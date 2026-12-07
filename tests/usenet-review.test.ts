@@ -47,6 +47,7 @@ import { assessTitle } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { seriesEpisodes } from '../server/library.js'
+import { usenetSearchJournalFile } from '../server/usenet-search-store.js'
 
 const PROWLARR = 'http://prowlarr-review.test:9696'
 const KEY = 'prowlarr-review-key-71f0'
@@ -1210,8 +1211,11 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
     assert.equal(searchSnapshot(changed, source.id).availability.state, 'not_checked')
     assert.equal(chosenSearchCandidate(changed, source.id, entryOf('Alpha')), undefined)
     assert.deepEqual(fs.readdirSync(usenet.paths.nzbs), [])
+    // The removal is journaled at once; the next rewrite of the file leaves the record out.
+    assert.equal(usenet.runtime.flush(), true)
     const stored = fs.readFileSync(usenet.paths.search, 'utf8')
     assert.ok(!stored.includes(source.id) && !stored.includes('"link"'), 'the record is gone from the file as well')
+    assert.equal(fs.existsSync(usenetSearchJournalFile(usenet.paths.search)), false)
     const built = await buildDownloadPlan(changed, [...rows, { key: 'gone', release: 0 }], {
       kind: 'bulk',
       results,
@@ -1355,6 +1359,7 @@ test('with Prowlarr turned off, availability neither reports a Prowlarr state no
   )
 
   // After a restart the store is read on first use. With its file out of the way, a read would find nothing.
+  assert.equal(usenet.runtime.flush(), true, 'shut down gracefully, so the file holds everything')
   usenet.restart()
   const aside = `${usenet.paths.search}.aside`
   fs.renameSync(usenet.paths.search, aside)
