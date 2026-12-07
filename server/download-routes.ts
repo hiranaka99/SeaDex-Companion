@@ -88,11 +88,15 @@ async function throughClient<Result>(work: () => Promise<Result>): Promise<Resul
 
 const NO_JOB = { id: null, finished: true, pending: [], added: [], failures: [], existing: [], targets: [] }
 
+/** The latest download job as the job endpoint answers it, finished and empty when there is none. */
+export const latestDownloadJob = () => ({ ok: true, ...(downloadJobs.get() || NO_JOB) })
+
 function sendJob(id: string | undefined): Route['handle'] {
   return ({ response }) => {
+    if (!id) return sendJson(response, 200, latestDownloadJob())
     const job = downloadJobs.get(id)
-    if (id && !job) throw new HttpError(404, 'Download job not found')
-    sendJson(response, 200, { ok: true, ...(job || NO_JOB) })
+    if (!job) throw new HttpError(404, 'Download job not found')
+    sendJson(response, 200, { ok: true, ...job })
   }
 }
 

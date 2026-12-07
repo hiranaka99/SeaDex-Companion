@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAuthenticated } from './auth.js'
+import { latestDownloadJob } from './download-routes.js'
 import { sendEmpty } from './http-response.js'
 import { onLiveChange, type LiveTopic } from './live-changes.js'
 import { logLinesSince, onLogLine, type LogLine } from './logging.js'
@@ -9,7 +10,7 @@ import { SECURITY_HEADERS } from './security-headers.js'
 
 /** How often an open stream carries a comment line, so proxies keep it open and a dead connection is found. */
 export const HEARTBEAT_MS = 20_000
-/** The least time between two events of one topic; changes in between are sent together in the later one. */
+/** The least time between two events of one topic not stepped; changes in between are sent together in the later one. */
 const EVENT_SPACING_MS = 50
 /**
  * How often an open stream reads the topics again, for changes no owner signals, such as a rule file written or a
@@ -37,6 +38,11 @@ export interface EventHubOptions {
   snapshots: Partial<Record<LiveTopic, () => unknown>>
   /** The server log, for the streams that ask for its lines; without it, none is sent. */
   log?: LogSource
+  /**
+   * The topics read and sent the moment they are signalled, each change its own event, rather than at most once per
+   * `EVENT_SPACING_MS`: a state whose every step the browser shows, such as each unit of a download job settling.
+   */
+  stepped?: LiveTopic[]
   heartbeatMs?: number
 }
 
@@ -63,6 +69,8 @@ export interface EventHub {
 interface Snapshot {
   topic: LiveTopic
   read: () => unknown
+  /** Sent at each signal rather than spaced; see `EventHubOptions.stepped`. */
+  stepped: boolean
   sent: string | undefined
   readAt: number
   timer: NodeJS.Timeout | undefined
@@ -71,16 +79,22 @@ interface Snapshot {
 /**
  * Fans changes out to the open event streams. An owner of live state signals a change (`liveChanged` in
  * `server/live-changes.ts`); the hub reads the topic's snapshot again, at most once per `EVENT_SPACING_MS`, and sends
- * it as an event of the topic's name when it reads differently from what was last sent. Each topic is also read again
- * every second while a stream is open, for changes nobody signalled. A new stream is sent every snapshot at once, so it
- * needs no read of its own to begin. Every stream carries a comment heartbeat, and one whose session has ended is
+ * it as an event of the topic's name when it reads differently from what was last sent; a stepped topic is read and sent
+ * at once, so no step of it is merged into the next. Each topic is also read again every second while a stream is
+ * open, for changes nobody signalled. A new stream is sent every snapshot at once, so it needs no read of its own to
+ * begin. Every stream carries a comment heartbeat, and one whose session has ended is
  * closed then. Nothing is read or timed while no stream is open.
  *
  * A stream that asks for log lines (`?opt_in=log`) is sent, after the snapshots, the lines logged since its last event
  * id, or a `log_reset` when they are not all kept or too many, and then each line as it is logged, as a `log` event
  * whose id is the line's. The hub hears of new lines only while such a stream is open.
  */
-export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: EventHubOptions): EventHub {
+export function createEventHub({
+  snapshots,
+  log,
+  stepped = [],
+  heartbeatMs = HEARTBEAT_MS,
+}: EventHubOptions): EventHub {
   const streams = new Map<ServerResponse, IncomingMessage>()
   /** The streams that asked for log lines, and the function that stops hearing of new lines while any is open. */
   const logStreams = new Set<ServerResponse>()
@@ -89,6 +103,7 @@ export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: E
   const topics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
     topic: topic as LiveTopic,
     read,
+    stepped: stepped.includes(topic as LiveTopic),
     sent: undefined,
     readAt: 0,
     timer: undefined,
@@ -122,6 +137,7 @@ export function createEventHub({ snapshots, log, heartbeatMs = HEARTBEAT_MS }: E
     broadcast(frame(snapshot.topic, data))
   }
   const changed = (snapshot: Snapshot) => {
+    if (snapshot.stepped) return publish(snapshot)
     if (!streams.size || snapshot.timer) return
     const wait = Math.max(0, snapshot.readAt + EVENT_SPACING_MS - Date.now())
     snapshot.timer = setTimeout(() => {
@@ -227,7 +243,8 @@ function lastEventId(request: IncomingMessage): string | null {
 
 /** The event hub of the running server. */
 export const eventHub = createEventHub({
-  snapshots: { status: currentStatus },
+  snapshots: { status: currentStatus, download_job: latestDownloadJob },
+  stepped: ['download_job'],
   log: { since: logLinesSince, onLine: onLogLine },
 })
 

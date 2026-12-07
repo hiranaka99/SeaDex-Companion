@@ -540,6 +540,15 @@ const writeLogLine = (line: string) => {
   const event = `id: ${logLineId()}\nevent: log\ndata: ${JSON.stringify({ id: logLineId(), line })}\n\n`
   for (const stream of logEventStreams) stream.write(event)
 }
+/** The fixture's latest bulk job as one event of the stream. */
+const downloadJobEvent = () => `event: download_job
+data: ${JSON.stringify(bulkState)}
+
+`
+/** Sends the fixture's latest bulk job to every open event stream, as the server does at each change to the job. */
+const sendDownloadJobEvent = () => {
+  for (const stream of eventStreams) stream.write(downloadJobEvent())
+}
 /** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
@@ -754,8 +763,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       })
       eventStreams.add(res)
       res.once('close', () => eventStreams.delete(res))
-      // Like the server, a new stream is sent the status at once.
+      // Like the server, a new stream is sent the status and the latest bulk job at once.
       res.write(statusEvent())
+      res.write(downloadJobEvent())
       if ((url.searchParams.get('opt_in') ?? '').split(',').includes('log')) {
         logEventStreams.add(res)
         res.once('close', () => logEventStreams.delete(res))
@@ -2667,6 +2677,59 @@ try {
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
+    }
+
+    {
+      // With the event stream served, a bulk download started in another browser arrives over it: its progress and
+      // its outcome show as they happen, and the library reads no job meanwhile.
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
+      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
+      // The latest job read asked on load, before the stream opened, may still be on its way.
+      await pause(300)
+      const requestsBefore = apiRequests.length
+      const before = bulkState
+      const streamedUnit = (index: number): DownloadUnitEntry => ({
+        unit_id: `torrent:${String(index).repeat(40)}`,
+        protocol: 'torrent',
+        source_hash: String(index).repeat(40),
+        label: `Streamed release ${index}`,
+        selections: [{ key: 'streamed', release: 0 }],
+      })
+      const units = [streamedUnit(1), streamedUnit(2)]
+      const operations = `(document.querySelector('[aria-label="Application operations"]')?.textContent ?? '')`
+      bulkState = {
+        ...before,
+        id: 'streamed-job',
+        finished: false,
+        pending: units,
+        added: [],
+        existing: [],
+        failures: [],
+      }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('0 sent · 2 pending')`)
+      // A running job is polled every 700 ms while the stream is down.
+      await pause(1000)
+      bulkState = { ...bulkState, pending: units.slice(1), added: units.slice(0, 1) }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('1 sent · 1 pending')`)
+      bulkState = { ...bulkState, finished: true, pending: [], added: units }
+      sendDownloadJobEvent()
+      await wait(`${operations}.includes('2 sent') && !${operations}.includes('pending')`)
+      assert.deepEqual(
+        apiRequests.slice(requestsBefore).filter(request => request.path.startsWith('/api/download-jobs')),
+        [],
+        'While the event stream is connected the library reads no bulk job',
+      )
+      bulkState = before
+      eventStreamServed = false
+      endEventStreams()
+      await reload()
+      await wait(`document.querySelector('[aria-label="Library results"] article')`)
+      console.log('PASS bulk download progress and its outcome arrive over the event stream with no job polls')
     }
 
     await evaluate(

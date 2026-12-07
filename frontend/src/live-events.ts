@@ -1,3 +1,4 @@
+import type { DownloadJobStatus } from '../../shared/download-contracts.js'
 import { listeners } from './listeners.js'
 import type { Status } from './types.js'
 
@@ -5,6 +6,8 @@ import type { Status } from './types.js'
 export interface LiveEventData {
   /** The whole status, as `GET /api/status` answers it. */
   status: Status
+  /** The latest download job, as `GET /api/download-jobs/latest` answers it: sent as the stream opens and at each change. */
+  download_job: DownloadJobStatus
   /** One line written to the server log, with its id: `<epoch>.<log sequence number>`. Sent only when asked for. */
   log: { id: string; line: string }
   /**
@@ -18,7 +21,7 @@ export interface LiveEventData {
 export type LiveEventName = keyof LiveEventData
 
 /** Every event name the client listens for on the stream. */
-const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'log', 'log_reset']
+const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'log', 'log_reset']
 
 /**
  * The events the server sends only to a stream that asks for them (see `eventStreamUrl`). A stream asks for one while
