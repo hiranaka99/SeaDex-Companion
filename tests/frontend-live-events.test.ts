@@ -228,6 +228,39 @@ test('while the event stream is connected the status poll reads nothing, and pol
   }
 })
 
+test('a status poll started while the stream is already connected reads the status once, and polls nothing after', async t => {
+  const clock = useFakeTimers(t)
+  const originalFetch = globalThis.fetch
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json(status('Read'))
+  }
+  t.after(() => {
+    globalThis.fetch = originalFetch
+  })
+  const { events, latest } = fakeLiveEvents()
+  clock.stopping(events.subscribe('download_job', () => undefined))
+  latest().open()
+  const taken: string[] = []
+  const poll = statusPoll(
+    {
+      asking: () => null,
+      answered: async polled => {
+        taken.push(polled.message)
+        return true
+      },
+      failed: () => true,
+    },
+    events,
+  )
+  clock.stopping(() => poll.stop())
+  await settle()
+  assert.equal(reads, 1, 'the stream sent its status before this poll listened, so it reads its own')
+  assert.deepEqual(taken, ['Read'])
+  assert.deepEqual(clock.delays(), [30_000], 'and leaves no poll waiting, only the watch of the stream')
+})
+
 test('status events are taken one at a time, and only the latest of those that arrive meanwhile', async () => {
   const originalWindow = globalThis.window,
     originalFetch = globalThis.fetch

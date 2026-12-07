@@ -31,7 +31,8 @@ export interface StatusPollHandlers<T> {
  * as it arrives and nothing is polled. Otherwise the status is polled: every ten seconds while the server is idle,
  * faster while a scan or a background search runs, and again soon after a failed read. After the first read a
  * background tab reads nothing and leaves no timer waiting, and showing it reads at once (see `visiblePoll`). The
- * status is read at once when following starts, before the stream connects, and again whenever the stream drops.
+ * status is read at once when following starts, whether or not the stream is connected yet, and again whenever the
+ * stream drops.
  *
  * Events are taken one at a time, like poll answers: one that arrives while another is being taken waits for it, and
  * only the latest of those waiting is taken. Each is noted with `asking` as it is taken, so a poll answer asked
@@ -78,6 +79,8 @@ export function statusPoll<T>(handlers: StatusPollHandlers<T>, events: LiveEvent
   })
   const stopConnection = events.subscribeConnection(follow)
   follow()
+  // Polling reads at once; a stream already connected sent its status before this listened, so it is read once here.
+  if (events.connected()) void read()
   return {
     // While the stream is connected, the next event is the fresh answer a restart would ask for.
     restart: () => polling?.restart(),
