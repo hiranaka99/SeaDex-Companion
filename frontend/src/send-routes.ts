@@ -8,6 +8,7 @@ import {
   sendReadiness,
   sendRoutes,
   sendRouteWording,
+  type SendRelease,
   type SendRoute,
   type SendRouteReason,
   type SendSeason,
@@ -20,6 +21,9 @@ import {
   type UsenetAvailabilityResult,
 } from '../../shared/usenet-contracts.js'
 import type { Config, Release } from './types.js'
+
+/** What the browser's send routes read of a release: the shared rules' fields, and why it may be excluded. */
+type RoutedRelease = SendRelease & Pick<Release, 'excluded_by'>
 
 /** Prowlarr is switched on and has a URL and key; whether its indexers can find anything is asked separately. */
 export const prowlarrConfigured = (config: Config | null | undefined): boolean => sendReadiness(config).prowlarr
@@ -110,28 +114,28 @@ export interface BrowserSendRoutes {
    * enabled hash indexer, or a private-tracker release has Prowlarr allowed to search for it, not known to lack a
    * Usenet indexer.
    */
-  usenetSearchable(release: Release): boolean
+  usenetSearchable(release: RoutedRelease): boolean
   /**
    * What one release's own files can be sent through, given its Usenet availability and any protocol the user chose.
    * A split season's files of a release with a whole release go by torrent only.
    */
   release(
     season: SendSeason,
-    release: Release,
+    release: RoutedRelease,
     row: UsenetAvailabilityResult | undefined,
     chosen?: DownloadProtocol,
   ): ReleaseSendRoute
   /** What a split season's whole release can be sent through; null where the row offers none. */
   whole(
     season: SendSeason,
-    release: Release,
+    release: RoutedRelease,
     row: UsenetAvailabilityResult | undefined,
     chosen?: DownloadProtocol,
   ): ReleaseSendRoute | null
 }
 
 /** A release's send route in the shape the card, release details and bulk review read. */
-function releaseSendRoute(release: Release, { torrent, usenet, protocol }: SendRoute): ReleaseSendRoute {
+function releaseSendRoute(release: RoutedRelease, { torrent, usenet, protocol }: SendRoute): ReleaseSendRoute {
   const wording = (code: SendRouteReason) =>
     code === 'episode_order' ? release.excluded_by || sendRouteWording(code) : sendRouteWording(code, release.tracker)
   // The half a download mode forbids is not a reason: the mode was chosen.

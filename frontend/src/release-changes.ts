@@ -1,5 +1,5 @@
-import type { GroupedCard } from './types.js'
-import type { ReleaseChange, ReleaseChangeDetail, ResultItem } from '../../shared/contracts.js'
+import type { GroupedCard, ResultItem } from './types.js'
+import type { ReleaseChange, ReleaseChangeDetail } from '../../shared/contracts.js'
 import { releaseResultIdentity } from '../../shared/release-changes.js'
 
 export interface ChangePresentation {

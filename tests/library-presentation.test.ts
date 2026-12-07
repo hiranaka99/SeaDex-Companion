@@ -10,8 +10,8 @@ import {
   type LibraryFilters,
   type LibraryStatusFilter,
 } from '../frontend/src/library-filters.js'
-import type { Release, ResultItem } from '../shared/contracts.js'
-import { seasonResult, type SeasonFields } from './support/results.js'
+import type { LibraryResult, Release } from '../shared/contracts.js'
+import { librarySeason, type SeasonFields } from './support/results.js'
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -24,8 +24,8 @@ const release = (overrides: Partial<Release> = {}): Release => ({
   torrent_available: true,
   ...overrides,
 })
-const season = (overrides: SeasonFields = {}): ResultItem =>
-  seasonResult({
+const season = (overrides: SeasonFields = {}): LibraryResult =>
+  librarySeason({
     key: 'Sonarr:1:1:Example',
     group_id: 1,
     arr: 'Sonarr',
@@ -229,7 +229,7 @@ describe('the library summary line', () => {
   ]
   const batch = (selected_files?: string[]) =>
     release({ info_hashes: [hash('b')], size: 350, torrent_files: [{ hash: hash('b'), files }], selected_files })
-  const summary = (...results: ResultItem[]) => libraryUpgradeSummary(libraryTitles(groupResults(results)))
+  const summary = (...results: LibraryResult[]) => libraryUpgradeSummary(libraryTitles(groupResults(results)))
 
   test('counts each torrent once across titles and seasons, and torrents without a known size', () => {
     assert.deepEqual(

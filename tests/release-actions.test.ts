@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import type { Release, ResultItem, TitleFiles } from '../shared/contracts.js'
+import type { LibraryResult, Release, ResultItem, TitleFiles } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -17,7 +17,7 @@ import { titleStatus } from '../shared/season-status.js'
 import { seasonResult } from './support/results.js'
 import { titleFiles } from '../server/title-files.js'
 import type { TitleFilesState } from '../frontend/src/title-files.js'
-import { seasonScopeView } from '../server/results-view.js'
+import { libraryResults } from '../server/results-view.js'
 
 // Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
 
@@ -69,7 +69,11 @@ const season = (releases: Release[], changes: Partial<ResultItem> = {}): ResultI
   ...changes,
 })
 
-const cardOf = (seasons: ResultItem[]): GroupedCard => ({
+/** The card of these scanned seasons, as the browser reads them from the library results. */
+const cardOf = (seasons: ResultItem[]): GroupedCard => cardShowing(libraryResults(seasons))
+
+/** A card showing these seasons as they are given. */
+const cardShowing = (seasons: LibraryResult[]): GroupedCard => ({
   key: 'card',
   title: 'Show',
   arr: 'Sonarr',
@@ -350,8 +354,7 @@ function memoryWorld(options: WorldOptions = {}) {
 }
 
 /** A card with Details open and every season expanded. */
-async function openCard(settings: Config, seasons: ResultItem[], world = memoryWorld()) {
-  const group = cardOf(seasons)
+async function openCard(settings: Config, seasons: ResultItem[], world = memoryWorld(), group = cardOf(seasons)) {
   if (!world.serving()) world.serve(seasons)
   const card = createReleaseActions(world.ports, { group, config: settings })
   await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
@@ -1323,7 +1326,8 @@ test('Release details take the file list, episodes, specials and transfer names 
   world.serve([season([singleFile])])
   const { row } = await openCard(config('torrent_only'), [shown], world)
   assert.equal(row().transfers[0].name, null, 'A transfer is not named from the library results')
-  assert.equal(row().overall?.unknown, 2, "The transfers' sizes wait for the manifest")
+  // Until the manifest is in, the library results' summary sizes each whole torrent.
+  assert.deepEqual([row().overall?.total, row().overall?.unknown], [2000, 0])
   world.answerHeldFiles()
   // The row is in a client, so it lists no files to inspect, but its transfers are named from the manifest.
   assert.equal(row().files, null)
@@ -1387,26 +1391,71 @@ test('a manifest arriving rebuilds only the seasons of its title', async () => {
   assert.notEqual(after.other, before.other)
 })
 
-// ── A release carrying only its season scope's files, with its torrents' summaries (`seasonScopeView`) ──
+test('a result saved before results named their library title lists the files its season scope names, with no manifest', async () => {
+  const world = memoryWorld()
+  const saved = (release: Release) => {
+    const { library_key: _libraryKey, ...result } = splitSeason(release)
+    return result
+  }
+  const { row } = await openCard(config('torrent_only'), [saved(splitRelease())], world)
+  assert.deepEqual(world.calls.filesLoaded, [], 'No manifest is asked for')
+  assert.deepEqual(row().files, {
+    state: 'ready',
+    selected: true,
+    exact: true,
+    bytes: 2 * GiB,
+    approximateBytes: null,
+    count: 2,
+    allNamed: true,
+    files: [
+      { name: splitFiles[2].name, size: GiB },
+      { name: splitFiles[3].name, size: GiB },
+    ],
+    fullRelease: false,
+  })
+  assert.equal(row().send.facts, '2 selected files · Eps 3–4 · to qBittorrent')
+  // Its whole release is counted and sized from the summary, but its other files are not named, nor their episodes.
+  assert.equal(wholeOf(row())?.facts, '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent')
+  // A release taken whole names no file: its count and size show, and there is no file list to inspect.
+  const whole = (await openCard(config('torrent_only'), [saved({ ...publicRelease })], memoryWorld())).row()
+  assert.equal(whole.send.facts, 'Whole release · to qBittorrent')
+  assert.equal(whole.files, null)
+})
 
-/** The row of the first release of `result`, once with every file listed and once reduced to its season scope. */
+// ── The library results (`libraryResults`): each release reduced to its summaries and its season scope's files ──
+
+/**
+ * The row of the first release of `result`: on a card holding every file list in its results, as the browser held
+ * them before the library results were slimmed, with its title's manifest in; and on a card reading the library
+ * results, whose manifest `world` answers. `row` reads that row again, as its manifest may arrive later.
+ */
 async function fullAndReduced(result: ResultItem, world: () => ReturnType<typeof memoryWorld> = memoryWorld) {
-  const reducedResult = { ...result, releases: result.releases.map(release => seasonScopeView(release)) }
-  const full = (await openCard(config('torrent_only'), [result], world())).row()
-  const reduced = (await openCard(config('torrent_only'), [reducedResult], world())).row()
-  return { full, reduced }
+  const settings = config('torrent_only')
+  const complete = await openCard(settings, [result], world(), cardShowing([result as unknown as LibraryResult]))
+  complete.world.answerHeldFiles()
+  const full = complete.row()
+  const opened = await openCard(settings, [result], world())
+  return { full, reduced: opened.row(), row: opened.row, world: opened.world }
 }
 
 test("a season's own send and its whole release read the same sizes and counts from the season scope's files", async () => {
-  const { full, reduced } = await fullAndReduced(splitSeason(splitRelease()))
-  assert.deepEqual(reduced.send, full.send)
+  const { full, reduced, row, world } = await fullAndReduced(splitSeason(splitRelease()), () =>
+    memoryWorld({ files: 'hold' }),
+  )
+  // Until the manifest names the season's files, their episodes are not said.
+  assert.deepEqual(reduced.send, { ...full.send, facts: '2 selected files · to qBittorrent' })
   assert.equal(reduced.send.label, 'Download 2 files')
-  assert.deepEqual(reduced.files, full.files)
-  // The whole release's episodes are named only once its every file is known; its count and size already are.
+  assert.deepEqual(reduced.files, { state: 'loading' })
+  // The whole release's episodes are named only once the manifest lists its every file; its count and size already are.
   assert.deepEqual(wholeOf(reduced), {
     ...wholeOf(full)!,
     facts: '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
   })
+  world.answerHeldFiles()
+  assert.deepEqual(row().send, full.send)
+  assert.deepEqual(row().files, full.files)
+  assert.deepEqual(wholeOf(row()), wholeOf(full))
+  assert.match(wholeOf(row())!.facts, /^Eps 1–6 · 6 files/)
 })
 
 test('a private-tracker release reads its sizes and counts from its sources the same way', async () => {
@@ -1419,8 +1468,10 @@ test('a private-tracker release reads its sizes and counts from its sources the 
   const prowlarr = config('torrent_only', { prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'key' })
   for (const release of [scoped, { ...scoped, selected_files: undefined }]) {
     const result = season([release])
-    const full = (await openCard(prowlarr, [result])).row()
-    const reduced = (await openCard(prowlarr, [{ ...result, releases: [seasonScopeView(release)] }])).row()
+    const full = (
+      await openCard(prowlarr, [result], memoryWorld(), cardShowing([result as unknown as LibraryResult]))
+    ).row()
+    const reduced = (await openCard(prowlarr, [result])).row()
     assert.deepEqual(reduced.send, full.send)
     assert.deepEqual(reduced.files, full.files)
   }
@@ -1445,9 +1496,10 @@ test("a download of several transfers expects each torrent's size from its summa
   )
 })
 
-test("a transfer that also fetches other seasons' files is unknown, not undercounted, until the client knows its size", async () => {
+test("a transfer that also fetches other seasons' files is unknown, not undercounted, until the manifest or client knows its size", async () => {
   const world = () =>
     memoryWorld({
+      files: 'hold',
       downloads: [
         progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
         // Bulk download fetched this season's file and the next season's in one transfer.
@@ -1461,8 +1513,11 @@ test("a transfer that also fetches other seasons' files is unknown, not undercou
       ],
     })
   const one: Release = { ...splitRelease(), selected_files: [splitFiles[2].name] }
-  const { full, reduced } = await fullAndReduced(splitSeason(one), world)
+  const { full, reduced, row, world: opened } = await fullAndReduced(splitSeason(one), world)
   assert.equal(full.overall?.total, 3 * GiB)
   assert.equal(reduced.overall?.total, GiB)
   assert.equal(reduced.overall?.unknown, 1)
+  // The title's manifest lists the other season's file too.
+  opened.answerHeldFiles()
+  assert.deepEqual(row().overall, full.overall)
 })

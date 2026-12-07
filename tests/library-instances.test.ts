@@ -41,6 +41,7 @@ import { cardKey } from '../shared/ids.js'
 import { processWebhookScans, queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { Config, JsonObject, ScanScope, ScanTrigger } from '../server/types.js'
+import { libraryResults } from '../server/results-view.js'
 
 /**
  * Answers Sonarr and Radarr API requests from a table of `host/path?query` routes and records every request, with
@@ -446,7 +447,7 @@ test('the same anime in two instances stays two results, two cards, and two sour
     )
     assert.deepEqual(results.map(cardKey), ['42', 'uhd4k:42'])
     assert.deepEqual(
-      groupResults(results).map(card => [card.key, card.source, card.anilist_id, card.seasons.length]),
+      groupResults(libraryResults(results)).map(card => [card.key, card.source, card.anilist_id, card.seasons.length]),
       [
         ['42', 'Sonarr', 42, 1],
         ['uhd4k:42', 'Sonarr 4K', 42, 1],

@@ -1,5 +1,6 @@
 import type { DownloadMode } from './download-contracts.js'
-import type { TorrentFiles } from './download-estimate.js'
+import type { TorrentFiles, TorrentSummary } from './download-estimate.js'
+import type { SummarizedFiles } from './file-summaries.js'
 
 /**
  * A torrent SeaDex lists on a private tracker, without a public info hash. Its file list identifies it, so a
@@ -18,13 +19,12 @@ export interface PrivateSource {
   id: string
   /** The torrent's page on its tracker, when SeaDex links one. */
   page?: string
-  /** Every file of the torrent, with exact sizes; with a summary, possibly only the files of the season scope. */
+  /** Every file of the torrent, with exact sizes. */
   files: { name: string; length: number }[]
-  /** The whole torrent's bytes, as `TorrentFiles.total_bytes` gives a public torrent's. */
-  total_bytes?: number | null
-  /** How many files the whole torrent has, present with `total_bytes`. */
-  file_count?: number
 }
+
+/** A private-tracker torrent as the library results carry it: its identity, page and summary, without its file list. */
+export interface PrivateSourceSummary extends Omit<PrivateSource, 'files'>, SummarizedFiles {}
 
 export interface AuthState {
   setup_required: boolean
@@ -404,9 +404,30 @@ export interface ArrScopeOptions {
   root_folders: string[]
 }
 
+/**
+ * A listed release as the library results carry it (`LibraryResult`): every torrent and private source reduced to its
+ * file summary and the files of the release's season scope. The complete file lists are in the title's manifest
+ * (`TitleFiles`).
+ */
+export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private_sources'> {
+  torrent_files?: TorrentSummary[]
+  private_sources?: PrivateSourceSummary[]
+}
+
+/**
+ * A season result as the browser reads it, from `GET /api/results`: without what only the server reads (`search_titles`
+ * and complete file lists), each release a `LibraryRelease`. The server keeps the full `ResultItem`.
+ */
+export interface LibraryResult extends Omit<ResultItem, 'releases' | 'search_titles'> {
+  releases: LibraryRelease[]
+}
+
+/** A listed release as either results carry it. */
+export type AnyRelease = Release | LibraryRelease
+
 /** The library results as `GET /api/results` sends them. */
 export interface ResultsResponse {
-  results: ResultItem[]
+  results: LibraryResult[]
   /** When the committed results were computed; null before the first finished scan. */
   last_run: string | null
   /** The revision of these results, as the status reports it, so a status poll can tell they are current. */

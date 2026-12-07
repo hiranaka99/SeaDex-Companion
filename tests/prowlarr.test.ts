@@ -35,6 +35,7 @@ import { browserSendRoutes } from '../frontend/src/send-routes.js'
 import type { DownloadProgress } from '../shared/download-contracts.js'
 import { baseConfig, purgeTestDataDir, resultFixture, releaseFixture, QB, SAB } from './support/download-fixtures.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
+import { libraryResults } from '../server/results-view.js'
 
 const PROWLARR = 'http://prowlarr.test:9696'
 const KEY = 'prowlarr-key'
@@ -731,7 +732,7 @@ test('the ledger keeps file-list identities for Usenet only, and the Prowlarr ke
 })
 
 test('downloads of private-tracker releases stay attached to their release row', () => {
-  const seasons = privateResults()
+  const seasons = libraryResults(privateResults())
   const row = { key: 'show-1', release: 0 }
   const progress = {
     protocol: 'torrent',

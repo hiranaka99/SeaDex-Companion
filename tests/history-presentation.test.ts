@@ -20,7 +20,7 @@ import {
 } from '../frontend/src/history.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
 import type { ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
-import { resultItem } from './support/season-result.js'
+import { libraryItem } from './support/results.js'
 
 const change = (overrides: Partial<ScanHistoryChange> = {}): ScanHistoryChange => ({
   key: 'Sonarr:item1:2',
@@ -212,16 +212,16 @@ test('a summary count shows its section and one page of it, never every row', ()
 })
 
 test('a change finds its current library result by key, library item, then source and title', () => {
-  const byKey = resultItem({ key: 'Sonarr:item1:2', arr: 'Sonarr', title: 'Example anime', season: 2 })
-  const byLibrary = resultItem({
+  const byKey = libraryItem({ key: 'Sonarr:item1:2', arr: 'Sonarr', title: 'Example anime', season: 2 })
+  const byLibrary = libraryItem({
     key: 'moved',
     library_key: 'Sonarr:lib:7',
     arr: 'Sonarr',
     title: 'Renamed',
     season: 1,
   })
-  const byTitle = resultItem({ key: 'retitled', arr: 'Sonarr', title: 'Example anime', season: 3 })
-  const movie = resultItem({ key: 'movie', arr: 'Radarr', title: 'Example anime', season: null })
+  const byTitle = libraryItem({ key: 'retitled', arr: 'Sonarr', title: 'Example anime', season: 3 })
+  const movie = libraryItem({ key: 'movie', arr: 'Radarr', title: 'Example anime', season: null })
   const lookup = currentResultLookup([byKey, byLibrary, byTitle, movie])
   assert.equal(lookup(change()), byKey)
   assert.equal(lookup(change({ key: 'gone', library_key: 'Sonarr:lib:7', season: 1 })), byLibrary)
@@ -309,7 +309,7 @@ test('a partial season recorded as an upgrade stays in the digest while it still
     },
   ]
   const partial = (upgrade: boolean) => () =>
-    resultItem({ key: 'partial', status: 'partial', upgrade_available: upgrade, anilist_id: 1 })
+    libraryItem({ key: 'partial', status: 'partial', upgrade_available: upgrade, anilist_id: 1 })
   assert.deepEqual(
     visitDigest(scans, null, partial(true))!.upgrades.map(entry => entry.key),
     ['partial'],
@@ -322,10 +322,10 @@ test('a partial season recorded as an upgrade stays in the digest while it still
 test('the upgrade count counts every season with an upgrade available, partial ones too', () => {
   assert.equal(
     upgradeSeasonCount([
-      resultItem({ key: 'upgrade', status: 'upgrade', anilist_id: 1 }),
-      resultItem({ key: 'partial', status: 'partial', upgrade_available: true, anilist_id: 2 }),
-      resultItem({ key: 'partial-only', status: 'partial', anilist_id: 3 }),
-      resultItem({ key: 'best', status: 'best', anilist_id: 4 }),
+      libraryItem({ key: 'upgrade', status: 'upgrade', anilist_id: 1 }),
+      libraryItem({ key: 'partial', status: 'partial', upgrade_available: true, anilist_id: 2 }),
+      libraryItem({ key: 'partial-only', status: 'partial', anilist_id: 3 }),
+      libraryItem({ key: 'best', status: 'best', anilist_id: 4 }),
     ]),
     2,
   )

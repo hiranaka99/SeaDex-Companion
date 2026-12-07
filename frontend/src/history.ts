@@ -1,4 +1,5 @@
-import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
+import type { ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
+import type { ResultItem } from './types.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
 import { savedHistoryStatus, seasonHistoryStatus, STATUS_LABEL, upgradeAvailable } from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'

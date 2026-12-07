@@ -3,7 +3,7 @@
 // Prowlarr covers, the release, and the season it is sent for. The browser adds what it knows of Usenet availability;
 // the server learns availability later, per download unit, and reads only what the settings and season allow.
 
-import type { Config, ProwlarrCoverage, Release, ResultItem } from './contracts.js'
+import type { AnyRelease, Config, ProwlarrCoverage, ResultItem } from './contracts.js'
 import { modeAllowsProtocol, type DownloadMode, type DownloadProtocol } from './download-contracts.js'
 import { releaseForbidden } from './download-plan.js'
 import { EPISODE_MISFIT_TITLE } from './episode-order.js'
@@ -191,9 +191,9 @@ export interface SendOptions {
   requested?: DownloadProtocol
 }
 
-/** What a send route needs to know of a release. */
+/** What a send route needs to know of a release, as either results list it. */
 export type SendRelease = Pick<
-  Release,
+  AnyRelease,
   'tracker' | 'torrent_available' | 'private_sources' | 'info_hashes' | 'excluded_kind' | 'whole_release'
 >
 /** What a send route needs to know of the season a release is sent for. */

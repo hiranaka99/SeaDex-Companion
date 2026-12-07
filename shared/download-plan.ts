@@ -1,7 +1,7 @@
 import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
 import type { ExclusionKind, Ownership, PartRecord } from './contracts.js'
-import { fileSummary } from './file-summaries.js'
+import { fileSummary, namedFiles } from './file-summaries.js'
 import { releaseOwned } from './release-ownership.js'
 import { seasonPart, seasonParts } from './season-parts.js'
 import { upgradeAvailable } from './season-status.js'
@@ -154,10 +154,10 @@ export function planTorrents(
   // Each planned torrent's selected files by normalized path, the latest spelling kept, while scopes are merged.
   const scopes = new Map<string, Map<string, string>>()
   for (const { release, category, label } of selections) {
-    // A catalog's paths may be only the season scope's files; its summary counts every file it has.
+    // A library release's catalog names only the season scope's files; its summary counts every file it has.
     const catalogs = (release.torrent_files || []).map(catalog => ({
       hash: catalog.hash.toLowerCase(),
-      paths: catalog.files.map(file => normalize(file.name)),
+      paths: namedFiles(catalog).map(file => normalize(file.name)),
       listed: fileSummary(catalog).file_count > 0,
     }))
     const allPaths = new Set(catalogs.flatMap(catalog => catalog.paths))

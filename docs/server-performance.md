@@ -49,3 +49,40 @@ Not measured: the effect of the polling changes in a browser. Removed download r
 as an audit trail, so they were not pruned.
 
 Verification: `npm test` (552 tests) and `npm run test:browser` pass. `npm run test:docker` was not run.
+
+## Slim library results
+
+Measured on 2026-12-07 on Windows with Node.js 26.14 and headless Microsoft Edge 158.0.4370.61, comparing the
+library results before and after `GET /api/results` began sending the slim view (`LibraryResult`) with the same
+script. The fixture follows the one above: 1,000 series, 1,500 seasons (500 series with two seasons), 60% of seasons
+listed on SeaDex with three releases each (2,700 releases), 17 files per torrent with 72-character names, one in ten
+releases on a private tracker, and three search titles per season. Each two-season series lists one batch of both
+seasons, which each season scopes to its own eight episodes; every other release is taken whole. "Before" is the
+view the browser read until then: every release with its complete torrent and private-source file lists and their
+file summaries. These are single-run local measurements, not field data.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| `GET /api/results`, raw JSON | 7,348 kB | 2,920 kB |
+| `GET /api/results`, Brotli at the fast setting (quality 2) | 700 kB | 209 kB |
+| Parsing the body in Edge (`JSON.parse`, median of 15 after 3 warm-ups, three page loads) | 5.7–8.2 ms | 2.5–2.7 ms |
+| Parsing the body in Node.js (`JSON.parse`, median of 15) | 6.9 ms | 3.2 ms |
+| Serializing the results on the server (`JSON.stringify`, median of 9) | 5.6 ms | 2.3 ms |
+| Compressing the body (Brotli quality 2, median of 9) | 15.3 ms | 4.5 ms |
+
+The server serializes and compresses the results once per results revision, so the last two rows are paid once
+after each scan or library change, not per request. What remains is mostly the torrent summaries with the scoped batches'
+season-scope files (806 kB) and those batches' selected files (376 kB), then each season's part records (236 kB) and
+the releases' and seasons' own fields. A library whose releases are mostly
+taken whole sends correspondingly less. Release details now fetch the complete file lists of one title from
+`GET /api/titles/:libraryKey/files` when they open; that answer is a few kilobytes per title.
+
+Changes:
+
+- `GET /api/results` leaves out `search_titles` and every complete file list. Each listed torrent and private source
+  keeps its hash or identity, its tracker page, its whole byte total and its file count, and only the names and sizes
+  of the files of the release's season scope; a release taken whole names none of its files.
+- The server keeps the full results in memory and on disk for download review, acceptance, Usenet checks, Prowlarr
+  searching and scan comparison.
+
+Verification: `npm test` (1,542 tests), `npm run typecheck`, `npm run lint` and `npm run test:browser` pass.

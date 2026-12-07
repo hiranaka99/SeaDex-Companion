@@ -13,6 +13,7 @@ import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import { libraryResults } from '../server/results-view.js'
 
 function chain(...counts: number[]): ChainEntry[] {
   return counts.map((count, index) => ({
@@ -242,7 +243,7 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
     const results = currentResults().results
     assert.equal(getState().error, null)
     assert.equal(results.length, 17)
-    assert.equal(groupResults(results).length, 1)
+    assert.equal(groupResults(libraryResults(results)).length, 1)
     assert.ok(results.every(result => result.match_status === 'matched' && result.status === 'upgrade'))
     assert.deepEqual(seasonAnilistIds(results[16]), [101, 102, 103, 104])
     assert.equal(results[1].releases[0].selected_files?.[0], 'Anime - 021.mkv')

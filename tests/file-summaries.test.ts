@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { test } from 'node:test'
-import type { Release, ResultItem } from '../shared/contracts.js'
+import type { LibraryRelease, LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
 import { groupResults } from '../frontend/src/utils.js'
 import { seasonResult, seedResults, type SeasonFields } from './support/results.js'
@@ -10,7 +10,7 @@ import { currentResults } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
-import { seasonScopeView, withFileSummaries } from '../server/results-view.js'
+import { libraryRelease } from '../server/results-view.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -30,7 +30,7 @@ const base: Release = {
 }
 
 test('every listed torrent and private source carries its whole byte total and file count', () => {
-  const summarized = withFileSummaries<Release>({
+  const summarized = libraryRelease({
     ...base,
     info_hashes: [a],
     torrent_available: true,
@@ -57,7 +57,7 @@ test('every listed torrent and private source carries its whole byte total and f
 })
 
 test('a torrent whose metadata has a missing or invalid size leaves its total unknown', () => {
-  const summarized = withFileSummaries<Release>({
+  const summarized = libraryRelease({
     ...base,
     info_hashes: [a],
     torrent_available: true,
@@ -103,17 +103,17 @@ const batch = (season: number, changes: Partial<Release> = {}): Release => ({
   ...changes,
 })
 
-/** What the browser can be given: the release's summaries, and only the files of its season scope. */
-const reduced = (release: Release): Release => seasonScopeView(withFileSummaries(release))
+/** What the browser is given (`libraryRelease`): the release's summaries, and only the files of its season scope. */
+const reduced = (release: Release): LibraryRelease => libraryRelease(release)
 
 /** The plan without the release objects it points back to, which differ between a full and a reduced release. */
-const planOf = (selections: { release: Release; category: string; label?: string }[]) =>
+const planOf = (selections: { release: Release | LibraryRelease; category: string; label?: string }[]) =>
   planTorrents(selections).map(({ releases: _releases, ...torrent }) => torrent)
 
 /** Every estimator the browser runs gives the reduced releases exactly what it gives the full ones. */
 function assertParity(releases: Release[]): void {
   const slim = releases.map(reduced)
-  const selections = (list: Release[]) =>
+  const selections = (list: (Release | LibraryRelease)[]) =>
     list.map((release, index) => ({ release, category: 'anime', label: `row ${index}` }))
   assert.deepEqual(estimateDownloads(selections(slim)), estimateDownloads(selections(releases)))
   assert.deepEqual(planOf(selections(slim)), planOf(selections(releases)))
@@ -136,11 +136,11 @@ function assertParity(releases: Release[]): void {
 test("a season-scoped batch keeps only its season's files, and estimates as the full batch does", () => {
   const slim = reduced(batch(2))
   assert.deepEqual(
-    slim.torrent_files!.map(catalog => ({ ...catalog, files: catalog.files.map(file => file.name) })),
+    slim.torrent_files!.map(catalog => ({ ...catalog, scope_files: catalog.scope_files?.map(file => file.name) })),
     [
       {
         hash: b,
-        files: ['Batch/Show S02E01.mkv', 'Batch/Show S02E02.mkv'],
+        scope_files: ['Batch/Show S02E01.mkv', 'Batch/Show S02E02.mkv'],
         total_bytes: 12 * GiB + 3 + 5,
         file_count: 7,
       },
@@ -228,7 +228,7 @@ test('a private-tracker release has the same whole release and identities from i
   assertParity([privateBatch(1)])
   assertParity([privateBatch(1), privateBatch(2)])
   assert.deepEqual(
-    reduced(privateBatch(2)).private_sources!.map(source => source.files.length),
+    reduced(privateBatch(2)).private_sources!.map(source => source.scope_files?.length),
     [0, 2],
   )
   assert.equal(wholeRelease(reduced(privateBatch(2))).size, 11 + 12 + 21 + 22)
@@ -273,16 +273,17 @@ test('the library upgrade summary unites the scopes of titles and split seasons 
     title('Two', 1, batch(3)),
     title('Three', 1, { ...batch(1), info_hashes: [c], torrent_files: [{ hash: c, files: batchFiles }] }),
   ]
-  const summary = (list: ResultItem[]) => libraryUpgradeSummary(libraryTitles(groupResults(list)))
+  const summary = (list: LibraryResult[]) => libraryUpgradeSummary(libraryTitles(groupResults(list)))
   const slim = results.map(result => ({ ...result, releases: result.releases.map(reduced) }))
-  assert.deepEqual(summary(slim), summary(results))
+  // The browser held every file list before the library results were slimmed; it summed the same.
+  assert.deepEqual(summary(slim), summary(results as unknown as LibraryResult[]))
   assert.deepEqual(summary(slim).download, { bytes: 12 * GiB + 3 + (2 * GiB + 1), unknown: 0 })
 })
 
 // ── The results the browser reads ──
 
 /** Reads `/api/results` as the browser does, uncompressed. */
-async function readResults(): Promise<{ results: ResultItem[] }> {
+async function readResults(): Promise<{ results: LibraryResult[] }> {
   let text = ''
   const response = {
     req: { headers: {} },
@@ -301,7 +302,7 @@ async function readResults(): Promise<{ results: ResultItem[] }> {
   return JSON.parse(text)
 }
 
-test('the results the browser reads carry each file summary, while the results file stays as it was saved', async () => {
+test('the results the browser reads carry each file summary, while the results file and the server keep every file', async () => {
   const privateSource = { id: 'files:' + 'e'.repeat(40), files: [{ name: 'Show - 01.mkv', length: 900 }] }
   seedResults([
     seasonResult({
@@ -328,13 +329,13 @@ test('the results the browser reads carry each file summary, while the results f
       [{ id: privateSource.id, total_bytes: 900, file_count: 1 }],
     ],
   )
-  // Every file is still listed, and nothing of the summaries reached the results file.
-  assert.equal(result.releases[0].torrent_files![0].files.length, 7)
+  // The browser is given the season scope's files alone; nothing of the summaries reached the results file.
+  assert.equal(result.releases[0].torrent_files![0].scope_files?.length, 2)
   assert.equal(readFileSync(RESULTS_FILE, 'utf8'), saved)
   assert.doesNotMatch(saved, /total_bytes|file_count/)
-  assert.equal(
-    currentResults().results[0].releases[0].torrent_files![0].total_bytes,
-    undefined,
-    "The server's own reads keep the file lists alone",
+  assert.deepEqual(
+    currentResults().results[0].releases[0].torrent_files![0],
+    batch(2).torrent_files![0],
+    "The server's own reads keep the complete file lists alone",
   )
 })

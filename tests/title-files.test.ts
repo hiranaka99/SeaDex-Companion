@@ -100,13 +100,14 @@ after(async () => {
   if (dataDir) rmSync(dataDir, { recursive: true, force: true })
 })
 
-test("a title's manifest holds every season's complete file lists, exactly as the results list them", async () => {
-  saveResults([[listed('Alpha', 'a', ['Alpha - 02.mkv']), privateRelease], [listed('Beta', 'b')]])
+test("a title's manifest holds every season's complete file lists, exactly as the scan saved them", async () => {
+  const saved = [[listed('Alpha', 'a', ['Alpha - 02.mkv']), privateRelease], [listed('Beta', 'b')]]
+  saveResults(saved)
   const response = await files('Sonarr:item10')
   assert.equal(response.status, 200)
   const manifest = (await response.json()) as TitleFiles
   const current = await results()
-  const seasons = current.results.filter(result => result.library_key === 'Sonarr:item10')
+  const seasons = saved.map(releases => ({ releases }))
 
   assert.equal(manifest.library_key, 'Sonarr:item10')
   assert.equal(manifest.results_revision, current.results_revision)
@@ -136,6 +137,30 @@ test("a title's manifest holds every season's complete file lists, exactly as th
     { name: 'Private - 01.mkv', length: 500 },
   ])
   assert.equal(manifest.seasons[1].releases[0].torrent_files?.[0].files.length, 3)
+})
+
+test('the library results name no file a manifest lists beyond the season scope, and no search title', async () => {
+  saveResults([[listed('Alpha', 'a', ['Alpha - 02.mkv']), privateRelease], [listed('Beta', 'b')]])
+  const response = await fetch(`${server.baseUrl}/api/results`, { headers: { Cookie: session } })
+  const text = await response.text()
+  assert.doesNotMatch(text, /"files":|search_titles/)
+  const [first, second] = (JSON.parse(text) as ResultsResponse).results
+  // The season scope's one file, and the whole torrent's summary.
+  assert.deepEqual(first.releases[0].torrent_files, [
+    {
+      hash: hash('a'),
+      total_bytes: 300,
+      file_count: 3,
+      scope_files: [{ name: 'Alpha - 02.mkv', length: 100 }],
+    },
+  ])
+  assert.deepEqual(first.releases[1].private_sources, [
+    { id: `files:${hash('c')}`, page: 'https://tracker.test/1', total_bytes: 500, file_count: 1 },
+  ])
+  // A release taken whole names none of its files.
+  assert.deepEqual(second.releases[0].torrent_files, [{ hash: hash('b'), total_bytes: 300, file_count: 3 }])
+  const manifest = (await (await files('Sonarr:item10')).json()) as TitleFiles
+  assert.equal(manifest.seasons[0].releases[0].torrent_files?.[0].files.length, 3)
 })
 
 test('the manifest carries a weak ETag of the results revision, and a browser holding it gets 304', async () => {

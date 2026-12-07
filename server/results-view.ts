@@ -1,52 +1,54 @@
-// The results as the browser reads them: every listed torrent and private source of a release carries its file summary
-// (`shared/file-summaries.ts`). The summaries are worked out here, as results are projected for the browser, and never
-// saved: the results file and the server's own reads keep the file lists alone.
+// The library results the browser reads (`LibraryResult` in `shared/contracts.ts`), projected from the server's full
+// results as `GET /api/results` answers. Each season result leaves out `search_titles`, which only Prowlarr searching
+// reads, and each listed torrent and private source keeps its identity, page and file summary, with the names and sizes
+// of the release's season scope's files alone. The full results stay in memory and on disk for the server's own reads;
+// Release details read complete file lists from the title's manifest (`server/title-files.ts`).
 
-import type { Release } from '../shared/contracts.js'
+import type {
+  LibraryRelease,
+  LibraryResult,
+  PrivateSource,
+  PrivateSourceSummary,
+  Release,
+  ResultItem,
+} from '../shared/contracts.js'
+import type { TorrentFiles, TorrentSummary } from '../shared/download-estimate.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
-import { fileSummary, type SummarizedFiles } from '../shared/file-summaries.js'
-
-interface FileListings {
-  selected_files?: string[]
-  torrent_files?: SummarizedFiles[]
-  private_sources?: SummarizedFiles[]
-}
-
-/** The release with every listed torrent and private source carrying its summary. */
-export function withFileSummaries<R extends FileListings>(release: R): R {
-  if (!release.torrent_files?.length && !release.private_sources?.length) return release
-  const summarized = <L extends SummarizedFiles>(listing: L): L => ({ ...listing, ...fileSummary(listing) })
-  return {
-    ...release,
-    ...(release.torrent_files ? { torrent_files: release.torrent_files.map(summarized) } : {}),
-    ...(release.private_sources ? { private_sources: release.private_sources.map(summarized) } : {}),
-  }
-}
+import { summarizeFiles, type CompleteFiles, type SummarizedFiles } from '../shared/file-summaries.js'
 
 /**
- * The release with its summaries and, of every file list, only the files of its season scope: those its selected files
- * name, or every file of a release without a season scope. The shared estimators read it exactly as the full release.
+ * A file list's summary and, where the release has a season scope, the files of it the list holds. A release without
+ * one takes every file it lists, so none is named.
  */
-export function seasonScopeView<R extends FileListings>(release: R): R {
-  const summarized = withFileSummaries(release)
-  if (!release.selected_files?.length) return summarized
-  const scope = new Set(release.selected_files.map(normalizeTorrentPath))
-  const scoped = <L extends SummarizedFiles>(listing: L): L => ({
+function summarized(listing: CompleteFiles, scope: ReadonlySet<string> | null): SummarizedFiles {
+  const scopeFiles = scope && listing.files.filter(file => scope.has(normalizeTorrentPath(file.name)))
+  return { ...summarizeFiles(listing.files), ...(scopeFiles ? { scope_files: scopeFiles } : {}) }
+}
+
+/** The release as the library results carry it. */
+export function libraryRelease(release: Release): LibraryRelease {
+  const { torrent_files: torrents, private_sources: sources, ...rest } = release
+  const scope = release.selected_files?.length ? new Set(release.selected_files.map(normalizeTorrentPath)) : null
+  const torrent = ({ files, ...listing }: TorrentFiles): TorrentSummary => ({
     ...listing,
-    files: listing.files.filter(file => scope.has(normalizeTorrentPath(file.name))),
+    ...summarized({ files }, scope),
+  })
+  const source = ({ files, ...listing }: PrivateSource): PrivateSourceSummary => ({
+    ...listing,
+    ...summarized({ files }, scope),
   })
   return {
-    ...summarized,
-    ...(summarized.torrent_files ? { torrent_files: summarized.torrent_files.map(scoped) } : {}),
-    ...(summarized.private_sources ? { private_sources: summarized.private_sources.map(scoped) } : {}),
+    ...rest,
+    ...(torrents ? { torrent_files: torrents.map(torrent) } : {}),
+    ...(sources ? { private_sources: sources.map(source) } : {}),
   }
 }
 
-/** Results as the browser reads them, each release with its file summaries. */
-export function resultsView<T extends { releases: Release[] }>(results: readonly T[]): T[] {
-  return results.map(result =>
-    result.releases.some(release => release.torrent_files?.length || release.private_sources?.length)
-      ? { ...result, releases: result.releases.map(withFileSummaries) }
-      : result,
-  )
+/** The season result as the library results carry it. */
+export function libraryResult(result: ResultItem): LibraryResult {
+  const { search_titles: _searchTitles, releases, ...rest } = result
+  return { ...rest, releases: releases.map(libraryRelease) }
 }
+
+/** The library results, as `GET /api/results` sends them. */
+export const libraryResults = (results: readonly ResultItem[]): LibraryResult[] => results.map(libraryResult)

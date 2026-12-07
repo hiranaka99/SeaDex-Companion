@@ -4,9 +4,9 @@ import {
   type SeasonPart,
   type UnavailablePart,
 } from '../../shared/season-parts.js'
-import { seasonStatus, type PreciseKind } from '../../shared/season-status.js'
+import { seasonStatus, type PreciseKind, type StatusSource } from '../../shared/season-status.js'
 import { PRIVATE_ONLY_REASON } from '../../shared/settings.js'
-import type { Release, ResultItem } from './types.js'
+import type { Release } from './types.js'
 
 /** A part of a season as the status words read it. */
 export type ReleasePart = SeasonPart<Release>
@@ -33,7 +33,10 @@ const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; u
 }
 
 /** Why SeaDex offers a part nothing, as the release details say it. Undefined for a listed part. */
-export function unavailableText(season: ResultItem, part: ReleasePart): string | undefined {
+export function unavailableText(
+  season: { split_seasons?: number[] },
+  part: Pick<ReleasePart, 'outcome' | 'key'>,
+): string | undefined {
   if (part.outcome === 'listed') return undefined
   // A split season's part with no releases for it reads as a part SeaDex lists none for, as it always has. The SeaDex
   // replay listing says it the same way (`partListing` in tests/support/seadex-replay.ts).
@@ -43,12 +46,12 @@ export function unavailableText(season: ResultItem, part: ReleasePart): string |
 }
 
 /** Why SeaDex offers a season Not on SeaDex nothing, as the release details say it. Undefined for any other season. */
-export function seasonUnavailableText(season: ResultItem): string | undefined {
+export function seasonUnavailableText(season: StatusSource): string | undefined {
   const outcome = seasonStatus(season).unavailable
   return outcome && DETAILS_UNAVAILABLE[outcome].unnamed
 }
 
-export function releaseOverview(seasons: ResultItem[], arr: string) {
+export function releaseOverview(seasons: readonly StatusSource[], arr: string) {
   const seasonStatuses = seasons.map(seasonStatus)
   const statuses = seasonStatuses.map(status => status.precise)
   const count = (kind: PreciseKind) => statuses.filter(status => status.kind === kind).length

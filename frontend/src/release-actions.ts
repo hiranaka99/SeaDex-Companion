@@ -10,8 +10,8 @@ import { downloadCategory } from '../../shared/arr-instances.js'
 import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
-import { estimateDownloads, type TorrentFiles } from '../../shared/download-estimate.js'
-import { fileSummary } from '../../shared/file-summaries.js'
+import { estimateDownloads, type TorrentListing } from '../../shared/download-estimate.js'
+import { fileSummary, namedFiles, namesEveryFile } from '../../shared/file-summaries.js'
 import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '../../shared/episode-order.js'
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
@@ -40,7 +40,13 @@ import type { ReleasePart } from './release-status.js'
 import { partStatus, seasonStatus } from '../../shared/season-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
-import type { ReleaseFiles, SeasonFiles, TitleFiles } from '../../shared/contracts.js'
+import type {
+  AnyRelease,
+  Release as ListedRelease,
+  ReleaseFiles,
+  SeasonFiles,
+  TitleFiles,
+} from '../../shared/contracts.js'
 import type { TitleFilesState } from './title-files.js'
 import {
   availabilityErrors,
@@ -65,8 +71,8 @@ import { formatBytes, sameValues, seasonLabel, sizeDelta } from './utils.js'
  * A value worked out from one release alone, kept with the release object. A card's releases are never changed in
  * place: a new scan or a refreshed result brings new objects, so a kept value can never outlive what it was read from.
  */
-function perRelease<T>(derive: (release: Release) => T): (release: Release) => T {
-  const kept = new WeakMap<Release, { value: T }>()
+function perRelease<T>(derive: (release: AnyRelease) => T): (release: AnyRelease) => T {
+  const kept = new WeakMap<AnyRelease, { value: T }>()
   return release => {
     let found = kept.get(release)
     if (!found) kept.set(release, (found = { value: derive(release) }))
@@ -104,11 +110,15 @@ export interface ReleaseFileScope {
   files: { name: string; size: number | null }[]
 }
 
-function releaseFileScope(rel: Release): ReleaseFileScope {
+/**
+ * What a send of the release covers. A library release names only its season scope's files, enough for the counts and
+ * sizes; the release its title manifest lists (`ListedRelease`) names every file, as Release details inspect them.
+ */
+function releaseFileScope(rel: AnyRelease): ReleaseFileScope {
   const estimate = estimateDownloads([{ release: rel, category: '' }])
   const privateSources = rel.torrent_available ? [] : rel.private_sources || []
   const privateSummaries = privateSources.map(fileSummary)
-  const privateFiles = privateSources.flatMap(source => source.files)
+  const privateFiles = privateSources.flatMap(namedFiles)
   const selectedByKey = new Map((rel.selected_files || []).map(name => [normalizeFile(name), name]))
   const selected = [...selectedByKey.values()]
   // SeaDex lists a private torrent's files with exact sizes, even without its hash. A season scope's files are listed
@@ -133,7 +143,7 @@ function releaseFileScope(rel: Release): ReleaseFileScope {
     ...privateSources,
   ]
   for (const catalog of listings) {
-    for (const file of catalog.files) {
+    for (const file of namedFiles(catalog)) {
       const key = normalizeFile(file.name)
       const current = catalogs.get(key) || { name: file.name, sizes: [] }
       current.sizes.push(file.length)
@@ -141,14 +151,13 @@ function releaseFileScope(rel: Release): ReleaseFileScope {
     }
   }
   const names = selected.length ? selected : [...catalogs.values()].map(file => file.name)
-  // A release may carry only its season scope's files; each list's summary still counts every file it has.
-  const summaries = listings.map(fileSummary)
+  // A library release names only its season scope's files; each list's summary still counts every file it has.
   return {
     selected: selected.length > 0,
-    count: selected.length ? selected.length : summaries.reduce((sum, summary) => sum + summary.file_count, 0),
-    allNamed:
-      Boolean(selected.length) ||
-      listings.every((listing, index) => listing.files.length === summaries[index].file_count),
+    count: selected.length
+      ? selected.length
+      : listings.reduce((sum, listing) => sum + fileSummary(listing).file_count, 0),
+    allNamed: Boolean(selected.length) || listings.every(namesEveryFile),
     exact,
     bytes: privateBytes ?? estimate.new_bytes,
     approximateBytes:
@@ -167,7 +176,7 @@ const fileScopeOf = perRelease(releaseFileScope)
 const wholeFileScopeOf = perRelease(rel => releaseFileScope(wholeRelease(rel)))
 /** The episodes a torrent send of the release covers, as "Eps 13–24"; null where its files do not all name one. */
 const episodesOf = perRelease(rel => episodeRangeLabel(fileScopeOf(rel).files.map(file => file.name)))
-/** The same for a split season's whole release; null too while the release carries only its season scope's files. */
+/** The same for a split season's whole release; null for a library release, which names only its season scope's files. */
 const wholeEpisodesOf = perRelease(rel => {
   const scope = wholeFileScopeOf(rel)
   return scope.allNamed ? episodeRangeLabel(scope.files.map(file => file.name)) : null
@@ -182,9 +191,9 @@ const seasonFilesOf = (files: TitleFiles, key: string): SeasonFiles | undefined 
 }
 
 /** Each release with the file lists of a manifest entry, kept per release and entry. */
-const listedReleases = perRelease(() => new WeakMap<ReleaseFiles, Release>())
-/** The release with the complete file lists its title manifest gives it, in place of any the result carries. */
-function listedRelease(rel: Release, entry: ReleaseFiles): Release {
+const listedReleases = perRelease(() => new WeakMap<ReleaseFiles, ListedRelease>())
+/** The release with the complete file lists its title manifest gives it, in place of the summaries the result carries. */
+function listedRelease(rel: Release, entry: ReleaseFiles): ListedRelease {
   const kept = listedReleases(rel)
   let found = kept.get(entry)
   if (!found) {
@@ -200,8 +209,12 @@ function listedRelease(rel: Release, entry: ReleaseFiles): Release {
   return found
 }
 
-/** A release's complete file lists for Release details: on their way, failed, or the release holding them. */
-type ReleaseListing = { state: 'loading' } | { state: 'failed'; error: string } | { state: 'ready'; release: Release }
+/**
+ * A release's file lists for Release details: on their way, failed, or the release holding them. A result saved before
+ * results named their library title has no manifest; its own release, naming its season scope's files, is listed.
+ */
+type ReleaseListing =
+  { state: 'loading' } | { state: 'failed'; error: string } | { state: 'ready'; release: AnyRelease }
 
 const LISTING_LOADING: ReleaseListing = Object.freeze({ state: 'loading' })
 
@@ -242,7 +255,7 @@ interface SendVerdictInput {
   /** The releases whose buttons lead, from `recommendedReleases`; derived from the result alone otherwise. */
   recommended?: ReadonlySet<number>
   /** The release with its title manifest's file lists, which name its episodes; null while they are not in. */
-  listed: Release | null
+  listed: AnyRelease | null
 }
 
 /**
@@ -499,7 +512,7 @@ function exclusionNote(result: ResultItem, rel: Release): ExclusionNote | null {
  * What a release card says about the bundled specials a release downloads with its season or part, by Sonarr's
  * number and title, so a download larger than its episodes reads as it is. Null for a release with none.
  */
-function bundledSpecialsNote(rel: Release): string | null {
+function bundledSpecialsNote(rel: Pick<AnyRelease, 'bundled_specials'>): string | null {
   const labels = (rel.bundled_specials || []).map(bundledSpecialLabel)
   if (!labels.length) return null
   const named = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0]
@@ -836,11 +849,15 @@ const PHASE_ORDER: DownloadPhase[] = [
 ]
 
 /** Names a transfer by its file when the selection, SeaDex's file list, or the client knows it. */
-function transferName(transfer: DownloadEntry, listing: TorrentFiles | undefined, title: string): TransferView['name'] {
+function transferName(
+  transfer: DownloadEntry,
+  listing: TorrentListing | undefined,
+  title: string,
+): TransferView['name'] {
   const scope = transfer.scope || []
   if (scope.length === 1) return { label: baseName(scope[0]), path: scope[0] }
   // A torrent of one file is named by it; a release carrying only its season scope's files may list one of many.
-  const only = listing && fileSummary(listing).file_count === 1 ? listing.files[0] : undefined
+  const only = listing && fileSummary(listing).file_count === 1 ? namedFiles(listing)[0] : undefined
   if (only) return { label: baseName(only.name), path: only.name }
   const live = transfer.title.trim()
   if (live && live !== title && !live.startsWith('usenet:') && !HASH_NAME.test(live)) return { label: live, path: live }
@@ -874,7 +891,7 @@ interface CardDownloads {
 /** The combined progress of a release's transfers; SeaDex's file list fills in sizes the client does not know yet. */
 function multiTransferProgress(
   transfers: DownloadEntry[],
-  catalog: (transfer: DownloadEntry) => TorrentFiles | undefined,
+  catalog: (transfer: DownloadEntry) => TorrentListing | undefined,
 ): MultiTransferProgress {
   const expectedBytes = (transfer: DownloadEntry) => {
     if (transfer.total_size > 0) return transfer.total_size
@@ -884,9 +901,9 @@ function multiTransferProgress(
     // season scope's files cannot size a scope that also takes other seasons' files, so that one stays unknown.
     const summary = fileSummary(listing)
     if (!transfer.scope?.length) return summary.total_bytes ?? 0
-    const sizes = new Map(listing.files.map(file => [normalizeFile(file.name), file.length]))
+    const sizes = new Map(namedFiles(listing).map(file => [normalizeFile(file.name), file.length]))
     const scope = [...new Set(transfer.scope.map(normalizeFile))]
-    if (listing.files.length < summary.file_count && scope.some(name => !sizes.has(name))) return 0
+    if (!namesEveryFile(listing) && scope.some(name => !sizes.has(name))) return 0
     return scope.reduce((sum, name) => sum + (sizes.get(name) ?? 0), 0)
   }
   let downloaded = 0
@@ -971,7 +988,8 @@ function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): Ca
 function rowFiles(listing: ReleaseListing, rel: Release): RowFiles | null {
   if (listing.state !== 'ready') return listing
   const scope = fileScopeOf(listing.release)
-  if (!scope.count) return null
+  // A release of a result without a manifest names no file it takes whole, so it has none to inspect.
+  if (!scope.files.length) return null
   return {
     state: 'ready',
     ...scope,
@@ -1336,7 +1354,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           }
         : null
 
-    const catalogByHash = new Map((listed?.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog]))
+    // The manifest's complete lists once they are in; until then the release's summaries, which size a whole torrent
+    // and the season scope's files.
+    const catalogByHash = new Map(
+      ((listed ?? rel).torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog]),
+    )
     const catalog = (transfer: DownloadEntry) =>
       transfer.source_hash ? catalogByHash.get(transfer.source_hash.toLowerCase()) : undefined
 

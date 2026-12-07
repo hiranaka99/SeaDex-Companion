@@ -1,23 +1,28 @@
 import { planTorrents, torrentPathNormalizer, type PlannedTorrent } from './download-plan.js'
-import { fileSummary } from './file-summaries.js'
+import { fileSummary, namedFiles, type CompleteFiles, type SummarizedFiles } from './file-summaries.js'
 
-export interface TorrentFiles {
+/** A listed torrent with its complete file list, as the server keeps it. */
+export interface TorrentFiles extends CompleteFiles {
   hash: string
-  files: { name: string; length: number }[]
-  /**
-   * The whole torrent's bytes, or null where a file's size is missing or invalid. Present only where results were
-   * read for the browser (`server/results-view.ts`); `files` may then hold only the files of the season scope.
-   */
-  total_bytes?: number | null
-  /** How many files the whole torrent has, present with `total_bytes`. */
-  file_count?: number
 }
 
-export interface EstimatableRelease {
+/**
+ * A listed torrent as the library results carry it (`server/results-view.ts`): its summary, and the files of the
+ * release's season scope alone.
+ */
+export interface TorrentSummary extends SummarizedFiles {
+  hash: string
+}
+
+/** A listed torrent as either results carry it. */
+export type TorrentListing = TorrentFiles | TorrentSummary
+
+/** What an estimate reads of a release: its torrents as the server's results list them, or as the library results do. */
+export interface EstimatableRelease<T extends TorrentListing = TorrentListing> {
   info_hashes: string[]
   size?: number
   selected_files?: string[]
-  torrent_files?: TorrentFiles[]
+  torrent_files?: T[]
 }
 
 export interface EstimatedTorrent {
@@ -70,8 +75,8 @@ export function estimatePlannedDownloads(
     const { hash, category } = entry
     const whole = !entry.selectedFiles
     const wanted = new Set((entry.selectedFiles || []).map(normalizePath))
-    // The whole torrent's size comes from its summary; a file scope's from the files it names, which a release lists
-    // even when it leaves out the files of other seasons.
+    // The whole torrent's size comes from its summary; a file scope's from the files it names, which a library
+    // release lists even though it leaves out the files of other seasons.
     const files = new Map<string, number>()
     let wholeBytes: number | null = null
     let invalidMetadata = false
@@ -82,7 +87,7 @@ export function estimatePlannedDownloads(
         if (!summary.file_count || summary.total_bytes === null) invalidMetadata = true
         else wholeBytes = Math.max(wholeBytes ?? 0, summary.total_bytes)
         if (whole) continue
-        for (const file of metadata.files)
+        for (const file of namedFiles(metadata))
           if (file.name && validBytes(file.length)) {
             const path = normalizePath(file.name)
             files.set(path, Math.max(files.get(path) || 0, file.length))

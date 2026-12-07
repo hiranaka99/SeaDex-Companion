@@ -61,7 +61,7 @@ The files of a listed release that one season, part or split season takes: its o
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **File summary**:
-The whole byte total and file count of one torrent or private source a release lists, worked out from its complete file list as results are read for the browser and never saved. The total is unknown when a file has no name or no valid size. Every download estimate, the whole release's size and a send's file count read these, and file names and sizes only for the season scope's files, so the browser needs no other file of the release.
+The whole byte total and file count of one torrent or private source a release lists, worked out from its complete file list as the library results are projected for the browser, which carry it in place of that list, and never saved. The total is unknown when a file has no name or no valid size. Every download estimate, the whole release's size and a send's file count read these, and file names and sizes only for the season scope's files, so the browser needs no other file of the release.
 _Avoid_: manifest (the complete file lists), torrent size (SeaDex's release size)
 
 **Bundled special**:

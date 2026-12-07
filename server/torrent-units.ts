@@ -6,6 +6,7 @@ import {
   torrentPathNormalizer,
   type PlannedTorrent,
 } from '../shared/download-plan.js'
+import { namedFiles } from '../shared/file-summaries.js'
 import type { OwnedDownloadRecord } from './download-store.js'
 import type { Config, Release } from './types.js'
 import { privateSearchSettings } from './prowlarr.js'
@@ -91,7 +92,7 @@ function widening(
   for (const release of entry.releases)
     for (const listed of release.torrent_files || [])
       if (listed.hash.toLowerCase() === entry.hash)
-        for (const file of listed.files) catalog.set(normalizeTorrentPath(file.name), file)
+        for (const file of namedFiles(listed)) catalog.set(normalizeTorrentPath(file.name), file)
   const wanted = entry.selectedFiles || [...catalog.values()].map(file => file.name)
   const addPaths = [...new Map(wanted.map(name => [normalizeTorrentPath(name), name])).entries()]
     .filter(([path]) => !scope.has(path))

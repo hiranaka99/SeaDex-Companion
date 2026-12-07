@@ -17,6 +17,7 @@ import { releaseResultIdentity } from '../shared/release-changes.js'
 import { seasonPart } from '../shared/season-parts.js'
 import type { ReleaseChange, Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, seedResults } from './support/results.js'
+import { libraryResults } from '../server/results-view.js'
 
 const release = (part: string, hash: string): Release => ({
   kind: 'best',
@@ -151,11 +152,12 @@ test('the library ignores and restores a season or part as the server does, keep
     ['Radarr:item12', null, '', true, 3],
     ['Radarr:item12', null, '', false, 3],
   ] as const) {
-    const shown = currentResults().results
+    // The browser patches the library results it shows.
+    const shown = libraryResults(currentResults().results)
     const patched = withIgnoreRule(shown, { libraryKey, season, part, ignored })
     await post('/api/exclusions', { library_key: libraryKey, season, part, excluded: ignored })
     const label = `${ignored ? 'Ignoring' : 'Restoring'} ${libraryKey} ${part || 'season'}`
-    assert.deepEqual(patched, currentResults().results, `${label} shows what the server reads`)
+    assert.deepEqual(patched, libraryResults(currentResults().results), `${label} shows what the server reads`)
     for (const [index, result] of shown.entries())
       if (index !== touched) assert.equal(patched[index], result, `${label} keeps result ${index}`)
     assert.equal(

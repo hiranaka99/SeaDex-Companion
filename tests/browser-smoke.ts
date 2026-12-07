@@ -11,6 +11,8 @@ import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
   ActiveDownloads,
   ConfigUpdate,
+  LibraryRelease,
+  LibraryResult,
   PublicArrInstance,
   IgnoreRuleChange,
   PublicConfig,
@@ -144,6 +146,33 @@ const release = (group: string, hash: string): FixtureRelease => ({
     },
   ],
 })
+/**
+ * The library results as `GET /api/results` sends them (`server/results-view.ts`, which this file cannot import under
+ * Node's type stripping): no search titles, and each file list reduced to its summary and the season scope's files.
+ */
+const libraryView = (items: FixtureItem[]): LibraryResult[] =>
+  items.map(({ search_titles: _searchTitles, ...item }) => ({
+    ...item,
+    releases: item.releases.map(({ torrent_files: torrents, private_sources: sources, ...release }): LibraryRelease => {
+      const scope = release.selected_files?.length ? new Set(release.selected_files) : null
+      const summarized = (files: { name: string; length: number }[]) => ({
+        total_bytes: files.every(file => file.name && Number.isSafeInteger(file.length) && file.length >= 0)
+          ? files.reduce((sum, file) => sum + file.length, 0)
+          : null,
+        file_count: files.length,
+        ...(scope ? { scope_files: files.filter(file => scope.has(file.name)) } : {}),
+      })
+      return {
+        ...release,
+        ...(torrents
+          ? { torrent_files: torrents.map(({ files, ...torrent }) => ({ ...torrent, ...summarized(files) })) }
+          : {}),
+        ...(sources
+          ? { private_sources: sources.map(({ files, ...source }) => ({ ...source, ...summarized(files) })) }
+          : {}),
+      }
+    }),
+  }))
 const canonicalIdentity = (release: Partial<Release>) =>
   JSON.stringify([
     release.part || '',
@@ -749,7 +778,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       await resultsHeld
       loadOrder.push('results')
       response = {
-        results: servedResults(),
+        results: libraryView(servedResults()),
         last_run: '2026-10-02 12:00:00',
         results_revision: String(revision),
       } satisfies ResultsResponse
@@ -2532,7 +2561,12 @@ try {
     }
 
     {
-      // Release details read their file lists from the title's manifest, fetched as the Details button is reached.
+      // The library results name no file beyond each release's season scope; the cards, the upgrade summary and bulk
+      // review read summaries. Release details read complete file lists from the title's manifest, fetched as the
+      // Details button is reached.
+      const resultsText = String(await evaluate(`fetch('/api/results').then(response => response.text())`))
+      assert.doesNotMatch(resultsText, /"files":|search_titles/, 'The browser reads the slim library results')
+      assert.match(resultsText, /"file_count":/)
       titleFilesRequests.length = 0
       let answerFiles = () => {}
       titleFilesHeld = new Promise<void>(resolve => (answerFiles = resolve))
