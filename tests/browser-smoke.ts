@@ -1252,7 +1252,7 @@ const click = async (text: string) => {
   await pause(100)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
-// An idle app polls the status every 10 seconds; a tab that becomes visible polls at once (`useLibraryData`'s
+// An idle app polls the status every 10 seconds; a tab that becomes visible polls at once (`visiblePoll`'s
 // catch-up). Waits until the fixture server answered that poll and the page had a moment to act on it.
 const pollStatusNow = async () => {
   const before = statusRequests
@@ -1261,6 +1261,12 @@ const pollStatusNow = async () => {
   assert.ok(statusRequests > before, 'Showing the tab polls the status')
   await pause(250)
 }
+// Hides or shows the page as a background browser tab does: `document.hidden` changes and the page is told. Showing it
+// puts the browser's own answer back.
+const setPageHidden = (hidden: boolean) =>
+  evaluate(
+    `(() => { ${hidden ? "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })" : 'delete document.hidden; delete document.visibilityState'}; document.dispatchEvent(new Event('visibilitychange')) })()`,
+  )
 // React reports every commit to a DevTools hook, in production builds too. This one, installed before the app loads,
 // lists the components that rendered while a recording runs, each by where it sits on the page: `timestamp` for the
 // mobile "Updated …" line, otherwise the element it renders (or, rendering nothing, the element it sits in).
@@ -3408,6 +3414,21 @@ try {
     await wait(
       `document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('dialog[open]')?.textContent.includes('Fixture bulk refresh failed')`,
     )
+    // A background browser tab stops observing Usenet availability, and showing it again observes at once.
+    await setPageHidden(true)
+    await pause(200)
+    const hiddenAvailabilityRequests = availabilityRequests.length
+    await pause(2500)
+    assert.equal(
+      availabilityRequests.length,
+      hiddenAvailabilityRequests,
+      'A hidden tab does not observe Usenet availability',
+    )
+    await setPageHidden(false)
+    for (let attempt = 0; attempt < 15 && availabilityRequests.length === hiddenAvailabilityRequests; attempt++)
+      await pause(20)
+    assert.ok(availabilityRequests.length > hiddenAvailabilityRequests, 'Showing the tab observes availability at once')
+    console.log('PASS a hidden tab stops observing Usenet availability and catches up when shown')
     availabilityMode = 'no_match'
     availabilityRefreshing = false
     await wait(
@@ -5764,6 +5785,42 @@ try {
   await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
   for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
   assert.ok(logRequests().length > afterTick, 'Showing the browser tab again reads new log lines at once')
+  // A background browser tab makes no request at all: the status, the log and the download progress leave no timer
+  // waiting, even at their fastest pace, and showing the tab again reads each of them at once.
+  const progressBeforeHidden = progressMode
+  const statusBeforeHidden = statusOverrides
+  progressMode = 'downloading'
+  statusOverrides = { running: true, message: 'Scanning library' }
+  await refreshDownloadProgress()
+  await pollStatusNow()
+  await setPageHidden(true)
+  // Reads asked before the tab was hidden are still answered; only what follows them is checked.
+  await pause(500)
+  const hiddenFrom = apiRequests.length
+  await pause(3500)
+  assert.deepEqual(
+    apiRequests.slice(hiddenFrom).map(request => request.path),
+    [],
+    'A hidden tab makes no request while a scan runs, a download moves and the log is open',
+  )
+  await setPageHidden(false)
+  const caughtUp = () => new Set(apiRequests.slice(hiddenFrom).map(request => request.path))
+  for (
+    let attempt = 0;
+    attempt < 25 && !['/api/status', '/api/logs', '/api/downloads'].every(path => caughtUp().has(path));
+    attempt++
+  )
+    await pause(20)
+  assert.deepEqual(
+    ['/api/status', '/api/logs', '/api/downloads'].filter(path => !caughtUp().has(path)),
+    [],
+    'Showing the tab again reads the status, the log and the download progress at once',
+  )
+  progressMode = progressBeforeHidden
+  statusOverrides = statusBeforeHidden
+  await pollStatusNow()
+  await refreshDownloadProgress()
+  console.log('PASS a hidden tab makes no request and catches up at once when shown')
   await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
   await evaluate(`${levelButton('All')}.click()`)
   await wait(`document.querySelectorAll('.log-entry').length === 3`)

@@ -2,6 +2,7 @@ import * as api from './api.js'
 import type { SelectionInput, UsenetAvailabilityResult } from './api.js'
 import type { ProwlarrIndexerUsage } from '../../shared/usenet-contracts.js'
 import { rowKey } from '../../shared/ids.js'
+import { whenShownAfter } from './visible-poll.js'
 
 export const availabilityKey = (row: Pick<SelectionInput, 'key' | 'release' | 'identity'>) =>
   `${row.key}\u0000${row.release}\u0000${row.identity || ''}`
@@ -28,18 +29,19 @@ export function availabilityErrors(rows: UsenetAvailabilityResult[]): string | n
   return errors.size ? [...errors].join('; ') : null
 }
 
+/** Waits a second with the page shown: a hidden page leaves no timer waiting and goes on as soon as it is shown. */
 function waitForPoll(signal: AbortSignal): Promise<void> {
   // The ES2020 browser target requires the Promise constructor; withResolvers is unavailable.
   return new Promise<void>((resolve, reject) => {
     const abort = () => {
       signal.removeEventListener('abort', abort)
-      window.clearTimeout(timer)
+      cancel()
       reject(signal.reason)
     }
-    const timer = window.setTimeout(() => {
+    const cancel = whenShownAfter(1000, () => {
       signal.removeEventListener('abort', abort)
       resolve()
-    }, 1000)
+    })
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
   })

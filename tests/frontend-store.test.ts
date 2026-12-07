@@ -29,6 +29,7 @@ import {
   subscribeStatusUpdatedAt,
 } from '../frontend/src/status-poll.js'
 import { setImmediate as settle } from 'node:timers/promises'
+import { visiblePoll } from '../frontend/src/visible-poll.js'
 import {
   availabilityKey,
   observeUsenetAvailability,
@@ -1289,5 +1290,176 @@ test('download polling backs off while nothing downloads and returns to its fast
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
     invalidateDownloadProgress()
+  }
+})
+
+/** A fake page whose visibility the test flips; flipping it tells the listeners, as the browser does. */
+function fakePage() {
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { value: page, configurable: true, writable: true })
+  const flip = (hidden: boolean) => {
+    page.hidden = hidden
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  return {
+    hide: () => flip(true),
+    show: () => flip(false),
+    restore: () => {
+      if (original) Object.defineProperty(globalThis, 'document', original)
+      else delete (globalThis as { document?: unknown }).document
+    },
+  }
+}
+
+test('a polling loop waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+  const originalWindow = globalThis.window
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  let reads = 0
+  const poll = visiblePoll(async () => {
+    reads++
+    return 10_000
+  })
+  try {
+    await settle()
+    assert.equal(reads, 1, 'The loop reads as soon as it starts')
+    assert.deepEqual(clock.delays(), [10_000])
+
+    page.hide()
+    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    await settle()
+    assert.equal(reads, 1, 'A hidden page reads nothing')
+
+    page.show()
+    await settle()
+    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.deepEqual(clock.delays(), [10_000], 'and the loop goes on at its pace')
+
+    page.show()
+    await settle()
+    assert.equal(reads, 3, 'Any visibility change that finds the page shown reads at once')
+    assert.deepEqual(clock.delays(), [10_000], 'and leaves only the next wait')
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+  }
+})
+
+test('a polling loop shown again while a read is on its way reads again as soon as that read is answered', async () => {
+  const originalWindow = globalThis.window
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  const answers: ((delay: number) => void)[] = []
+  const poll = visiblePoll(() => new Promise<number>(resolve => answers.push(resolve)))
+  try {
+    assert.equal(answers.length, 1)
+    page.hide()
+    page.show()
+    answers[0](10_000)
+    await settle()
+    assert.deepEqual(clock.delays(), [0], 'The read asked before the page was shown again is followed at once')
+    clock.runAll()
+    assert.equal(answers.length, 2)
+
+    page.hide()
+    answers[1](10_000)
+    await settle()
+    assert.deepEqual(clock.delays(), [], 'A read answered while the page is hidden leaves no timer waiting')
+    page.show()
+    assert.equal(answers.length, 3, 'and showing the page reads at once')
+  } finally {
+    poll.stop()
+    page.restore()
+    globalThis.window = originalWindow
+  }
+})
+
+test('download progress waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return Response.json({ ok: true, downloads: { 'hidden:moving': controlled('hidden:moving') } })
+  }
+  invalidateDownloadProgress()
+  const unsubscribe = subscribeDownloads(() => {})
+  try {
+    await settle()
+    assert.equal(reads, 1)
+    assert.deepEqual(clock.delays(), [3000])
+
+    page.hide()
+    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    await settle()
+    assert.equal(reads, 1, 'A hidden page asks the clients nothing')
+
+    page.show()
+    await settle()
+    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.deepEqual(clock.delays(), [3000], 'and polling goes on at its pace')
+
+    page.hide()
+    clock.runAll()
+    await settle()
+    assert.equal(reads, 2)
+    assert.deepEqual(clock.delays(), [])
+  } finally {
+    unsubscribe()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+    invalidateDownloadProgress()
+  }
+})
+
+test('Usenet observation waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const page = fakePage()
+  const controller = new AbortController()
+  let reads = 0
+  globalThis.fetch = async () => {
+    reads++
+    return availabilityReply([availabilityRow('hidden', { refreshing: reads < 3 })])
+  }
+  try {
+    const observing = observeUsenetAvailability([availabilitySelection('hidden')], {
+      signal: controller.signal,
+      onSnapshot: () => {},
+    })
+    await settle()
+    assert.equal(reads, 1)
+    assert.deepEqual(clock.delays(), [1000], 'A refreshing row is observed again in a second')
+
+    page.hide()
+    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    await settle()
+    assert.equal(reads, 1, 'A hidden page asks nothing')
+
+    page.show()
+    await settle()
+    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.deepEqual(clock.delays(), [1000])
+
+    page.hide()
+    page.show()
+    await observing
+    assert.equal(reads, 3)
+    assert.deepEqual(clock.delays(), [], 'A finished refresh leaves nothing waiting')
+  } finally {
+    controller.abort()
+    page.restore()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
   }
 })

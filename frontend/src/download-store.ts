@@ -3,6 +3,7 @@ import * as api from './api.js'
 import { isCancelable, movingPhase, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
+import { whenShownAfter } from './visible-poll.js'
 import type { ResultItem } from './types.js'
 
 /** Attach records only where their source and effective file scope still cover the recommendation. */
@@ -66,7 +67,8 @@ let loaded = false
 let serialized = ''
 /** Each record as last answered, so a record that did not change keeps its object. */
 let serializedRecords = new Map<string, string>()
-let timer: number | undefined
+/** Cancels the wait for the next read; undefined while a read is on its way or nothing polls. */
+let cancelWait: (() => void) | undefined
 let polling = false
 let generation = 0
 let pending: Promise<void> | undefined
@@ -105,11 +107,6 @@ export const hasCancelableDownload = () => cancelable
 export const getUnavailableClients = () => unavailableClients
 /** Whether the snapshot holds a server answer, so an empty snapshot means no downloads rather than none read yet. */
 export const downloadsLoaded = () => loaded
-
-/** A background tab reads nothing; it catches up as soon as it is shown again. */
-// `document?.hidden` would throw where `document` is not declared at all, as in the Node tests.
-// oxlint-disable-next-line typescript/prefer-optional-chain
-const pageHidden = () => typeof document !== 'undefined' && document.hidden
 
 export function refreshDownloads(): Promise<void> {
   if (pending) return pending
@@ -169,13 +166,12 @@ const anythingMoving = (): boolean =>
 
 const pollDelay = () => (anythingMoving() ? POLL_MS : IDLE_POLL_MS)
 
+/**
+ * Reads now, then waits for the next read. The first read goes ahead even in the background, so a tab opened there is
+ * ready when it is shown; after it, a hidden page leaves no timer waiting and reads as soon as it is shown again.
+ */
 function schedule(): void {
-  timer = undefined
-  // The first read goes ahead even in the background, so a tab opened there is ready when it is shown.
-  if (pageHidden() && serialized) {
-    timer = window.setTimeout(schedule, pollDelay())
-    return
-  }
+  cancelWait = undefined
   void refreshDownloads()
     .catch(() => {})
     .finally(() => {
@@ -185,7 +181,7 @@ function schedule(): void {
       }
       const delay = wakeRequested ? 0 : pollDelay()
       wakeRequested = false
-      timer = window.setTimeout(schedule, delay)
+      cancelWait = whenShownAfter(delay, schedule)
     })
 }
 
@@ -199,12 +195,12 @@ export function observeActiveDownloads(active: ActiveDownloads | undefined): voi
   const quickening = active.count > 0 && !anythingMoving()
   reported = active
   if (!polling || !(changed || quickening)) return
-  if (timer === undefined) {
+  if (cancelWait === undefined) {
     // A read is on its way and may predate the change.
     wakeRequested = true
     return
   }
-  window.clearTimeout(timer)
+  cancelWait()
   schedule()
 }
 
@@ -216,9 +212,9 @@ export function subscribeDownloads(listener: () => void): () => void {
   }
   return () => {
     listeners.delete(listener)
-    if (!listeners.size && timer !== undefined) {
-      window.clearTimeout(timer)
-      timer = undefined
+    if (!listeners.size && cancelWait !== undefined) {
+      cancelWait()
+      cancelWait = undefined
       polling = false
     }
   }
@@ -332,8 +328,4 @@ if (typeof window !== 'undefined')
     generation += 1
     pending = undefined
     if (listeners.size) void refreshDownloads().catch(() => {})
-  })
-if (typeof document !== 'undefined')
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && listeners.size) void refreshDownloads().catch(() => {})
   })

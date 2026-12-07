@@ -14,6 +14,7 @@ import {
   type LogEntry,
   type LogFilter,
 } from '../log-entries'
+import { visiblePoll } from '../visible-poll'
 
 interface Props {
   active: boolean
@@ -101,18 +102,9 @@ function LogTab({ active }: Props) {
 
   useEffect(() => {
     if (!active) return
-    let timer = 0
     let current = true
-    let loaded = false
-    let reading = false
-    const load = async () => {
-      // After the first read, a background tab reads nothing; it catches up as soon as it is shown again.
-      if (document.hidden && loaded) {
-        timer = window.setTimeout(load, 3000)
-        return
-      }
-      loaded = true
-      reading = true
+    // After the first read, a background tab reads nothing and leaves no timer waiting; showing it reads at once.
+    const polling = visiblePoll(async () => {
       try {
         const data = await api.getLogs(LOG_LIMIT)
         if (current) {
@@ -122,25 +114,14 @@ function LogTab({ active }: Props) {
         }
       } catch (caught) {
         if (current) setError(caught instanceof Error ? caught.message : 'Could not load logs')
-      } finally {
-        reading = false
-        if (current) {
-          setLoading(false)
-          timer = window.setTimeout(load, 3000)
-        }
       }
-    }
-    const catchUp = () => {
-      if (document.hidden || reading) return
-      window.clearTimeout(timer)
-      void load()
-    }
-    void load()
-    document.addEventListener('visibilitychange', catchUp)
+      if (!current) return null
+      setLoading(false)
+      return 3000
+    })
     return () => {
       current = false
-      window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', catchUp)
+      polling.stop()
     }
   }, [active, retry])
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
