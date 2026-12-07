@@ -1,4 +1,14 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import * as api from '../api'
 import { copyText } from '../clipboard'
 import Icon from './Icons'
@@ -6,7 +16,7 @@ import { buttonBase, control, cx } from '../styles'
 import {
   countLevels,
   entriesSince,
-  entryMatches,
+  filterEntries,
   isError,
   isWarning,
   parseLogEntries,
@@ -37,7 +47,8 @@ function Highlight({ text, search }: { text: string; search: string }) {
   )
 }
 
-function LogRow({ entry, search }: { entry: LogEntry; search: string }) {
+/** Entries keep their object across refreshes, so a row re-renders only when it is new, grows, or the search changes. */
+const LogRow = memo(function LogRow({ entry, search }: { entry: LogEntry; search: string }) {
   if (!entry.timestamp)
     return (
       <span className="log-continuation">
@@ -65,7 +76,7 @@ function LogRow({ entry, search }: { entry: LogEntry; search: string }) {
       ))}
     </span>
   )
-}
+})
 
 function downloadText(text: string) {
   const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }))
@@ -126,10 +137,14 @@ function LogTab({ active }: Props) {
   }, [active, retry])
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
-  const entries = useMemo(() => parseLogEntries(lines), [lines])
+  // Entries the last refresh already had come back as the same objects, so their memoized rows skip re-rendering.
+  const parsed = useRef<LogEntry[]>([])
+  const entries = useMemo(() => (parsed.current = parseLogEntries(lines, parsed.current)), [lines])
   const counts = useMemo(() => countLevels(entries), [entries])
   const levelCount: Record<LogFilter, number> = { all: counts.all, warn: counts.warn, error: counts.errors }
-  const visible = useMemo(() => entries.filter(entry => entryMatches(entry, filter, search)), [entries, filter, search])
+  // The field echoes each keystroke at once; filtering and highlighting the rows follow in an interruptible render.
+  const shownSearch = useDeferredValue(search)
+  const visible = useMemo(() => filterEntries(entries, filter, shownSearch), [entries, filter, shownSearch])
   const unseen = following ? 0 : entriesSince(entries, seenKey.current)
   const searching = search.trim().length > 0
 
@@ -138,17 +153,45 @@ function LogTab({ active }: Props) {
     if (!following) return
     seenKey.current = entries.length ? entries[entries.length - 1].key : null
     autoScroll()
-  }, [entries, filter, search, following])
-  // Reflow (rotation, a collapsing sidebar) changes the height without the reader scrolling.
+  }, [entries, filter, shownSearch, following])
+  // Reflow (rotation, a collapsing sidebar) changes the height without the reader scrolling, and rows can settle
+  // their height after the pin (older rows skip rendering off screen); watching the output re-pins in both cases.
+  const observer = useRef<ResizeObserver | null>(null)
+  const output = useRef<HTMLPreElement | null>(null)
   useEffect(() => {
     const box = boxRef.current
     if (!box || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
+    const watch = new ResizeObserver(() => {
       if (followingRef.current) autoScroll()
     })
-    observer.observe(box)
-    return () => observer.disconnect()
+    watch.observe(box)
+    if (output.current) watch.observe(output.current)
+    observer.current = watch
+    return () => {
+      observer.current = null
+      watch.disconnect()
+    }
   }, [])
+  const outputRef = useCallback((node: HTMLPreElement | null) => {
+    if (output.current) observer.current?.unobserve(output.current)
+    output.current = node
+    if (node) observer.current?.observe(node)
+  }, [])
+  // Pausing or resuming the follow re-renders this page; the rows stay the same elements, so React skips them.
+  const rows = useMemo(
+    () =>
+      visible.map((entry, index) => {
+        const day = entry.timestamp.slice(0, 10)
+        const divider = day !== '' && day !== (visible[index - 1]?.timestamp.slice(0, 10) ?? null)
+        return (
+          <Fragment key={entry.key}>
+            {divider && <span className="log-date">{day}</span>}
+            <LogRow entry={entry} search={shownSearch} />
+          </Fragment>
+        )
+      }),
+    [visible, shownSearch],
+  )
 
   const visibleText = () => visible.flatMap(entry => entry.raw).join('\n')
   const remember = (state: 'copied' | 'failed') => {
@@ -178,9 +221,9 @@ function LogTab({ active }: Props) {
     )
     if (entries.length === 0)
       return { title: 'Nothing logged yet', hint: 'Entries appear here as scans and integrations run.', action: null }
-    if (searching)
+    if (shownSearch.trim())
       return {
-        title: `No entries match “${search.trim()}”`,
+        title: `No entries match “${shownSearch.trim()}”`,
         hint:
           filter === 'all'
             ? 'Search covers every line of the latest entries, including stack traces.'
@@ -364,17 +407,8 @@ function LogTab({ active }: Props) {
               )
             })()
           ) : (
-            <pre className="log-output m-0 whitespace-pre-wrap wrap-anywhere font-mono">
-              {visible.map((entry, index) => {
-                const day = entry.timestamp.slice(0, 10)
-                const divider = day !== '' && day !== (visible[index - 1]?.timestamp.slice(0, 10) ?? null)
-                return (
-                  <Fragment key={entry.key}>
-                    {divider && <span className="log-date">{day}</span>}
-                    <LogRow entry={entry} search={search} />
-                  </Fragment>
-                )
-              })}
+            <pre ref={outputRef} className="log-output m-0 whitespace-pre-wrap wrap-anywhere font-mono">
+              {rows}
             </pre>
           )}
         </div>

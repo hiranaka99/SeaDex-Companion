@@ -5671,6 +5671,29 @@ try {
     ),
     'Following works when the capped line count stays unchanged',
   )
+  // A one-letter search highlights every row; the keystroke only echoes in the field, and the highlights follow after it.
+  fixtureLogs = Array.from({ length: 500 }, (_, index) => `2026-10-02 12:00:03 [INFO] Log entry ${index}`)
+  await wait(`document.querySelectorAll('.log-entry').length === 500`)
+  assert.deepEqual(
+    await evaluate(
+      `(async () => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'e'); input.dispatchEvent(new Event('input', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); return [Boolean(document.querySelector('section.log-view button[aria-label="Clear search"]')), document.querySelectorAll('.log-output mark').length] })()`,
+    ),
+    [true, 0],
+    'Typing a short query echoes at once without rendering every highlight on the keystroke',
+  )
+  await wait(`document.querySelectorAll('.log-output mark').length === 500`)
+  await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
+  await wait(`!document.querySelector('.log-output mark')`)
+  // Older rows skip rendering off screen; the rows that arrive and age out of view still leave the follow at the true bottom.
+  fixtureLogs = fixtureLogs.slice(3).concat(['A', 'B', 'C'].map(name => `2026-10-02 12:00:04 [INFO] Log entry ${name}`))
+  await wait(`document.querySelector('pre')?.textContent.includes('Log entry C')`)
+  await pause(250)
+  assert.ok(
+    await evaluate(
+      `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
+    ),
+    'Following a long log stays pinned to the newest line',
+  )
   await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true })
   await pause(250)
   assert.ok(

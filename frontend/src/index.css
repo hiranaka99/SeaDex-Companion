@@ -1439,6 +1439,16 @@ details[open] > summary .disclosure-chevron {
   text-indent: -20ch;
   border-radius: 6px;
 }
+/* Older rows scrolled out of view skip layout and paint, keeping the height they last had (one line until first drawn).
+   The newest rows are always drawn at their real height, so following the log pins to the true bottom; every row
+   records its height so one that ages out of that set keeps it. */
+.log-entry,
+.log-output > .log-continuation {
+  contain-intrinsic-block-size: auto calc(1.3rem + 2px);
+}
+.log-output > :is(.log-entry, .log-continuation):nth-last-child(n + 61) {
+  content-visibility: auto;
+}
 .log-entry[data-level='error'] {
   background: color-mix(in srgb, var(--color-bad) 11%, transparent);
 }
