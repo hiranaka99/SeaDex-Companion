@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { mismatchedGroups } from '../../../shared/release-ownership'
 import type { ResultItem } from '../types'
 import { seasonUnavailableText, unavailableText, type ReleasePart } from '../release-status'
@@ -10,7 +10,6 @@ import ReleaseDetails from './ReleaseDetails'
 import LazyDetails from './LazyDetails'
 import { detailsSeasonName } from '../utils'
 
-import { releaseIdentity } from '../../../shared/releases'
 import { seasonParts } from '../../../shared/season-parts'
 import { partStatus, seasonStatus } from '../../../shared/season-status'
 
@@ -46,9 +45,10 @@ interface Props {
   view: SeasonView
   dispatch: Dispatch
   ruleBusy: string
-  onToggleExclusion: (part: string, excluded: boolean) => void
-  onCorrectMatch: () => void
-  onCorrectTitleMatch: () => void
+  /** Stable, like every callback here, so a season whose view did not change skips the render. */
+  onToggleExclusion: (season: ResultItem, part: string, excluded: boolean) => void
+  /** Opens manual matching for this season, or for the whole title when given none. */
+  onCorrectMatch: (season: ResultItem | null) => void
   /**
    * Starts expanded, its contents mounted on the first frame: the only season of a title, or one that needs a decision.
    * Later changes never collapse it. A collapsed season mounts its contents only once it opens.
@@ -56,7 +56,11 @@ interface Props {
   defaultOpen: boolean
 }
 
-export default function DetailsSeason({
+/**
+ * One season of a title's Release details. Memoized: the card's release actions keep a season's view while nothing it
+ * shows changed, so a Torrent/Usenet pick or a live update of another season does not render this one again.
+ */
+export default memo(function DetailsSeason({
   sectionId,
   r,
   view,
@@ -64,7 +68,6 @@ export default function DetailsSeason({
   ruleBusy,
   onToggleExclusion,
   onCorrectMatch,
-  onCorrectTitleMatch,
   defaultOpen,
 }: Props) {
   const [initiallyOpen] = useState(defaultOpen)
@@ -120,7 +123,7 @@ export default function DetailsSeason({
           aria-label={`Ignore ${name} for bulk downloads and notifications`}
           aria-describedby={blockedReason ? `${sectionId}-rule-${part || 'season'}` : undefined}
           disabled={!r.library_key || Boolean(ruleBusy) || Boolean(part && ignored)}
-          onClick={() => onToggleExclusion(part, !excluded)}
+          onClick={() => onToggleExclusion(r, part, !excluded)}
         >
           <Icon name="ban" size={15} />
           {excluded ? `${name} ignored for bulk` : `Ignore ${name} for bulk`}
@@ -137,7 +140,7 @@ export default function DetailsSeason({
   const renderReleases = (releases: ReleasePart['releases']) => (
     <div className="flex min-w-0 flex-col gap-3">
       {releases.map(({ release, index }) => (
-        <div key={releaseIdentity(release)} data-release-index={index}>
+        <div key={view.rows[index].identity} data-release-index={index}>
           <ReleaseDetails result={r} release={release} row={view.rows[index]} dispatch={dispatch} />
         </div>
       ))}
@@ -288,7 +291,7 @@ export default function DetailsSeason({
                   'mt-3 min-h-11 border-transparent bg-accent px-3 text-xs text-on-accent enabled:hover:bg-accent-bright',
                 )}
                 disabled={!r.library_key || Boolean(ruleBusy)}
-                onClick={seasonMatch ? onCorrectMatch : onCorrectTitleMatch}
+                onClick={() => onCorrectMatch(seasonMatch ? r : null)}
                 aria-label={matchLabel}
               >
                 <Icon name="search" size={15} />
@@ -399,7 +402,7 @@ export default function DetailsSeason({
                   'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink',
                 )}
                 disabled={!r.library_key || Boolean(ruleBusy)}
-                onClick={onCorrectMatch}
+                onClick={() => onCorrectMatch(r)}
                 aria-label={`${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`}
               >
                 <Icon name="refresh" size={15} />
@@ -412,4 +415,4 @@ export default function DetailsSeason({
       </LazyDetails>
     </section>
   )
-}
+})

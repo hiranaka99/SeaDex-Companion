@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import type { Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel } from '../utils'
 import { buttonBase, cx, downloadTextTone } from '../styles'
@@ -26,7 +26,8 @@ const LEAD_REASON = {
   order: ', listed first on SeaDex',
 }
 
-export default function ReleaseDetails({ result: r, release: rel, row, dispatch }: Props) {
+/** One release row. Memoized: a row whose view, release and season are the ones it had does not render again. */
+export default memo(function ReleaseDetails({ result: r, release: rel, row, dispatch }: Props) {
   const { ref, transfers, overall, inClient, complete, send: verdict, whole, prompt, failure, locked: sendLocked } = row
   const isBest = rel.kind === 'best'
   const chosen: DownloadProtocol = verdict.protocol
@@ -1021,4 +1022,4 @@ export default function ReleaseDetails({ result: r, release: rel, row, dispatch 
       </div>
     )
   }
-}
+})
