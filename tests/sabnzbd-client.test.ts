@@ -40,6 +40,31 @@ function recordingFetch(respond: (url: URL, index: number) => Response): {
   return { fetchImpl, calls }
 }
 
+/**
+ * Answers nothing until `expected` requests are open at once, then answers them last to first, so a read that waits
+ * for one answer before asking the next fails, and a merge that trusts arrival order sees the archive answer first.
+ */
+function heldFetch(expected: number, respond: (url: URL) => Response): { fetchImpl: typeof fetch; calls: FetchCall[] } {
+  const calls: FetchCall[] = []
+  const held: (() => void)[] = []
+  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input))
+    calls.push({ url, init: init ?? {} })
+    return new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`only ${calls.length} of ${expected} requests were open at once`)),
+        500,
+      )
+      held.push(() => {
+        clearTimeout(timer)
+        resolve(respond(url))
+      })
+      if (held.length === expected) for (const release of held.reverse()) release()
+    })
+  }) as typeof fetch
+  return { fetchImpl, calls }
+}
+
 function queueResponse(slots: unknown[], extra: Record<string, unknown> = {}): Response {
   return Response.json({ queue: { paused_all: false, slots, ...extra } })
 }
@@ -297,6 +322,28 @@ describe('sabQueueJobs', () => {
     assert.ok(calls.every(call => !call.url.searchParams.has('cat') && !call.url.searchParams.has('search')))
   })
 
+  test('every chunk is read at once and the free space comes from the first chunk that reports it', async () => {
+    const ids = Array.from({ length: 45 }, (_, index) => `id-${index}`)
+    const { fetchImpl, calls } = heldFetch(3, url => {
+      const first = url.searchParams.get('nzo_ids')?.split(',')[0]
+      return first === 'id-0'
+        ? queueResponse([], { diskspace1: 'n/a', diskspace2: '1' })
+        : queueResponse([{ nzo_id: first, filename: first, status: 'Queued', mb: '2', mbleft: '2' }], {
+            diskspace1: first === 'id-20' ? '2' : '3',
+            diskspace2: '9',
+          })
+    })
+    const read = await sabQueueJobs(settings, ids, fetchImpl)
+    assert.equal(calls.length, 3)
+    assert.equal(read.read_complete, true)
+    assert.deepEqual(
+      read.jobs.map(job => job.nzo_id),
+      ['id-20', 'id-40'],
+    )
+    assert.equal(read.incomplete_free_bytes, 2e9)
+    assert.equal(read.complete_free_bytes, 1e9)
+  })
+
   test('an empty id list performs no request and reports a complete empty read', async () => {
     const { fetchImpl, calls } = recordingFetch(() => queueResponse([]))
     const read = await sabQueueJobs(settings, [], fetchImpl)
@@ -388,6 +435,36 @@ describe('sabHistoryJobs', () => {
         loaded: false,
       },
     ])
+  })
+
+  test('active and archived history of every chunk are read at once, and an active entry wins over its archived copy', async () => {
+    const slot = (nzo_id: string, status: string) => ({
+      nzo_id,
+      name: nzo_id,
+      status,
+      fail_message: '',
+      category: 'cat',
+      bytes: 1000,
+      downloaded: 1000,
+      storage: null,
+      loaded: false,
+    })
+    const ids = Array.from({ length: 25 }, (_, index) => `id-${index}`)
+    const { fetchImpl, calls } = heldFetch(4, url =>
+      url.searchParams.get('archive') === '1'
+        ? historyResponse([slot('id-0', 'Failed'), slot('id-21', 'Completed')])
+        : historyResponse(url.searchParams.get('nzo_ids')?.startsWith('id-0,') ? [slot('id-0', 'Extracting')] : []),
+    )
+    const read = await sabHistoryJobs(settings, ids, fetchImpl)
+    assert.equal(calls.length, 4)
+    assert.equal(read.read_complete, true)
+    assert.deepEqual(
+      read.jobs.map(job => [job.nzo_id, job.status]),
+      [
+        ['id-0', 'Extracting'],
+        ['id-21', 'Completed'],
+      ],
+    )
   })
 
   test('a failing archive read marks the read incomplete so absence cannot be claimed', async () => {

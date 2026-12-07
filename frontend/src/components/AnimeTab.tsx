@@ -455,6 +455,7 @@ function AnimeTab({
     bulk.open(action, {
       filtered: groups.flatMap(group => group.seasons),
       all: [...results],
+      counts: { filtered: groups.length, all: allGroups.length },
       description: activeFilters.join(' · ') || 'Current library results',
     })
   const scopeControl = (
@@ -1035,6 +1036,7 @@ function AnimeTab({
       <ErrorBoundary resetKey={bulk.confirm} onError={dialogFailed('The download cancellation review')}>
         <BulkCancelDialog
           open={active && bulk.confirm === 'cancel'}
+          results={results}
           busy={bulk.busy === 'cancel'}
           onConfirm={(recordIds, deleteFiles) => void bulk.cancel(recordIds, deleteFiles)}
           onClose={() => {

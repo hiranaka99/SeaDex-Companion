@@ -5,6 +5,7 @@ import { arrApiBase } from './library.js'
 import { configuredArrInstances, parseLibraryKey, type ArrInstance } from '../shared/arr-instances.js'
 import { loadConfig } from './config.js'
 import {
+  beginLedgerBatch,
   downloadRecords,
   updateDownloadImport,
   type LibraryTarget,
@@ -97,6 +98,8 @@ const settleDefaults: SettleDependencies = {
  * An unproven NZB whose files arrive with other sizes than the listed release is a mismatch: its
  * candidate is rejected so the finder tries another one, and the download is reported once. A
  * mismatch is final; later scans leave it as it is.
+ *
+ * The import states a call settles are written to the ledger together, once.
  */
 export function settleImports(
   results: ResultItem[],
@@ -104,6 +107,7 @@ export function settleImports(
   dependencies: SettleDependencies = settleDefaults,
 ): number {
   let settled = 0
+  const batch = beginLedgerBatch()
   for (const record of downloadRecords()) {
     const tracking = record.import
     if (!tracking || !record.library?.length) continue
@@ -119,7 +123,7 @@ export function settleImports(
         log('WARNING', `Could not reject the search result of a mismatched download: ${errorMessage(error)}`)
         continue
       }
-      updateDownloadImport(record.id, {
+      batch.updateImport(record.id, {
         state: 'mismatch',
         message: MISMATCH_MESSAGE,
         notified: undefined,
@@ -136,13 +140,14 @@ export function settleImports(
       .map(target => targetOwned(results, target))
       .filter((owned): owned is boolean => owned !== null)
     if (!known.length || !known.every(Boolean)) continue
-    updateDownloadImport(record.id, { state: 'imported', message: undefined })
+    batch.updateImport(record.id, { state: 'imported', message: undefined })
     settled += 1
     log(
       'INFO',
       `Import confirmed for ${record.card?.title || record.labels[0] || record.source_hash.slice(0, 12)}${record.card?.release_group ? ` [${record.card.release_group}]` : ''}`,
     )
   }
+  batch.commit()
   return settled
 }
 
@@ -247,6 +252,9 @@ export function importsToFollow(now = Date.now()): boolean {
  * One periodic check. It never changes anything in Sonarr, Radarr, or a download client:
  * it reads their state, asks for a library rescan when a finished download has left the queue,
  * and records why an import is stuck.
+ *
+ * What the pass learns is written to the ledger once, and the rescans it decided on are requested
+ * only after that write: a pass whose write fails requests none, and the next pass decides again.
  */
 export async function followImports(config: Config, dependencies: FollowDependencies): Promise<void> {
   const now = (dependencies.now || Date.now)()
@@ -264,6 +272,10 @@ export async function followImports(config: Config, dependencies: FollowDependen
       record.library?.length &&
       (record.import.state === 'pending' || record.import.state === 'blocked'),
   )
+  // What the queue pass learns is written to the ledger together, once, before any problem is notified.
+  const batch = beginLedgerBatch()
+  // Requested once the ledger records them, so a failed write never repeats a rescan on the next pass.
+  const scans: [ArrInstance, number][] = []
   const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
@@ -275,7 +287,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
     )
     for (const record of overdue)
       if (record.import!.state === 'pending') {
-        updateDownloadImport(record.id, {
+        batch.updateImport(record.id, {
           state: 'not_imported',
           message: `${instance.name} did not import this download within a day.`,
         })
@@ -299,7 +311,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
       if (item) {
         const problem = queueProblem(item, instance.name)
         if (problem && (tracking.state !== 'blocked' || tracking.message !== problem)) {
-          updateDownloadImport(record.id, {
+          batch.updateImport(record.id, {
             state: 'blocked',
             message: problem,
             rescans: undefined,
@@ -311,7 +323,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
               `${instance.name} is not importing ${record.card?.title || record.source_hash.slice(0, 12)}: ${problem}`,
             )
         } else if (!problem && tracking.state === 'blocked') {
-          updateDownloadImport(record.id, { state: 'pending', message: undefined })
+          batch.updateImport(record.id, { state: 'pending', message: undefined })
         }
         continue
       }
@@ -323,15 +335,15 @@ export async function followImports(config: Config, dependencies: FollowDependen
             .library!.map(target => parseLibraryKey(target.key)?.itemId)
             .filter((id): id is number => id !== undefined),
         ))
-          dependencies.requestScan(instance, itemId)
-        updateDownloadImport(record.id, { rescans: count, rescan_at: new Date(now).toISOString() })
+          scans.push([instance, itemId])
+        batch.updateImport(record.id, { rescans: count, rescan_at: new Date(now).toISOString() })
       }
       // The download left the queue: either it was imported or the app gave up on it. The library tells which.
       if (!tracking.rescans) rescan(1)
       else if (age > GIVE_UP_MS && tracking.rescans < 2) rescan(2)
       else if (age > GIVE_UP_MS && elapsed(now, tracking.rescan_at) > RESCAN_SETTLE_MS && !dependencies.scanRunning()) {
         const message = `${instance.name} is not handling this download and the library files did not change. Check that ${instance.name} watches the "${record.category}" category and can reach the download folder.`
-        updateDownloadImport(record.id, { state: 'not_imported', message })
+        batch.updateImport(record.id, { state: 'not_imported', message })
         log(
           'WARNING',
           `Download finished but was not imported: ${record.card?.title || record.source_hash.slice(0, 12)} (${instance.name})`,
@@ -339,6 +351,9 @@ export async function followImports(config: Config, dependencies: FollowDependen
       }
     }
   }
+
+  batch.commit()
+  for (const [instance, itemId] of scans) dependencies.requestScan(instance, itemId)
 
   if (!config.notify_enabled || !config.notify_import_problems || !config.webhook) return
   for (const record of downloadRecords()) {

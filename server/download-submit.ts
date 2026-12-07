@@ -2,6 +2,7 @@ import type { Config, ResultItem } from './types.js'
 import type {
   BulkSubmissionResult,
   DownloadJob,
+  DownloadProtocol,
   DownloadReceipt,
   DownloadSelectionRef,
   DownloadUnitEntry,
@@ -12,6 +13,7 @@ import { currentGeneration } from './config-generation.js'
 import type { StoredPlan } from './download-plans.js'
 import { planDownloads } from './download-preflight.js'
 import { downloadJobs } from './download-jobs.js'
+import { invalidateProgressSnapshot } from './download-progress.js'
 import {
   addDownloadRecord,
   markDownloadRemoved,
@@ -27,6 +29,7 @@ import {
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
+import { forEachBounded } from './concurrency.js'
 import { rowKey } from '../shared/ids.js'
 import { seasonPart } from '../shared/season-parts.js'
 import { wholeRelease } from '../shared/split-season.js'
@@ -39,6 +42,12 @@ export class PlanRejected extends HttpError {
 }
 
 const UNSETTLED = 'The submission did not settle; check the download client before retrying.'
+
+/**
+ * How many units of one job each client is sent at once. A torrent add may wait seconds for magnet metadata before
+ * its files are chosen; a Usenet send fetches its NZB from the indexer first, so it stays the gentler.
+ */
+export const SUBMISSION_LIMITS: Readonly<Record<DownloadProtocol, number>> = { torrent: 4, usenet: 2 }
 
 // One submission chain: a second confirmation of the same plan can never race a
 // first one into a duplicate NZB or torrent, whatever the client-side debounce says.
@@ -202,11 +211,12 @@ export async function acceptDownloadPlan(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const completion = serialized(async () => {
     try {
-      for (const unit of newUnits) {
+      await sendConcurrently(newUnits, unit => {
         const library = libraryTargets([...unit.selections, ...(unit.links || [])], resultsByKey)
-        if (unit.widens && unit.existing_record_id) await widenUnit(clients[unit.protocol], job.id, unit, library)
-        else await submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey), library)
-      }
+        return unit.widens && unit.existing_record_id
+          ? widenUnit(clients[unit.protocol], job.id, unit, library)
+          : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey), library)
+      })
       return jobResult(downloadJobs.finish(job.id))
     } catch (error) {
       try {
@@ -225,9 +235,46 @@ export async function acceptDownloadPlan(
 }
 
 /**
+ * Sends the units of one job: the torrent and Usenet units as two streams side by side, each holding at most its
+ * client's `SUBMISSION_LIMITS` sends at once, in the order given. A unit that throws means ownership could not be
+ * persisted: no further unit of either stream is started, the sends already running settle and report, and then the
+ * first such error is thrown. The units never started stay pending, for the finish to report as unsettled.
+ */
+async function sendConcurrently(
+  units: readonly SubmissionUnit[],
+  send: (unit: SubmissionUnit) => Promise<void>,
+): Promise<void> {
+  // Set by the first unit that throws; read by every worker before it starts another unit.
+  const stop: { error?: unknown; stopped: boolean } = { stopped: false }
+  const stream = (queue: SubmissionUnit[], limit: number) =>
+    forEachBounded(
+      queue,
+      limit,
+      async unit => {
+        try {
+          await send(unit)
+        } catch (error) {
+          if (!stop.stopped) Object.assign(stop, { stopped: true, error })
+        }
+      },
+      () => stop.stopped,
+    )
+  await Promise.all(
+    (Object.keys(SUBMISSION_LIMITS) as DownloadProtocol[]).map(protocol =>
+      stream(
+        units.filter(unit => unit.protocol === protocol),
+        SUBMISSION_LIMITS[protocol],
+      ),
+    ),
+  )
+  if (stop.stopped) throw stop.error
+}
+
+/**
  * Sends one unit. The intent record is durable before the client is asked, so a crash or an
  * unanswered request leaves an unconfirmed record rather than an untracked download. A failed
- * ledger or job write after acceptance stops the whole job: nothing further may be sent blind.
+ * ledger write after acceptance stops the whole job: nothing further may be sent blind. The job
+ * records the accepted unit in memory and writes it with the next flush or the finish.
  */
 async function submitUnit(
   client: DownloadClientAdapter,
@@ -275,7 +322,7 @@ async function submitUnit(
         forgotten = true
       },
     })
-    durably(() => downloadJobs.added(jobId, unit.unit_id, { record_id: record.id, native_id: nativeId }))
+    downloadJobs.added(jobId, unit.unit_id, { record_id: record.id, native_id: nativeId })
   } catch (error) {
     const ambiguity = client.ambiguity(error)
     // A submission the client certainly never took leaves no record; an uncertain one keeps it for reconciliation.
@@ -291,6 +338,8 @@ async function submitUnit(
       selections: unit.selections,
     })
     if (storageError) throw storageError
+  } finally {
+    invalidateProgressSnapshot()
   }
 }
 
@@ -336,6 +385,8 @@ async function widenUnit(
       selections: unit.selections,
     })
     if (storageError) throw storageError
+  } finally {
+    invalidateProgressSnapshot()
   }
 }
 

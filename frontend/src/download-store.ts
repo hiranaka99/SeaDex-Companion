@@ -59,6 +59,8 @@ let snapshot: Record<string, DownloadProgress> = {}
 let bySeason: DownloadsBySeason = new Map()
 let cancelable = false
 let unavailableClients: api.AllDownloadProgress['unavailable_clients']
+/** Whether the server has answered a progress read yet; until then the store knows nothing, not that nothing runs. */
+let loaded = false
 /** The answer the snapshot was built from, to tell a changed answer from a repeated one. */
 let serialized = ''
 /** Each record as last answered, so a record that did not change keeps its object. */
@@ -67,6 +69,24 @@ let timer: number | undefined
 let polling = false
 let generation = 0
 let pending: Promise<void> | undefined
+/** One control sent and not yet answered: what it is expected to leave the download as (undefined: removed). */
+interface PendingControl {
+  expected: DownloadProgress | undefined
+}
+/** The unanswered controls of one download, and what it falls back to if they all fail. */
+interface Controls {
+  /** Oldest first; the newest is what the download shows. */
+  pending: PendingControl[]
+  /** The download before its first control, then as each control answered since. */
+  confirmed: DownloadProgress | undefined
+}
+/**
+ * The downloads with a control still unanswered. A read answered meanwhile may have seen the client before the
+ * control reached it, so these downloads keep showing what their newest control is expected to leave.
+ */
+const controlling = new Map<string, Controls>()
+/** The newest unanswered control of a download, which is what it shows. */
+const newestControl = (controls: Controls): PendingControl | undefined => controls.pending[controls.pending.length - 1]
 const emit = () => {
   for (const listener of listeners) listener()
 }
@@ -82,6 +102,8 @@ export const hasCancelableDownload = () => cancelable
  * card's downloads change with it, so no card re-renders: a reader that shows them must read them here.
  */
 export const getUnavailableClients = () => unavailableClients
+/** Whether the snapshot holds a server answer, so an empty snapshot means no downloads rather than none read yet. */
+export const downloadsLoaded = () => loaded
 
 /** A background tab reads nothing; it catches up as soon as it is shown again. */
 // `document?.hidden` would throw where `document` is not declared at all, as in the Node tests.
@@ -95,6 +117,7 @@ export function refreshDownloads(): Promise<void> {
     .getAllDownloadProgress()
     .then(all => {
       if (current !== generation) return
+      loaded = true
       // Every card reads this snapshot, so an unchanged answer keeps the same object and renders nothing.
       const next = JSON.stringify([all.downloads, all.unavailable_clients])
       if (next === serialized) return
@@ -106,6 +129,14 @@ export function refreshDownloads(): Promise<void> {
         const text = JSON.stringify(item)
         answered.set(id, text)
         records[id] = serializedRecords.get(id) === text && snapshot[id] ? snapshot[id] : item
+      }
+      for (const [id, controls] of controlling) {
+        if (!(id in records)) continue
+        const expected = newestControl(controls)?.expected
+        if (expected) records[id] = expected
+        else delete records[id]
+        // Not remembered as answered, so the read after the control replaces the guess.
+        answered.delete(id)
       }
       serializedRecords = answered
       snapshot = records
@@ -156,20 +187,105 @@ export function subscribeDownloads(listener: () => void): () => void {
 
 /** Force a fresh read of the server snapshot after a command completes. */
 export async function reloadDownloads(): Promise<void> {
-  generation += 1
-  pending = undefined
+  discardReads()
   api.invalidateDownloadProgress()
   await refreshDownloads().catch(() => {})
 }
 
+/** Progress reads begun before now answer for a client state a command may have changed, so their answers are dropped. */
+function discardReads(): void {
+  generation += 1
+  pending = undefined
+}
+
+/**
+ * Puts one download into the snapshot, or takes it out, and tells every reader. `answered` is the server's own view,
+ * kept as the record's last answer; a guess is not, so the next read replaces it even when that read did not change.
+ */
+function patchDownload(recordId: string, view: DownloadProgress | undefined, answered: boolean): void {
+  const records = { ...snapshot }
+  if (view) records[recordId] = view
+  else delete records[recordId]
+  snapshot = records
+  bySeason = indexDownloadsBySeason(records)
+  cancelable = Object.values(records).some(isCancelable)
+  // The next read is taken in full, so an answer repeating the one before the patch still corrects it.
+  serialized = ''
+  if (view && answered) serializedRecords.set(recordId, JSON.stringify(view))
+  else serializedRecords.delete(recordId)
+  emit()
+}
+
+/** The download as a control is expected to leave it; none once it is removed. */
+function expectedAfter(view: DownloadProgress, action: api.DownloadAction): DownloadProgress | undefined {
+  if (action === 'remove') return undefined
+  const pause = action === 'pause'
+  return {
+    ...view,
+    phase: pause ? 'paused' : 'downloading',
+    speed: pause ? 0 : view.speed,
+    capabilities: { ...view.capabilities, pause: !pause, resume: pause },
+  }
+}
+
+/**
+ * Pauses, resumes or removes one download. The card shows the expected result at once; the store then adopts the
+ * download as the server answers with it, or puts the download back as it was and rejects when the control failed.
+ * While a newer control of the same download is unanswered, the card keeps showing that one: an older control's
+ * answer or failure only changes what the download falls back to.
+ */
 export async function controlDownload(
   recordId: string,
   action: api.DownloadAction,
   deleteFiles = false,
 ): Promise<void> {
-  const result = await api.controlDownload(recordId, action, deleteFiles)
-  if (!result.ok) throw new Error(result.error || `Could not ${action} the download`)
-  await reloadDownloads()
+  const previous = snapshot[recordId]
+  discardReads()
+  let control: PendingControl | undefined
+  if (previous) {
+    control = { expected: expectedAfter(previous, action) }
+    const controls = controlling.get(recordId) ?? { pending: [], confirmed: previous }
+    controls.pending.push(control)
+    controlling.set(recordId, controls)
+    patchDownload(recordId, control.expected, false)
+  }
+  let result: api.DownloadControlResult
+  try {
+    result = await api.controlDownload(recordId, action, deleteFiles)
+  } catch (error) {
+    settleControl(recordId, control, undefined)
+    throw error
+  }
+  settleControl(recordId, control, { download: result.download ?? undefined })
+}
+
+/**
+ * Ends one control: `answer` holds the download as the server answered, none when the control failed. The download
+ * shows the newest control still unanswered, or else the last answer, or as it was before its controls.
+ */
+function settleControl(
+  recordId: string,
+  control: PendingControl | undefined,
+  answer: { download: DownloadProgress | undefined } | undefined,
+): void {
+  discardReads()
+  const controls = control && controlling.get(recordId)
+  if (!control || !controls) {
+    // Nothing was shown ahead of the answer, so there is nothing to put back.
+    if (answer) patchDownload(recordId, answer.download, true)
+    return
+  }
+  const newest = newestControl(controls) === control
+  controls.pending.splice(controls.pending.indexOf(control), 1)
+  if (answer) controls.confirmed = answer.download
+  const next = newestControl(controls)
+  if (next) {
+    // Only this download changes; whatever else the store learned meanwhile stays.
+    if (newest) patchDownload(recordId, next.expected, false)
+    return
+  }
+  controlling.delete(recordId)
+  patchDownload(recordId, controls.confirmed, answer !== undefined)
 }
 
 if (typeof window !== 'undefined')

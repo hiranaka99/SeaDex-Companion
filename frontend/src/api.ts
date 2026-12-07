@@ -3,6 +3,7 @@ import type {
   CancelableDownload,
   DownloadCancelResult,
   DownloadClient,
+  DownloadControlResult,
   DownloadJobStatus,
   DownloadPreflight,
   DownloadProtocol,
@@ -20,6 +21,7 @@ export type {
   CancelableDownload,
   DownloadCancelResult,
   DownloadCapabilities,
+  DownloadControlResult,
   DownloadJob,
   DownloadJobStatus,
   DownloadMode,
@@ -346,8 +348,9 @@ export const invalidateDownloadProgress = () => {
   window.dispatchEvent(new Event(DOWNLOAD_PROGRESS_INVALIDATED_EVENT))
 }
 
+/** One Pause, Resume or Remove, answered with the download as it is now (null once removed). */
 export const controlDownload = (record_id: string, action: DownloadAction, deleteFiles = false) =>
-  api<{ ok: boolean; error?: string }>('/api/download_control', {
+  api<DownloadControlResult>('/api/download_control', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ record_id, action, delete_files: deleteFiles }),

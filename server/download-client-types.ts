@@ -165,6 +165,16 @@ export interface LiveJob {
   error?: string
 }
 
+/** One job to remove from the client that holds it. */
+export interface JobRemoval {
+  nativeId: string
+  removeFiles: boolean
+  job: LiveJob
+}
+
+/** How one removal of a batch ended. */
+export type RemovalOutcome = { ok: true } | { ok: false; error: unknown }
+
 export interface ClientSnapshot {
   /** Jobs the client holds, by native ID. */
   jobs: Map<string, LiveJob>
@@ -206,8 +216,17 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   readonly notControllable: string
   /** Fresh state of owned records bound to this endpoint. Throws when the client cannot be read at all. */
   read(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
-  /** What the client holds, for duplicate protection while reviewing. Never throws. */
-  presence(records: OwnedDownloadRecord[]): Promise<ClientPresence>
+  /**
+   * Fresh state of owned records still in the client's working queue, where pause and resume apply, when that is
+   * cheaper to read than everything `read` covers. A job missing from it may have moved on, so its absence never
+   * proves the job gone.
+   */
+  readActive?(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
+  /**
+   * What the client holds of the owned records and the wanted sources, for duplicate protection while reviewing.
+   * The client may answer about those only. Never throws.
+   */
+  presence(records: OwnedDownloadRecord[], sources: string[]): Promise<ClientPresence>
   /** Turns the selected releases this client sends into its units: deduplicated, sized and scoped. */
   planUnits(rows: UnitRow[], review: UnitReview): Promise<UnitPlan<U>>
   /** What the ledger keeps about a unit beyond what every unit carries. */
@@ -216,15 +235,26 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
   /** User-facing text when a failed submission may still have been accepted; null when it certainly was not. */
   ambiguity(error: unknown): string | null
-  control(nativeId: string, action: 'pause' | 'resume'): Promise<void>
+  /** Pauses or resumes a job; resolves with its state when the client confirmed the control by reading it back. */
+  control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
   remove(nativeId: string, removeFiles: boolean, job: LiveJob | undefined): Promise<void>
-  diskChecks(units: U[]): Promise<DiskSpaceCheck[]>
+  /**
+   * Removes several jobs the client holds at once, with fewer requests than one `remove` each. Reports how each
+   * removal ended, in the order given; a removal that could not be confirmed fails on its own.
+   * Clients without it remove one job at a time.
+   */
+  removeMany?(removals: JobRemoval[]): Promise<RemovalOutcome[]>
+  /**
+   * Free space where the units would land. `presence` is this client's answer to the same review's presence stage, so
+   * a client may reuse what the reads behind it reported instead of reading again.
+   */
+  diskChecks(units: U[], presence: ClientPresence): Promise<DiskSpaceCheck[]>
   /** Free space for the configured destinations of this client; empty when unconfigured, failures reported as entries. */
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>
   /** Categories the client does not know, or null when its list could not be read. */
   unknownCategories?(categories: string[]): Promise<string[] | null>
   /** Confirms submissions whose acceptance was never acknowledged; true when a record changed. */
-  adoptUnconfirmed?(records: OwnedDownloadRecord[]): Promise<boolean>
+  adoptUnconfirmed?(records: readonly OwnedDownloadRecord[]): Promise<boolean>
   /** A record without a confirmed job stopped being tracked. */
   forgotten?(recordId: string): void
 }

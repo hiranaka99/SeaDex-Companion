@@ -5,7 +5,7 @@ import { downloadJobs } from './download-jobs.js'
 import { downloadSpace } from './download-space.js'
 import { consumePlan, type StoredPlan } from './download-plans.js'
 import { buildDownloadPlan, parseSelections } from './download-preflight.js'
-import { cancelRecords, collectDownloadProgress, controlRecord, listCancelable } from './download-progress.js'
+import { cancelRecords, controlRecord, listCancelable, progressSnapshot } from './download-progress.js'
 import { acceptDownloadPlan, receiptFromJob, type AcknowledgeFlags } from './download-submit.js'
 import { currentResults } from './current-results.js'
 import { HttpError } from './http-error.js'
@@ -213,9 +213,10 @@ export const downloadRoutes: Route[] = [
   route('GET', '/api/download-jobs', sendJob(undefined)),
   route('GET', '/api/download-jobs/latest', sendJob(undefined)),
   route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),
+  // Every open tab polls this; concurrent and back-to-back polls share one read of the clients.
   route('GET', '/api/downloads', async ({ response }) => {
     const config = loadConfig()
-    sendJson(response, 200, await throughClient(() => collectDownloadProgress(config, downloadClients(config))))
+    sendJson(response, 200, await throughClient(() => progressSnapshot(config, downloadClients(config))))
   }),
   route('GET', '/api/download-space', async ({ response }) => {
     const config = loadConfig()
@@ -245,9 +246,10 @@ export const downloadRoutes: Route[] = [
     const body = await readJson(request)
     const recordId = typeof body.record_id === 'string' ? body.record_id.trim() : ''
     if (!recordId) throw new HttpError(400, 'A download record id is required', { ok: false })
+    let result
     try {
       const config = loadConfig()
-      await controlRecord(
+      result = await controlRecord(
         config,
         recordId,
         String(body.action || ''),
@@ -259,6 +261,6 @@ export const downloadRoutes: Route[] = [
       log('ERROR', `Download control failed: ${errorMessage(error)}`)
       throw new HttpError(502, errorMessage(error), { ok: false })
     }
-    sendJson(response, 200, { ok: true })
+    sendJson(response, 200, result)
   }),
 ]

@@ -12,7 +12,6 @@ import {
 import type { BulkScope } from './components/BulkScopeSelector'
 import { useToast } from './components/Toast'
 import type { ResultItem } from './types'
-import { groupResults } from './utils'
 import { useBulkOperationRunning, useBulkOperationShown, useBulkReviewRequest } from './useBulkOperation'
 import { errorMessage } from '../../shared/errors.js'
 import { listeners } from './listeners'
@@ -23,6 +22,8 @@ type BulkAction = 'start' | 'cancel'
 export interface BulkReviewSnapshot {
   filtered: ResultItem[]
   all: ResultItem[]
+  /** The titles each scope covers, as the library page already counted them. */
+  counts: { filtered: number; all: number }
   description: string
 }
 
@@ -48,6 +49,8 @@ function followedJob(): FollowedJob & { set: (job: DownloadJobStatus | null) => 
     },
   }
 }
+
+const NO_COUNTS = { filtered: 0, all: 0 }
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
@@ -77,13 +80,7 @@ export function useBulkActions(active: boolean) {
     () => (review ? (scope === 'filtered' ? review.filtered : review.all) : []),
     [review, scope],
   )
-  const reviewCounts = useMemo(
-    () => ({
-      filtered: review ? groupResults(review.filtered).length : 0,
-      all: review ? groupResults(review.all).length : 0,
-    }),
-    [review],
-  )
+  const reviewCounts = review?.counts ?? NO_COUNTS
 
   useEffect(() => {
     if (!active) setConfirm(null)

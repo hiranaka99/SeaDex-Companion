@@ -15,7 +15,7 @@ import {
   type ReadyRow,
   type ReviewInputs,
 } from '../frontend/src/bulk-review.js'
-import { browserSendRoutes } from '../frontend/src/send-routes.js'
+import { browserSendRoutes, type BrowserSendRoutes } from '../frontend/src/send-routes.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
 import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
@@ -160,7 +160,7 @@ function world(results: ResultItem[], config: Config, changes: Partial<ReviewInp
   const answers: Record<string, Answer> = {}
   const observations: Observation[] = []
   const preflights: PreflightCall[] = []
-  const timers: { run: () => void; cancelled: boolean }[] = []
+  const timers: { run: () => void; ms: number; cancelled: boolean }[] = []
   const cancelled: AvailabilityRow[][] = []
   const revisionListeners = new Set<() => void>()
   let revision = 0
@@ -205,8 +205,8 @@ function world(results: ResultItem[], config: Config, changes: Partial<ReviewInp
         }),
       cancelChecks: rows => cancelled.push(rows),
     },
-    delay: (run, _ms) => {
-      const timer = { run, cancelled: false }
+    delay: (run, ms) => {
+      const timer = { run, ms, cancelled: false }
       timers.push(timer)
       return () => {
         timer.cancelled = true
@@ -278,6 +278,8 @@ function world(results: ResultItem[], config: Config, changes: Partial<ReviewInp
       return call
     },
     pendingTimers: () => timers.filter(timer => !timer.cancelled).length,
+    /** How long each review still waiting waits, in milliseconds. */
+    delays: () => timers.filter(timer => !timer.cancelled).map(timer => timer.ms),
     bumpRevision() {
       revision++
       for (const listener of revisionListeners) listener()
@@ -809,4 +811,163 @@ test('Check all keeps an excluded unavailable choice out, and Uncheck all covers
   loading.review.dispatch({ type: 'include-all', included: false })
   await loading.observe()
   assert.equal(loading.row('private::all').included, false, 'It arrives unchecked')
+})
+
+test('the first review goes out at once on open, a scope switch and a refresh; edits wait for the selection', async () => {
+  const results = [season('one', [release()]), season('two', [release()])]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  assert.deepEqual(w.delays(), [0], 'Opening reviews at once')
+  await w.preflight()
+  w.review.dispatch({ type: 'include', row: 'one::all', included: false })
+  assert.deepEqual(w.delays(), [300], 'An edit waits for the selection to settle')
+  w.review.dispatch({ type: 'include', row: 'one::all', included: true })
+  assert.deepEqual(w.delays(), [300], 'and another edit starts the wait over')
+  await w.preflight()
+  w.sync({ results: [results[1]] })
+  assert.deepEqual(w.delays(), [0], 'Another scope is reviewed at once')
+  await w.preflight()
+  w.review.dispatch({ type: 'refresh' })
+  assert.deepEqual(w.delays(), [0], 'and so is a refresh')
+  await w.preflight()
+  w.sync({ open: false })
+  w.sync({ open: true })
+  assert.deepEqual(w.delays(), [0], 'and a reopened review')
+})
+
+/** The send routes, counting every question asked of them. */
+function counted(routes: BrowserSendRoutes) {
+  const calls = { count: 0 }
+  const wrapped = Object.fromEntries(
+    Object.entries(routes).map(([name, value]: [string, unknown]) => [
+      name,
+      typeof value === 'function'
+        ? (...args: unknown[]) => {
+            calls.count++
+            return (value as (...args: unknown[]) => unknown)(...args)
+          }
+        : value,
+    ]),
+  ) as unknown as BrowserSendRoutes
+  return { routes: wrapped, calls }
+}
+
+test('a closed review does no work, and keeps the picks of the batch it runs', async () => {
+  const target = release({ releaseGroup: 'Target', size: 3000 })
+  const results = [season('choice', [release(), target]), season('private', [privateRelease])]
+  const routes = counted(browserSendRoutes(PROWLARR))
+  const w = world(results, PROWLARR, { sendRoutes: routes.routes })
+  w.answers.private = usenetRow('available', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
+  await w.preflight()
+  const job: DownloadJobStatus = {
+    id: 'job',
+    ok: true,
+    finished: false,
+    pending: [],
+    added: [],
+    existing: [],
+    failures: [],
+    targets: [],
+  }
+  w.sync({ busy: true, job })
+  w.sync({ open: false })
+  const closed = w.view()
+  assert.equal(closed.open, false)
+  const observed = w.observations.length
+  const reviewed = w.preflights.length
+  routes.calls.count = 0
+
+  w.sync({ open: false, job: { ...job, pending: [] } })
+  w.sync({ open: false, results: [...results] })
+  w.bumpRevision()
+  assert.equal(w.view(), closed, 'No snapshot is built while the review is closed')
+  assert.equal(routes.calls.count, 0, 'and no row is sorted or routed')
+  assert.equal(w.observations.length, observed, 'Usenet is not observed')
+  assert.equal(w.preflights.length, reviewed, 'and nothing is reviewed')
+  assert.equal(w.pendingTimers(), 0)
+
+  w.sync({ open: true })
+  assert.equal(w.view().stage, 'sending')
+  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target', 'The running batch keeps its picks')
+  assert.equal(w.view().locked, true)
+})
+
+test('rows read by title, season and part, while the batch keeps the order of the results', async () => {
+  const results = [
+    season('zeta', [release()], { title: 'Zeta' }),
+    season('alpha-2', [release()], { title: 'alpha', season: 2 }),
+    season('alpha-1', [release()], { title: 'Alpha', season: 1 }),
+    season('pb', [privateRelease], { title: 'Private B' }),
+    season('pa', [privateRelease], { title: 'private a' }),
+  ]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  assert.deepEqual(ids(w.view().ready), ['alpha-1::all', 'alpha-2::all', 'zeta::all'])
+  assert.deepEqual(ids(w.view().blocked), ['pa::all', 'pb::all'])
+  assert.deepEqual(w.view().counts, { eligible: 3, unavailable: 2 })
+  const call = await w.preflight()
+  assert.deepEqual(
+    call.selections.map(selection => selection.key),
+    ['zeta', 'alpha-2', 'alpha-1'],
+  )
+  assert.equal(w.view().start.units, 3)
+  w.review.dispatch({ type: 'expand', row: 'zeta::all' })
+  assert.deepEqual(ids(w.view().ready), ['alpha-1::all', 'alpha-2::all', 'zeta::all'], 'and keep reading so')
+})
+
+/** The rows of `after` that are the very objects of `before`, by id. */
+const keptRows = (before: { id: string }[], after: { id: string }[]) => {
+  const previous = new Map(before.map(row => [row.id, row]))
+  return after.filter(row => previous.get(row.id) === row).map(row => row.id)
+}
+
+test('an edit replaces only the rows it touched; every other row stays the same object', async () => {
+  const results = [
+    season('one', [release()]),
+    season('two', [release()]),
+    season('three', [release(), release({ releaseGroup: 'Group B' })]),
+    season('private', [privateRelease]),
+  ]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  await w.preflight()
+  let before = w.view()
+
+  w.review.dispatch({ type: 'include', row: 'one::all', included: false })
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['three::all', 'two::all'], 'Leaving one row out')
+  assert.deepEqual(keptRows(before.blocked, w.view().blocked), ['private::all'])
+  before = w.view()
+
+  w.review.dispatch({ type: 'expand', row: 'three::all' })
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'], 'Expanding a choice')
+  before = w.view()
+
+  w.review.dispatch({ type: 'choose', row: 'three::all', option: 1 })
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'], 'Choosing a release')
+  before = w.view()
+
+  await w.preflight(selections =>
+    reviewOf(selections, { blocked: [{ key: 'two', release: 0, code: 'owned', reason: 'Held' }] }),
+  )
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'three::all'], 'The server skipping a row')
+  assert.deepEqual(w.row('two::all').notes, ['Held'])
+})
+
+test('new Usenet availability replaces only the rows whose availability changed', async () => {
+  const results = ['one', 'two', 'three'].map(key => season(key, [release()]))
+  const w = world(results, USENET)
+  w.answers.one = usenetRow('available')
+  w.answers.two = usenetRow('available')
+  w.answers.three = usenetRow('no_match')
+  w.sync()
+  await w.observe()
+  await w.preflight()
+  const before = w.view()
+  w.answers.three = usenetRow('available')
+  await w.observe()
+  assert.equal(w.row('three::all').usenet?.row?.aggregate, 'available')
+  assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'])
 })

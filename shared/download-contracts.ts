@@ -378,6 +378,12 @@ export interface CancelableDownloads {
   items: CancelableDownload[]
 }
 
+/** What a Pause, Resume or Remove of one download answers: the download as it is now, or null once it is no longer followed. */
+export interface DownloadControlResult {
+  ok: true
+  download: DownloadProgress | null
+}
+
 export interface DownloadCancelResult {
   ok: boolean
   removed: { record_id: string; client: DownloadClient }[]
