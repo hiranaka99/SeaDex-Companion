@@ -2,6 +2,7 @@
 // with every unit's ownership intent durable before its send and its native IDs durable after acceptance.
 // Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -26,7 +27,6 @@ import {
 
 const torrentHash = (index: number) => `${'c'.repeat(38)}${index.toString(16).padStart(2, '0')}`
 const usenetHash = (index: number) => `${'d'.repeat(38)}${index.toString(16).padStart(2, '0')}`
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** A hash indexer that knows every source asked about, so each Usenet row resolves to its own NZB. */
 const toshoForAnyHash: typeof fetch = async input => {

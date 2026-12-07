@@ -21,6 +21,7 @@ import type { RequestFailure } from './indexer-http.js'
 import { errorDocumentFailure, readNzb, searchNewznab } from './usenet-provider-types.js'
 import type { NewznabFailureScope, NewznabSource } from './usenet-provider-types.js'
 import { usenetParts } from './usenet-runtime.js'
+import { settleAll } from './concurrency.js'
 
 export interface ProwlarrSettings {
   baseUrl: string
@@ -747,16 +748,14 @@ export async function prowlarrGrabNzb(
 /** Read-only connection test: the version and what the configured indexers can search. */
 export async function testProwlarr(settings: ProwlarrSettings, fetchImpl: typeof fetch): Promise<string> {
   // Both reads go out at once; a URL that does not answer like Prowlarr is reported before any indexer failure.
-  const [statusRead, indexersRead] = await Promise.allSettled([
+  const [statusRead, indexersRead] = await settleAll([
     getJson(settings, '/api/v1/system/status', API_TIMEOUT_MS, 'status check', fetchImpl),
     prowlarrIndexers(settings, fetchImpl, true),
   ])
-  if (statusRead.status === 'rejected') throw statusRead.reason
-  const status = statusRead.value
+  const status = statusRead()
   if (!isRecord(status) || typeof status.version !== 'string')
     throw new ProwlarrError('invalid_response', 'The URL did not answer like Prowlarr. Check the URL and URL base.')
-  if (indexersRead.status === 'rejected') throw indexersRead.reason
-  const indexers = indexersRead.value
+  const indexers = indexersRead()
   const usenet = indexers.filter(indexer => indexer.protocol === 'usenet').length
   const privateTorrent = indexers.filter(
     indexer => indexer.protocol === 'torrent' && indexer.privacy !== 'public',

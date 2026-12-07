@@ -1,6 +1,7 @@
 // Setups running qBittorrent and SABnzbd together: review, free space and connection tests ask both at once, and
 // what they answer comes out in the same torrent-before-Usenet order as when they were asked one after the other.
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { saveSettings } from '../server/config-service.js'
 import type {
@@ -31,8 +32,6 @@ import {
   type RouterState,
 } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
-
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
  * Holds a client's call of a stage until the other client calls the same stage, or until 250 ms pass. `met` names

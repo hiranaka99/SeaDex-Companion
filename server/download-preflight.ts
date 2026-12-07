@@ -31,6 +31,7 @@ import type {
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
 import { searchContext } from './private-sources.js'
+import { settleAll } from './concurrency.js'
 
 /** What a review resolves to before it is shown or sent: the public summary, the units behind it, and the rows that survive. */
 export interface PlannedDownloads {
@@ -149,11 +150,7 @@ async function everyClient<Client, Answer>(
   clients: Client[],
   ask: (client: Client, index: number) => Promise<Answer>,
 ): Promise<Answer[]> {
-  const settled = await Promise.allSettled(clients.map((client, index) => ask(client, index)))
-  return settled.map(outcome => {
-    if (outcome.status === 'rejected') throw outcome.reason
-    return outcome.value
-  })
+  return (await settleAll(clients.map((client, index) => ask(client, index)))).map(answer => answer())
 }
 
 /** A selection that passed validation: the release it points at and how it will be sent. */

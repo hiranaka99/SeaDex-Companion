@@ -1,6 +1,7 @@
 import { isCancelable, type CancelableDownload, type DownloadProgress } from './download-contracts.js'
 import type { ResultItem } from './contracts.js'
 import { rowKey, seasonTag } from './ids.js'
+import { byTitleSeasonPart } from './library-order.js'
 
 /** What a library result lends a cancellation row: the title its associations read as. */
 export type AssociationTitleSource = Pick<ResultItem, 'key' | 'title' | 'season'>
@@ -39,10 +40,5 @@ export function cancelableDownloads(
       capabilities: view.capabilities,
     })
   }
-  return items.sort(
-    (left, right) =>
-      left.title.localeCompare(right.title, undefined, { sensitivity: 'base' }) ||
-      (left.season || 0) - (right.season || 0) ||
-      left.part.localeCompare(right.part),
-  )
+  return items.sort(byTitleSeasonPart)
 }

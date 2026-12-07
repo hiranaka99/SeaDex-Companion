@@ -29,6 +29,7 @@ import {
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
+import { forEachBounded } from './concurrency.js'
 import { rowKey } from '../shared/ids.js'
 import { seasonPart } from '../shared/season-parts.js'
 import { wholeRelease } from '../shared/split-season.js'
@@ -245,20 +246,19 @@ async function sendConcurrently(
 ): Promise<void> {
   // Set by the first unit that throws; read by every worker before it starts another unit.
   const stop: { error?: unknown; stopped: boolean } = { stopped: false }
-  const stream = async (queue: SubmissionUnit[], limit: number) => {
-    let next = 0
-    const worker = async () => {
-      while (!stop.stopped && next < queue.length) {
-        const unit = queue[next++]
+  const stream = (queue: SubmissionUnit[], limit: number) =>
+    forEachBounded(
+      queue,
+      limit,
+      async unit => {
         try {
           await send(unit)
         } catch (error) {
           if (!stop.stopped) Object.assign(stop, { stopped: true, error })
         }
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker))
-  }
+      },
+      () => stop.stopped,
+    )
   await Promise.all(
     (Object.keys(SUBMISSION_LIMITS) as DownloadProtocol[]).map(protocol =>
       stream(

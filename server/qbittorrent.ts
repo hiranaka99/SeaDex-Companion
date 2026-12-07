@@ -2,6 +2,7 @@ import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
 import { fetchWithTimeout, sleep } from './http.js'
 import { errorMessage } from '../shared/errors.js'
+import { settleAll } from './concurrency.js'
 import type { Config, JsonObject } from './types.js'
 
 interface QbSession {
@@ -587,26 +588,27 @@ async function readDownloadStorage(
   }
   // Category paths are only needed when qBittorrent applies them, which the preferences tell; asking for both at
   // once costs one small request when they are not.
-  const settled = <T>(promise: Promise<T>) =>
-    promise.then(
-      value => ({ ok: true as const, value }),
-      () => ({ ok: false as const }),
-    )
-  const [preferencesRead, categoriesRead] = await Promise.all([
-    settled(read('/api/v2/app/preferences')),
-    categories.some(Boolean) ? settled(read('/api/v2/torrents/categories')) : null,
+  const [preferencesRead, categoriesRead] = await settleAll([
+    read('/api/v2/app/preferences'),
+    categories.some(Boolean) ? read('/api/v2/torrents/categories') : null,
   ])
-  if (!preferencesRead.ok) return unavailable('Could not read qBittorrent download paths.')
-  const preferences = preferencesRead.value
+  let preferences: JsonObject
+  try {
+    preferences = preferencesRead()
+  } catch {
+    return unavailable('Could not read qBittorrent download paths.')
+  }
   if (typeof preferences.auto_tmm_enabled !== 'boolean')
     return { ...unavailable('Could not determine qBittorrent save-path settings.'), complete: true }
   const usesCategoryPaths =
     preferences.auto_tmm_enabled === true || preferences.use_category_paths_in_manual_mode === true
   let categoryPaths: JsonObject = {}
-  if (usesCategoryPaths && categoriesRead) {
-    if (!categoriesRead.ok) return unavailable('Could not read qBittorrent category paths.')
-    categoryPaths = categoriesRead.value
-  }
+  if (usesCategoryPaths)
+    try {
+      categoryPaths = categoriesRead() ?? {}
+    } catch {
+      return unavailable('Could not read qBittorrent category paths.')
+    }
   const locations: QbStorageLocation[] = []
   for (const category of categories) {
     let savePath = String(preferences.save_path || '')

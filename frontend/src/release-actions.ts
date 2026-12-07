@@ -56,7 +56,7 @@ import {
   type CandidateFinding,
   type UsenetInfo,
 } from './usenet-review.js'
-import { formatBytes, seasonLabel, sizeDelta } from './utils.js'
+import { formatBytes, sameValues, seasonLabel, sizeDelta } from './utils.js'
 
 /**
  * A value worked out from one release alone, kept with the release object. A card's releases are never changed in
@@ -775,9 +775,6 @@ type SeasonDownloads = Record<number, DownloadEntry[]>
 const NO_DOWNLOADS: SeasonDownloads = Object.freeze({})
 
 /** The same values in the same order, each the very value it was. */
-const sameValues = (left: readonly unknown[], right: readonly unknown[]) =>
-  left.length === right.length && left.every((value, at) => Object.is(value, right[at]))
-
 /** A card's owned downloads, grouped by season and release, as of one download snapshot. */
 interface CardDownloads {
   index: DownloadsBySeason
