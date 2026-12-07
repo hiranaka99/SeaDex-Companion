@@ -1336,6 +1336,11 @@ test('a polling loop waits for nothing while the page is hidden and reads at onc
     await settle()
     assert.equal(reads, 2, 'Showing the page reads at once')
     assert.deepEqual(clock.delays(), [10_000], 'and the loop goes on at its pace')
+
+    page.show()
+    await settle()
+    assert.equal(reads, 3, 'Any visibility change that finds the page shown reads at once')
+    assert.deepEqual(clock.delays(), [10_000], 'and leaves only the next wait')
   } finally {
     poll.stop()
     page.restore()

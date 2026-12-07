@@ -27,7 +27,12 @@ export function whenShownAfter(delay: number, run: () => void): () => void {
     timer = undefined
   }
   target?.addEventListener('visibilitychange', change)
-  if (!target?.hidden) timer = window.setTimeout(fire, delay)
+  if (!target?.hidden)
+    timer = window.setTimeout(() => {
+      // A timer that fired has nothing left to clear.
+      timer = undefined
+      fire()
+    }, delay)
   return cancel
 }
 
