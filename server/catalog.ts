@@ -16,6 +16,7 @@ import { trackerKey } from '../shared/send-routes.js'
 import { groupKey } from '../shared/season-parts.js'
 import { filesSourceId } from './source-files.js'
 import { forEachBounded } from './concurrency.js'
+import { addToList, getOrCreate } from '../shared/maps.js'
 
 /** Trackers SeaDex links with a site-relative path instead of a full address. */
 const TRACKER_ORIGINS: Record<string, string> = { AB: 'https://animebytes.tv' }
@@ -50,9 +51,7 @@ function uploadGroups(candidates: ReleaseCandidate[]): ReleaseCandidate[][] {
   const groups = new Map<string, ReleaseCandidate[]>()
   for (const candidate of candidates) {
     const key = `${groupKey(candidate.releaseGroup)}\0${trackerKey(candidate.tracker)}`
-    const group = groups.get(key)
-    if (group) group.push(candidate)
-    else groups.set(key, [candidate])
+    addToList(groups, key, candidate)
   }
   return [...groups.values()]
 }
@@ -89,11 +88,7 @@ function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): R
       sets.push(target)
     }
     target.members.push(candidate)
-    for (const episode of episodes) {
-      const seasons = target.coverage.get(episode.episode)
-      if (seasons) seasons.add(episode.season)
-      else target.coverage.set(episode.episode, new Set([episode.season]))
-    }
+    for (const episode of episodes) getOrCreate(target.coverage, episode.episode, () => new Set()).add(episode.season)
   }
   return sets.map(set => {
     if (set.members.length === 1) return set.members[0]

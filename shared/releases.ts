@@ -1,6 +1,7 @@
 import { boundedMemo } from './bounded-memo.js'
 import { INFO_HASH_PATTERN } from './ids.js'
 import { sameGroup } from './season-parts.js'
+import { getOrCreate } from './maps.js'
 
 /** Identity includes file scope so a refreshed recommendation cannot silently change a selection. */
 export function releaseIdentity(release: {
@@ -396,11 +397,7 @@ export function sameRelease(left: Listing, right: Listing, lenient = false): boo
  */
 export function releaseComparison(): (left: Listing, right: Listing, lenient?: boolean) => boolean {
   const readings = new Map<Listing, ListingReading>()
-  const read = (listing: Listing): ListingReading => {
-    let reading = readings.get(listing)
-    if (!reading) readings.set(listing, (reading = listingReading(listing)))
-    return reading
-  }
+  const read = (listing: Listing): ListingReading => getOrCreate(readings, listing, () => listingReading(listing))
   return (left, right, lenient = false) => sameReading(read(left), read(right), lenient)
 }
 

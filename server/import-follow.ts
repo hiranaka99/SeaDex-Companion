@@ -15,6 +15,7 @@ import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
+import { addToList } from '../shared/maps.js'
 
 /** Time Sonarr or Radarr gets to notice a finished download before its absence from the queue means anything. */
 const GRACE_MS = 2 * 60_000
@@ -298,9 +299,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
     if (!instance) continue
-    const records = byInstance.get(instance)
-    if (records) records.push(record)
-    else byInstance.set(instance, [record])
+    addToList(byInstance, instance, record)
   }
   // The downloads each instance still has in its queue window; the instances with any are read together.
   const watchedBy = new Map<ArrInstance, OwnedDownloadRecord[]>()

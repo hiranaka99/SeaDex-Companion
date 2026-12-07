@@ -10,6 +10,7 @@ import { isUnmatched } from '../shared/season-parts.js'
 import { offeredNothing, seasonStatus } from '../shared/season-status.js'
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
+import { addToList } from '../shared/maps.js'
 
 /** The one SeaDex status a series or movie can carry as a tag. */
 export type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
@@ -104,9 +105,7 @@ export async function syncArrTags(config: Config, input: TagSyncInput): Promise<
   const seasonsByTitle = new Map<string, ResultItem[]>()
   for (const result of input.results) {
     if (!result.library_key) continue
-    const seasons = seasonsByTitle.get(result.library_key)
-    if (seasons) seasons.push(result)
-    else seasonsByTitle.set(result.library_key, [result])
+    addToList(seasonsByTitle, result.library_key, result)
   }
   const instances = configuredArrInstances(config)
   // Instances are written at the same time, each catching its own failures; a cancelled scan is passed on once

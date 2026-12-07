@@ -13,6 +13,7 @@ import {
 } from '../shared/arr-instances.js'
 import { scopeIsEmpty } from '../shared/settings.js'
 import type { Config, JsonObject, ScanScope, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
+import { addToList, getOrCreate } from '../shared/maps.js'
 
 /** A title the library scope leaves out, kept so its status tags can still be cleared. */
 export interface OutOfScopeItem {
@@ -250,25 +251,16 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       }
       const number = Number(episode.episodeNumber || 0)
       if (!Number.isInteger(season) || season <= 0 || !Number.isInteger(number) || number <= 0) continue
-      const seasonNumbers = episodeNumbersBySeason.get(season) || new Set<number>()
-      seasonNumbers.add(number)
-      episodeNumbersBySeason.set(season, seasonNumbers)
+      getOrCreate(episodeNumbersBySeason, season, () => new Set()).add(number)
       if (fileId > 0) seasonHasFile.add(season)
       const group = String(episode.episodeFile?.releaseGroup || fileGroups.get(fileId) || '').trim()
       if (fileId && group && !fileGroups.has(fileId)) fileGroups.set(fileId, group)
       if (fileId && !fileSizes.has(fileId) && episode.episodeFile?.size)
         fileSizes.set(fileId, Number(episode.episodeFile.size))
-      if (fileId) {
-        const linked = fileEpisodes.get(fileId)
-        if (linked) linked.push({ season, episode: number })
-        else fileEpisodes.set(fileId, [{ season, episode: number }])
-      }
+      if (fileId) addToList(fileEpisodes, fileId, { season, episode: number })
       if (!group) continue
-      const groups = groupsBySeasonEpisode.get(season) || new Map<string, Set<number>>()
-      const numbers = groups.get(group) || new Set<number>()
-      numbers.add(number)
-      groups.set(group, numbers)
-      groupsBySeasonEpisode.set(season, groups)
+      const groups = getOrCreate(groupsBySeasonEpisode, season, () => new Map<string, Set<number>>())
+      getOrCreate(groups, group, () => new Set()).add(number)
     }
     const sizesBySeasonEpisode = new Map<number, Map<number, number>>()
     const filesBySeason = new Map<number, LocalFile[]>()
@@ -288,9 +280,7 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
           .map(linked => linked.episode)
           .sort((left, right) => left - right)
         const file = { size, episodes: numbers, group: fileGroups.get(fileId) || '' }
-        const listed = filesBySeason.get(season)
-        if (listed) listed.push(file)
-        else filesBySeason.set(season, [file])
+        addToList(filesBySeason, season, file)
       }
     }
     const seasons: Record<number, LocalSeason> = {}
