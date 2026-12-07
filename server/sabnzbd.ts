@@ -650,7 +650,7 @@ export async function sabPauseJob(
   settings: SabnzbdSettings,
   nzoId: string,
   fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<void> {
+): Promise<SabQueueJob> {
   await runControl(settings, { mode: 'queue', name: 'pause', value: nzoId }, 'job pause', fetchImpl)
   const job = await confirmedQueueJob(settings, nzoId, 'pause', fetchImpl)
   if (!job) throw new SabnzbdError(`could not confirm the pause: ${safeText(nzoId)} is no longer in the SABnzbd queue`)
@@ -659,18 +659,20 @@ export async function sabPauseJob(
       `could not confirm the pause: ${safeText(nzoId)} reports status ${safeText(job.status) || 'unknown'}`,
     )
   }
+  return job
 }
 
 export async function sabResumeJob(
   settings: SabnzbdSettings,
   nzoId: string,
   fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<void> {
+): Promise<SabQueueJob> {
   await runControl(settings, { mode: 'queue', name: 'resume', value: nzoId }, 'job resume', fetchImpl)
   const job = await confirmedQueueJob(settings, nzoId, 'resume', fetchImpl)
   if (!job) throw new SabnzbdError(`could not confirm the resume: ${safeText(nzoId)} is no longer in the SABnzbd queue`)
   if (job.status === 'Paused')
     throw new SabnzbdError(`could not confirm the resume: ${safeText(nzoId)} is still paused`)
+  return job
 }
 
 export async function sabDeleteQueueJob(

@@ -6,6 +6,7 @@ import type {
   DownloadCancelResult,
   DownloadCapabilities,
   DownloadClient,
+  DownloadControlResult,
   DownloadImport,
   DownloadProgress,
 } from '../shared/download-contracts.js'
@@ -196,6 +197,14 @@ function liveView(record: OwnedDownloadRecord, job: LiveJob): DownloadProgress {
   return view
 }
 
+/** The view with its import follow-through, read from the record as saved now. */
+function withImport(config: Config, view: DownloadProgress): DownloadProgress {
+  const tracked = findDownloadRecord(view.record_id)
+  const state = tracked && importView(config, tracked)
+  if (state) view.import = state
+  return view
+}
+
 /** An accepted download is given time to appear in the client before an absence is treated as meaningful. */
 const UNOBSERVED_GRACE_MS = 10 * 60_000
 
@@ -219,6 +228,7 @@ async function readClient(
   records: OwnedDownloadRecord[],
   downloads: Record<string, DownloadProgress>,
   live: Map<string, LiveJob>,
+  active: boolean,
 ): Promise<boolean> {
   if (await client.adoptUnconfirmed?.(records)) records = records.map(record => findDownloadRecord(record.id) || record)
   const isBound = (record: OwnedDownloadRecord) =>
@@ -227,7 +237,7 @@ async function readClient(
   let snapshot: ClientSnapshot = { jobs: new Map(), complete: true }
   if (bound.length) {
     try {
-      snapshot = await client.read(bound)
+      snapshot = active && client.readActive ? await client.readActive(bound) : await client.read(bound)
     } catch (error) {
       snapshot = { jobs: new Map(), complete: false }
       log('WARNING', `${client.label} progress read failed: ${errorMessage(error)}`)
@@ -256,6 +266,11 @@ async function readClient(
       downloads[record.id] = liveView(record, job)
       live.set(record.id, job)
       setDownloadPhase(record.id, job.phase)
+    } else if (active) {
+      // Only the working queue was read: the job may have moved on, so nothing is concluded from its absence.
+      downloads[record.id] = snapshot.complete
+        ? { ...baseProgress(record), error: client.notControllable }
+        : absentView(record, client, false)
     } else if (snapshot.complete && hasFinished(record)) {
       // Removed after finishing, usually by Sonarr or Radarr once imported. The client and the files are untouched.
       if (nothingLeftToFollow(config, record)) {
@@ -286,31 +301,26 @@ async function readClient(
  * Record-keyed live state for every app-owned acquisition. Reads each configured
  * client once per call; endpoint-mismatched records are reported unbound and are
  * never controlled, and failed reads preserve the persisted last-known phase.
+ * `active` reads only the clients holding these records, and only their working queues
+ * where a client can read those alone, for the pause and resume that apply there.
  */
 async function readDownloadProgress(
   config: Config,
   records: OwnedDownloadRecord[],
   clients: DownloadClients,
+  active = false,
 ): Promise<ProgressRead> {
   const downloads: Record<string, DownloadProgress> = {}
   const live = new Map<string, LiveJob>()
   const unavailable: DownloadClient[] = []
   for (const client of Object.values(clients)) {
-    const complete = await readClient(
-      config,
-      client,
-      records.filter(record => record.protocol === client.protocol),
-      downloads,
-      live,
-    )
-    if (!complete) unavailable.push(client.client)
+    const own = records.filter(record => record.protocol === client.protocol)
+    if (active && !own.length) continue
+    const complete = await readClient(config, client, own, downloads, live, active)
+    if (!complete && !active) unavailable.push(client.client)
   }
   // Read last, so a download seen finishing in this pass already reports that it awaits import.
-  for (const view of Object.values(downloads)) {
-    const tracked = findDownloadRecord(view.record_id)
-    const state = tracked && importView(config, tracked)
-    if (state) view.import = state
-  }
+  for (const view of Object.values(downloads)) withImport(config, view)
   return {
     progress: { ok: true, downloads, ...(unavailable.length ? { unavailable_clients: unavailable } : {}) },
     live,
@@ -412,14 +422,17 @@ export async function cancelRecords(
   return { ok: failures.length === 0, removed, failures }
 }
 
-/** Single-record controls use the saved ownership and a fresh client read. */
+/**
+ * Single-record controls use the saved ownership and a fresh client read, and answer with the download as it is
+ * after the control: as the client confirmed it, read again when the client confirms nothing, or null once removed.
+ */
 export async function controlRecord(
   config: Config,
   recordId: string,
   action: string,
   deleteFiles: boolean,
   clients: DownloadClients,
-): Promise<{ ok: true }> {
+): Promise<DownloadControlResult> {
   const record = findDownloadRecord(recordId)
   if (!record || record.removed_at) throw new OwnershipError('Download record not found.', 404)
   if (action !== 'pause' && action !== 'resume' && action !== 'remove')
@@ -433,20 +446,27 @@ export async function controlRecord(
       'INFO',
       `Stopped tracking unconfirmed ${record.client} submission for ${record.source_hash.slice(0, 12)}; the client was not changed`,
     )
-    return { ok: true }
+    return { ok: true, download: null }
   }
   if (!record.endpoint || record.endpoint !== client.endpointId)
     throw new OwnershipError('This download was added through a different client URL; controls are disabled.')
   if (record.state === 'acceptance_unknown')
     throw new OwnershipError('Submission status is unknown; check the download client before controlling this record.')
-  const { progress, live } = await readDownloadProgress(config, [record], clients)
+  // Removal may apply to a finished job, so it reads everything; pause and resume apply only to the working queue.
+  const { progress, live } = await readDownloadProgress(config, [record], clients, action !== 'remove')
   const view = progress.downloads[record.id]
   if (!view) throw new OwnershipError('Download record not found.', 404)
   const job = live.get(record.id)
-  if (action === 'remove') await removeRecord(client, record, view, job, deleteFiles)
-  else {
-    if (!job?.active) throw new OwnershipError(view.error || client.notControllable)
-    await client.control(record.native_id, action)
+  if (action === 'remove') {
+    await removeRecord(client, record, view, job, deleteFiles)
+    return { ok: true, download: null }
   }
-  return { ok: true }
+  if (!job?.active) throw new OwnershipError(view.error || client.notControllable)
+  const confirmed = await client.control(record.native_id, action)
+  if (confirmed) {
+    setDownloadPhase(record.id, confirmed.phase)
+    return { ok: true, download: withImport(config, liveView(findDownloadRecord(record.id) || record, confirmed)) }
+  }
+  const after = await readDownloadProgress(config, [record], clients, true)
+  return { ok: true, download: after.progress.downloads[record.id] ?? null }
 }

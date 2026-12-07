@@ -31,6 +31,7 @@ import type {
   CancelableDownloads,
   DiskSpaceCheck,
   DownloadCancelResult,
+  DownloadControlResult,
   DownloadJobStatus,
   DownloadPreflight,
   DownloadProgress,
@@ -227,6 +228,8 @@ let configFailure = false
 let logFailure = false
 let saveDelay = 0
 let progressMode: ProgressMode = 'downloading'
+/** While set, download controls wait for it before they are applied, to show what the page does before the answer. */
+let controlGate: Promise<void> | null = null
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
 /** Paths of bundled fallback sign-in art the browser downloaded. */
 const signInArtRequests: string[] = []
@@ -1020,13 +1023,23 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/download_control') {
       const control = body as ControlRequest
       controlRequests.push(control)
+      if (controlGate) await controlGate
       if (control.action === 'pause') progressMode = 'paused'
       if (control.action === 'resume') progressMode = 'downloading'
       if (control.action === 'remove') {
         if (progressOverrides) delete progressOverrides[control.record_id]
         else progressMode = 'absent'
       }
-      response = { ok: true }
+      // The server answers with the download as the client reports it after the control.
+      const download =
+        control.action === 'remove'
+          ? undefined
+          : progressOverrides
+            ? progressOverrides[control.record_id]
+            : progressMode === 'absent'
+              ? undefined
+              : progressFor()
+      response = { ok: true, download: download ?? null } satisfies DownloadControlResult
     } else if (path === '/api/config/test') response = { ok: true, message: 'Fixture connection successful' }
     else if (path === '/api/prowlarr/coverage') {
       const trackers = (url.searchParams.get('trackers') || '').split(',').filter(Boolean)
@@ -2459,11 +2472,20 @@ try {
       1,
       'Only the release with a live transfer offers client controls',
     )
+    let answerControl!: () => void
+    controlGate = new Promise(resolve => {
+      answerControl = resolve
+    })
     await evaluate(`document.querySelector('dialog[open] button[aria-label^="Pause download"]').click()`)
+    // The card shows the pause while the server has not answered yet.
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Paused')`,
     )
+    assert.equal(progressMode, 'downloading', 'The pause showed before the server applied it')
     assert.deepEqual(controlRequests.at(-1), { record_id: progressRecord(), action: 'pause', delete_files: false })
+    answerControl()
+    controlGate = null
+    await wait(`document.querySelector('dialog[open] button[aria-label^="Resume download"]:not([disabled])')`)
     await evaluate(`document.querySelector('dialog[open] button[aria-label^="Resume download"]').click()`)
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Downloading')`,

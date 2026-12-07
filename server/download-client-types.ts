@@ -206,6 +206,12 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   readonly notControllable: string
   /** Fresh state of owned records bound to this endpoint. Throws when the client cannot be read at all. */
   read(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
+  /**
+   * Fresh state of owned records still in the client's working queue, where pause and resume apply, when that is
+   * cheaper to read than everything `read` covers. A job missing from it may have moved on, so its absence never
+   * proves the job gone.
+   */
+  readActive?(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
   /** What the client holds, for duplicate protection while reviewing. Never throws. */
   presence(records: OwnedDownloadRecord[]): Promise<ClientPresence>
   /** Turns the selected releases this client sends into its units: deduplicated, sized and scoped. */
@@ -216,7 +222,8 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
   /** User-facing text when a failed submission may still have been accepted; null when it certainly was not. */
   ambiguity(error: unknown): string | null
-  control(nativeId: string, action: 'pause' | 'resume'): Promise<void>
+  /** Pauses or resumes a job; resolves with its state when the client confirmed the control by reading it back. */
+  control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
   remove(nativeId: string, removeFiles: boolean, job: LiveJob | undefined): Promise<void>
   diskChecks(units: U[]): Promise<DiskSpaceCheck[]>
   /** Free space for the configured destinations of this client; empty when unconfigured, failures reported as entries. */

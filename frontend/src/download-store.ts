@@ -67,6 +67,11 @@ let timer: number | undefined
 let polling = false
 let generation = 0
 let pending: Promise<void> | undefined
+/**
+ * What each download with a control still unanswered is expected to become (undefined while being removed). A read
+ * answered meanwhile may have seen the client before the control reached it, so these downloads keep showing this.
+ */
+const controlling = new Map<string, DownloadProgress | undefined>()
 const emit = () => {
   for (const listener of listeners) listener()
 }
@@ -106,6 +111,13 @@ export function refreshDownloads(): Promise<void> {
         const text = JSON.stringify(item)
         answered.set(id, text)
         records[id] = serializedRecords.get(id) === text && snapshot[id] ? snapshot[id] : item
+      }
+      for (const [id, expected] of controlling) {
+        if (!(id in records)) continue
+        if (expected) records[id] = expected
+        else delete records[id]
+        // Not remembered as answered, so the read after the control replaces the guess.
+        answered.delete(id)
       }
       serializedRecords = answered
       snapshot = records
@@ -156,20 +168,76 @@ export function subscribeDownloads(listener: () => void): () => void {
 
 /** Force a fresh read of the server snapshot after a command completes. */
 export async function reloadDownloads(): Promise<void> {
-  generation += 1
-  pending = undefined
+  discardReads()
   api.invalidateDownloadProgress()
   await refreshDownloads().catch(() => {})
 }
 
+/** Progress reads begun before now answer for a client state a command may have changed, so their answers are dropped. */
+function discardReads(): void {
+  generation += 1
+  pending = undefined
+}
+
+/**
+ * Puts one download into the snapshot, or takes it out, and tells every reader. `answered` is the server's own view,
+ * kept as the record's last answer; a guess is not, so the next read replaces it even when that read did not change.
+ */
+function patchDownload(recordId: string, view: DownloadProgress | undefined, answered: boolean): void {
+  const records = { ...snapshot }
+  if (view) records[recordId] = view
+  else delete records[recordId]
+  snapshot = records
+  bySeason = indexDownloadsBySeason(records)
+  cancelable = Object.values(records).some(isCancelable)
+  // The next read is taken in full, so an answer repeating the one before the patch still corrects it.
+  serialized = ''
+  if (view && answered) serializedRecords.set(recordId, JSON.stringify(view))
+  else serializedRecords.delete(recordId)
+  emit()
+}
+
+/** The download as a control is expected to leave it; none once it is removed. */
+function expectedAfter(view: DownloadProgress, action: api.DownloadAction): DownloadProgress | undefined {
+  if (action === 'remove') return undefined
+  const pause = action === 'pause'
+  return {
+    ...view,
+    phase: pause ? 'paused' : 'downloading',
+    speed: pause ? 0 : view.speed,
+    capabilities: { ...view.capabilities, pause: !pause, resume: pause },
+  }
+}
+
+/**
+ * Pauses, resumes or removes one download. The card shows the expected result at once; the store then adopts the
+ * download as the server answers with it, or puts the download back as it was and rejects when the control failed.
+ */
 export async function controlDownload(
   recordId: string,
   action: api.DownloadAction,
   deleteFiles = false,
 ): Promise<void> {
-  const result = await api.controlDownload(recordId, action, deleteFiles)
-  if (!result.ok) throw new Error(result.error || `Could not ${action} the download`)
-  await reloadDownloads()
+  const previous = snapshot[recordId]
+  discardReads()
+  if (previous) {
+    const expected = expectedAfter(previous, action)
+    controlling.set(recordId, expected)
+    patchDownload(recordId, expected, false)
+  }
+  let result: api.DownloadControlResult
+  try {
+    result = await api.controlDownload(recordId, action, deleteFiles)
+  } catch (error) {
+    controlling.delete(recordId)
+    discardReads()
+    // Only this download goes back; whatever else the store learned meanwhile stays.
+    if (previous) patchDownload(recordId, previous, false)
+    throw error
+  }
+  controlling.delete(recordId)
+  discardReads()
+  patchDownload(recordId, result.download ?? undefined, true)
 }
 
 if (typeof window !== 'undefined')

@@ -263,21 +263,23 @@ test('progress, cancelable listing, control, and cancellation run through in-mem
       [torrentRecord.id, usenetRecord.id].sort(),
     )
 
-    await controlRecord(config, torrentRecord.id, 'pause', false, memory.clients)
+    // A client that does not confirm a control by reading it back is read again for the answer.
+    const paused = await controlRecord(config, torrentRecord.id, 'pause', false, memory.clients)
     assert.deepEqual(memory.torrent.controls, [{ nativeId: HASH, action: 'pause' }])
+    assert.equal(paused.download?.phase, 'paused', 'The control answers with the download as it is now')
     assert.equal((await collectDownloadProgress(config, memory.clients)).downloads[torrentRecord.id].phase, 'paused')
 
-    await controlRecord(config, torrentRecord.id, 'resume', false, memory.clients)
+    const resumed = await controlRecord(config, torrentRecord.id, 'resume', false, memory.clients)
     assert.deepEqual(memory.torrent.controls, [
       { nativeId: HASH, action: 'pause' },
       { nativeId: HASH, action: 'resume' },
     ])
-    assert.equal(
-      (await collectDownloadProgress(config, memory.clients)).downloads[torrentRecord.id].phase,
-      'downloading',
-    )
+    assert.equal(resumed.download?.phase, 'downloading')
 
-    await controlRecord(config, torrentRecord.id, 'remove', true, memory.clients)
+    assert.deepEqual(await controlRecord(config, torrentRecord.id, 'remove', true, memory.clients), {
+      ok: true,
+      download: null,
+    })
     assert.deepEqual(memory.torrent.removed, [{ nativeId: HASH, removeFiles: true }])
     assert.equal(findTorrentRecord(HASH), null)
     assert.ok(findDownloadRecord(torrentRecord.id)?.removed_at)
