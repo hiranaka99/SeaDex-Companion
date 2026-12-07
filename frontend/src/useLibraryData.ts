@@ -3,6 +3,7 @@ import * as api from './api'
 import { setDateTimeFormat } from './datetime'
 import { keepUnchangedStatus, publishStatusUpdatedAt } from './status-poll'
 import type { Config, ResultItem, Status } from './types'
+import type { ResultsMutation } from '../../shared/contracts'
 
 const INITIAL_STATUS: Status = {
   running: false,
@@ -28,11 +29,21 @@ const POLL_RETRY_MS = 3000
  */
 const SCAN_RESULTS_REFRESH_MS = 10_000
 
+/** Shows a change to the results at once and makes it on the server: `changeResults` of `useLibraryData`. */
+export type ChangeResults = <T extends ResultsMutation>(
+  patch: (results: ResultItem[]) => ResultItem[],
+  send: () => Promise<T>,
+) => Promise<T>
+
 /**
  * Server state the whole app reads: scan status (polled), scan results (reloaded when their
  * revision changes) and configuration. All three are asked for together on mount; the results name
  * their revision, so the first status poll does not read them again. Every response is checked
  * against the request that is current when it arrives, so a slow answer never overwrites a newer one.
+ *
+ * A change the library makes to the results, such as marking release changes reviewed, goes through
+ * `changeResults`: it shows at once and takes the revision the server answers with, so neither it nor the
+ * next status poll reads the results again.
  */
 export function useLibraryData() {
   const [status, setStatus] = useState<Status>(INITIAL_STATUS)
@@ -58,36 +69,52 @@ export function useLibraryData() {
   const scanWasRunning = useRef(false)
   const statusInitialized = useRef(false)
   const lastSeenRun = useRef<string | null>(null)
+  /** The results shown, as last set: a change applied at once is undone only while nothing replaced it. */
+  const shownResults = useRef<ResultItem[]>([])
+  /**
+   * Changes sent so far, and how many are not answered yet. A status read while a change was on its way may name the
+   * revision before it, so it does not read the results again: the change's answer says whether they are current.
+   */
+  const changesSent = useRef(0)
+  const changesPending = useRef(0)
 
-  const loadResults = useCallback((generation?: number) => {
-    const request = ++resultsRequest.current
-    const current = () =>
-      mounted.current &&
-      request === resultsRequest.current &&
-      (generation === undefined || generation === pollGeneration.current)
-    const read = async () => {
-      try {
-        const data = await api.getResults()
-        if (!current()) return
-        lastLoadedRevision.current = data.results_revision
-        lastResultsLoad.current = Date.now()
-        setResults(data.results || [])
-        setLastRun(data.last_run || null)
-        setResultsError('')
-      } catch (error) {
-        if (!current()) return
-        console.error('Failed to load results:', error)
-        setResultsError(error instanceof Error ? error.message : 'Could not load scanned results')
-      } finally {
-        if (current()) setResultsLoading(false)
-      }
-    }
-    const load = read().finally(() => {
-      if (pendingResults.current === load) pendingResults.current = null
-    })
-    pendingResults.current = load
-    return load
+  const showResults = useCallback((next: ResultItem[]) => {
+    shownResults.current = next
+    setResults(next)
   }, [])
+
+  const loadResults = useCallback(
+    (generation?: number) => {
+      const request = ++resultsRequest.current
+      const current = () =>
+        mounted.current &&
+        request === resultsRequest.current &&
+        (generation === undefined || generation === pollGeneration.current)
+      const read = async () => {
+        try {
+          const data = await api.getResults()
+          if (!current()) return
+          lastLoadedRevision.current = data.results_revision
+          lastResultsLoad.current = Date.now()
+          showResults(data.results || [])
+          setLastRun(data.last_run || null)
+          setResultsError('')
+        } catch (error) {
+          if (!current()) return
+          console.error('Failed to load results:', error)
+          setResultsError(error instanceof Error ? error.message : 'Could not load scanned results')
+        } finally {
+          if (current()) setResultsLoading(false)
+        }
+      }
+      const load = read().finally(() => {
+        if (pendingResults.current === load) pendingResults.current = null
+      })
+      pendingResults.current = load
+      return load
+    },
+    [showResults],
+  )
 
   const pollStatus = useCallback(
     async (generation: number): Promise<void> => {
@@ -101,8 +128,11 @@ export function useLibraryData() {
         return
       }
       try {
+        const changesBefore = changesSent.current
+        const changing = changesPending.current > 0
         const next = await api.getStatus()
         if (!current()) return
+        const crossedChange = changing || changesSent.current !== changesBefore
         if (next.running || !next.cancelled) setScanCancelledDismissed(false)
         if (next.running || next.error || next.cancelled) setScanCompleted(null)
         const completedSinceLastPoll =
@@ -119,7 +149,8 @@ export function useLibraryData() {
         // Results still on their way, such as those asked for on mount, may already be of this revision.
         if (pendingResults.current) await pendingResults.current
         if (!current()) return
-        const resultsChanged = !next.results_revision || next.results_revision !== lastLoadedRevision.current
+        const resultsChanged =
+          !crossedChange && (!next.results_revision || next.results_revision !== lastLoadedRevision.current)
         const resultsDue = !next.running || Date.now() - lastResultsLoad.current >= SCAN_RESULTS_REFRESH_MS
         if (resultsChanged && resultsDue) await loadResults(generation)
         if (!current()) return
@@ -200,6 +231,50 @@ export function useLibraryData() {
     await loadResults()
   }, [loadResults])
 
+  /**
+   * Shows a change to the results at once and asks the server to make it. `patch` gives the shown results with the
+   * change made, keeping every result it does not touch, and `send` makes the same change on the server. When the
+   * server made it to the results shown (its answer's revision before the change is the one they were read at), the
+   * revision after becomes theirs, so the next status poll does not read them again. When the results moved in other
+   * ways meanwhile (a scan is running, something else changed them, or they were read while the change was on its
+   * way), they are read again instead. When the server refuses, the change is taken back (or the results read again
+   * if something replaced them since) and the error rejects.
+   */
+  const changeResults = useCallback(
+    async <T extends ResultsMutation>(
+      patch: (results: ResultItem[]) => ResultItem[],
+      send: () => Promise<T>,
+    ): Promise<T> => {
+      const previous = shownResults.current
+      const patched = patch(previous)
+      if (patched !== previous) showResults(patched)
+      const request = resultsRequest.current
+      changesSent.current += 1
+      changesPending.current += 1
+      try {
+        const answer = await send()
+        if (!mounted.current) return answer
+        const inStep =
+          !scanWasRunning.current &&
+          request === resultsRequest.current &&
+          pendingResults.current === null &&
+          answer.previous_results_revision === lastLoadedRevision.current
+        if (inStep) lastLoadedRevision.current = answer.results_revision
+        else void loadResults()
+        return answer
+      } catch (error) {
+        if (mounted.current) {
+          if (shownResults.current === patched) showResults(previous)
+          else void loadResults()
+        }
+        throw error
+      } finally {
+        changesPending.current -= 1
+      }
+    },
+    [loadResults, showResults],
+  )
+
   const { cancelled } = status
   const dismissScan = useCallback(() => {
     setScanCompleted(null)
@@ -215,7 +290,7 @@ export function useLibraryData() {
   const clearResults = useCallback(() => {
     resultsRequest.current += 1
     lastLoadedRevision.current = undefined
-    setResults([])
+    showResults([])
     setLastRun(null)
     setStatus(previous => ({
       ...INITIAL_STATUS,
@@ -224,7 +299,7 @@ export function useLibraryData() {
     }))
     setResultsError('')
     setScanCompleted(null)
-  }, [])
+  }, [showResults])
 
   // Every callback keeps its identity across polls, so the memoized pages and cards they reach do not re-render.
   return {
@@ -240,6 +315,7 @@ export function useLibraryData() {
     scanCancelledDismissed,
     loadConfig,
     reloadResults,
+    changeResults,
     restartPolling,
     startScan,
     dismissScan,
