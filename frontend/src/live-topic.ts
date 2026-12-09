@@ -51,11 +51,11 @@ export interface LiveTopicFollower {
    * is taken and one more read follows it, however many are asked for meanwhile, unless every `stillNeeded` asked
    * with them answers false by then.
    */
-  readNow(stillNeeded?: () => boolean): void
+  readNow(this: void, stillNeeded?: () => boolean): void
   /** The question changed: drops the read on its way and, while the stream is down, reads at once and polls on. */
-  restart(): void
+  restart(this: void): void
   /** Stops following: nothing more is read, waited for or taken. */
-  stop(): void
+  stop(this: void): void
 }
 
 /**

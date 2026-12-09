@@ -1,8 +1,8 @@
 import { getStatus } from './api.js'
 import { listeners } from './listeners.js'
 import { liveEvents, type LiveEvents } from './live-events.js'
+import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
 import type { Status } from './types.js'
-import { pollWhileStreamDown, type VisiblePoll } from './visible-poll.js'
 
 const POLL_SCANNING_MS = 1500
 const POLL_PREFETCHING_MS = 4000
@@ -26,60 +26,38 @@ export interface StatusPollHandlers<T> {
   failed(error: unknown, asked: T): boolean
 }
 
+/** The status being followed: `restart` drops the read on its way and, while the stream is down, reads at once. */
+export type StatusPoll = Pick<LiveTopicFollower, 'restart' | 'stop'>
+
 /**
  * Follows the scan status. While the server's event stream (`events`) is connected, each `status` event is taken
  * as it arrives and nothing is polled. Otherwise the status is polled: every ten seconds while the server is idle,
- * faster while a scan or a background search runs, and again soon after a failed read. After the first read a
- * background tab reads nothing and leaves no timer waiting, and showing it reads at once (see `visiblePoll`). The
- * status is read at once when following starts, whether or not the stream is connected yet, and again whenever the
- * stream drops.
+ * faster while a scan or a background search runs, and again soon after a failed read, also while the stream is
+ * connected. The status is read at once when following starts, whether or not the stream is connected yet, and again
+ * whenever the stream drops; a hidden tab reads nothing until it is shown (see `followLiveTopic`).
  *
- * Events are taken one at a time, like poll answers: one that arrives while another is being taken waits for it, and
- * only the latest of those waiting is taken. Each is noted with `asking` as it is taken, so a poll answer asked
- * before it is no longer the current one.
+ * Events are taken one at a time: one that arrives while another is being taken waits for it, and only the latest of
+ * those waiting is taken. Each is noted with `asking` as it is taken, and a poll answer asked before an event is never
+ * taken.
  */
-export function statusPoll<T>(handlers: StatusPollHandlers<T>, events: LiveEvents = liveEvents): VisiblePoll {
-  const read = async () => {
-    const asked = handlers.asking()
-    try {
-      const polled = await getStatus()
-      return (await handlers.answered(polled, asked)) ? statusPollDelay(polled) : null
-    } catch (error) {
-      return handlers.failed(error, asked) ? POLL_RETRY_MS : null
-    }
-  }
-  let stopped = false
-  let waiting: Status | null = null
-  let taking = false
-  const take = async () => {
-    if (taking) return
-    taking = true
-    while (waiting && !stopped) {
-      const next: Status = waiting
-      waiting = null
-      try {
-        await handlers.answered(next, handlers.asking())
-      } catch {
-        /* the next event or poll is taken as usual */
-      }
-    }
-    taking = false
-  }
-  const stopEvents = events.subscribe('status', status => {
-    waiting = status
-    void take()
-  })
-  const polling = pollWhileStreamDown(events, read)
-  // Polling reads at once; a stream already connected sent its status before this listened, so it is read once here.
-  if (events.connected()) void read()
-  return {
-    restart: () => polling.restart(),
-    stop() {
-      stopped = true
-      polling.stop()
-      stopEvents()
+export function statusPoll<T>(handlers: StatusPollHandlers<T>, events: LiveEvents = liveEvents): StatusPoll {
+  /** What the read on its way noted as it began; a read the follower dropped is never answered or failed. */
+  let asked: T
+  return followLiveTopic<Status, 'status'>(
+    {
+      events: ['status'],
+      read: () => {
+        asked = handlers.asking()
+        return getStatus()
+      },
+      takeRead: async polled => ((await handlers.answered(polled, asked)) ? statusPollDelay(polled) : null),
+      takeEvent: async ({ data }) => {
+        await handlers.answered(data, handlers.asking())
+      },
+      failed: error => (handlers.failed(error, asked) ? POLL_RETRY_MS : null),
     },
-  }
+    events,
+  )
 }
 
 /** Compares two JSON values, as a status poll delivers them, by content. */
