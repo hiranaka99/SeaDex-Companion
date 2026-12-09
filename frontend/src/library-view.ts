@@ -5,6 +5,7 @@ import type { LibraryFilters, LibrarySort, LibraryStatusFilter } from './library
 import type { StatusKind } from '../../shared/season-status.js'
 import { latestReleaseChange } from './release-changes.js'
 import { cardSizeDelta, seasonLabel } from './utils.js'
+import { missingEpisodeCount } from './title-summary.js'
 
 /** A library title with what filtering, sorting and the summary line read, worked out once per results change. */
 export interface LibraryTitle {
@@ -49,7 +50,7 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
     }
     return {
       group,
-      missingEpisodes: group.seasons.some(season => (season.missing_episode_count || 0) > 0),
+      missingEpisodes: missingEpisodeCount(group.seasons) > 0,
       latestChange: latestReleaseChange(group),
       sizeDelta: cardSizeDelta(group),
       wantedPartCount,

@@ -440,7 +440,7 @@ export async function replayCase(
  * scope reads as one SeaDex lists none for.
  */
 export function partListing(result: ResultItem): string[] {
-  // The release details say it the same way (`unavailableText` in frontend/src/release-status.ts).
+  // The release details say it the same way (`partUnavailable` in frontend/src/season-summary.ts).
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
     LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
   return [
