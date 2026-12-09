@@ -7,7 +7,6 @@ import {
   type AniListOptions,
   type AniListScanner,
   type AniListTitleRequest,
-  type AniListWarmTargets,
 } from '../../server/anilist.js'
 import type { SeasonMatch } from '../../server/season-layout.js'
 import type { ChainEntry } from '../../server/types.js'
@@ -70,7 +69,7 @@ export interface AniListStubOptions {
   season?: (ids: number[], season: number) => ChainEntry | null | Promise<ChainEntry | null>
   cachedIds?: Readonly<Record<string, number>>
   onWarm?: (
-    targets: AniListWarmTargets,
+    requests: readonly AniListTitleRequest[],
     onLookup?: (title: string, done: number, total: number) => void,
   ) => void | Promise<void>
   onSave?: () => boolean
@@ -79,8 +78,8 @@ export interface AniListStubOptions {
 /** Lightweight AniList stub for non-AniList scan tests that do not exercise GraphQL or caching. */
 export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
   return {
-    async warm(targets, onLookup) {
-      await options.onWarm?.(targets, onLookup)
+    async warm(requests, onLookup) {
+      await options.onWarm?.(requests, onLookup)
     },
     async resolveTitle(request) {
       const chain = request.requiredSeasons?.length

@@ -5,13 +5,13 @@ import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
 import { beginScanResults, committedResults, discardScanResults, loadResultSettings } from './current-results.js'
-import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
+import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans } from './scan-comparison.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
-import { anilistRuntime, type AniListScanner } from './anilist.js'
+import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
 import { autoNotifyNew } from './notifications.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
@@ -171,6 +171,28 @@ function coveredTrackers(
   const catalogTrackers = new Set<string>()
   for (const entry of catalog.values()) for (const tracker of privateTrackers(entry)) catalogTrackers.add(tracker)
   return trackerKeys([...catalogTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
+}
+
+/** A library title's AniList request as the scan builds it, with every season either matched by hand or required. */
+type ScanTitleRequest = AniListTitleRequest & { manualSeasons: Map<number, number[]>; requiredSeasons: number[] }
+
+/**
+ * What one library title asks of AniList under the user rules: its manual title override, the seasons matched by
+ * hand, and the seasons left to match automatically, in season order.
+ */
+function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
+  const libraryKey = libraryItemKey(item)
+  const manualSeasons = new Map<number, number[]>()
+  const requiredSeasons: number[] = []
+  const seasons = Object.keys(item.seasons)
+    .map(Number)
+    .sort((a, b) => a - b)
+  for (const season of seasons) {
+    const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
+    if (ids) manualSeasons.set(season, ids)
+    else requiredSeasons.push(season)
+  }
+  return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
 }
 
 /** A stage of a scan by the name its log gives it, and its work, which stops when the signal it is given aborts. */
@@ -372,34 +394,15 @@ async function performScan(
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
+    // Each title's AniList request, from the user rules once: warming loads what resolving these requests needs.
+    const requests = items.map(item => anilistRequest(item, rules))
     // Load the library's AniList metadata before its titles resolve: saved matches and chains, each new title's
     // lookup, then every chain's sequels, all in 50-entry batches shared across titles.
-    const warmIds: number[] = []
-    const warmOverrides: number[] = []
-    const warmTitles: string[] = []
-    // The seasons each chain must reach, so a recent chain missing a new Sonarr season is refreshed with the rest.
-    const warmSeasons = new Map<string | number, number[]>()
-    for (const item of items) {
-      const libraryKey = libraryItemKey(item)
-      const requiredSeasons: number[] = []
-      for (const season of Object.keys(item.seasons).map(Number)) {
-        const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) warmIds.push(...ids)
-        else requiredSeasons.push(season)
-      }
-      if (!requiredSeasons.length) continue
-      const mappingId = rules.mappings[libraryKey]
-      if (mappingId) warmOverrides.push(mappingId)
-      else warmTitles.push(item.title)
-      const chainKey = mappingId || item.title
-      warmSeasons.set(chainKey, [...(warmSeasons.get(chainKey) ?? []), ...requiredSeasons])
-    }
-    if (warmIds.length || warmOverrides.length || warmTitles.length) {
+    if (requests.some(request => request.manualSeasons.size || request.requiredSeasons.length)) {
       stage = 'refreshing AniList metadata'
       report({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm(
-        { ids: warmIds, overrides: warmOverrides, titles: warmTitles, requiredSeasons: warmSeasons },
-        (title, done, total) => report({ message: `Looking up on AniList: ${title}`, progress: done, total }),
+      await anilist.warm(requests, (title, done, total) =>
+        report({ message: `Looking up on AniList: ${title}`, progress: done, total }),
       )
       report({ progress: 0, total: items.length })
     }
@@ -421,24 +424,10 @@ async function performScan(
       report({ progress: itemIndex, message: `Resolving: ${item.title}` })
       const arrUrl = arrItemUrl(config, item)
       const libraryKey = libraryItemKey(item)
-      const mappingId = rules.mappings[libraryKey]
-      const seasonEntries = Object.entries(item.seasons)
-        .map(([season, local]) => [Number(season), local] as const)
-        .sort(([a], [b]) => a - b)
-      const manualSeasons = new Map<number, number[]>()
-      const requiredSeasons: number[] = []
-      for (const [season] of seasonEntries) {
-        const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) manualSeasons.set(season, ids)
-        else requiredSeasons.push(season)
-      }
-      const { chain, matches, groupId } = await anilist.resolveTitle({
-        title: item.title,
-        mappingId,
-        manualSeasons,
-        requiredSeasons,
-      })
-      if (requiredSeasons.length && !chain.length) {
+      const request = requests[itemIndex]
+      const { mappingId } = request
+      const { chain, matches, groupId } = await anilist.resolveTitle(request)
+      if (request.requiredSeasons.length && !chain.length) {
         log(
           'WARNING',
           `${mappingId ? `Manual AniList override ${mappingId} produced no match for` : 'No AniList match for'}: ${item.title}`,

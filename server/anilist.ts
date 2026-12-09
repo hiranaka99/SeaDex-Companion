@@ -45,24 +45,18 @@ export interface AniListCacheInfo {
   valid: boolean
 }
 
-export interface AniListWarmTargets {
-  /** IDs of manual season matches: their metadata is loaded, their sequels are not followed. */
-  ids?: Iterable<number>
-  /** Manual title overrides (`mappingId`): each starts a sequel chain. */
-  overrides?: Iterable<number>
-  /** Titles matched automatically: each is looked up, and its match starts a sequel chain. */
-  titles?: Iterable<string>
-  /**
-   * The Sonarr seasons each title (by name) or manual override (by AniList ID) must find in its chain. A recent
-   * chain that does not reach them has its relations refreshed in the shared batches, as `resolveChain` would.
-   */
-  requiredSeasons?: ReadonlyMap<string | number, readonly number[]>
-}
-
+/**
+ * What one library title asks of AniList. A scan builds one per title and gives the same requests to `warm` and
+ * then, one at a time, to `resolveTitle`, so what warming loads is what resolving looks for.
+ */
 export interface AniListTitleRequest {
+  /** The library's title: looked up when no `mappingId` overrides it. */
   title: string
+  /** A manual title override: the AniList entry that starts the title's sequel chain. */
   mappingId?: number
+  /** Seasons matched by hand to AniList entries in episode order: their metadata is loaded, sequels not followed. */
   manualSeasons?: ReadonlyMap<number, number[]>
+  /** The seasons matched automatically, which the title's chain must reach. No chain is resolved without them. */
   requiredSeasons?: number[]
 }
 
@@ -87,12 +81,17 @@ export interface AniListOptions {
 
 export interface AniList {
   /**
-   * Loads a scan's AniList metadata before its titles are resolved: manual IDs and cached lookup and chain IDs
-   * first, then each title's lookup, then the sequels of every chain that needs traversing, level by level
-   * across all titles, in 50-entry pages. `onLookup` hears of each title about to be searched, with how many of
-   * the searches are done and how many there are.
+   * Loads a scan's AniList metadata before its titles are resolved, so that resolving the same requests needs no
+   * paced request: manual IDs and cached lookup and chain IDs first, then each title's lookup, then the sequels of
+   * every chain that needs traversing, level by level across all titles, in 50-entry pages. A recent chain that
+   * misses a newly required season has its relations refreshed in those pages too, as `resolveTitle` would.
+   * `onLookup` hears of each title about to be searched, with how many of the searches are done and how many
+   * there are.
    */
-  warm(targets: AniListWarmTargets, onLookup?: (title: string, done: number, total: number) => void): Promise<void>
+  warm(
+    requests: readonly AniListTitleRequest[],
+    onLookup?: (title: string, done: number, total: number) => void,
+  ): Promise<void>
   /** Resolves one title's automatic chain, manual season matches, and canonical groupId fallback. */
   resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
   /** Resolves one title's automatic sequel chain. */
@@ -695,6 +694,31 @@ function needsLookupRecheck(entry: JsonObject, cache: JsonObject): boolean {
 // AniList module construction and active runtime management
 // ---------------------------------------------------------------------------
 
+/**
+ * What warming loads for a scan's title requests: every manual season's IDs, each overriding entry and each title to
+ * look up (both start a chain), and the seasons each chain must reach, keyed by its override or title as
+ * `resolveTitle` keys the same request.
+ */
+function warmTargets(requests: readonly AniListTitleRequest[]) {
+  const ids: number[] = []
+  const overrideIds: number[] = []
+  const titles: string[] = []
+  const overrideSeasons = new Map<number, number[]>()
+  const titleSeasons = new Map<string, number[]>()
+  for (const { title, mappingId, manualSeasons, requiredSeasons = [] } of requests) {
+    for (const seasonIds of manualSeasons?.values() ?? []) ids.push(...seasonIds)
+    if (!requiredSeasons.length) continue
+    if (mappingId) {
+      overrideIds.push(mappingId)
+      overrideSeasons.set(mappingId, [...(overrideSeasons.get(mappingId) ?? []), ...requiredSeasons])
+    } else {
+      titles.push(title)
+      titleSeasons.set(title, [...(titleSeasons.get(title) ?? []), ...requiredSeasons])
+    }
+  }
+  return { ids, overrideIds, titleList: [...new Set(titles)], overrideSeasons, titleSeasons }
+}
+
 /** Creates an isolated AniList instance (memory-only unless `cacheFile` is provided). */
 export function createAniList(options: AniListOptions = {}): AniList {
   const now = options.now ?? Date.now
@@ -870,7 +894,8 @@ export function createAniList(options: AniListOptions = {}): AniList {
   }
 
   return {
-    async warm({ ids = [], overrides = [], titles = [], requiredSeasons = new Map() }, onLookup) {
+    async warm(requests, onLookup) {
+      const { ids, overrideIds, titleList, overrideSeasons, titleSeasons } = warmTargets(requests)
       warmedLookups.clear()
       warmedRefreshes.clear()
       const cache = store.data()
@@ -884,8 +909,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
           for (const entry of cachedChain as ChainEntry[]) collected.push(...(entry.ids || [entry.id]))
         }
       }
-      const overrideIds = [...overrides]
-      const titleList = [...new Set(titles)]
       for (const id of [...ids, ...overrideIds]) addChainIds(id)
       for (const title of titleList) addChainIds(cache[`lookup:v3:${title}`]?.id)
       // Saved matches load first, so a lookup sees the format that decides whether it is searched again.
@@ -893,16 +916,16 @@ export function createAniList(options: AniListOptions = {}): AniList {
 
       /** Each chain's root with the latest Sonarr season its titles need it to reach. */
       const roots = new Map<number, number>()
-      const addRoot = (id: number, key: string | number) =>
-        roots.set(id, Math.max(roots.get(id) ?? 0, ...(requiredSeasons.get(key) ?? [])))
-      for (const id of overrideIds) if (validId(id)) addRoot(id, id)
+      const addRoot = (id: number, required: readonly number[] = []) =>
+        roots.set(id, Math.max(roots.get(id) ?? 0, ...required))
+      for (const id of overrideIds) if (validId(id)) addRoot(id, overrideSeasons.get(id))
       const searched = titleList.filter(title => !settledLookup(title))
       let lookups = 0
       for (const title of titleList) {
         if (searched.includes(title)) onLookup?.(title, lookups++, searched.length)
         const found = await lookupTitle(title)
         warmedLookups.set(title, found)
-        if (validId(found?.id)) addRoot(found.id, title)
+        if (validId(found?.id)) addRoot(found.id, titleSeasons.get(title))
       }
 
       // A fresh chain is reused as it is unless it misses a required season: then its relations are refreshed here,

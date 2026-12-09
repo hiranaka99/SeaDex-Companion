@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { libraryKeyScope, localItems } from '../server/library.js'
 import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { ANILIST_CACHE_TTL, createAniList, type AniListWarmTargets } from '../server/anilist.js'
+import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { assessmentSignature, createScanService, type ScanDependencies } from '../server/scan.js'
@@ -799,38 +799,76 @@ test('the configuration is read once per file version and every reader gets its 
   }
 })
 
-test('warming hears which seasons each chain must reach, and the lookups advance the progress', async () => {
+test('a scan resolves its titles after the warm-up without a paced lookup, and the lookups advance the progress', async () => {
   createScanCoordinator()
+  const season = { groups: [], size: 0 }
   const items: LocalItem[] = [
-    { arr: 'Sonarr', id: 1, title: 'Show A', seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 } } },
-    { arr: 'Sonarr', id: 2, title: 'Mapped', seasons: { 3: { groups: [], size: 0 } } },
+    { arr: 'Sonarr', id: 1, title: 'Show A', seasons: { 1: season, 2: season } },
+    { arr: 'Sonarr', id: 2, title: 'Mapped', seasons: { 1: season, 2: season } },
+    { arr: 'Sonarr', id: 3, title: 'Half Manual', seasons: { 2: season, 1: season } },
+    { arr: 'Sonarr', id: 4, title: 'Show B', seasons: { 1: season } },
   ]
-  let targets: AniListWarmTargets | undefined
-  const progress: Array<[string, number, number]> = []
+  const titleIds: Record<string, number> = { 'Show A': 100, 'Half Manual': 600, 'Show B': 200 }
+  const sequels: Record<number, number[]> = { 100: [101], 500: [501], 600: [601] }
+  const sent: Array<string | number[]> = []
+  const lookups: Array<[string, number, number]> = []
+  const real = createAniList({
+    cacheFile: null,
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (Array.isArray(variables.ids)) {
+        const ids = variables.ids as number[]
+        sent.push(ids)
+        return Response.json({ data: { Page: { media: ids.map(id => media(id, sequels[id])) } } })
+      }
+      const title = String(variables.t)
+      sent.push(title)
+      const { message, progress, total } = scanCoordinator().statusFields()
+      lookups.push([message, progress, total])
+      const found = { ...media(titleIds[title], sequels[titleIds[title]]), title: { english: title } }
+      return Response.json({ data: { Page: { media: [found] } } })
+    },
+  })
+  let afterWarm: number | undefined
+  const resolved: Record<string, { chain: number[][]; manual: number[][] }> = {}
   await scanFixture({
     localItems: async () => items,
-    loadUserRules: () => ({ mappings: { 'Sonarr:item2': 500 }, exclusions: [] }),
-    anilist: stubAniList({
-      onWarm: (warmed, onLookup) => {
-        targets = warmed
-        for (const [done, title] of ['Show A', 'Show B'].entries()) {
-          onLookup?.(title, done, 2)
-          const { message, progress: value, total } = scanCoordinator().statusFields()
-          progress.push([message, value, total])
-        }
-      },
+    loadUserRules: () => ({
+      mappings: { 'Sonarr:item2': 500 },
+      season_mappings: { 'Sonarr:item3:1': [700, 701] },
+      exclusions: [],
     }),
+    anilist: {
+      async warm(requests, onLookup) {
+        await real.warm(requests, onLookup)
+        afterWarm = sent.length
+      },
+      async resolveTitle(request) {
+        const resolution = await real.resolveTitle(request)
+        resolved[request.title] = {
+          chain: resolution.chain.map(entry => entry.ids),
+          manual: [...resolution.matches.values()].map(match => match.entry?.ids ?? []),
+        }
+        return resolution
+      },
+      save: real.save,
+    },
   }).run(DEFAULT_CONFIG)
-  assert.deepEqual(
-    [...(targets?.requiredSeasons ?? [])],
-    [
-      ['Show A', [1, 2]],
-      [500, [3]],
-    ],
-  )
-  assert.deepEqual(progress, [
-    ['Looking up on AniList: Show A', 0, 2],
-    ['Looking up on AniList: Show B', 1, 2],
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(resolved, {
+    'Show A': { chain: [[100], [101]], manual: [] },
+    Mapped: { chain: [[500], [501]], manual: [] },
+    'Half Manual': { chain: [[600], [601]], manual: [[700, 701]] },
+    'Show B': { chain: [[200]], manual: [] },
+  })
+  assert.ok(afterWarm, 'The scan warms AniList before resolving')
+  assert.equal(sent.length, afterWarm, 'No title, override or manual season needs a request after the warm-up')
+  assert.deepEqual(lookups, [
+    ['Looking up on AniList: Show A', 0, 3],
+    ['Looking up on AniList: Half Manual', 1, 3],
+    ['Looking up on AniList: Show B', 2, 3],
   ])
   assert.equal(scanCoordinator().statusFields().total, items.length, 'Resolving the titles counts the library again')
 })
