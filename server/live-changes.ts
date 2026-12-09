@@ -1,5 +1,5 @@
 // The signal from the code that owns some live state to the event stream (`server/event-stream.ts`) that the state may
-// have changed. It imports nothing at run time, so the scan state, the results, the Usenet sweep and the scheduler can all signal
+// have changed. It imports nothing at run time, so the scan coordinator, the results and the Usenet sweep can all signal
 // without an import cycle; the stream reads the state itself when it hears of a change.
 
 import type { LiveTopic } from '../shared/contracts.js'

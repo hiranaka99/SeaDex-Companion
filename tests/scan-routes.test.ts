@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { HttpError } from '../server/http-error.js'
 import { routeTable } from '../server/router.js'
 import { createScanRoutes } from '../server/scan-routes.js'
-import { getState, setState } from '../server/scan-state.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import type { ScanScope, ScanTrigger } from '../server/types.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { addDownloadRecord, markDownloadRemoved, setDownloadPhase } from '../server/download-store.js'
@@ -38,7 +38,7 @@ async function postScan(body?: unknown) {
   } as unknown as ServerResponse
   const request = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
   const url = new URL('http://companion.test/api/scan')
-  const before = getState()
+  createScanCoordinator()
   try {
     await routeTable(routes)
       .match('POST', url.pathname)!
@@ -46,9 +46,7 @@ async function postScan(body?: unknown) {
   } catch (error) {
     if (!(error instanceof HttpError)) throw error
     answer.error = error
-    answer.running = getState().running
-  } finally {
-    setState(before)
+    answer.running = scanCoordinator().statusFields().running
   }
   return { ...answer, started }
 }

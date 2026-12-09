@@ -1,17 +1,17 @@
 import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
-import { beginScan, endScan, getState, setState, trackPostScan } from './scan-state.js'
+import { scanCoordinator, type AdmittedScan } from './scan-coordinator.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
 import { beginScanResults, committedResults, discardScanResults, loadResultSettings } from './current-results.js'
-import { loadUserRules, libraryItemKey, seasonMappingKey } from './user-rules.js'
+import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans } from './scan-comparison.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
-import { anilistRuntime, type AniListScanner } from './anilist.js'
+import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
 import { autoNotifyNew } from './notifications.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
@@ -143,31 +143,6 @@ async function readIndexers(
   }
 }
 
-/**
- * The status tags and notifications of the last scan to finish, which go on after it unlocks. The next scan waits
- * for them, so its own tag writes and notifications never overlap them.
- */
-let postScanWork = { tags: Promise.resolve(), notifications: Promise.resolve() }
-
-/** Resolves once the last scan's status tags and notifications are done. */
-export async function postScanSettled(): Promise<void> {
-  await Promise.all([postScanWork.tags, postScanWork.notifications])
-}
-
-/**
- * Resolves true once no scan runs and no scan's status tags or notifications are in flight, or false as soon as a
- * scan is found running, before or after the wait.
- */
-export async function scansIdle(): Promise<boolean> {
-  for (;;) {
-    if (getState().running) return false
-    const work = postScanWork
-    await Promise.all([work.tags, work.notifications])
-    // A whole scan may have run during the wait: its own status tags and notifications are waited for in turn.
-    if (work === postScanWork && !getState().running) return true
-  }
-}
-
 /** Resolves when `work` is done, or rejects as soon as the scan is cancelled. */
 function waitFor(work: Promise<void>, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -196,6 +171,28 @@ function coveredTrackers(
   const catalogTrackers = new Set<string>()
   for (const entry of catalog.values()) for (const tracker of privateTrackers(entry)) catalogTrackers.add(tracker)
   return trackerKeys([...catalogTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
+}
+
+/** A library title's AniList request as the scan builds it, with every season either matched by hand or required. */
+type ScanTitleRequest = AniListTitleRequest & { manualSeasons: Map<number, number[]>; requiredSeasons: number[] }
+
+/**
+ * What one library title asks of AniList under the user rules: its manual title override, the seasons matched by
+ * hand, and the seasons left to match automatically, in season order.
+ */
+function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
+  const libraryKey = libraryItemKey(item)
+  const manualSeasons = new Map<number, number[]>()
+  const requiredSeasons: number[] = []
+  const seasons = Object.keys(item.seasons)
+    .map(Number)
+    .sort((a, b) => a - b)
+  for (const season of seasons) {
+    const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
+    if (ids) manualSeasons.set(season, ids)
+    else requiredSeasons.push(season)
+  }
+  return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
 }
 
 /** A stage of a scan by the name its log gives it, and its work, which stops when the signal it is given aborts. */
@@ -283,11 +280,14 @@ export function createScanService(overrides: ScanDependencies = {}) {
   const loadCatalog = catalogLoader(dependencies.seadexBest, dependencies.now)
   return {
     async run(config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> {
-      const controller = new AbortController()
-      if (!beginScan(controller)) throw new Error('Scan already running')
-      return scanRequests.run(controller.signal, () =>
-        performScan(config, { ...dependencies, loadCatalog }, trigger, scope, controller),
+      // The coordinator in use admits the scan, or refuses it while another runs.
+      const admitted = scanCoordinator().admit(scan =>
+        scanRequests.run(scan.signal, () =>
+          performScan(config, { ...dependencies, loadCatalog }, trigger, scope, scan),
+        ),
       )
+      if (!admitted) throw new Error('Scan already running')
+      return admitted
     },
   }
 }
@@ -306,12 +306,11 @@ async function performScan(
   },
   trigger: ScanTrigger,
   scope: ScanScope,
-  controller: AbortController,
+  scan: AdmittedScan,
 ): Promise<void> {
   const started = Date.now()
   const anilist = dependencies.anilist ?? anilistRuntime()
-  const previousState = getState()
-  const previousPostScan = postScanWork
+  const { signal, report, previousPostScan } = scan
   let stage = 'initializing'
   try {
     const instances = configuredArrInstances(config)
@@ -321,8 +320,7 @@ async function performScan(
       'INFO',
       `Scan started (trigger: ${trigger}; sources: ${enabledSources.join(', ') || 'none configured'}; Discord notifications: ${config.notify_enabled && config.webhook ? 'enabled' : 'disabled'})`,
     )
-    setState({
-      running: true,
+    report({
       cancelled: false,
       trigger,
       source_errors: {},
@@ -340,7 +338,7 @@ async function performScan(
     const [best, loaded, indexers] = await overlapStages<
       [Map<number, SeaDexEntry>, LibraryLoad, ProwlarrIndexer[] | null]
     >(
-      controller.signal,
+      signal,
       [
         ['loading the SeaDex catalog', () => dependencies.loadCatalog(scoped)],
         [
@@ -376,7 +374,7 @@ async function performScan(
       'INFO',
       `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
     )
-    setState({ total: items.length })
+    report({ total: items.length })
     const previousResults = committedResults().results
     const rules = dependencies.loadUserRules()
     // Only once the catalog is in can its private trackers be matched with Prowlarr's indexers.
@@ -396,36 +394,17 @@ async function performScan(
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
+    // Each title's AniList request, from the user rules once: warming loads what resolving these requests needs.
+    const requests = items.map(item => anilistRequest(item, rules))
     // Load the library's AniList metadata before its titles resolve: saved matches and chains, each new title's
     // lookup, then every chain's sequels, all in 50-entry batches shared across titles.
-    const warmIds: number[] = []
-    const warmOverrides: number[] = []
-    const warmTitles: string[] = []
-    // The seasons each chain must reach, so a recent chain missing a new Sonarr season is refreshed with the rest.
-    const warmSeasons = new Map<string | number, number[]>()
-    for (const item of items) {
-      const libraryKey = libraryItemKey(item)
-      const requiredSeasons: number[] = []
-      for (const season of Object.keys(item.seasons).map(Number)) {
-        const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) warmIds.push(...ids)
-        else requiredSeasons.push(season)
-      }
-      if (!requiredSeasons.length) continue
-      const mappingId = rules.mappings[libraryKey]
-      if (mappingId) warmOverrides.push(mappingId)
-      else warmTitles.push(item.title)
-      const chainKey = mappingId || item.title
-      warmSeasons.set(chainKey, [...(warmSeasons.get(chainKey) ?? []), ...requiredSeasons])
-    }
-    if (warmIds.length || warmOverrides.length || warmTitles.length) {
+    if (requests.some(request => request.manualSeasons.size || request.requiredSeasons.length)) {
       stage = 'refreshing AniList metadata'
-      setState({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm(
-        { ids: warmIds, overrides: warmOverrides, titles: warmTitles, requiredSeasons: warmSeasons },
-        (title, done, total) => setState({ message: `Looking up on AniList: ${title}`, progress: done, total }),
+      report({ message: 'Refreshing AniList metadata…' })
+      await anilist.warm(requests, (title, done, total) =>
+        report({ message: `Looking up on AniList: ${title}`, progress: done, total }),
       )
-      setState({ progress: 0, total: items.length })
+      report({ progress: 0, total: items.length })
     }
     // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
@@ -441,28 +420,14 @@ async function performScan(
     })
     stage = 'resolving library titles'
     for (const [itemIndex, item] of items.entries()) {
-      if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
-      setState({ progress: itemIndex, message: `Resolving: ${item.title}` })
+      if (signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
+      report({ progress: itemIndex, message: `Resolving: ${item.title}` })
       const arrUrl = arrItemUrl(config, item)
       const libraryKey = libraryItemKey(item)
-      const mappingId = rules.mappings[libraryKey]
-      const seasonEntries = Object.entries(item.seasons)
-        .map(([season, local]) => [Number(season), local] as const)
-        .sort(([a], [b]) => a - b)
-      const manualSeasons = new Map<number, number[]>()
-      const requiredSeasons: number[] = []
-      for (const [season] of seasonEntries) {
-        const ids = rules.season_mappings?.[seasonMappingKey(libraryKey, season)]
-        if (ids) manualSeasons.set(season, ids)
-        else requiredSeasons.push(season)
-      }
-      const { chain, matches, groupId } = await anilist.resolveTitle({
-        title: item.title,
-        mappingId,
-        manualSeasons,
-        requiredSeasons,
-      })
-      if (requiredSeasons.length && !chain.length) {
+      const request = requests[itemIndex]
+      const { mappingId } = request
+      const { chain, matches, groupId } = await anilist.resolveTitle(request)
+      if (request.requiredSeasons.length && !chain.length) {
         log(
           'WARNING',
           `${mappingId ? `Manual AniList override ${mappingId} produced no match for` : 'No AniList match for'}: ${item.title}`,
@@ -471,9 +436,9 @@ async function performScan(
       scanResults.add(
         assessTitle({ item, chain, matches, catalog: best, settings, libraryKey, mappingId, arrUrl, groupId }),
       )
-      setState({ progress: itemIndex + 1 })
+      report({ progress: itemIndex + 1 })
     }
-    if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
+    if (signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     const lastRun = timestamp()
     // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
@@ -484,7 +449,7 @@ async function performScan(
     await dependencies.recordReleaseChanges(comparison)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
     await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
-    setState({
+    report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
       source_errors: sourceErrors,
@@ -524,7 +489,7 @@ async function performScan(
       } catch (error) {
         log(
           'WARNING',
-          `Status tags ${controller.signal.aborted ? 'were cancelled' : `could not be written: ${errorMessage(error)}`}`,
+          `Status tags ${signal.aborted ? 'were cancelled' : `could not be written: ${errorMessage(error)}`}`,
         )
       }
     })()
@@ -536,18 +501,17 @@ async function performScan(
       : (async () => {
           try {
             // The last scan's notifications go first, so no upgrade is announced twice.
-            await waitFor(previousPostScan.notifications, controller.signal)
+            await waitFor(previousPostScan.notifications, signal)
             await dependencies.autoNotifyNew(config, committed, comparison)
           } catch (error) {
             log(
               'WARNING',
-              `Scan results were saved, but notifications ${controller.signal.aborted ? 'were cancelled' : `failed: ${errorMessage(error)}`}`,
+              `Scan results were saved, but notifications ${signal.aborted ? 'were cancelled' : `failed: ${errorMessage(error)}`}`,
             )
           }
         })()
-    postScanWork = { tags: tagsWritten, notifications: notified }
     // Cancelling after the scan unlocks still stops them.
-    trackPostScan(controller, Promise.all([tagsWritten, notified]))
+    scan.afterScan({ tags: tagsWritten, notifications: notified })
     const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
@@ -562,16 +526,16 @@ async function performScan(
       `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${finalResults.length} result${finalResults.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
     )
   } catch (error) {
-    const cancelled = controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
+    const cancelled = signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
     const message = errorMessage(error)
     const outcome = cancelled ? 'cancelled' : 'failed'
     discardScanResults()
     if (cancelled) {
       log('INFO', `Scan cancelled while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s`)
-      setState({ ...previousState, running: true, cancelled: true, error: null, message: 'Scan cancelled' })
+      report({ ...scan.before, cancelled: true, error: null, message: 'Scan cancelled' })
     } else {
       log('ERROR', `Scan failed while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s: ${message}`)
-      setState({ ...previousState, running: true, cancelled: false, error: message })
+      report({ ...scan.before, cancelled: false, error: message })
     }
     {
       try {
@@ -594,7 +558,5 @@ async function performScan(
     } catch (error) {
       log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`)
     }
-    endScan(controller)
-    setState({ running: false })
   }
 }

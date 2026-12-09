@@ -10,7 +10,7 @@ import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './
 import { libraryResults } from './results-view.js'
 import { route, type Route } from './router.js'
 import { titleFiles } from './title-files.js'
-import { getState, setState } from './scan-state.js'
+import { scanCoordinator } from './scan-coordinator.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
@@ -27,7 +27,8 @@ import type {
 
 /** Matches feed the running scan, so they only change between scans. */
 function requireIdleScan(): void {
-  if (getState().running) throw new HttpError(409, 'Wait for the current scan to finish before changing a match')
+  if (scanCoordinator().scanning())
+    throw new HttpError(409, 'Wait for the current scan to finish before changing a match')
 }
 
 /** The results changes of these routes, chained so they run one at a time. Never rejects. */
@@ -199,13 +200,13 @@ export const libraryRoutes: Route[] = [
     sendJson(response, 200, { ok: true, ...info })
   }),
   route('DELETE', '/api/scanned-data', ({ response }) => {
-    if (getState().running)
+    if (scanCoordinator().scanning())
       throw new HttpError(409, 'Wait for the current scan to finish before clearing scanned data', { ok: false })
     const cleared = {
       cacheEntries: anilistRuntime().clear(),
       results: clearResults(),
     }
-    setState({ progress: 0, total: 0, message: 'Idle', error: null })
+    scanCoordinator().clearProgress()
     usenetRuntime().resultsChanged(readOnlyConfig(), [], readLedger(), 'scanned data cleared')
     log(
       'INFO',

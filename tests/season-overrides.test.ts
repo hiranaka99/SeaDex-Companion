@@ -9,7 +9,7 @@ import { buildScanHistoryEntry } from '../server/history.js'
 import { clearResults, currentResults } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
-import { getState, setState } from '../server/scan-state.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
@@ -51,7 +51,7 @@ const catalog = (id: number): SeaDexEntry =>
   )
 
 async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
-  setState({ running: false })
+  createScanCoordinator()
   clearResults()
   await createScanService({
     localItems: async () => [
@@ -65,7 +65,7 @@ async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
     recordScanHistory: async (comparison, runAt) => buildScanHistoryEntry(comparison, runAt),
     ...overrides,
   }).run(DEFAULT_CONFIG)
-  assert.equal(getState().error, null)
+  assert.equal(scanCoordinator().statusFields().error, null)
   return currentResults().results
 }
 

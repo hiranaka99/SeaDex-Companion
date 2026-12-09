@@ -11,7 +11,7 @@ import { normalizeResults } from '../server/result-model.js'
 import { createDownloadJobStore } from '../server/download-jobs.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { qbAddTorrent, qbControlTorrents, qbGetTorrents, resetQbRuntime } from '../server/qbittorrent.js'
-import { cancelScan, getState } from '../server/scan-state.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
 import { createScanService } from '../server/scan.js'
 import { partRecord } from './support/results.js'
 
@@ -338,10 +338,10 @@ test('scan service rejects overlapping runs and storage overrides retain history
   })
   const first = service.run(DEFAULT_CONFIG)
   await assert.rejects(service.run(DEFAULT_CONFIG), /already running/)
-  cancelScan()
+  scanCoordinator().cancel()
   unblock()
   await first
-  assert.equal(getState().cancelled, true)
+  assert.equal(scanCoordinator().statusFields().cancelled, true)
   assert.equal(history, 1, 'Injected history is also used for cancelled runs')
 })
 

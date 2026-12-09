@@ -6,7 +6,7 @@ import { testIntegration } from './integration-tests.js'
 import { log } from './logging.js'
 import { invalidateQbSnapshots } from './qbittorrent.js'
 import { invalidateSabCategories } from './sabnzbd-adapter.js'
-import { refreshAutocheckSchedule } from './scheduler.js'
+import { scanCoordinator } from './scan-coordinator.js'
 import { usenetRuntime } from './usenet-runtime.js'
 import { SECRET_CONFIG_KEYS } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
@@ -51,7 +51,7 @@ export function saveSettings(data: JsonObject): Config {
   bumpGeneration()
   usenetRuntime().configChanged(previous, config)
   invalidatePlans()
-  refreshAutocheckSchedule(config)
+  scanCoordinator().scheduleChanged(config)
   log('INFO', `Configuration saved (${describeSave(config, data)})`)
   return config
 }

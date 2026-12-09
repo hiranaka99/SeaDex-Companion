@@ -20,7 +20,7 @@ const { DATA_DIR, DOWNLOAD_RECORDS_FILE, OWNED_TORRENTS_FILE } = await import('.
 const { addDownloadRecord, downloadRecords, downloadRows, migrateOwnedDownloads, resetOwnedRuntime } =
   await import('../server/download-store.js')
 const { findAcquisitionRecord } = await import('./support/ledger.js')
-const { setState } = await import('../server/scan-state.js')
+const { scanCoordinator } = await import('../server/scan-coordinator.js')
 const { beginScanResults, discardScanResults, resultsRevision } = await import('../server/current-results.js')
 
 const LEDGER_FILE = join(DATA_DIR, 'owned_downloads.json')
@@ -218,7 +218,7 @@ test('result revisions change for new results but stay stable for status-only up
   const scan = beginScanResults(() => false)
   scan.add([resultItem({ key: 'first' })])
   const revision = resultsRevision()
-  setState({ message: 'Still idle' })
+  scanCoordinator().clearProgress()
   assert.equal(resultsRevision(), revision)
   scan.add([resultItem({ key: 'second' })])
   assert.notEqual(resultsRevision(), revision)

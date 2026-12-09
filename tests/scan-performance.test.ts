@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { libraryKeyScope, localItems } from '../server/library.js'
 import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { ANILIST_CACHE_TTL, createAniList, type AniListWarmTargets } from '../server/anilist.js'
+import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { assessmentSignature, createScanService, type ScanDependencies } from '../server/scan.js'
@@ -16,7 +16,7 @@ import {
   discardScanResults,
   loadResultSettings,
 } from '../server/current-results.js'
-import { cancelScan, getState, setState } from '../server/scan-state.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { scanRequests } from '../server/http.js'
 import { recentLog } from '../server/logging.js'
 import type { ProwlarrIndexer } from '../server/prowlarr.js'
@@ -54,7 +54,7 @@ function scanFixture(overrides: ScanDependencies) {
 }
 
 test('a 100-title scan refreshes metadata in two paced requests and reuses it on the next scan', async () => {
-  const before = getState()
+  createScanCoordinator()
   const dir = mkdtempSync(join(tmpdir(), 'seadex-scan-100-'))
   const cacheFile = join(dir, 'anilist_cache.json')
   const batches: number[][] = []
@@ -85,10 +85,9 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
     anilist,
   })
   try {
-    setState({ error: null })
     await seedResults([])
     await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     assert.equal(currentResults().results.length, 100)
     assert.ok(currentResults().results.every(result => result.match_status === 'matched'))
     assert.deepEqual(
@@ -100,17 +99,16 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
     assert.equal(batches.length, 2, 'The warm scan needs no additional AniList requests')
     clock += ANILIST_CACHE_TTL
     await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     assert.equal(batches.length, 4, 'Daily expiry still refreshes all metadata')
   } finally {
     anilist.discard()
     rmSync(dir, { recursive: true, force: true })
-    setState(before)
   }
 })
 
 test('a cold scan of multi-season titles loads their sequels in batches across titles', async () => {
-  const before = getState()
+  createScanCoordinator()
   const batches: number[][] = []
   const searches: string[] = []
   // Sixty three-season titles: title n is AniList entry n, followed by sequels 1000 + n and 2000 + n.
@@ -143,38 +141,33 @@ test('a cold scan of multi-season titles loads their sequels in batches across t
     loadUserRules: () => ({ mappings: { 'Sonarr:item1': 61 }, exclusions: [] }),
     anilist,
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
-    assert.equal(searches.length, 59, 'Each title without an override is looked up once')
-    assert.deepEqual(
-      batches.map(batch => batch.length),
-      [1, 50, 9, 50, 10, 50, 10],
-      "After the override's entry, each level of sequels loads in pages of 50 shared by all titles",
-    )
-    const seasons = (title: string) =>
-      currentResults()
-        .results.filter(result => result.title === title)
-        .map(result => [result.season, result.anilist_id])
-    assert.deepEqual(seasons('Anime 7'), [
-      [1, 7],
-      [2, 1007],
-      [3, 2007],
-    ])
-    assert.deepEqual(seasons('Anime 1'), [
-      [1, 61],
-      [2, 1061],
-      [3, 2061],
-    ])
-  } finally {
-    setState(before)
-  }
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.equal(searches.length, 59, 'Each title without an override is looked up once')
+  assert.deepEqual(
+    batches.map(batch => batch.length),
+    [1, 50, 9, 50, 10, 50, 10],
+    "After the override's entry, each level of sequels loads in pages of 50 shared by all titles",
+  )
+  const seasons = (title: string) =>
+    currentResults()
+      .results.filter(result => result.title === title)
+      .map(result => [result.season, result.anilist_id])
+  assert.deepEqual(seasons('Anime 7'), [
+    [1, 7],
+    [2, 1007],
+    [3, 2007],
+  ])
+  assert.deepEqual(seasons('Anime 1'), [
+    [1, 61],
+    [2, 1061],
+    [3, 2061],
+  ])
 })
 
 test('a running scan publishes each title once and keeps the results it already published', async () => {
-  const before = getState()
+  createScanCoordinator()
   const items: LocalItem[] = Array.from({ length: 4 }, (_, index) => ({
     arr: 'Sonarr',
     id: index + 1,
@@ -191,35 +184,30 @@ test('a running scan publishes each title once and keeps the results it already 
       },
     }),
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
-    assert.deepEqual(
-      snapshots.map(snapshot => snapshot.length),
-      [0, 2, 4, 6],
-      'Every title publishes its seasons before the next title starts',
-    )
-    for (const [index, snapshot] of snapshots.entries())
-      for (const [position, result] of snapshot.entries())
-        assert.equal(
-          snapshots.at(-1)![position],
-          result,
-          `Result ${position} published after title ${index} is not normalized again`,
-        )
-    assert.equal(currentResults().results.length, 8)
-    assert.deepEqual(
-      snapshots.map(snapshot => snapshot.length),
-      [0, 2, 4, 6],
-      'A snapshot a reader holds does not grow with later titles',
-    )
-    const committed = committedResults().results
-    for (const [position, result] of snapshots.at(-1)!.entries())
-      assert.equal(committed[position], result, `Result ${position} is committed without being normalized again`)
-  } finally {
-    setState(before)
-  }
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(
+    snapshots.map(snapshot => snapshot.length),
+    [0, 2, 4, 6],
+    'Every title publishes its seasons before the next title starts',
+  )
+  for (const [index, snapshot] of snapshots.entries())
+    for (const [position, result] of snapshot.entries())
+      assert.equal(
+        snapshots.at(-1)![position],
+        result,
+        `Result ${position} published after title ${index} is not normalized again`,
+      )
+  assert.equal(currentResults().results.length, 8)
+  assert.deepEqual(
+    snapshots.map(snapshot => snapshot.length),
+    [0, 2, 4, 6],
+    'A snapshot a reader holds does not grow with later titles',
+  )
+  const committed = committedResults().results
+  for (const [position, result] of snapshots.at(-1)!.entries())
+    assert.equal(committed[position], result, `Result ${position} is committed without being normalized again`)
 })
 
 test('a scan copies its results for readers only when they read, and never changes what they hold', async () => {
@@ -258,7 +246,7 @@ test('a scan copies its results for readers only when they read, and never chang
 })
 
 test('a scan of one library key assesses only that title and reuses a catalog loaded in the last 15 minutes', async () => {
-  const before = getState()
+  createScanCoordinator()
   let clock = 5_000_000
   let catalogLoads = 0
   const assessed: string[] = []
@@ -283,38 +271,33 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
       },
     }),
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
-    assert.deepEqual(assessed, ['Anime 1', 'Anime 2'])
-    const untouched = currentResults().results.filter(result => result.library_key === 'Sonarr:item1')
-    assessed.length = 0
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(assessed, ['Anime 1', 'Anime 2'])
+  const untouched = currentResults().results.filter(result => result.library_key === 'Sonarr:item1')
+  assessed.length = 0
 
-    clock += 14 * 60_000
-    await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
-    assert.equal(getState().error, null)
-    assert.deepEqual(assessed, ['Anime 2'], 'Only the named title is assessed again')
-    assert.equal(catalogLoads, 1, 'A catalog loaded 14 minutes ago is reused')
-    assert.deepEqual(
-      currentResults().results.filter(result => result.library_key === 'Sonarr:item1'),
-      untouched,
-      "Other titles' saved results stay as they were",
-    )
-    assert.equal(
-      currentResults().results.find(result => result.library_key === 'Sonarr:item1'),
-      untouched[0],
-      'A retained result is committed as it was, not normalized again',
-    )
-    assert.equal(currentResults().results.length, 2)
+  clock += 14 * 60_000
+  await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(assessed, ['Anime 2'], 'Only the named title is assessed again')
+  assert.equal(catalogLoads, 1, 'A catalog loaded 14 minutes ago is reused')
+  assert.deepEqual(
+    currentResults().results.filter(result => result.library_key === 'Sonarr:item1'),
+    untouched,
+    "Other titles' saved results stay as they were",
+  )
+  assert.equal(
+    currentResults().results.find(result => result.library_key === 'Sonarr:item1'),
+    untouched[0],
+    'A retained result is committed as it was, not normalized again',
+  )
+  assert.equal(currentResults().results.length, 2)
 
-    clock += 2 * 60_000
-    await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
-    assert.equal(catalogLoads, 2, 'A catalog loaded 16 minutes ago is loaded again')
-  } finally {
-    setState(before)
-  }
+  clock += 2 * 60_000
+  await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
+  assert.equal(catalogLoads, 2, 'A catalog loaded 16 minutes ago is loaded again')
 })
 
 /** Reachable-tracker mode with Prowlarr, which a scan asks for the trackers it covers. */
@@ -365,7 +348,7 @@ const untilStopped = (signal: AbortSignal | undefined, stopped: string[], stage:
   })
 
 test("a scan loads the catalog, the library and Prowlarr's indexers at once, and works out coverage once all are in", async () => {
-  const before = getState()
+  createScanCoordinator()
   const started: string[] = []
   let finishedBeforeAllStarted = false
   let allStarted!: () => void
@@ -385,29 +368,24 @@ test("a scan loads the catalog, the library and Prowlarr's indexers at once, and
     prowlarrIndexers: () => stage('prowlarr', [ANIMEBYTES]),
     anilist: stubAniList({ chain: () => [] }),
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(REACHABLE)
-    assert.equal(getState().error, null)
-    assert.deepEqual([...started].sort(), ['catalog', 'library', 'prowlarr'])
-    assert.equal(finishedBeforeAllStarted, false, 'No stage waits for another to finish before it starts')
-    assert.equal(currentResults().results.length, 1)
-    assert.equal(
-      loadResultSettings().settings?.assessment,
-      assessmentSignature(REACHABLE, ['ab']),
-      "The catalog's private trackers that Prowlarr covers are judged against",
-    )
-  } finally {
-    setState(before)
-  }
+  await seedResults([])
+  await service.run(REACHABLE)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual([...started].sort(), ['catalog', 'library', 'prowlarr'])
+  assert.equal(finishedBeforeAllStarted, false, 'No stage waits for another to finish before it starts')
+  assert.equal(currentResults().results.length, 1)
+  assert.equal(
+    loadResultSettings().settings?.assessment,
+    assessmentSignature(REACHABLE, ['ab']),
+    "The catalog's private trackers that Prowlarr covers are judged against",
+  )
 })
 
 test(
   'cancelling a scan while it loads the catalog, the library and Prowlarr stops all three',
   { timeout: 5000 },
   async () => {
-    const before = getState()
+    createScanCoordinator()
     const stopped: string[] = []
     let history: ScanHistoryEntry | undefined
     let started = 0
@@ -429,14 +407,13 @@ test(
       const previous = committedResults()
       const pending = service.run(REACHABLE)
       await together
-      assert.equal(cancelScan(), true)
+      assert.equal(scanCoordinator().cancel(), true)
       await pending
       assert.deepEqual(stopped.sort(), ['catalog', 'library', 'prowlarr'])
-      assert.equal(getState().cancelled, true)
+      assert.equal(scanCoordinator().statusFields().cancelled, true)
       assert.equal(history?.outcome, 'cancelled')
       assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     } finally {
-      setState(before)
       await seedResults([])
     }
   },
@@ -446,7 +423,7 @@ test(
   'a scan stage that fails while the others load stops them and fails the scan, naming the stage',
   { timeout: 5000 },
   async () => {
-    const before = getState()
+    createScanCoordinator()
     const stopped: string[] = []
     let history: ScanHistoryEntry | undefined
     let started = 0
@@ -477,8 +454,8 @@ test(
       const previous = committedResults()
       await service.run(REACHABLE)
       assert.deepEqual(stopped.sort(), ['catalog', 'prowlarr'], 'The other stages are stopped')
-      assert.equal(getState().cancelled, false)
-      assert.equal(getState().error, 'Sonarr is down')
+      assert.equal(scanCoordinator().statusFields().cancelled, false)
+      assert.equal(scanCoordinator().statusFields().error, 'Sonarr is down')
       assert.equal(history?.outcome, 'failed')
       assert.match(
         recentLog().lines.findLast(line => line.includes('Scan failed'))!,
@@ -486,7 +463,6 @@ test(
       )
       assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     } finally {
-      setState(before)
       await seedResults([])
     }
   },
@@ -518,7 +494,7 @@ test('a library key reads back as a scan scope of that one item, or nothing when
 })
 
 test('fully manual seasons skip automatic lookup and retain continuous episode ranges and show anchor', async () => {
-  const before = getState()
+  createScanCoordinator()
   const files = Array.from({ length: 4 }, (_, index) => ({
     name: `Anime - ${String(index + 1).padStart(2, '0')}.mkv`,
     length: 100,
@@ -563,32 +539,27 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
       },
     }),
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(DEFAULT_CONFIG)
-    const state = { ...getState(), ...currentResults() }
-    assert.equal(state.error, null)
-    assert.equal(calls, 1, 'Repeated manual IDs are requested only once; unrelated sequels are never traversed')
-    assert.deepEqual(
-      state.results.map(result => result.group_id),
-      [900, 900],
-    )
-    assert.deepEqual(
-      state.results.map(result => result.anilist_id),
-      [1, 1],
-    )
-    assert.deepEqual(
-      state.results.map(result => result.releases[0].selected_files),
-      [files.slice(0, 2).map(file => file.name), files.slice(2).map(file => file.name)],
-    )
-  } finally {
-    setState(before)
-  }
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  const state = { ...scanCoordinator().statusFields(), ...currentResults() }
+  assert.equal(state.error, null)
+  assert.equal(calls, 1, 'Repeated manual IDs are requested only once; unrelated sequels are never traversed')
+  assert.deepEqual(
+    state.results.map(result => result.group_id),
+    [900, 900],
+  )
+  assert.deepEqual(
+    state.results.map(result => result.anilist_id),
+    [1, 1],
+  )
+  assert.deepEqual(
+    state.results.map(result => result.releases[0].selected_files),
+    [files.slice(0, 2).map(file => file.name), files.slice(2).map(file => file.name)],
+  )
 })
 
 test('unrelated fully manual matches are batched without inferring a continuous split', async () => {
-  const before = getState()
+  createScanCoordinator()
   const batches: number[][] = []
   const files = Array.from({ length: 4 }, (_, index) => ({
     name: `Anime - ${String(index + 1).padStart(2, '0')}.mkv`,
@@ -637,34 +608,29 @@ test('unrelated fully manual matches are batched without inferring a continuous 
       },
     }),
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
-    assert.deepEqual(batches, [[1, 2]])
-    assert.deepEqual(
-      currentResults().results.map(result => result.anilist_id),
-      [1, 2],
-    )
-    assert.deepEqual(
-      currentResults().results.map(result => result.split_seasons),
-      [undefined, undefined],
-      'Unrelated manual matches are not read as one entry split across seasons',
-    )
-    // The release numbers its files 01–04 without seasons, which are Sonarr's absolute numbers: 03 and 04 are the
-    // second season's episodes, whatever AniList counts for the first entry.
-    assert.deepEqual(
-      currentResults().results[0].releases[0].selected_files,
-      files.slice(0, 2).map(file => file.name),
-    )
-  } finally {
-    setState(before)
-  }
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(batches, [[1, 2]])
+  assert.deepEqual(
+    currentResults().results.map(result => result.anilist_id),
+    [1, 2],
+  )
+  assert.deepEqual(
+    currentResults().results.map(result => result.split_seasons),
+    [undefined, undefined],
+    'Unrelated manual matches are not read as one entry split across seasons',
+  )
+  // The release numbers its files 01–04 without seasons, which are Sonarr's absolute numbers: 03 and 04 are the
+  // second season's episodes, whatever AniList counts for the first entry.
+  assert.deepEqual(
+    currentResults().results[0].releases[0].selected_files,
+    files.slice(0, 2).map(file => file.name),
+  )
 })
 
 test('a failed metadata batch preserves the previous scan results and failure outcome', async () => {
-  const before = getState()
+  createScanCoordinator()
   let outcome: string | undefined
   const service = scanFixture({
     localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
@@ -682,22 +648,18 @@ test('a failed metadata batch preserves the previous scan results and failure ou
       return buildScanHistoryEntry(comparison, at, trigger, metadata)
     },
   })
-  try {
-    await seedResults([{ key: 'existing', title: 'Existing' }], 'previous successful scan')
-    const previous = committedResults()
-    await service.run(DEFAULT_CONFIG)
-    assert.deepEqual(committedResults(), previous, 'Nothing is committed')
-    assert.equal(outcome, 'failed')
-    assert.match(getState().error!, /Batch unavailable/)
-    assert.equal(currentResults().last_run, previous.last_run)
-    assert.deepEqual(currentResults().results, previous.results)
-  } finally {
-    setState(before)
-  }
+  await seedResults([{ key: 'existing', title: 'Existing' }], 'previous successful scan')
+  const previous = committedResults()
+  await service.run(DEFAULT_CONFIG)
+  assert.deepEqual(committedResults(), previous, 'Nothing is committed')
+  assert.equal(outcome, 'failed')
+  assert.match(scanCoordinator().statusFields().error!, /Batch unavailable/)
+  assert.equal(currentResults().last_run, previous.last_run)
+  assert.deepEqual(currentResults().results, previous.results)
 })
 
 test('scan history records torrent replacements once and ignores private-tracker hash placeholders', async () => {
-  const before = getState()
+  createScanCoordinator()
   // Private-tracker listings only appear when private trackers are included.
   const config = { ...DEFAULT_CONFIG, tracker_mode: 'private' as const }
   const history: ReturnType<typeof buildScanHistoryEntry>[] = []
@@ -735,58 +697,48 @@ test('scan history records torrent replacements once and ignores private-tracker
       return entry
     },
   })
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await service.run(config)
-    assert.equal(getState().error, null)
-    assert.equal(history[0].changes[0].type, 'new')
-    await service.run(config)
-    assert.deepEqual(history[1].changes, [], 'An unchanged private-tracker release must not report a new torrent')
-    // The file holds what readers see, without the fields only a read adds.
-    const saved = (JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results
-    const stored = (results: ResultItem[]) =>
-      results.map(({ unseen_changes: _changes, excluded: _ignored, ...result }) => result)
-    assert.deepEqual(stored(saved), stored(currentResults().results), 'Persistence and history use the same results')
+  await seedResults([])
+  await service.run(config)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.equal(history[0].changes[0].type, 'new')
+  await service.run(config)
+  assert.deepEqual(history[1].changes, [], 'An unchanged private-tracker release must not report a new torrent')
+  // The file holds what readers see, without the fields only a read adds.
+  const saved = (JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results
+  const stored = (results: ResultItem[]) =>
+    results.map(({ unseen_changes: _changes, excluded: _ignored, ...result }) => result)
+  assert.deepEqual(stored(saved), stored(currentResults().results), 'Persistence and history use the same results')
 
-    hash = 'a'.repeat(40)
-    await service.run(config)
-    assert.match(history[2].changes[0].details!.join('; '), /Torrent changed/)
-    hash = 'b'.repeat(40)
-    await service.run(config)
-    assert.match(history[3].changes[0].details!.join('; '), /Torrent changed/)
-    await service.run(config)
-    assert.deepEqual(history[4].changes, [])
+  hash = 'a'.repeat(40)
+  await service.run(config)
+  assert.match(history[2].changes[0].details!.join('; '), /Torrent changed/)
+  hash = 'b'.repeat(40)
+  await service.run(config)
+  assert.match(history[3].changes[0].details!.join('; '), /Torrent changed/)
+  await service.run(config)
+  assert.deepEqual(history[4].changes, [])
 
-    await seedResults((JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results)
-    await service.run(config)
-    assert.deepEqual(history[5].changes, [], 'Reloading the saved baseline must not repeat the replacement')
-  } finally {
-    setState(before)
-  }
+  await seedResults((JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results)
+  await service.run(config)
+  assert.deepEqual(history[5].changes, [], 'Reloading the saved baseline must not repeat the replacement')
 })
 
 test('AniList metadata is written when a scan ends instead of after every title', async t => {
-  const before = getState()
+  createScanCoordinator()
   const env = testAniListRuntime(t, {
     sleep: async () => {},
     fetch: async () => Response.json({ data: { Page: { media: [media(1)] } } }),
   })
   writeFileSync(env.cacheFile, JSON.stringify({ 'lookup:v3:Anime': { id: 1, format: 'TV' } }))
   env.restart()
-  try {
-    const service = scanFixture({
-      localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
-    })
-    setState({ error: null })
-    await seedResults([])
-    await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
-    const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
-    assert.ok(saved['chain:v9:1'], 'The finished scan left its metadata on disk')
-  } finally {
-    setState(before)
-  }
+  const service = scanFixture({
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
+  })
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
+  assert.ok(saved['chain:v9:1'], 'The finished scan left its metadata on disk')
 })
 
 test('Sonarr series are read eight at a time and keep the library order', async () => {
@@ -847,42 +799,76 @@ test('the configuration is read once per file version and every reader gets its 
   }
 })
 
-test('warming hears which seasons each chain must reach, and the lookups advance the progress', async () => {
-  const before = getState()
+test('a scan resolves its titles after the warm-up without a paced lookup, and the lookups advance the progress', async () => {
+  createScanCoordinator()
+  const season = { groups: [], size: 0 }
   const items: LocalItem[] = [
-    { arr: 'Sonarr', id: 1, title: 'Show A', seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 } } },
-    { arr: 'Sonarr', id: 2, title: 'Mapped', seasons: { 3: { groups: [], size: 0 } } },
+    { arr: 'Sonarr', id: 1, title: 'Show A', seasons: { 1: season, 2: season } },
+    { arr: 'Sonarr', id: 2, title: 'Mapped', seasons: { 1: season, 2: season } },
+    { arr: 'Sonarr', id: 3, title: 'Half Manual', seasons: { 2: season, 1: season } },
+    { arr: 'Sonarr', id: 4, title: 'Show B', seasons: { 1: season } },
   ]
-  let targets: AniListWarmTargets | undefined
-  const progress: Array<[string, number, number]> = []
-  try {
-    await scanFixture({
-      localItems: async () => items,
-      loadUserRules: () => ({ mappings: { 'Sonarr:item2': 500 }, exclusions: [] }),
-      anilist: stubAniList({
-        onWarm: (warmed, onLookup) => {
-          targets = warmed
-          for (const [done, title] of ['Show A', 'Show B'].entries()) {
-            onLookup?.(title, done, 2)
-            const { message, progress: value, total } = getState()
-            progress.push([message, value, total])
-          }
-        },
-      }),
-    }).run(DEFAULT_CONFIG)
-    assert.deepEqual(
-      [...(targets?.requiredSeasons ?? [])],
-      [
-        ['Show A', [1, 2]],
-        [500, [3]],
-      ],
-    )
-    assert.deepEqual(progress, [
-      ['Looking up on AniList: Show A', 0, 2],
-      ['Looking up on AniList: Show B', 1, 2],
-    ])
-    assert.equal(getState().total, items.length, 'Resolving the titles counts the library again')
-  } finally {
-    setState(before)
-  }
+  const titleIds: Record<string, number> = { 'Show A': 100, 'Half Manual': 600, 'Show B': 200 }
+  const sequels: Record<number, number[]> = { 100: [101], 500: [501], 600: [601] }
+  const sent: Array<string | number[]> = []
+  const lookups: Array<[string, number, number]> = []
+  const real = createAniList({
+    cacheFile: null,
+    now: () => 1_000_000,
+    sleep: async () => {},
+    fetch: async (_url, init) => {
+      const { variables } = parseGraphQL(init)
+      if (Array.isArray(variables.ids)) {
+        const ids = variables.ids as number[]
+        sent.push(ids)
+        return Response.json({ data: { Page: { media: ids.map(id => media(id, sequels[id])) } } })
+      }
+      const title = String(variables.t)
+      sent.push(title)
+      const { message, progress, total } = scanCoordinator().statusFields()
+      lookups.push([message, progress, total])
+      const found = { ...media(titleIds[title], sequels[titleIds[title]]), title: { english: title } }
+      return Response.json({ data: { Page: { media: [found] } } })
+    },
+  })
+  let afterWarm: number | undefined
+  const resolved: Record<string, { chain: number[][]; manual: number[][] }> = {}
+  await scanFixture({
+    localItems: async () => items,
+    loadUserRules: () => ({
+      mappings: { 'Sonarr:item2': 500 },
+      season_mappings: { 'Sonarr:item3:1': [700, 701] },
+      exclusions: [],
+    }),
+    anilist: {
+      async warm(requests, onLookup) {
+        await real.warm(requests, onLookup)
+        afterWarm = sent.length
+      },
+      async resolveTitle(request) {
+        const resolution = await real.resolveTitle(request)
+        resolved[request.title] = {
+          chain: resolution.chain.map(entry => entry.ids),
+          manual: [...resolution.matches.values()].map(match => match.entry?.ids ?? []),
+        }
+        return resolution
+      },
+      save: real.save,
+    },
+  }).run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(resolved, {
+    'Show A': { chain: [[100], [101]], manual: [] },
+    Mapped: { chain: [[500], [501]], manual: [] },
+    'Half Manual': { chain: [[600], [601]], manual: [[700, 701]] },
+    'Show B': { chain: [[200]], manual: [] },
+  })
+  assert.ok(afterWarm, 'The scan warms AniList before resolving')
+  assert.equal(sent.length, afterWarm, 'No title, override or manual season needs a request after the warm-up')
+  assert.deepEqual(lookups, [
+    ['Looking up on AniList: Show A', 0, 3],
+    ['Looking up on AniList: Half Manual', 1, 3],
+    ['Looking up on AniList: Show B', 2, 3],
+  ])
+  assert.equal(scanCoordinator().statusFields().total, items.length, 'Resolving the titles counts the library again')
 })
