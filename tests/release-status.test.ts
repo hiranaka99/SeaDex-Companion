@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { PartOutcome, Release, ResultItem } from '../shared/contracts.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
-import { releaseOverview, unavailableText } from '../frontend/src/release-status.js'
+import { releaseOverview } from '../frontend/src/release-status.js'
 import { partStatus, seasonStatus } from '../shared/season-status.js'
 import { seasonResult, type PartFixture } from './support/results.js'
 
@@ -131,7 +131,6 @@ test('unavailable cours and their current files stay visible and cannot turn the
     cours.map(cour => cour.name),
     ['Cour 1', 'Cour 2'],
   )
-  assert.equal(unavailableText(partial, cours[1]), 'Not listed on SeaDex')
   assert.deepEqual(cours[1].partialHolders, ['Other'])
   assert.equal(partStatus(partial, cours[1]).precise.kind, 'missing')
   assert.equal(releaseOverview([partial, season], 'Sonarr').kind, 'partial')
@@ -281,48 +280,5 @@ describe('preferences and episode numbering', () => {
     })
     assert.equal(partStatus(result, part(result, 'Cour 2')).precise.label, 'Upgrade available')
     assert.equal(seasonStatus(result).precise.label, 'Upgrade available')
-  })
-})
-
-describe('the release details say why SeaDex offers a part nothing', () => {
-  const PREFERENCES_COUR =
-    'SeaDex lists releases for this cour, but your release preferences exclude all of them. Each release below says why.'
-  const PREFERENCES_SEASON =
-    'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.'
-  const PRIVATE_SEASON =
-    'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
-  const cases: { outcome: PartOutcome; cour: string; season: string; splitCour?: string; splitSeason?: string }[] = [
-    { outcome: 'not_listed', cour: 'Not listed on SeaDex', season: 'Not listed on seadex.moe.' },
-    {
-      outcome: 'no_releases',
-      cour: 'No releases available on SeaDex',
-      season: 'This season has no releases on SeaDex.',
-    },
-    {
-      outcome: 'none_in_scope',
-      cour: 'This cour has no releases on SeaDex.',
-      // A single-part season reads as one SeaDex lists no releases for, as it always has.
-      season: 'This season has no releases on SeaDex.',
-      // A split season's part with no releases for it keeps the words of a part SeaDex lists none for.
-      splitCour: 'No releases available on SeaDex',
-    },
-    { outcome: 'private_only', cour: 'No release on a public tracker', season: PRIVATE_SEASON },
-    { outcome: 'outside_preferences', cour: PREFERENCES_COUR, season: PREFERENCES_SEASON },
-  ]
-  for (const { outcome, cour, season: whole, splitCour = cour, splitSeason: splitWhole = whole } of cases)
-    test(`${outcome}, of a cour and of a single-part season`, () => {
-      const courResult = splitSeason({ status: 'partial' }, [splitParts[0], { key: 'Cour 2', outcome }])
-      assert.equal(unavailableText(courResult, part(courResult, 'Cour 2')), cour)
-      const single = seasonResult({ ...fields, status: 'uncovered', parts: [{ outcome }] })
-      assert.equal(unavailableText(single, part(single, '')), whole)
-      const splitCourResult = { ...courResult, split_seasons: [1, 2] }
-      assert.equal(unavailableText(splitCourResult, part(splitCourResult, 'Cour 2')), splitCour)
-      const splitSingle = { ...single, split_seasons: [1, 2] }
-      assert.equal(unavailableText(splitSingle, part(splitSingle, '')), splitWhole)
-    })
-
-  test('a listed part has nothing to explain', () => {
-    assert.equal(unavailableText(split, part(split, 'Cour 1')), undefined)
-    assert.equal(unavailableText(season, part(season, '')), undefined)
   })
 })

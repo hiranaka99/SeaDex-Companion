@@ -1,20 +1,15 @@
 import { memo, useEffect, useState } from 'react'
-import { mismatchedGroups } from '../../../shared/release-ownership'
 import type { ResultItem } from '../types'
-import { seasonUnavailableText, unavailableText, type ReleasePart } from '../release-status'
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
+import type { IgnoreRule, PartReleases, SummaryLink } from '../season-summary'
 import Icon from './Icons'
 import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
 import LazyDetails from './LazyDetails'
-import { detailsSeasonName } from '../utils'
 
-import { seasonParts } from '../../../shared/season-parts'
-import { partStatus, seasonStatus } from '../../../shared/season-status'
-
-function RecommendationNotes({ notes }: { notes?: string | null }) {
-  if (!notes || notes === '-') return null
+function RecommendationNotes({ notes }: { notes: string | null }) {
+  if (!notes) return null
   return (
     <details className="release-notes">
       <summary className="touch-target flex cursor-pointer list-none items-center gap-1.5 py-2 text-xs font-semibold text-accent-bright">
@@ -38,10 +33,25 @@ function CurrentRelease({ groups, unscoped = false }: { groups: string[]; unscop
   )
 }
 
+function SummaryLinkAnchor({ link }: { link: SummaryLink }) {
+  return (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener"
+      className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
+      aria-label={link.label}
+    >
+      {link.text}
+      <Icon name="chevron-right" size={14} />
+    </a>
+  )
+}
+
 interface Props {
   sectionId: string
   r: ResultItem
-  /** The season's availability state and each release row, from the card's release actions. */
+  /** The season's summary, availability state and each release row, from the card's release actions. */
   view: SeasonView
   dispatch: Dispatch
   ruleBusy: string
@@ -71,24 +81,8 @@ export default memo(function DetailsSeason({
   defaultOpen,
 }: Props) {
   const [initiallyOpen] = useState(defaultOpen)
-  const parts = seasonParts(r)
-  const namedParts = parts.filter(part => part.key)
-  // The unnamed part is the whole season where it has no cours.
-  const unnamed = parts.find(part => !part.key)
-  const split = namedParts.length > 0
-  const seasonName = detailsSeasonName(r)
-  const seasonReading = seasonStatus(r)
-  const precise = seasonReading.precise
-  const ignored = Boolean(r.excluded)
-  const mismatched = mismatchedGroups(r)
-  // A season of a matched title is matched on its own; anything else needs the title's match.
-  const seasonMatch = r.arr === 'Sonarr' && !!r.season && r.group_id !== null
-  // Results without a link per part name only the season's.
-  const seadexUrl = parts.some(part => part.url) ? unnamed?.url : r.url || undefined
-  // Why SeaDex offers a season without cours nothing.
-  const seasonUnavailable = seasonUnavailableText(r)
-  // Parts are ignored only where they have releases for bulk downloads to leave out.
-  const ignoredParts = parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name)
+  const { summary } = view
+  const { split, name: seasonName, reading: precise, match } = summary
   // Download activity opens the season and the parts holding its releases, mounting them if they never were.
   const activeReleases = view.activeReleases.join(',')
   const active = new Set(view.activeReleases)
@@ -97,15 +91,8 @@ export default memo(function DetailsSeason({
     if (initiallyOpen) void dispatch({ type: 'season', key: r.key, open: true })
   }, [])
 
-  const exclusion = (part = '') => {
-    const excluded = ignored || Boolean(part && parts.find(found => found.key === part)?.ignored)
+  const exclusion = ({ ignored: excluded, blocked: blockedReason }: IgnoreRule, part = '') => {
     const name = part || seasonName
-    const blockedReason =
-      part && ignored
-        ? 'Restore the season to change individual cour rules.'
-        : !r.library_key
-          ? 'Run a new scan to enable season rules.'
-          : ''
     return (
       <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2">
         <button
@@ -122,7 +109,7 @@ export default memo(function DetailsSeason({
           aria-pressed={excluded}
           aria-label={`Ignore ${name} for bulk downloads and notifications`}
           aria-describedby={blockedReason ? `${sectionId}-rule-${part || 'season'}` : undefined}
-          disabled={!r.library_key || Boolean(ruleBusy) || Boolean(part && ignored)}
+          disabled={Boolean(blockedReason) || Boolean(ruleBusy)}
           onClick={() => onToggleExclusion(r, part, !excluded)}
         >
           <Icon name="ban" size={15} />
@@ -137,7 +124,7 @@ export default memo(function DetailsSeason({
     )
   }
 
-  const renderReleases = (releases: ReleasePart['releases']) => (
+  const renderReleases = (releases: PartReleases) => (
     <div className="flex min-w-0 flex-col gap-3">
       {releases.map(({ release, index }) => (
         <div key={view.rows[index].identity} data-release-index={index}>
@@ -151,40 +138,6 @@ export default memo(function DetailsSeason({
   // of promising a download the release row cannot start.
   const manualNote = <span className="details-summary-note text-muted">Manual download only · no public magnet</span>
   const ownershipId = `${sectionId}-ownership`
-  const matchLabel = seasonMatch
-    ? `${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`
-    : 'Choose AniList match'
-  const partStatuses = new Map(namedParts.map(part => [part.key, partStatus(r, part).precise]))
-  const seasonLinks = [
-    ...(seadexUrl ? [seadexUrl] : []).map(url => (
-      <a
-        key={url}
-        href={url}
-        target="_blank"
-        rel="noopener"
-        className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
-        aria-label={`Open ${seasonName} on SeaDex (new tab)`}
-      >
-        SeaDex
-        <Icon name="chevron-right" size={14} />
-      </a>
-    )),
-    ...(r.arr === 'Sonarr' && !!r.season && r.anilist_id
-      ? [
-          <a
-            key="anilist"
-            href={`https://anilist.co/anime/${r.anilist_id}`}
-            target="_blank"
-            rel="noopener"
-            className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
-            aria-label={`Season ${r.season} on AniList (new tab)`}
-          >
-            Season {r.season} on AniList
-            <Icon name="chevron-right" size={14} />
-          </a>,
-        ]
-      : []),
-  ]
 
   return (
     <section
@@ -215,13 +168,13 @@ export default memo(function DetailsSeason({
               <DetailsReading reading={precise} />
             </span>
             <span id={ownershipId} className="details-summary-body">
-              {split && r.precise_part_ownership ? (
+              {summary.ownedByPart ? (
                 <span className="details-current-release">
                   Your releases:
                   <span className="details-owned-cours">
-                    {namedParts.map(part => {
-                      const status = partStatuses.get(part.key)!
-                      const owned = part.partialHolders.join(', ') || 'None found'
+                    {summary.namedParts.map(part => {
+                      const status = part.reading
+                      const owned = part.holders.join(', ') || 'None found'
                       return (
                         <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
                           <Icon
@@ -246,18 +199,20 @@ export default memo(function DetailsSeason({
                   {r.missing_episode_count} episode{r.missing_episode_count === 1 ? '' : 's'} missing
                 </span>
               )}
-              {mismatched.length > 0 && (
+              {summary.mismatched.length > 0 && (
                 <span className="details-summary-note text-warn">
-                  Your {mismatched.join(', ')} files differ from the listed release
+                  Your {summary.mismatched.join(', ')} files differ from the listed release
                 </span>
               )}
               {view.manualOnly.season && manualNote}
               {r.season_mapping_override && (
                 <span className="details-summary-note text-muted">Manual season match</span>
               )}
-              {ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
-              {!ignored && ignoredParts.length > 0 && (
-                <span className="details-summary-note text-warn">Ignored for bulk: {ignoredParts.join(', ')}</span>
+              {summary.rule.ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+              {summary.ignoredParts.length > 0 && (
+                <span className="details-summary-note text-warn">
+                  Ignored for bulk: {summary.ignoredParts.join(', ')}
+                </span>
               )}
               {activeReleases && (
                 <span className="details-summary-note text-accent-bright">Download activity · expand for controls</span>
@@ -274,13 +229,9 @@ export default memo(function DetailsSeason({
               to try again.
             </p>
           )}
-          {precise.kind === 'review' && (
+          {match.review && (
             <div className="details-review-prompt">
-              <p className="m-0 text-sm text-ink">
-                {seasonMatch
-                  ? `No AniList entry matched ${seasonName}, so its SeaDex releases cannot be checked.`
-                  : 'No AniList entry matched this title, so its SeaDex releases cannot be checked.'}
-              </p>
+              <p className="m-0 text-sm text-ink">{match.review.text}</p>
               <p className="mt-1 mb-0 text-xs text-muted">
                 Choose the right AniList entry and the library rescans with it.
               </p>
@@ -290,21 +241,19 @@ export default memo(function DetailsSeason({
                   buttonBase,
                   'mt-3 min-h-11 border-transparent bg-accent px-3 text-xs text-on-accent enabled:hover:bg-accent-bright',
                 )}
-                disabled={!r.library_key || Boolean(ruleBusy)}
-                onClick={() => onCorrectMatch(seasonMatch ? r : null)}
-                aria-label={matchLabel}
+                disabled={Boolean(match.blocked) || Boolean(ruleBusy)}
+                onClick={() => onCorrectMatch(match.season ? r : null)}
+                aria-label={match.review.label}
               >
                 <Icon name="search" size={15} />
-                {matchLabel}
+                {match.review.label}
               </button>
-              {!r.library_key && (
-                <p className="mt-2 mb-0 text-xs text-muted">Run a new scan to enable manual matching.</p>
-              )}
+              {match.blocked && <p className="mt-2 mb-0 text-xs text-muted">{match.blocked}</p>}
             </div>
           )}
-          {!split && seasonUnavailable && <p className="mb-3 text-sm text-muted">{seasonUnavailable}</p>}
-          {!split && <RecommendationNotes notes={r.notes} />}
-          {split && !r.precise_part_ownership && r.have.length > 0 && (
+          {summary.unavailable && <p className="mb-3 text-sm text-muted">{summary.unavailable}</p>}
+          <RecommendationNotes notes={summary.notes} />
+          {summary.unscopedFiles && (
             <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
               <Icon name="info" size={14} className="mt-0.5 shrink-0" />
               <span className="min-w-0">
@@ -320,21 +269,15 @@ export default memo(function DetailsSeason({
               <span className="min-w-0">Free space is checked before anything here is sent.</span>
             </p>
           )}
-          {!split &&
-            !unnamed?.releases.length &&
-            seasonReading.kind !== 'missing' &&
-            seasonReading.kind !== 'review' && (
-              <p className="mb-3 text-sm text-muted">
-                No release details are available. Run a new library scan to refresh this title.
-              </p>
-            )}
-          {!!unnamed?.releases.length && <div key="season">{renderReleases(unnamed.releases)}</div>}
-          {namedParts.map((part, partIndex) => {
-            const partStatus = partStatuses.get(part.key)!
-            const needsAction = partStatus.kind === 'upgrade' || partStatus.kind === 'review'
+          {summary.noDetails && (
+            <p className="mb-3 text-sm text-muted">
+              No release details are available. Run a new library scan to refresh this title.
+            </p>
+          )}
+          {summary.releases.length > 0 && <div key="season">{renderReleases(summary.releases)}</div>}
+          {summary.namedParts.map((part, partIndex) => {
+            const { reading: partStatus, needsAction, unavailable } = part
             const partManual = Boolean(view.manualOnly.byPart[part.key])
-            const partIgnored = part.ignored && !ignored
-            const unavailable = unavailableText(r, part)
             return (
               <LazyDetails
                 id={`${sectionId}-cour-${partIndex}`}
@@ -352,10 +295,10 @@ export default memo(function DetailsSeason({
                       <DetailsReading reading={partStatus} />
                     </span>
                     {/* The season summary above already names the files of every part. */}
-                    {(partIgnored || partManual) && (
+                    {(part.ignored || partManual) && (
                       <span className="details-summary-body">
                         {partManual && manualNote}
-                        {partIgnored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+                        {part.ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
                       </span>
                     )}
                     <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />
@@ -364,25 +307,14 @@ export default memo(function DetailsSeason({
               >
                 <div className="details-cour-content">
                   {unavailable && <p className="mb-3 text-sm text-muted wrap-anywhere">{unavailable}</p>}
-                  {part.releases.length === 0 && !unavailable && (
+                  {part.noDetails && (
                     <p className="mb-3 text-sm text-muted">No release details are available for this cour.</p>
                   )}
                   <RecommendationNotes notes={part.notes} />
                   {renderReleases(part.releases)}
                   <div className="details-secondary-actions" aria-label={`${part.name} options`} role="group">
-                    {part.url && (
-                      <a
-                        href={part.url}
-                        target="_blank"
-                        rel="noopener"
-                        className="touch-target inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-bright"
-                        aria-label={`Open ${seasonName} ${part.name} on SeaDex (new tab)`}
-                      >
-                        SeaDex · {part.name}
-                        <Icon name="chevron-right" size={14} />
-                      </a>
-                    )}
-                    {exclusion(part.key)}
+                    {part.link && <SummaryLinkAnchor link={part.link} />}
+                    {exclusion(part.rule, part.key)}
                   </div>
                 </div>
               </LazyDetails>
@@ -393,23 +325,25 @@ export default memo(function DetailsSeason({
             role="group"
             aria-label={`${seasonName} options`}
           >
-            {seasonLinks}
-            {r.arr === 'Sonarr' && !!r.season && precise.kind !== 'review' && (
+            {summary.links.map(link => (
+              <SummaryLinkAnchor key={link.href} link={link} />
+            ))}
+            {match.correct && (
               <button
                 type="button"
                 className={cx(
                   buttonBase,
                   'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink',
                 )}
-                disabled={!r.library_key || Boolean(ruleBusy)}
+                disabled={Boolean(match.blocked) || Boolean(ruleBusy)}
                 onClick={() => onCorrectMatch(r)}
-                aria-label={`${r.season_mapping_override ? 'Change' : 'Correct'} Season ${r.season} match`}
+                aria-label={match.correct.label}
               >
                 <Icon name="refresh" size={15} />
-                {r.season_mapping_override ? 'Change season match' : 'Correct season match'}
+                {match.correct.text}
               </button>
             )}
-            {exclusion()}
+            {exclusion(summary.rule)}
           </div>
         </div>
       </LazyDetails>

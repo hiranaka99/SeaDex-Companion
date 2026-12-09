@@ -332,16 +332,23 @@ function Card({
           role="group"
           aria-label={`${group.title}: ${seasonCount} ${unit}${seasonCount === 1 ? '' : 's'}`}
         >
-          {group.seasons.slice(0, 6).map(season => (
-            <SeasonBadge
-              key={season.key}
-              season={season}
-              onSelect={handleSeasonSelect}
-              onIntent={preloadDetails}
-              animeTitle={group.title}
-              className="rounded-md border px-2 py-1 text-xs font-extrabold"
-            />
-          ))}
+          {group.seasons.slice(0, 6).map(season => {
+            // The store reads a new season once the card's inputs reach it, before anything is painted.
+            const summary = view.seasons[season.key]?.badge
+            return (
+              summary && (
+                <SeasonBadge
+                  key={season.key}
+                  season={season}
+                  summary={summary}
+                  onSelect={handleSeasonSelect}
+                  onIntent={preloadDetails}
+                  animeTitle={group.title}
+                  className="rounded-md border px-2 py-1 text-xs font-extrabold"
+                />
+              )
+            )
+          })}
           {seasonCount > 6 && (
             <button
               type="button"
