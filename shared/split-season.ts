@@ -77,7 +77,7 @@ interface Listing<T extends SplitResult> {
  * and each release's whole-release identity is worked out once, so finding a release's listings reads only the seasons
  * of its own title and instance.
  */
-function splitListings<T extends SplitResult>(results: T[]) {
+function splitListings<T extends SplitResult>(results: readonly T[]) {
   const seasonsByLibrary = new Map<string, T[]>()
   for (const result of results) {
     if (result.library_key && result.season !== null) addToList(seasonsByLibrary, result.library_key, result)
@@ -132,7 +132,7 @@ function linkedWholeRelease(found: Listing<ResultItem>[]): WholeRelease | null {
  * number of titles; a split season's siblings are the seasons of its own title in the same library instance. Linking
  * again gives the same results, so saved results are re-linked whenever they are read.
  */
-export function linkSplitSeasons<T extends ResultItem>(results: T[]): T[] {
+export function linkSplitSeasons<T extends ResultItem>(results: readonly T[]): T[] {
   const listings = splitListings(results)
   return results.map(result => {
     if (!result.split_seasons?.length && !result.releases.some(release => release.whole_release)) return result

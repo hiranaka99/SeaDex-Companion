@@ -11,12 +11,12 @@
  *
  * Both reads apply the user's ignore rules (`excluded` on a season, `ignored` on each part record) and the unseen
  * release changes (`unseen_changes`) as they stand now. Only what readers receive says what is ignored: every result
- * committed has passed through `normalizeResults`, which keeps no ignore flag and no unseen change, so a stored result
- * never carries a stale ignore flag. A read is cached until `resultsRevision()` changes, and the returned arrays are shared, so readers must
- * not modify them. A result keeps its read object until its own flags or unseen changes move, so a rule or review
- * reads only the seasons it touches again.
+ * committed was given by a scan's assessment or decoded by `normalizeResults`, neither of which keeps an ignore flag
+ * or an unseen change, so a stored result never carries a stale ignore flag. A read is cached until
+ * `resultsRevision()` changes, and the returned arrays are shared, so readers must not modify them. A result keeps its
+ * read object until its own flags or unseen changes move, so a rule or review reads only the seasons it touches again.
  */
-import { normalizeResults } from './result-model.js'
+import { finishResults, normalizeResults } from './result-model.js'
 import type { ResultItem, JsonObject } from './types.js'
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs'
 import { fileVersion } from './file-version.js'
@@ -49,7 +49,7 @@ interface SavedResults {
 }
 
 /**
- * The running scan's results: the committed results it keeps, then each title's, normalized as they were added.
+ * The running scan's results: the committed results it keeps, then each title's, finished as they were added.
  * `snapshot` is the copy readers were last given. Readers see the committed results until the first title is added
  * (`shown`).
  */
@@ -184,11 +184,14 @@ export function committedResults(): ResultsView {
 
 /** A running scan's results, from `beginScanResults`. */
 export interface ScanResults {
-  /** Normalizes one title's results and adds them; the next read shows them in place of the committed results. */
-  add(results: readonly unknown[]): void
+  /**
+   * Finishes one title's results as the assessment gives them (`finishResults`) and adds them; the next read shows them
+   * in place of the committed results. They are already of the saved shape, so they are never decoded.
+   */
+  add(results: readonly ResultItem[]): void
   /** The results kept and added so far, as readers see them on their next read. */
   results(): ResultItem[]
-  /** Commits the results as they are, already normalized, like `commitResults`, once they are on disk. */
+  /** Commits the results as they are, already finished, like `commitResults`, once they are on disk. */
   commit(lastRun: string, settings?: ResultSettings): Promise<void>
 }
 
@@ -201,10 +204,10 @@ export function committedLastRun(): string | null {
 }
 
 /**
- * Starts a scan's results with the committed results `keep` accepts, which are normalized already and kept as they
- * are. Each title's results are normalized once as they are added, and readers get a copy only when they read after a
- * title was added, so a scan copies its growing results once per read rather than once per title. A copy readers hold
- * never changes.
+ * Starts a scan's results with the committed results `keep` accepts, which are decoded already and kept as they
+ * are. Each title's results are finished once as they are added, never decoded, and readers get a copy only when they
+ * read after a title was added, so a scan copies its growing results once per read rather than once per title. A copy
+ * readers hold never changes.
  */
 export function beginScanResults(keep: (result: ResultItem) => boolean): ScanResults {
   discardScanResults()
@@ -216,7 +219,7 @@ export function beginScanResults(keep: (result: ResultItem) => boolean): ScanRes
   return {
     add(results) {
       ensureRunning()
-      for (const result of normalizeResults(results)) scan.results.push(result)
+      for (const result of finishResults(results)) scan.results.push(result)
       scan.shown = true
       revisions.bump()
     },
@@ -248,7 +251,7 @@ export function discardScanResults(): void {
 /**
  * Writes results, normalized, with the signatures of the settings they were computed under, and once they are on
  * disk makes them the current and committed results. A scan commits through `beginScanResults` instead, as its
- * results are normalized already.
+ * results are of the saved shape already.
  */
 export async function commitResults(
   results: readonly unknown[],

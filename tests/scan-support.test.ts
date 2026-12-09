@@ -19,7 +19,7 @@ import { arrItemUrl, localItems } from '../server/library.js'
 import { autoNotifyNew, sendToDiscord, type NotifiedResult } from '../server/notifications.js'
 import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
-import { autocheckState, setState } from '../server/scan-state.js'
+import { nextScheduledTime } from '../server/scan-coordinator.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
@@ -44,17 +44,8 @@ import { seadexBest } from '../server/catalog.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
-import {
-  nextScheduledTime,
-  processAutocheck,
-  processWebhookScans,
-  queueWebhookScan,
-  refreshAutocheckSchedule,
-  resetWebhookScanState,
-  webhookScanState,
-} from '../server/scheduler.js'
 import { wantedParts } from '../shared/download-plan.js'
-import { type JsonObject, type ScanTrigger } from '../server/types.js'
+import { type JsonObject } from '../server/types.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 
 const bestRelease: Release = {
@@ -70,7 +61,6 @@ const bestRelease: Release = {
 
 beforeEach(() => {
   resetRuntimeForTests()
-  resetWebhookScanState()
   if (existsSync(join(DATA_DIR, 'scan_schedule_state.json'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json'))
   if (existsSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))
 })
@@ -134,7 +124,7 @@ describe('scanned data maintenance', () => {
         JSON.stringify({ results: [{ key: 'one' }, { key: 'two' }], last_run: 'yesterday' }),
         'utf8',
       )
-      beginScanResults(() => false).add([{ key: 'runtime' }])
+      beginScanResults(() => false).add([resultItem({ key: 'runtime' })])
 
       const anilist = createAniList({ cacheFile })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })
@@ -510,74 +500,6 @@ describe('notifications and scheduling', () => {
       nextScheduledTime(weekly, Date.parse('2026-07-01T07:00:00Z') / 1000),
       Date.parse('2026-07-06T07:00:00Z') / 1000,
     )
-  })
-
-  test('queues one due automatic scan while another scan is running', async () => {
-    const config = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, interval_minutes: 30 } }
-    refreshAutocheckSchedule(config, 1_000)
-    setState({ running: true })
-    let scans = 0
-    await processAutocheck(config, 2_800, async () => {
-      scans += 1
-    })
-    await processAutocheck(config, 2_900, async () => {
-      scans += 1
-    })
-    assert.equal(scans, 0)
-    assert.equal(autocheckState.pending, true)
-    setState({ running: false })
-    await processAutocheck(config, 3_000, async () => {
-      scans += 1
-    })
-    assert.equal(scans, 1)
-    assert.equal(autocheckState.pending, false)
-  })
-
-  test('a disabled schedule writes its state once and then stays off the disk while idle', async () => {
-    const file = join(DATA_DIR, 'scan_schedule_state.json')
-    const config = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: false } }
-    await processAutocheck(config, 1_000, async () => assert.fail('A disabled schedule never scans'))
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
-      signature: JSON.stringify(config.scan_schedule),
-      next: null,
-      pending: false,
-    })
-    rmSync(file)
-    for (let tick = 1; tick <= 50; tick += 1) {
-      await processAutocheck(config, 1_000 + tick * 5, async () => assert.fail('A disabled schedule never scans'))
-    }
-    assert.equal(existsSync(file), false)
-  })
-
-  test('debounces only new Sonarr and Radarr entries and combines their trigger', async () => {
-    const config = { ...DEFAULT_CONFIG }
-    assert.deepEqual(queueWebhookScan('sonarr', 'Download', 10, 1_000), { accepted: false, dueAt: null })
-    assert.deepEqual(queueWebhookScan('sonarr', 'SeriesAdd', 10, 1_000), { accepted: true, dueAt: 1_010 })
-    assert.deepEqual(queueWebhookScan('radarr', 'MovieAdded', 20, 1_003), { accepted: true, dueAt: 1_013 })
-    const calls: Array<{ trigger: ScanTrigger; sonarrIds?: number[]; radarrIds?: number[] }> = []
-    await processWebhookScans(config, 1_012, async (_config, trigger, scope) => {
-      calls.push({ trigger, ...scope })
-    })
-    assert.equal(calls.length, 0)
-    await processWebhookScans(config, 1_013, async (_config, trigger, scope) => {
-      calls.push({ trigger, ...scope })
-    })
-    assert.deepEqual(calls, [{ trigger: 'sonarr+radarr', sonarrIds: [10], radarrIds: [20] }])
-    assert.equal(webhookScanState.dueAt, null)
-  })
-
-  test('starts a queued webhook scan after the fixed debounce', async () => {
-    const config = { ...DEFAULT_CONFIG }
-    queueWebhookScan('sonarr', 'SeriesAdd', 10, 2_000)
-    const triggers: ScanTrigger[] = []
-    await processWebhookScans(config, 2_009, async (_config, trigger) => {
-      triggers.push(trigger)
-    })
-    assert.equal(triggers.length, 0)
-    await processWebhookScans(config, 2_010, async (_config, trigger) => {
-      triggers.push(trigger)
-    })
-    assert.deepEqual(triggers, ['sonarr'])
   })
 
   test('allows an upgrade notification after the same result was resolved', async () => {
@@ -1016,7 +938,7 @@ describe('background JSON writes', () => {
 
   test('a scan commit is normalized, written, then shown', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
-    beginScanResults(() => false).add([{ key: 'snapshot' }])
+    beginScanResults(() => false).add([resultItem({ key: 'snapshot' })])
     const commit = commitResults([{ key: 'finished', unknown_field: true }], '2026-02-02T00:00:00.000Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
@@ -1045,7 +967,7 @@ describe('background JSON writes', () => {
   test('a scan commit whose write fails rejects and changes nothing readers see', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
     const before = readFileSync(RESULTS_FILE, 'utf8')
-    beginScanResults(() => false).add([{ key: 'snapshot' }])
+    beginScanResults(() => false).add([resultItem({ key: 'snapshot' })])
     const unwritable = {
       assessment: 'signature',
       toJSON() {

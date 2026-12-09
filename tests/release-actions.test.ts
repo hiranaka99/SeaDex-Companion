@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { mock, test } from 'node:test'
-import type { LibraryResult, Release, ResultItem, TitleFiles } from '../shared/contracts.js'
+import { describe, mock, test } from 'node:test'
+import type { LibraryResult, PartOutcome, Release, ResultItem, TitleFiles } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -14,7 +14,7 @@ import type { DownloadEntry } from '../frontend/src/download-entry.js'
 import { indexDownloadsBySeason, type DownloadsBySeason } from '../frontend/src/download-store.js'
 import type { Config, GroupedCard } from '../frontend/src/types.js'
 import { titleStatus } from '../shared/season-status.js'
-import { seasonResult } from './support/results.js'
+import { seasonResult, type SeasonFields } from './support/results.js'
 import { titleFiles } from '../server/title-files.js'
 import type { TitleFilesState } from '../frontend/src/title-files.js'
 import { libraryResults } from '../server/results-view.js'
@@ -1571,4 +1571,408 @@ test("a transfer that also fetches other seasons' files is unknown, not undercou
   // The title's manifest lists the other season's file too.
   opened.answerHeldFiles()
   assert.deepEqual(row().overall, full.overall)
+})
+
+// ── Season summaries: what the season badge and a season of Release details say of a season ──
+
+/** A season split into two parts, Cour 1 and Cour 2, each with a release of its own; the first is held by Group A. */
+const twoParts = (fields: SeasonFields = {}, parts?: SeasonFields['parts']) =>
+  seasonResult({
+    ...season([
+      { ...publicRelease, part: 'Cour 1', ownership: 'verified' },
+      { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
+    ]),
+    have: ['Group A'],
+    precise_part_ownership: true,
+    parts: parts ?? [
+      { key: 'Cour 1', settled: true, holders: ['Group A'], url: 'https://releases.moe/1/' },
+      { key: 'Cour 2', url: 'https://releases.moe/2/' },
+    ],
+    ...fields,
+  })
+
+/** A closed card's season summaries, by result key, which its season badges show. */
+const summariesOf = (seasons: ResultItem[]) =>
+  createReleaseActions(memoryWorld().ports, { group: cardOf(seasons), config: config('torrent_only') }).getSnapshot()
+    .seasons
+
+test("a closed card reads each season's chip from its parts: one segment per part SeaDex lists releases for", () => {
+  const { show } = summariesOf([twoParts()])
+  assert.equal(show.badge.label, 'S01')
+  assert.deepEqual(show.badge.segments, [
+    { kind: 'best', label: 'Best owned' },
+    { kind: 'upgrade', label: 'Upgrade available' },
+  ])
+  assert.equal(show.badge.title, 'Cour 1: Best owned; Cour 2: Upgrade available')
+
+  const single = summariesOf([seasonResult(season([publicRelease]))]).show
+  assert.deepEqual(single.badge.segments, [{ kind: 'upgrade', label: 'Upgrade available' }])
+  assert.equal(single.badge.title, 'Upgrade available', 'A season of one part says its reading alone')
+
+  const unlisted = summariesOf([
+    seasonResult({ ...season([]), status: 'uncovered', parts: [{ outcome: 'not_listed' }] }),
+  ])
+  assert.deepEqual(
+    unlisted.show.badge.segments,
+    [{ kind: 'missing', label: 'Not on SeaDex' }],
+    'No listed part: the season reads as one',
+  )
+})
+
+test("an open season's view carries its summary: its own reading and each part's, with the files found of it", async () => {
+  const { card } = await openCard(config('torrent_only'), [twoParts()])
+  const { summary } = card.getSnapshot().details!.seasons.show
+  assert.equal(summary, card.getSnapshot().seasons.show, 'The view and the badge read the same summary')
+  assert.equal(summary.name, 'Season 1')
+  assert.deepEqual(summary.reading, { kind: 'upgrade', label: 'Upgrade available' })
+  assert.equal(summary.split, true)
+  assert.equal(summary.ownedByPart, true)
+  assert.deepEqual(
+    summary.namedParts.map(part => [part.name, part.reading.label, part.needsAction, part.holders]),
+    [
+      ['Cour 1', 'Best owned', false, ['Group A']],
+      ['Cour 2', 'Upgrade available', true, []],
+    ],
+  )
+  assert.deepEqual(
+    summary.namedParts.map(part => part.releases.map(({ index }) => index)),
+    [[0], [1]],
+  )
+  assert.deepEqual(summary.releases, [], 'A split season has no releases of its own')
+
+  const single = (await openCard(config('torrent_only'), [seasonResult(season([publicRelease]))])).card.getSnapshot()
+    .details!.seasons.show.summary
+  assert.equal(single.split, false)
+  assert.deepEqual(single.namedParts, [])
+  assert.deepEqual(
+    single.releases.map(({ index }) => index),
+    [0],
+  )
+
+  const review = summariesOf([season([publicRelease], { match_status: 'unmatched' })]).show
+  assert.deepEqual(review.reading, { kind: 'review', label: 'Match needs review' })
+})
+
+describe('a season or part SeaDex offers nothing says why', () => {
+  const PREFERENCES_PART =
+    'SeaDex lists releases for this cour, but your release preferences exclude all of them. Each release below says why.'
+  const PREFERENCES_SEASON =
+    'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.'
+  const PRIVATE_SEASON =
+    'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.'
+  const cases: { outcome: PartOutcome; part: string; season: string; splitPart?: string }[] = [
+    { outcome: 'not_listed', part: 'Not listed on SeaDex', season: 'Not listed on seadex.moe.' },
+    {
+      outcome: 'no_releases',
+      part: 'No releases available on SeaDex',
+      season: 'This season has no releases on SeaDex.',
+    },
+    {
+      outcome: 'none_in_scope',
+      part: 'This cour has no releases on SeaDex.',
+      // A season of one part reads as one SeaDex lists no releases for, as it always has.
+      season: 'This season has no releases on SeaDex.',
+      // A split season's part with no releases for it keeps the words of a part SeaDex lists none for.
+      splitPart: 'No releases available on SeaDex',
+    },
+    { outcome: 'private_only', part: 'No release on a public tracker', season: PRIVATE_SEASON },
+    { outcome: 'outside_preferences', part: PREFERENCES_PART, season: PREFERENCES_SEASON },
+  ]
+  /** A season whose second part SeaDex offers nothing for, the way `outcome` says. */
+  const unlistedPart = (outcome: PartOutcome, fields: SeasonFields = {}) =>
+    seasonResult({
+      ...season([{ ...publicRelease, part: 'Cour 1' }]),
+      status: 'partial',
+      parts: [{ key: 'Cour 1' }, { key: 'Cour 2', outcome }],
+      ...fields,
+    })
+  const unlistedSeason = (outcome: PartOutcome, fields: SeasonFields = {}) =>
+    seasonResult({ ...season([]), status: 'uncovered', parts: [{ outcome }], ...fields })
+
+  for (const { outcome, part, season: whole, splitPart = part } of cases)
+    test(`${outcome}, of a part and of a season without parts`, () => {
+      const [listed, unlisted] = summariesOf([unlistedPart(outcome)]).show.namedParts
+      assert.equal(unlisted.unavailable, part)
+      assert.equal(unlisted.noDetails, false, 'The reason stands in for the release details')
+      assert.equal(listed.unavailable, null, 'A listed part has nothing to explain')
+      assert.equal(
+        summariesOf([unlistedPart(outcome, { split_seasons: [1, 2] })]).show.namedParts[1].unavailable,
+        splitPart,
+      )
+
+      const single = summariesOf([unlistedSeason(outcome)]).show
+      assert.equal(single.unavailable, whole)
+      assert.equal(single.noDetails, false)
+      assert.equal(summariesOf([unlistedSeason(outcome, { split_seasons: [1, 2] })]).show.unavailable, whole)
+    })
+
+  test('a listed season has nothing to explain, and says so when its scan left no release details', () => {
+    const listed = summariesOf([seasonResult(season([publicRelease]))]).show
+    assert.equal(listed.unavailable, null)
+    assert.equal(listed.noDetails, false)
+    const bare = summariesOf([seasonResult({ ...season([]), status: 'best' })]).show
+    assert.equal(bare.unavailable, null)
+    assert.equal(bare.noDetails, true, 'Release details ask for a new scan')
+    const emptyPart = summariesOf([unlistedPart('listed')]).show.namedParts[1]
+    assert.equal(emptyPart.unavailable, null)
+    assert.equal(emptyPart.noDetails, true)
+  })
+})
+
+test("a season names its ignored parts, and each ignore rule says whether it is on and why it can't be changed", () => {
+  const partIgnored = summariesOf([
+    twoParts({}, [
+      { key: 'Cour 1', settled: true, holders: ['Group A'] },
+      { key: 'Cour 2', ignored: true },
+      // A part without releases has nothing for bulk downloads to leave out.
+      { key: 'Cour 3', outcome: 'not_listed', ignored: true },
+    ]),
+  ]).show
+  assert.deepEqual(partIgnored.ignoredParts, ['Cour 2'])
+  assert.deepEqual(partIgnored.rule, { ignored: false, blocked: null })
+  assert.deepEqual(
+    partIgnored.namedParts.map(part => [part.name, part.ignored, part.rule]),
+    [
+      ['Cour 1', false, { ignored: false, blocked: null }],
+      ['Cour 2', true, { ignored: true, blocked: null }],
+      ['Cour 3', true, { ignored: true, blocked: null }],
+    ],
+  )
+
+  const seasonIgnored = summariesOf([
+    twoParts({ excluded: true }, [
+      { key: 'Cour 1', settled: true, holders: ['Group A'], ignored: true },
+      { key: 'Cour 2', ignored: true },
+    ]),
+  ]).show
+  assert.deepEqual(seasonIgnored.rule, { ignored: true, blocked: null })
+  assert.deepEqual(seasonIgnored.ignoredParts, [], 'The whole season is ignored, so no part is named on its own')
+  for (const part of seasonIgnored.namedParts) {
+    assert.equal(part.ignored, false, 'A part is not ignored on its own while its season is')
+    assert.deepEqual(part.rule, {
+      ignored: true,
+      blocked: 'Restore the season to change individual cour rules.',
+    })
+  }
+
+  const unscanned = summariesOf([twoParts({ library_key: undefined })]).show
+  const notScanned = { ignored: false, blocked: 'Run a new scan to enable season rules.' }
+  assert.deepEqual(unscanned.rule, notScanned, 'A result saved before results named their title takes no rules')
+  assert.deepEqual(
+    unscanned.namedParts.map(part => part.rule),
+    [notScanned, notScanned],
+  )
+})
+
+test("a season's match options and links name the season, or the title when the season has no match of its own", () => {
+  const show = summariesOf([twoParts({ url: 'https://releases.moe/season/' })]).show
+  assert.deepEqual(show.match, {
+    season: true,
+    review: null,
+    correct: { text: 'Correct season match', label: 'Correct Season 1 match' },
+    blocked: null,
+  })
+  assert.deepEqual(
+    show.links,
+    [{ href: 'https://anilist.co/anime/1', text: 'Season 1 on AniList', label: 'Season 1 on AniList (new tab)' }],
+    'A season with a SeaDex link per part links each part instead',
+  )
+  assert.deepEqual(
+    show.namedParts.map(part => part.link),
+    [
+      { href: 'https://releases.moe/1/', text: 'SeaDex · Cour 1', label: 'Open Season 1 Cour 1 on SeaDex (new tab)' },
+      { href: 'https://releases.moe/2/', text: 'SeaDex · Cour 2', label: 'Open Season 1 Cour 2 on SeaDex (new tab)' },
+    ],
+  )
+
+  const single = summariesOf([
+    seasonResult({ ...season([publicRelease]), season_mapping_override: true, url: 'https://releases.moe/season/' }),
+  ]).show
+  assert.deepEqual(single.links[0], {
+    href: 'https://releases.moe/season/',
+    text: 'SeaDex',
+    label: 'Open Season 1 on SeaDex (new tab)',
+  })
+  assert.deepEqual(single.match.correct, { text: 'Change season match', label: 'Change Season 1 match' })
+
+  const unmatched = summariesOf([
+    seasonResult({ ...season([publicRelease]), match_status: 'unmatched', season_mapping_override: true }),
+  ]).show
+  assert.deepEqual(unmatched.match, {
+    season: true,
+    review: {
+      text: 'No AniList entry matched Season 1, so its SeaDex releases cannot be checked.',
+      label: 'Change Season 1 match',
+    },
+    correct: null,
+    blocked: null,
+  })
+
+  const title = summariesOf([
+    seasonResult({ ...season([publicRelease]), match_status: 'unmatched', group_id: null, library_key: undefined }),
+  ]).show
+  assert.deepEqual(title.match, {
+    season: false,
+    review: {
+      text: 'No AniList entry matched this title, so its SeaDex releases cannot be checked.',
+      label: 'Choose AniList match',
+    },
+    correct: null,
+    blocked: 'Run a new scan to enable manual matching.',
+  })
+
+  const movie = summariesOf([seasonResult({ ...season([publicRelease]), arr: 'Radarr', season: 0 })]).show
+  assert.equal(movie.name, 'Movie')
+  assert.deepEqual(movie.links, [], 'A movie has no season to link or correct')
+  assert.equal(movie.match.correct, null)
+})
+
+test("a season's summary names the groups whose files differ, its notes, and files no part could be matched to", () => {
+  const mismatched = summariesOf([
+    seasonResult({
+      ...season([{ ...publicRelease, ownership: 'mismatched' }]),
+      notes: 'Pick the BD release.',
+    }),
+  ]).show
+  assert.deepEqual(mismatched.mismatched, ['Group A'])
+  assert.equal(mismatched.notes, 'Pick the BD release.')
+  assert.equal(summariesOf([seasonResult({ ...season([publicRelease]), notes: '-' })]).show.notes, null)
+
+  const unscoped = summariesOf([
+    twoParts({ precise_part_ownership: false }, [
+      { key: 'Cour 1', notes: 'Cour 1 notes' },
+      { key: 'Cour 2', notes: '-' },
+    ]),
+  ]).show
+  assert.equal(unscoped.unscopedFiles, true, 'Season files no part could be matched to confirm no part as owned')
+  assert.equal(unscoped.ownedByPart, false)
+  assert.deepEqual(
+    unscoped.namedParts.map(part => part.notes),
+    ['Cour 1 notes', null],
+  )
+  assert.equal(summariesOf([twoParts()]).show.unscopedFiles, false)
+})
+
+test("a card's update rebuilds only the summaries of the seasons it changed; every other season keeps its view", async () => {
+  const scanned = [
+    seasonResult(season([publicRelease])),
+    seasonResult(season([publicRelease], { key: 'other', title: 'Other', season: 2 })),
+  ]
+  const [first, second] = libraryResults(scanned)
+  const settings = config('torrent_only')
+  const { card } = await openCard(settings, scanned, memoryWorld(), cardShowing([first, second]))
+  const before = card.getSnapshot()
+
+  const rescanned = { ...second, excluded: true }
+  await card.dispatch({ type: 'sync', group: cardShowing([first, rescanned]), config: settings, detailsOpen: true })
+  const after = card.getSnapshot()
+  assert.equal(after.seasons.show, before.seasons.show, 'An unchanged season keeps its summary')
+  assert.equal(after.details!.seasons.show, before.details!.seasons.show, 'and the very view it had')
+  assert.notEqual(after.seasons.other, before.seasons.other)
+  assert.equal(after.seasons.other.rule.ignored, true, 'The changed season reads its new result')
+  assert.equal(after.details!.seasons.other.summary, after.seasons.other)
+})
+
+// ── Title summaries ──
+
+/** Season `n` of the card, upgradable unless `fields` say otherwise. */
+const seasonNo = (n: number, fields: SeasonFields = {}) =>
+  seasonResult({ ...season([publicRelease], { key: `s${n}`, season: n }), ...fields })
+const bestOwned = (n: number, fields: SeasonFields = {}) =>
+  seasonNo(n, { status: 'best', local_size: 1000, parts: [{ settled: true, holders: ['Group A'] }], ...fields })
+
+const titleOf = (seasons: ResultItem[]) =>
+  createReleaseActions(memoryWorld().ports, { group: cardOf(seasons), config: config('torrent_only') }).getSnapshot()
+    .title
+
+test('a title with upgrades walks its upgradable seasons, which open with Details', () => {
+  const title = titleOf([bestOwned(1), seasonNo(2), seasonNo(3)])
+  assert.deepEqual(title.walk, { kind: 'upgrade', label: 'Review 2 upgrades', targets: [1, 2], landing: 'season' })
+  assert.deepEqual(title.openSeasons, [1, 2], 'The best-owned season stays closed')
+  assert.equal(title.upgradableSeasons, 2)
+  assert.deepEqual(title.overview, { kind: 'upgrade', title: '2 seasons can be upgraded' })
+  assert.equal(title.facts, '+2.0 KB if upgraded · 1 best owned')
+})
+
+test('a match needing review is walked before any upgrade, and both open with Details', () => {
+  const title = titleOf([seasonNo(1), bestOwned(2), seasonNo(3, { match_status: 'unmatched' })])
+  assert.deepEqual(title.walk, { kind: 'review', label: 'Review match', targets: [2], landing: 'season' })
+  assert.deepEqual(title.openSeasons, [0, 2])
+  assert.deepEqual(title.overview, { kind: 'review', title: '1 season needs a match review' })
+
+  const matches = titleOf([seasonNo(1, { match_status: 'unmatched' }), seasonNo(2, { match_status: 'unmatched' })])
+  assert.deepEqual(matches.walk?.label, 'Review 2 matches')
+  assert.deepEqual(matches.walk?.targets, [0, 1])
+})
+
+test('missing episodes are counted once for the title, and walked where nothing else waits on a decision', () => {
+  const title = titleOf([
+    bestOwned(1, { missing_episode_count: 2 }),
+    bestOwned(2),
+    bestOwned(3, { missing_episode_count: 1 }),
+  ])
+  assert.equal(title.missingEpisodes, 3)
+  assert.deepEqual(title.walk, {
+    kind: 'incomplete',
+    label: 'Show missing episodes',
+    targets: [0, 2],
+    landing: 'season',
+  })
+  assert.deepEqual(title.openSeasons, [], 'Missing episodes wait on no decision here')
+  assert.deepEqual(title.overview, { kind: 'incomplete', title: 'Your library has missing episodes' })
+  assert.equal(title.facts, '3 episodes missing · 1 best owned')
+
+  const one = titleOf([bestOwned(1, { missing_episode_count: 1 }), bestOwned(2)])
+  assert.equal(one.facts, '1 episode missing · 1 best owned')
+
+  const upgrading = titleOf([seasonNo(1), bestOwned(2, { missing_episode_count: 4 })])
+  assert.equal(upgrading.walk?.kind, 'upgrade', 'An upgrade is walked before missing episodes')
+  assert.equal(upgrading.missingEpisodes, 4)
+  assert.equal(upgrading.facts, '+1000 B if upgraded · 4 episodes missing · 1 with missing episodes')
+})
+
+test("seasons only partly on SeaDex are walked by the title's own unit", () => {
+  const partly = (n: number) => seasonNo(n, { status: 'partial' })
+  const seasons = titleOf([bestOwned(1), partly(2), partly(3)])
+  assert.deepEqual(seasons.walk, { kind: 'partial', label: 'Check 2 seasons', targets: [1, 2], landing: 'season' })
+  assert.deepEqual(seasons.openSeasons, [])
+
+  const movies = createReleaseActions(memoryWorld().ports, {
+    group: { ...cardOf([bestOwned(1), partly(2)]), arr: 'Radarr' },
+    config: config('torrent_only'),
+  }).getSnapshot().title
+  assert.equal(movies.walk?.label, 'Check movie')
+})
+
+test("a title's only season opens with Details; its walk lands on the release to send, and only for an upgrade", () => {
+  const upgrade = titleOf([seasonNo(1)])
+  assert.deepEqual(upgrade.walk, { kind: 'upgrade', label: 'Review upgrade', targets: [0], landing: 'recommended' })
+  assert.deepEqual(upgrade.openSeasons, [0])
+
+  const owned = titleOf([bestOwned(1, { missing_episode_count: 2 })])
+  assert.equal(owned.walk, null, 'The only season already opens below the summary')
+  assert.deepEqual(owned.openSeasons, [0])
+  assert.equal(titleOf([seasonNo(1, { match_status: 'unmatched' })]).walk, null)
+  assert.equal(titleOf([bestOwned(1), bestOwned(2)]).walk, null, 'A title best owned throughout has nothing to walk')
+})
+
+test("a title's summary is built once for its seasons, and again only when they change", async () => {
+  const seasons = [seasonNo(1), bestOwned(2)]
+  const group = cardOf(seasons)
+  const settings = config('torrent_only')
+  const { card, world } = await openCard(settings, seasons, memoryWorld(), group)
+  const before = card.getSnapshot().title
+  world.setDownloads([progress()])
+  await card.dispatch({ type: 'sync', group: { ...group }, config: settings, detailsOpen: false })
+  assert.equal(
+    card.getSnapshot().title,
+    before,
+    'Downloads, Details and a new card object over the same seasons keep it',
+  )
+
+  const rescanned = cardShowing([group.seasons[0], { ...group.seasons[1], missing_episode_count: 1 }])
+  await card.dispatch({ type: 'sync', group: rescanned, config: settings, detailsOpen: false })
+  const after = card.getSnapshot().title
+  assert.notEqual(after, before)
+  assert.equal(after.missingEpisodes, 1)
 })

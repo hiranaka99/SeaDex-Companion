@@ -1,8 +1,6 @@
 import { libraryConnected } from '../../../shared/arr-instances.js'
-import { errorMessage } from '../../../shared/errors.js'
 import {
   memo,
-  useCallback,
   useDeferredValue,
   useEffect,
   useId,
@@ -26,18 +24,18 @@ import { preloadOnIntent } from '../deferred'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icons'
 import { useToast } from './Toast'
-import * as api from '../api'
+import type * as api from '../api'
 import { buttonBase, buttonPrimary, control, cx } from '../styles'
 import { useLibraryMotion } from '../useLibraryMotion'
 import { useBulkSession } from '../useBulkSession'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
-import { groupReleaseChanges, withChangesRestored, withChangesReviewed } from '../release-changes'
-import { releaseResultIdentity } from '../../../shared/release-changes'
+import { groupReleaseChanges } from '../release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
 import { downloadSpace } from '../download-space'
-import type { ChangeResults } from '../useLibraryData'
+import type { ChangeResults } from '../results-edits'
+import { ResultsEditsContext, useLibraryResultsEdits, useResultsEditsOf } from '../useResultsEdits'
 
 interface Props {
   active: boolean
@@ -63,7 +61,6 @@ interface Props {
 }
 
 const PAGE_SIZE = 60
-const UNDO_MS = 12000
 const SORT_LABEL: Record<LibrarySort, string> = {
   recommended: 'Recommended order',
   title: 'Title A–Z',
@@ -251,14 +248,23 @@ function AnimeTab({
   const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
   // The box echoes each keystroke at once; the cards, counts and summary follow the search a render later.
   const shownSearch = useDeferredValue(search)
-  const [reviewingChanges, setReviewingChanges] = useState(false)
-  const reviewInFlight = useRef(false)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
   const [page, setPage] = useState(0)
   const resultsRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const { session: bulkSession, view: bulk } = useBulkSession(active)
   const toast = useToast()
+  // The library's edits that change results; its cards and their details send them commands.
+  const edits = useLibraryResultsEdits({
+    changeResults: onChangeResults,
+    toast,
+    rescan: onRescanTitle,
+    focusFallback: unseenFilterRef,
+  })
+  const markingReviewed = useResultsEditsOf(edits, snapshot => snapshot.markingReviewed)
+  useEffect(() => {
+    if (!active) void edits.send({ type: 'close-match' })
+  }, [active])
 
   useEffect(() => {
     if (!openResultKey) setPage(0)
@@ -311,59 +317,6 @@ function AnimeTab({
         unseen: showUnseen,
       }),
     [orderedTitles, shownSearch, arr, statusFilter, showEpisodes, showUnseen],
-  )
-
-  const handleReviewChanges = useCallback(
-    async (ids: string[]) => {
-      if (reviewInFlight.current || !ids.length) return
-      reviewInFlight.current = true
-      setReviewingChanges(true)
-      const focused = document.activeElement
-      const wanted = new Set(ids)
-      // Kept so Undo can put exactly these changes back where they were.
-      const reviewed = results.flatMap(result =>
-        (result.unseen_changes || [])
-          .filter(change => wanted.has(change.id))
-          .map(change => ({ key: releaseResultIdentity(result), change })),
-      )
-      // The changes leave the library at once; the server is told alongside.
-      const marked = onChangeResults(
-        shown => withChangesReviewed(shown, ids),
-        () => api.reviewReleaseChanges(ids),
-      )
-      window.requestAnimationFrame(() => {
-        if (focused && !focused.isConnected) unseenFilterRef.current?.focus()
-      })
-      try {
-        await marked
-        const count = reviewed.length || ids.length
-        toast.show(
-          `${count} ${count === 1 ? 'change' : 'changes'} marked reviewed`,
-          'success',
-          reviewed.length ? UNDO_MS : undefined,
-          reviewed.length
-            ? {
-                label: 'Undo',
-                onClick: () => {
-                  onChangeResults(
-                    shown => withChangesRestored(shown, reviewed),
-                    () => api.restoreReleaseChanges(reviewed),
-                  ).then(
-                    () => toast.show('Changes are unseen again', 'success'),
-                    (error: unknown) => toast.show(`Could not undo: ${errorMessage(error)}`, 'error'),
-                  )
-                },
-              }
-            : undefined,
-        )
-      } catch (error) {
-        toast.show(`Could not mark changes reviewed: ${errorMessage(error)}`, 'error')
-      } finally {
-        reviewInFlight.current = false
-        setReviewingChanges(false)
-      }
-    },
-    [onChangeResults, toast, results],
   )
 
   const pageCount = Math.max(1, Math.ceil(groups.length / PAGE_SIZE))
@@ -479,7 +432,7 @@ function AnimeTab({
     </button>
   )
 
-  return (
+  const content = (
     <section>
       <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-4 max-[600px]:mb-4 max-[600px]:gap-3">
         <div>
@@ -744,14 +697,15 @@ function AnimeTab({
                 type="button"
                 className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
                 title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
-                disabled={reviewingChanges || loading}
+                disabled={markingReviewed || loading}
                 onClick={() =>
-                  void handleReviewChanges(
-                    unseenTitles.flatMap(({ group }) => groupReleaseChanges(group).map(({ change }) => change.id)),
-                  )
+                  void edits.send({
+                    type: 'mark-reviewed',
+                    ids: unseenTitles.flatMap(({ group }) => groupReleaseChanges(group).map(({ change }) => change.id)),
+                  })
                 }
               >
-                {reviewingChanges ? 'Marking reviewed…' : 'Mark all reviewed'}
+                {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
               </button>
             )}
           </div>
@@ -946,10 +900,6 @@ function AnimeTab({
                   onOpened={onResultOpened}
                   group={group}
                   config={config}
-                  onChangeResults={onChangeResults}
-                  onRescan={onRescanTitle}
-                  reviewingChanges={reviewingChanges}
-                  onReviewChanges={handleReviewChanges}
                 />
               </Fragment>
             ))}
@@ -1027,6 +977,7 @@ function AnimeTab({
       </ErrorBoundary>
     </section>
   )
+  return <ResultsEditsContext.Provider value={edits}>{content}</ResultsEditsContext.Provider>
 }
 
 /** Re-renders only when its props change, not whenever the app shell around it does. */

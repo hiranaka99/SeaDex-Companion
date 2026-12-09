@@ -8,10 +8,10 @@ import { HttpError } from '../server/http-error.js'
 import { scanRequests } from '../server/http.js'
 import { routeTable } from '../server/router.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { createScanService, postScanSettled, type ScanDependencies } from '../server/scan.js'
+import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { recentLog } from '../server/logging.js'
 import { settleJsonWrites } from '../server/persistence.js'
-import { cancelScan, getState, setState } from '../server/scan-state.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import type { LocalItem } from '../server/types.js'
 import { sendToDiscord } from '../server/notifications.js'
 import { stubAniList } from './support/anilist.js'
@@ -59,14 +59,9 @@ async function idle(): Promise<void> {
 }
 
 async function withScanState(run: () => Promise<void>): Promise<void> {
-  const before = getState()
-  try {
-    setState({ error: null })
-    await seedResults([])
-    await run()
-  } finally {
-    setState(before)
-  }
+  createScanCoordinator()
+  await seedResults([])
+  await run()
 }
 
 test('status tags and notifications are in flight together after a scan', () =>
@@ -120,7 +115,7 @@ test('a scan unlocks once its results are saved, and the next one waits for its 
     })
     await idle()
     assert.ok(firstFinished, 'The first scan finished while its tags and notifications are running')
-    assert.equal(getState().running, false, 'The first scan unlocked')
+    assert.equal(scanCoordinator().statusFields().running, false, 'The first scan unlocked')
     const second = service.run(DEFAULT_CONFIG)
     await idle()
     assert.deepEqual(events, ['tags 1', 'notifications 1'], 'The second scan writes nothing yet')
@@ -153,7 +148,7 @@ test('a failed tag sync or notification run leaves the other done and logs a war
         },
       })
       await service.run(DEFAULT_CONFIG)
-      await postScanSettled()
+      await scanCoordinator().postScanSettled()
       assert.deepEqual(done, [failing === 'tags' ? 'notifications' : 'tags'])
       assert.ok(
         recentLog().lines.some(line =>
@@ -198,9 +193,11 @@ test('a partial scan writes status tags but sends no notifications, and the earl
         radarr_key: 'key',
       })
       let settled = false
-      const postScan = postScanSettled().then(() => {
-        settled = true
-      })
+      const postScan = scanCoordinator()
+        .postScanSettled()
+        .then(() => {
+          settled = true
+        })
       await idle()
       assert.equal(settled, false, "The earlier scan's notifications are still running")
       earlierNotifications.resolve(0)
@@ -208,7 +205,7 @@ test('a partial scan writes status tags but sends no notifications, and the earl
     } finally {
       globalThis.fetch = original
     }
-    assert.ok(Object.keys(getState().source_errors).length > 0, 'The scan is partial')
+    assert.ok(Object.keys(scanCoordinator().statusFields().source_errors).length > 0, 'The scan is partial')
     assert.deepEqual(ran, ['tags'])
     assert.ok(recentLog().lines.some(line => line.includes('Notifications skipped after partial scan')))
   }))
@@ -231,11 +228,11 @@ test('a scan cancelled while the last one writes its status tags writes and send
     await service.run(DEFAULT_CONFIG)
     const second = service.run(DEFAULT_CONFIG)
     await idle()
-    assert.equal(cancelScan(), true)
+    assert.equal(scanCoordinator().cancel(), true)
     await second
-    assert.equal(getState().cancelled, true)
+    assert.equal(scanCoordinator().statusFields().cancelled, true)
     firstTags.resolve()
-    await postScanSettled()
+    await scanCoordinator().postScanSettled()
     assert.deepEqual(calls, ['tags', 'notifications'], 'Only the first scan wrote tags and sent notifications')
   }))
 
@@ -268,13 +265,13 @@ test('cancelling after a scan unlocks stops its status tags and notifications', 
       })
     const service = scanFixture({ syncArrTags: untilCancelled, autoNotifyNew: untilCancelled })
     await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().running, false, 'The scan unlocked')
-    assert.equal(cancelScan(), true, 'The status tags and notifications can still be cancelled')
-    await postScanSettled()
+    assert.equal(scanCoordinator().statusFields().running, false, 'The scan unlocked')
+    assert.equal(scanCoordinator().cancel(), true, 'The status tags and notifications can still be cancelled')
+    await scanCoordinator().postScanSettled()
     const log = recentLog().lines
     assert.ok(log.some(line => line.includes('Status tags were cancelled')))
     assert.ok(log.some(line => line.includes('Scan results were saved, but notifications were cancelled')))
-    assert.equal(cancelScan(), false, 'Nothing is left to cancel')
+    assert.equal(scanCoordinator().cancel(), false, 'Nothing is left to cancel')
   }))
 
 test('removing status tags waits for the last scan, and refuses when a scan starts meanwhile', () =>
@@ -293,7 +290,10 @@ test('removing status tags waits for the last scan, and refuses when a scan star
     })
     await idle()
     // A scan starts while the route waits for the last scan's status tags.
-    setState({ running: true })
+    const next = deferred()
+    const running = scanCoordinator().admit(() => next.promise)
     tags.resolve()
     await refused
+    next.resolve()
+    await running
   }))

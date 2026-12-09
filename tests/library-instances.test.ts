@@ -24,23 +24,16 @@ import {
 } from '../shared/arr-instances.js'
 import { libraryItemKey } from '../server/user-rules.js'
 import { arrScopeOptions, testIntegration } from '../server/integration-tests.js'
-import {
-  assessmentSignature,
-  createScanService,
-  librarySignature,
-  postScanSettled,
-  resultSettingsChanged,
-} from '../server/scan.js'
+import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
 import { currentResults } from '../server/current-results.js'
-import { getState } from '../server/scan-state.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { cardKey } from '../shared/ids.js'
-import { processWebhookScans, queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { groupResults } from '../frontend/src/utils.js'
-import type { Config, JsonObject, ScanScope, ScanTrigger } from '../server/types.js'
+import type { Config, JsonObject, ScanScope } from '../server/types.js'
 import { libraryResults } from '../server/results-view.js'
 
 /**
@@ -437,7 +430,7 @@ test('the same anime in two instances stays two results, two cards, and two sour
   try {
     await withFetch(serveArr(routes), () => createScanService(dependencies).run(config))
     const results = currentResults().results
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     assert.deepEqual(
       results.map(result => [result.key, result.library_key, result.instance, result.instance_name, result.arr_url]),
       [
@@ -458,7 +451,7 @@ test('the same anime in two instances stays two results, two cards, and two sour
     const broken = { ...routes } as Record<string, unknown>
     delete broken['sonarr4k/api/v3/series']
     await withFetch(serveArr(broken), () => createScanService(dependencies).run(config))
-    assert.deepEqual(getState().source_errors, { 'Sonarr 4K': 'HTTP 404' })
+    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
     assert.deepEqual(
       currentResults()
         .results.map(result => result.library_key)
@@ -512,50 +505,6 @@ test('an additional instance is tested and offers its tags and root folders from
   )
 })
 
-test('webhook and import scans address the instance they came from', async () => {
-  resetRuntimeForTests()
-  resetWebhookScanState()
-  try {
-    assert.equal(
-      queueWebhookScan('sonarr', 'Download', 10, 1_000).accepted,
-      false,
-      'An import of an unknown title is ignored',
-    )
-    assert.equal(queueWebhookScan('sonarr', 'Download', 10, 1_000, { known: true }).accepted, true)
-    assert.equal(queueWebhookScan('sonarr', 'SeriesAdd', 11, 1_001, { instanceId: 'uhd4k' }).accepted, true)
-    assert.equal(
-      queueWebhookScan('radarr', 'Download', 20, 1_002, { instanceId: 'films2', known: true }).accepted,
-      true,
-    )
-    assert.equal(queueWebhookScan('radarr', 'Grab', 21, 1_003, { known: true }).accepted, false)
-    const calls: Array<{ trigger: ScanTrigger; scope: ScanScope }> = []
-    await processWebhookScans(DEFAULT_CONFIG, 1_020, async (_config, trigger, scope) => {
-      calls.push({ trigger, scope })
-    })
-    assert.deepEqual(calls, [
-      { trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [], instances: { uhd4k: [11], films2: [20] } } },
-    ])
-
-    // A finished download asks for a rescan of its title without a webhook; it never delays a scan that is already due.
-    queueImportScan({ id: 'uhd4k' }, 12, 2_000)
-    queueImportScan({ id: 'sonarr' }, 13, 2_005)
-    calls.length = 0
-    await processWebhookScans(DEFAULT_CONFIG, 2_009, async (_config, trigger, scope) => {
-      calls.push({ trigger, scope })
-    })
-    assert.equal(calls.length, 0)
-    await processWebhookScans(DEFAULT_CONFIG, 2_010, async (_config, trigger, scope) => {
-      calls.push({ trigger, scope })
-    })
-    assert.deepEqual(calls, [
-      { trigger: 'import', scope: { sonarrIds: [13], radarrIds: [], instances: { uhd4k: [12] } } },
-    ])
-  } finally {
-    resetWebhookScanState()
-    resetRuntimeForTests()
-  }
-})
-
 const movie = (id: number, extra: JsonObject = {}) => ({
   id,
   title: `Movie ${id}`,
@@ -592,9 +541,9 @@ async function scopedScan(routes: Record<string, unknown>, config: Config, scope
       onScanFinished: () => {},
     }).run(config, 'manual', scope)
     // Status tags are written after the scan unlocks.
-    await postScanSettled()
+    await scanCoordinator().postScanSettled()
   })
-  assert.equal(getState().error, null)
+  assert.equal(scanCoordinator().statusFields().error, null)
   return calls
 }
 /** Whole-catalog reads among the recorded requests. */
@@ -688,7 +637,7 @@ test('a named title deleted from Sonarr or Radarr loses its results without fail
     delete routes['radarr/api/v3/movie/22']
     const calls = await scopedScan(routes, config, { sonarrIds: [10, 12], radarrIds: [20, 22] })
     assert.deepEqual(catalogReads(calls), [])
-    assert.deepEqual(getState().source_errors, {}, 'A deleted title is no integration error')
+    assert.deepEqual(scanCoordinator().statusFields().source_errors, {}, 'A deleted title is no integration error')
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
   } finally {
     await seedResults([])
@@ -854,9 +803,9 @@ test("a scan's status-tag sync reuses the tags its library load read", async () 
         onScanFinished: () => {},
       }).run(config)
       // Status tags are written after the scan unlocks.
-      await postScanSettled()
+      await scanCoordinator().postScanSettled()
     })
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     assert.equal(
       calls.filter(call => call === 'GET sonarr/api/v3/tag').length,
       1,

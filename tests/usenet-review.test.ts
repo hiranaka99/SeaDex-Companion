@@ -21,7 +21,7 @@ import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
-import { autocheckState } from '../server/scan-state.js'
+import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
 import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../server/types.js'
@@ -1174,7 +1174,6 @@ const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 function storeConfig(t: TestContext, settings: Config): Config {
   const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE]
   const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
-  const schedule = { ...autocheckState }
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)
   t.after(() => {
@@ -1183,7 +1182,7 @@ function storeConfig(t: TestContext, settings: Config): Config {
       if (data) fs.writeFileSync(file, data)
       else fs.rmSync(file, { force: true })
     })
-    Object.assign(autocheckState, schedule)
+    createScanCoordinator()
   })
   return loadConfig()
 }

@@ -112,6 +112,8 @@ function assessSeason(
     ),
   ].slice(0, 10)
   const searchTitles = sceneTitles.length ? { search_titles: sceneTitles } : {}
+  const missingEpisodes =
+    local.missing_episode_count === undefined ? {} : { missing_episode_count: local.missing_episode_count }
   if (!entry) {
     return {
       key: `${source}:item${item.id}:${season}:missing`,
@@ -127,9 +129,11 @@ function assessSeason(
       ...(match ? { season_mapping_ids: match.ids } : {}),
       status: 'missing',
       match_status: 'unmatched',
+      upgrade_available: false,
+      precise_part_ownership: false,
       have: [...localGroups].sort(),
       local_size: local.size || 0,
-      missing_episode_count: local.missing_episode_count,
+      ...missingEpisodes,
       best_group: null,
       best_size: 0,
       releases: [],
@@ -154,7 +158,8 @@ function assessSeason(
     ...(split?.seasons.length ? { split_seasons: split.seasons } : {}),
     have: [...localGroups].sort(),
     match_status: 'matched',
-    missing_episode_count: local.missing_episode_count,
+    upgrade_available: false,
+    ...missingEpisodes,
     library_key: libraryKey,
     mapping_override: Boolean(mappingId),
     season_mapping_override: Boolean(match),
@@ -261,7 +266,7 @@ function assessSeason(
     ...common,
     key: `${source}:${alid}:${season}:${bestGroup}`,
     status,
-    ...(partiallyResolved ? { upgrade_available: !ownsAllBest } : {}),
+    upgrade_available: partiallyResolved && !ownsAllBest,
     best_group: bestGroup,
     best_size: bestSize,
     releases,

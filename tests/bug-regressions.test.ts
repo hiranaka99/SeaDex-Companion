@@ -6,7 +6,7 @@ import type { ResultItem } from '../shared/contracts.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { autoNotifyNew } from '../server/notifications.js'
-import { autocheckState, getState, cancelScan, setState } from '../server/scan-state.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
 import {
   CACHE_FILE,
   CONFIG_FILE,
@@ -32,14 +32,6 @@ import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
 import { loadLocalLibrary } from '../server/library.js'
 import type { SeaDexEntry } from '../server/types.js'
-import {
-  processAutocheck,
-  processWebhookScans,
-  queueWebhookScan,
-  refreshAutocheckSchedule,
-  resetWebhookScanState,
-  startScheduler,
-} from '../server/scheduler.js'
 import { join } from 'node:path'
 import { assessTitle, listedScope, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
@@ -520,10 +512,10 @@ test('scan cancellation aborts scan requests while independent requests remain u
     }).run(DEFAULT_CONFIG)
     await ready
     assert.deepEqual(await api('http://independent.test'), { ok: true })
-    assert.equal(cancelScan(), true)
+    assert.equal(scanCoordinator().cancel(), true)
     await scan
     assert.equal(independentSignal?.aborted, false)
-    assert.equal(getState().cancelled, true)
+    assert.equal(scanCoordinator().statusFields().cancelled, true)
     const controller = new AbortController()
     controller.abort()
     // The caller's signal must survive the timeout wrapper too.
@@ -555,11 +547,11 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
       },
     }).run(DEFAULT_CONFIG)
     await ready
-    cancelScan()
+    scanCoordinator().cancel()
     const start = Date.now()
     await scan
     assert.ok(Date.now() - start < 1000, 'Cancellation should interrupt the 61-second delay')
-    assert.equal(getState().cancelled, true)
+    assert.equal(scanCoordinator().statusFields().cancelled, true)
   } finally {
     globalThis.fetch = original
     resetRuntimeForTests()
@@ -605,7 +597,7 @@ test('after a restart, a full scan shows the saved results until it publishes it
     }).run(DEFAULT_CONFIG)
     try {
       await ready
-      assert.equal(getState().running, true)
+      assert.equal(scanCoordinator().statusFields().running, true)
       assert.deepEqual(
         currentResults().results.map(result => result.title),
         ['Saved 1', 'Saved 2'],
@@ -676,7 +668,7 @@ test('notification failure preserves the completed scan instead of restoring sta
   }).run(DEFAULT_CONFIG)
   assert.deepEqual(committedResults().results, [])
   assert.deepEqual(currentResults().results, [])
-  assert.equal(getState().error, null)
+  assert.equal(scanCoordinator().statusFields().error, null)
   assert.ok(currentResults().last_run)
 })
 
@@ -715,79 +707,6 @@ test('notifications delivered before interruption remain marked as delivered', a
     /Interrupted/,
   )
   assert.deepEqual(saved, ['one'])
-})
-
-test('queued scheduled scans survive restart and clear persistence when absorbed by a webhook scan', async () => {
-  const file = join(DATA_DIR, 'scan_schedule_state.json')
-  await preserveFiles([CONFIG_FILE, file], async () => {
-    resetRuntimeForTests()
-    resetWebhookScanState()
-    writeFileSync(CONFIG_FILE, JSON.stringify(DEFAULT_CONFIG))
-    const now = Date.now() / 1000
-    refreshAutocheckSchedule(DEFAULT_CONFIG, now)
-    setState({ running: true })
-    await processAutocheck(DEFAULT_CONFIG, autocheckState.next!, async () => assert.fail('Must wait for active scan'))
-    assert.equal(JSON.parse(readFileSync(file, 'utf8')).pending, true)
-    resetRuntimeForTests()
-    const timer = startScheduler()
-    clearInterval(timer)
-    assert.equal(autocheckState.pending, true)
-    queueWebhookScan('sonarr', 'SeriesAdd', 1, now)
-    await processWebhookScans(DEFAULT_CONFIG, now + 11, async (_config, trigger, scope) => {
-      assert.equal(trigger, 'scheduled')
-      assert.deepEqual(scope, {})
-    })
-    assert.equal(JSON.parse(readFileSync(file, 'utf8')).pending, false)
-    resetRuntimeForTests()
-    resetWebhookScanState()
-  })
-})
-
-test('schedule changes persist across restarts while an idle disabled schedule stays off the disk', async () => {
-  const file = join(DATA_DIR, 'scan_schedule_state.json')
-  const stored = () => JSON.parse(readFileSync(file, 'utf8'))
-  const neverScan = async () => assert.fail('No scan is due')
-  const restart = (config: typeof DEFAULT_CONFIG) => {
-    writeFileSync(CONFIG_FILE, JSON.stringify(config))
-    resetRuntimeForTests()
-    clearInterval(startScheduler())
-  }
-  const disabled = { ...DEFAULT_CONFIG, scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: false } }
-  const enabled = {
-    ...DEFAULT_CONFIG,
-    scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, enabled: true, mode: 'interval' as const, interval_minutes: 30 },
-  }
-  const edited = { ...enabled, scan_schedule: { ...enabled.scan_schedule, interval_minutes: 90 } }
-  await preserveFiles([CONFIG_FILE, file], async () => {
-    rmSync(file, { force: true })
-    resetRuntimeForTests()
-    resetWebhookScanState()
-    const now = Date.now() / 1000
-
-    await processAutocheck(disabled, now, neverScan)
-    assert.deepEqual(stored(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
-
-    await processAutocheck(enabled, now, neverScan)
-    assert.deepEqual(stored(), {
-      signature: JSON.stringify(enabled.scan_schedule),
-      next: now + 30 * 60,
-      pending: false,
-    })
-
-    await processAutocheck(edited, now, neverScan)
-    assert.deepEqual(stored(), { signature: JSON.stringify(edited.scan_schedule), next: now + 90 * 60, pending: false })
-    restart(edited)
-    assert.equal(autocheckState.next, now + 90 * 60)
-
-    await processAutocheck(disabled, now, neverScan)
-    assert.deepEqual(stored(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
-    restart(disabled)
-    assert.equal(autocheckState.signature, JSON.stringify(disabled.scan_schedule))
-    rmSync(file)
-    for (let tick = 1; tick <= 20; tick += 1) await processAutocheck(disabled, now + tick * 5, neverScan)
-    assert.equal(existsSync(file), false)
-    resetRuntimeForTests()
-  })
 })
 
 test('missing qBittorrent files remain an error at any progress', () => {

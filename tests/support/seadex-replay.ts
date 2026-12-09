@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { assessTitle, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
-import { LEGACY_REASONS, normalizeResults } from '../../server/result-model.js'
+import { finishResults, LEGACY_REASONS } from '../../server/result-model.js'
 import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
 import { VIDEO_FILE, bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
@@ -155,7 +155,7 @@ export interface ReplayOptions {
  * Runs SeaDex catalog entries, as its API returns them (`items` with `expand.trs`), through the scan's catalog
  * reading and title assessment, for a one-title Sonarr library whose season holds every episode. The library item
  * has the series' Sonarr episodes, of every season given, and shows the replayed season.
- * Returns the season's result as saved results serve it, the listing rules it breaks, the library item, and the
+ * Returns the season's result as a scan adds it, the listing rules it breaks, the library item, and the
  * seasons whose episode count was assumed from AniList's.
  */
 export async function replayCatalog(
@@ -183,7 +183,7 @@ export async function replayCatalog(
       episodes,
       seasons: { [options.season]: local },
     }
-    const [result] = normalizeResults(
+    const [result] = finishResults(
       assessTitle({
         item,
         chain,
@@ -236,7 +236,7 @@ export interface TitleReplayOptions {
  * Runs SeaDex catalog entries through the scan's title assessment for a Sonarr title as the library reads it: every
  * season it shows, from its Sonarr episode list, against AniList's chain as a scan fetches it. Which AniList entries
  * each season takes is the season layout's to decide, so a replay of the whole title checks the alignment too.
- * Returns every season's result as saved results serve it, the listing rules they break, the library item and the
+ * Returns every season's result as a scan adds them, the listing rules they break, the library item and the
  * chain.
  */
 export async function replayTitle(
@@ -263,7 +263,7 @@ export async function replayTitle(
     seasons: Object.fromEntries(shown.map(season => [season, heldSeason(episodes, season, own)])),
   }
   const chain = options.chain.map((parts, index) => chainSeason(index + 1, parts))
-  const results = normalizeResults(
+  const results = finishResults(
     assessTitle({
       item,
       chain,
@@ -295,8 +295,8 @@ export interface SplitReplayOptions {
 }
 
 /**
- * Runs one SeaDex entry through the scan's assessment as a title whose Sonarr seasons split it, and normalizes and
- * links the split seasons the way saved results are served. The split seasons are the title's Sonarr seasons, their
+ * Runs one SeaDex entry through the scan's assessment as a title whose Sonarr seasons split it, and finishes the
+ * results, linking the split seasons, as a scan does. The split seasons are the title's Sonarr seasons, their
  * episodes numbered in order. Returns every split season's result, the listing rules each breaks, and the library item.
  */
 export async function replaySplitCatalog(
@@ -320,7 +320,7 @@ export async function replaySplitCatalog(
       parts: [{ id: options.alid, episodeCount: total }],
     },
   ]
-  const results = normalizeResults(
+  const results = finishResults(
     assessTitle({
       item,
       chain,
@@ -440,7 +440,7 @@ export async function replayCase(
  * scope reads as one SeaDex lists none for.
  */
 export function partListing(result: ResultItem): string[] {
-  // The release details say it the same way (`unavailableText` in frontend/src/release-status.ts).
+  // The release details say it the same way (`partUnavailable` in frontend/src/season-summary.ts).
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
     LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
   return [

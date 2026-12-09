@@ -1,6 +1,7 @@
-// The release actions of one card: everything its release rows show about sending their releases, and every
-// action they offer. The card creates one store, feeds it the card's seasons, configuration and whether Details is
-// open (`sync`), and renders its snapshot; the views send commands and never derive a send themselves.
+// The release actions of one card: everything its release rows show about sending their releases, every action they
+// offer, and what the card says of its seasons and of the title as a whole (`season-summary.ts`, `title-summary.ts`).
+// The card creates one store, feeds it the card's seasons, configuration and whether Details is open (`sync`), and
+// renders its snapshot; the views send commands and never derive a send themselves.
 //
 // The store reaches the outside world only through `ReleaseActionsPorts`: the single review and send, Usenet
 // availability, download progress and controls, the title file manifests, and the card itself. The browser's adapter
@@ -36,8 +37,7 @@ import {
   type DownloadEntry,
 } from './download-entry.js'
 import { currentDownloadAssociations, type DownloadsBySeason } from './download-store.js'
-import type { ReleasePart } from './release-status.js'
-import { partStatus, seasonStatus } from '../../shared/season-status.js'
+import type { PreciseKind, Reading } from '../../shared/season-status.js'
 import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
 import type { AnyRelease } from '../../shared/contracts.js'
@@ -67,6 +67,8 @@ import {
   type UsenetInfo,
 } from './usenet-review.js'
 import { formatBytes, sameValues, seasonLabel, sizeDelta } from './utils.js'
+import { seasonSummary, type PartReleases, type SeasonSummary } from './season-summary.js'
+import { titleSummary, type TitleSummary } from './title-summary.js'
 
 /**
  * A value worked out from one release alone, kept with the release object. A card's releases are never changed in
@@ -600,14 +602,23 @@ export type Command =
 export type Dispatch = (command: Command) => Promise<boolean>
 
 export interface CardSnapshot {
-  /** All a closed card shows: downloads still worth showing, and the one a control is running on. */
+  /** The downloads still worth showing, and the one a control is running on. */
   downloads: { active: DownloadEntry[]; busy: string | null }
+  /**
+   * Each season's summary by result key, which its badge shows, built for a closed card too. A season whose result did
+   * not change keeps its summary object, and its view in `details` carries the same one.
+   */
+  seasons: Record<string, SeasonSummary>
+  /** The title's summary, which the card and the top of Release details show; built once for each set of seasons. */
+  title: TitleSummary
   /** Null until Details first opens. Closing Details keeps the view last built, as it was but without its prompt, for
    * the way out. */
   details: { seasons: Record<string, SeasonView> } | null
 }
 
 export interface SeasonView {
+  /** What the season says of itself: its status, parts, wording, ignore rules, match and links. */
+  summary: SeasonSummary
   /** The last Usenet refresh of this season failed; last-known answers stay shown. */
   availabilityError: string | null
   /** Releases with a download still running, whose rows open on their own. */
@@ -1532,6 +1543,29 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       failures.get(sendKey({ key: item.key, release: index })),
     ]),
   ]
+  /** Each season result's summary. A result is never changed once made, so its summary never needs building again. */
+  const summaries = new WeakMap<ResultItem, SeasonSummary>()
+  const summaryOf = (item: ResultItem): SeasonSummary => {
+    let summary = summaries.get(item)
+    if (!summary) summaries.set(item, (summary = seasonSummary(item)))
+    return summary
+  }
+  /** The card's summaries by season key, for the seasons it was built from. */
+  let summarized: { seasons: readonly ResultItem[]; byKey: Record<string, SeasonSummary> } | null = null
+  const seasonSummaries = () => {
+    const { seasons } = inputs.group
+    if (summarized?.seasons !== seasons)
+      summarized = { seasons, byKey: Object.fromEntries(seasons.map(item => [item.key, summaryOf(item)])) }
+    return summarized.byKey
+  }
+  /** The title's summary, for the seasons it was built from. */
+  let titled: { group: GroupedCard; seasons: readonly ResultItem[]; summary: TitleSummary } | null = null
+  const titleOf = () => {
+    const { group } = inputs
+    if (titled?.seasons !== group.seasons || titled.group.arr !== group.arr)
+      titled = { group, seasons: group.seasons, summary: titleSummary(group) }
+    return titled.summary
+  }
   /** Each season's view as last built, with the inputs it was built from. */
   const seasonViews = new Map<string, { inputs: unknown[]; view: SeasonView }>()
   const seasonView = (item: ResultItem, entries: SeasonDownloads): SeasonView => {
@@ -1564,11 +1598,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     // One leading release per season or cour, preferring one that can actually be sent.
     const recommended = recommendedReleases(item, canSend)
     // An upgrade that only exists on a private tracker: the summary says so up front.
-    const manualOnly = (releases: ReleasePart['releases'], part?: ReleasePart) => {
+    const manualOnly = (releases: PartReleases, reading: Reading<PreciseKind>) => {
       const wanted = releases.filter(({ release }) => !releaseOwned(release))
       return (
         send.mode === 'torrent_only' &&
-        (part ? partStatus(item, part) : seasonStatus(item)).precise.kind === 'upgrade' &&
+        reading.kind === 'upgrade' &&
         wanted.length > 0 &&
         wanted.every(({ release }) => !send.release(item, release, undefined).torrent.open)
       )
@@ -1576,17 +1610,17 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     // Worked out once for the season; every row reads its own part from them.
     const parts = seasonParts(item)
     const partsByKey = new Map(parts.map(part => [part.key, part]))
-    const namedParts = parts.filter(part => part.key)
-    const unnamed = parts.find(part => !part.key)
+    const summary = summaryOf(item)
     return {
+      summary,
       availabilityError: seasonAvailability?.error ?? null,
       activeReleases: Object.entries(entries)
         .filter(([, transfers]) => transfers.some(transfer => transfer.phase !== 'complete'))
         .map(([index]) => Number(index)),
       sendable: item.releases.some(canSend),
       manualOnly: {
-        season: !namedParts.length && !!unnamed && manualOnly(unnamed.releases),
-        byPart: Object.fromEntries(namedParts.map(part => [part.key, manualOnly(part.releases, part)])),
+        season: !summary.split && manualOnly(summary.releases, summary.reading),
+        byPart: Object.fromEntries(summary.namedParts.map(part => [part.key, manualOnly(part.releases, part.reading)])),
       },
       rows: item.releases.map((_, index) =>
         buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || [], partsByKey),
@@ -1617,6 +1651,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const { active } = current
     snapshot = {
       downloads: { active, busy },
+      seasons: seasonSummaries(),
+      title: titleOf(),
       details: detailsOpen ? (details = buildDetails()) : details,
     }
     return snapshot

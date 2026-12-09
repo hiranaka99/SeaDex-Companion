@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService } from '../server/scan.js'
 import { currentResults } from '../server/current-results.js'
-import { getState, setState } from '../server/scan-state.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
@@ -229,7 +229,7 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
       candidate.torrent_files = [{ hash, files: candidate.source_files! }]
       sources.set(id, seadexEntry([candidate], { url: `https://seadex.moe/${id}` }))
     }
-    setState({ running: false, error: null })
+    createScanCoordinator()
     await seedResults([])
     await createScanService({
       localItems: async () => [item],
@@ -241,7 +241,7 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
       recordScanHistory: async (comparison, at) => buildScanHistoryEntry(comparison, at),
     }).run(DEFAULT_CONFIG)
     const results = currentResults().results
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     assert.equal(results.length, 17)
     assert.equal(groupResults(libraryResults(results)).length, 1)
     assert.ok(results.every(result => result.match_status === 'matched' && result.status === 'upgrade'))

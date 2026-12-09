@@ -34,12 +34,6 @@ interface StatusAsked {
   changing: boolean
 }
 
-/** Shows a change to the results at once and makes it on the server: `changeResults` of `useLibraryData`. */
-export type ChangeResults = <T extends ResultsMutation>(
-  patch: (results: ResultItem[]) => ResultItem[],
-  send: () => Promise<T>,
-) => Promise<T>
-
 /**
  * Server state the whole app reads: scan status (one subscriber of the status store, `status-store.ts`),
  * scan results (reloaded when their revision changes) and configuration. All three are asked for together on mount;

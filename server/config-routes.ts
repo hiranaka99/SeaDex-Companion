@@ -7,8 +7,7 @@ import { readJson, sendJson } from './http-response.js'
 import { arrScopeOptions, isArrService } from './integration-tests.js'
 import { LOG_LINES_KEPT, recentLog } from './logging.js'
 import { route, type Route } from './router.js'
-import { getState } from './scan-state.js'
-import { scansIdle } from './scan.js'
+import { scanCoordinator } from './scan-coordinator.js'
 import { downloadJobs } from './download-jobs.js'
 import { requestRestart } from './lifecycle.js'
 import { checkForUpdates, installUpdate, updateStatus } from './updates.js'
@@ -50,7 +49,7 @@ export const configRoutes: Route[] = [
   }),
   route('POST', '/api/arr-tags/remove', async ({ response }) => {
     // The last scan may still be writing its status tags, and a scan may start while they finish.
-    if (!(await scansIdle()))
+    if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
     const result = await removeArrTags(readOnlyConfig())
     const failed = Object.entries(result.errors)
@@ -64,10 +63,11 @@ export const configRoutes: Route[] = [
   route('GET', '/api/update-check', async ({ response }) => sendJson(response, 200, await checkForUpdates())),
   route('GET', '/api/update/status', ({ response }) => sendJson(response, 200, updateStatus())),
   route('POST', '/api/update/install', async ({ response }) => {
-    if (getState().running) throw new HttpError(409, 'Wait for the current scan to finish before updating')
+    if (scanCoordinator().scanning()) throw new HttpError(409, 'Wait for the current scan to finish before updating')
     if (downloadJobs.active()) throw new HttpError(409, 'Wait for the bulk download to finish before updating')
     // The restart would cut off the last scan's status tags and notifications, and a scan may start meanwhile.
-    if (!(await scansIdle())) throw new HttpError(409, 'Wait for the current scan to finish before updating')
+    if (!(await scanCoordinator().idle()))
+      throw new HttpError(409, 'Wait for the current scan to finish before updating')
     const { version } = await installUpdate()
     // Restart only after the browser has the answer; it then waits for the new version.
     response.once('finish', () => setTimeout(requestRestart, 250))

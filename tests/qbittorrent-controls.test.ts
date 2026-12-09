@@ -7,7 +7,6 @@ import { DATA_DIR } from '../server/paths.js'
 import { qbAddTorrent, qbControlTorrents, QbittorrentAmbiguousError } from '../server/qbittorrent.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { partRecord } from './support/results.js'
-import { resetWebhookScanState } from '../server/scheduler.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 
 import { testIntegration } from '../server/integration-tests.js'
@@ -15,7 +14,6 @@ import { wantedParts, type RecommendationSeason } from '../shared/download-plan.
 
 beforeEach(() => {
   resetRuntimeForTests()
-  resetWebhookScanState()
   if (existsSync(join(DATA_DIR, 'scan_schedule_state.json'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json'))
   if (existsSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))
 })

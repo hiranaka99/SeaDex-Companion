@@ -15,7 +15,7 @@ import { buildScanHistoryEntry } from '../server/history.js'
 import type { ScanComparison } from '../server/scan-comparison.js'
 import { describeReleaseChanges } from '../shared/release-changes.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
-import { getState } from '../server/scan-state.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, wantedParts } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
@@ -915,7 +915,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   }
   const scan = async (changes: Partial<Config> = {}, scope: ScanScope = {}) => {
     await service.run({ ...config, ...changes }, 'manual', scope)
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     saves.push({ baseline, assessment: loadResultSettings().settings?.assessment })
     return {
       ...saves.at(-1),

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { nextScanTime } from '../shared/scan-schedule.js'
 import { releaseIdentity } from '../shared/releases.js'
+import { resultItem } from './support/season-result.js'
 
 // The acquisition ledger resolves its files when server/paths loads: those modules must load
 // after DATA_DIR is set, so they cannot be static imports. Skip the override when the suite
@@ -19,7 +20,7 @@ const { DATA_DIR, DOWNLOAD_RECORDS_FILE, OWNED_TORRENTS_FILE } = await import('.
 const { addDownloadRecord, downloadRecords, downloadRows, migrateOwnedDownloads, resetOwnedRuntime } =
   await import('../server/download-store.js')
 const { findAcquisitionRecord } = await import('./support/ledger.js')
-const { setState } = await import('../server/scan-state.js')
+const { scanCoordinator } = await import('../server/scan-coordinator.js')
 const { beginScanResults, discardScanResults, resultsRevision } = await import('../server/current-results.js')
 
 const LEDGER_FILE = join(DATA_DIR, 'owned_downloads.json')
@@ -215,11 +216,11 @@ test('a damaged acquisition ledger starts empty instead of failing requests', ()
 
 test('result revisions change for new results but stay stable for status-only updates', () => {
   const scan = beginScanResults(() => false)
-  scan.add([{ key: 'first' }])
+  scan.add([resultItem({ key: 'first' })])
   const revision = resultsRevision()
-  setState({ message: 'Still idle' })
+  scanCoordinator().clearProgress()
   assert.equal(resultsRevision(), revision)
-  scan.add([{ key: 'second' }])
+  scan.add([resultItem({ key: 'second' })])
   assert.notEqual(resultsRevision(), revision)
   discardScanResults()
 })
