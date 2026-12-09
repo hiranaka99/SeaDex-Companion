@@ -1,5 +1,5 @@
 import { Suspense, useLayoutEffect, useRef, type RefObject } from 'react'
-import { type GroupedCard, type ResultItem } from '../types'
+import { type GroupedCard } from '../types'
 import { detailsSeasonName } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import { buttonBase, cx } from '../styles'
@@ -12,6 +12,7 @@ import { type groupReleaseChanges, presentReleaseChange } from '../release-chang
 import ReleaseChangeLine from './ReleaseChangeLine'
 import type { CardSnapshot, Dispatch } from '../release-actions'
 import type { TitleSummary, TitleWalk } from '../title-summary'
+import { useResultsEdits } from '../useResultsEdits'
 
 /** AniList's `large` cover size; the attributes reserve the 2:3 poster frame before the image arrives. */
 export const POSTER_WIDTH = 230
@@ -79,23 +80,17 @@ interface Props {
   /** What the library says of the title: its headline, facts, the seasons its button walks and those that open. */
   summary: TitleSummary
   unseenChanges: ReturnType<typeof groupReleaseChanges>
-  reviewingChanges: boolean
-  onReviewChanges: (ids: string[]) => Promise<void>
   details: CardSnapshot['details']
   /** The season a season badge opened Details on: it mounts expanded and is in view from the first frame. */
   initialSeasonIndex: number | null
   dispatch: Dispatch
-  ruleBusy: string
-  /** Stable, as is `onCorrectMatch`: the seasons get them as they are, so a season whose view is unchanged skips its render. */
-  onToggleExclusion: (season: ResultItem, part: string, excluded: boolean) => void
-  /** Opens manual matching for one season, or for the whole title when given none. */
-  onCorrectMatch: (season: ResultItem | null) => void
 }
 
 /**
  * A title's Release details: the dialog a card opens, with the release overview, the facts behind it, the seasons
  * waiting on a decision and the title's links. It lays out the title's summary and its seasons' views from the card's
- * store and derives none of them; a card mounts it only while open.
+ * store and derives none of them; a card mounts it only while open. Its edits that change results (marking changes
+ * reviewed, correcting the match) are commands to the library's results edits.
  */
 export default function TitleDetails({
   group,
@@ -105,15 +100,11 @@ export default function TitleDetails({
   onClose,
   summary,
   unseenChanges,
-  reviewingChanges,
-  onReviewChanges,
   details,
   initialSeasonIndex,
   dispatch,
-  ruleBusy,
-  onToggleExclusion,
-  onCorrectMatch,
 }: Props) {
+  const [reviewingChanges, sendEdit] = useResultsEdits(edits => edits.reviewing)
   const seasonCount = group.seasons.length
   const { overview, facts, walk } = summary
   const sectionId = (index: number) => detailsSectionId(titleId, index)
@@ -208,7 +199,7 @@ export default function TitleDetails({
                       titleLink,
                       'cursor-pointer text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-60',
                     )}
-                    onClick={() => onCorrectMatch(null)}
+                    onClick={() => void sendEdit({ type: 'correct-match', card: group.key, season: null })}
                     {...preloadOnIntent(MappingDialog.preload)}
                     disabled={!group.seasons[0]?.library_key}
                     aria-describedby={!group.seasons[0]?.library_key ? `${titleId}-match-hint` : undefined}
@@ -298,7 +289,7 @@ export default function TitleDetails({
                         'mt-3 min-h-11 border-line bg-panel px-3 text-xs text-accent-bright hover:bg-panel-raised',
                       )}
                       disabled={reviewingChanges}
-                      onClick={() => void onReviewChanges(changeIds)}
+                      onClick={() => void sendEdit({ type: 'review', ids: changeIds })}
                     >
                       <Icon name="check" size={15} />
                       {reviewingChanges ? 'Marking reviewed…' : 'Mark reviewed'}
@@ -324,9 +315,6 @@ export default function TitleDetails({
                       r={season}
                       view={seasonView}
                       dispatch={dispatch}
-                      ruleBusy={ruleBusy}
-                      onToggleExclusion={onToggleExclusion}
-                      onCorrectMatch={onCorrectMatch}
                     />
                   )
                 })}

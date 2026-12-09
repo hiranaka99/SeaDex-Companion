@@ -3,6 +3,8 @@ import type { ResultItem } from '../types'
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
 import type { IgnoreRule, PartReleases, SummaryLink } from '../season-summary'
+import { cardKey } from '../../../shared/ids'
+import { useResultsEdits } from '../useResultsEdits'
 import Icon from './Icons'
 import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
@@ -53,12 +55,8 @@ interface Props {
   r: ResultItem
   /** The season's summary, availability state and each release row, from the card's release actions. */
   view: SeasonView
+  /** Stable, so a season whose view did not change skips the render. */
   dispatch: Dispatch
-  ruleBusy: string
-  /** Stable, like every callback here, so a season whose view did not change skips the render. */
-  onToggleExclusion: (season: ResultItem, part: string, excluded: boolean) => void
-  /** Opens manual matching for this season, or for the whole title when given none. */
-  onCorrectMatch: (season: ResultItem | null) => void
   /**
    * Starts expanded, its contents mounted on the first frame: the only season of a title, or one that needs a decision.
    * Later changes never collapse it. A collapsed season mounts its contents only once it opens.
@@ -68,18 +66,13 @@ interface Props {
 
 /**
  * One season of a title's Release details. Memoized: the card's release actions keep a season's view while nothing it
- * shows changed, so a Torrent/Usenet pick or a live update of another season does not render this one again.
+ * shows changed, so a Torrent/Usenet pick or a live update of another season does not render this one again. Its
+ * ignore rules and match corrections are commands to the library's results edits, which it renders again for only
+ * when an ignore rule starts or stops being on its way.
  */
-export default memo(function DetailsSeason({
-  sectionId,
-  r,
-  view,
-  dispatch,
-  ruleBusy,
-  onToggleExclusion,
-  onCorrectMatch,
-  defaultOpen,
-}: Props) {
+export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defaultOpen }: Props) {
+  // Every rule and match control waits while an ignore rule is on its way.
+  const [ruleBusy, sendEdit] = useResultsEdits(edits => edits.ignoring !== null)
   const [initiallyOpen] = useState(defaultOpen)
   const { summary } = view
   const { split, name: seasonName, reading: precise, match } = summary
@@ -109,8 +102,8 @@ export default memo(function DetailsSeason({
           aria-pressed={excluded}
           aria-label={`Ignore ${name} for bulk downloads and notifications`}
           aria-describedby={blockedReason ? `${sectionId}-rule-${part || 'season'}` : undefined}
-          disabled={Boolean(blockedReason) || Boolean(ruleBusy)}
-          onClick={() => onToggleExclusion(r, part, !excluded)}
+          disabled={Boolean(blockedReason) || ruleBusy}
+          onClick={() => void sendEdit({ type: 'ignore', season: r, part, ignored: !excluded })}
         >
           <Icon name="ban" size={15} />
           {excluded ? `${name} ignored for bulk` : `Ignore ${name} for bulk`}
@@ -241,8 +234,10 @@ export default memo(function DetailsSeason({
                   buttonBase,
                   'mt-3 min-h-11 border-transparent bg-accent px-3 text-xs text-on-accent enabled:hover:bg-accent-bright',
                 )}
-                disabled={Boolean(match.blocked) || Boolean(ruleBusy)}
-                onClick={() => onCorrectMatch(match.season ? r : null)}
+                disabled={Boolean(match.blocked) || ruleBusy}
+                onClick={() =>
+                  void sendEdit({ type: 'correct-match', card: cardKey(r), season: match.season ? r : null })
+                }
                 aria-label={match.review.label}
               >
                 <Icon name="search" size={15} />
@@ -335,8 +330,8 @@ export default memo(function DetailsSeason({
                   buttonBase,
                   'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink',
                 )}
-                disabled={Boolean(match.blocked) || Boolean(ruleBusy)}
-                onClick={() => onCorrectMatch(r)}
+                disabled={Boolean(match.blocked) || ruleBusy}
+                onClick={() => void sendEdit({ type: 'correct-match', card: cardKey(r), season: r })}
                 aria-label={match.correct.label}
               >
                 <Icon name="refresh" size={15} />
