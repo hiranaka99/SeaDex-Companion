@@ -323,13 +323,13 @@ export function createLiveEvents(
     closeStream()
     role = 'follower'
     leaderId = leader
-    heardAt = Date.now()
+    heardAt = page.now()
     setConnected(streamConnected)
     tellInterests()
   }
   const tick = () => {
     if (role === 'leader') post({ type: 'leader', from: id, connected })
-    else if (role === 'follower' && Date.now() - heardAt > leaderTimeoutMs) elect()
+    else if (role === 'follower' && page.now() - heardAt > leaderTimeoutMs) elect()
   }
   const receive = (message: LiveMessage) => {
     switch (message.type) {
@@ -346,14 +346,14 @@ export function createLiveEvents(
         } else if (role === 'electing') follow(message.from, message.connected)
         else if (role === 'follower') {
           if (message.from === leaderId) {
-            heardAt = Date.now()
+            heardAt = page.now()
             setConnected(message.connected)
           } else if (leaderId === null || message.from < leaderId) follow(message.from, message.connected)
         }
         return
       case 'event':
         if (role !== 'follower' || message.from !== leaderId) return
-        heardAt = Date.now()
+        heardAt = page.now()
         if (message.lastEventId) lastEventId = message.lastEventId
         deliver(message.name, message.data)
         return

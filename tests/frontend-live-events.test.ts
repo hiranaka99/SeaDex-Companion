@@ -427,6 +427,68 @@ test('a leader that falls silent without a word is replaced once its silence out
   }
 })
 
+test("a follower tells its leader went silent by its page's clock", async () => {
+  // Two tabs on pages whose timers and clocks run only as the test says, over a channel of their own.
+  const endpoints = new Set<{ cut: boolean; listener: ((event: MessageEvent) => void) | null }>()
+  const tab = () => {
+    const endpoint = { cut: false, listener: null as ((event: MessageEvent) => void) | null }
+    const page = fakePage()
+    const opened: FakeEventSource[] = []
+    const events = createLiveEvents(
+      url => {
+        const source = new FakeEventSource(url)
+        opened.push(source)
+        return source
+      },
+      {
+        page: page.page,
+        electionMs: 150,
+        beaconMs: 1000,
+        leaderTimeoutMs: 3000,
+        channel: () => {
+          endpoints.add(endpoint)
+          return {
+            postMessage: (data: unknown) => {
+              if (endpoint.cut) return
+              for (const other of endpoints)
+                if (other !== endpoint && !other.cut)
+                  queueMicrotask(() => other.listener?.(new MessageEvent('message', { data })))
+            },
+            set onmessage(listener: ((event: MessageEvent) => void) | null) {
+              endpoint.listener = listener
+            },
+            close: () => void endpoints.delete(endpoint),
+          }
+        },
+      },
+    )
+    const stop = events.subscribe('status', () => undefined)
+    return { page, opened, stop, crash: () => (endpoint.cut = true) }
+  }
+  const leader = tab()
+  leader.page.run(150)
+  assert.equal(leader.opened.length, 1, 'the only tab leads')
+  const follower = tab()
+  await settle()
+  assert.equal(follower.opened.length, 0, 'a second tab follows the leader that answered its claim')
+  try {
+    leader.crash()
+    follower.page.advance(3000)
+    follower.page.run(1000)
+    await settle()
+    assert.ok(!follower.page.delays().includes(150), 'a leader silent for no longer than the timeout is still followed')
+
+    follower.page.advance(1)
+    follower.page.run(1000)
+    await settle()
+    follower.page.run(150)
+    assert.equal(follower.opened.length, 1, 'one silent for longer is replaced')
+  } finally {
+    leader.stop()
+    follower.stop()
+  }
+})
+
 test("a follower's interest in an opt-in event reaches the leader's stream, and leaves it with the follower", async () => {
   const { tabs, open, leader } = fakeTabs(2, ['line'])
   const { stop } = followStatus(tabs)

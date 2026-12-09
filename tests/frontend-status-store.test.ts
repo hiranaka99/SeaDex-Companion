@@ -186,3 +186,109 @@ test('a bulk job started in another tab is followed, with nothing else following
   assert.deepEqual(seen, ['earlier-job:true', 'other-tab-job:false'], 'and shown')
   assert.ok(page.delays().includes(700), 'and followed until it finishes')
 })
+
+test('while polling during a scan, a slow results read is never dropped by the polls meanwhile, and at most one starts every ten seconds', async t => {
+  let clock = 0
+  let revision = 0
+  const { page, events } = fakeLiveEvents({ eventSource: false })
+  const statuses = createStatusStore({
+    events,
+    page: page.page,
+    // Every status of the scan names results newer than the last.
+    read: async () => idleStatus({ running: true, message: 'Scanning', results_revision: `r${++revision}` }),
+  })
+  // As the library takes the status: each read it notes is a generation of its own, and a results read keeps its
+  // answer only while its generation is the latest. It reads the results at most every ten seconds during a scan.
+  let generation = 0
+  let loaded: string | undefined
+  let loadedAt = -Infinity
+  const started: string[] = []
+  const shown: string[] = []
+  const answers: (() => void)[] = []
+  t.after(
+    statuses.subscribeStatus<number>({
+      asking: () => ++generation,
+      take: async (status, asked) => {
+        if (asked !== generation) return
+        if (status.results_revision === loaded || clock - loadedAt < 10_000) return
+        started.push(status.results_revision!)
+        await new Promise<void>(resolve => answers.push(resolve))
+        if (asked !== generation) return
+        loaded = status.results_revision
+        loadedAt = clock
+        shown.push(status.results_revision!)
+      },
+    }),
+  )
+  const poll = async () => {
+    clock += 1500
+    page.run(1500)
+    await settle()
+  }
+  await settle()
+  assert.deepEqual(started, ['r1'], 'the first status names results not read yet')
+
+  // The results read outlasts several polls of the running scan.
+  for (let polls = 0; polls < 3; polls++) await poll()
+  assert.deepEqual(started, ['r1'], 'the polls meanwhile start no other results read')
+  answers.shift()!()
+  await settle()
+  assert.deepEqual(shown, ['r1'], 'and the results read on its way is taken')
+
+  // Polls go on at the scan's pace; the results are read again only once ten seconds have passed since they were.
+  const readAt = clock
+  while (clock + 1500 - readAt < 10_000) {
+    await poll()
+    assert.deepEqual(started, ['r1'], `no results read starts ${clock - readAt} ms after the last`)
+  }
+  await poll()
+  assert.equal(started.length, 2, 'one more starts once ten seconds have passed')
+  for (let polls = 0; polls < 3; polls++) await poll()
+  answers.shift()!()
+  await settle()
+  assert.equal(started.length, 2, 'and no other starts while it is on its way')
+  assert.deepEqual(shown, ['r1', started[1]], 'which is taken in turn')
+})
+
+test('a subscriber still taking a status as a read is asked notes as its failure is handed over, and is not told while it still takes one', async t => {
+  // The first read answers a running scan; each later one fails when the test says.
+  let answered = false
+  const failing: ((error: Error) => void)[] = []
+  const { page, events } = fakeLiveEvents({ eventSource: false })
+  const statuses = createStatusStore({
+    events,
+    page: page.page,
+    read: () => {
+      if (answered) return new Promise<Status>((_, reject) => failing.push(reject))
+      answered = true
+      return Promise.resolve(idleStatus({ running: true }))
+    },
+  })
+  let asks = 0
+  const failures: [string, number][] = []
+  const releases: (() => void)[] = []
+  t.after(
+    statuses.subscribeStatus<number>({
+      asking: () => ++asks,
+      take: () => new Promise<void>(resolve => releases.push(resolve)),
+      failed: (error, asked) => void failures.push([(error as Error).message, asked]),
+    }),
+  )
+  await settle()
+  assert.equal(asks, 1)
+
+  page.run(1500)
+  await settle()
+  assert.equal(asks, 1, 'a read asked while the subscriber takes a status notes nothing then')
+  failing.shift()!(new Error('still taking'))
+  await settle()
+  assert.deepEqual(failures, [], 'nor is it told of the failure while it still takes that status')
+
+  page.run(3000)
+  await settle()
+  releases.shift()!()
+  await settle()
+  failing.shift()!(new Error('taken by now'))
+  await settle()
+  assert.deepEqual(failures, [['taken by now', 2]], 'once it took it, it notes as the failure is handed over')
+})

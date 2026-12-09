@@ -17,8 +17,9 @@ const statusPollDelay = (polled: Status): number =>
 /** What one subscriber does with each status. `T` is what it notes as a status is asked for, handed back with it. */
 export interface StatusSubscriber<T = undefined> {
   /**
-   * Notes what a status is to be compared with: as a read is asked, for each subscriber subscribed then, and otherwise
-   * as the status is handed over, as for an event.
+   * Notes what a status is to be compared with: as a read is asked, for each subscriber subscribed and not still taking
+   * a status then, and otherwise as the status is handed over, as for an event. Since a subscriber is never asked to
+   * note while it takes a status, noting may drop what it does with the last one, as the library drops its results read.
    */
   asking?(): T
   /**
@@ -26,7 +27,10 @@ export interface StatusSubscriber<T = undefined> {
    * the statuses that arrive wait, and only the latest of them is handed over once it settles.
    */
   take(status: Status, asked: T): unknown
-  /** Takes a failed read, with what this subscriber noted as it was asked. */
+  /**
+   * Takes a failed read, with what this subscriber noted as it was asked, or as the failure is handed over when it was
+   * still taking a status then. One still taking a status as the read fails is not told: the read is tried again.
+   */
   failed?(error: unknown, asked: T): void
 }
 
@@ -70,17 +74,23 @@ interface Taker {
   taking: boolean
 }
 
+/**
+ * What each subscriber that notes noted as a read was asked; null for one still taking a status then, which notes as
+ * the read's answer or failure is handed over.
+ */
+type ReadAsked = Map<Taker, { value: unknown } | null>
+
 /** A status read's answer, with what each subscriber noted as it was asked. */
 interface StatusRead {
   polled: Status
-  asked: Map<Taker, unknown>
+  asked: ReadAsked
 }
 
 /** A status read that failed, with what each subscriber noted as it was asked. */
 class StatusReadFailure {
   constructor(
     readonly error: unknown,
-    readonly asked: Map<Taker, unknown>,
+    readonly asked: ReadAsked,
   ) {}
 }
 
@@ -141,7 +151,7 @@ export function createStatusStore({
   }
 
   /** Takes a status a read answered (with what each subscriber noted as it was asked) or an event carried. */
-  function deliver(status: Status, asked?: Map<Taker, unknown>): void {
+  function deliver(status: Status, asked?: ReadAsked): void {
     setUpdatedAt(new Date())
     for (const observer of [...observers]) {
       try {
@@ -151,7 +161,7 @@ export function createStatusStore({
       }
     }
     for (const taker of [...takers]) {
-      taker.waiting = { polled: status, asked: asked?.has(taker) ? { value: asked.get(taker) } : undefined }
+      taker.waiting = { polled: status, asked: asked?.get(taker) ?? undefined }
       takeWaiting(taker)
     }
   }
@@ -160,10 +170,12 @@ export function createStatusStore({
     return followLiveTopic<StatusRead, 'status'>(
       {
         events: ['status'],
-        // Each read carries what its subscribers noted as it began to its own answer or failure.
+        // Each read carries what its subscribers noted as it began to its own answer or failure. One still taking a
+        // status notes later: polls go on while the library reads its results, and noting would drop that read.
         read: async () => {
-          const asked = new Map<Taker, unknown>()
-          for (const taker of takers) if (taker.subscriber.asking) asked.set(taker, taker.subscriber.asking())
+          const asked: ReadAsked = new Map()
+          for (const taker of takers)
+            if (taker.subscriber.asking) asked.set(taker, taker.taking ? null : { value: taker.subscriber.asking() })
           try {
             return { polled: await read(), asked }
           } catch (error) {
@@ -178,14 +190,14 @@ export function createStatusStore({
         // A read that could not note what it asks has nothing to compare a later answer with, so it is not tried again.
         failed: failure => {
           if (!(failure instanceof StatusReadFailure)) return null
-          for (const [taker, asked] of failure.asked)
-            if (takers.has(taker)) {
-              try {
-                taker.subscriber.failed?.(failure.error, asked)
-              } catch {
-                /* the read is still tried again */
-              }
+          for (const [taker, asked] of failure.asked) {
+            if (!takers.has(taker) || (!asked && taker.taking)) continue
+            try {
+              taker.subscriber.failed?.(failure.error, asked ? asked.value : taker.subscriber.asking?.())
+            } catch {
+              /* the read is still tried again */
             }
+          }
           return POLL_RETRY_MS
         },
       },

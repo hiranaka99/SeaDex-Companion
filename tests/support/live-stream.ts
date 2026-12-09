@@ -17,10 +17,11 @@ interface FakeTimer {
 }
 
 /**
- * A stand-in page: its timers wait until the test runs them, and the test hides, shows, closes and reopens it, telling
- * its listeners as the browser does. A page with `running` time also runs each timer once its delay has really passed,
- * as tabs that elect a leader over a real channel need; the test can still run one sooner. A page starts `hidden` as
- * a tab opened in the background does.
+ * A stand-in page: its timers wait until the test runs them, its clock moves only as the test advances it, and the
+ * test hides, shows, closes and reopens it, telling its listeners as the browser does. A page with `running` time also
+ * runs each timer once its delay has really passed, and its clock moves with the real one too, as tabs that elect a
+ * leader over a real channel need; the test can still run a timer sooner or move the clock on. A page starts `hidden`
+ * as a tab opened in the background does.
  */
 export function fakePage({ hidden = false, running = false }: { hidden?: boolean; running?: boolean } = {}) {
   const timers = new Map<number, FakeTimer>()
@@ -29,6 +30,9 @@ export function fakePage({ hidden = false, running = false }: { hidden?: boolean
   const shows = new Set<() => void>()
   let next = 0
   let isHidden = hidden
+  /** How far the test moved the clock on; a running page adds the real time passed. */
+  let advanced = 0
+  const started = Date.now()
 
   const clear = (id: unknown) => {
     const timer = timers.get(id as number)
@@ -62,6 +66,7 @@ export function fakePage({ hidden = false, running = false }: { hidden?: boolean
   }
 
   const page: PageEnvironment = {
+    now: () => advanced + (running ? Date.now() - started : 0),
     setTimeout: (run, delay) => schedule(run, delay, false),
     clearTimeout: clear,
     setInterval: (run, every) => schedule(run, every, true),
@@ -84,6 +89,10 @@ export function fakePage({ hidden = false, running = false }: { hidden?: boolean
       const due = [...timers].filter(([, timer]) => timer.delay === delay)
       assert.ok(due.length, `a timer waits ${delay} ms`)
       for (const [id] of due) fire(id)
+    },
+    /** Moves the page's clock on by `ms`, running no timer. */
+    advance(ms: number) {
+      advanced += ms
     },
     /** Runs every timeout waiting now. */
     runAll() {

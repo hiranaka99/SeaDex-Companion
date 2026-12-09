@@ -17,7 +17,10 @@ interface Props {
   session: BulkSession
   /** Gives the send routes and whether release preferences name a target. */
   config: Config | null
-  /** Closes the review (the session's `close`); a batch being sent goes on in the background. */
+  /**
+   * Closes the review (the session's `close`); a batch being sent goes on in the background. A prop rather than a call
+   * on `session`, as `deferredDialog` closes the review with it when the dialog's own script cannot be fetched.
+   */
   onClose: () => void
 }
 

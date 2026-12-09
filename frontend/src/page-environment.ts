@@ -6,6 +6,8 @@
 
 /** The page a tab's live updates run in: the browser's (`browserPage`), or a test's own. */
 export interface PageEnvironment {
+  /** The time now, in milliseconds, as `Date.now` gives it. */
+  now(): number
   setTimeout(run: () => void, delay: number): unknown
   clearTimeout(timer: unknown): void
   /** Calls `run` every `every` ms until `clearInterval` is given what this returns. */
@@ -40,6 +42,7 @@ function listenOn(target: EventTarget | undefined, type: string, listener: () =>
  * as their modules load, use the page as it is when they start following.
  */
 export const browserPage: PageEnvironment = {
+  now: () => Date.now(),
   setTimeout: (run, delay) => timers().setTimeout(run, delay),
   clearTimeout: timer => timers().clearTimeout(timer as number),
   setInterval: (run, every) => timers().setInterval(run, every),
