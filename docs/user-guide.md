@@ -129,7 +129,7 @@ SeaDex often lists more than one best release for a season, such as a remux and 
 - **Only my target counts as best**: off by default. While it is off, owning any best release settles a season and your preferences only choose what to download. Turn it on to make a season upgradable whenever you own a different best release than your target.
 - **Check owned releases by file size**: on by default. See [Exact-release check](#exact-release-check).
 
-In release details the target is marked **Your target**, and a release your preferences leave out says why. Bulk download offers only your target and other releases your preferences allow; **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
+In release details the target is marked **Your target**, and a release your preferences leave out says why. Bulk download offers only your target and other releases your preferences allow. Where it offers several for one season or cour, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
 
 Preferences and library scope take effect with the next scan. Until then the library shows a notice that its results still reflect the earlier settings.
 

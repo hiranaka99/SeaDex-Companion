@@ -282,11 +282,14 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           {row.targeted && (
             <span
               className="release-target inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-accent-bright"
-              title="Your release preferences pick this release for bulk downloads"
+              title="Your release preferences rank this release first. Bulk download chooses it for you once you change any release preference."
             >
               <Icon name="sparkles" size={13} />
               Your target
-              <span className="sr-only">: your release preferences pick this release for bulk downloads</span>
+              <span className="sr-only">
+                : your release preferences rank this release first. Bulk download chooses it for you once you change any
+                release preference.
+              </span>
             </span>
           )}
           {row.tags.length > 0 && (
