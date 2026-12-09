@@ -1,7 +1,8 @@
 import { getStatus } from './api.js'
 import { listeners } from './listeners.js'
-import { liveEvents, type LiveEvents } from './live-events.js'
-import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { liveEvents } from './live-events.js'
+import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
+import { browserPage } from './page-environment.js'
 import type { Status } from './types.js'
 
 const POLL_SCANNING_MS = 1500
@@ -53,6 +54,11 @@ export interface StatusStore {
   subscribeStatusUpdatedAt(this: void, listener: () => void): () => void
 }
 
+/** Where the status store runs and how it reads the status: the tab's, and the API's `getStatus`, by default. */
+export interface StatusStoreOptions extends LiveTab {
+  read?: () => Promise<Status>
+}
+
 /** What the stores built on the status take from it. */
 export type StatusFeed = Pick<StatusStore, 'subscribeStatus'>
 
@@ -84,7 +90,8 @@ class StatusReadFailure {
  * taken as it arrives and nothing is polled. Otherwise the status is polled: every ten seconds while the server is
  * idle, faster while a scan or a background search runs, and again soon after a failed read, also while the stream is
  * connected. The status is read at once when following starts, whether or not the stream is connected yet, and again
- * whenever the stream drops; a hidden tab reads nothing until it is shown (see `followLiveTopic`).
+ * whenever the stream drops; a hidden tab reads nothing until it is shown (see `followLiveTopic`). The status is read
+ * with `read`, and every wait runs on `page`, the tab's page.
  *
  * Each status is handed to every observer and subscriber as it arrives, so a subscriber that takes it at once never
  * waits for one that does not. A subscriber still taking a status (the library reading its results) is handed the
@@ -92,7 +99,11 @@ class StatusReadFailure {
  * scan's stream of events never discards a results read under way. A poll answer asked before an event is never
  * taken.
  */
-export function createStatusStore(events: LiveEvents = liveEvents): StatusStore {
+export function createStatusStore({
+  events = liveEvents,
+  page = browserPage,
+  read = getStatus,
+}: StatusStoreOptions = {}): StatusStore {
   const takers = new Set<Taker>()
   const observers = new Set<(status: Status) => void>()
   /** Follows the status over the event stream, polling while it is down, while anyone subscribes. */
@@ -154,7 +165,7 @@ export function createStatusStore(events: LiveEvents = liveEvents): StatusStore 
           const asked = new Map<Taker, unknown>()
           for (const taker of takers) if (taker.subscriber.asking) asked.set(taker, taker.subscriber.asking())
           try {
-            return { polled: await getStatus(), asked }
+            return { polled: await read(), asked }
           } catch (error) {
             throw new StatusReadFailure(error, asked)
           }
@@ -179,6 +190,7 @@ export function createStatusStore(events: LiveEvents = liveEvents): StatusStore 
         },
       },
       events,
+      page,
     )
   }
 

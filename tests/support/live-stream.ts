@@ -1,10 +1,106 @@
-// A tab's live event client over a stand-in for the browser's EventSource, a browser clock the test runs by hand and
-// the requests the frontend stores send, for testing those stores without React or a browser.
+// Stand-ins for what the browser gives a tab's live-update code: the page it runs in (its clock, visibility and
+// lifetime), the EventSource the event client opens, and the status the stores follow, for testing the event client
+// and the stores built on it without React or a browser. Each tab of a test gets a page of its own, and every store is
+// handed its page, event client and reader, so a test patches no global.
 import assert from 'node:assert/strict'
-import type { TestContext } from 'node:test'
-import { createLiveEvents, type EventSourceLike } from '../../frontend/src/live-events.js'
+import { createLiveEvents, type EventSourceLike, type LiveEventsOptions } from '../../frontend/src/live-events.js'
+import type { PageEnvironment } from '../../frontend/src/page-environment.js'
 import type { StatusSubscriber } from '../../frontend/src/status-store.js'
 import type { Status } from '../../frontend/src/types.js'
+
+/** One timer the page holds: a timeout, or an interval (`every`), with the real timer behind it on a running clock. */
+interface FakeTimer {
+  run: () => void
+  delay: number
+  every: boolean
+  real?: ReturnType<typeof setTimeout>
+}
+
+/**
+ * A stand-in page: its timers wait until the test runs them, and the test hides, shows, closes and reopens it, telling
+ * its listeners as the browser does. A page with `running` time also runs each timer once its delay has really passed,
+ * as tabs that elect a leader over a real channel need; the test can still run one sooner. A page starts `hidden` as
+ * a tab opened in the background does.
+ */
+export function fakePage({ hidden = false, running = false }: { hidden?: boolean; running?: boolean } = {}) {
+  const timers = new Map<number, FakeTimer>()
+  const visibility = new Set<() => void>()
+  const hides = new Set<() => void>()
+  const shows = new Set<() => void>()
+  let next = 0
+  let isHidden = hidden
+
+  const clear = (id: unknown) => {
+    const timer = timers.get(id as number)
+    if (!timer) return
+    timers.delete(id as number)
+    if (timer.real !== undefined) (timer.every ? clearInterval : clearTimeout)(timer.real)
+  }
+  const fire = (id: number) => {
+    const timer = timers.get(id)
+    if (!timer) return
+    if (!timer.every) clear(id)
+    timer.run()
+  }
+  const schedule = (run: () => void, delay: number, every: boolean) => {
+    const id = ++next
+    const timer: FakeTimer = { run, delay, every }
+    timers.set(id, timer)
+    if (running) timer.real = (every ? setInterval : setTimeout)(() => fire(id), delay)
+    return id
+  }
+  const listen = (set: Set<() => void>, listener: () => void) => {
+    set.add(listener)
+    return () => void set.delete(listener)
+  }
+  const tell = (set: Set<() => void>) => {
+    for (const listener of [...set]) listener()
+  }
+  const flip = (to: boolean) => {
+    isHidden = to
+    tell(visibility)
+  }
+
+  const page: PageEnvironment = {
+    setTimeout: (run, delay) => schedule(run, delay, false),
+    clearTimeout: clear,
+    setInterval: (run, every) => schedule(run, every, true),
+    clearInterval: clear,
+    hidden: () => isHidden,
+    onVisibilityChange: listener => listen(visibility, listener),
+    onPageHide: listener => listen(hides, listener),
+    onPageShow: listener => listen(shows, listener),
+  }
+  return {
+    page,
+    /** The delays of the timeouts waiting now, shortest first; intervals are left out. */
+    delays: () =>
+      [...timers.values()]
+        .filter(timer => !timer.every)
+        .map(timer => timer.delay)
+        .sort((a, b) => a - b),
+    /** Runs the timers set to wait `delay`, as if that long had passed for them only. */
+    run(delay: number) {
+      const due = [...timers].filter(([, timer]) => timer.delay === delay)
+      assert.ok(due.length, `a timer waits ${delay} ms`)
+      for (const [id] of due) fire(id)
+    },
+    /** Runs every timeout waiting now. */
+    runAll() {
+      for (const [id, timer] of [...timers]) if (!timer.every) fire(id)
+    },
+    hide: () => flip(true),
+    show: () => flip(false),
+    /** The tab closes or navigates away (`pagehide`). */
+    close: () => tell(hides),
+    /** The tab comes back from the back-forward cache (`pageshow`). */
+    reopen: () => tell(shows),
+    /** How many visibility listeners are still subscribed. */
+    listening: () => visibility.size,
+  }
+}
+
+export type FakePage = ReturnType<typeof fakePage>
 
 /** A stand-in for the browser's EventSource that the test opens, feeds and drops. */
 export class FakeEventSource extends EventTarget implements EventSourceLike {
@@ -15,16 +111,26 @@ export class FakeEventSource extends EventTarget implements EventSourceLike {
   }
   /** Opens the stream as the server does: its first event is a heartbeat naming the interval. */
   open(intervalMs = 20_000) {
+    this.openSilently()
+    this.heartbeat(intervalMs)
+  }
+  /** Opens the stream with nothing delivered, as through a proxy that holds events back. */
+  openSilently() {
     this.readyState = 1
     this.dispatchEvent(new Event('open'))
+  }
+  heartbeat(intervalMs = 20_000) {
     this.send('heartbeat', { interval_ms: intervalMs })
   }
-  send(event: string, data: unknown) {
-    this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data) }))
+  send(event: string, data: unknown, lastEventId = '') {
+    this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data), lastEventId }))
   }
-  /** Drops the stream as a dropped connection does; the event client closes it and opens another after a pause. */
-  drop() {
-    this.readyState = 0
+  /**
+   * Drops the stream: closed for good, as after a refused stream, or reconnecting, as after a dropped connection. The
+   * event client closes it either way and opens another after a pause.
+   */
+  fail(closed = false) {
+    this.readyState = closed ? 2 : 0
     this.dispatchEvent(new Event('error'))
   }
   close() {
@@ -33,83 +139,28 @@ export class FakeEventSource extends EventTarget implements EventSourceLike {
   }
 }
 
-/** A live event client of a tab that shares its stream with no other, over stand-in streams. */
-export function fakeLiveEvents() {
+/**
+ * A tab's live event client over stand-in streams, on `page` (a fake page of its own unless given), which it hands
+ * back. Unless `options` names a channel, the tab shares its stream with no other: sharing it is the event client's
+ * business, tested with it. `opened` lists every stream it opened, and `stream` the latest. A tab in a browser
+ * without `eventSource` never connects, and its stores poll.
+ */
+export function fakeLiveEvents({
+  page = fakePage(),
+  eventSource = true,
+  ...options
+}: Omit<LiveEventsOptions, 'page'> & { page?: FakePage; eventSource?: boolean } = {}) {
   const opened: FakeEventSource[] = []
   const events = createLiveEvents(
     url => {
+      if (!eventSource) return null
       const source = new FakeEventSource(url)
       opened.push(source)
       return source
     },
-    { channel: () => null },
+    { channel: () => null, ...options, page: page.page },
   )
-  return { events, opened, stream: () => opened.at(-1) as FakeEventSource }
-}
-
-/**
- * Puts a browser clock whose timers wait until the test runs them in place of `window` for test `t`, and gives back
- * the window when the test ends, after what is handed to `stopping`.
- */
-export function useFakeTimers(t: TestContext) {
-  const original = globalThis.window
-  const pending = new Map<number, { callback: () => void; delay: number }>()
-  const stops: Array<() => void> = []
-  let next = 0
-  globalThis.window = {
-    setTimeout: (callback: () => void, delay = 0) => {
-      pending.set(++next, { callback, delay })
-      return next
-    },
-    clearTimeout: (id: number | undefined) => {
-      if (id !== undefined) pending.delete(id)
-    },
-  } as unknown as Window & typeof globalThis
-  t.after(() => {
-    for (const stop of stops) stop()
-    globalThis.window = original
-  })
-  return {
-    /** The delays of the timers waiting now. */
-    delays: () => [...pending.values()].map(timer => timer.delay).sort((a, b) => a - b),
-    /** Runs the timers set to wait `delay`, as if that long had passed for them only. */
-    run(delay: number) {
-      const due = [...pending].filter(([, timer]) => timer.delay === delay)
-      assert.ok(due.length, `a timer waits ${delay} ms`)
-      for (const [id, timer] of due) {
-        pending.delete(id)
-        timer.callback()
-      }
-    },
-    /** Runs `stop` when the test ends, before the clock goes, so it clears its timers on the clock that set them. */
-    stopping: (stop: () => void) => void stops.push(stop),
-  }
-}
-
-/**
- * Answers each request the stores send by its path, with what `routes` gives for it (a route answering undefined
- * fails the request), and lists the paths asked, for test `t`.
- */
-export function fakeRequests(t: TestContext, routes: Record<string, () => unknown>) {
-  const original = globalThis.fetch
-  const paths: string[] = []
-  globalThis.fetch = async input => {
-    const path = String(input)
-    paths.push(path)
-    const route = routes[path]
-    assert.ok(route, `nothing answers ${path}`)
-    const answer = route()
-    if (answer === undefined) throw new Error('offline')
-    return Response.json(answer)
-  }
-  t.after(() => {
-    globalThis.fetch = original
-  })
-  return {
-    paths,
-    /** How many times `path` was asked. */
-    count: (path: string) => paths.filter(asked => asked === path).length,
-  }
+  return { page, events, opened, stream: () => opened.at(-1) as FakeEventSource }
 }
 
 /** An idle server's status, with `changes`. */

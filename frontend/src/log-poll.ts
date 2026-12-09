@@ -1,7 +1,8 @@
 import { getLogs } from './api.js'
 import { parseLogLineId } from '../../shared/contracts.js'
-import { liveEvents, type LiveEvents } from './live-events.js'
-import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { liveEvents } from './live-events.js'
+import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
+import { browserPage } from './page-environment.js'
 
 /** How often the Log page reads the server log while it is shown and the event stream is down. */
 export const LOG_POLL_MS = 3000
@@ -14,6 +15,11 @@ export interface LogPollHandlers {
   failed(error: unknown): void
   /** Whether new lines now arrive over the event stream (true) or by polling (false); told at once and on change. */
   streaming?(live: boolean): void
+}
+
+/** Where the log is followed and how it is read (its latest `limit` lines): the tab's, and the API's, by default. */
+export interface LogPollOptions extends LiveTab {
+  read?: typeof getLogs
 }
 
 /** The server log being followed; see `logPoll`. */
@@ -31,7 +37,11 @@ export type LogPoll = Pick<LiveTopicFollower, 'restart' | 'stop'>
  * drops; a hidden tab reads nothing until it is shown (see `followLiveTopic`). Once stopped, a read still on its way
  * is not handed on.
  */
-export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEvents = liveEvents): LogPoll {
+export function logPoll(
+  limit: number,
+  handlers: LogPollHandlers,
+  { events = liveEvents, page = browserPage, read = getLogs }: LogPollOptions = {},
+): LogPoll {
   let shown: string[] = []
   /** The id of the newest line shown, or null when none is known. */
   let last: ReturnType<typeof parseLogLineId> = null
@@ -42,7 +52,7 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
   const follower: LiveTopicFollower = followLiveTopic(
     {
       events: ['log', 'log_reset'],
-      read: () => getLogs(limit),
+      read: () => read(limit),
       takeRead: data => {
         last = parseLogLineId(data.last_id)
         show((data.lines || []).slice(-limit))
@@ -70,6 +80,7 @@ export function logPoll(limit: number, handlers: LogPollHandlers, events: LiveEv
       connection: live => handlers.streaming?.(live),
     },
     events,
+    page,
   )
   return follower
 }

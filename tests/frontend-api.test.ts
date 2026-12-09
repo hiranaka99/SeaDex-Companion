@@ -1,12 +1,3 @@
-import {
-  createDownloadStore,
-  getDownloadSnapshot,
-  invalidateDownloadProgress,
-  refreshDownloads,
-  subscribeDownloads,
-} from '../frontend/src/download-store.js'
-import { liveEvents } from '../frontend/src/live-events.js'
-import { fakeStatusFeed } from './support/live-stream.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -28,95 +19,6 @@ import {
 import type { DownloadProtocol } from '../frontend/src/api.js'
 import type { Config } from '../frontend/src/types.js'
 import type { ConfigUpdate } from '../shared/contracts.js'
-
-test('download-store subscribers share polling and unsubscribe independently', async () => {
-  const originalFetch = globalThis.fetch,
-    originalWindow = globalThis.window
-  let tick!: () => void,
-    clears = 0
-  globalThis.window = {
-    setTimeout: (callback: () => void) => {
-      tick = callback
-      return 1
-    },
-    clearTimeout: () => {
-      clears += 1
-    },
-  } as unknown as Window & typeof globalThis
-  // Subscribers hear about changed answers only, so every read reports a different unreachable client.
-  let reads = 0
-  globalThis.fetch = async () =>
-    Response.json({
-      ok: true,
-      downloads: {},
-      unavailable_clients: [++reads % 2 ? 'qbittorrent' : 'sabnzbd'],
-    })
-  const store = createDownloadStore(liveEvents, fakeStatusFeed())
-  let firstCalls = 0,
-    secondCalls = 0
-  const unsubscribeFirst = store.subscribeDownloads(() => {
-    firstCalls += 1
-  })
-  const unsubscribeSecond = store.subscribeDownloads(() => {
-    secondCalls += 1
-  })
-  try {
-    await store.refreshDownloads()
-    await new Promise(resolve => setImmediate(resolve))
-    assert.equal(firstCalls, 1)
-    assert.equal(secondCalls, 1)
-    unsubscribeFirst()
-    assert.equal(clears, 0)
-    tick()
-    await store.refreshDownloads()
-    await new Promise(resolve => setImmediate(resolve))
-    assert.equal(firstCalls, 1)
-    assert.equal(secondCalls, 2)
-    unsubscribeSecond()
-    assert.equal(clears, 1)
-  } finally {
-    unsubscribeFirst()
-    unsubscribeSecond()
-    globalThis.fetch = originalFetch
-    globalThis.window = originalWindow
-  }
-})
-
-// How a hidden page stops polling is covered in the frontend store tests.
-test('an unchanged download answer keeps the snapshot and notifies nobody', async () => {
-  const originalFetch = globalThis.fetch,
-    originalWindow = globalThis.window
-  globalThis.window = {
-    setTimeout: () => 1,
-    clearTimeout: () => {},
-  } as unknown as Window & typeof globalThis
-  let speed = 10
-  globalThis.fetch = async () => {
-    return Response.json({ ok: true, downloads: { 't:record': { record_id: 't:record', speed, associations: [] } } })
-  }
-  let notified = 0
-  const unsubscribe = subscribeDownloads(() => {
-    notified += 1
-  })
-  try {
-    await refreshDownloads()
-    const first = getDownloadSnapshot()
-    assert.equal(notified, 1)
-    await refreshDownloads()
-    assert.equal(notified, 1, 'A repeated answer renders nothing')
-    assert.equal(getDownloadSnapshot(), first, 'The snapshot object is kept while nothing changed')
-    speed = 20
-    await refreshDownloads()
-    assert.equal(notified, 2)
-    assert.notEqual(getDownloadSnapshot(), first)
-    await new Promise(resolve => setImmediate(resolve))
-  } finally {
-    unsubscribe()
-    globalThis.fetch = originalFetch
-    globalThis.window = originalWindow
-    invalidateDownloadProgress()
-  }
-})
 
 test('provider-backed reviews have no aggregate timeout and honor explicit cancellation', async () => {
   const originalFetch = globalThis.fetch,

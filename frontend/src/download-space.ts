@@ -12,16 +12,24 @@ export interface DownloadSpaceCache {
   invalidate(): void
 }
 
+/** The clock, the status and the read of the free space a cache uses: the browser's, the tab's and the API's by default. */
+export interface DownloadSpaceOptions {
+  now?: () => number
+  statuses?: Pick<StatusStore, 'observeStatus'>
+  read?: typeof getDownloadSpace
+}
+
 /**
  * Free space the Library shows, read from the download clients at most once a minute rather than on every visit to the
  * Library. A saved configuration (`invalidate`) reads it again sooner, as do a completed scan and a download completed
  * or removed, which the cache sees in each status `statuses` hands it while the status is followed: a new `last_run`,
  * or a new finished revision in `active_downloads`. A download sent or changing phase on its way changes nothing.
  */
-export function downloadSpaceCache(
-  now: () => number = Date.now,
-  statuses: Pick<StatusStore, 'observeStatus'> = statusStore,
-): DownloadSpaceCache {
+export function downloadSpaceCache({
+  now = Date.now,
+  statuses = statusStore,
+  read: readSpace = getDownloadSpace,
+}: DownloadSpaceOptions = {}): DownloadSpaceCache {
   let last: { at: number; answer: Promise<DownloadSpaceLocation[]> } | null = null
   /** The finished-downloads revision and the last scan the cache last saw in a status; undefined before the first. */
   let finished: string | undefined
@@ -42,7 +50,7 @@ export function downloadSpaceCache(
     invalidate,
     read() {
       if (last && now() - last.at < DOWNLOAD_SPACE_TTL_MS) return last.answer
-      const answer = getDownloadSpace().then(response => response.locations || [])
+      const answer = readSpace().then(response => response.locations || [])
       const entry = { at: now(), answer }
       last = entry
       // A failed read is not kept, so the next visit asks again.

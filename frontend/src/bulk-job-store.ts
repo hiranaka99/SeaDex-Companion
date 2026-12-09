@@ -1,6 +1,7 @@
 import { getDownloadJobStatus, type DownloadJobStatus } from './api.js'
-import { liveEvents, type LiveEvents } from './live-events.js'
-import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { liveEvents } from './live-events.js'
+import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
+import { browserPage } from './page-environment.js'
 import { statusStore, type StatusFeed } from './status-store.js'
 
 const POLL_MS = 700
@@ -25,6 +26,15 @@ export interface BulkJobStore {
 }
 
 /**
+ * Where the bulk-job store runs, the status it follows and how it reads a job (`read`, the latest one when given no
+ * ID): the tab's, and the API's `getDownloadJobStatus`, by default.
+ */
+export interface BulkJobStoreOptions extends LiveTab {
+  statuses?: StatusFeed
+  read?: (id?: string) => Promise<DownloadJobStatus>
+}
+
+/**
  * The latest download job, for every reader in the tab. While the server's event stream (`events`) is connected, each
  * `download_job` event is taken as a poll answer would be, and nothing is polled: the stream opens with the latest job
  * and sends each change to it, whichever tab or browser started it. Otherwise the job is polled every 700 ms until it
@@ -40,7 +50,12 @@ export interface BulkJobStore {
  * Readers are notified only when the job reads differently, so a repeated answer or event re-renders nothing. A poll
  * answer asked before an event is dropped, as older than the event.
  */
-export function createBulkJobStore(events: LiveEvents = liveEvents, statuses: StatusFeed = statusStore): BulkJobStore {
+export function createBulkJobStore({
+  events = liveEvents,
+  statuses = statusStore,
+  page = browserPage,
+  read = getDownloadJobStatus,
+}: BulkJobStoreOptions = {}): BulkJobStore {
   const subscribers = new Set<(job: DownloadJobStatus) => void>()
   let latest: DownloadJobStatus | null = null
   /** `latest` as JSON, kept so an answer is compared without serializing the job it replaces again. */
@@ -84,7 +99,7 @@ export function createBulkJobStore(events: LiveEvents = liveEvents, statuses: St
     follower = followLiveTopic<DownloadJobStatus, 'download_job'>(
       {
         events: ['download_job'],
-        read: () => getDownloadJobStatus(selectedId),
+        read: () => read(selectedId),
         takeRead: job => {
           follow(job)
           publish(job)
@@ -98,6 +113,7 @@ export function createBulkJobStore(events: LiveEvents = liveEvents, statuses: St
         failed: () => (latest?.finished && !selectedId ? RETRY_FINISHED_MS : POLL_MS),
       },
       events,
+      page,
     )
     stopStatus = statuses.subscribeStatus({ take: status => observeActiveDownloadJob(status.active_download_job_id) })
   }

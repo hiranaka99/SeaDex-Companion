@@ -44,6 +44,15 @@ export interface LiveTopicSource<Answer, N extends LiveEventName> {
   connection?(connected: boolean): void
 }
 
+/**
+ * Where a store that follows live topics runs: the tab's event client and the page it runs in, the browser's by
+ * default. A test gives each store an event client and a page of its own, one per tab.
+ */
+export interface LiveTab {
+  events?: LiveEvents
+  page?: PageEnvironment
+}
+
 /** A topic being followed; see `followLiveTopic`. */
 export interface LiveTopicFollower {
   /**

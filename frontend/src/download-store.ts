@@ -3,8 +3,9 @@ import * as api from './api.js'
 import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
-import { liveEvents, type LiveEvents } from './live-events.js'
-import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { liveEvents } from './live-events.js'
+import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
+import { browserPage } from './page-environment.js'
 import { statusStore, type StatusFeed } from './status-store.js'
 import type { ResultItem } from './types.js'
 
@@ -88,14 +89,27 @@ export interface DownloadStore {
 }
 
 /**
+ * Where a download store runs, the status it follows, how it reads every download's progress (`read`) and how it
+ * pauses, resumes or removes one (`control`): the tab's, and the API's, by default.
+ */
+export interface DownloadStoreOptions extends LiveTab {
+  statuses?: StatusFeed
+  read?: () => Promise<api.AllDownloadProgress>
+  control?: typeof api.controlDownload
+}
+
+/**
  * A download store that follows the server's event stream `events` and, while it has readers, the status
  * (`statuses`), which reports the downloads on their way. The tab has one (below); a test makes its own over an event
- * client and a status of its own.
+ * client, a page, a status and readers of its own.
  */
-export function createDownloadStore(
-  events: LiveEvents = liveEvents,
-  statuses: StatusFeed = statusStore,
-): DownloadStore {
+export function createDownloadStore({
+  events = liveEvents,
+  statuses = statusStore,
+  page = browserPage,
+  read = api.getAllDownloadProgress,
+  control: sendControl = api.controlDownload,
+}: DownloadStoreOptions = {}): DownloadStore {
   const listeners = new Set<() => void>()
   let snapshot: Record<string, DownloadProgress> = {}
   let bySeason: DownloadsBySeason = new Map()
@@ -183,8 +197,7 @@ export function createDownloadStore(
   function refreshDownloads(): Promise<void> {
     if (pending) return pending
     const current = generation
-    const request = api
-      .getAllDownloadProgress()
+    const request = read()
       .then(all => {
         if (current === generation) takeProgress(all)
       })
@@ -249,6 +262,7 @@ export function createDownloadStore(
         failed: pollDelay,
       },
       events,
+      page,
     )
     stopStatus ??= statuses.subscribeStatus({ take: status => observeActiveDownloads(status.active_downloads) })
     return () => {
@@ -330,7 +344,7 @@ export function createDownloadStore(
     }
     let result: api.DownloadControlResult
     try {
-      result = await api.controlDownload(recordId, action, deleteFiles)
+      result = await sendControl(recordId, action, deleteFiles)
     } catch (error) {
       settleControl(recordId, control, undefined)
       throw error
@@ -382,7 +396,7 @@ export function createDownloadStore(
 }
 
 /** The downloads this tab follows. */
-const store = createDownloadStore()
+export const downloadStore = createDownloadStore()
 
 export const {
   getDownloadSnapshot,
@@ -395,4 +409,4 @@ export const {
   reloadDownloads,
   invalidateDownloadProgress,
   controlDownload,
-} = store
+} = downloadStore
