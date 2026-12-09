@@ -218,6 +218,19 @@ test('a connecting stream ends polling, and one that drops is read at once and p
   follower.stop()
 })
 
+test('a read on its way when the stream connects is still taken, and nothing is polled after it', async () => {
+  const stream = fakeEvents()
+  const page = fakePage()
+  const reads = fakeReads<string>()
+  const { topic, taken } = statusTopic(reads)
+  const follower = followLiveTopic(topic, stream.events, page.page)
+  stream.connect()
+  await reads.answer('asked before the stream connected')
+  assert.deepEqual(taken, ['read:asked before the stream connected'])
+  assert.deepEqual(page.delays(), [])
+  follower.stop()
+})
+
 test('a stream that drops while a read is on its way reads again once that read is answered', async () => {
   const stream = fakeEvents(true)
   const page = fakePage()
@@ -270,6 +283,26 @@ test('a page shown again while a poll read is on its way reads again as soon as 
   page.show()
   assert.equal(reads.asked(), 3, 'and showing the page reads at once')
   follower.stop()
+})
+
+test('a stream reported down as the page is shown is read once, not again as a read asked while hidden', async () => {
+  const stream = fakeEvents(true)
+  const page = fakePage()
+  // The event client hears the page shown first, and reports the stream down so every reader catches up.
+  const stopWatching = page.page.onVisibilityChange(() => {
+    if (!page.page.hidden()) stream.drop()
+  })
+  const reads = fakeReads<string>()
+  const { topic } = statusTopic(reads)
+  const follower = followLiveTopic(topic, stream.events, page.page)
+  await reads.answer('start')
+  page.hide()
+  page.show()
+  assert.equal(reads.asked(), 2)
+  await reads.answer('caught up')
+  assert.deepEqual(page.delays(), [10_000], 'the read the drop asked for was asked with the page shown')
+  follower.stop()
+  stopWatching()
 })
 
 test('a failed read is tried again after the wait the topic names, and a null wait stops it', async () => {

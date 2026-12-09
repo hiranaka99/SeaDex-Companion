@@ -89,6 +89,12 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
   let arrived = 0
   /** A read asked for while another was on its way: true for one that is due anyway, or what decides whether it is. */
   let followUp: true | (() => boolean) | null = null
+  /**
+   * Whether the page was hidden at some point while the read on its way was asked or answered: shown again, the read
+   * may have been asked before what happened meanwhile. A read asked as the page is shown, as one a stream reported
+   * down then asks for, needs no second one.
+   */
+  let hiddenWhileReading = false
   /** Whether the page was shown again while a poll's read was on its way, so the next read follows at once. */
   let shownWhileReading = false
   /** Cancels the wait for the next read: the next poll, or a failed read tried again. */
@@ -113,6 +119,7 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     const current = ++reads
     const asked = arrived
     reading = true
+    hiddenWhileReading = page.hidden()
     shownWhileReading = false
     let answer: Promise<Answer>
     try {
@@ -242,14 +249,16 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     else read()
   }
 
-  const shown = () => {
-    if (reading && !connected && !page.hidden()) shownWhileReading = true
+  const visibilityChanged = () => {
+    if (!reading) return
+    if (page.hidden()) hiddenWhileReading = true
+    else if (hiddenWhileReading && !connected) shownWhileReading = true
   }
 
   const stops = [
     ...topic.events.map(name => events.subscribe(name, data => eventArrived({ name, data }))),
     events.subscribeConnection(connectionChanged),
-    page.onVisibilityChange(shown),
+    page.onVisibilityChange(visibilityChanged),
   ]
   topic.connection?.(connected)
   if (!optIn || !connected) read()
