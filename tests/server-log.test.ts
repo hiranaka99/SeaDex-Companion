@@ -334,8 +334,9 @@ test('a write still under way when the process exits, landing after the exit flu
   const dataDir = mkdtempSync(join(tmpdir(), 'seadex-server-log-'))
   try {
     // Every asynchronous write the writer starts is held back, then carried out after the exit flush, as a write
-    // the thread pool finishes while the process ends would land.
-    const { code, output } = await runScript(
+    // the thread pool finishes while the process ends would land. The count of late writes goes to a file: stdout
+    // is a pipe, written asynchronously on POSIX, so a line printed while the process exits can be lost.
+    const { code } = await runScript(
       dataDir,
       `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -360,7 +361,7 @@ syncBuiltinESMExports()
 const { log } = await import(${LOGGING_MODULE})
 process.on('exit', () => {
   for (const write of late) write()
-  console.log('late writes: ' + late.length)
+  fs.writeFileSync(process.env.DATA_DIR + '/late-writes', String(late.length))
 })
 for (let index = 0; index < 500; index += 1) log('INFO', 'line ' + index)
 await started.promise
@@ -368,7 +369,7 @@ for (let index = 500; index < 1000; index += 1) log('INFO', 'line ' + index)
 process.exit(0)`,
     )
     assert.equal(code, 0)
-    assert.match(output, /late writes: [1-9]/, 'A write was under way at exit')
+    assert.ok(Number(readFileSync(join(dataDir, 'late-writes'), 'utf8')) > 0, 'A write was under way at exit')
     assert.deepEqual(lineNumbers(join(dataDir, 'logs', 'app.log')), upTo(1000))
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
