@@ -1,4 +1,4 @@
-import { watchDownloadJob } from './bulk-job-store.js'
+import { bulkJobStore, type BulkJobStore } from './bulk-job-store.js'
 import type { DownloadCancelResult, DownloadJobStatus } from './api.js'
 
 /** The bulk download or cancellation the operation banner shows. */
@@ -20,6 +20,40 @@ export interface BulkOperationSnapshot {
   reviewAvailable: boolean
   /** Counter the library watches to reopen the review of the current batch. */
   reviewRequest: number
+}
+
+/** The operation banner: what it shows, and what a bulk download or cancellation tells it. */
+export interface BulkOperation {
+  /** Observes the latest download job while anything listens, so reloads and live batches share one projection. */
+  subscribe(this: void, listener: () => void): () => void
+  getSnapshot(this: void): BulkOperationSnapshot
+  // Primitive readings for views that only care whether a batch runs, shows or asks for a review: a progress tick
+  // replaces the snapshot but leaves these values equal, so subscribers reading them do not re-render.
+  isRunning(this: void): boolean
+  isShown(this: void): boolean
+  reviewRequest(this: void): number
+  /** A bulk download was confirmed; its job reports progress through the shared observer once accepted. */
+  downloadStarting(this: void): void
+  cancelStarting(this: void, total: number): void
+  cancelFinished(this: void, result: DownloadCancelResult, total: number, deleteFiles: boolean): void
+  /** The request behind a bulk download or cancellation failed before any outcome was known. */
+  failed(this: void, action: BulkOperationState['action'], total: number, message: string): void
+  /** A dismissed job stays dismissed across reloads; newer jobs still appear. */
+  dismiss(this: void): void
+  requestReview(this: void): void
+  resetReview(this: void): void
+}
+
+/** Where a dismissal is remembered across reloads. */
+export type DismissalStorage = Pick<Storage, 'getItem' | 'setItem'>
+
+/**
+ * The download jobs the banner follows (`jobs`) and where it remembers a dismissal (`storage`): the tab's bulk-job
+ * store and `localStorage`, by default.
+ */
+export interface BulkOperationOptions {
+  jobs?: Pick<BulkJobStore, 'watchDownloadJob'>
+  storage?: DismissalStorage
 }
 
 const DISMISSED_JOB_KEY = 'seadex-dismissed-download-job'
@@ -55,127 +89,129 @@ export function jobOperation(job: DownloadJobStatus): BulkOperationState {
   }
 }
 
-let snapshot: BulkOperationSnapshot = { operation: null, reviewAvailable: false, reviewRequest: 0 }
-const listeners = new Set<() => void>()
-let stopWatching: (() => void) | undefined
-/** Kept in memory as well, so a dismissal holds for the session when storage is unavailable. */
-let dismissedJob: string | null = null
-
-function update(changes: Partial<BulkOperationSnapshot>): void {
-  snapshot = { ...snapshot, ...changes }
-  for (const listener of [...listeners]) listener()
+/** The browser's `localStorage`, read only when used, so a page without it still loads. */
+const browserStorage: DismissalStorage = {
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
 }
 
-function isDismissed(id: string): boolean {
-  if (id === dismissedJob) return true
-  try {
-    return localStorage.getItem(DISMISSED_JOB_KEY) === id
-  } catch {
-    return false
+/** The operation banner of one tab; see `BulkOperation`. */
+export function createBulkOperation({
+  jobs = bulkJobStore,
+  storage = browserStorage,
+}: BulkOperationOptions = {}): BulkOperation {
+  let snapshot: BulkOperationSnapshot = { operation: null, reviewAvailable: false, reviewRequest: 0 }
+  const listeners = new Set<() => void>()
+  let stopWatching: (() => void) | undefined
+  /** Kept in memory as well, so a dismissal holds for the session when storage is unavailable. */
+  let dismissedJob: string | null = null
+
+  function update(changes: Partial<BulkOperationSnapshot>): void {
+    snapshot = { ...snapshot, ...changes }
+    for (const listener of [...listeners]) listener()
   }
-}
 
-function observe(job: DownloadJobStatus): void {
-  if (!job.id || isDismissed(job.id)) return
-  update({ operation: jobOperation(job) })
-}
-
-/** Observes the latest download job while anything listens, so reloads and live batches share one projection. */
-export function subscribeBulkOperation(listener: () => void): () => void {
-  listeners.add(listener)
-  stopWatching ??= watchDownloadJob(observe)
-  return () => {
-    listeners.delete(listener)
-    if (listeners.size) return
-    stopWatching?.()
-    stopWatching = undefined
-  }
-}
-
-export const getBulkOperation = (): BulkOperationSnapshot => snapshot
-
-// Primitive readings for views that only care whether a batch runs, shows or asks for a review: a progress tick
-// replaces the snapshot but leaves these values equal, so subscribers reading them do not re-render.
-export const isBulkOperationRunning = (): boolean => snapshot.operation?.phase === 'running'
-export const isBulkOperationShown = (): boolean => snapshot.operation !== null
-export const getBulkReviewRequest = (): number => snapshot.reviewRequest
-
-/** A bulk download was confirmed; its job reports progress through the shared observer once accepted. */
-export function bulkDownloadStarting(): void {
-  update({
-    operation: {
-      action: 'start',
-      phase: 'running',
-      settled: 0,
-      total: 0,
-      added: 0,
-      failed: 0,
-      message: 'Starting downloads…',
-    },
-    reviewAvailable: true,
-  })
-}
-
-export function bulkCancelStarting(total: number): void {
-  update({
-    operation: {
-      action: 'cancel',
-      phase: 'running',
-      settled: 0,
-      total,
-      added: 0,
-      failed: 0,
-      message: 'Removing selected incomplete downloads…',
-    },
-    reviewAvailable: false,
-  })
-}
-
-export function bulkCancelFinished(result: DownloadCancelResult, total: number, deleteFiles: boolean): void {
-  const removed = result.removed.length
-  const failed = result.failures.length
-  update({
-    operation: {
-      action: 'cancel',
-      phase: failed ? 'warning' : 'success',
-      settled: removed + failed,
-      total,
-      added: 0,
-      failed,
-      failures: result.failures.map(({ label, error }) => ({ label, error })),
-      message: removed
-        ? `Removed ${plural(removed, 'download')}; ${deleteFiles ? 'files deleted' : 'files preserved'}`
-        : 'No downloads were found',
-    },
-  })
-}
-
-/** The request behind a bulk download or cancellation failed before any outcome was known. */
-export function bulkOperationFailed(action: BulkOperationState['action'], total: number, message: string): void {
-  update({
-    operation: { action, phase: 'error', settled: 0, total, added: 0, failed: total, message },
-    reviewAvailable: action === 'start',
-  })
-}
-
-/** A dismissed job stays dismissed across reloads; newer jobs still appear. */
-export function dismissBulkOperation(): void {
-  const id = snapshot.operation?.jobId
-  if (id) {
-    dismissedJob = id
+  function isDismissed(id: string): boolean {
+    if (id === dismissedJob) return true
     try {
-      localStorage.setItem(DISMISSED_JOB_KEY, id)
+      return storage.getItem(DISMISSED_JOB_KEY) === id
     } catch {
-      /* storage unavailable; dismissal still holds for this session */
+      return false
     }
   }
-  update({ operation: null })
+
+  function observe(job: DownloadJobStatus): void {
+    if (!job.id || isDismissed(job.id)) return
+    update({ operation: jobOperation(job) })
+  }
+
+  return {
+    subscribe(listener) {
+      listeners.add(listener)
+      stopWatching ??= jobs.watchDownloadJob(observe)
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size) return
+        stopWatching?.()
+        stopWatching = undefined
+      }
+    },
+    getSnapshot: () => snapshot,
+    isRunning: () => snapshot.operation?.phase === 'running',
+    isShown: () => snapshot.operation !== null,
+    reviewRequest: () => snapshot.reviewRequest,
+    downloadStarting() {
+      update({
+        operation: {
+          action: 'start',
+          phase: 'running',
+          settled: 0,
+          total: 0,
+          added: 0,
+          failed: 0,
+          message: 'Starting downloads…',
+        },
+        reviewAvailable: true,
+      })
+    },
+    cancelStarting(total) {
+      update({
+        operation: {
+          action: 'cancel',
+          phase: 'running',
+          settled: 0,
+          total,
+          added: 0,
+          failed: 0,
+          message: 'Removing selected incomplete downloads…',
+        },
+        reviewAvailable: false,
+      })
+    },
+    cancelFinished(result, total, deleteFiles) {
+      const removed = result.removed.length
+      const failed = result.failures.length
+      update({
+        operation: {
+          action: 'cancel',
+          phase: failed ? 'warning' : 'success',
+          settled: removed + failed,
+          total,
+          added: 0,
+          failed,
+          failures: result.failures.map(({ label, error }) => ({ label, error })),
+          message: removed
+            ? `Removed ${plural(removed, 'download')}; ${deleteFiles ? 'files deleted' : 'files preserved'}`
+            : 'No downloads were found',
+        },
+      })
+    },
+    failed(action, total, message) {
+      update({
+        operation: { action, phase: 'error', settled: 0, total, added: 0, failed: total, message },
+        reviewAvailable: action === 'start',
+      })
+    },
+    dismiss() {
+      const id = snapshot.operation?.jobId
+      if (id) {
+        dismissedJob = id
+        try {
+          storage.setItem(DISMISSED_JOB_KEY, id)
+        } catch {
+          /* storage unavailable; dismissal still holds for this session */
+        }
+      }
+      update({ operation: null })
+    },
+    requestReview() {
+      update({ reviewRequest: snapshot.reviewRequest + 1 })
+    },
+    resetReview() {
+      update({ reviewAvailable: false })
+    },
+  }
 }
 
-export function requestBulkReview(): void {
-  update({ reviewRequest: snapshot.reviewRequest + 1 })
-}
-
-export function resetBulkReview(): void {
-  update({ reviewAvailable: false })
-}
+/** The operation banner the whole app reads: the sidebar, the mobile banner and the library. */
+export const bulkOperation = createBulkOperation()

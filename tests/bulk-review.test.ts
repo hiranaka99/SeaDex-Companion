@@ -14,6 +14,7 @@ import {
   type BulkReviewPorts,
   type ReadyRow,
   type ReviewInputs,
+  type Submission,
 } from '../frontend/src/bulk-review.js'
 import { browserSendRoutes, type BrowserSendRoutes } from '../frontend/src/send-routes.js'
 import { libraryResult } from '../server/results-view.js'
@@ -169,6 +170,9 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
   const cancelled: AvailabilityRow[][] = []
   const revisionListeners = new Set<() => void>()
   let revision = 0
+  /** The batch the review started, as the bulk download session tells it. */
+  let submitted: Submission = { job: null, busy: false }
+  const submissionListeners = new Set<() => void>()
   const rowsFor = (selections: DownloadSelection[]) =>
     Object.fromEntries(
       selections.flatMap(selection => {
@@ -210,6 +214,13 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
         }),
       cancelChecks: rows => cancelled.push(rows),
     },
+    submission: {
+      get: () => submitted,
+      subscribe: listener => {
+        submissionListeners.add(listener)
+        return () => submissionListeners.delete(listener)
+      },
+    },
     delay: (run, ms) => {
       const timer = { run, ms, cancelled: false }
       timers.push(timer)
@@ -222,8 +233,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
     results,
     sendRoutes: browserSendRoutes(config),
     preferTarget: false,
-    job: null,
-    busy: false,
     ...changes,
   }
   const review = createBulkReview(ports, inputs)
@@ -244,6 +253,11 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       const { open = true, ...rest } = next
       inputs = { ...inputs, ...rest }
       review.dispatch({ type: 'sync', open, ...inputs })
+    },
+    /** The session starts the batch, or it progresses. */
+    submit(next: Partial<Submission>) {
+      submitted = { ...submitted, ...next }
+      for (const listener of [...submissionListeners]) listener()
     },
     /** The server answers the running observation with the current availability. */
     async observe(usage?: AvailabilitySnapshot['usage']) {
@@ -713,7 +727,7 @@ test('the running batch locks the picks and shows each row’s outcome', async (
     failures: [],
     targets: [],
   }
-  w.sync({ busy: true, job })
+  w.submit({ busy: true, job })
   assert.equal(w.view().stage, 'sending')
   assert.deepEqual(w.view().progress, { settled: 1, total: 2 })
   assert.deepEqual(w.row('one::all').outcome, { status: 'success', protocols: ['torrent'] })
@@ -722,7 +736,7 @@ test('the running batch locks the picks and shows each row’s outcome', async (
   w.review.dispatch({ type: 'include', row: 'one::all', included: false })
   assert.equal(w.row('one::all').included, true, 'Picks cannot change while the batch runs')
 
-  w.sync({ busy: false, job: { ...job, finished: true, pending: [], added: [entry('one'), entry('two')] } })
+  w.submit({ busy: false, job: { ...job, finished: true, pending: [], added: [entry('one'), entry('two')] } })
   assert.equal(w.view().stage, 'finished')
   assert.equal(w.view().refresh, false)
   assert.equal(w.view().plan.preflight?.plan_id, 'plan:one/torrent,two/torrent', 'The totals stay')
@@ -745,7 +759,7 @@ test('reopening the review of a running batch keeps the picks it was started wit
     failures: [],
     targets: [],
   }
-  w.sync({ busy: true, job })
+  w.submit({ busy: true, job })
   w.sync({ open: false })
   w.sync({ open: true })
   assert.equal(w.row('choice::all').release?.releaseGroup, 'Target')
@@ -877,7 +891,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
     failures: [],
     targets: [],
   }
-  w.sync({ busy: true, job })
+  w.submit({ busy: true, job })
   w.sync({ open: false })
   const closed = w.view()
   assert.equal(closed.open, false)
@@ -885,7 +899,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
   const reviewed = w.preflights.length
   routes.calls.count = 0
 
-  w.sync({ open: false, job: { ...job, pending: [] } })
+  w.submit({ job: { ...job, pending: [] } })
   w.sync({ open: false, results: [...results] })
   w.bumpRevision()
   assert.equal(w.view(), closed, 'No snapshot is built while the review is closed')

@@ -1,29 +1,23 @@
-import { memo, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react'
-import type { ResultItem } from '../types'
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
+import type { Config } from '../types'
 import { cx } from '../styles'
 import Icon from './Icons'
 import Modal from './Modal'
 import { bulkDialog } from './bulk-dialog-styles'
-import type { DownloadAcknowledge } from '../api'
 import BulkPlanSummary from './BulkPlanSummary'
 import { OutcomeLabel, ReleaseSummary, UsenetStatus } from './BulkReviewParts'
 import type { BlockedRow, BulkReviewCommand, MethodView, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
 import { useBulkReview } from '../useBulkReview'
-import type { BrowserSendRoutes } from '../send-routes'
-import type { FollowedJob } from '../useBulkActions'
+import type { BulkSession } from '../bulk-session'
+import BulkScopeSelector from './BulkScopeSelector'
 
 interface Props {
   open: boolean
-  results: ResultItem[]
-  scopeControl: ReactNode
-  busy: boolean
-  /** Live/last bulk submission state, followed only while the dialog is open. */
-  job: FollowedJob
-  /** What each release can be sent through under the current configuration and Prowlarr coverage. */
-  sendRoutes: BrowserSendRoutes
-  /** Release preferences are set, so their target is chosen where several releases are offered. */
-  preferTarget?: boolean
-  onConfirm: (plan_id: string, acknowledge: DownloadAcknowledge) => void
+  /** The bulk download session: what the review covers, its scope, and the batch it starts. */
+  session: BulkSession
+  /** Gives the send routes and whether release preferences name a target. */
+  config: Config | null
+  /** Closes the review (the session's `close`); a batch being sent goes on in the background. */
   onClose: () => void
 }
 
@@ -368,22 +362,13 @@ const UnavailableRow = memo(function UnavailableRow({
 })
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-const subscribeToNothing = () => () => {}
 
-export default function BulkDownloadDialog({
-  open,
-  results,
-  scopeControl,
-  busy,
-  job,
-  sendRoutes,
-  preferTarget = false,
-  onConfirm,
-  onClose,
-}: Props) {
-  // A closed review does not follow the job, so a live batch running in the background does not re-render it.
-  const followed = useSyncExternalStore(open ? job.subscribe : subscribeToNothing, job.get)
-  const { view, dispatch } = useBulkReview(open, { results, sendRoutes, preferTarget, job: followed, busy })
+export default function BulkDownloadDialog({ open, session, config, onClose }: Props) {
+  const bulk = useSyncExternalStore(session.subscribe, session.getSnapshot)
+  const { results } = bulk
+  const busy = bulk.busy === 'start'
+  // The review reads the batch the session started itself; a closed review re-renders nothing as it runs.
+  const { view, dispatch } = useBulkReview(open, results, config, session.submission)
   const cancelRef = useRef<HTMLButtonElement>(null)
   // The store opens the review a layout effect after `open` turns true, so focus follows what it shows.
   const shown = open && view.open
@@ -424,7 +409,14 @@ export default function BulkDownloadDialog({
         </header>
 
         <div className={bulkDialog.body}>
-          {scopeControl}
+          <BulkScopeSelector
+            value={bulk.scope}
+            onChange={session.setScope}
+            filteredCount={bulk.counts.filtered}
+            allCount={bulk.counts.all}
+            description={bulk.description}
+            disabled={bulk.scopeLocked}
+          />
           <div className="flex flex-wrap gap-2 text-xs font-bold">
             <button
               type="button"
@@ -624,7 +616,7 @@ export default function BulkDownloadDialog({
                   <button
                     type="button"
                     className={bulkDialog.downloadButton}
-                    onClick={() => confirmation && onConfirm(confirmation.planId, confirmation.acknowledge)}
+                    onClick={() => confirmation && void session.start(confirmation.planId, confirmation.acknowledge)}
                     disabled={start.disabled}
                     title={start.title}
                   >

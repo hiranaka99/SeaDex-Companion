@@ -15,7 +15,6 @@ import {
   Fragment,
 } from 'react'
 import { type ResultItem, type Config, type Status, type GroupedCard, type LibraryFilterRequest } from '../types'
-import { browserSendRoutes } from '../send-routes'
 import { groupResults, formatBytes } from '../utils'
 import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../library-view'
 import { STATUS_LABEL } from '../../../shared/season-status'
@@ -29,12 +28,10 @@ import Icon, { type IconName } from './Icons'
 import { useToast } from './Toast'
 import * as api from '../api'
 import { buttonBase, buttonPrimary, control, cx } from '../styles'
-import BulkScopeSelector from './BulkScopeSelector'
 import { useLibraryMotion } from '../useLibraryMotion'
-import { useBulkActions } from '../useBulkActions'
+import { useBulkSession } from '../useBulkSession'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
 import { groupReleaseChanges, withChangesRestored, withChangesReviewed } from '../release-changes'
-import { preferencesAreDefault } from '../../../shared/settings'
 import { releaseResultIdentity } from '../../../shared/release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
@@ -250,8 +247,6 @@ function AnimeTab({
   onChangeResults,
   filterRequest,
 }: Props) {
-  /** What each release can be sent through; stable so bulk review is not rebuilt each render. */
-  const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
   const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
   // The box echoes each keystroke at once; the cards, counts and summary follow the search a render later.
@@ -262,8 +257,7 @@ function AnimeTab({
   const [page, setPage] = useState(0)
   const resultsRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
-  const bulk = useBulkActions(active)
-  const bulkOperationActive = bulk.operationActive
+  const { session: bulkSession, view: bulk } = useBulkSession(active)
   const toast = useToast()
 
   useEffect(() => {
@@ -454,24 +448,16 @@ function AnimeTab({
     showUnseen ? 'Unseen changes' : '',
   ].filter(Boolean)
   const openBulkReview = (action: 'start' | 'cancel') =>
-    bulk.open(action, {
+    bulkSession.open(action, {
       filtered: groups.flatMap(group => group.seasons),
       all: [...results],
       counts: { filtered: groups.length, all: allGroups.length },
       description: activeFilters.join(' · ') || 'Current library results',
     })
-  const scopeControl = (
-    <BulkScopeSelector
-      value={bulk.scope}
-      onChange={bulk.setScope}
-      filteredCount={bulk.reviewCounts.filtered}
-      allCount={bulk.reviewCounts.all}
-      description={bulk.review?.description || 'Current library results'}
-      disabled={bulk.busy !== null || bulk.jobStarted}
-    />
-  )
+  /** Scanning and every bulk action wait while a scan runs or a bulk action is being sent or runs. */
+  const bulkLocked = scanStatus.running || bulk.locked
   const dialogFailed = (what: string) => () => {
-    bulk.close()
+    bulkSession.close()
     toast.show(`${what} could not be shown. Your downloads are unchanged; try opening it again.`, 'error')
   }
   const loadingCount = (count: number) => (loading ? '–' : count)
@@ -524,7 +510,7 @@ function AnimeTab({
               hasUpgrades ? 'border-line bg-panel text-ink hover:bg-panel-raised' : 'library-action-emphasis',
             )}
             onClick={onScan}
-            disabled={!connected || scanStatus.running || bulk.busy !== null || bulkOperationActive}
+            disabled={!connected || bulkLocked}
           >
             {scanStatus.running ? (
               <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
@@ -542,7 +528,7 @@ function AnimeTab({
             )}
             onClick={() => openBulkReview('start')}
             {...preloadOnIntent(BulkDownloadDialog.preload)}
-            disabled={scanStatus.running || bulk.busy !== null || bulkOperationActive || !hasUpgrades}
+            disabled={bulkLocked || !hasUpgrades}
           >
             <Icon name="download" size={17} />
             <span>Bulk download</span>
@@ -554,7 +540,7 @@ function AnimeTab({
               title="Review and cancel downloads that have not finished"
               onClick={() => openBulkReview('cancel')}
               {...preloadOnIntent(BulkCancelDialog.preload)}
-              disabled={scanStatus.running || bulk.busy !== null || bulkOperationActive}
+              disabled={bulkLocked}
             >
               <Icon name="trash" size={17} />
               <span className="max-[600px]:sr-only">Cancel downloads</span>
@@ -815,7 +801,7 @@ function AnimeTab({
             type="button"
             className={cx(buttonBase, 'border-warn/35 bg-warn/10 text-ink hover:bg-warn/18')}
             onClick={onScan}
-            disabled={!connected || bulk.busy !== null || bulkOperationActive}
+            disabled={!connected || bulkLocked}
           >
             <Icon name="play" size={16} />
             Scan library
@@ -1022,28 +1008,21 @@ function AnimeTab({
           </button>
         </div>
       )}
-      <ErrorBoundary resetKey={bulk.confirm} onError={dialogFailed('The bulk download review')}>
+      <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The bulk download review')}>
         <BulkDownloadDialog
-          open={active && bulk.confirm === 'start'}
-          results={bulk.reviewResults}
-          scopeControl={scopeControl}
-          busy={bulk.busy === 'start'}
-          job={bulk.job}
-          sendRoutes={sendRoutes}
-          preferTarget={Boolean(config?.release_preferences && !preferencesAreDefault(config.release_preferences))}
-          onConfirm={(planId, acknowledge) => void bulk.start(planId, acknowledge)}
-          onClose={bulk.close}
+          open={active && bulk.reviewing === 'start'}
+          session={bulkSession}
+          config={config}
+          onClose={bulkSession.close}
         />
       </ErrorBoundary>
-      <ErrorBoundary resetKey={bulk.confirm} onError={dialogFailed('The download cancellation review')}>
+      <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The download cancellation review')}>
         <BulkCancelDialog
-          open={active && bulk.confirm === 'cancel'}
+          open={active && bulk.reviewing === 'cancel'}
           results={results}
           busy={bulk.busy === 'cancel'}
-          onConfirm={(recordIds, deleteFiles) => void bulk.cancel(recordIds, deleteFiles)}
-          onClose={() => {
-            if (!bulk.busy) bulk.close()
-          }}
+          onConfirm={(recordIds, deleteFiles) => void bulkSession.cancel(recordIds, deleteFiles)}
+          onClose={bulkSession.close}
         />
       </ErrorBoundary>
     </section>

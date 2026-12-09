@@ -173,6 +173,4 @@ export function createBulkJobStore({
 }
 
 /** The download jobs this tab follows. */
-const store = createBulkJobStore()
-
-export const { watchDownloadJob, waitForDownloadJob, followDownloadJob } = store
+export const bulkJobStore = createBulkJobStore()

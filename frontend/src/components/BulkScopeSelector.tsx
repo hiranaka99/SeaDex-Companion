@@ -1,6 +1,5 @@
+import type { BulkScope } from '../bulk-session'
 import { control, cx } from '../styles'
-
-export type BulkScope = 'filtered' | 'all'
 
 export default function BulkScopeSelector({
   value,
