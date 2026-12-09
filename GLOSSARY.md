@@ -73,7 +73,7 @@ A special that a listed release labels as one of Sonarr's (`S00E01`), taken alon
 _Avoid_: extra (that is a file in an extras folder), leading episode (one AniList counts), bonus episode
 
 **Target**:
-The release a part's download goes for: the best release the release preferences, the tracker mode and the episode order allow, or a release on a reachable tracker in place of one Prowlarr cannot reach. A part whose releases are all excluded has no target; SeaDex's own pick is listed in its place.
+The release a part's download goes for: the best release the release preferences, the tracker mode and the episode order allow, or a release on a reachable tracker in place of one Prowlarr cannot reach. A part whose releases are all excluded has no target; SeaDex's own pick is listed in its place. The target leads in release details and in the wanted parts, but bulk review chooses it for you only once the release preferences differ from the defaults; see `docs/adr/0002-lead-release-rules-differ-on-purpose.md`.
 _Avoid_: best release (SeaDex's mark, which the target need not carry), pick (alone)
 
 **Excluded release**:
