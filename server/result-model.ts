@@ -1,4 +1,4 @@
-import { isRecord, asRecord } from '../shared/guards.js'
+import { isRecord, asRecord, strings } from '../shared/guards.js'
 import {
   OWNERSHIPS,
   PART_OUTCOMES,
@@ -19,8 +19,6 @@ import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../shared/settin
 import { scopeHashes } from './season-scope.js'
 import { replacesCopy } from './part-pick.js'
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 const ids = (value: unknown[]): number[] => value.filter((id): id is number => typeof id === 'number')
@@ -290,7 +288,7 @@ export function normalizeResults(value: unknown): ResultItem[] {
  * releases from the seasons given. A scan's results go through this alone, since the assessment already gives every
  * field in the shape the results file saves; decoding would only repeat its work.
  */
-export function finishResults(results: ResultItem[]): ResultItem[] {
+export function finishResults(results: readonly ResultItem[]): ResultItem[] {
   return linkSplitSeasons(results)
 }
 

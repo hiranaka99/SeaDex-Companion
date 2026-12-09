@@ -3,7 +3,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { PartRecord, Release, ResultItem } from '../shared/contracts.js'
+import type {
+  BundledSpecial,
+  EpisodeMisfit,
+  PartRecord,
+  PrivateSource,
+  Release,
+  ResultItem,
+} from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { assessTitle } from '../server/assessment.js'
@@ -14,7 +21,8 @@ import { seadexEntry } from './support/seadex-entry.js'
 type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T]
 
 /**
- * Every optional field of a result, a release and a part record, and whether a scan gives it. A field added to the
+ * Every optional field of a result, a release, a part record and the records a release nests, and whether a scan gives
+ * it. A field added to the
  * contract fails to compile here until it is listed; one a scan gives must then come out of a round trip unchanged.
  * Fields applied on every read, from the ignore rules and the unseen release changes, are never saved.
  */
@@ -52,6 +60,9 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   episode_misfit: 'scan',
 }
 const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan'> = { url: 'scan', local_size: 'scan', notes: 'scan' }
+const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan' }
+const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
+const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }
 
 /**
  * A title of a second Sonarr instance with scene titles, a missing episode in season 1, and season 2 matched by hand to
@@ -115,8 +126,20 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
       result: missingFields(RESULT_FIELDS, results),
       release: missingFields(RELEASE_FIELDS, releases),
       part: missingFields(PART_FIELDS, parts),
+      private_source: missingFields(
+        PRIVATE_SOURCE_FIELDS,
+        releases.flatMap(release => release.private_sources || []),
+      ),
+      bundled_special: missingFields(
+        BUNDLED_SPECIAL_FIELDS,
+        releases.flatMap(release => release.bundled_specials || []),
+      ),
+      episode_misfit: missingFields(
+        EPISODE_MISFIT_FIELDS,
+        releases.flatMap(release => (release.episode_misfit ? [release.episode_misfit] : [])),
+      ),
     },
-    { result: [], release: [], part: [] },
+    { result: [], release: [], part: [], private_source: [], bundled_special: [], episode_misfit: [] },
     'the scanned titles carry every field a scan gives',
   )
 

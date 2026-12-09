@@ -219,7 +219,7 @@ export function beginScanResults(keep: (result: ResultItem) => boolean): ScanRes
   return {
     add(results) {
       ensureRunning()
-      for (const result of finishResults([...results])) scan.results.push(result)
+      for (const result of finishResults(results)) scan.results.push(result)
       scan.shown = true
       revisions.bump()
     },

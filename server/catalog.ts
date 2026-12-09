@@ -17,6 +17,7 @@ import { groupKey } from '../shared/season-parts.js'
 import { filesSourceId } from './source-files.js'
 import { forEachBounded } from './concurrency.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
+import { strings } from '../shared/guards.js'
 
 /** Trackers SeaDex links with a site-relative path instead of a full address. */
 const TRACKER_ORIGINS: Record<string, string> = { AB: 'https://animebytes.tv' }
@@ -129,7 +130,8 @@ export function mergeComplementaryCandidates(
 
 /**
  * One torrent of a SeaDex entry as a release, with every file SeaDex lists for it. The release's fields share the one
- * list of files, which is never changed once listed.
+ * list of files, which is never changed once listed. Its tracker, tags and file sizes are of the type the results file
+ * reads them as, since a scan's results are never decoded.
  */
 function torrentRelease(torrent: JsonObject, files: { name: string; length: number }[]): ReleaseCandidate {
   const hash = String(torrent.infoHash || '')
@@ -141,10 +143,10 @@ function torrentRelease(torrent: JsonObject, files: { name: string; length: numb
       : undefined
   return {
     releaseGroup: torrent.releaseGroup,
-    tracker: torrent.tracker,
+    tracker: typeof torrent.tracker === 'string' ? torrent.tracker : '',
     ...(page ? { tracker_url: page } : {}),
     quality: guessQuality(files.map(file => file.name).join(' ')),
-    tags: torrent.tags || [],
+    tags: strings(torrent.tags),
     dual_audio: Boolean(torrent.dualAudio),
     size: files.reduce((sum, file) => sum + (file.length || 0), 0),
     file_count: files.length,
@@ -168,6 +170,12 @@ interface ListedEntry {
   releases: ReleaseCandidate[]
 }
 
+/** A listed file's size in bytes, as SeaDex gives it; 0 when it gives none, or no finite number. */
+function fileLength(value: unknown): number {
+  const length = Number(value || 0)
+  return Number.isFinite(length) ? length : 0
+}
+
 /** The entries of one catalog page, in its order, so the page's raw answer can be let go once read. */
 function readPage(data: JsonObject): ListedEntry[] {
   return (data.items as JsonObject[]).map(item => ({
@@ -179,7 +187,7 @@ function readPage(data: JsonObject): ListedEntry[] {
         torrent,
         (torrent.files || []).map((file: JsonObject) => ({
           name: String(file.name || ''),
-          length: Number(file.length || 0),
+          length: fileLength(file.length),
         })),
       ),
     ),
