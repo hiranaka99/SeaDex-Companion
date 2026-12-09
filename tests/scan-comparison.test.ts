@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans, describeResultChange, type ScanComparison } from '../server/scan-comparison.js'
-import { createScanService, postScanSettled } from '../server/scan.js'
+import { createScanService } from '../server/scan.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
 import { currentResults } from '../server/current-results.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -200,7 +201,7 @@ test('a scan hands one comparison to release changes, history and notifications'
       },
     }).run(DEFAULT_CONFIG)
     // Notifications are sent after the scan unlocks.
-    await postScanSettled()
+    await scanCoordinator().postScanSettled()
     assert.equal(received.length, 3)
     assert.ok(received.every(comparison => comparison === received[0]))
     assert.deepEqual(notified, currentResults().results, 'Notifications read the scan results they are given')

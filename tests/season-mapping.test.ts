@@ -5,7 +5,7 @@ import { beforeEach, describe, test } from 'node:test'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { committedResults, currentResults } from '../server/current-results.js'
-import { cancelScan, getState } from '../server/scan-state.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
 import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
 import { DATA_DIR } from '../server/paths.js'
@@ -15,7 +15,6 @@ import { resetRuntimeForTests } from './support/runtime.js'
 import { assessTitle, assessedSeason, listedScope } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
-import { resetWebhookScanState } from '../server/scheduler.js'
 import { wantedParts } from '../shared/download-plan.js'
 import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 
@@ -68,7 +67,6 @@ async function makeChain(nodes: Map<number, JsonObject>) {
 
 beforeEach(() => {
   resetRuntimeForTests()
-  resetWebhookScanState()
   if (existsSync(join(DATA_DIR, 'scan_schedule_state.json'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json'))
   if (existsSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))
 })
@@ -333,7 +331,7 @@ describe('release selection and combined cours', () => {
     }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
 
     await secondItemIsRunning
-    const partial = getState()
+    const partial = scanCoordinator().statusFields()
     assert.equal(partial.running, true)
     assert.equal(partial.progress, 1)
     assert.deepEqual(
@@ -366,7 +364,7 @@ describe('release selection and combined cours', () => {
     }).run(DEFAULT_CONFIG)
     assert.deepEqual(committedResults(), previous, 'A failed scan commits nothing')
     assert.deepEqual(currentResults(), previous)
-    assert.match(getState().error || '', /Sonarr unavailable/)
+    assert.match(scanCoordinator().statusFields().error || '', /Sonarr unavailable/)
   })
 
   test('preserves prior results when a scan is cancelled', async () => {
@@ -385,10 +383,10 @@ describe('release selection and combined cours', () => {
       recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
     }).run(DEFAULT_CONFIG)
-    assert.equal(cancelScan(), true)
+    assert.equal(scanCoordinator().cancel(), true)
     releaseScan()
     await scan
-    assert.equal(getState().cancelled, true)
+    assert.equal(scanCoordinator().statusFields().cancelled, true)
     assert.deepEqual(committedResults(), previous, 'A cancelled scan commits nothing')
     assert.deepEqual(currentResults(), previous)
   })
@@ -435,7 +433,7 @@ describe('release selection and combined cours', () => {
         currentResults().results.map(item => item.title),
         ['Movie'],
       )
-      assert.match(getState().source_errors.Radarr, /HTTP 503/)
+      assert.match(scanCoordinator().statusFields().source_errors.Radarr, /HTTP 503/)
     } finally {
       globalThis.fetch = originalFetch
     }

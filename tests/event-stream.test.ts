@@ -13,9 +13,9 @@ import { beginScanResults, discardScanResults, resultsRevision } from '../server
 import { downloadJobs } from '../server/download-jobs.js'
 import { liveChanged } from '../server/live-changes.js'
 import { LOG_LINES_KEPT, log } from '../server/logging.js'
-import { getState, setState } from '../server/scan-state.js'
+import { DEFAULT_CONFIG } from '../server/config.js'
+import { createScanCoordinator, type AdmittedScan } from '../server/scan-coordinator.js'
 import { shutDown } from '../server/shutdown.js'
-import { queueImportScan, queueWebhookScan, resetWebhookScanState } from '../server/scheduler.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 import { LIVE_HEARTBEAT_MS, type Status } from '../shared/contracts.js'
 import type { DownloadJobStatus } from '../shared/download-contracts.js'
@@ -92,19 +92,34 @@ async function nextStatus(stream: OpenEventStream): Promise<Status> {
 
 test("a scan's progress, phases and completion arrive as status events in order", async t => {
   const { baseUrl, session } = await serve(t)
-  const idle = getState()
-  t.after(() => setState(idle))
+  const coordinator = createScanCoordinator()
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
   await nextStatus(stream)
 
-  setState({ running: true, progress: 0, total: 3, message: 'Loading SeaDex best releases…' })
+  let scan!: AdmittedScan
+  let finish!: () => void
+  const finished = coordinator.admit(async admitted => {
+    scan = admitted
+    await new Promise<void>(resolve => {
+      finish = resolve
+    })
+  })
+  t.after(async () => {
+    finish()
+    await finished
+  })
+  assert.deepEqual(pick(await nextStatus(stream)), [true, 0, 0, 'Idle'])
+  scan.report({ progress: 0, total: 3, message: 'Loading SeaDex best releases…' })
   assert.deepEqual(pick(await nextStatus(stream)), [true, 0, 3, 'Loading SeaDex best releases…'])
-  setState({ message: 'Resolving: Frieren' })
+  scan.report({ message: 'Resolving: Frieren' })
   assert.deepEqual(pick(await nextStatus(stream)), [true, 0, 3, 'Resolving: Frieren'])
-  setState({ progress: 1 })
+  scan.report({ progress: 1 })
   assert.deepEqual(pick(await nextStatus(stream)), [true, 1, 3, 'Resolving: Frieren'])
-  setState({ running: false, progress: 3, message: 'Done' })
+  scan.report({ progress: 3, message: 'Done' })
+  assert.deepEqual(pick(await nextStatus(stream)), [true, 3, 3, 'Done'])
+  finish()
+  await finished
   assert.deepEqual(pick(await nextStatus(stream)), [false, 3, 3, 'Done'])
 })
 
@@ -145,13 +160,15 @@ test('webhook scan queue changes arrive as status events', async t => {
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
   await nextStatus(stream)
-  t.after(() => resetWebhookScanState())
-  const queued = queueWebhookScan('sonarr', 'SeriesAdd', 42, 1_000)
+  const coordinator = createScanCoordinator()
+  t.after(() => createScanCoordinator())
+  const queued = coordinator.queueWebhook('sonarr', 'SeriesAdd', 42, 1_000)
   assert.ok(queued.accepted)
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: true, due_at: queued.dueAt, sources: ['sonarr'] })
-  resetWebhookScanState()
+  // A manual scan empties the queue.
+  assert.ok(coordinator.startManual(DEFAULT_CONFIG, {}, async () => {}))
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: false, due_at: null, sources: [] })
-  queueImportScan({ id: 'sonarr' }, 7, 2_000)
+  coordinator.queueImport({ id: 'sonarr' }, 7, 2_000)
   assert.equal((await nextStatus(stream)).webhook_scan.queued, true)
 })
 

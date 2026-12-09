@@ -1,0 +1,427 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { DEFAULT_CONFIG } from '../server/config.js'
+import { onLiveChange } from '../server/live-changes.js'
+import { DATA_DIR } from '../server/paths.js'
+import { createScanCoordinator, type ScanCoordinator } from '../server/scan-coordinator.js'
+import type { Config, ScanScope, ScanTrigger } from '../server/types.js'
+
+const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
+
+/** A promise and the function that resolves it. */
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+/** Counts the status events `coordinator` signals while `act` runs. */
+async function statusEvents(act: () => unknown): Promise<number> {
+  let events = 0
+  const stop = onLiveChange('status', () => {
+    events += 1
+  })
+  try {
+    await act()
+  } finally {
+    stop()
+  }
+  return events
+}
+
+/** Admits a scan that runs until the returned `finish` is called. */
+function holdScan(coordinator: ScanCoordinator) {
+  const gate = deferred()
+  const finished = coordinator.admit(async () => gate.promise)
+  assert.ok(finished, 'the scan is admitted')
+  return {
+    finished,
+    finish: async () => {
+      gate.resolve()
+      await finished
+    },
+  }
+}
+
+test('one scan is admitted at a time, and the status reports it running until it settles', async () => {
+  const coordinator = createScanCoordinator()
+  assert.equal(coordinator.statusFields().running, false)
+  const scan = holdScan(coordinator)
+  assert.equal(coordinator.statusFields().running, true)
+  assert.equal(coordinator.scanning(), true)
+  assert.equal(
+    coordinator.admit(async () => assert.fail('a second scan never runs')),
+    null,
+  )
+  await scan.finish()
+  assert.equal(coordinator.statusFields().running, false)
+  assert.equal(coordinator.scanning(), false)
+  assert.ok(
+    coordinator.admit(async () => {}),
+    'the next scan is admitted once the last one settled',
+  )
+})
+
+test('a scan that fails still releases the lock', async () => {
+  const coordinator = createScanCoordinator()
+  await assert.rejects(
+    coordinator.admit(async () => Promise.reject(new Error('broken')))!,
+    /broken/,
+  )
+  assert.equal(coordinator.scanning(), false)
+})
+
+test('admitting a scan, each report it makes and its release each send one status event', async () => {
+  const coordinator = createScanCoordinator()
+  const gate = deferred()
+  let report!: (values: { progress: number; message: string }) => void
+  let finished!: Promise<void>
+  assert.equal(
+    await statusEvents(() => {
+      finished = coordinator.admit(async scan => {
+        report = values => scan.report(values)
+        await gate.promise
+      })!
+    }),
+    1,
+  )
+  assert.equal(await statusEvents(() => report({ progress: 2, message: 'Resolving: Frieren' })), 1)
+  assert.equal(coordinator.statusFields().progress, 2)
+  assert.equal(coordinator.statusFields().message, 'Resolving: Frieren')
+  assert.equal(
+    await statusEvents(async () => {
+      gate.resolve()
+      await finished
+    }),
+    1,
+  )
+  assert.equal(coordinator.statusFields().message, 'Resolving: Frieren', 'the last report stays shown after the scan')
+})
+
+test('cancelling aborts the running scan, and is refused when no scan runs', async () => {
+  const coordinator = createScanCoordinator()
+  assert.equal(coordinator.cancel(), false, 'nothing to cancel')
+  let signal!: AbortSignal
+  const gate = deferred()
+  const finished = coordinator.admit(async scan => {
+    signal = scan.signal
+    await gate.promise
+  })!
+  assert.equal(coordinator.cancel(), true)
+  assert.equal(signal.aborted, true)
+  assert.equal(coordinator.cancel(), false, 'a scan is cancelled once')
+  gate.resolve()
+  await finished
+  assert.equal(coordinator.cancel(), false)
+})
+
+test("a scan's post-scan work stays cancellable after it unlocks, until that work is done", async () => {
+  const coordinator = createScanCoordinator()
+  const tags = deferred()
+  let signal!: AbortSignal
+  await coordinator.admit(async scan => {
+    signal = scan.signal
+    scan.afterScan({ tags: tags.promise, notifications: Promise.resolve() })
+  })
+  assert.equal(coordinator.scanning(), false)
+  assert.equal(coordinator.cancel(), true, 'the status tags can still be cancelled')
+  assert.equal(signal.aborted, true)
+  tags.resolve()
+  await coordinator.postScanSettled()
+  assert.equal(coordinator.cancel(), false, 'nothing is left to cancel')
+})
+
+test("the next scan is handed the last scan's post-scan work to wait for", async () => {
+  const coordinator = createScanCoordinator()
+  const work = { tags: deferred().promise, notifications: deferred().promise }
+  await coordinator.admit(async scan => scan.afterScan(work))
+  await coordinator.admit(async scan => {
+    assert.equal(scan.previousPostScan.tags, work.tags)
+    assert.equal(scan.previousPostScan.notifications, work.notifications)
+  })
+})
+
+test('the scans are idle once no scan runs and the last post-scan work is done', async () => {
+  const coordinator = createScanCoordinator()
+  assert.equal(await coordinator.idle(), true)
+  const scan = holdScan(coordinator)
+  assert.equal(await coordinator.idle(), false, 'a running scan is busy')
+  await scan.finish()
+
+  const notifications = deferred()
+  await coordinator.admit(async admitted =>
+    admitted.afterScan({ tags: Promise.resolve(), notifications: notifications.promise }),
+  )
+  let idle: boolean | undefined
+  const answer = coordinator.idle().then(value => {
+    idle = value
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(idle, undefined, 'the notifications are still being sent')
+  notifications.resolve()
+  await answer
+  assert.equal(idle, true)
+})
+
+test('the scans are not idle when a scan starts while the last post-scan work finishes', async () => {
+  const coordinator = createScanCoordinator()
+  const tags = deferred()
+  await coordinator.admit(async scan => scan.afterScan({ tags: tags.promise, notifications: Promise.resolve() }))
+  const answer = coordinator.idle()
+  const next = holdScan(coordinator)
+  tags.resolve()
+  assert.equal(await answer, false)
+  await next.finish()
+})
+
+test('a whole scan run during the wait is waited for in turn', async () => {
+  const coordinator = createScanCoordinator()
+  const first = deferred()
+  const second = deferred()
+  await coordinator.admit(async scan => scan.afterScan({ tags: first.promise, notifications: Promise.resolve() }))
+  let idle: boolean | undefined
+  const answer = coordinator.idle().then(value => {
+    idle = value
+  })
+  // A scan runs and finishes while the first one's status tags are written.
+  await coordinator.admit(async scan => scan.afterScan({ tags: second.promise, notifications: Promise.resolve() }))
+  first.resolve()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(idle, undefined, "the second scan's status tags are still being written")
+  second.resolve()
+  await answer
+  assert.equal(idle, true)
+})
+
+// --- The queue ---------------------------------------------------------------------------------------------------
+
+/** A fresh coordinator with no saved schedule, as on a first start. */
+function freshCoordinator(): ScanCoordinator {
+  rmSync(SCHEDULE_FILE, { force: true })
+  return createScanCoordinator()
+}
+
+/** The schedule state saved on disk. */
+const savedSchedule = () => JSON.parse(readFileSync(SCHEDULE_FILE, 'utf8'))
+
+/** A scan starter that records every scan it is asked to start. */
+function recordStarts() {
+  const calls: Array<{ trigger: ScanTrigger; scope: ScanScope }> = []
+  return {
+    calls,
+    start: async (_config: Config, trigger: ScanTrigger, scope: ScanScope = {}) => {
+      calls.push({ trigger, scope })
+    },
+  }
+}
+
+const neverScan = async () => assert.fail('No scan is due')
+
+const withSchedule = (schedule: Partial<Config['scan_schedule']>): Config => ({
+  ...DEFAULT_CONFIG,
+  scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, ...schedule },
+})
+
+test('webhooks queue only new titles, and imports only of titles the results know', () => {
+  const coordinator = freshCoordinator()
+  assert.deepEqual(coordinator.queueWebhook('sonarr', 'Download', 10, 1_000), { accepted: false, dueAt: null })
+  assert.equal(coordinator.queueWebhook('radarr', 'Grab', 21, 1_000, { known: true }).accepted, false)
+  assert.equal(coordinator.queueWebhook('sonarr', 'SeriesAdd', 0, 1_000).accepted, false, 'an invalid ID is ignored')
+  assert.equal(coordinator.statusFields().webhook_scan.queued, false)
+  assert.deepEqual(coordinator.queueWebhook('sonarr', 'Download', 10, 1_000, { known: true }), {
+    accepted: true,
+    dueAt: 1_010,
+  })
+  assert.equal(coordinator.queueWebhook('sonarr', 'SeriesAdd', 11, 1_000).accepted, true)
+})
+
+test('queued webhooks debounce into one scan of their titles, named after their sources', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)
+  coordinator.queueWebhook('radarr', 'MovieAdded', 20, 1_003)
+  assert.deepEqual(coordinator.statusFields().webhook_scan, {
+    queued: true,
+    due_at: 1_013,
+    sources: ['sonarr', 'radarr'],
+  })
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(DEFAULT_CONFIG, 1_012, start)
+  assert.deepEqual(calls, [], 'each webhook restarts the debounce')
+  await coordinator.runDue(DEFAULT_CONFIG, 1_013, start)
+  assert.deepEqual(calls, [{ trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [20] } }])
+  assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: false, due_at: null, sources: [] })
+  await coordinator.runDue(DEFAULT_CONFIG, 1_100, start)
+  assert.equal(calls.length, 1, 'the queue is emptied by the scan it started')
+})
+
+test('webhook and import scans address the instance they came from', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook('sonarr', 'Download', 10, 1_000, { known: true })
+  coordinator.queueWebhook('sonarr', 'SeriesAdd', 11, 1_001, { instanceId: 'uhd4k' })
+  coordinator.queueWebhook('radarr', 'Download', 20, 1_002, { instanceId: 'films2', known: true })
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(DEFAULT_CONFIG, 1_020, start)
+  assert.deepEqual(calls, [
+    { trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [], instances: { uhd4k: [11], films2: [20] } } },
+  ])
+})
+
+test('an import follow-through rescan never postpones a scan already due, and is named after imports', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueImport({ id: 'uhd4k' }, 12, 2_000)
+  coordinator.queueImport({ id: 'sonarr' }, 13, 2_005)
+  coordinator.queueImport({ id: 'sonarr' }, -1, 2_005)
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(DEFAULT_CONFIG, 2_009, start)
+  assert.deepEqual(calls, [])
+  await coordinator.runDue(DEFAULT_CONFIG, 2_010, start)
+  assert.deepEqual(calls, [
+    { trigger: 'import', scope: { sonarrIds: [13], radarrIds: [], instances: { uhd4k: [12] } } },
+  ])
+})
+
+test('a queued scan waits while another scan runs', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)
+  const scan = holdScan(coordinator)
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(DEFAULT_CONFIG, 1_020, start)
+  assert.deepEqual(calls, [])
+  await scan.finish()
+  await coordinator.runDue(DEFAULT_CONFIG, 1_025, start)
+  assert.deepEqual(calls, [{ trigger: 'sonarr', scope: { sonarrIds: [10], radarrIds: [] } }])
+})
+
+test('a scheduled scan due while another scan runs is queued once, and runs once the scan is done', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  assert.equal(coordinator.statusFields().next_check, 2_800)
+  const scan = holdScan(coordinator)
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(config, 2_800, start)
+  await coordinator.runDue(config, 2_900, start)
+  assert.deepEqual(calls, [])
+  assert.equal(savedSchedule().pending, true)
+  assert.equal(coordinator.statusFields().next_check, 2_800 + 30 * 60, 'the schedule moves on')
+  await scan.finish()
+  await coordinator.runDue(config, 3_000, start)
+  await coordinator.runDue(config, 3_005, start)
+  assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+  assert.equal(savedSchedule().pending, false)
+})
+
+test('a scheduled scan due while webhooks are queued takes their place as one full scheduled scan', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 2_795)
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(config, 2_800, start)
+  assert.deepEqual(calls, [], 'the scheduled run waits behind the queued webhook')
+  assert.equal(savedSchedule().pending, true)
+  await coordinator.runDue(config, 2_805, start)
+  assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+  assert.equal(savedSchedule().pending, false)
+  assert.equal(coordinator.statusFields().webhook_scan.queued, false)
+  await coordinator.runDue(config, 2_900, start)
+  assert.equal(calls.length, 1, 'the webhook was absorbed by the scheduled scan')
+})
+
+test('a manual scan empties the queue and drops a queued scheduled scan', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 2_795)
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(config, 2_800, neverScan)
+  assert.equal(coordinator.startManual(config, { sonarrIds: [3] }, start), true)
+  assert.deepEqual(calls, [{ trigger: 'manual', scope: { sonarrIds: [3] } }])
+  assert.equal(coordinator.statusFields().webhook_scan.queued, false)
+  await coordinator.runDue(config, 2_900, neverScan)
+})
+
+test('a manual scan is refused while a scan runs, and leaves the queue as it was', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)
+  const scan = holdScan(coordinator)
+  assert.equal(coordinator.startManual(DEFAULT_CONFIG, {}, neverScan), false)
+  assert.equal(coordinator.statusFields().webhook_scan.queued, true)
+  await scan.finish()
+})
+
+test('queue and schedule changes each send a status event', async () => {
+  const coordinator = freshCoordinator()
+  assert.equal(await statusEvents(() => coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)), 1)
+  assert.equal(await statusEvents(() => coordinator.queueWebhook('sonarr', 'Grab', 10, 1_000)), 0)
+  assert.equal(await statusEvents(() => coordinator.queueImport({ id: 'sonarr' }, 7, 1_001)), 1)
+  assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 1)
+  assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 0)
+})
+
+// --- The schedule ------------------------------------------------------------------------------------------------
+
+test('a queued scheduled scan survives a restart', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  const scan = holdScan(coordinator)
+  await coordinator.runDue(config, 2_800, neverScan)
+  await scan.finish()
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 2_810)
+  assert.equal(restarted.statusFields().next_check, 2_800 + 30 * 60)
+  const { calls, start } = recordStarts()
+  await restarted.runDue(config, 2_810, start)
+  assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+})
+
+test('a restart skips a missed scheduled scan when the schedule says so', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30, missed_run: 'skip' })
+  coordinator.scheduleChanged(config, 1_000)
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 5_000)
+  assert.equal(restarted.statusFields().next_check, 5_000 + 30 * 60)
+  await restarted.runDue(config, 5_000, neverScan)
+})
+
+test('schedule changes persist across restarts while an idle disabled schedule stays off the disk', async () => {
+  const disabled = withSchedule({ enabled: false })
+  const enabled = withSchedule({ enabled: true, mode: 'interval', interval_minutes: 30 })
+  const edited = withSchedule({ enabled: true, mode: 'interval', interval_minutes: 90 })
+  const now = 1_000
+  let coordinator = freshCoordinator()
+  const restart = (config: Config) => {
+    coordinator = createScanCoordinator()
+    coordinator.restoreSchedule(config, now)
+  }
+
+  await coordinator.runDue(disabled, now, neverScan)
+  assert.deepEqual(savedSchedule(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
+  await coordinator.runDue(enabled, now, neverScan)
+  assert.deepEqual(savedSchedule(), {
+    signature: JSON.stringify(enabled.scan_schedule),
+    next: now + 30 * 60,
+    pending: false,
+  })
+  await coordinator.runDue(edited, now, neverScan)
+  assert.deepEqual(savedSchedule(), {
+    signature: JSON.stringify(edited.scan_schedule),
+    next: now + 90 * 60,
+    pending: false,
+  })
+  restart(edited)
+  assert.equal(coordinator.statusFields().next_check, now + 90 * 60)
+
+  await coordinator.runDue(disabled, now, neverScan)
+  assert.deepEqual(savedSchedule(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
+  restart(disabled)
+  rmSync(SCHEDULE_FILE)
+  for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(disabled, now + tick * 5, neverScan)
+  assert.equal(existsSync(SCHEDULE_FILE), false)
+})

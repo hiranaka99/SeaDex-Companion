@@ -10,7 +10,7 @@ import type { ScanHistoryEntry } from '../shared/contracts.js'
 import { fetchWithTimeout, scanRequests, sleep } from '../server/http.js'
 import { createScanService } from '../server/scan.js'
 import { committedResults, currentResults } from '../server/current-results.js'
-import { cancelScan, getState, setState } from '../server/scan-state.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
 import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
@@ -450,7 +450,7 @@ test('cancelling a scan during the freshness check stops it instead of downloadi
 })
 
 test('a full scan right after another asks SeaDex whether its catalog changed instead of downloading it again', async () => {
-  const before = getState()
+  createScanCoordinator()
   let clock = 5_000_000
   const seadex = seadexApi({ updated: SEADEX_UPDATES })
   const service = createScanService({
@@ -467,10 +467,9 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
       buildScanHistoryEntry(comparison, runAt, trigger, metadata),
   })
   try {
-    setState({ error: null })
     await seedResults([])
     await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     const first = currentResults().results
     assert.equal(first[0]?.url, 'https://seadex.moe/2/', 'The title is judged against its SeaDex entry')
     assert.deepEqual(seadex.requests, ['torrents freshness', 'page 1', 'page 2'])
@@ -478,7 +477,7 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
     seadex.requests.length = 0
     clock += 5 * 60_000
     await service.run(DEFAULT_CONFIG)
-    assert.equal(getState().error, null)
+    assert.equal(scanCoordinator().statusFields().error, null)
     assert.deepEqual(
       seadex.requests,
       ['entries freshness', 'torrents freshness'],
@@ -495,7 +494,6 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
       'A catalog loaded 16 minutes ago is no longer held, so it is downloaded',
     )
   } finally {
-    setState(before)
     await seedResults([])
   }
 })
@@ -517,7 +515,7 @@ function libraryUntilStopped() {
 }
 
 test('scan cancellation interrupts catalog backoff and the library loading alongside, and preserves previous results', async () => {
-  const before = getState()
+  createScanCoordinator()
   const library = libraryUntilStopped()
   let waiting!: () => void,
     calls = 0
@@ -547,23 +545,22 @@ test('scan cancellation interrupts catalog backoff and the library loading along
     const previous = committedResults()
     const pending = service.run(DEFAULT_CONFIG)
     await ready
-    assert.equal(cancelScan(), true)
+    assert.equal(scanCoordinator().cancel(), true)
     await pending
     assert.equal(calls, 1)
     assert.equal(library.stopped, true, 'The library stops loading too')
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.deepEqual(currentResults(), previous)
-    assert.equal(getState().cancelled, true)
+    assert.equal(scanCoordinator().statusFields().cancelled, true)
     assert.equal(history?.outcome, 'cancelled')
     assert.deepEqual(history?.changes, [], 'A cancelled scan compares the previous results with themselves')
   } finally {
-    setState(before)
     await seedResults([])
   }
 })
 
 test('exhausted catalog retries stop the library loading alongside, preserve previous scan results and record useful failure details', async () => {
-  const before = getState()
+  createScanCoordinator()
   const library = libraryUntilStopped()
   const client = fixture([
     () => {
@@ -586,14 +583,13 @@ test('exhausted catalog retries stop the library loading alongside, preserve pre
     assert.equal(library.stopped, true, 'The library stops loading once the catalog fails')
     assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     assert.deepEqual(currentResults(), previous)
-    assert.equal(getState().running, false)
-    assert.equal(getState().cancelled, false)
-    assert.match(getState().error!, /SeaDex catalog page 1, attempt 3\/3: fetch failed/)
+    assert.equal(scanCoordinator().statusFields().running, false)
+    assert.equal(scanCoordinator().statusFields().cancelled, false)
+    assert.match(scanCoordinator().statusFields().error!, /SeaDex catalog page 1, attempt 3\/3: fetch failed/)
     assert.equal(history?.outcome, 'failed')
-    assert.equal(history?.error, getState().error)
+    assert.equal(history?.error, scanCoordinator().statusFields().error)
     assert.deepEqual(history?.changes, [])
   } finally {
-    setState(before)
     await seedResults([])
   }
 })

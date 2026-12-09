@@ -16,7 +16,7 @@ import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../serve
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
-import { autocheckState } from '../server/scan-state.js'
+import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
 import { countRecordCopies } from './support/record-copies.js'
 import { filesSourceId } from '../server/source-files.js'
@@ -226,7 +226,6 @@ function gate() {
 function storeConfig(t: TestContext, settings: Config): void {
   const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE, RESULTS_FILE]
   const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
-  const schedule = { ...autocheckState }
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)
   t.after(() => {
@@ -235,7 +234,7 @@ function storeConfig(t: TestContext, settings: Config): void {
       if (data) fs.writeFileSync(file, data)
       else fs.rmSync(file, { force: true })
     })
-    Object.assign(autocheckState, schedule)
+    createScanCoordinator()
   })
 }
 
