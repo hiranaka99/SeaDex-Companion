@@ -1,4 +1,4 @@
-import { isRecord, asRecord } from '../shared/guards.js'
+import { isRecord, asRecord, strings } from '../shared/guards.js'
 import {
   OWNERSHIPS,
   PART_OUTCOMES,
@@ -19,8 +19,6 @@ import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../shared/settin
 import { scopeHashes } from './season-scope.js'
 import { replacesCopy } from './part-pick.js'
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 const ids = (value: unknown[]): number[] => value.filter((id): id is number => typeof id === 'number')
@@ -274,17 +272,28 @@ function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] 
 }
 
 /**
- * Legacy compatibility is confined to loading results, before either API or commands see them. A split season's whole
- * releases are linked again from the seasons read, never taken from what was saved, so results saved under older
- * rules offer only what the current ones allow. The ignore flags and unseen release changes a read adds are not kept,
- * not even from a file saved when they were: the current results apply them as they stand on every read.
+ * Decodes saved results and finishes them (`finishResults`). Legacy compatibility is confined to decoding, before either
+ * API or commands see them: every field is read as this version saves it, and older shapes are read into it. A split
+ * season's whole releases are linked again from the seasons read, never taken from what was saved, so results saved
+ * under older rules offer only what the current ones allow. The ignore flags and unseen release changes a read adds are
+ * not kept, not even from a file saved when they were: the current results apply them as they stand on every read.
  */
 export function normalizeResults(value: unknown): ResultItem[] {
   if (!Array.isArray(value)) return []
-  return linkSplitSeasons(readResults(value))
+  return finishResults(decodeResults(value))
 }
 
-function readResults(value: unknown[]): ResultItem[] {
+/**
+ * Finishes results of the current shape, as a scan gives them or decoding reads them: links each split season's whole
+ * releases from the seasons given. A scan's results go through this alone, since the assessment already gives every
+ * field in the shape the results file saves; decoding would only repeat its work.
+ */
+export function finishResults(results: readonly ResultItem[]): ResultItem[] {
+  return linkSplitSeasons(results)
+}
+
+/** Each saved result read into the current shape, field by field, older shapes included. */
+function decodeResults(value: unknown[]): ResultItem[] {
   return value
     .filter(item => isRecord(item))
     .map(raw => {

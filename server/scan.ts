@@ -433,7 +433,7 @@ async function performScan(
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
-    // The committed results this scan keeps, as they are, then each title's seasons, normalized once as they are added.
+    // The committed results this scan keeps, as they are, then each title's seasons, finished once as they are added.
     const scanResults = beginScanResults(result => {
       if (sourceErrors[sourceNameOf(result)]) return true
       if (scopedKeys.size > 0) return !scopedKeys.has(String(result.library_key || ''))
@@ -475,7 +475,7 @@ async function performScan(
     }
     if (controller.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     const lastRun = timestamp()
-    // Compare the normalized results the commit stores, which readers then see.
+    // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = scanResults.results()
     // Release changes, history and notifications all read this one comparison with the previous results.
