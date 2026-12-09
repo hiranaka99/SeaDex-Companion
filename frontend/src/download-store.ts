@@ -3,8 +3,10 @@ import * as api from './api.js'
 import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
-import { liveEvents, type LiveEvents } from './live-events.js'
-import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { liveEvents } from './live-events.js'
+import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
+import { browserPage } from './page-environment.js'
+import { statusStore, type StatusFeed } from './status-store.js'
 import type { ResultItem } from './types.js'
 
 /** Attach records only where their source and effective file scope still cover the recommendation. */
@@ -80,17 +82,34 @@ export interface DownloadStore {
   getUnavailableClients(this: void): api.AllDownloadProgress['unavailable_clients']
   downloadsLoaded(this: void): boolean
   refreshDownloads(this: void): Promise<void>
-  observeActiveDownloads(this: void, active: ActiveDownloads | undefined): void
   subscribeDownloads(this: void, listener: () => void): () => void
   reloadDownloads(this: void): Promise<void>
+  invalidateDownloadProgress(this: void): void
   controlDownload(this: void, recordId: string, action: api.DownloadAction, deleteFiles?: boolean): Promise<void>
 }
 
 /**
- * A download store that follows the server's event stream `events`. The tab has one (below); a test makes its own over
- * an event client of its own.
+ * Where a download store runs, the status it follows, how it reads every download's progress (`read`) and how it
+ * pauses, resumes or removes one (`control`): the tab's, and the API's, by default.
  */
-export function createDownloadStore(events: LiveEvents = liveEvents): DownloadStore {
+export interface DownloadStoreOptions extends LiveTab {
+  statuses?: StatusFeed
+  read?: () => Promise<api.AllDownloadProgress>
+  control?: typeof api.controlDownload
+}
+
+/**
+ * A download store that follows the server's event stream `events` and, while it has readers, the status
+ * (`statuses`), which reports the downloads on their way. The tab has one (below); a test makes its own over an event
+ * client, a page, a status and readers of its own.
+ */
+export function createDownloadStore({
+  events = liveEvents,
+  statuses = statusStore,
+  page = browserPage,
+  read = api.getAllDownloadProgress,
+  control: sendControl = api.controlDownload,
+}: DownloadStoreOptions = {}): DownloadStore {
   const listeners = new Set<() => void>()
   let snapshot: Record<string, DownloadProgress> = {}
   let bySeason: DownloadsBySeason = new Map()
@@ -109,6 +128,8 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
   let readRevision: string | undefined
   /** Follows the downloads over the event stream, polling while it is down, while the store has readers. */
   let follower: LiveTopicFollower | undefined
+  /** Stops following the status, which the store follows while it has readers. */
+  let stopStatus: (() => void) | undefined
   let generation = 0
   let pending: Promise<void> | undefined
   /**
@@ -176,8 +197,7 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
   function refreshDownloads(): Promise<void> {
     if (pending) return pending
     const current = generation
-    const request = api
-      .getAllDownloadProgress()
+    const request = read()
       .then(all => {
         if (current === generation) takeProgress(all)
       })
@@ -190,10 +210,10 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
 
   /** The pace while a download moves, so its progress shows as it goes. */
   const POLL_MS = 3000
-  /** The pace while nothing moves; the status poll wakes the store as soon as a download is sent or changes. */
+  /** The pace while nothing moves; the status wakes the store as soon as a download is sent or changes. */
   const IDLE_POLL_MS = 30_000
 
-  /** The downloads the last status poll reported, if one did. */
+  /** The downloads the last status reported, if one did. */
   let reported: ActiveDownloads | undefined
   /** Whether a download is on its way, as the status reports it or as the last read showed it. */
   const anythingMoving = (): boolean =>
@@ -205,16 +225,17 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
   const unread = () => reported?.revision !== readRevision
 
   /**
-   * Takes the downloads a status poll or event reports. A changed ledger (a download sent, finished or removed, from any
+   * Takes the downloads a status read or event reports. A changed ledger (a download sent, finished or removed, from any
    * tab) is read at once, unless the store's own last read or `downloads` event made the change, as is a download
    * reported active while the store polls at its idle pace. While the event stream carries progress, only a changed
-   * ledger is read, once. A read already on its way is followed by one more, unless it answered with the ledger
-   * reported.
+   * ledger is read, once. A read already on its way is followed by one more for a changed ledger, unless it answered
+   * with the ledger reported; a download reported active waits for that read, which shows it, and the fast pace
+   * follows it.
    */
   function observeActiveDownloads(active: ActiveDownloads | undefined): void {
     if (!active) return
     const changed = reported !== undefined && reported.revision !== active.revision && active.revision !== readRevision
-    const quickening = active.count > 0 && !anythingMoving()
+    const quickening = active.count > 0 && !anythingMoving() && !pending
     reported = active
     // The stream carries progress while a download is on its way; a change it does not carry, such as a download
     // removed in another tab, is still read.
@@ -226,7 +247,8 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
    * Follows the downloads while the store has readers. The first read goes ahead even in the background, so a tab
    * opened there is ready when it is shown. Each `downloads` event is taken as a read's answer, older ones by ledger
    * revision dropped (`takeProgress`), and while the event stream is down the progress is polled at `pollDelay`'s
-   * pace (see `followLiveTopic`).
+   * pace (see `followLiveTopic`). The status is followed meanwhile too, so a download sent, finished or removed in any
+   * tab reaches the store whoever else follows the status.
    */
   function subscribeDownloads(listener: () => void): () => void {
     listeners.add(listener)
@@ -240,19 +262,31 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
         failed: pollDelay,
       },
       events,
+      page,
     )
+    stopStatus ??= statuses.subscribeStatus({ take: status => observeActiveDownloads(status.active_downloads) })
     return () => {
       if (!listeners.delete(listener) || listeners.size) return
       follower?.stop()
       follower = undefined
+      stopStatus?.()
+      stopStatus = undefined
     }
   }
 
   /** Force a fresh read of the server snapshot after a command completes. */
   async function reloadDownloads(): Promise<void> {
     discardReads()
-    api.invalidateDownloadProgress()
     await refreshDownloads().catch(() => {})
+  }
+
+  /**
+   * After a change the clients' progress does not show yet (a download client's settings saved, a bulk send or cancel
+   * finished): reads already on their way are dropped, and while the store has readers it reads again at once.
+   */
+  function invalidateDownloadProgress(): void {
+    discardReads()
+    if (listeners.size) void refreshDownloads().catch(() => {})
   }
 
   /** Progress reads begun before now answer for a client state a command may have changed, so their answers are dropped. */
@@ -310,7 +344,7 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
     }
     let result: api.DownloadControlResult
     try {
-      result = await api.controlDownload(recordId, action, deleteFiles)
+      result = await sendControl(recordId, action, deleteFiles)
     } catch (error) {
       settleControl(recordId, control, undefined)
       throw error
@@ -347,13 +381,6 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
     patchDownload(recordId, controls.confirmed, answer !== undefined)
   }
 
-  if (typeof window !== 'undefined')
-    window.addEventListener(api.DOWNLOAD_PROGRESS_INVALIDATED_EVENT, () => {
-      generation += 1
-      pending = undefined
-      if (listeners.size) void refreshDownloads().catch(() => {})
-    })
-
   return {
     getDownloadSnapshot,
     getDownloadsBySeason,
@@ -361,15 +388,15 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
     getUnavailableClients,
     downloadsLoaded,
     refreshDownloads,
-    observeActiveDownloads,
     subscribeDownloads,
     reloadDownloads,
+    invalidateDownloadProgress,
     controlDownload,
   }
 }
 
 /** The downloads this tab follows. */
-const store = createDownloadStore()
+export const downloadStore = createDownloadStore()
 
 export const {
   getDownloadSnapshot,
@@ -378,8 +405,8 @@ export const {
   getUnavailableClients,
   downloadsLoaded,
   refreshDownloads,
-  observeActiveDownloads,
   subscribeDownloads,
   reloadDownloads,
+  invalidateDownloadProgress,
   controlDownload,
-} = store
+} = downloadStore

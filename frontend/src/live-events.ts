@@ -1,6 +1,6 @@
 import { LIVE_HEARTBEAT_MS, type LiveEventData, type LiveEventName } from '../../shared/contracts.js'
 import { listeners } from './listeners.js'
-import { whenShownAfter } from './page-environment.js'
+import { browserPage, whenShownAfter, type PageEnvironment } from './page-environment.js'
 
 /** Every event name the client listens for on the stream. */
 const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads', 'log', 'log_reset']
@@ -40,19 +40,6 @@ const FIRST_REOPEN_MS = 1_000
 /** The longest pause between two reopens. */
 const LONGEST_REOPEN_MS = 60_000
 
-/** The browser's timers; Node tests without a `window` use Node's own. */
-const timers = (): Pick<Window, 'setTimeout' | 'clearTimeout'> => (typeof window === 'undefined' ? globalThis : window)
-
-/**
- * Runs `run` once `delay` has passed with the page shown (see `whenShownAfter`); without a `window`, as in the Node
- * tests of several tabs, once `delay` has passed. Returns a cancel.
- */
-function afterShown(delay: number, run: () => void): () => void {
-  if (typeof window !== 'undefined') return whenShownAfter(delay, run)
-  const timer = setTimeout(run, delay)
-  return () => clearTimeout(timer)
-}
-
 /** The live events of the server, shared by every reader in the tab; see `createLiveEvents`. */
 export interface LiveEvents {
   /** Calls `listener` with every event of that name; returns the function that stops it. */
@@ -72,20 +59,16 @@ export interface LiveEvents {
 export interface LiveEventsOptions {
   /** Opens the channel shared with the other tabs, or answers null to keep a stream of the tab's own. */
   channel?: () => LiveChannel | null
-  /** Where the tab is told `pagehide` (the tab closes or navigates away) and `pageshow` (it comes back). */
-  page?: EventTarget | null
-  /** Whether the tab is hidden now, telling `visibilitychange` when that changes: the browser's `document`. */
-  visibility?: PageVisibility | null
+  /**
+   * The page the tab runs in: the clock every wait and beacon runs on, whether the tab is hidden, and when it closes
+   * (`pagehide`) or comes back (`pageshow`).
+   */
+  page?: PageEnvironment
   /** The events the server sends only on request; see `LIVE_OPT_IN_EVENTS`. */
   optIns?: readonly LiveEventName[]
   electionMs?: number
   beaconMs?: number
   leaderTimeoutMs?: number
-}
-
-/** The parts of the browser's `document` the client reads the tab's visibility from. */
-export interface PageVisibility extends EventTarget {
-  readonly hidden: boolean
 }
 
 /** What tabs tell one another over the channel. `from` names the tab that sends it. */
@@ -154,13 +137,15 @@ export function eventStreamUrl(optIns: readonly string[], lastEventId: string, r
  * reporting it connected, so its readers poll nothing while hidden. Shown again, it reports the stream down, so each
  * reader reads once to catch up on what the stream did not replay, and wants the stream back at once: it opens it
  * after the last event id it saw, or shares the one another shown tab holds.
+ *
+ * Every wait (the watchdog, the reopen pause and the election) and the leader's beacons run on `page`, the tab's page,
+ * which also tells the client whether the tab is hidden and when it closes or comes back.
  */
 export function createLiveEvents(
   open: (url: string) => EventSourceLike | null = openEventSource,
   {
     channel: openShared = openChannel,
-    page = typeof addEventListener === 'function' ? globalThis : null,
-    visibility = typeof document === 'undefined' ? null : document,
+    page = browserPage,
     optIns = LIVE_OPT_IN_EVENTS,
     electionMs = ELECTION_MS,
     beaconMs = BEACON_MS,
@@ -190,11 +175,13 @@ export function createLiveEvents(
   let heartbeatMs = LIVE_HEARTBEAT_MS
   /** How many times in a row the stream this tab holds failed. */
   let failures = 0
-  let watchdog: number | undefined
+  let watchdog: unknown
   /** Cancels the reopen waiting after a failed stream, if any. */
   let reopen: (() => void) | undefined
-  let election: ReturnType<typeof setTimeout> | undefined
-  let ticking: ReturnType<typeof setInterval> | undefined
+  let election: unknown
+  let ticking: unknown
+  /** Stops listening to the page, while any reader subscribes. */
+  let stopWatchingPage: (() => void) | undefined
   /** The event names each follower's readers subscribe to, while this tab leads. */
   const interests = new Map<string, string[]>()
 
@@ -230,7 +217,7 @@ export function createLiveEvents(
   /** Watches for the stream's next delivery: a stream silent for longer than its heartbeat allows has failed. */
   const watch = () => {
     stopWatching()
-    watchdog = timers().setTimeout(fail, heartbeatMs * SILENCE_ALLOWED)
+    watchdog = page.setTimeout(fail, heartbeatMs * SILENCE_ALLOWED)
   }
   /** Takes a delivery of `opened`: it is connected, and watched afresh. */
   const delivered = (opened: EventSourceLike) => {
@@ -274,7 +261,7 @@ export function createLiveEvents(
       })
   }
   function stopWatching() {
-    if (watchdog !== undefined) timers().clearTimeout(watchdog)
+    if (watchdog !== undefined) page.clearTimeout(watchdog)
     watchdog = undefined
   }
   /** Closes the stream this tab holds, and stops watching it and any reopen waiting. */
@@ -291,10 +278,14 @@ export function createLiveEvents(
     setConnected(false)
     const pause = Math.min(FIRST_REOPEN_MS * 2 ** failures, LONGEST_REOPEN_MS)
     failures++
-    reopen = afterShown(pause, () => {
-      reopen = undefined
-      if (role === 'leader' || role === 'solo') openStream()
-    })
+    reopen = whenShownAfter(
+      pause,
+      () => {
+        reopen = undefined
+        if (role === 'leader' || role === 'solo') openStream()
+      },
+      page,
+    )
   }
   /** Swaps the leader's stream for one that asks for the opt-in events wanted now, resuming after the last event. */
   const askForWanted = () => {
@@ -304,6 +295,11 @@ export function createLiveEvents(
     if (role === 'follower' && leaderId) post({ type: 'interests', from: id, names: ownNames() })
   }
 
+  /** Stops waiting to lead, if this tab waits. */
+  function stopElection() {
+    if (election !== undefined) page.clearTimeout(election)
+    election = undefined
+  }
   const lead = () => {
     election = undefined
     role = 'leader'
@@ -319,22 +315,21 @@ export function createLiveEvents(
     leaderId = null
     setConnected(false)
     post({ type: 'claim', from: id })
-    clearTimeout(election)
-    election = setTimeout(lead, electionMs)
+    stopElection()
+    election = page.setTimeout(lead, electionMs)
   }
   const follow = (leader: string | null, streamConnected = false) => {
-    clearTimeout(election)
-    election = undefined
+    stopElection()
     closeStream()
     role = 'follower'
     leaderId = leader
-    heardAt = Date.now()
+    heardAt = page.now()
     setConnected(streamConnected)
     tellInterests()
   }
   const tick = () => {
     if (role === 'leader') post({ type: 'leader', from: id, connected })
-    else if (role === 'follower' && Date.now() - heardAt > leaderTimeoutMs) elect()
+    else if (role === 'follower' && page.now() - heardAt > leaderTimeoutMs) elect()
   }
   const receive = (message: LiveMessage) => {
     switch (message.type) {
@@ -351,14 +346,14 @@ export function createLiveEvents(
         } else if (role === 'electing') follow(message.from, message.connected)
         else if (role === 'follower') {
           if (message.from === leaderId) {
-            heardAt = Date.now()
+            heardAt = page.now()
             setConnected(message.connected)
           } else if (leaderId === null || message.from < leaderId) follow(message.from, message.connected)
         }
         return
       case 'event':
         if (role !== 'follower' || message.from !== leaderId) return
-        heardAt = Date.now()
+        heardAt = page.now()
         if (message.lastEventId) lastEventId = message.lastEventId
         deliver(message.name, message.data)
         return
@@ -388,7 +383,7 @@ export function createLiveEvents(
       return
     }
     shared.onmessage = event => receive(event.data as LiveMessage)
-    ticking = setInterval(tick, beaconMs)
+    ticking = page.setInterval(tick, beaconMs)
     elect()
   }
   /**
@@ -398,9 +393,9 @@ export function createLiveEvents(
   const leave = (pausing = false) => {
     if (role === 'leader') post({ type: 'resign', from: id, lastEventId })
     else if (role === 'follower') post({ type: 'leave', from: id })
-    clearTimeout(election)
-    clearInterval(ticking)
-    election = ticking = undefined
+    stopElection()
+    if (ticking !== undefined) page.clearInterval(ticking)
+    ticking = undefined
     closeStream()
     if (shared) {
       shared.onmessage = null
@@ -423,14 +418,14 @@ export function createLiveEvents(
   }
   /** A page shown again reports the stream down, so its readers catch up, and wants it back at once. */
   const pageShown = () => {
-    if (!subscribed || role !== 'idle' || visibility?.hidden) return
+    if (!subscribed || role !== 'idle' || page.hidden()) return
     if (paused) {
       paused = false
       setConnected(false)
     }
     join()
   }
-  const visibilityChanged = () => (visibility?.hidden ? pageHidden() : pageShown())
+  const visibilityChanged = () => (page.hidden() ? pageHidden() : pageShown())
 
   return {
     subscribe(name, listener) {
@@ -439,10 +434,13 @@ export function createLiveEvents(
       const added = !named.size
       named.add(listener)
       if (subscribed++ === 0) {
-        page?.addEventListener('pagehide', pageHidden)
-        page?.addEventListener('pageshow', pageShown)
-        visibility?.addEventListener('visibilitychange', visibilityChanged)
-        if (!visibility?.hidden) join()
+        const stops = [
+          page.onPageHide(pageHidden),
+          page.onPageShow(pageShown),
+          page.onVisibilityChange(visibilityChanged),
+        ]
+        stopWatchingPage = () => stops.forEach(stop => stop())
+        if (!page.hidden()) join()
       } else if (added) {
         tellInterests()
         askForWanted()
@@ -453,9 +451,8 @@ export function createLiveEvents(
         subscribing = false
         named.delete(listener)
         if (--subscribed === 0) {
-          page?.removeEventListener('pagehide', pageHidden)
-          page?.removeEventListener('pageshow', pageShown)
-          visibility?.removeEventListener('visibilitychange', visibilityChanged)
+          stopWatchingPage?.()
+          stopWatchingPage = undefined
           paused = false
           leave()
         } else if (!named.size) {

@@ -1,6 +1,7 @@
-// Bulk review: everything the bulk download review decides. AnimeTab's bulk actions feed it the results the review
-// covers, the send routes, whether release preferences name a target, and the batch it started (`sync`); the
-// dialog renders its snapshot and sends commands, and never derives a row, a send or a gate itself.
+// Bulk review: everything the bulk download review decides. The dialog feeds it the results the review covers (from
+// the bulk download session), the send routes and whether release preferences name a target (`sync`); it reads the
+// batch the session started itself (`submission`). The dialog renders its snapshot and sends commands, and never
+// derives a row, a send or a gate itself.
 //
 // The store sorts the wanted parts into what can be sent and what cannot, keeps the person's picks (which rows,
 // which release, which protocol), observes the Usenet availability of the rows it can offer, has the server check
@@ -52,9 +53,23 @@ export interface ReviewUsenetPort {
   cancelChecks(rows: AvailabilityRow[]): void
 }
 
+/** The batch the review started (`bulk-session.ts`): its job, while it runs and after it finished. */
+export interface Submission {
+  job: DownloadJobStatus | null
+  /** The batch is being started. */
+  busy: boolean
+}
+
+/** The batch as it is now, and a subscription to each change to it. */
+export interface SubmissionPort {
+  get(): Submission
+  subscribe(listener: () => void): () => void
+}
+
 export interface BulkReviewPorts {
   preflight: PreflightPort
   usenet: ReviewUsenetPort
+  submission: SubmissionPort
   /** Runs `run` after `ms` milliseconds unless the returned function is called first. */
   delay(run: () => void, ms: number): () => void
 }
@@ -65,10 +80,6 @@ export interface ReviewInputs {
   sendRoutes: BrowserSendRoutes
   /** Release preferences are set, so their target is chosen where several releases are offered. */
   preferTarget: boolean
-  /** The batch this review started, while it runs and after it finished. */
-  job: DownloadJobStatus | null
-  /** The batch is being started. */
-  busy: boolean
 }
 
 export type ReviewViewId = 'ready' | 'unavailable'
@@ -613,8 +624,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         protocols[group.id] === 'usenet' &&
         !test(group.result, picked(group)),
     )
-  const locked = () => inputs.busy || Boolean(inputs.job)
-  const checksActive = () => open && inputs.sendRoutes.usenetReady && !inputs.job
+  const submitted = () => ports.submission.get()
+  const locked = () => submitted().busy || Boolean(submitted().job)
+  const checksActive = () => open && inputs.sendRoutes.usenetReady && !submitted().job
   /** The rows chosen for Usenet right now. */
   const usenetRowsOf = memoized((chosen: DownloadSelection[]): AvailabilityRow[] =>
     chosen
@@ -677,7 +689,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     const selectionsNow = usenetSelections()
     const signature = availabilitySignature()
     const enabledNow = inputs.sendRoutes.usenetReady
-    const paused = Boolean(inputs.job)
+    const paused = Boolean(submitted().job)
     const key = [signature, enabledNow, retry, paused, sends]
     if (observation && sameValues(observation.key, key)) return
     stopObservation()
@@ -740,7 +752,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
    * switched scope or was refreshed, and shortly after the selection settles otherwise.
    */
   const reconcilePreflight = () => {
-    const { busy, job } = inputs
+    const { busy, job } = submitted()
     const hold = checks().count > 0
     const signature = preflightSignature()
     const key = [signature, retry, busy, job ? (job.finished ? 'finished' : 'running') : null, hold]
@@ -823,6 +835,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     revision = ports.usenet.revision()
     update()
   })
+  const stopSubmission = ports.submission.subscribe(update)
 
   // ── Commands ──
 
@@ -926,7 +939,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
 
   const build = (): BulkReviewView => {
     const routes = inputs.sendRoutes
-    const { job, busy } = inputs
+    const { job, busy } = submitted()
     const isLocked = locked()
     const finished = Boolean(job?.finished)
     const current = sorted()
@@ -1182,6 +1195,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       if (open) ports.usenet.cancelChecks(openChecks(ledger, rows(), unsent))
       disposed = true
       stopRevision()
+      stopSubmission()
       stopObservation()
       stopReview()
       listeners.clear()

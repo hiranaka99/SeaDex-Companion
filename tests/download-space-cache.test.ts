@@ -1,28 +1,26 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { DownloadSpaceLocation, getDownloadSpace } from '../frontend/src/api.js'
 import { downloadSpaceCache } from '../frontend/src/download-space.js'
+import { fakeStatusFeed } from './support/live-stream.js'
 
-const LOCATIONS = [
-  { client: 'qbittorrent', label: 'Sonarr category', path: '/downloads/tv', free_bytes: 5_000_000_000 },
-  { client: 'sabnzbd', label: 'Completed folder', path: '/usenet/complete', free_bytes: 9_000_000_000 },
+const LOCATIONS: DownloadSpaceLocation[] = [
+  { client: 'qbittorrent', label: 'Sonarr category', free_bytes: 5_000_000_000 },
+  { client: 'sabnzbd', label: 'Completed folder', free_bytes: 9_000_000_000 },
 ]
 
-/** Answers every free-space request with `LOCATIONS` (or a failure while `failing`) and counts them. */
-async function withSpaceRoute(run: (route: { requests: () => number; fail: (on: boolean) => void }) => Promise<void>) {
-  const originalFetch = globalThis.fetch
+/** Answers every free-space read with `LOCATIONS` (or a failure while `failing`) and counts them. */
+async function withSpaceRoute(
+  run: (route: { requests: () => number; fail: (on: boolean) => void; read: typeof getDownloadSpace }) => Promise<void>,
+) {
   let requests = 0
   let failing = false
-  globalThis.fetch = async input => {
-    assert.equal(String(input), '/api/download-space')
+  const read = async () => {
     requests += 1
-    if (failing) return Response.json({ ok: false, error: 'qBittorrent is unreachable' }, { status: 502 })
-    return Response.json({ ok: true, locations: LOCATIONS })
+    if (failing) throw new Error('qBittorrent is unreachable')
+    return { ok: true, locations: LOCATIONS }
   }
-  try {
-    await run({ requests: () => requests, fail: on => (failing = on) })
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  await run({ requests: () => requests, fail: on => (failing = on), read })
 }
 
 /** A clock the test moves by hand. */
@@ -32,9 +30,9 @@ function manualClock() {
 }
 
 test('repeated Library visits within a minute read free space once', async () => {
-  await withSpaceRoute(async ({ requests }) => {
+  await withSpaceRoute(async ({ requests, read }) => {
     const clock = manualClock()
-    const space = downloadSpaceCache(clock.now)
+    const space = downloadSpaceCache({ now: clock.now, statuses: fakeStatusFeed(), read })
     assert.deepEqual(await space.read(), LOCATIONS)
     clock.advance(20_000)
     assert.deepEqual(await space.read(), LOCATIONS)
@@ -45,9 +43,9 @@ test('repeated Library visits within a minute read free space once', async () =>
 })
 
 test('free space read a minute ago or more is read again', async () => {
-  await withSpaceRoute(async ({ requests }) => {
+  await withSpaceRoute(async ({ requests, read }) => {
     const clock = manualClock()
-    const space = downloadSpaceCache(clock.now)
+    const space = downloadSpaceCache({ now: clock.now, statuses: fakeStatusFeed(), read })
     await space.read()
     clock.advance(60_000)
     await space.read()
@@ -59,9 +57,9 @@ test('free space read a minute ago or more is read again', async () => {
 })
 
 test('a failed read is not reused, and concurrent asks share one read', async () => {
-  await withSpaceRoute(async ({ requests, fail }) => {
+  await withSpaceRoute(async ({ requests, fail, read }) => {
     const clock = manualClock()
-    const space = downloadSpaceCache(clock.now)
+    const space = downloadSpaceCache({ now: clock.now, statuses: fakeStatusFeed(), read })
     fail(true)
     await assert.rejects(space.read(), /qBittorrent is unreachable/)
     fail(false)
@@ -74,9 +72,9 @@ test('a failed read is not reused, and concurrent asks share one read', async ()
   })
 })
 
-test('a completed scan or a saved configuration makes the next visit read free space again', async () => {
-  await withSpaceRoute(async ({ requests }) => {
-    const space = downloadSpaceCache(manualClock().now)
+test('a saved configuration makes the next visit read free space again', async () => {
+  await withSpaceRoute(async ({ requests, read }) => {
+    const space = downloadSpaceCache({ now: manualClock().now, statuses: fakeStatusFeed(), read })
     await space.read()
     space.invalidate()
     await space.read()
@@ -92,16 +90,32 @@ test('a completed scan or a saved configuration makes the next visit read free s
   })
 })
 
-test('a download completing or being removed, seen as a new finished revision, reads free space again', async () => {
-  await withSpaceRoute(async ({ requests }) => {
-    const space = downloadSpaceCache(manualClock().now)
-    space.observeDownloads({ count: 1, revision: 'boot:4', finished: 'boot:1' })
+test('a scan completed in any tab, seen as a new last run in the status, reads free space again', async () => {
+  await withSpaceRoute(async ({ requests, read }) => {
+    const status = fakeStatusFeed()
+    const space = downloadSpaceCache({ now: manualClock().now, statuses: status, read })
+    status.report({ last_run: '2026-12-01T10:00:00.000Z' })
     await space.read()
-    space.observeDownloads({ count: 1, revision: 'boot:4', finished: 'boot:1' })
-    space.observeDownloads(undefined)
+    status.report({ last_run: '2026-12-01T10:00:00.000Z', running: true })
+    await space.read()
+    assert.equal(requests(), 1, 'A scan running changes no destination yet')
+    status.report({ last_run: '2026-12-01T11:00:00.000Z' })
+    await space.read()
+    assert.equal(requests(), 2, 'A scan finished reads again')
+  })
+})
+
+test('a download completing or being removed, seen as a new finished revision in the status, reads free space again', async () => {
+  await withSpaceRoute(async ({ requests, read }) => {
+    const status = fakeStatusFeed()
+    const space = downloadSpaceCache({ now: manualClock().now, statuses: status, read })
+    status.report({ active_downloads: { count: 1, revision: 'boot:4', finished: 'boot:1' } })
+    await space.read()
+    status.report({ active_downloads: { count: 1, revision: 'boot:4', finished: 'boot:1' } })
+    status.report({})
     await space.read()
     assert.equal(requests(), 1, 'The same revisions, or a status without them, keep the cached answer')
-    space.observeDownloads({ count: 0, revision: 'boot:5', finished: 'boot:2' })
+    status.report({ active_downloads: { count: 0, revision: 'boot:5', finished: 'boot:2' } })
     await space.read()
     assert.equal(requests(), 2, 'A download completing or removed reads again')
     await space.read()
@@ -110,13 +124,14 @@ test('a download completing or being removed, seen as a new finished revision, r
 })
 
 test('a download sent or changing phase on its way keeps the free space read', async () => {
-  await withSpaceRoute(async ({ requests }) => {
-    const space = downloadSpaceCache(manualClock().now)
-    space.observeDownloads({ count: 0, revision: 'boot:4', finished: 'boot:1' })
+  await withSpaceRoute(async ({ requests, read }) => {
+    const status = fakeStatusFeed()
+    const space = downloadSpaceCache({ now: manualClock().now, statuses: status, read })
+    status.report({ active_downloads: { count: 0, revision: 'boot:4', finished: 'boot:1' } })
     await space.read()
-    space.observeDownloads({ count: 1, revision: 'boot:5', finished: 'boot:1' })
-    space.observeDownloads({ count: 1, revision: 'boot:6', finished: 'boot:1' })
-    space.observeDownloads({ count: 0, revision: 'boot:7', finished: 'boot:1' })
+    status.report({ active_downloads: { count: 1, revision: 'boot:5', finished: 'boot:1' } })
+    status.report({ active_downloads: { count: 1, revision: 'boot:6', finished: 'boot:1' } })
+    status.report({ active_downloads: { count: 0, revision: 'boot:7', finished: 'boot:1' } })
     await space.read()
     assert.equal(requests(), 1, 'Sending, downloading and pausing change the free space of no destination')
   })

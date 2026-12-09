@@ -60,10 +60,8 @@ export type DownloadAction = (typeof DOWNLOAD_ACTIONS)[number]
 
 export type DownloadAcknowledge = NonNullable<DownloadSubmission['acknowledge']>
 
-import { followDownloadJob, waitForDownloadJob, watchDownloadJob } from './bulk-job-store.js'
 import { availabilityFingerprint } from './send-routes.js'
 import { protocolClient } from './download-entry.js'
-export { waitForDownloadJob, watchDownloadJob }
 
 export const AUTH_REQUIRED_EVENT = 'seadex:authentication-required'
 
@@ -143,7 +141,6 @@ export const getProwlarrSearchStatus = () =>
 export const getConfig = () =>
   api<Config>('/api/config').then(config => {
     rememberAvailabilityConfig(config)
-    lastDownloadClientFingerprint = downloadClientFingerprint(config)
     return config
   })
 
@@ -162,10 +159,6 @@ export const saveConfig = (cfg: ConfigUpdate) =>
     rememberAvailabilityConfig(
       config,
       USENET_AVAILABILITY_SECRETS.some(key => secrets.has(key)),
-    )
-    rememberDownloadClients(
-      config,
-      DOWNLOAD_CLIENT_SECRETS.some(key => secrets.has(key)),
     )
     return config
   })
@@ -187,18 +180,18 @@ const downloadClientFingerprint = (config: Config): string =>
     ...DOWNLOAD_CLIENT_SETTINGS.map(key => config[key]),
     ...DOWNLOAD_CLIENT_SECRETS.map(key => config[`${key}_configured`]),
   ])
-/** The download clients' fingerprint when the configuration was last read or saved. */
-let lastDownloadClientFingerprint: string | null = null
 
 /**
- * Reads download progress again after a save that changed a download client, so it shows what the clients now
- * hold. Other settings leave it to its own polling.
+ * Whether saving `update` over `before` (null when none was read) changed a download client, answered with `saved`, so
+ * download progress is to be read again to show what the clients now hold. Other settings leave it to its own polling.
  */
-function rememberDownloadClients(config: Config, credentialsChanged: boolean) {
-  const fingerprint = downloadClientFingerprint(config)
-  const changed = lastDownloadClientFingerprint !== fingerprint
-  lastDownloadClientFingerprint = fingerprint
-  if (changed || credentialsChanged) invalidateDownloadProgress()
+export const downloadClientsChanged = (before: Config | null, saved: Config, update: ConfigUpdate): boolean => {
+  const secrets = changedSecrets(update)
+  return (
+    before === null ||
+    downloadClientFingerprint(before) !== downloadClientFingerprint(saved) ||
+    DOWNLOAD_CLIENT_SECRETS.some(key => secrets.has(key))
+  )
 }
 
 /** `arr:<id>` addresses an additional Sonarr or Radarr instance. */
@@ -338,25 +331,8 @@ export type {
 } from '../../shared/usenet-contracts.js'
 import type { UsenetAvailabilityRequest, UsenetAvailabilityResponse } from '../../shared/usenet-contracts.js'
 
-let allDownloadProgressRequest: Promise<AllDownloadProgress> | null = null
-
-/** Coalesce concurrent reads of the authoritative client snapshot. */
-export const getAllDownloadProgress = (): Promise<AllDownloadProgress> => {
-  if (!allDownloadProgressRequest) {
-    const request = api<AllDownloadProgress>('/api/downloads').finally(() => {
-      if (allDownloadProgressRequest === request) allDownloadProgressRequest = null
-    })
-    allDownloadProgressRequest = request
-  }
-  return allDownloadProgressRequest
-}
-
-export const DOWNLOAD_PROGRESS_INVALIDATED_EVENT = 'seadex:download-progress-invalidated'
-export const invalidateDownloadProgress = () => {
-  allDownloadProgressRequest = null
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new Event(DOWNLOAD_PROGRESS_INVALIDATED_EVENT))
-}
+/** Every download's progress, as the download clients report it now; the download store merges concurrent reads. */
+export const getAllDownloadProgress = () => api<AllDownloadProgress>('/api/downloads')
 
 /** One Pause, Resume or Remove, answered with the download as it is now (null once removed). */
 export const controlDownload = (record_id: string, action: DownloadAction, deleteFiles = false) =>
@@ -533,6 +509,3 @@ export const cancelDownloads = (record_ids: string[], removeFiles: boolean) =>
     },
     120_000,
   )
-
-/** Resume/await observation of a running bulk job by id. */
-export const followJob = followDownloadJob

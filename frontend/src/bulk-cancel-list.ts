@@ -1,6 +1,6 @@
 import type { CancelableDownload } from '../../shared/download-contracts.js'
 import { cancelableDownloads, type AssociatedTitle } from '../../shared/cancelable-downloads.js'
-import { downloadsLoaded, getDownloadSnapshot } from './download-store.js'
+import { downloadStore, type DownloadStore } from './download-store.js'
 
 /** What the Bulk cancel dialog lists and which of those rows are checked. */
 export interface CancelList {
@@ -12,12 +12,20 @@ export interface CancelList {
 }
 
 /**
- * The list the dialog opens with: the live download store's cancelable downloads, every one checked. It is known once
- * the store has loaded, so a loaded store with nothing to cancel opens on the empty list rather than a spinner.
+ * The list the dialog opens with: the live download store's cancelable downloads (the tab's, unless `downloads` names
+ * another), every one checked. It is known once the store has loaded, so a loaded store with nothing to cancel opens
+ * on the empty list rather than a spinner.
  */
-export function seedCancelList(results: readonly AssociatedTitle[]): CancelList {
-  const items = cancelableDownloads(Object.values(getDownloadSnapshot()), results)
-  return { items, enabled: Object.fromEntries(items.map(item => [item.record_id, true])), known: downloadsLoaded() }
+export function seedCancelList(
+  results: readonly AssociatedTitle[],
+  downloads: Pick<DownloadStore, 'getDownloadSnapshot' | 'downloadsLoaded'> = downloadStore,
+): CancelList {
+  const items = cancelableDownloads(Object.values(downloads.getDownloadSnapshot()), results)
+  return {
+    items,
+    enabled: Object.fromEntries(items.map(item => [item.record_id, true])),
+    known: downloads.downloadsLoaded(),
+  }
 }
 
 /**

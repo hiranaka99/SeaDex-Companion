@@ -1,40 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
-import {
-  createBulkJobStore,
-  observeActiveDownloadJob,
-  waitForDownloadJob,
-  watchDownloadJob,
-} from '../frontend/src/bulk-job-store.js'
+import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
-  controlDownload,
+  createDownloadStore,
   currentDownloadAssociations,
-  getDownloadSnapshot,
-  getDownloadsBySeason,
-  hasCancelableDownload,
-  observeActiveDownloads,
-  refreshDownloads,
-  reloadDownloads,
-  subscribeDownloads,
+  type DownloadStore,
+  type DownloadStoreOptions,
 } from '../frontend/src/download-store.js'
 import {
-  invalidateDownloadProgress,
+  type AllDownloadProgress,
+  type DownloadControlResult,
   type DownloadJobStatus,
   type DownloadProgress,
   type SelectionInput,
   type UsenetAvailabilityResult,
 } from '../frontend/src/api.js'
 import type { ResultItem, Status } from '../frontend/src/types.js'
-import {
-  getStatusUpdatedAt,
-  keepUnchangedStatus,
-  publishStatusUpdatedAt,
-  statusPoll,
-  subscribeStatusUpdatedAt,
-} from '../frontend/src/status-poll.js'
-import { logPoll } from '../frontend/src/log-poll.js'
+import { keepUnchangedStatus } from '../frontend/src/status-store.js'
+import { fakeLiveEvents, fakePage, fakeStatusFeed, type FakePage } from './support/live-stream.js'
 import { setImmediate as settle } from 'node:timers/promises'
 import {
   availabilityKey,
@@ -50,17 +35,39 @@ const unit = {
   selections: [{ key: 'show-1', release: 0 }],
 }
 
+/** Every download's progress as a read answers it, with these rows. */
+const progressOf = (rows: DownloadProgress[], revision?: string): AllDownloadProgress => ({
+  ok: true,
+  downloads: Object.fromEntries(rows.map(row => [row.record_id, row])),
+  ...(revision ? { revision } : {}),
+})
+
+/**
+ * A download store of a tab of its own, on a page whose timers wait until the test runs them, over an event stream
+ * that never connects and a status the test reports by hand. Its progress reads answer `read` and are counted.
+ */
+function downloadTab(read: () => Promise<AllDownloadProgress>, control?: DownloadStoreOptions['control']) {
+  const { page, events } = fakeLiveEvents({ eventSource: false })
+  const feed = fakeStatusFeed()
+  const tab = {
+    page,
+    feed,
+    reads: 0,
+    store: createDownloadStore({
+      events,
+      statuses: feed,
+      page: page.page,
+      read: () => {
+        tab.reads++
+        return read()
+      },
+      control,
+    }),
+  }
+  return tab
+}
+
 test('one job observer retries connectivity failures and follows the accepted ID', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const timers: (() => void)[] = []
-  globalThis.window = {
-    setTimeout: (callback: () => void) => {
-      timers.push(callback)
-      return timers.length
-    },
-    clearTimeout: () => {},
-  } as unknown as Window & typeof globalThis
   const accepted: DownloadJobStatus = {
     id: 'accepted-job',
     existing: [],
@@ -72,34 +79,30 @@ test('one job observer retries connectivity failures and follows the accepted ID
     failures: [],
   }
   const finished = { ...accepted, finished: true, pending: [], added: [unit] }
-  const paths: string[] = []
-  let attempts = 0
-  globalThis.fetch = async input => {
-    paths.push(String(input))
-    if (++attempts === 1) throw new Error('Temporary connection failure')
-    return Response.json(finished)
-  }
-  try {
-    const updates: boolean[] = []
-    const result = waitForDownloadJob(accepted, job => updates.push(job.finished))
-    await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(updates, [false], 'A lost status request must not mark the job failed')
-    assert.equal(timers.length, 1)
-    timers.shift()!()
-    assert.deepEqual((await result).added, accepted.pending)
-    assert.deepEqual(paths, ['/api/download-jobs/accepted-job', '/api/download-jobs/accepted-job'])
-    assert.deepEqual(updates, [false, true])
-  } finally {
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-  }
+  const asked: (string | undefined)[] = []
+  const { page, events } = fakeLiveEvents({ eventSource: false })
+  const store = createBulkJobStore({
+    events,
+    statuses: fakeStatusFeed(),
+    page: page.page,
+    read: async id => {
+      asked.push(id)
+      if (asked.length === 1) throw new Error('Temporary connection failure')
+      return finished
+    },
+  })
+  const updates: boolean[] = []
+  const result = store.waitForDownloadJob(accepted, job => updates.push(job.finished))
+  await settle()
+  assert.deepEqual(updates, [false], 'A lost status request must not mark the job failed')
+  assert.deepEqual(page.delays(), [700])
+  page.run(700)
+  assert.deepEqual((await result).added, accepted.pending)
+  assert.deepEqual(asked, ['accepted-job', 'accepted-job'])
+  assert.deepEqual(updates, [false, true])
 })
 
 test('record-keyed snapshot follows control commands even without subscribers', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
-    typeof globalThis
   const recordId = 't:' + 'a'.repeat(40)
   const row: DownloadProgress = {
     record_id: recordId,
@@ -125,42 +128,28 @@ test('record-keyed snapshot follows control commands even without subscribers', 
     capabilities: { pause: true, resume: true, remove: true, remove_files: true },
     updated_at: new Date().toISOString(),
   }
-  let acceptControl!: (value: Response) => void
+  let acceptControl!: (value: DownloadControlResult) => void
   let removed = false
-  globalThis.fetch = async input => {
-    if (String(input) === '/api/download_control')
-      return new Promise<Response>(resolve => {
-        acceptControl = resolve
-      })
-    return Response.json({ ok: true, downloads: removed ? {} : { [recordId]: row } })
-  }
-  try {
-    invalidateDownloadProgress()
-    const unsubscribe = subscribeDownloads(() => {})
-    const command = controlDownload(recordId, 'remove', false)
-    unsubscribe()
-    removed = true
-    acceptControl(Response.json({ ok: true, download: null }))
-    await command
-    assert.equal(getDownloadSnapshot()[recordId], undefined, 'A removed record leaves the snapshot')
-    const again = subscribeDownloads(() => {})
-    await new Promise(resolve => setImmediate(resolve))
-    removed = false
-    await refreshDownloads()
-    assert.equal(getDownloadSnapshot()[recordId]?.phase, 'downloading')
-    again()
-  } finally {
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
-  }
+  const { store } = downloadTab(
+    async () => progressOf(removed ? [] : [row]),
+    () => new Promise<DownloadControlResult>(resolve => (acceptControl = resolve)),
+  )
+  const unsubscribe = store.subscribeDownloads(() => {})
+  const command = store.controlDownload(recordId, 'remove', false)
+  unsubscribe()
+  removed = true
+  acceptControl({ ok: true, download: null })
+  await command
+  assert.equal(store.getDownloadSnapshot()[recordId], undefined, 'A removed record leaves the snapshot')
+  const again = store.subscribeDownloads(() => {})
+  await settle()
+  removed = false
+  await store.refreshDownloads()
+  assert.equal(store.getDownloadSnapshot()[recordId]?.phase, 'downloading')
+  again()
 })
 
 test('a progress update changes only its own download; the others keep their objects and the season index', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
-    typeof globalThis
   const row = (record_id: string, key: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
     record_id,
     protocol: 'torrent',
@@ -187,33 +176,85 @@ test('a progress update changes only its own download; the others keep their obj
     ...changes,
   })
   let answer: DownloadProgress[] = []
-  globalThis.fetch = async () =>
-    Response.json({ ok: true, downloads: Object.fromEntries(answer.map(item => [item.record_id, item])) })
+  const { store } = downloadTab(async () => progressOf(answer))
   const cancelable: boolean[] = []
-  const unsubscribe = subscribeDownloads(() => void cancelable.push(hasCancelableDownload()))
+  const unsubscribe = store.subscribeDownloads(() => void cancelable.push(store.hasCancelableDownload()))
   try {
     answer = [row('active', 'show-1'), row('done', 'other-1', { phase: 'complete', progress: 1, downloaded: 100 })]
-    await reloadDownloads()
-    const done = getDownloadSnapshot().done
-    const otherSeason = getDownloadsBySeason().get('other-1')
+    await store.reloadDownloads()
+    const done = store.getDownloadSnapshot().done
+    const otherSeason = store.getDownloadsBySeason().get('other-1')
     assert.deepEqual(otherSeason, [done], 'Each download is indexed under the season it is associated with')
-    assert.equal(hasCancelableDownload(), true)
+    assert.equal(store.hasCancelableDownload(), true)
 
     answer = [row('active', 'show-1', { progress: 0.75, downloaded: 75 }), answer[1]]
-    await reloadDownloads()
-    assert.equal(getDownloadSnapshot().done, done, 'An unchanged download keeps its object')
-    assert.equal(getDownloadsBySeason().get('other-1')?.[0], done)
-    assert.equal(getDownloadsBySeason().get('show-1')?.[0].downloaded, 75, 'The changed download is re-indexed')
+    await store.reloadDownloads()
+    assert.equal(store.getDownloadSnapshot().done, done, 'An unchanged download keeps its object')
+    assert.equal(store.getDownloadsBySeason().get('other-1')?.[0], done)
+    assert.equal(store.getDownloadsBySeason().get('show-1')?.[0].downloaded, 75, 'The changed download is re-indexed')
     assert.deepEqual(cancelable, [true, true], 'Whether anything can be cancelled holds across progress updates')
 
     answer = [row('active', 'show-1', { phase: 'complete', progress: 1, downloaded: 100 }), answer[1]]
-    await reloadDownloads()
-    assert.equal(hasCancelableDownload(), false, 'Nothing is cancelable once every download finished')
+    await store.reloadDownloads()
+    assert.equal(store.hasCancelableDownload(), false, 'Nothing is cancelable once every download finished')
   } finally {
     unsubscribe()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
+  }
+})
+
+test('download-store subscribers share polling and unsubscribe independently', async () => {
+  // Subscribers hear about changed answers only, so every read reports a different unreachable client.
+  let reads = 0
+  const { store, page } = downloadTab(async () => ({
+    ok: true,
+    downloads: {},
+    unavailable_clients: [++reads % 2 ? 'qbittorrent' : 'sabnzbd'],
+  }))
+  let firstCalls = 0
+  let secondCalls = 0
+  const unsubscribeFirst = store.subscribeDownloads(() => void (firstCalls += 1))
+  const unsubscribeSecond = store.subscribeDownloads(() => void (secondCalls += 1))
+  try {
+    await settle()
+    assert.equal(reads, 1, 'The readers share one read')
+    assert.equal(firstCalls, 1)
+    assert.equal(secondCalls, 1)
+    assert.deepEqual(page.delays(), [30_000], 'and one poll')
+    unsubscribeFirst()
+    assert.deepEqual(page.delays(), [30_000], 'which goes on while a reader is left')
+    page.run(30_000)
+    await settle()
+    assert.equal(firstCalls, 1)
+    assert.equal(secondCalls, 2)
+    unsubscribeSecond()
+    assert.deepEqual(page.delays(), [], 'and stops with the last')
+  } finally {
+    unsubscribeFirst()
+    unsubscribeSecond()
+  }
+})
+
+test('an unchanged download answer keeps the snapshot and notifies nobody', async () => {
+  let speed = 10
+  const { store } = downloadTab(async () => ({
+    ok: true,
+    downloads: { 't:record': { record_id: 't:record', speed, associations: [] } as unknown as DownloadProgress },
+  }))
+  let notified = 0
+  const unsubscribe = store.subscribeDownloads(() => void (notified += 1))
+  try {
+    await store.refreshDownloads()
+    const first = store.getDownloadSnapshot()
+    assert.equal(notified, 1)
+    await store.refreshDownloads()
+    assert.equal(notified, 1, 'A repeated answer renders nothing')
+    assert.equal(store.getDownloadSnapshot(), first, 'The snapshot object is kept while nothing changed')
+    speed = 20
+    await store.refreshDownloads()
+    assert.equal(notified, 2)
+    assert.notEqual(store.getDownloadSnapshot(), first)
+  } finally {
+    unsubscribe()
   }
 })
 
@@ -246,71 +287,68 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
 
 /**
  * Runs `body` with a store holding `rows`, whose control requests wait for the answer `body` gives them through
- * `answer`, oldest request first; `controls` counts the control requests and `reads` the progress reads after the
- * first. Progress reads answer with `rows` as they are at the time.
+ * `answer` (or the refusal it gives through `refuse`), oldest request first; `controls` counts the control requests
+ * and `reads` the progress reads after the first. Progress reads answer with `rows` as they are at the time.
  */
 async function withControlledStore(
   rows: DownloadProgress[],
-  body: (port: {
-    answer: (response: Response) => void
-    controls: () => number
-    reads: () => number
-    notified: () => number
-  }) => Promise<void>,
+  body: (
+    port: {
+      answer: (result: DownloadControlResult) => void
+      refuse: (reason: string) => void
+      controls: () => number
+      reads: () => number
+      notified: () => number
+    },
+    store: DownloadStore,
+  ) => Promise<void>,
 ) {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
-    typeof globalThis
-  const waiting: ((value: Response) => void)[] = []
+  const waiting: { resolve: (result: DownloadControlResult) => void; reject: (error: Error) => void }[] = []
   let controls = 0
-  let reads = 0
-  globalThis.fetch = async input => {
-    if (String(input) === '/api/download_control') {
+  const tab = downloadTab(
+    async () => progressOf(rows),
+    () => {
       controls++
-      return new Promise<Response>(resolve => {
-        waiting.push(resolve)
-      })
-    }
-    reads++
-    return Response.json({ ok: true, downloads: Object.fromEntries(rows.map(row => [row.record_id, row])) })
-  }
+      return new Promise<DownloadControlResult>((resolve, reject) => waiting.push({ resolve, reject }))
+    },
+  )
   let notified = 0
-  const unsubscribe = subscribeDownloads(() => notified++)
+  const unsubscribe = tab.store.subscribeDownloads(() => notified++)
   try {
-    await reloadDownloads()
-    const readsBefore = reads
-    await body({
-      answer: response => waiting.shift()?.(response),
-      controls: () => controls,
-      reads: () => reads - readsBefore,
-      notified: () => notified,
-    })
+    await tab.store.reloadDownloads()
+    const readsBefore = tab.reads
+    await body(
+      {
+        answer: result => waiting.shift()?.resolve(result),
+        refuse: reason => waiting.shift()?.reject(new Error(reason)),
+        controls: () => controls,
+        reads: () => tab.reads - readsBefore,
+        notified: () => notified,
+      },
+      tab.store,
+    )
   } finally {
     unsubscribe()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
   }
 }
 
 test('Pause shows at once and the store adopts the download the server answers with', async () => {
   const live = controlled('usenet:live')
-  await withControlledStore([live], async port => {
+  await withControlledStore([live], async (port, store) => {
     const before = port.notified()
-    const command = controlDownload(live.record_id, 'pause')
-    const shown = getDownloadSnapshot()[live.record_id]
+    const command = store.controlDownload(live.record_id, 'pause')
+    const shown = store.getDownloadSnapshot()[live.record_id]
     assert.equal(port.notified(), before + 1, 'The card is told before the server answers')
     assert.equal(shown.phase, 'paused')
     assert.equal(shown.speed, 0)
     assert.deepEqual(shown.capabilities, { pause: false, resume: true, remove: true, remove_files: true })
-    assert.equal(getDownloadsBySeason().get('show-1')?.[0], shown, 'The season index shows the paused download')
+    assert.equal(store.getDownloadsBySeason().get('show-1')?.[0], shown, 'The season index shows the paused download')
     await settle()
     assert.equal(port.controls(), 1)
     const confirmed = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
-    port.answer(Response.json({ ok: true, download: confirmed }))
+    port.answer({ ok: true, download: confirmed })
     await command
-    assert.deepEqual(getDownloadSnapshot()[live.record_id], confirmed, 'The answered download replaces the guess')
+    assert.deepEqual(store.getDownloadSnapshot()[live.record_id], confirmed, 'The answered download replaces the guess')
     assert.equal(port.reads(), 0, 'The answer is enough: no progress read follows the control')
   })
 })
@@ -322,118 +360,118 @@ test('Resume shows at once and a refused Resume restores the download and report
     speed: 0,
     capabilities: { pause: false, resume: true, remove: true, remove_files: true },
   })
-  await withControlledStore([paused], async port => {
-    const original = getDownloadSnapshot()[paused.record_id]
-    const command = controlDownload(paused.record_id, 'resume')
-    assert.equal(getDownloadSnapshot()[paused.record_id].phase, 'downloading')
-    assert.deepEqual(getDownloadSnapshot()[paused.record_id].capabilities, {
+  await withControlledStore([paused], async (port, store) => {
+    const original = store.getDownloadSnapshot()[paused.record_id]
+    const command = store.controlDownload(paused.record_id, 'resume')
+    assert.equal(store.getDownloadSnapshot()[paused.record_id].phase, 'downloading')
+    assert.deepEqual(store.getDownloadSnapshot()[paused.record_id].capabilities, {
       pause: true,
       resume: false,
       remove: true,
       remove_files: true,
     })
     await settle()
-    port.answer(Response.json({ ok: false, error: 'This job is not in the SABnzbd queue anymore.' }, { status: 409 }))
+    port.refuse('This job is not in the SABnzbd queue anymore.')
     await assert.rejects(command, /not in the SABnzbd queue/)
-    assert.equal(getDownloadSnapshot()[paused.record_id], original, 'The download returns as it was')
-    assert.equal(getDownloadsBySeason().get('show-1')?.[0], original)
+    assert.equal(store.getDownloadSnapshot()[paused.record_id], original, 'The download returns as it was')
+    assert.equal(store.getDownloadsBySeason().get('show-1')?.[0], original)
   })
 })
 
 test('Remove hides the download at once and brings it back when the removal fails', async () => {
   const live = controlled('usenet:live')
-  await withControlledStore([live], async port => {
-    const original = getDownloadSnapshot()[live.record_id]
-    const command = controlDownload(live.record_id, 'remove', true)
-    assert.equal(getDownloadSnapshot()[live.record_id], undefined)
-    assert.equal(getDownloadsBySeason().get('show-1'), undefined)
-    assert.equal(hasCancelableDownload(), false)
+  await withControlledStore([live], async (port, store) => {
+    const original = store.getDownloadSnapshot()[live.record_id]
+    const command = store.controlDownload(live.record_id, 'remove', true)
+    assert.equal(store.getDownloadSnapshot()[live.record_id], undefined)
+    assert.equal(store.getDownloadsBySeason().get('show-1'), undefined)
+    assert.equal(store.hasCancelableDownload(), false)
     await settle()
-    port.answer(Response.json({ ok: false, error: 'SABnzbd queue delete failed' }, { status: 502 }))
+    port.refuse('SABnzbd queue delete failed')
     await assert.rejects(command, /queue delete failed/)
-    assert.equal(getDownloadSnapshot()[live.record_id], original)
-    assert.equal(hasCancelableDownload(), true)
+    assert.equal(store.getDownloadSnapshot()[live.record_id], original)
+    assert.equal(store.hasCancelableDownload(), true)
 
-    const again = controlDownload(live.record_id, 'remove', true)
+    const again = store.controlDownload(live.record_id, 'remove', true)
     await settle()
-    port.answer(Response.json({ ok: true, download: null }))
+    port.answer({ ok: true, download: null })
     await again
-    assert.equal(getDownloadSnapshot()[live.record_id], undefined, 'A confirmed removal stays removed')
+    assert.equal(store.getDownloadSnapshot()[live.record_id], undefined, 'A confirmed removal stays removed')
   })
 })
 
 test('progress reads answered while a control is pending do not undo what the card shows', async () => {
   const live = controlled('usenet:live')
   const other = controlled('usenet:other', { native_id: 'nzo-2', associations: [{ key: 'show-2', release: 0 }] })
-  await withControlledStore([live, other], async port => {
-    const command = controlDownload(live.record_id, 'pause')
+  await withControlledStore([live, other], async (port, store) => {
+    const command = store.controlDownload(live.record_id, 'pause')
     // A poll that read the client before the pause reached it answers with the download still running.
-    await refreshDownloads()
+    await store.refreshDownloads()
     assert.equal(port.reads(), 1)
-    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'paused', 'The pending pause still shows')
-    assert.equal(getDownloadSnapshot()[other.record_id].phase, 'downloading')
-    port.answer(Response.json({ ok: true, download: controlled(live.record_id, { phase: 'paused', speed: 0 }) }))
+    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'paused', 'The pending pause still shows')
+    assert.equal(store.getDownloadSnapshot()[other.record_id].phase, 'downloading')
+    port.answer({ ok: true, download: controlled(live.record_id, { phase: 'paused', speed: 0 }) })
     await command
-    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'paused')
-    await reloadDownloads()
-    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'downloading', 'Once answered, reads apply again')
+    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'paused')
+    await store.reloadDownloads()
+    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'Once answered, reads apply again')
   })
 })
 
 test('a second control on the same download keeps showing until it is answered, whatever the first one answers', async () => {
   const live = controlled('usenet:live')
   const rows = [live]
-  await withControlledStore(rows, async port => {
-    const pause = controlDownload(live.record_id, 'pause')
-    const resume = controlDownload(live.record_id, 'resume')
-    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The newest control shows')
+  await withControlledStore(rows, async (port, store) => {
+    const pause = store.controlDownload(live.record_id, 'pause')
+    const resume = store.controlDownload(live.record_id, 'resume')
+    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The newest control shows')
     await settle()
     assert.equal(port.controls(), 2)
     const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
-    port.answer(Response.json({ ok: true, download: paused }))
+    port.answer({ ok: true, download: paused })
     await pause
-    assert.equal(getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The pending Resume still shows')
+    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The pending Resume still shows')
     rows[0] = paused
-    await refreshDownloads()
+    await store.refreshDownloads()
     assert.equal(
-      getDownloadSnapshot()[live.record_id].phase,
+      store.getDownloadSnapshot()[live.record_id].phase,
       'downloading',
       'A read that saw the client paused does not undo the pending Resume',
     )
     const resumed = controlled(live.record_id, { downloaded: 60 })
-    port.answer(Response.json({ ok: true, download: resumed }))
+    port.answer({ ok: true, download: resumed })
     await resume
-    assert.deepEqual(getDownloadSnapshot()[live.record_id], resumed, 'The newest answer is adopted')
+    assert.deepEqual(store.getDownloadSnapshot()[live.record_id], resumed, 'The newest answer is adopted')
   })
 })
 
 test('a refused second control returns the download to what the first control answered', async () => {
   const live = controlled('usenet:live')
-  await withControlledStore([live], async port => {
-    const pause = controlDownload(live.record_id, 'pause')
-    const resume = controlDownload(live.record_id, 'resume')
+  await withControlledStore([live], async (port, store) => {
+    const pause = store.controlDownload(live.record_id, 'pause')
+    const resume = store.controlDownload(live.record_id, 'resume')
     await settle()
     const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
-    port.answer(Response.json({ ok: true, download: paused }))
+    port.answer({ ok: true, download: paused })
     await pause
-    port.answer(Response.json({ ok: false, error: 'This job is not in the SABnzbd queue anymore.' }, { status: 409 }))
+    port.refuse('This job is not in the SABnzbd queue anymore.')
     await assert.rejects(resume, /not in the SABnzbd queue/)
-    assert.deepEqual(getDownloadSnapshot()[live.record_id], paused, 'The download shows as the Pause left it')
+    assert.deepEqual(store.getDownloadSnapshot()[live.record_id], paused, 'The download shows as the Pause left it')
   })
 })
 
 test('a refused first control leaves the newer pending control showing', async () => {
   const live = controlled('usenet:live')
-  await withControlledStore([live], async port => {
-    const pause = controlDownload(live.record_id, 'pause')
-    const remove = controlDownload(live.record_id, 'remove', false)
+  await withControlledStore([live], async (port, store) => {
+    const pause = store.controlDownload(live.record_id, 'pause')
+    const remove = store.controlDownload(live.record_id, 'remove', false)
     await settle()
-    port.answer(Response.json({ ok: false, error: 'SABnzbd pause failed' }, { status: 502 }))
+    port.refuse('SABnzbd pause failed')
     await assert.rejects(pause, /pause failed/)
-    assert.equal(getDownloadSnapshot()[live.record_id], undefined, 'The pending Remove still hides the download')
-    port.answer(Response.json({ ok: true, download: null }))
+    assert.equal(store.getDownloadSnapshot()[live.record_id], undefined, 'The pending Remove still hides the download')
+    port.answer({ ok: true, download: null })
     await remove
-    assert.equal(getDownloadSnapshot()[live.record_id], undefined)
+    assert.equal(store.getDownloadSnapshot()[live.record_id], undefined)
   })
 })
 
@@ -563,45 +601,26 @@ const availabilityReply = (rows: UsenetAvailabilityResult[], generation = 1) =>
   })
 
 async function availabilityFixture(
-  run: (
-    timers: Map<number, () => void>,
-    snapshots: AvailabilitySnapshot[],
-    controller: AbortController,
-  ) => Promise<void>,
+  run: (page: FakePage, snapshots: AvailabilitySnapshot[], controller: AbortController) => Promise<void>,
 ) {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const timers = new Map<number, () => void>()
-  let nextTimer = 0
-  globalThis.window = {
-    setTimeout: (callback: () => void) => {
-      timers.set(++nextTimer, callback)
-      return nextTimer
-    },
-    clearTimeout: (id: number) => {
-      timers.delete(id)
-    },
-  } as unknown as Window & typeof globalThis
+  const originalFetch = globalThis.fetch
   const controller = new AbortController()
   try {
-    await run(timers, [], controller)
+    await run(fakePage(), [], controller)
   } finally {
     controller.abort()
-    globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }
 }
 
-const pollAvailability = async (timers: Map<number, () => void>) => {
-  const [id, callback] = [...timers.entries()][0] || []
-  assert.ok(callback, 'A refreshing snapshot schedules an observation')
-  timers.delete(id)
-  callback()
+const pollAvailability = async (page: FakePage) => {
+  assert.deepEqual(page.delays(), [1000], 'A refreshing snapshot schedules an observation')
+  page.run(1000)
   await settle()
 }
 
 test('cached availability appears before a held refresh and manual refresh retains its timestamp', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const held = Promise.withResolvers<Response>()
     const requests: { selections: SelectionInput[]; refresh?: boolean }[] = []
     globalThis.fetch = async (_input, init) => {
@@ -610,13 +629,14 @@ test('cached availability appears before a held refresh and manual refresh retai
     }
     const observing = observeUsenetAvailability([availabilitySelection('cached')], {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
     const cached = snapshots.at(-1)!
     assert.equal(cached.rows[availabilityKey(availabilitySelection('cached'))].aggregate, 'available')
     assert.equal(cached.rows[availabilityKey(availabilitySelection('cached'))].checked_at, '2026-11-18T10:00:00.000Z')
-    await pollAvailability(timers)
+    await pollAvailability(page)
     assert.equal(requests.length, 2)
     assert.equal(snapshots.at(-1), cached, 'A held background read does not erase visible availability')
     controller.abort()
@@ -630,6 +650,7 @@ test('cached availability appears before a held refresh and manual refresh retai
     }
     const manual = observeUsenetAvailability([availabilitySelection('cached')], {
       signal: manualController.signal,
+      page: page.page,
       refresh: true,
       initial: cached,
       onSnapshot: snapshot => snapshots.push(snapshot),
@@ -650,12 +671,12 @@ test('cached availability appears before a held refresh and manual refresh retai
       snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('cached'))].checked_at,
       '2026-11-22T10:00:00.000Z',
     )
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
 test('mixed snapshots poll only refreshing identities without forcing work and stop after a refresh failure', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const requests: { selections: SelectionInput[]; refresh?: boolean }[] = []
     globalThis.fetch = async (_input, init) => {
       requests.push(JSON.parse(String(init?.body)))
@@ -676,12 +697,13 @@ test('mixed snapshots poll only refreshing identities without forcing work and s
     }
     const observing = observeUsenetAvailability([availabilitySelection('known'), availabilitySelection('missing')], {
       signal: controller.signal,
+      page: page.page,
       refresh: true,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
     assert.equal(snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('missing'))].aggregate, 'not_checked')
-    await pollAvailability(timers)
+    await pollAvailability(page)
     await observing
     assert.deepEqual(requests, [
       { selections: [availabilitySelection('known'), availabilitySelection('missing')], refresh: true },
@@ -689,12 +711,12 @@ test('mixed snapshots poll only refreshing identities without forcing work and s
     ])
     assert.equal(snapshots.at(-1)!.error, 'Fixture provider timed out')
     assert.equal(snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('known'))].aggregate, 'available')
-    assert.equal(timers.size, 0, 'Failed work does not poll forever')
+    assert.equal(page.delays().length, 0, 'Failed work does not poll forever')
   })
 })
 
 test('connectivity failures keep last-known availability and cancel the refreshing indicator', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     let calls = 0
     globalThis.fetch = async () => {
       if (++calls === 1) return availabilityReply([availabilityRow('cached')])
@@ -702,26 +724,28 @@ test('connectivity failures keep last-known availability and cancel the refreshi
     }
     const observing = observeUsenetAvailability([availabilitySelection('cached')], {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
-    await pollAvailability(timers)
+    await pollAvailability(page)
     await observing
     const row = snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('cached'))]
     assert.equal(row.aggregate, 'available')
     assert.equal(row.checked_at, '2026-11-18T10:00:00.000Z')
     assert.equal(row.refreshing, false)
     assert.equal(row.refresh_error, 'Fixture connection lost')
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
 test('closing an observation clears polling and a replacement ignores the canceled response', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const held = Promise.withResolvers<Response>()
     globalThis.fetch = async () => held.promise
     const old = observeUsenetAvailability([availabilitySelection('old')], {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     controller.abort()
@@ -733,6 +757,7 @@ test('closing an observation clears polling and a replacement ignores the cancel
       ])
     await observeUsenetAvailability([availabilitySelection('replacement')], {
       signal: replacement.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     const latest = snapshots.at(-1)
@@ -748,18 +773,19 @@ test('closing an observation clears polling and a replacement ignores the cancel
     globalThis.fetch = async () => availabilityReply([availabilityRow('cached')])
     const polling = observeUsenetAvailability([availabilitySelection('cached')], {
       signal: closing.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
-    assert.equal(timers.size, 1)
+    assert.equal(page.delays().length, 1)
     closing.abort()
     await polling
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
 test('a changed config generation discards old rows and re-observes the whole requested scope', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const requests: { selections: SelectionInput[] }[] = []
     globalThis.fetch = async (_input, init) => {
       requests.push(JSON.parse(String(init?.body)))
@@ -778,10 +804,11 @@ test('a changed config generation discards old rows and re-observes the whole re
     const selections = [availabilitySelection('cached'), availabilitySelection('pending')]
     const observing = observeUsenetAvailability(selections, {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
-    await pollAvailability(timers)
+    await pollAvailability(page)
     await observing
     const changed = snapshots.find(snapshot => snapshot.configGeneration === 5)!
     assert.equal(
@@ -794,12 +821,12 @@ test('a changed config generation discards old rows and re-observes the whole re
       [selections, [availabilitySelection('pending')], selections],
     )
     assert.equal(snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('cached'))].aggregate, 'not_checked')
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
 test('search, verify and cancel go out with the first request only and are confirmed before its snapshot', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const requests: Record<string, unknown>[] = []
     const usage = [{ indexer: 'Geek', fetches_left: 19 }]
     const unverified = (key: string, refreshing: boolean) =>
@@ -829,6 +856,7 @@ test('search, verify and cancel go out with the first request only and are confi
     const order: string[] = []
     const observing = observeUsenetAvailability(selections, {
       signal: controller.signal,
+      page: page.page,
       search: [{ key: 'searched', release: 0 }],
       verify: [selections[0], { key: 'elsewhere', release: 0 }],
       cancelVerify: [selections[1]],
@@ -845,7 +873,7 @@ test('search, verify and cancel go out with the first request only and are confi
     assert.deepEqual(order, ['requested', 'snapshot'], 'The ledger knows about a check before its row is shown')
     assert.deepEqual(snapshots.at(-1)!.usage, usage)
     assert.equal(snapshots.at(-1)!.rows[availabilityKey(selections[0])].aggregate, 'unverified')
-    await pollAvailability(timers)
+    await pollAvailability(page)
     await observing
     assert.deepEqual(requests, [
       {
@@ -859,12 +887,12 @@ test('search, verify and cancel go out with the first request only and are confi
     assert.deepEqual(order, ['requested', 'snapshot', 'snapshot'], 'Polling asks for no work')
     assert.equal(snapshots.at(-1)!.rows[availabilityKey(selections[0])].aggregate, 'available')
     assert.deepEqual(snapshots.at(-1)!.usage, usage, 'The last reported usage stays while a poll does not repeat it')
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
 test('a changed config generation discards unverified rows and what the indexers allowed', async () => {
-  await availabilityFixture(async (_timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const selections = [availabilitySelection('unverified')]
     const row = availabilityRow('unverified', {
       aggregate: 'unverified',
@@ -894,6 +922,7 @@ test('a changed config generation discards unverified rows and what the indexers
       )
     await observeUsenetAvailability(selections, {
       signal: controller.signal,
+      page: page.page,
       initial,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
@@ -907,7 +936,7 @@ test('a changed config generation discards unverified rows and what the indexers
 })
 
 test('large reviews publish each cached batch before later batches finish', async () => {
-  await availabilityFixture(async (_timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     const held = Promise.withResolvers<Response>()
     let calls = 0
     let generation = 1
@@ -922,6 +951,7 @@ test('large reviews publish each cached batch before later batches finish', asyn
     const selections = Array.from({ length: 201 }, (_, index) => availabilitySelection(`row-${index}`))
     const observing = observeUsenetAvailability(selections, {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
@@ -938,7 +968,7 @@ test('large reviews publish each cached batch before later batches finish', asyn
 })
 
 test('a mismatched snapshot preserves last-known data, reports the missing identity, and stops polling', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     let calls = 0
     globalThis.fetch = async () =>
       availabilityReply([
@@ -946,10 +976,11 @@ test('a mismatched snapshot preserves last-known data, reports the missing ident
       ])
     const observing = observeUsenetAvailability([availabilitySelection('cached')], {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     await settle()
-    await pollAvailability(timers)
+    await pollAvailability(page)
     await observing
     const row = snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('cached'))]
     assert.equal(row.aggregate, 'available')
@@ -957,18 +988,19 @@ test('a mismatched snapshot preserves last-known data, reports the missing ident
     assert.equal(row.checked_at, '2026-11-18T10:00:00.000Z')
     assert.equal(row.refreshing, false)
     assert.match(snapshots.at(-1)!.error || '', /requested release/)
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
 test('a row-level refresh failure warns without replacing successful cached hashes', async () => {
-  await availabilityFixture(async (timers, snapshots, controller) => {
+  await availabilityFixture(async (page, snapshots, controller) => {
     globalThis.fetch = async () =>
       availabilityReply([
         availabilityRow('cached', { refreshing: false, refresh_error: 'Fixture row-level refresh failure' }),
       ])
     await observeUsenetAvailability([availabilitySelection('cached')], {
       signal: controller.signal,
+      page: page.page,
       onSnapshot: snapshot => snapshots.push(snapshot),
     })
     const latest = snapshots.at(-1)!
@@ -979,7 +1011,7 @@ test('a row-level refresh failure warns without replacing successful cached hash
     assert.equal(row.hashes[0].refresh_error, undefined)
     assert.equal(latest.error, 'Fixture row-level refresh failure')
     assert.equal(row.checked_at, '2026-11-18T10:00:00.000Z')
-    assert.equal(timers.size, 0)
+    assert.equal(page.delays().length, 0)
   })
 })
 
@@ -1023,24 +1055,6 @@ test('a status poll that reports any change replaces the status shown', () => {
   }
 })
 
-test('the time of the last answered status poll reaches only its own readers', () => {
-  const seen: (Date | null)[] = []
-  const unsubscribe = subscribeStatusUpdatedAt(() => seen.push(getStatusUpdatedAt()))
-  try {
-    const answered = new Date('2026-12-07T09:30:00.000Z')
-    publishStatusUpdatedAt(answered)
-    assert.deepEqual(seen, [answered])
-    unsubscribe()
-    publishStatusUpdatedAt(new Date('2026-12-07T09:30:10.000Z'))
-    assert.equal(seen.length, 1, 'An unsubscribed reader hears nothing more')
-    assert.deepEqual(getStatusUpdatedAt(), new Date('2026-12-07T09:30:10.000Z'))
-    publishStatusUpdatedAt(null)
-    assert.equal(getStatusUpdatedAt(), null, 'Once polling stops, the next session has not been answered yet')
-  } finally {
-    unsubscribe()
-  }
-})
-
 const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
   record_id,
   protocol: 'torrent',
@@ -1067,133 +1081,100 @@ const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): 
   ...changes,
 })
 
-/** Answers the download store's progress read with these rows, until the returned restore is called. */
-function answerProgress(rows: () => DownloadProgress[]): () => void {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  globalThis.window = { setTimeout: () => 1, clearTimeout: () => {}, dispatchEvent: () => true } as unknown as Window &
-    typeof globalThis
-  globalThis.fetch = async () =>
-    Response.json({ ok: true, downloads: Object.fromEntries(rows().map(item => [item.record_id, item])) })
-  return () => {
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
-  }
-}
-
 test('the bulk-cancel list opens with the live store’s cancelable downloads, named and ordered as the server names them', async () => {
   let rows: DownloadProgress[] = []
-  const restore = answerProgress(() => rows)
+  const { store } = downloadTab(async () => progressOf(rows))
   const results = [
     { key: 'zeta-1', title: 'Zeta', season: 1 },
     { key: 'movie', title: 'Alpha movie', season: null },
   ] as ResultItem[]
-  try {
-    await reloadDownloads()
-    assert.deepEqual(
-      seedCancelList(results),
-      { items: [], enabled: {}, known: true },
-      'A loaded store with nothing to cancel is known: the dialog shows it is empty, not loading',
-    )
+  await store.reloadDownloads()
+  assert.deepEqual(
+    seedCancelList(results, store),
+    { items: [], enabled: {}, known: true },
+    'A loaded store with nothing to cancel is known: the dialog shows it is empty, not loading',
+  )
 
-    rows = [
-      cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
-      cancelRow('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
-      cancelRow('done', { title: 'Beta', phase: 'complete', progress: 1 }),
-      cancelRow('fixed', {
-        title: 'Gamma',
-        capabilities: { pause: false, resume: false, remove: false, remove_files: false },
-      }),
-    ]
-    await reloadDownloads()
-    const seeded = seedCancelList(results)
-    assert.equal(seeded.known, true, 'A loaded store is enough to show its downloads')
-    assert.deepEqual(
-      seeded.items.map(item => [item.record_id, item.associations, item.phase]),
-      [
-        ['alpha', ['Alpha (label)'], 'queued'],
-        ['zeta', ['Zeta S01'], 'downloading'],
-      ],
-      'Only cancelable downloads are listed, by title, with their library titles or else their labels',
-    )
-    assert.deepEqual(seeded.enabled, { alpha: true, zeta: true }, 'Every listed download starts checked')
-  } finally {
-    restore()
-  }
+  rows = [
+    cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
+    cancelRow('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
+    cancelRow('done', { title: 'Beta', phase: 'complete', progress: 1 }),
+    cancelRow('fixed', {
+      title: 'Gamma',
+      capabilities: { pause: false, resume: false, remove: false, remove_files: false },
+    }),
+  ]
+  await store.reloadDownloads()
+  const seeded = seedCancelList(results, store)
+  assert.equal(seeded.known, true, 'A loaded store is enough to show its downloads')
+  assert.deepEqual(
+    seeded.items.map(item => [item.record_id, item.associations, item.phase]),
+    [
+      ['alpha', ['Alpha (label)'], 'queued'],
+      ['zeta', ['Zeta S01'], 'downloading'],
+    ],
+    'Only cancelable downloads are listed, by title, with their library titles or else their labels',
+  )
+  assert.deepEqual(seeded.enabled, { alpha: true, zeta: true }, 'Every listed download starts checked')
 })
 
 test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
   let rows = [cancelRow('a', { title: 'A' }), cancelRow('b', { title: 'B' }), cancelRow('c', { title: 'C' })]
-  const restore = answerProgress(() => rows)
-  try {
-    await reloadDownloads()
-    const seeded = seedCancelList([])
-    const edited = { ...seeded, enabled: { ...seeded.enabled, a: false, c: false } }
-    const [a, , c] = seeded.items
-    const d = { ...a, record_id: 'd', title: 'D' }
-    const refreshed = refreshedCancelList(edited, [a, c, d])
-    assert.deepEqual(
-      refreshed.items.map(item => item.record_id),
-      ['a', 'c', 'd'],
-      'The refreshed answer replaces the rows, dropping one no longer cancelable and adding a new one',
-    )
-    assert.deepEqual(
-      refreshed.enabled,
-      { a: false, c: false, d: true },
-      'Rows still listed keep their check; a new row arrives checked',
-    )
-    assert.equal(refreshed.known, true)
-    assert.deepEqual(
-      refreshedCancelList(seedCancelList([]), []),
-      { items: [], enabled: {}, known: true },
-      'An answer with nothing to cancel is still an answer',
-    )
-    rows = []
-    await reloadDownloads()
-    assert.deepEqual(
-      seedCancelList([]),
-      { items: [], enabled: {}, known: true },
-      'An emptied store shows the dialog empty, not loading',
-    )
-  } finally {
-    restore()
-  }
+  const { store } = downloadTab(async () => progressOf(rows))
+  await store.reloadDownloads()
+  const seeded = seedCancelList([], store)
+  const edited = { ...seeded, enabled: { ...seeded.enabled, a: false, c: false } }
+  const [a, , c] = seeded.items
+  const d = { ...a, record_id: 'd', title: 'D' }
+  const refreshed = refreshedCancelList(edited, [a, c, d])
+  assert.deepEqual(
+    refreshed.items.map(item => item.record_id),
+    ['a', 'c', 'd'],
+    'The refreshed answer replaces the rows, dropping one no longer cancelable and adding a new one',
+  )
+  assert.deepEqual(
+    refreshed.enabled,
+    { a: false, c: false, d: true },
+    'Rows still listed keep their check; a new row arrives checked',
+  )
+  assert.equal(refreshed.known, true)
+  assert.deepEqual(
+    refreshedCancelList(seedCancelList([], store), []),
+    { items: [], enabled: {}, known: true },
+    'An answer with nothing to cancel is still an answer',
+  )
+  rows = []
+  await store.reloadDownloads()
+  assert.deepEqual(
+    seedCancelList([], store),
+    { items: [], enabled: {}, known: true },
+    'An emptied store shows the dialog empty, not loading',
+  )
 })
 
 /** A fake browser clock: every timer the stores schedule, with its delay, run only when the test says so. */
-function fakeTimers() {
-  const pending = new Map<number, { callback: () => void; delay: number }>()
-  let next = 0
-  const window = {
-    setTimeout: (callback: () => void, delay = 0) => {
-      pending.set(++next, { callback, delay })
-      return next
+/**
+ * A bulk-job store of a tab of its own, on a page whose timers wait until the test runs them, over an event stream that
+ * never connects and a status the test reports by hand. Its job reads answer `answer`, by the ID read or `latest`,
+ * and `paths` lists the jobs read.
+ */
+function jobTab(answer: (id: string) => DownloadJobStatus) {
+  const { page, events } = fakeLiveEvents({ eventSource: false })
+  const feed = fakeStatusFeed()
+  const paths: string[] = []
+  const store = createBulkJobStore({
+    events,
+    statuses: feed,
+    page: page.page,
+    read: async id => {
+      paths.push(id ?? 'latest')
+      return answer(id ?? 'latest')
     },
-    clearTimeout: (id: number | undefined) => {
-      if (id !== undefined) pending.delete(id)
-    },
-    dispatchEvent: () => true,
-    addEventListener: () => {},
-  } as unknown as Window & typeof globalThis
-  return {
-    window,
-    /** The delays of the timers waiting now. */
-    delays: () => [...pending.values()].map(timer => timer.delay),
-    /** Runs every timer waiting now. */
-    runAll: () => {
-      const due = [...pending.values()]
-      pending.clear()
-      for (const timer of due) timer.callback()
-    },
-  }
+  })
+  return { page, feed, store, paths }
 }
 
 test('the bulk-job store stops polling a finished job and restarts for a job the status reports running', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
   const done: DownloadJobStatus = {
     id: 'done-job',
     existing: [],
@@ -1206,51 +1187,40 @@ test('the bulk-job store stops polling a finished job and restarts for a job the
   }
   const running: DownloadJobStatus = { ...done, id: 'other-tab-job', finished: false, pending: [unit], added: [] }
   let jobs: Record<string, DownloadJobStatus> = { latest: done }
-  const paths: string[] = []
-  globalThis.fetch = async input => {
-    const path = String(input)
-    paths.push(path)
-    return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
-  }
+  const { feed, store, paths, page } = jobTab(id => jobs[id])
   const seen: string[] = []
-  const stop = watchDownloadJob(job => seen.push(`${job.id}:${job.finished}`))
+  const stop = store.watchDownloadJob(job => seen.push(`${job.id}:${job.finished}`))
   try {
     await settle()
-    assert.deepEqual(paths, ['/api/download-jobs/latest'])
-    assert.deepEqual(clock.delays(), [], 'A finished job is not polled again')
+    assert.deepEqual(paths, ['latest'])
+    assert.deepEqual(page.delays(), [], 'A finished job is not polled again')
 
-    observeActiveDownloadJob(null)
-    observeActiveDownloadJob('done-job')
+    feed.report({ active_download_job_id: null })
+    feed.report({ active_download_job_id: 'done-job' })
     await settle()
-    assert.deepEqual(paths, ['/api/download-jobs/latest'], 'A status naming no new job asks nothing')
+    assert.deepEqual(paths, ['latest'], 'A status naming no new job asks nothing')
 
     jobs = { 'other-tab-job': running }
-    observeActiveDownloadJob('other-tab-job')
+    feed.report({ active_download_job_id: 'other-tab-job' })
     await settle()
-    assert.deepEqual(paths.slice(1), ['/api/download-jobs/other-tab-job'], 'A job started elsewhere is followed')
-    assert.equal(clock.delays().length, 1, 'A running job is polled until it finishes')
-    observeActiveDownloadJob('other-tab-job')
+    assert.deepEqual(paths.slice(1), ['other-tab-job'], 'A job started elsewhere is followed')
+    assert.equal(page.delays().length, 1, 'A running job is polled until it finishes')
+    feed.report({ active_download_job_id: 'other-tab-job' })
     await settle()
     assert.equal(paths.length, 2, 'A status repeating the job followed asks nothing more')
 
     jobs = { 'other-tab-job': { ...running, finished: true, pending: [], added: [unit] } }
-    clock.runAll()
+    page.runAll()
     await settle()
     assert.deepEqual(seen.slice(-3), ['done-job:true', 'other-tab-job:false', 'other-tab-job:true'])
-    assert.deepEqual(clock.delays(), [], 'Polling stops again once the job finished')
+    assert.deepEqual(page.delays(), [], 'Polling stops again once the job finished')
     assert.equal(paths.length, 3)
   } finally {
     stop()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
   }
 })
 
 test('the bulk-job store follows the job a status names, switching from one it follows, and reads a watcher only an unknown job', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
   const first: DownloadJobStatus = {
     id: 'first-job',
     existing: [],
@@ -1263,13 +1233,7 @@ test('the bulk-job store follows the job a status names, switching from one it f
   }
   const second: DownloadJobStatus = { ...first, id: 'second-job' }
   const jobs: Record<string, DownloadJobStatus> = { latest: first, 'first-job': first, 'second-job': second }
-  const paths: string[] = []
-  globalThis.fetch = async input => {
-    const path = String(input)
-    paths.push(path)
-    return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
-  }
-  const store = createBulkJobStore()
+  const { feed, store, paths, page } = jobTab(id => jobs[id])
   const seen: string[] = []
   const stops = [store.watchDownloadJob(job => seen.push(`one:${job.id}`))]
   try {
@@ -1278,7 +1242,7 @@ test('the bulk-job store follows the job a status names, switching from one it f
     await settle()
     assert.deepEqual(
       paths,
-      ['/api/download-jobs/latest', '/api/download-jobs/first-job'],
+      ['latest', 'first-job'],
       'A watcher joining before any job is known reads once more, after the read on its way',
     )
     stops.push(store.watchDownloadJob(job => seen.push(`three:${job.id}`)))
@@ -1286,106 +1250,94 @@ test('the bulk-job store follows the job a status names, switching from one it f
     assert.equal(paths.length, 2, 'A watcher joining once the job is known is handed it, and reads nothing')
     assert.deepEqual(seen, ['one:first-job', 'two:first-job', 'three:first-job'])
 
-    store.observeActiveDownloadJob('first-job')
+    feed.report({ active_download_job_id: 'first-job' })
     await settle()
     assert.equal(paths.length, 2, 'A status naming the job a read found running asks nothing more')
-    assert.deepEqual(clock.delays(), [700])
+    assert.deepEqual(page.delays(), [700])
 
-    store.observeActiveDownloadJob('second-job')
+    feed.report({ active_download_job_id: 'second-job' })
     await settle()
-    assert.deepEqual(paths.slice(2), ['/api/download-jobs/second-job'], 'A status naming another running job switches')
-    assert.deepEqual(clock.delays(), [700], 'and polls that job alone')
-    clock.runAll()
+    assert.deepEqual(paths.slice(2), ['second-job'], 'A status naming another running job switches')
+    assert.deepEqual(page.delays(), [700], 'and polls that job alone')
+    page.runAll()
     await settle()
-    assert.deepEqual(paths.slice(3), ['/api/download-jobs/second-job'])
+    assert.deepEqual(paths.slice(3), ['second-job'])
   } finally {
     for (const stop of stops) stop()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
   }
 })
 
 test('download polling backs off while nothing downloads and returns to its fast pace when the status reports one', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
   let rows: DownloadProgress[] = [controlled('idle:done', { phase: 'complete', progress: 1, speed: 0 })]
-  let reads = 0
-  globalThis.fetch = async () => {
-    reads++
-    return Response.json({ ok: true, downloads: Object.fromEntries(rows.map(row => [row.record_id, row])) })
-  }
-  invalidateDownloadProgress()
-  // The status the store starts from, reported before it polls.
-  observeActiveDownloads({ count: 0, revision: 'r1', finished: '' })
-  const unsubscribe = subscribeDownloads(() => {})
+  const tab = downloadTab(async () => progressOf(rows))
+  const { feed, store, page } = tab
+  const unsubscribe = store.subscribeDownloads(() => {})
   try {
     await settle()
-    assert.equal(reads, 1)
-    assert.deepEqual(clock.delays(), [30_000], 'With nothing downloading the next read waits the idle interval')
+    assert.equal(tab.reads, 1)
+    assert.deepEqual(page.delays(), [30_000], 'With nothing downloading the next read waits the idle interval')
 
-    observeActiveDownloads({ count: 0, revision: 'r1', finished: '' })
+    feed.report({ active_downloads: { count: 0, revision: 'r1', finished: '' } })
     await settle()
-    assert.equal(reads, 1, 'A status reporting nothing new asks the clients nothing')
-    assert.deepEqual(clock.delays(), [30_000])
+    assert.equal(tab.reads, 1, 'A status reporting nothing new asks the clients nothing')
+    assert.deepEqual(page.delays(), [30_000])
 
     rows = [...rows, controlled('idle:sent')]
-    observeActiveDownloads({ count: 1, revision: 'r2', finished: '' })
+    feed.report({ active_downloads: { count: 1, revision: 'r2', finished: '' } })
     await settle()
-    assert.equal(reads, 2, 'A download reported active is read at once')
-    assert.deepEqual(clock.delays(), [3000], 'and followed at the fast pace')
-    clock.runAll()
+    assert.equal(tab.reads, 2, 'A download reported active is read at once')
+    assert.deepEqual(page.delays(), [3000], 'and followed at the fast pace')
+    page.runAll()
     await settle()
-    assert.equal(reads, 3)
-    assert.deepEqual(clock.delays(), [3000])
+    assert.equal(tab.reads, 3)
+    assert.deepEqual(page.delays(), [3000])
 
     rows = [rows[0], controlled('idle:sent', { phase: 'complete', progress: 1, speed: 0 })]
-    observeActiveDownloads({ count: 0, revision: 'r3', finished: '' })
+    feed.report({ active_downloads: { count: 0, revision: 'r3', finished: '' } })
     await settle()
-    assert.equal(reads, 4, 'A changed ledger is read at once')
-    assert.deepEqual(clock.delays(), [30_000], 'Once nothing downloads, polling backs off again')
+    assert.equal(tab.reads, 4, 'A changed ledger is read at once')
+    assert.deepEqual(page.delays(), [30_000], 'Once nothing downloads, polling backs off again')
 
     rows = [rows[0]]
-    observeActiveDownloads({ count: 0, revision: 'r4', finished: '' })
+    feed.report({ active_downloads: { count: 0, revision: 'r4', finished: '' } })
     await settle()
-    assert.equal(reads, 5, 'A removed download is noticed at once')
-    assert.equal(getDownloadSnapshot()['idle:sent'], undefined)
-    assert.deepEqual(clock.delays(), [30_000])
+    assert.equal(tab.reads, 5, 'A removed download is noticed at once')
+    assert.equal(store.getDownloadSnapshot()['idle:sent'], undefined)
+    assert.deepEqual(page.delays(), [30_000])
+    assert.equal(feed.followed(), true, 'The store follows the status while it has readers')
+    unsubscribe()
+    assert.equal(feed.followed(), false, 'and stops once the last leaves')
   } finally {
     unsubscribe()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
   }
 })
 
-/** A fake page whose visibility the test flips; flipping it tells the listeners, as the browser does. */
-function fakePage() {
-  const page = Object.assign(new EventTarget(), { hidden: false })
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'document')
-  Object.defineProperty(globalThis, 'document', { value: page, configurable: true, writable: true })
-  const flip = (hidden: boolean) => {
-    page.hidden = hidden
-    page.dispatchEvent(new Event('visibilitychange'))
+test('a download reported active while a progress read is on its way waits for that read, then polls at the fast pace', async () => {
+  const answers: (() => void)[] = []
+  const tab = downloadTab(async () => {
+    await new Promise<void>(resolve => answers.push(resolve))
+    return progressOf([controlled('sent:one')])
+  })
+  const { feed, store, page } = tab
+  const unsubscribe = store.subscribeDownloads(() => {})
+  try {
+    await settle()
+    assert.equal(tab.reads, 1)
+    feed.report({ active_downloads: { count: 1, revision: 'r1', finished: '' } })
+    answers.shift()!()
+    await settle()
+    await settle()
+    assert.equal(tab.reads, 1, 'The read on its way shows the download; no second read follows it')
+    assert.deepEqual(page.delays(), [3000], 'and the download is followed at the fast pace')
+  } finally {
+    unsubscribe()
   }
-  return {
-    hide: () => flip(true),
-    show: () => flip(false),
-    restore: () => {
-      if (original) Object.defineProperty(globalThis, 'document', original)
-      else delete (globalThis as { document?: unknown }).document
-    },
-  }
-}
+})
 
 test('Usenet observation waits for nothing while the page is hidden and reads at once when it is shown', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
   const page = fakePage()
   const controller = new AbortController()
+  const originalFetch = globalThis.fetch
   let reads = 0
   globalThis.fetch = async () => {
     reads++
@@ -1395,189 +1347,70 @@ test('Usenet observation waits for nothing while the page is hidden and reads at
     const observing = observeUsenetAvailability([availabilitySelection('hidden')], {
       signal: controller.signal,
       onSnapshot: () => {},
+      page: page.page,
     })
     await settle()
     assert.equal(reads, 1)
-    assert.deepEqual(clock.delays(), [1000], 'A refreshing row is observed again in a second')
+    assert.deepEqual(page.delays(), [1000], 'A refreshing row is observed again in a second')
 
     page.hide()
-    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    assert.deepEqual(page.delays(), [], 'Hiding the page clears the waiting timer')
     await settle()
     assert.equal(reads, 1, 'A hidden page asks nothing')
 
     page.show()
     await settle()
     assert.equal(reads, 2, 'Showing the page reads at once')
-    assert.deepEqual(clock.delays(), [1000])
+    assert.deepEqual(page.delays(), [1000])
 
     page.hide()
     page.show()
     await observing
     assert.equal(reads, 3)
-    assert.deepEqual(clock.delays(), [], 'A finished refresh leaves nothing waiting')
+    assert.deepEqual(page.delays(), [], 'A finished refresh leaves nothing waiting')
   } finally {
     controller.abort()
-    page.restore()
-    globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }
 })
 
 test('a ledger change the store made itself by reading is not read again when the status reports it', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
   let ledger = 'self:1'
-  let reads = 0
   const answers: (() => void)[] = []
   let hold = false
-  globalThis.fetch = async () => {
-    reads++
+  const tab = downloadTab(async () => {
     // Each read saves the phases it saw, which moves the ledger, and answers with the revision it left.
-    ledger = `self:${reads + 1}`
-    const answer = Response.json({
-      ok: true,
-      downloads: { 'self:done': controlled('self:done', { phase: 'complete', progress: 1, speed: 0 }) },
-      revision: ledger,
-    })
+    ledger = `self:${tab.reads + 1}`
+    const answer = progressOf([controlled('self:done', { phase: 'complete', progress: 1, speed: 0 })], ledger)
     if (hold) await new Promise<void>(resolve => answers.push(resolve))
     return answer
-  }
-  invalidateDownloadProgress()
-  // The status the store starts from, reported before it polls.
-  observeActiveDownloads({ count: 0, revision: 'self:1', finished: 'f' })
-  const unsubscribe = subscribeDownloads(() => {})
+  })
+  const { feed, store, page } = tab
+  const unsubscribe = store.subscribeDownloads(() => {})
   try {
     await settle()
-    assert.equal(reads, 1)
-    observeActiveDownloads({ count: 0, revision: ledger, finished: 'f' })
+    assert.equal(tab.reads, 1)
+    feed.report({ active_downloads: { count: 0, revision: ledger, finished: 'f' } })
     await settle()
-    assert.equal(reads, 1, 'The revision the read answered with is not news')
-    assert.deepEqual(clock.delays(), [30_000])
+    assert.equal(tab.reads, 1, 'The revision the read answered with is not news')
+    assert.deepEqual(page.delays(), [30_000])
 
     hold = true
-    invalidateDownloadProgress()
-    clock.runAll()
+    store.invalidateDownloadProgress()
+    page.runAll()
     await settle()
-    assert.equal(reads, 2)
-    observeActiveDownloads({ count: 0, revision: ledger, finished: 'f' })
+    assert.equal(tab.reads, 2)
+    feed.report({ active_downloads: { count: 0, revision: ledger, finished: 'f' } })
     answers.shift()!()
     await settle()
-    assert.equal(reads, 2, 'A status naming the revision of the read on its way asks nothing more once it answers')
-    assert.deepEqual(clock.delays(), [30_000])
+    assert.equal(tab.reads, 2, 'A status naming the revision of the read on its way asks nothing more once it answers')
+    assert.deepEqual(page.delays(), [30_000])
 
     hold = false
-    observeActiveDownloads({ count: 0, revision: 'self:elsewhere', finished: 'f' })
+    feed.report({ active_downloads: { count: 0, revision: 'self:elsewhere', finished: 'f' } })
     await settle()
-    assert.equal(reads, 3, 'A change made elsewhere is still read at once')
+    assert.equal(tab.reads, 3, 'A change made elsewhere is still read at once')
   } finally {
     unsubscribe()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
-  }
-})
-
-test('the status poll reads at once, paces its reads by what the server is doing, and retries a failed read soon', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  let reads = 0
-  let running = false
-  let failing = false
-  globalThis.fetch = async input => {
-    assert.equal(String(input), '/api/status')
-    reads++
-    if (failing) throw new Error('offline')
-    return Response.json({ ...polledStatus(), usenet_prefetch: undefined, running })
-  }
-  const answered: boolean[] = []
-  const failures: unknown[] = []
-  const poll = statusPoll({
-    asking: () => reads,
-    answered: async polled => {
-      answered.push(polled.running)
-      return true
-    },
-    failed: error => {
-      failures.push(error)
-      return true
-    },
-  })
-  try {
-    await settle()
-    assert.equal(reads, 1, 'The status is read as soon as polling starts')
-    assert.deepEqual(clock.delays(), [10_000], 'An idle server is asked again in ten seconds')
-
-    running = true
-    clock.runAll()
-    await settle()
-    assert.equal(reads, 2)
-    assert.deepEqual(answered, [false, true])
-    assert.deepEqual(clock.delays(), [1500], 'A running scan is followed at its faster pace')
-
-    failing = true
-    clock.runAll()
-    await settle()
-    assert.equal(failures.length, 1)
-    assert.deepEqual(clock.delays(), [3000], 'A failed read is retried soon')
-  } finally {
-    poll.stop()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('the status poll stops once a read is no longer the current one', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  globalThis.fetch = async () => Response.json(polledStatus())
-  const poll = statusPoll({ asking: () => null, answered: async () => false, failed: () => false })
-  try {
-    await settle()
-    assert.deepEqual(clock.delays(), [], 'A superseded read schedules nothing')
-  } finally {
-    poll.stop()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('the log poll reads at once, every three seconds after, and nothing once stopped', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  let reads = 0
-  globalThis.fetch = async input => {
-    assert.equal(String(input), '/api/logs?lines=500')
-    reads++
-    return Response.json({ lines: [`line ${reads}`], total: reads })
-  }
-  const shown: string[][] = []
-  const poll = logPoll(500, { lines: lines => shown.push(lines), failed: () => {} })
-  try {
-    await settle()
-    assert.equal(reads, 1, 'The log is read as soon as polling starts')
-    assert.deepEqual(clock.delays(), [3000])
-
-    clock.runAll()
-    await settle()
-    assert.equal(reads, 2)
-    assert.deepEqual(shown, [['line 1'], ['line 2']])
-    assert.deepEqual(clock.delays(), [3000], 'and polling goes on at its pace')
-
-    poll.stop()
-    clock.runAll()
-    await settle()
-    assert.equal(reads, 2, 'A stopped poll asks nothing more')
-  } finally {
-    poll.stop()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
   }
 })

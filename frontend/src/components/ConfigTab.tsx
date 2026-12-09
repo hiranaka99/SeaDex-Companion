@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useId, type Su
 import { createPortal } from 'react-dom'
 import { type Config, type ResultItem, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
 import * as api from '../api'
+import { invalidateDownloadProgress } from '../download-store'
 import Icon from './Icons'
 import ConfirmDialog from './ConfirmDialog'
 import { useToast } from './Toast'
@@ -369,6 +370,8 @@ function ConfigTab({
     const data: ConfigUpdate = { ...withoutSavedFlags(form), clear_secrets: [...clearedSecrets] }
     try {
       const saved = await api.saveConfig(data)
+      // Download progress shows what the clients now hold once a client's address or sign-in changed.
+      if (api.downloadClientsChanged(config, saved, data)) invalidateDownloadProgress()
       // Results are judged under the settings of their scan; say so when those settings changed.
       const rescan = config !== null && scanSettings(config) !== scanSettings(saved)
       setClearedSecrets(new Set())

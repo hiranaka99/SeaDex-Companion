@@ -7,7 +7,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { LiveEventData, LiveEventName, Status } from '../shared/contracts.js'
 import type { LiveEvents } from '../frontend/src/live-events.js'
 import { followLiveTopic, type LiveEventOf, type LiveTopicSource } from '../frontend/src/live-topic.js'
-import type { PageEnvironment } from '../frontend/src/page-environment.js'
+import { fakePage } from './support/live-stream.js'
 
 /** A stand-in event stream the test connects, drops and sends events on. */
 function fakeEvents(connected = false) {
@@ -40,44 +40,6 @@ function fakeEvents(connected = false) {
     },
     /** How many readers and connection watchers are still subscribed. */
     listening: () => watchers.size + [...readers.values()].reduce((count, set) => count + set.size, 0),
-  }
-}
-
-/** A stand-in page: its timers run only when the test says so, and the test hides and shows it. */
-function fakePage() {
-  const timers = new Map<number, { run: () => void; delay: number }>()
-  const watchers = new Set<() => void>()
-  let next = 0
-  let hidden = false
-  const page: PageEnvironment = {
-    setTimeout(run, delay) {
-      timers.set(++next, { run, delay })
-      return next
-    },
-    clearTimeout: timer => void timers.delete(timer as number),
-    hidden: () => hidden,
-    onVisibilityChange(listener) {
-      watchers.add(listener)
-      return () => void watchers.delete(listener)
-    },
-  }
-  const flip = (to: boolean) => {
-    hidden = to
-    for (const watcher of [...watchers]) watcher()
-  }
-  return {
-    page,
-    /** The delays of the timers waiting now. */
-    delays: () => [...timers.values()].map(timer => timer.delay),
-    /** Runs every timer waiting now. */
-    runAll() {
-      const due = [...timers.values()]
-      timers.clear()
-      for (const timer of due) timer.run()
-    },
-    hide: () => flip(true),
-    show: () => flip(false),
-    listening: () => watchers.size,
   }
 }
 

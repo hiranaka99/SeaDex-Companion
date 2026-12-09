@@ -2,7 +2,7 @@ import * as api from './api.js'
 import type { SelectionInput, UsenetAvailabilityResult } from './api.js'
 import type { ProwlarrIndexerUsage } from '../../shared/usenet-contracts.js'
 import { rowKey } from '../../shared/ids.js'
-import { whenShownAfter } from './page-environment.js'
+import { browserPage, whenShownAfter, type PageEnvironment } from './page-environment.js'
 
 export const availabilityKey = (row: Pick<SelectionInput, 'key' | 'release' | 'identity'>) =>
   `${row.key}\u0000${row.release}\u0000${row.identity || ''}`
@@ -30,7 +30,7 @@ export function availabilityErrors(rows: UsenetAvailabilityResult[]): string | n
 }
 
 /** Waits a second with the page shown: a hidden page leaves no timer waiting and goes on as soon as it is shown. */
-function waitForPoll(signal: AbortSignal): Promise<void> {
+function waitForPoll(signal: AbortSignal, page: PageEnvironment): Promise<void> {
   // The ES2020 browser target requires the Promise constructor; withResolvers is unavailable.
   return new Promise<void>((resolve, reject) => {
     const abort = () => {
@@ -38,10 +38,14 @@ function waitForPoll(signal: AbortSignal): Promise<void> {
       cancel()
       reject(signal.reason)
     }
-    const cancel = whenShownAfter(1000, () => {
-      signal.removeEventListener('abort', abort)
-      resolve()
-    })
+    const cancel = whenShownAfter(
+      1000,
+      () => {
+        signal.removeEventListener('abort', abort)
+        resolve()
+      },
+      page,
+    )
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
   })
@@ -66,6 +70,8 @@ export async function observeUsenetAvailability(
     onRequested?: (sent: { verify: AvailabilityRow[]; cancel: AvailabilityRow[] }) => void
     initial?: AvailabilitySnapshot | null
     onSnapshot: (snapshot: AvailabilitySnapshot) => void
+    /** The page the observation waits in: the browser's by default. */
+    page?: PageEnvironment
   },
 ): Promise<void> {
   const { signal, onSnapshot } = options
@@ -132,7 +138,7 @@ export async function observeUsenetAvailability(
       pending = restart
         ? selections
         : selections.filter(selection => snapshot.rows[availabilityKey(selection)]?.refreshing)
-      if (pending.length && !restart) await waitForPoll(signal)
+      if (pending.length && !restart) await waitForPoll(signal, options.page ?? browserPage)
     }
   } catch (error) {
     if (signal.aborted) return
