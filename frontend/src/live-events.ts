@@ -10,7 +10,7 @@ const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads'
  * a reader in any open tab subscribes to it, and stops asking once none does. Asking for `log` also brings its
  * `log_reset`, so the server logs to no stream while no Log page is open.
  */
-const LIVE_OPT_IN_EVENTS: LiveEventName[] = ['log']
+export const LIVE_OPT_IN_EVENTS: readonly LiveEventName[] = ['log']
 
 /** The parts of the browser's `EventSource` the client uses. */
 export interface EventSourceLike {
