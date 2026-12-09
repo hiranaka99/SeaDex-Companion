@@ -83,6 +83,7 @@ export interface DownloadStore {
   observeActiveDownloads(this: void, active: ActiveDownloads | undefined): void
   subscribeDownloads(this: void, listener: () => void): () => void
   reloadDownloads(this: void): Promise<void>
+  invalidateDownloadProgress(this: void): void
   controlDownload(this: void, recordId: string, action: api.DownloadAction, deleteFiles?: boolean): Promise<void>
 }
 
@@ -251,8 +252,16 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
   /** Force a fresh read of the server snapshot after a command completes. */
   async function reloadDownloads(): Promise<void> {
     discardReads()
-    api.invalidateDownloadProgress()
     await refreshDownloads().catch(() => {})
+  }
+
+  /**
+   * After a change the clients' progress does not show yet (a download client's settings saved, a bulk send or cancel
+   * finished): reads already on their way are dropped, and while the store has readers it reads again at once.
+   */
+  function invalidateDownloadProgress(): void {
+    discardReads()
+    if (listeners.size) void refreshDownloads().catch(() => {})
   }
 
   /** Progress reads begun before now answer for a client state a command may have changed, so their answers are dropped. */
@@ -347,13 +356,6 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
     patchDownload(recordId, controls.confirmed, answer !== undefined)
   }
 
-  if (typeof window !== 'undefined')
-    window.addEventListener(api.DOWNLOAD_PROGRESS_INVALIDATED_EVENT, () => {
-      generation += 1
-      pending = undefined
-      if (listeners.size) void refreshDownloads().catch(() => {})
-    })
-
   return {
     getDownloadSnapshot,
     getDownloadsBySeason,
@@ -364,6 +366,7 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
     observeActiveDownloads,
     subscribeDownloads,
     reloadDownloads,
+    invalidateDownloadProgress,
     controlDownload,
   }
 }
@@ -381,5 +384,6 @@ export const {
   observeActiveDownloads,
   subscribeDownloads,
   reloadDownloads,
+  invalidateDownloadProgress,
   controlDownload,
 } = store

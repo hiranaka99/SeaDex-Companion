@@ -14,16 +14,20 @@ export interface BulkJobStore {
    * changes. A job named while the store follows another is followed instead, as the status names the job running
    * now.
    */
-  observeActiveDownloadJob(id: string | null | undefined): void
+  observeActiveDownloadJob(this: void, id: string | null | undefined): void
   /**
    * Submission progress and reload recovery share one observer: `callback` is handed the latest job now, if one is
    * known, and every change to it after.
    */
-  watchDownloadJob(callback: (job: DownloadJobStatus) => void): () => void
+  watchDownloadJob(this: void, callback: (job: DownloadJobStatus) => void): () => void
   /** Shows `job`, as a submission answered it, and resolves when it finishes. */
-  waitForDownloadJob(job: DownloadJobStatus, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus>
+  waitForDownloadJob(
+    this: void,
+    job: DownloadJobStatus,
+    onProgress?: (job: DownloadJobStatus) => void,
+  ): Promise<DownloadJobStatus>
   /** Points the store at a freshly started job and resolves when it finishes. */
-  followDownloadJob(id: string, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus>
+  followDownloadJob(this: void, id: string, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus>
 }
 
 /**
@@ -149,23 +153,4 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
 /** The download jobs this tab follows. */
 const store = createBulkJobStore()
 
-// Declared as functions, so `api.ts`, which this module imports and which re-exports them, can name them before this
-// module has run.
-export function observeActiveDownloadJob(id: string | null | undefined): void {
-  store.observeActiveDownloadJob(id)
-}
-export function watchDownloadJob(callback: (job: DownloadJobStatus) => void): () => void {
-  return store.watchDownloadJob(callback)
-}
-export function waitForDownloadJob(
-  job: DownloadJobStatus,
-  onProgress?: (job: DownloadJobStatus) => void,
-): Promise<DownloadJobStatus> {
-  return store.waitForDownloadJob(job, onProgress)
-}
-export function followDownloadJob(
-  id: string,
-  onProgress?: (job: DownloadJobStatus) => void,
-): Promise<DownloadJobStatus> {
-  return store.followDownloadJob(id, onProgress)
-}
+export const { observeActiveDownloadJob, watchDownloadJob, waitForDownloadJob, followDownloadJob } = store

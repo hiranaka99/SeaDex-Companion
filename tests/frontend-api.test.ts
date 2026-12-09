@@ -1,15 +1,18 @@
-import { getDownloadSnapshot, refreshDownloads, subscribeDownloads } from '../frontend/src/download-store.js'
+import {
+  getDownloadSnapshot,
+  invalidateDownloadProgress,
+  refreshDownloads,
+  subscribeDownloads,
+} from '../frontend/src/download-store.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   cancelDownloads,
   cancelUsenetChecks,
-  getAllDownloadProgress,
   getProwlarrSearchStatus,
   getStatus,
   getConfig,
-  invalidateDownloadProgress,
-  DOWNLOAD_PROGRESS_INVALIDATED_EVENT,
+  downloadClientsChanged,
   getUsenetAvailabilityRevision,
   saveConfig,
   searchAniList,
@@ -20,31 +23,8 @@ import {
   usenetAvailability,
 } from '../frontend/src/api.js'
 import type { DownloadProtocol } from '../frontend/src/api.js'
-
-test('progress probes share a request but cannot reuse a stale request after results change', async () => {
-  const original = globalThis.fetch
-  const replies: Array<(response: Response) => void> = []
-  globalThis.fetch = async () =>
-    new Promise<Response>(resolve => {
-      replies.push(resolve)
-    })
-  try {
-    invalidateDownloadProgress()
-    const first = getAllDownloadProgress()
-    assert.equal(getAllDownloadProgress(), first)
-    invalidateDownloadProgress()
-    const fresh = getAllDownloadProgress()
-    assert.notEqual(first, fresh)
-    replies[0](Response.json({ ok: true, downloads: {} }))
-    await first
-    assert.equal(getAllDownloadProgress(), fresh, 'Completing an old request cannot discard the new request')
-    replies[1](Response.json({ ok: true, downloads: {} }))
-    await fresh
-  } finally {
-    globalThis.fetch = original
-    invalidateDownloadProgress()
-  }
-})
+import type { Config } from '../frontend/src/types.js'
+import type { ConfigUpdate } from '../shared/contracts.js'
 
 test('download-store subscribers share polling and unsubscribe independently', async () => {
   const originalFetch = globalThis.fetch,
@@ -450,42 +430,34 @@ test('provider URL changes rebind availability while repeated config reads prese
   }
 })
 
-test('a configuration save refreshes download progress only when it changes a download client', async () => {
-  const originalFetch = globalThis.fetch,
-    originalWindow = globalThis.window
-  let invalidations = 0
-  globalThis.window = {
-    dispatchEvent: (event: Event) => {
-      if (event.type === DOWNLOAD_PROGRESS_INVALIDATED_EVENT) invalidations += 1
-      return true
-    },
-  } as unknown as Window & typeof globalThis
-  let saved: Record<string, unknown> = {
+test('a configuration save reads download progress again only when it changes a download client', () => {
+  const before = {
     qbittorrent_url: 'http://qbit.invalid',
     qbittorrent_user: 'fixture',
     qbittorrent_pass_configured: true,
     sabnzbd_url: '',
     sabnzbd_key_configured: false,
-  }
-  globalThis.fetch = async (_input, init) => {
-    saved = { ...saved, ...(init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}) }
-    return Response.json(saved)
-  }
-  try {
-    await getConfig()
-    assert.equal(invalidations, 0, 'Reading the configuration leaves download progress alone')
-    await saveConfig({ datetime_format: 'YYYY-MM-DD HH:mm:ss' })
-    assert.equal(invalidations, 0, 'Settings no download client reads leave download progress alone')
-    await saveConfig({ qbittorrent_url: 'http://other-qbit.invalid' })
-    assert.equal(invalidations, 1, 'A new qBittorrent address reads download progress again')
-    await saveConfig({ qbittorrent_pass: 'replacement-fixture-password' })
-    assert.equal(invalidations, 2, 'A new password reads download progress again, though one was configured already')
-    await saveConfig({ sabnzbd_url: 'http://sab.invalid' })
-    assert.equal(invalidations, 3, 'A new SABnzbd address reads download progress again')
-  } finally {
-    globalThis.fetch = originalFetch
-    globalThis.window = originalWindow
-  }
+  } as Config
+  /** Whether saving `update`, answered as the server applies it, reads download progress again. */
+  const save = (update: ConfigUpdate) => downloadClientsChanged(before, { ...before, ...update } as Config, update)
+  assert.equal(
+    save({ datetime_format: 'YYYY-MM-DD HH:mm:ss' }),
+    false,
+    'Settings no download client reads change nothing',
+  )
+  assert.equal(save({ qbittorrent_url: 'http://other-qbit.invalid' }), true, 'A new qBittorrent address reads again')
+  assert.equal(
+    save({ qbittorrent_pass: 'replacement-fixture-password' }),
+    true,
+    'A new password reads again, though one was configured already',
+  )
+  assert.equal(save({ sabnzbd_url: 'http://sab.invalid' }), true, 'A new SABnzbd address reads again')
+  assert.equal(save({ clear_secrets: ['qbittorrent_pass'] }), true, 'A cleared password reads again')
+  assert.equal(
+    downloadClientsChanged(null, before, { datetime_format: 'YYYY-MM-DD HH:mm:ss' }),
+    true,
+    'A save before any configuration was read reads again',
+  )
 })
 
 test('a scan of one title names its library key, and a library scan names none', async () => {

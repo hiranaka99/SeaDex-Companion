@@ -14,13 +14,13 @@ import {
   getDownloadSnapshot,
   getDownloadsBySeason,
   hasCancelableDownload,
+  invalidateDownloadProgress,
   observeActiveDownloads,
   refreshDownloads,
   reloadDownloads,
   subscribeDownloads,
 } from '../frontend/src/download-store.js'
 import {
-  invalidateDownloadProgress,
   type DownloadJobStatus,
   type DownloadProgress,
   type SelectionInput,

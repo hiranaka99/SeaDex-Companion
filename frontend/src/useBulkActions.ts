@@ -9,6 +9,8 @@ import {
   isBulkOperationRunning,
   resetBulkReview,
 } from './bulk-operation'
+import { followDownloadJob } from './bulk-job-store'
+import { invalidateDownloadProgress } from './download-store'
 import type { BulkScope } from './components/BulkScopeSelector'
 import { useToast } from './components/Toast'
 import type { ResultItem } from './types'
@@ -118,7 +120,7 @@ export function useBulkActions(active: boolean) {
       const { job_id } = await api.startDownloadJob(planId, acknowledge)
       // The banner follows the job through the shared observer; the review shows the same job's rows.
       setJobStarted(true)
-      const finished = await api.followJob(job_id, job.set)
+      const finished = await followDownloadJob(job_id, job.set)
       const { count, failures } = api.jobResult(finished)
       if (count > 0 && !failures.length) toast.show(`Sent ${plural(count, 'download')}`, 'success')
       else if (count > 0)
@@ -129,7 +131,7 @@ export function useBulkActions(active: boolean) {
       else if (!failures.length) toast.show('Selected releases are already queued or no longer upgradable', 'info')
       else
         toast.show(`${plural(failures.length, 'download')} could not be added: ${describeFailures(failures)}`, 'error')
-      api.invalidateDownloadProgress()
+      invalidateDownloadProgress()
     })
 
   const cancel = (recordIds: string[], deleteFiles: boolean) =>
@@ -146,7 +148,7 @@ export function useBulkActions(active: boolean) {
         failed ? 'info' : 'success',
       )
       bulkCancelFinished(result, total, deleteFiles)
-      api.invalidateDownloadProgress()
+      invalidateDownloadProgress()
       if (!failed) setConfirm(null)
     })
 

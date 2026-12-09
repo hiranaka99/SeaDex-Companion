@@ -4,9 +4,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
-import { invalidateDownloadProgress, type AllDownloadProgress, type DownloadProgress } from '../frontend/src/api.js'
+import type { AllDownloadProgress, DownloadProgress } from '../frontend/src/api.js'
 import {
   getDownloadSnapshot,
+  invalidateDownloadProgress,
   observeActiveDownloads,
   reloadDownloads,
   subscribeDownloads,
@@ -193,4 +194,33 @@ test('progress older than what the store holds is ignored, wherever it comes fro
   assert.equal(getDownloadSnapshot().one.progress, 0.6, 'progress of the same ledger revision is taken')
   stream.send('downloads', progress('restarted:1', row('two')))
   assert.deepEqual(Object.keys(getDownloadSnapshot()), ['two'], 'as is progress from a server started again')
+})
+
+test('invalidating progress drops the reads on their way and reads again while the store has readers', async t => {
+  const browser = fakeBrowser(t)
+  // Each read waits until the test answers it.
+  const answers: ((answer: AllDownloadProgress) => void)[] = []
+  globalThis.fetch = async () => {
+    browser.reads++
+    return new Promise<Response>(resolve => answers.push(answer => resolve(Response.json(answer))))
+  }
+  const stop = subscribeDownloads(() => {})
+  t.after(stop)
+  await settle()
+  assert.equal(browser.reads, 1, 'The store reads once as it starts')
+
+  invalidateDownloadProgress()
+  await settle()
+  assert.equal(browser.reads, 2, 'Invalidating reads again at once, beside the read on its way')
+  answers[0](progress('invalidated:1', row('before')))
+  await settle()
+  assert.equal(getDownloadSnapshot().before, undefined, 'The read already on its way is dropped')
+  answers[1](progress('invalidated:2', row('after')))
+  await settle()
+  assert.equal(getDownloadSnapshot().after?.phase, 'downloading', 'The read sent after invalidating is taken')
+
+  stop()
+  invalidateDownloadProgress()
+  await settle()
+  assert.equal(browser.reads, 2, 'A store without readers reads nothing')
 })

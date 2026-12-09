@@ -1472,9 +1472,20 @@ const recordRenders = async (during: () => Promise<void>) => {
     `(() => { const renders = window.__seadexRenders; window.__seadexRenders = null; return renders })()`,
   )
 }
-// Fixture download state changed server-side: re-read progress now instead of waiting for the next poll.
-const refreshDownloadProgress = () =>
-  evaluate(`window.dispatchEvent(new Event('seadex:download-progress-invalidated'))`)
+// Fixture download state changed server-side: re-read progress now instead of waiting for the next poll. A visibility
+// change that finds the tab shown runs every waiting poll at once (`followLiveTopic`'s catch-up); a read already on its
+// way may have been answered before the change, so the tab is told again until a read asked after it is answered.
+const refreshDownloadProgress = async () => {
+  const before = apiRequests.length
+  const answered = () =>
+    apiRequests.slice(before).some(request => request.path === '/api/downloads' && request.answered)
+  for (let attempt = 0; attempt < 5 && !answered(); attempt++) {
+    await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+    for (let wait = 0; wait < 25 && !answered(); wait++) await pause(20)
+  }
+  assert.ok(answered(), 'Showing the tab reads the download progress')
+  await pause(250)
+}
 const openSettingsTab = async (label: string) => {
   const found = await evaluate(
     `(() => { const tab = [...document.querySelectorAll('[role=tab]')].find(tab => tab.getClientRects().length && tab.textContent.trim() === ${JSON.stringify(label)}); if (!tab) return false; tab.focus(); tab.click(); return true })()`,
