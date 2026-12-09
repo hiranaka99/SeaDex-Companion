@@ -408,6 +408,32 @@ test('a queued scheduled scan survives a restart', async () => {
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
 })
 
+test('a scheduled scan a manual scan dropped stays dropped after a restart', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  const scan = holdScan(coordinator)
+  await coordinator.runDue(config, neverScan, 2_800)
+  await scan.finish()
+  const { calls, start } = recordStarts()
+  assert.equal(coordinator.startManual(config, {}, start), true)
+  assert.deepEqual(calls, [{ trigger: 'manual', scope: {} }])
+  assert.equal(savedSchedule().pending, false)
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 2_810)
+  await restarted.runDue(config, neverScan, 2_810)
+})
+
+test('a manual scan with no scheduled scan pending leaves the schedule file alone', () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  rmSync(SCHEDULE_FILE)
+  const { start } = recordStarts()
+  assert.equal(coordinator.startManual(config, {}, start), true)
+  assert.equal(existsSync(SCHEDULE_FILE), false)
+})
+
 test('a restart skips a missed scheduled scan when the schedule says so', async () => {
   const coordinator = freshCoordinator()
   const config = withSchedule({ interval_minutes: 30, missed_run: 'skip' })
