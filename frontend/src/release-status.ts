@@ -1,58 +1,12 @@
-import {
-  preferencesBlockAPart,
-  privateOnly as onlyPrivate,
-  type SeasonPart,
-  type UnavailablePart,
-} from '../../shared/season-parts.js'
-import { seasonStatus, type PreciseKind, type StatusSource } from '../../shared/season-status.js'
-import { PRIVATE_ONLY_REASON } from '../../shared/settings.js'
-import type { Release } from './types.js'
+import { preferencesBlockAPart, privateOnly as onlyPrivate } from '../../shared/season-parts.js'
+import { seasonStatus, type PreciseKind, type SeasonStatus, type StatusSource } from '../../shared/season-status.js'
 
-/** A part of a season as the status words read it. */
-export type ReleasePart = SeasonPart<Release>
-
-/**
- * How the release details say why SeaDex offers a part nothing, by its outcome: of a named part, and of the unnamed
- * part of a season, in the season's words.
- */
-const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; unnamed: string }> = {
-  not_listed: { named: 'Not listed on SeaDex', unnamed: 'Not listed on seadex.moe.' },
-  no_releases: { named: 'No releases available on SeaDex', unnamed: 'This season has no releases on SeaDex.' },
-  none_in_scope: { named: 'This cour has no releases on SeaDex.', unnamed: 'This season has no releases on SeaDex.' },
-  private_only: {
-    named: PRIVATE_ONLY_REASON,
-    unnamed:
-      'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.',
-  },
-  outside_preferences: {
-    named:
-      'SeaDex lists releases for this cour, but your release preferences exclude all of them. Each release below says why.',
-    unnamed:
-      'SeaDex lists releases for this season, but your release preferences exclude all of them. Each release below says why.',
-  },
-}
-
-/** Why SeaDex offers a part nothing, as the release details say it. Undefined for a listed part. */
-export function unavailableText(
-  season: { split_seasons?: number[] },
-  part: Pick<ReleasePart, 'outcome' | 'key'>,
-): string | undefined {
-  if (part.outcome === 'listed') return undefined
-  // A split season's part with no releases for it reads as a part SeaDex lists none for, as it always has. The SeaDex
-  // replay listing says it the same way (`partListing` in tests/support/seadex-replay.ts).
-  const outcome = part.outcome === 'none_in_scope' && season.split_seasons?.length ? 'no_releases' : part.outcome
-  const text = DETAILS_UNAVAILABLE[outcome]
-  return part.key ? text.named : text.unnamed
-}
-
-/** Why SeaDex offers a season Not on SeaDex nothing, as the release details say it. Undefined for any other season. */
-export function seasonUnavailableText(season: StatusSource): string | undefined {
-  const outcome = seasonStatus(season).unavailable
-  return outcome && DETAILS_UNAVAILABLE[outcome].unnamed
-}
-
-export function releaseOverview(seasons: readonly StatusSource[], arr: string) {
-  const seasonStatuses = seasons.map(seasonStatus)
+/** The headline of a title's Release details; `seasonStatuses` are its seasons' statuses, where already known. */
+export function releaseOverview(
+  seasons: readonly StatusSource[],
+  arr: string,
+  seasonStatuses: readonly SeasonStatus[] = seasons.map(seasonStatus),
+) {
   const statuses = seasonStatuses.map(status => status.precise)
   const count = (kind: PreciseKind) => statuses.filter(status => status.kind === kind).length
   const best = count('best'),

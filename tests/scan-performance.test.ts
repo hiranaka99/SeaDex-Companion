@@ -23,7 +23,7 @@ import type { ProwlarrIndexer } from '../server/prowlarr.js'
 import type { ScanHistoryEntry } from '../shared/contracts.js'
 import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { stubAniList, testAniListRuntime } from './support/anilist.js'
-import { seedResults } from './support/results.js'
+import { resultItem, seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 function media(id: number, sequels: number[] = []): JsonObject {
@@ -219,8 +219,8 @@ test('a scan copies its results for readers only when they read, and never chang
   const scan = beginScanResults(result => result.key === 'kept')
   try {
     assert.equal(currentResults().results.length, 2, 'Readers see the committed results until the first title')
-    scan.add([{ key: 'a1' }])
-    scan.add([{ key: 'a2' }, { key: 'a3' }])
+    scan.add([resultItem({ key: 'a1' })])
+    scan.add([resultItem({ key: 'a2' }), resultItem({ key: 'a3' })])
     const first = currentResults().results
     assert.deepEqual(
       first.map(result => result.key),
@@ -228,7 +228,7 @@ test('a scan copies its results for readers only when they read, and never chang
     )
     assert.equal(first[0], kept, 'A retained result is passed through as it is')
     assert.equal(currentResults().results, first, 'A read without new titles shares the snapshot')
-    scan.add([{ key: 'a4' }])
+    scan.add([resultItem({ key: 'a4' })])
     const second = currentResults().results
     assert.deepEqual(
       second.map(result => result.key),

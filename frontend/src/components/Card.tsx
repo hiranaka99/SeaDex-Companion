@@ -1,11 +1,8 @@
-import { errorMessage } from '../../../shared/errors.js'
 import { useReleaseActions } from '../useReleaseActions'
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { seasonAnilistIds } from '../../../shared/season-parts'
-import { seasonStatus } from '../../../shared/season-status'
-import { seasonLabel, cardSizeDelta, detailsSeasonName } from '../utils'
-import * as api from '../api'
+import { seasonLabel } from '../utils'
 import { cx } from '../styles'
 import Icon from './Icons'
 import BrandLogo from './BrandLogo'
@@ -20,8 +17,7 @@ import SeasonBadge from './SeasonBadge'
 import LibrarySizeChange from './LibrarySizeChange'
 import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
-import { withIgnoreRule } from '../ignore-rules'
-import type { ChangeResults } from '../useLibraryData'
+import { useCloseCorrectionOnUnmount, useResultsEdits } from '../useResultsEdits'
 import { STATUS_PRESENTATION } from '../status-presentation'
 import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
@@ -33,36 +29,17 @@ interface CardProps {
   onOpened?: () => void
   group: GroupedCard
   config: Config | null
-  /** Shows a change to the results at once and makes it on the server; see the library data hook. */
-  onChangeResults: ChangeResults
-  /** Rescans the title a library key names. */
-  onRescan: (libraryKey: string) => void
-  reviewingChanges: boolean
-  onReviewChanges: (ids: string[]) => Promise<void>
 }
 
 const CARD_BASE =
   'group/card relative flex flex-col overflow-hidden rounded-card border border-line bg-panel transition-opacity duration-200'
-function Card({
-  active,
-  openRequested,
-  onOpened,
-  group,
-  config,
-  onChangeResults,
-  onRescan,
-  reviewingChanges,
-  onReviewChanges,
-}: CardProps) {
+function Card({ active, openRequested, onOpened, group, config }: CardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsVisible, setDetailsVisible] = useState(false)
   /** The season a season badge opened Details on; null when they opened on the title. */
   const [initialSeason, setInitialSeason] = useState<number | null>(null)
   const [removeTarget, setRemoveTarget] = useState<DownloadEntry | null>(null)
   const [deleteFiles, setDeleteFiles] = useState(false)
-  const [mappingOpen, setMappingOpen] = useState(false)
-  const [mappingSeason, setMappingSeason] = useState<ResultItem | null>(null)
-  const [ruleBusy, setRuleBusy] = useState('')
   const closing = useRef(false)
   const openFrame = useRef<number | null>(null)
   const closeTimer = useRef<number | null>(null)
@@ -73,6 +50,10 @@ function Card({
   const posterRef = useRef<HTMLDivElement>(null)
   const [posterOnScreen, setPosterOnScreen] = useState(false)
   const toast = useToast()
+  const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
+  // The match correction open on this card, if any; the library has one at most.
+  const [correction] = useResultsEdits(edits => (edits.correction?.card === group.key ? edits.correction : null))
+  useCloseCorrectionOnUnmount(group.key)
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
   // An additional instance is named on the card, so the same anime in two libraries can be told apart.
   const namedSource = group.source !== group.arr
@@ -126,7 +107,6 @@ function Card({
   useEffect(() => {
     if (!active) {
       setDetailsOpen(false)
-      setMappingOpen(false)
       setRemoveTarget(null)
     } else if (openRequested) {
       handleOpenDetails()
@@ -137,9 +117,7 @@ function Card({
   const seasonCount = group.seasons.length
   const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
   const changeIds = unseenChanges.map(({ change }) => change.id)
-  const seasonStatuses = useMemo(() => group.seasons.map(seasonStatus), [group.seasons])
-  const upgradableSeasonCount = seasonStatuses.filter(status => status.upgradeAvailable).length
-  const delta = cardSizeDelta(group)
+  const { upgradableSeasons, sizeDelta: delta, missingEpisodes } = view.title
 
   useEffect(() => {
     return () => {
@@ -190,72 +168,22 @@ function Card({
     (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
     [group.seasons, openDetails],
   )
-  const openMapping = useCallback((season: ResultItem | null) => {
-    setMappingSeason(season)
-    setMappingOpen(true)
-  }, [])
-
-  const toggleExclusion = async (season: ResultItem, part: string, excluded: boolean) => {
-    if (!season.library_key) return
-    const id = `${season.key}:${part || '*'}`
-    setRuleBusy(id)
-    try {
-      // The rule shows at once; the server is told alongside.
-      const libraryKey = season.library_key
-      await onChangeResults(
-        shown => withIgnoreRule(shown, { libraryKey, season: season.season, part, ignored: excluded }),
-        () => api.setExclusion(libraryKey, season.season, part, excluded),
-      )
-      toast.show(
-        `${part || seasonLabel(season)} ${excluded ? 'ignored' : 'restored'} for bulk downloads and notifications`,
-        'success',
-      )
-    } catch (error) {
-      toast.show('Could not update the exclusion: ' + errorMessage(error), 'error')
-    } finally {
-      setRuleBusy('')
-    }
-  }
-
-  // Stable for Release details' seasons, which skip a render while their own view is unchanged.
-  const latestToggleIgnored = useRef(toggleExclusion)
-  latestToggleIgnored.current = toggleExclusion
-  const handleToggleIgnored = useCallback(
-    (season: ResultItem, part: string, ignored: boolean) => void latestToggleIgnored.current(season, part, ignored),
-    [],
-  )
-
-  const applyMapping = async (anilistIds: number[] | null) => {
-    const libraryKey = mappingSeason?.library_key || group.seasons[0]?.library_key
-    if (!libraryKey) throw new Error('Run a new scan before correcting this match')
-    if (mappingSeason?.season) await api.setSeasonMappingOverride(libraryKey, mappingSeason.season, anilistIds)
-    else await api.setMappingOverride(libraryKey, anilistIds?.[0] ?? null)
-    setMappingOpen(false)
-    toast.show(
-      anilistIds
-        ? `AniList match saved${mappingSeason ? ` for ${detailsSeasonName(mappingSeason)}` : ''}; rescanning this title`
-        : 'Automatic AniList matching restored; rescanning this title',
-      'success',
-    )
-    onRescan(libraryKey)
-  }
-
   const statusBadge = (
     <div className="library-status-badge" data-library-status={titleKind}>
       <span className="library-status-label">
         <Icon name={STATUS_PRESENTATION[titleKind].icon} size={14} className="shrink-0" />
         <span>{group.titleStatus.label}</span>
       </span>
-      {titleKind === 'partial' && upgradableSeasonCount > 0 && (
+      {titleKind === 'partial' && upgradableSeasons > 0 && (
         <span className="library-status-upgrades">
           <Icon name="arrow-up" size={13} className="shrink-0" />
           <span>
-            {upgradableSeasonCount}{' '}
+            {upgradableSeasons}{' '}
             {group.arr === 'Radarr'
-              ? upgradableSeasonCount === 1
+              ? upgradableSeasons === 1
                 ? 'movie'
                 : 'movies'
-              : upgradableSeasonCount === 1
+              : upgradableSeasons === 1
                 ? 'season'
                 : 'seasons'}{' '}
             upgradable
@@ -271,7 +199,7 @@ function Card({
       <article
         data-library-key={group.key}
         data-library-status={titleKind}
-        data-needs-action={titleKind === 'review' || upgradableSeasonCount > 0 ? 'true' : 'false'}
+        data-needs-action={titleKind === 'review' || upgradableSeasons > 0 ? 'true' : 'false'}
         className={cx(CARD_BASE, 'library-card-readable')}
       >
         <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
@@ -332,16 +260,23 @@ function Card({
           role="group"
           aria-label={`${group.title}: ${seasonCount} ${unit}${seasonCount === 1 ? '' : 's'}`}
         >
-          {group.seasons.slice(0, 6).map(season => (
-            <SeasonBadge
-              key={season.key}
-              season={season}
-              onSelect={handleSeasonSelect}
-              onIntent={preloadDetails}
-              animeTitle={group.title}
-              className="rounded-md border px-2 py-1 text-xs font-extrabold"
-            />
-          ))}
+          {group.seasons.slice(0, 6).map(season => {
+            // The store reads a new season once the card's inputs reach it, before anything is painted.
+            const summary = view.seasons[season.key]?.badge
+            return (
+              summary && (
+                <SeasonBadge
+                  key={season.key}
+                  season={season}
+                  summary={summary}
+                  onSelect={handleSeasonSelect}
+                  onIntent={preloadDetails}
+                  animeTitle={group.title}
+                  className="rounded-md border px-2 py-1 text-xs font-extrabold"
+                />
+              )
+            )
+          })}
           {seasonCount > 6 && (
             <button
               type="button"
@@ -376,8 +311,8 @@ function Card({
               type="button"
               className="touch-target cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold text-muted hover:bg-panel-raised hover:text-ink disabled:cursor-wait disabled:opacity-60"
               aria-label={`Mark changes for ${group.title} reviewed`}
-              disabled={reviewingChanges}
-              onClick={() => void onReviewChanges(changeIds)}
+              disabled={markingReviewed}
+              onClick={() => void sendEdit({ type: 'mark-reviewed', ids: changeIds })}
             >
               Mark reviewed
             </button>
@@ -403,11 +338,7 @@ function Card({
                 {seasonCount} {seasonCount === 1 ? 'season' : 'seasons'}
               </span>
             )}
-            {group.seasons.some(season => (season.missing_episode_count || 0) > 0) && (
-              <span className="text-xs text-warn">
-                {group.seasons.reduce((sum, season) => sum + (season.missing_episode_count || 0), 0)} episodes missing
-              </span>
-            )}
+            {missingEpisodes > 0 && <span className="text-xs text-warn">{missingEpisodes} episodes missing</span>}
           </div>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
             {group.arr_url ? (
@@ -476,17 +407,11 @@ function Card({
             visible={detailsVisible}
             closeRef={closeRef}
             onClose={requestClose}
-            seasonStatuses={seasonStatuses}
-            delta={delta}
+            summary={view.title}
             unseenChanges={unseenChanges}
-            reviewingChanges={reviewingChanges}
-            onReviewChanges={onReviewChanges}
             details={view.details}
             initialSeasonIndex={initialSeason}
             dispatch={dispatch}
-            ruleBusy={ruleBusy}
-            onToggleExclusion={handleToggleIgnored}
-            onCorrectMatch={openMapping}
           />
         )}
       </ErrorBoundary>
@@ -534,20 +459,20 @@ function Card({
           )}
         </ConfirmDialog>
       )}
-      {mappingOpen && (
+      {correction && (
         <MappingDialog
           open
           title={group.title}
-          season={mappingSeason?.season || undefined}
-          currentAniListId={mappingSeason ? mappingSeason.anilist_id : group.anilist_id}
-          currentAniListIds={mappingSeason ? seasonAnilistIds(mappingSeason) : undefined}
+          season={correction.season?.season || undefined}
+          currentAniListId={correction.season ? correction.season.anilist_id : group.anilist_id}
+          currentAniListIds={correction.season ? seasonAnilistIds(correction.season) : undefined}
           hasOverride={
-            mappingSeason
-              ? Boolean(mappingSeason.season_mapping_override)
+            correction.season
+              ? Boolean(correction.season.season_mapping_override)
               : group.seasons.some(season => season.mapping_override)
           }
-          onApply={applyMapping}
-          onClose={() => setMappingOpen(false)}
+          onApply={anilistIds => sendEdit({ type: 'apply-match', seasons: group.seasons, anilistIds })}
+          onClose={() => void sendEdit({ type: 'close-match' })}
         />
       )}
     </>

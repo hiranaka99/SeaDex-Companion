@@ -628,6 +628,45 @@ test('catalog releases link to their tracker page, resolving AnimeBytes paths ag
   })
 })
 
+test('catalog releases read a torrent tracker, tags and file sizes of the wrong type as the results file reads them', async () => {
+  const best = await seadexBest({
+    loadPage: async () => ({
+      totalPages: 1,
+      items: [
+        {
+          alID: 7,
+          expand: {
+            trs: [
+              {
+                releaseGroup: 'Group',
+                tracker: 42,
+                infoHash: 'a'.repeat(40),
+                tags: ['Best', 7, null, 'Dual'],
+                files: [
+                  { name: 'Show - 01.mkv', length: 'large' },
+                  { name: 'Show - 02.mkv', length: 100 },
+                ],
+              },
+              { releaseGroup: 'Bare', infoHash: 'b'.repeat(40), tags: 'Best', files: [{ name: 'Show - 01.mkv' }] },
+            ],
+          },
+        },
+      ],
+    }),
+  })
+  const [release, bare] = best.get(7)!.releases
+  assert.deepEqual(
+    {
+      tracker: release.tracker,
+      tags: release.tags,
+      size: release.size,
+      lengths: release.torrent_files?.[0].files.map(file => file.length),
+    },
+    { tracker: '', tags: ['Best', 'Dual'], size: 100, lengths: [0, 100] },
+  )
+  assert.deepEqual({ tracker: bare.tracker, tags: bare.tags, size: bare.size }, { tracker: '', tags: [], size: 0 })
+})
+
 /** One torrent as SeaDex's API lists it, with every file it holds. */
 const listedTorrent = (
   infoHash: string,
