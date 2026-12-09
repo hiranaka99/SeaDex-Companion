@@ -1,6 +1,7 @@
-// The release actions of one card: everything its release rows show about sending their releases, and every
-// action they offer. The card creates one store, feeds it the card's seasons, configuration and whether Details is
-// open (`sync`), and renders its snapshot; the views send commands and never derive a send themselves.
+// The release actions of one card: everything its release rows show about sending their releases, every action they
+// offer, and what the card says of its seasons and of the title as a whole (`season-summary.ts`, `title-summary.ts`).
+// The card creates one store, feeds it the card's seasons, configuration and whether Details is open (`sync`), and
+// renders its snapshot; the views send commands and never derive a send themselves.
 //
 // The store reaches the outside world only through `ReleaseActionsPorts`: the single review and send, Usenet
 // availability, download progress and controls, the title file manifests, and the card itself. The browser's adapter
@@ -601,7 +602,7 @@ export type Command =
 export type Dispatch = (command: Command) => Promise<boolean>
 
 export interface CardSnapshot {
-  /** All a closed card shows: downloads still worth showing, and the one a control is running on. */
+  /** The downloads still worth showing, and the one a control is running on. */
   downloads: { active: DownloadEntry[]; busy: string | null }
   /**
    * Each season's summary by result key, which its badge shows, built for a closed card too. A season whose result did

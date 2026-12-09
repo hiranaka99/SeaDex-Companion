@@ -104,7 +104,7 @@ export default function TitleDetails({
   initialSeasonIndex,
   dispatch,
 }: Props) {
-  const [reviewingChanges, sendEdit] = useResultsEdits(edits => edits.reviewing)
+  const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
   const seasonCount = group.seasons.length
   const { overview, facts, walk } = summary
   const sectionId = (index: number) => detailsSectionId(titleId, index)
@@ -288,11 +288,11 @@ export default function TitleDetails({
                         buttonBase,
                         'mt-3 min-h-11 border-line bg-panel px-3 text-xs text-accent-bright hover:bg-panel-raised',
                       )}
-                      disabled={reviewingChanges}
-                      onClick={() => void sendEdit({ type: 'review', ids: changeIds })}
+                      disabled={markingReviewed}
+                      onClick={() => void sendEdit({ type: 'mark-reviewed', ids: changeIds })}
                     >
                       <Icon name="check" size={15} />
-                      {reviewingChanges ? 'Marking reviewed…' : 'Mark reviewed'}
+                      {markingReviewed ? 'Marking reviewed…' : 'Mark reviewed'}
                     </button>
                   </section>
                 </details>

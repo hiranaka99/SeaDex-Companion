@@ -22,7 +22,7 @@ import { withChangesRestored, withChangesReviewed, type ReviewedChange } from '.
 import type { ResultItem } from './types.js'
 import { detailsSeasonName, seasonLabel } from './utils.js'
 
-/** How long a review's notice offers Undo. */
+/** How long the notice of changes marked reviewed offers Undo. */
 const UNDO_MS = 12_000
 
 /**
@@ -55,7 +55,7 @@ export interface ResultsEditsPorts {
   notify: (notice: Notice) => void
   /** Scans again the title a library key names. */
   rescan: (libraryKey: string) => void
-  /** Called as a review begins: keeps focus in the library if the button that sent it goes away with the changes. */
+  /** Called as changes start being marked reviewed: keeps focus in the library if the button that sent it goes away with the changes. */
   keepFocus: () => void
 }
 
@@ -64,7 +64,7 @@ export interface ResultsEditsSnapshot {
   /** The ignore rule on its way: the season's key and the part's label (`''` for the whole season). */
   ignoring: { season: string; part: string } | null
   /** Release changes are being marked reviewed. */
-  reviewing: boolean
+  markingReviewed: boolean
   /** The match correction open: the card it corrects and its season, or null for the whole title. */
   correction: { card: string; season: ResultItem | null } | null
 }
@@ -73,7 +73,7 @@ export type ResultsEditCommand =
   /** Ignores a season, or one of its parts, for bulk downloads and notifications; `ignored: false` restores it. */
   | { type: 'ignore'; season: ResultItem; part: string; ignored: boolean }
   /** Marks the release changes with these ids reviewed; its notice offers Undo. */
-  | { type: 'review'; ids: readonly string[] }
+  | { type: 'mark-reviewed'; ids: readonly string[] }
   /** Opens the match correction of a card (`cardKey`): of one season, or of the whole title when given none. */
   | { type: 'correct-match'; card: string; season: ResultItem | null }
   /**
@@ -92,7 +92,7 @@ export interface ResultsEdits {
 }
 
 export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
-  let snapshot: ResultsEditsSnapshot = { ignoring: null, reviewing: false, correction: null }
+  let snapshot: ResultsEditsSnapshot = { ignoring: null, markingReviewed: false, correction: null }
   const listeners = new Set<() => void>()
   const update = (changes: Partial<ResultsEditsSnapshot>) => {
     snapshot = { ...snapshot, ...changes }
@@ -121,10 +121,10 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     }
   }
 
-  /** One review at a time, whichever button sent it. */
-  async function review(ids: readonly string[]) {
-    if (snapshot.reviewing || !ids.length) return
-    update({ reviewing: true })
+  /** Marks one batch at a time, whichever button sent it. */
+  async function markReviewed(ids: readonly string[]) {
+    if (snapshot.markingReviewed || !ids.length) return
+    update({ markingReviewed: true })
     ports.keepFocus()
     const wanted = new Set(ids)
     // Kept so Undo can put exactly these changes back where they were, as the results showed them.
@@ -153,7 +153,7 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     } catch (error) {
       ports.notify({ message: `Could not mark changes reviewed: ${errorMessage(error)}`, tone: 'error' })
     } finally {
-      update({ reviewing: false })
+      update({ markingReviewed: false })
     }
   }
 
@@ -193,8 +193,8 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
       switch (command.type) {
         case 'ignore':
           return ignore(command.season, command.part, command.ignored)
-        case 'review':
-          return review(command.ids)
+        case 'mark-reviewed':
+          return markReviewed(command.ids)
         case 'correct-match':
           return update({ correction: { card: command.card, season: command.season } })
         case 'apply-match':

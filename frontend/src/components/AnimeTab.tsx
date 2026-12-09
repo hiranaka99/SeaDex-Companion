@@ -267,7 +267,7 @@ function AnimeTab({
     rescan: onRescanTitle,
     focusFallback: unseenFilterRef,
   })
-  const reviewingChanges = useResultsEditsOf(edits, snapshot => snapshot.reviewing)
+  const markingReviewed = useResultsEditsOf(edits, snapshot => snapshot.markingReviewed)
   useEffect(() => {
     if (!active) void edits.send({ type: 'close-match' })
   }, [active])
@@ -711,15 +711,15 @@ function AnimeTab({
                 type="button"
                 className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
                 title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
-                disabled={reviewingChanges || loading}
+                disabled={markingReviewed || loading}
                 onClick={() =>
                   void edits.send({
-                    type: 'review',
+                    type: 'mark-reviewed',
                     ids: unseenTitles.flatMap(({ group }) => groupReleaseChanges(group).map(({ change }) => change.id)),
                   })
                 }
               >
-                {reviewingChanges ? 'Marking reviewed…' : 'Mark all reviewed'}
+                {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
               </button>
             )}
           </div>

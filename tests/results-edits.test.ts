@@ -103,7 +103,7 @@ test('an ignore rule the server refuses is taken back, and the notice says why',
       ['Cour 1', false],
       ['Cour 2', true],
     ],
-    'Only the cour shows ignored, before the server answers',
+    'Only the part shows ignored, before the server answers',
   )
   last().refuse(new Error('Rules could not be saved'))
   await done
@@ -169,14 +169,14 @@ test('changes marked reviewed leave at once, the library is busy until the serve
   const shown = withChanges()
   const { edits, shown: results, sent, last, notices } = library(shown)
 
-  const done = edits.send({ type: 'review', ids: ['a', 'c'] })
+  const done = edits.send({ type: 'mark-reviewed', ids: ['a', 'c'] })
   assert.deepEqual(unseenIds(results()), [['b'], [], ['d']], 'The changes leave before the server answers')
   assert.equal(results()[2], shown[2], 'A title with no reviewed change keeps its result')
-  assert.equal(edits.getSnapshot().reviewing, true)
+  assert.equal(edits.getSnapshot().markingReviewed, true)
   assert.deepEqual([last().name, last().args], ['reviewReleaseChanges', [['a', 'c']]])
   last().answer({ ...ANSWERED, reviewed: 2 })
   await done
-  assert.equal(edits.getSnapshot().reviewing, false)
+  assert.equal(edits.getSnapshot().markingReviewed, false)
   const [marked] = notices
   assert.deepEqual(
     [marked.message, marked.tone, marked.durationMs, marked.action?.label],
@@ -203,18 +203,18 @@ test('changes marked reviewed leave at once, the library is busy until the serve
   assert.deepEqual(notices.at(-1), { message: 'Changes are unseen again', tone: 'success' })
 })
 
-test('one review is on its way at a time, and a review of no changes sends nothing', async () => {
+test('one batch of changes is marked reviewed at a time, and marking no changes sends nothing', async () => {
   const { edits, sent, last } = library(withChanges())
-  await edits.send({ type: 'review', ids: [] })
-  assert.deepEqual([sent.length, edits.getSnapshot().reviewing], [0, false])
+  await edits.send({ type: 'mark-reviewed', ids: [] })
+  assert.deepEqual([sent.length, edits.getSnapshot().markingReviewed], [0, false])
 
-  const first = edits.send({ type: 'review', ids: ['a'] })
-  await edits.send({ type: 'review', ids: ['d'] })
-  assert.equal(sent.length, 1, 'A review sent while another is on its way is not sent')
+  const first = edits.send({ type: 'mark-reviewed', ids: ['a'] })
+  await edits.send({ type: 'mark-reviewed', ids: ['d'] })
+  assert.equal(sent.length, 1, 'Changes sent while others are being marked reviewed are not sent')
   last().answer()
   await first
-  const second = edits.send({ type: 'review', ids: ['d'] })
-  assert.equal(sent.length, 2, 'Once answered, the next review is sent')
+  const second = edits.send({ type: 'mark-reviewed', ids: ['d'] })
+  assert.equal(sent.length, 2, 'Once answered, the next changes are sent')
   last().answer()
   await second
 })
@@ -223,14 +223,14 @@ test('changes the server refuses to mark reviewed come back, and the notice says
   const shown = withChanges()
   const { edits, shown: results, last, notices } = library(shown)
 
-  const refused = edits.send({ type: 'review', ids: ['d'] })
+  const refused = edits.send({ type: 'mark-reviewed', ids: ['d'] })
   last().refuse(new Error('Changes could not be saved'))
   await refused
   assert.equal(results(), shown, 'The changes are unseen again')
-  assert.equal(edits.getSnapshot().reviewing, false)
+  assert.equal(edits.getSnapshot().markingReviewed, false)
   assert.deepEqual(notices, [{ message: 'Could not mark changes reviewed: Changes could not be saved', tone: 'error' }])
 
-  const marked = edits.send({ type: 'review', ids: ['d'] })
+  const marked = edits.send({ type: 'mark-reviewed', ids: ['d'] })
   last().answer()
   await marked
   notices.at(-1)!.action!.onClick()
@@ -240,9 +240,9 @@ test('changes the server refuses to mark reviewed come back, and the notice says
   assert.deepEqual(notices.at(-1), { message: 'Could not undo: Changes could not be restored', tone: 'error' })
 })
 
-test('a review keeps focus in the library as the changes leave, since the button that sent it may go with them', async () => {
+test('marking changes reviewed keeps focus in the library as the changes leave, since the button that sent it may go with them', async () => {
   const { edits, last, focusKept } = library(withChanges())
-  const done = edits.send({ type: 'review', ids: ['a'] })
+  const done = edits.send({ type: 'mark-reviewed', ids: ['a'] })
   assert.equal(focusKept(), 1)
   last().answer()
   await done

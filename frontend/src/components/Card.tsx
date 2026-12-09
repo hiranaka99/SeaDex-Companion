@@ -50,7 +50,7 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
   const posterRef = useRef<HTMLDivElement>(null)
   const [posterOnScreen, setPosterOnScreen] = useState(false)
   const toast = useToast()
-  const [reviewingChanges, sendEdit] = useResultsEdits(edits => edits.reviewing)
+  const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
   // The match correction open on this card, if any; the library has one at most.
   const [correction] = useResultsEdits(edits => (edits.correction?.card === group.key ? edits.correction : null))
   useCloseCorrectionOnUnmount(group.key)
@@ -311,8 +311,8 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
               type="button"
               className="touch-target cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold text-muted hover:bg-panel-raised hover:text-ink disabled:cursor-wait disabled:opacity-60"
               aria-label={`Mark changes for ${group.title} reviewed`}
-              disabled={reviewingChanges}
-              onClick={() => void sendEdit({ type: 'review', ids: changeIds })}
+              disabled={markingReviewed}
+              onClick={() => void sendEdit({ type: 'mark-reviewed', ids: changeIds })}
             >
               Mark reviewed
             </button>
