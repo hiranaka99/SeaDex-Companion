@@ -134,7 +134,7 @@ describe('scanned data maintenance', () => {
         JSON.stringify({ results: [{ key: 'one' }, { key: 'two' }], last_run: 'yesterday' }),
         'utf8',
       )
-      beginScanResults(() => false).add([{ key: 'runtime' }])
+      beginScanResults(() => false).add([resultItem({ key: 'runtime' })])
 
       const anilist = createAniList({ cacheFile })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: false })
@@ -1016,7 +1016,7 @@ describe('background JSON writes', () => {
 
   test('a scan commit is normalized, written, then shown', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
-    beginScanResults(() => false).add([{ key: 'snapshot' }])
+    beginScanResults(() => false).add([resultItem({ key: 'snapshot' })])
     const commit = commitResults([{ key: 'finished', unknown_field: true }], '2026-02-02T00:00:00.000Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
@@ -1045,7 +1045,7 @@ describe('background JSON writes', () => {
   test('a scan commit whose write fails rejects and changes nothing readers see', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
     const before = readFileSync(RESULTS_FILE, 'utf8')
-    beginScanResults(() => false).add([{ key: 'snapshot' }])
+    beginScanResults(() => false).add([resultItem({ key: 'snapshot' })])
     const unwritable = {
       assessment: 'signature',
       toJSON() {
