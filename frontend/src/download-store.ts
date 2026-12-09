@@ -4,7 +4,7 @@ import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from
 import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
 import { liveEvents, type LiveEvents } from './live-events.js'
-import { whenShownAfter } from './visible-poll.js'
+import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
 import type { ResultItem } from './types.js'
 
 /** Attach records only where their source and effective file scope still cover the recommendation. */
@@ -107,13 +107,8 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
    * status naming this revision reports the store's own read, not a change to read again.
    */
   let readRevision: string | undefined
-  /** Cancels the wait for the next read; undefined while a read is on its way, nothing polls, or polling is parked. */
-  let cancelWait: (() => void) | undefined
-  let polling = false
-  /** Set while the event stream carries progress and polling waits for it to drop; see `followStream`. */
-  let parked = false
-  /** Stops following the event stream; set while the store has readers. */
-  let stopEvents: (() => void) | undefined
+  /** Follows the downloads over the event stream, polling while it is down, while the store has readers. */
+  let follower: LiveTopicFollower | undefined
   let generation = 0
   let pending: Promise<void> | undefined
   /**
@@ -200,110 +195,56 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
 
   /** The downloads the last status poll reported, if one did. */
   let reported: ActiveDownloads | undefined
-  /** Set when the status asked for a read while one was already on its way: the next read follows at once. */
-  let wakeRequested = false
-
   /** Whether a download is on its way, as the status reports it or as the last read showed it. */
   const anythingMoving = (): boolean =>
     (reported?.count ?? 0) > 0 || Object.values(snapshot).some(item => movingPhase(item.phase))
 
   const pollDelay = () => (anythingMoving() ? POLL_MS : IDLE_POLL_MS)
 
-  /**
-   * Reads now, then waits for the next read. The first read goes ahead even in the background, so a tab opened there is
-   * ready when it is shown; after it, a hidden page leaves no timer waiting and reads as soon as it is shown again.
-   * While the event stream is connected the next read waits for it to drop instead (`parked`).
-   */
-  function schedule(): void {
-    cancelWait = undefined
-    void refreshDownloads()
-      .catch(() => {})
-      .finally(() => {
-        if (!listeners.size) {
-          polling = false
-          return
-        }
-        if (events.connected()) {
-          parked = true
-          return
-        }
-        // A wake for the revision this read answered with was a wake for this read.
-        const delay = wakeRequested && reported?.revision !== readRevision ? 0 : pollDelay()
-        wakeRequested = false
-        cancelWait = whenShownAfter(delay, schedule)
-      })
-  }
+  /** Whether the ledger the status reports is one the store has not read: a read that moved it itself is no news. */
+  const unread = () => reported?.revision !== readRevision
 
   /**
    * Takes the downloads a status poll or event reports. A changed ledger (a download sent, finished or removed, from any
    * tab) is read at once, unless the store's own last read or `downloads` event made the change, as is a download
    * reported active while the store polls at its idle pace. While the event stream carries progress, only a changed
-   * ledger is read, once.
+   * ledger is read, once. A read already on its way is followed by one more, unless it answered with the ledger
+   * reported.
    */
   function observeActiveDownloads(active: ActiveDownloads | undefined): void {
     if (!active) return
     const changed = reported !== undefined && reported.revision !== active.revision && active.revision !== readRevision
     const quickening = active.count > 0 && !anythingMoving()
     reported = active
-    if (parked) {
-      // The stream carries progress while a download is on its way; a change it does not carry, such as a download
-      // removed in another tab, is read once.
-      if (changed) void refreshDownloads().catch(() => {})
-      return
-    }
-    if (!polling || !(changed || quickening)) return
-    if (cancelWait === undefined) {
-      // A read is on its way and may predate the change.
-      wakeRequested = true
-      return
-    }
-    cancelWait()
-    schedule()
+    // The stream carries progress while a download is on its way; a change it does not carry, such as a download
+    // removed in another tab, is still read.
+    const wake = events.connected() ? changed : changed || quickening
+    if (wake) follower?.readNow(unread)
   }
 
   /**
-   * Follows the event stream while the store has readers: each `downloads` event is taken as a read's answer, polling
-   * is parked while the stream is connected, and a stream that drops is followed by a read at once and polling as
-   * before. Returns the function that stops following it.
+   * Follows the downloads while the store has readers. The first read goes ahead even in the background, so a tab
+   * opened there is ready when it is shown. Each `downloads` event is taken as a read's answer, older ones by ledger
+   * revision dropped (`takeProgress`), and while the event stream is down the progress is polled at `pollDelay`'s
+   * pace (see `followLiveTopic`).
    */
-  function followStream(): () => void {
-    const stopProgress = events.subscribe('downloads', takeProgress)
-    const stopConnection = events.subscribeConnection(() => {
-      if (events.connected()) {
-        if (cancelWait === undefined) return
-        cancelWait()
-        cancelWait = undefined
-        parked = true
-      } else if (parked) {
-        parked = false
-        schedule()
-      }
-    })
-    return () => {
-      stopConnection()
-      stopProgress()
-    }
-  }
-
   function subscribeDownloads(listener: () => void): () => void {
     listeners.add(listener)
-    stopEvents ??= followStream()
-    if (!polling) {
-      polling = true
-      schedule()
-    }
+    follower ??= followLiveTopic<void, 'downloads'>(
+      {
+        events: ['downloads'],
+        ordered: true,
+        read: refreshDownloads,
+        takeRead: pollDelay,
+        takeEvent: ({ data }) => takeProgress(data),
+        failed: pollDelay,
+      },
+      events,
+    )
     return () => {
       if (!listeners.delete(listener) || listeners.size) return
-      stopEvents?.()
-      stopEvents = undefined
-      if (parked) {
-        parked = false
-        polling = false
-      } else if (cancelWait !== undefined) {
-        cancelWait()
-        cancelWait = undefined
-        polling = false
-      }
+      follower?.stop()
+      follower = undefined
     }
   }
 
