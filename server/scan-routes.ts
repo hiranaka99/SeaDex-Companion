@@ -15,8 +15,9 @@ import {
 } from './current-results.js'
 import { route, type Route } from './router.js'
 import { resultSettingsChanged, runScan } from './scan.js'
-import { isLibraryImportEvent, scanCoordinator, type ScanStarter } from './scan-coordinator.js'
-import { isImportAttentionEvent, requestImportFollow } from './scheduler.js'
+import { arrWebhookEvent } from './arr-webhook-events.js'
+import { scanCoordinator, type ScanStarter } from './scan-coordinator.js'
+import { importFollowTimer } from './scheduler.js'
 import { usenetPrefetchProgress } from './usenet-prefetch.js'
 import { activeDownloads } from './download-progress.js'
 import { downloadJobs } from './download-jobs.js'
@@ -86,17 +87,17 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         // An additional instance has its own webhook address, so its item IDs are never confused with another library's.
         const instance = findArrInstance(params[1] ? readOnlyConfig() : {}, params[1] || source)
         if (!instance || instance.kind !== source) throw new HttpError(404, 'Unknown instance')
-        if (isImportAttentionEvent(data.eventType)) {
-          requestImportFollow()
+        const event = arrWebhookEvent(source, data.eventType)
+        if (event.kind === 'attention') {
+          importFollowTimer().request()
           return sendJson(response, 202, { accepted: true, action: 'import_check' })
         }
         const itemId = source === 'sonarr' ? data.series?.id : data.movie?.id
         const libraryKey = `${instanceSourceKey(instance)}:item${itemId}`
         // Only import events depend on the results, and Sonarr sends one per imported file of every show.
         const known =
-          isLibraryImportEvent(source, data.eventType) &&
-          currentResults().results.some(result => result.library_key === libraryKey)
-        const queued = scanCoordinator().queueWebhook(source, data.eventType, itemId, undefined, {
+          event.kind === 'import' && currentResults().results.some(result => result.library_key === libraryKey)
+        const queued = scanCoordinator().queueWebhook(event, itemId, undefined, {
           instanceId: instance.id,
           known,
         })

@@ -13,6 +13,7 @@ import { beginScanResults, discardScanResults, resultsRevision } from '../server
 import { downloadJobs } from '../server/download-jobs.js'
 import { liveChanged } from '../server/live-changes.js'
 import { LOG_LINES_KEPT, log } from '../server/logging.js'
+import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { createScanCoordinator, type AdmittedScan } from '../server/scan-coordinator.js'
 import { shutDown } from '../server/shutdown.js'
@@ -162,7 +163,7 @@ test('webhook scan queue changes arrive as status events', async t => {
   await nextStatus(stream)
   const coordinator = createScanCoordinator()
   t.after(() => createScanCoordinator())
-  const queued = coordinator.queueWebhook('sonarr', 'SeriesAdd', 42, 1_000)
+  const queued = coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 42, 1_000)
   assert.ok(queued.accepted)
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: true, due_at: queued.dueAt, sources: ['sonarr'] })
   // A manual scan empties the queue.

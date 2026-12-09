@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { onLiveChange } from '../server/live-changes.js'
 import { DATA_DIR } from '../server/paths.js'
@@ -228,43 +229,50 @@ const withSchedule = (schedule: Partial<Config['scan_schedule']>): Config => ({
 
 test('webhooks queue only new titles, and imports only of titles the results know', () => {
   const coordinator = freshCoordinator()
-  assert.deepEqual(coordinator.queueWebhook('sonarr', 'Download', 10, 1_000), { accepted: false, dueAt: null })
-  assert.equal(coordinator.queueWebhook('radarr', 'Grab', 21, 1_000, { known: true }).accepted, false)
-  assert.equal(coordinator.queueWebhook('sonarr', 'SeriesAdd', 0, 1_000).accepted, false, 'an invalid ID is ignored')
+  assert.deepEqual(coordinator.queueWebhook(arrWebhookEvent('sonarr', 'Download'), 10, 1_000), {
+    accepted: false,
+    dueAt: null,
+  })
+  assert.equal(coordinator.queueWebhook(arrWebhookEvent('radarr', 'Grab'), 21, 1_000, { known: true }).accepted, false)
+  assert.equal(
+    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 0, 1_000).accepted,
+    false,
+    'an invalid ID is ignored',
+  )
   assert.equal(coordinator.statusFields().webhook_scan.queued, false)
-  assert.deepEqual(coordinator.queueWebhook('sonarr', 'Download', 10, 1_000, { known: true }), {
+  assert.deepEqual(coordinator.queueWebhook(arrWebhookEvent('sonarr', 'Download'), 10, 1_000, { known: true }), {
     accepted: true,
     dueAt: 1_010,
   })
-  assert.equal(coordinator.queueWebhook('sonarr', 'SeriesAdd', 11, 1_000).accepted, true)
+  assert.equal(coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 11, 1_000).accepted, true)
 })
 
 test('queued webhooks debounce into one scan of their titles, named after their sources', async () => {
   const coordinator = freshCoordinator()
-  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)
-  coordinator.queueWebhook('radarr', 'MovieAdded', 20, 1_003)
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
+  coordinator.queueWebhook(arrWebhookEvent('radarr', 'MovieAdded'), 20, 1_003)
   assert.deepEqual(coordinator.statusFields().webhook_scan, {
     queued: true,
     due_at: 1_013,
     sources: ['sonarr', 'radarr'],
   })
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, 1_012, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 1_012)
   assert.deepEqual(calls, [], 'each webhook restarts the debounce')
-  await coordinator.runDue(DEFAULT_CONFIG, 1_013, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 1_013)
   assert.deepEqual(calls, [{ trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [20] } }])
   assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: false, due_at: null, sources: [] })
-  await coordinator.runDue(DEFAULT_CONFIG, 1_100, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 1_100)
   assert.equal(calls.length, 1, 'the queue is emptied by the scan it started')
 })
 
 test('webhook and import scans address the instance they came from', async () => {
   const coordinator = freshCoordinator()
-  coordinator.queueWebhook('sonarr', 'Download', 10, 1_000, { known: true })
-  coordinator.queueWebhook('sonarr', 'SeriesAdd', 11, 1_001, { instanceId: 'uhd4k' })
-  coordinator.queueWebhook('radarr', 'Download', 20, 1_002, { instanceId: 'films2', known: true })
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'Download'), 10, 1_000, { known: true })
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 11, 1_001, { instanceId: 'uhd4k' })
+  coordinator.queueWebhook(arrWebhookEvent('radarr', 'Download'), 20, 1_002, { instanceId: 'films2', known: true })
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, 1_020, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 1_020)
   assert.deepEqual(calls, [
     { trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [], instances: { uhd4k: [11], films2: [20] } } },
   ])
@@ -276,9 +284,9 @@ test('an import follow-through rescan never postpones a scan already due, and is
   coordinator.queueImport({ id: 'sonarr' }, 13, 2_005)
   coordinator.queueImport({ id: 'sonarr' }, -1, 2_005)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, 2_009, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 2_009)
   assert.deepEqual(calls, [])
-  await coordinator.runDue(DEFAULT_CONFIG, 2_010, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 2_010)
   assert.deepEqual(calls, [
     { trigger: 'import', scope: { sonarrIds: [13], radarrIds: [], instances: { uhd4k: [12] } } },
   ])
@@ -286,13 +294,13 @@ test('an import follow-through rescan never postpones a scan already due, and is
 
 test('a queued scan waits while another scan runs', async () => {
   const coordinator = freshCoordinator()
-  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
   const scan = holdScan(coordinator)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, 1_020, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 1_020)
   assert.deepEqual(calls, [])
   await scan.finish()
-  await coordinator.runDue(DEFAULT_CONFIG, 1_025, start)
+  await coordinator.runDue(DEFAULT_CONFIG, start, 1_025)
   assert.deepEqual(calls, [{ trigger: 'sonarr', scope: { sonarrIds: [10], radarrIds: [] } }])
 })
 
@@ -303,32 +311,52 @@ test('a scheduled scan due while another scan runs is queued once, and runs once
   assert.equal(coordinator.statusFields().next_check, 2_800)
   const scan = holdScan(coordinator)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(config, 2_800, start)
-  await coordinator.runDue(config, 2_900, start)
+  await coordinator.runDue(config, start, 2_800)
+  await coordinator.runDue(config, start, 2_900)
   assert.deepEqual(calls, [])
   assert.equal(savedSchedule().pending, true)
   assert.equal(coordinator.statusFields().next_check, 2_800 + 30 * 60, 'the schedule moves on')
   await scan.finish()
-  await coordinator.runDue(config, 3_000, start)
-  await coordinator.runDue(config, 3_005, start)
+  await coordinator.runDue(config, start, 3_000)
+  await coordinator.runDue(config, start, 3_005)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
   assert.equal(savedSchedule().pending, false)
+})
+
+test('a webhook that comes due during a scheduled scan starts as soon as that scan ends, on the same tick', async t => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  t.mock.timers.enable({ apis: ['Date'], now: 2_800_000 })
+  const calls: { trigger: ScanTrigger; scope: ScanScope }[] = []
+  const start = async (_config: Config, trigger: ScanTrigger, scope: ScanScope) => {
+    calls.push({ trigger, scope })
+    if (trigger !== 'scheduled') return
+    // A webhook arrives a minute into the scheduled scan, which ends ten minutes in.
+    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
+    t.mock.timers.setTime(3_400_000)
+  }
+  await coordinator.runDue(config, start)
+  assert.deepEqual(calls, [
+    { trigger: 'scheduled', scope: {} },
+    { trigger: 'sonarr', scope: { sonarrIds: [10], radarrIds: [] } },
+  ])
 })
 
 test('a scheduled scan due while webhooks are queued takes their place as one full scheduled scan', async () => {
   const coordinator = freshCoordinator()
   const config = withSchedule({ interval_minutes: 30 })
   coordinator.scheduleChanged(config, 1_000)
-  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 2_795)
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_795)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(config, 2_800, start)
+  await coordinator.runDue(config, start, 2_800)
   assert.deepEqual(calls, [], 'the scheduled run waits behind the queued webhook')
   assert.equal(savedSchedule().pending, true)
-  await coordinator.runDue(config, 2_805, start)
+  await coordinator.runDue(config, start, 2_805)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
   assert.equal(savedSchedule().pending, false)
   assert.equal(coordinator.statusFields().webhook_scan.queued, false)
-  await coordinator.runDue(config, 2_900, start)
+  await coordinator.runDue(config, start, 2_900)
   assert.equal(calls.length, 1, 'the webhook was absorbed by the scheduled scan')
 })
 
@@ -336,18 +364,18 @@ test('a manual scan empties the queue and drops a queued scheduled scan', async 
   const coordinator = freshCoordinator()
   const config = withSchedule({ interval_minutes: 30 })
   coordinator.scheduleChanged(config, 1_000)
-  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 2_795)
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_795)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(config, 2_800, neverScan)
+  await coordinator.runDue(config, neverScan, 2_800)
   assert.equal(coordinator.startManual(config, { sonarrIds: [3] }, start), true)
   assert.deepEqual(calls, [{ trigger: 'manual', scope: { sonarrIds: [3] } }])
   assert.equal(coordinator.statusFields().webhook_scan.queued, false)
-  await coordinator.runDue(config, 2_900, neverScan)
+  await coordinator.runDue(config, neverScan, 2_900)
 })
 
 test('a manual scan is refused while a scan runs, and leaves the queue as it was', async () => {
   const coordinator = freshCoordinator()
-  coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
   const scan = holdScan(coordinator)
   assert.equal(coordinator.startManual(DEFAULT_CONFIG, {}, neverScan), false)
   assert.equal(coordinator.statusFields().webhook_scan.queued, true)
@@ -356,8 +384,8 @@ test('a manual scan is refused while a scan runs, and leaves the queue as it was
 
 test('queue and schedule changes each send a status event', async () => {
   const coordinator = freshCoordinator()
-  assert.equal(await statusEvents(() => coordinator.queueWebhook('sonarr', 'SeriesAdd', 10, 1_000)), 1)
-  assert.equal(await statusEvents(() => coordinator.queueWebhook('sonarr', 'Grab', 10, 1_000)), 0)
+  assert.equal(await statusEvents(() => coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)), 1)
+  assert.equal(await statusEvents(() => coordinator.queueWebhook(arrWebhookEvent('sonarr', 'Grab'), 10, 1_000)), 0)
   assert.equal(await statusEvents(() => coordinator.queueImport({ id: 'sonarr' }, 7, 1_001)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 0)
@@ -370,13 +398,13 @@ test('a queued scheduled scan survives a restart', async () => {
   const config = withSchedule({ interval_minutes: 30 })
   coordinator.scheduleChanged(config, 1_000)
   const scan = holdScan(coordinator)
-  await coordinator.runDue(config, 2_800, neverScan)
+  await coordinator.runDue(config, neverScan, 2_800)
   await scan.finish()
   const restarted = createScanCoordinator()
   restarted.restoreSchedule(config, 2_810)
   assert.equal(restarted.statusFields().next_check, 2_800 + 30 * 60)
   const { calls, start } = recordStarts()
-  await restarted.runDue(config, 2_810, start)
+  await restarted.runDue(config, start, 2_810)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
 })
 
@@ -387,7 +415,7 @@ test('a restart skips a missed scheduled scan when the schedule says so', async 
   const restarted = createScanCoordinator()
   restarted.restoreSchedule(config, 5_000)
   assert.equal(restarted.statusFields().next_check, 5_000 + 30 * 60)
-  await restarted.runDue(config, 5_000, neverScan)
+  await restarted.runDue(config, neverScan, 5_000)
 })
 
 test('schedule changes persist across restarts while an idle disabled schedule stays off the disk', async () => {
@@ -401,15 +429,15 @@ test('schedule changes persist across restarts while an idle disabled schedule s
     coordinator.restoreSchedule(config, now)
   }
 
-  await coordinator.runDue(disabled, now, neverScan)
+  await coordinator.runDue(disabled, neverScan, now)
   assert.deepEqual(savedSchedule(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
-  await coordinator.runDue(enabled, now, neverScan)
+  await coordinator.runDue(enabled, neverScan, now)
   assert.deepEqual(savedSchedule(), {
     signature: JSON.stringify(enabled.scan_schedule),
     next: now + 30 * 60,
     pending: false,
   })
-  await coordinator.runDue(edited, now, neverScan)
+  await coordinator.runDue(edited, neverScan, now)
   assert.deepEqual(savedSchedule(), {
     signature: JSON.stringify(edited.scan_schedule),
     next: now + 90 * 60,
@@ -418,10 +446,10 @@ test('schedule changes persist across restarts while an idle disabled schedule s
   restart(edited)
   assert.equal(coordinator.statusFields().next_check, now + 90 * 60)
 
-  await coordinator.runDue(disabled, now, neverScan)
+  await coordinator.runDue(disabled, neverScan, now)
   assert.deepEqual(savedSchedule(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
   restart(disabled)
   rmSync(SCHEDULE_FILE)
-  for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(disabled, now + tick * 5, neverScan)
+  for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(disabled, neverScan, now + tick * 5)
   assert.equal(existsSync(SCHEDULE_FILE), false)
 })

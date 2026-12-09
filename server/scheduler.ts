@@ -11,40 +11,56 @@ import type { Config } from './types.js'
 const SCHEDULER_TICK_MS = 5_000
 const IMPORT_FOLLOW_INTERVAL_MS = 60_000
 
-/** Events saying an import needs a person. They bring the next import check forward. */
-const ATTENTION_EVENTS = new Set(['manualinteractionrequired'])
-
-/** True for a webhook event that reports an import waiting for manual interaction. */
-export function isImportAttentionEvent(eventType: unknown): boolean {
-  return ATTENTION_EVENTS.has(String(eventType || '').toLowerCase())
+/** Times the import follow-through: when the next import check runs, and whether one is running. */
+export interface ImportFollowTimer {
+  /** Runs the next import check on the following scheduler tick instead of waiting out the interval. */
+  request(): void
+  /** Runs an import check if one is due and none is running, at most once a minute. */
+  run(config: Config, now?: number): Promise<void>
 }
 
-let nextImportFollow = 0
-let followingImports = false
-/** Runs the next import check on the following scheduler tick instead of waiting out the interval. */
-export function requestImportFollow(): void {
-  nextImportFollow = 0
-}
-
-export async function processImportFollow(config: Config, now = Date.now()): Promise<void> {
-  if (followingImports || now < nextImportFollow) return
-  nextImportFollow = now + IMPORT_FOLLOW_INTERVAL_MS
-  if (!importsToFollow(now)) return
-  followingImports = true
-  try {
-    await followImports(config, {
-      readProgress: currentConfig => collectDownloadProgress(currentConfig, downloadClients(currentConfig)),
-      readQueue: readArrQueue,
-      notify: sendImportProblem,
-      requestScan: (instance, itemId) => scanCoordinator().queueImport(instance, itemId, now / 1000),
-      scanRunning: () => scanCoordinator().scanning(),
-      now: () => now,
-    })
-  } catch (error) {
-    log('WARNING', `Import follow-up failed: ${errorMessage(error)}`)
-  } finally {
-    followingImports = false
+function buildImportFollowTimer(): ImportFollowTimer {
+  let next = 0
+  let running = false
+  return {
+    request() {
+      next = 0
+    },
+    async run(config, now = Date.now()) {
+      if (running || now < next) return
+      next = now + IMPORT_FOLLOW_INTERVAL_MS
+      if (!importsToFollow(now)) return
+      running = true
+      try {
+        await followImports(config, {
+          readProgress: currentConfig => collectDownloadProgress(currentConfig, downloadClients(currentConfig)),
+          readQueue: readArrQueue,
+          notify: sendImportProblem,
+          requestScan: (instance, itemId) => scanCoordinator().queueImport(instance, itemId, now / 1000),
+          scanRunning: () => scanCoordinator().scanning(),
+          now: () => now,
+        })
+      } catch (error) {
+        log('WARNING', `Import follow-up failed: ${errorMessage(error)}`)
+      } finally {
+        running = false
+      }
+    },
   }
+}
+
+let currentImportFollow: ImportFollowTimer | undefined
+
+/** The import follow-through timer in use: the server's, or the one created last. */
+export function importFollowTimer(): ImportFollowTimer {
+  currentImportFollow ??= buildImportFollowTimer()
+  return currentImportFollow
+}
+
+/** Creates a fresh import follow-through timer, with a check due at once and none running, and puts it in use. */
+export function createImportFollowTimer(): ImportFollowTimer {
+  currentImportFollow = buildImportFollowTimer()
+  return currentImportFollow
 }
 
 /**
@@ -68,8 +84,8 @@ export function startScheduler(): NodeJS.Timeout {
     void (async () => {
       try {
         const config = readOnlyConfig()
-        void processImportFollow(config)
-        await scanCoordinator().runDue(config, undefined, runScan)
+        void importFollowTimer().run(config)
+        await scanCoordinator().runDue(config, runScan)
       } catch (error) {
         log('ERROR', `Scheduler error: ${errorMessage(error)}`)
       }

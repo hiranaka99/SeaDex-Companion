@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { nextScanTime } from '../shared/scan-schedule.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
+import type { ArrSource, ArrWebhookEvent } from './arr-webhook-events.js'
 import type { Status } from '../shared/contracts.js'
 import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
@@ -11,23 +12,6 @@ import type { Config, ScanSchedule, ScanScope, ScanState, ScanTrigger } from './
 
 const WEBHOOK_DEBOUNCE_SECONDS = 10
 const SCHEDULE_STATE_FILE = resolve(DATA_DIR, 'scan_schedule_state.json')
-
-type ArrSource = 'sonarr' | 'radarr'
-/** Events announcing a new title. It is scanned whether or not the results know it yet. */
-const ADD_EVENTS: Record<ArrSource, Set<string>> = {
-  sonarr: new Set(['seriesadd']),
-  radarr: new Set(['movieadded']),
-}
-/** Events announcing imported files. Only titles already in the results are rescanned, so imports of other shows cost nothing. */
-const IMPORT_EVENTS: Record<ArrSource, Set<string>> = {
-  sonarr: new Set(['download', 'importcomplete']),
-  radarr: new Set(['download']),
-}
-
-/** True for a webhook event that reports imported files, which only matters for titles already in the results. */
-export function isLibraryImportEvent(source: ArrSource, eventType: unknown): boolean {
-  return IMPORT_EVENTS[source].has(String(eventType || '').toLowerCase())
-}
 
 /** When the schedule runs next after `after`, in seconds; null when it never does. */
 export function nextScheduledTime(schedule: ScanSchedule, after: number): number | null {
@@ -77,7 +61,8 @@ export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
  * notifications are in flight). The scans are **busy** whenever they are not idle.
  *
  * The queue's precedence: a manual scan is refused while a scan runs, and otherwise empties the queue and drops a
- * queued scheduled scan, since it scans what they would. Webhooks and import follow-through queue the titles they
+ * pending scheduled scan, since it scans what they would. It drops the pending run in memory only: the schedule file
+ * keeps it until the schedule is next saved, so a restart before then still runs it. Webhooks and import follow-through queue the titles they
  * name, and run as one scan of those titles once the debounce elapses; an import never postpones a scan already due.
  * A scheduled scan that comes due while a scan runs or one is queued is held as pending, once; a pending scheduled
  * scan runs as soon as nothing runs or is queued, and when the queue comes due first it runs in the queue's place as
@@ -110,20 +95,23 @@ export interface ScanCoordinator {
   /** Starts a manual scan of `scope` with `start`, after emptying the queue; false, starting nothing, while a scan runs. */
   startManual(config: Config, scope: ScanScope, start: ScanStarter): boolean
   /**
-   * Queues an automatic scan of the title a Sonarr or Radarr webhook names, after the debounce. `known` says the title
-   * is already in the scan results; import events are ignored for any other title.
+   * Queues an automatic scan of the title a Sonarr or Radarr webhook `event` names, after the debounce: an add event's
+   * title, or an import event's when `known` says the title is already in the scan results. Other events are ignored.
    */
   queueWebhook(
-    source: ArrSource,
-    eventType: unknown,
+    event: ArrWebhookEvent,
     targetId?: unknown,
     now?: number,
     options?: { instanceId?: string; known?: boolean },
   ): { accepted: boolean; dueAt: number | null }
   /** Queues a rescan of one title so a finished download can be checked against the library. */
   queueImport(instance: Pick<ArrInstance, 'id'>, itemId: number, now?: number): void
-  /** Starts with `start` the scan the queue or the schedule has due at `now`, if any, and waits for it. */
-  runDue(config: Config, now: number | undefined, start: ScanStarter): Promise<void>
+  /**
+   * Starts with `start` the scan the schedule has due, if any, and waits for it; then the scan the queue has due, if
+   * any, and waits for it. Each step reads the clock as it begins, so a queued scan that came due during a scheduled
+   * scan starts as soon as that scan ends. A given `now` is used for both steps.
+   */
+  runDue(config: Config, start: ScanStarter, now?: number): Promise<void>
   /** Follows a changed schedule: a new schedule's next run is worked out again. */
   scheduleChanged(config: Config, now?: number): void
   /** Restores the schedule saved by the last process, as at startup, and skips a missed run when the schedule says so. */
@@ -322,16 +310,15 @@ function buildScanCoordinator(): ScanCoordinator {
     startManual(config, scope, start) {
       if (active) return false
       emptyQueue()
+      // In memory only: the schedule file keeps a pending run until the schedule is next saved.
       schedule.pending = false
       void start(config, 'manual', scope)
       return true
     },
-    queueWebhook(source, eventType, targetId, now = seconds(), options = {}) {
-      const normalizedEvent = String(eventType || '').toLowerCase()
+    queueWebhook(event, targetId, now = seconds(), options = {}) {
+      const { source } = event
       const id = Number(targetId)
-      const wanted =
-        ADD_EVENTS[source].has(normalizedEvent) ||
-        (IMPORT_EVENTS[source].has(normalizedEvent) && options.known === true)
+      const wanted = event.kind === 'add' || (event.kind === 'import' && options.known === true)
       if (!wanted || !Number.isInteger(id) || id <= 0) return { accepted: false, dueAt: queue.dueAt }
       queue.sources.add(source)
       queueItem(options.instanceId || source, id)
@@ -340,7 +327,7 @@ function buildScanCoordinator(): ScanCoordinator {
       const dueTime = new Date(queue.dueAt * 1000).toISOString()
       log(
         'INFO',
-        `${source === 'sonarr' ? 'Sonarr' : 'Radarr'} ${String(eventType)} webhook queued an automatic scan for ${dueTime}`,
+        `${source === 'sonarr' ? 'Sonarr' : 'Radarr'} ${event.name} webhook queued an automatic scan for ${dueTime}`,
       )
       return { accepted: true, dueAt: queue.dueAt }
     },
@@ -351,9 +338,10 @@ function buildScanCoordinator(): ScanCoordinator {
       if (queue.dueAt === null) queue.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
       liveChanged('status')
     },
-    async runDue(config, now = seconds(), start) {
-      await runScheduled(config, now, start)
-      await runQueued(config, now, start)
+    async runDue(config, start, now) {
+      await runScheduled(config, now ?? seconds(), start)
+      // Read again: the scheduled scan may have run for minutes, during which the queue came due.
+      await runQueued(config, now ?? seconds(), start)
     },
     scheduleChanged(config, now = seconds()) {
       refreshSchedule(config, now)
