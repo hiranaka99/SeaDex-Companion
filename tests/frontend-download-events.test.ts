@@ -178,34 +178,6 @@ test('an event repeating the progress keeps the snapshot, and one changing a dow
   assert.equal(getDownloadSnapshot().one.progress, 0.9)
 })
 
-test('when the stream drops the store polls at once and on, and stops again once it reconnects', async t => {
-  const browser = fakeBrowser(t)
-  browser.subscribe()
-  await settle()
-  browser.stream().open()
-  assert.equal(browser.reads, 1)
-
-  browser.answer = progress('r2', row('one', { progress: 0.8 }))
-  browser.stream().drop()
-  await settle()
-  assert.equal(browser.reads, 2, 'A dropped stream is followed by a read at once')
-  assert.equal(getDownloadSnapshot().one.progress, 0.8)
-  assert.deepEqual(
-    browser.delays().sort((a, b) => a - b),
-    [1000, 3000],
-    'and by polling at the pace of a moving download until the stream is opened again',
-  )
-  browser.runAll()
-  await settle()
-  assert.equal(browser.reads, 3)
-  assert.equal(FakeEventSource.opened.length, 2, 'The stream is opened again')
-
-  browser.stream().open()
-  assert.deepEqual(browser.delays(), [WATCH_MS], 'A reconnected stream stops the polling')
-  await settle()
-  assert.equal(browser.reads, 3)
-})
-
 test('progress older than what the store holds is ignored, wherever it comes from', async t => {
   const browser = fakeBrowser(t)
   browser.answer = progress('boot:5', row('one'))

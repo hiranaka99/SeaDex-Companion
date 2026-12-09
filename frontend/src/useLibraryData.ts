@@ -5,8 +5,7 @@ import { observeActiveDownloads } from './download-store'
 import { downloadSpace } from './download-space'
 import { setDateTimeFormat } from './datetime'
 import { titleFiles } from './title-files'
-import { keepUnchangedStatus, publishStatusUpdatedAt, statusPoll } from './status-poll'
-import type { VisiblePoll } from './visible-poll'
+import { keepUnchangedStatus, publishStatusUpdatedAt, statusPoll, type StatusPoll } from './status-poll'
 import type { Config, ResultItem, Status } from './types'
 import type { ResultsMutation } from '../../shared/contracts'
 
@@ -67,7 +66,7 @@ export function useLibraryData() {
   const [scanCancelledDismissed, setScanCancelledDismissed] = useState(false)
 
   const mounted = useRef(true)
-  const poll = useRef<VisiblePoll | null>(null)
+  const poll = useRef<StatusPoll | null>(null)
   const pollGeneration = useRef(0)
   const resultsRequest = useRef(0)
   /** The results read on its way, which a status poll waits for instead of reading the results again. */

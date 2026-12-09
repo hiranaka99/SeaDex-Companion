@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
-import { observeActiveDownloadJob, waitForDownloadJob, watchDownloadJob } from '../frontend/src/bulk-job-store.js'
+import {
+  createBulkJobStore,
+  observeActiveDownloadJob,
+  waitForDownloadJob,
+  watchDownloadJob,
+} from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
   controlDownload,
@@ -31,7 +36,6 @@ import {
 } from '../frontend/src/status-poll.js'
 import { logPoll } from '../frontend/src/log-poll.js'
 import { setImmediate as settle } from 'node:timers/promises'
-import { visiblePoll } from '../frontend/src/visible-poll.js'
 import {
   availabilityKey,
   observeUsenetAvailability,
@@ -1242,6 +1246,65 @@ test('the bulk-job store stops polling a finished job and restarts for a job the
   }
 })
 
+test('the bulk-job store follows the job a status names, switching from one it follows, and reads a watcher only an unknown job', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const first: DownloadJobStatus = {
+    id: 'first-job',
+    existing: [],
+    targets: [{ key: 'show-1', release: 0 }],
+    ok: true,
+    finished: false,
+    pending: [unit],
+    added: [],
+    failures: [],
+  }
+  const second: DownloadJobStatus = { ...first, id: 'second-job' }
+  const jobs: Record<string, DownloadJobStatus> = { latest: first, 'first-job': first, 'second-job': second }
+  const paths: string[] = []
+  globalThis.fetch = async input => {
+    const path = String(input)
+    paths.push(path)
+    return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
+  }
+  const store = createBulkJobStore()
+  const seen: string[] = []
+  const stops = [store.watchDownloadJob(job => seen.push(`one:${job.id}`))]
+  try {
+    stops.push(store.watchDownloadJob(job => seen.push(`two:${job.id}`)))
+    await settle()
+    await settle()
+    assert.deepEqual(
+      paths,
+      ['/api/download-jobs/latest', '/api/download-jobs/first-job'],
+      'A watcher joining before any job is known reads once more, after the read on its way',
+    )
+    stops.push(store.watchDownloadJob(job => seen.push(`three:${job.id}`)))
+    await settle()
+    assert.equal(paths.length, 2, 'A watcher joining once the job is known is handed it, and reads nothing')
+    assert.deepEqual(seen, ['one:first-job', 'two:first-job', 'three:first-job'])
+
+    store.observeActiveDownloadJob('first-job')
+    await settle()
+    assert.equal(paths.length, 2, 'A status naming the job a read found running asks nothing more')
+    assert.deepEqual(clock.delays(), [700])
+
+    store.observeActiveDownloadJob('second-job')
+    await settle()
+    assert.deepEqual(paths.slice(2), ['/api/download-jobs/second-job'], 'A status naming another running job switches')
+    assert.deepEqual(clock.delays(), [700], 'and polls that job alone')
+    clock.runAll()
+    await settle()
+    assert.deepEqual(paths.slice(3), ['/api/download-jobs/second-job'])
+  } finally {
+    for (const stop of stops) stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('download polling backs off while nothing downloads and returns to its fast pace when the status reports one', async () => {
   const originalWindow = globalThis.window,
     originalFetch = globalThis.fetch
@@ -1316,114 +1379,6 @@ function fakePage() {
   }
 }
 
-test('a polling loop waits for nothing while the page is hidden and reads at once when it is shown', async () => {
-  const originalWindow = globalThis.window
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  const page = fakePage()
-  let reads = 0
-  const poll = visiblePoll(async () => {
-    reads++
-    return 10_000
-  })
-  try {
-    await settle()
-    assert.equal(reads, 1, 'The loop reads as soon as it starts')
-    assert.deepEqual(clock.delays(), [10_000])
-
-    page.hide()
-    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
-    await settle()
-    assert.equal(reads, 1, 'A hidden page reads nothing')
-
-    page.show()
-    await settle()
-    assert.equal(reads, 2, 'Showing the page reads at once')
-    assert.deepEqual(clock.delays(), [10_000], 'and the loop goes on at its pace')
-
-    page.show()
-    await settle()
-    assert.equal(reads, 3, 'Any visibility change that finds the page shown reads at once')
-    assert.deepEqual(clock.delays(), [10_000], 'and leaves only the next wait')
-  } finally {
-    poll.stop()
-    page.restore()
-    globalThis.window = originalWindow
-  }
-})
-
-test('a polling loop shown again while a read is on its way reads again as soon as that read is answered', async () => {
-  const originalWindow = globalThis.window
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  const page = fakePage()
-  const answers: ((delay: number) => void)[] = []
-  const poll = visiblePoll(() => new Promise<number>(resolve => answers.push(resolve)))
-  try {
-    assert.equal(answers.length, 1)
-    page.hide()
-    page.show()
-    answers[0](10_000)
-    await settle()
-    assert.deepEqual(clock.delays(), [0], 'The read asked before the page was shown again is followed at once')
-    clock.runAll()
-    assert.equal(answers.length, 2)
-
-    page.hide()
-    answers[1](10_000)
-    await settle()
-    assert.deepEqual(clock.delays(), [], 'A read answered while the page is hidden leaves no timer waiting')
-    page.show()
-    assert.equal(answers.length, 3, 'and showing the page reads at once')
-  } finally {
-    poll.stop()
-    page.restore()
-    globalThis.window = originalWindow
-  }
-})
-
-test('download progress waits for nothing while the page is hidden and reads at once when it is shown', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  const page = fakePage()
-  let reads = 0
-  globalThis.fetch = async () => {
-    reads++
-    return Response.json({ ok: true, downloads: { 'hidden:moving': controlled('hidden:moving') } })
-  }
-  invalidateDownloadProgress()
-  const unsubscribe = subscribeDownloads(() => {})
-  try {
-    await settle()
-    assert.equal(reads, 1)
-    assert.deepEqual(clock.delays(), [3000])
-
-    page.hide()
-    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
-    await settle()
-    assert.equal(reads, 1, 'A hidden page asks the clients nothing')
-
-    page.show()
-    await settle()
-    assert.equal(reads, 2, 'Showing the page reads at once')
-    assert.deepEqual(clock.delays(), [3000], 'and polling goes on at its pace')
-
-    page.hide()
-    clock.runAll()
-    await settle()
-    assert.equal(reads, 2)
-    assert.deepEqual(clock.delays(), [])
-  } finally {
-    unsubscribe()
-    page.restore()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
-  }
-})
-
 test('Usenet observation waits for nothing while the page is hidden and reads at once when it is shown', async () => {
   const originalWindow = globalThis.window,
     originalFetch = globalThis.fetch
@@ -1462,55 +1417,6 @@ test('Usenet observation waits for nothing while the page is hidden and reads at
     assert.deepEqual(clock.delays(), [], 'A finished refresh leaves nothing waiting')
   } finally {
     controller.abort()
-    page.restore()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('the bulk-job store waits for nothing while the page is hidden and reads at once when it is shown', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  const page = fakePage()
-  const running: DownloadJobStatus = {
-    id: 'hidden-job',
-    existing: [],
-    targets: [{ key: 'show-1', release: 0 }],
-    ok: true,
-    finished: false,
-    pending: [unit],
-    added: [],
-    failures: [],
-  }
-  let job = running
-  let reads = 0
-  globalThis.fetch = async () => {
-    reads++
-    return Response.json(job)
-  }
-  const seen: boolean[] = []
-  const stop = watchDownloadJob(update => seen.push(update.finished))
-  try {
-    observeActiveDownloadJob('hidden-job')
-    await settle()
-    const first = reads
-    assert.deepEqual(clock.delays(), [700], 'A running job is polled at its pace')
-
-    page.hide()
-    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
-    await settle()
-    assert.equal(reads, first, 'A hidden page asks nothing')
-
-    job = { ...running, finished: true, pending: [], added: [unit] }
-    page.show()
-    await settle()
-    assert.equal(reads, first + 1, 'Showing the page reads at once')
-    assert.equal(seen.at(-1), true, 'and catches up with the job finishing meanwhile')
-    assert.deepEqual(clock.delays(), [], 'A finished job leaves nothing waiting')
-  } finally {
-    stop()
     page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
@@ -1573,12 +1479,11 @@ test('a ledger change the store made itself by reading is not read again when th
   }
 })
 
-test('the status poll waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+test('the status poll reads at once, paces its reads by what the server is doing, and retries a failed read soon', async () => {
   const originalWindow = globalThis.window,
     originalFetch = globalThis.fetch
   const clock = fakeTimers()
   globalThis.window = clock.window
-  const page = fakePage()
   let reads = 0
   let running = false
   let failing = false
@@ -1606,16 +1511,10 @@ test('the status poll waits for nothing while the page is hidden and reads at on
     assert.equal(reads, 1, 'The status is read as soon as polling starts')
     assert.deepEqual(clock.delays(), [10_000], 'An idle server is asked again in ten seconds')
 
-    page.hide()
-    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    running = true
     clock.runAll()
     await settle()
-    assert.equal(reads, 1, 'A hidden page asks nothing')
-
-    running = true
-    page.show()
-    await settle()
-    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.equal(reads, 2)
     assert.deepEqual(answered, [false, true])
     assert.deepEqual(clock.delays(), [1500], 'A running scan is followed at its faster pace')
 
@@ -1626,7 +1525,6 @@ test('the status poll waits for nothing while the page is hidden and reads at on
     assert.deepEqual(clock.delays(), [3000], 'A failed read is retried soon')
   } finally {
     poll.stop()
-    page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }
@@ -1649,12 +1547,11 @@ test('the status poll stops once a read is no longer the current one', async () 
   }
 })
 
-test('the log poll waits for nothing while the page is hidden and reads at once when it is shown', async () => {
+test('the log poll reads at once, every three seconds after, and nothing once stopped', async () => {
   const originalWindow = globalThis.window,
     originalFetch = globalThis.fetch
   const clock = fakeTimers()
   globalThis.window = clock.window
-  const page = fakePage()
   let reads = 0
   globalThis.fetch = async input => {
     assert.equal(String(input), '/api/logs?lines=500')
@@ -1668,25 +1565,18 @@ test('the log poll waits for nothing while the page is hidden and reads at once 
     assert.equal(reads, 1, 'The log is read as soon as polling starts')
     assert.deepEqual(clock.delays(), [3000])
 
-    page.hide()
-    assert.deepEqual(clock.delays(), [], 'Hiding the page clears the waiting timer')
+    clock.runAll()
     await settle()
-    assert.equal(reads, 1, 'A hidden page asks nothing')
-
-    page.show()
-    await settle()
-    assert.equal(reads, 2, 'Showing the page reads at once')
+    assert.equal(reads, 2)
     assert.deepEqual(shown, [['line 1'], ['line 2']])
     assert.deepEqual(clock.delays(), [3000], 'and polling goes on at its pace')
 
     poll.stop()
     clock.runAll()
-    page.show()
     await settle()
     assert.equal(reads, 2, 'A stopped poll asks nothing more')
   } finally {
     poll.stop()
-    page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }

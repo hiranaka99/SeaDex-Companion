@@ -1391,7 +1391,7 @@ const click = async (text: string) => {
   await pause(100)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
-// An idle app polls the status every 10 seconds; a tab that becomes visible polls at once (`visiblePoll`'s
+// An idle app polls the status every 10 seconds; a tab that becomes visible polls at once (`followLiveTopic`'s
 // catch-up). Waits until the fixture server answered that poll and the page had a moment to act on it.
 const pollStatusNow = async () => {
   const before = statusRequests
