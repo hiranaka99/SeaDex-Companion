@@ -4,7 +4,7 @@
 
 import type { LiveEventData, LiveEventName, LiveTopic } from '../../shared/contracts.js'
 import { LIVE_OPT_IN_EVENTS, type LiveEvents } from './live-events.js'
-import { browserPage, whenShownAfter, type PageEnvironment } from './visible-poll.js'
+import { browserPage, whenShownAfter, type PageEnvironment } from './page-environment.js'
 
 /**
  * The events that carry their topic's whole state (`LiveTopic`), so each replaces what a read answered. Any other
@@ -52,7 +52,11 @@ export interface LiveTopicFollower {
    * with them answers false by then.
    */
   readNow(this: void, stillNeeded?: () => boolean): void
-  /** The question changed: drops the read on its way and, while the stream is down, reads at once and polls on. */
+  /**
+   * The question changed: drops the read on its way and, while the stream is down, reads at once and polls on. While
+   * it is connected the next event is the answer, so it reads only when a read was still owed: one on its way, or a
+   * failed one due again.
+   */
   restart(this: void): void
   /** Stops following: nothing more is read, waited for or taken. */
   stop(this: void): void
@@ -161,7 +165,10 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     } catch {
       /* a failure that cannot be taken is not tried again */
     }
-    if (followUp || delay === null || !connected) {
+    // A read asked for meanwhile is decided now: one no longer needed leaves the failed read to be tried again.
+    const due = followUp === true || !!followUp?.()
+    followUp = due ? true : null
+    if (due || delay === null || !connected) {
       takeHeld()
       return next(delay)
     }
@@ -180,15 +187,18 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     cancelWait = whenShownAfter(shownWhileReading ? 0 : delay, read, page)
   }
 
+  /** Hands an event of a topic without its whole state on as it is; one that cannot be taken holds up no other. */
+  function handOn(event: LiveEventOf<N>): void {
+    try {
+      void topic.takeEvent(event)
+    } catch {
+      /* the next event is taken as usual */
+    }
+  }
+
   /** Hands on the events that waited for a read, in order, until one of them asks for another read. */
   function takeHeld(): void {
-    while (!stopped && !reading && !retrying && held.length) {
-      try {
-        void topic.takeEvent(held.shift()!)
-      } catch {
-        /* the next event is taken as usual */
-      }
-    }
+    while (!stopped && !reading && !retrying && held.length) handOn(held.shift()!)
   }
 
   /** Takes the latest whole-state event waiting, one at a time: one taken asynchronously holds the next back. */
@@ -225,11 +235,7 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
       return takeEvents()
     }
     if (reading || retrying) return void held.push(event)
-    try {
-      void topic.takeEvent(event)
-    } catch {
-      /* the next event is taken as usual */
-    }
+    handOn(event)
   }
 
   function connectionChanged(): void {
@@ -275,11 +281,13 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     },
     restart() {
       if (stopped) return
+      // A read still owed on a connected stream, on its way or a failed one due again, is not left to an event.
+      const owed = reading || retrying
       reads++
       reading = false
       followUp = null
       stopWaiting()
-      if (connected) takeHeld()
+      if (connected && !owed) takeHeld()
       else read()
     },
     stop() {

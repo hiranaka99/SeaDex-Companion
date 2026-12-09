@@ -9,9 +9,10 @@ const RETRY_FINISHED_MS = 10_000
 /** The download jobs the tab follows; see `createBulkJobStore`. */
 export interface BulkJobStore {
   /**
-   * Follows the bulk job a status reports running, whichever tab or browser started it. The store asks nothing while
-   * it already follows a job, while the event stream brings every job as it changes, or when the job named is one it
-   * saw finish.
+   * Follows the bulk job a status reports running, whichever tab or browser started it. The store asks nothing when
+   * the job named is the one it already follows or one it saw finish, or while the event stream brings every job as it
+   * changes. A job named while the store follows another is followed instead, as the status names the job running
+   * now.
    */
   observeActiveDownloadJob(id: string | null | undefined): void
   /**
@@ -54,22 +55,29 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
     for (const callback of [...subscribers]) callback(job)
   }
 
-  /** Subscribes `callback`; true when it is the first reader, whose follower has just read the job. */
-  function subscribe(callback: (job: DownloadJobStatus) => void): boolean {
+  /**
+   * Follows the job `job` names from now on: that job while it runs, so a status naming it asks nothing more, or the
+   * latest job once it finished, since a finished job changes no more and the status names the next one to follow.
+   */
+  function follow(job: DownloadJobStatus): void {
+    selectedId = job.finished || !job.id ? undefined : job.id
+  }
+
+  /** Subscribes `callback`; the first reader starts the follower, which reads the job at once. */
+  function subscribe(callback: (job: DownloadJobStatus) => void): void {
     subscribers.add(callback)
-    if (follower) return false
+    if (follower) return
     follower = followLiveTopic<DownloadJobStatus, 'download_job'>(
       {
         events: ['download_job'],
         read: () => getDownloadJobStatus(selectedId),
         takeRead: job => {
+          follow(job)
           publish(job)
-          // A finished job changes no more. The status names the next job, from this tab or another one, to follow.
-          if (job.finished) selectedId = undefined
           return job.finished ? null : POLL_MS
         },
         takeEvent: ({ data: job }) => {
-          selectedId = job.finished || !job.id ? undefined : job.id
+          follow(job)
           publish(job)
         },
         // Connectivity failures leave the job running; it is asked for again from the same ID.
@@ -77,7 +85,6 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
       },
       events,
     )
-    return true
   }
 
   function unsubscribe(callback: (job: DownloadJobStatus) => void): void {
@@ -112,10 +119,12 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
       follower.restart()
     },
     watchDownloadJob(callback) {
-      const first = subscribe(callback)
+      const joining = follower !== undefined
+      subscribe(callback)
       if (latest) callback(latest)
-      // A reader joining others is handed the job they follow; one is read for it only when none is known yet.
-      else if (!first) follower?.readNow()
+      // A reader joining others is handed the job they follow; one is read for it only when none is known yet. The
+      // first reader needs none: starting the follower read the job.
+      else if (joining) follower?.readNow()
       return () => unsubscribe(callback)
     },
     waitForDownloadJob(job, onProgress) {

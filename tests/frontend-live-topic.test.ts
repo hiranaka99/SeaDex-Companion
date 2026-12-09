@@ -7,7 +7,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { LiveEventData, LiveEventName, Status } from '../shared/contracts.js'
 import type { LiveEvents } from '../frontend/src/live-events.js'
 import { followLiveTopic, type LiveEventOf, type LiveTopicSource } from '../frontend/src/live-topic.js'
-import type { PageEnvironment } from '../frontend/src/visible-poll.js'
+import type { PageEnvironment } from '../frontend/src/page-environment.js'
 
 /** A stand-in event stream the test connects, drops and sends events on. */
 function fakeEvents(connected = false) {
@@ -553,6 +553,47 @@ test('a restart drops the read on its way and, while the stream is down, reads a
   stream.connect()
   follower.restart()
   assert.equal(reads.asked(), 2, 'a connected stream brings the answer: a restart reads nothing')
+  follower.stop()
+})
+
+test('on a connected stream a restart reads at once when a read is still owed, on its way or due again', async () => {
+  const stream = fakeEvents(true)
+  const page = fakePage()
+  const reads = fakeReads<string>()
+  const { topic, taken } = statusTopic(reads)
+  const follower = followLiveTopic(topic, stream.events, page.page)
+  await reads.fail()
+  assert.deepEqual(page.delays(), [3000])
+  follower.restart()
+  assert.equal(reads.asked(), 2, 'a failed read due again is read at once, not left to an event that may never come')
+  assert.deepEqual(page.delays(), [])
+
+  follower.restart()
+  assert.equal(reads.asked(), 3, 'so is a read on its way')
+  await reads.answer('dropped')
+  await reads.answer('the new question')
+  assert.deepEqual(taken, ['read:the new question'])
+  assert.deepEqual(page.delays(), [], 'and nothing is polled after it')
+  follower.stop()
+})
+
+test('on a connected stream a failed read is tried again when the read asked for meanwhile is no longer needed', async () => {
+  const stream = fakeEvents(true)
+  const page = fakePage()
+  const reads = fakeReads<string>()
+  const { topic } = statusTopic(reads)
+  const follower = followLiveTopic(topic, stream.events, page.page)
+  let needed = true
+  follower.readNow(() => needed)
+  needed = false
+  await reads.fail()
+  assert.equal(reads.asked(), 1)
+  assert.deepEqual(page.delays(), [3000], 'the failed read is still owed')
+
+  page.runAll()
+  follower.readNow(() => true)
+  await reads.fail()
+  assert.equal(reads.asked(), 3, 'a read still needed follows at once')
   follower.stop()
 })
 

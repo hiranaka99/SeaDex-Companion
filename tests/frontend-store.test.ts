@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
-import { observeActiveDownloadJob, waitForDownloadJob, watchDownloadJob } from '../frontend/src/bulk-job-store.js'
+import {
+  createBulkJobStore,
+  observeActiveDownloadJob,
+  waitForDownloadJob,
+  watchDownloadJob,
+} from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
   controlDownload,
@@ -1236,6 +1241,65 @@ test('the bulk-job store stops polling a finished job and restarts for a job the
     assert.equal(paths.length, 3)
   } finally {
     stop()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('the bulk-job store follows the job a status names, switching from one it follows, and reads a watcher only an unknown job', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  const first: DownloadJobStatus = {
+    id: 'first-job',
+    existing: [],
+    targets: [{ key: 'show-1', release: 0 }],
+    ok: true,
+    finished: false,
+    pending: [unit],
+    added: [],
+    failures: [],
+  }
+  const second: DownloadJobStatus = { ...first, id: 'second-job' }
+  const jobs: Record<string, DownloadJobStatus> = { latest: first, 'first-job': first, 'second-job': second }
+  const paths: string[] = []
+  globalThis.fetch = async input => {
+    const path = String(input)
+    paths.push(path)
+    return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
+  }
+  const store = createBulkJobStore()
+  const seen: string[] = []
+  const stops = [store.watchDownloadJob(job => seen.push(`one:${job.id}`))]
+  try {
+    stops.push(store.watchDownloadJob(job => seen.push(`two:${job.id}`)))
+    await settle()
+    await settle()
+    assert.deepEqual(
+      paths,
+      ['/api/download-jobs/latest', '/api/download-jobs/first-job'],
+      'A watcher joining before any job is known reads once more, after the read on its way',
+    )
+    stops.push(store.watchDownloadJob(job => seen.push(`three:${job.id}`)))
+    await settle()
+    assert.equal(paths.length, 2, 'A watcher joining once the job is known is handed it, and reads nothing')
+    assert.deepEqual(seen, ['one:first-job', 'two:first-job', 'three:first-job'])
+
+    store.observeActiveDownloadJob('first-job')
+    await settle()
+    assert.equal(paths.length, 2, 'A status naming the job a read found running asks nothing more')
+    assert.deepEqual(clock.delays(), [700])
+
+    store.observeActiveDownloadJob('second-job')
+    await settle()
+    assert.deepEqual(paths.slice(2), ['/api/download-jobs/second-job'], 'A status naming another running job switches')
+    assert.deepEqual(clock.delays(), [700], 'and polls that job alone')
+    clock.runAll()
+    await settle()
+    assert.deepEqual(paths.slice(3), ['/api/download-jobs/second-job'])
+  } finally {
+    for (const stop of stops) stop()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }

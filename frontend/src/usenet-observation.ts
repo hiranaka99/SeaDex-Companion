@@ -2,7 +2,7 @@ import * as api from './api.js'
 import type { SelectionInput, UsenetAvailabilityResult } from './api.js'
 import type { ProwlarrIndexerUsage } from '../../shared/usenet-contracts.js'
 import { rowKey } from '../../shared/ids.js'
-import { whenShownAfter } from './visible-poll.js'
+import { whenShownAfter } from './page-environment.js'
 
 export const availabilityKey = (row: Pick<SelectionInput, 'key' | 'release' | 'identity'>) =>
   `${row.key}\u0000${row.release}\u0000${row.identity || ''}`

@@ -26,7 +26,24 @@ export interface StatusPollHandlers<T> {
   failed(error: unknown, asked: T): boolean
 }
 
-/** The status being followed: `restart` drops the read on its way and, while the stream is down, reads at once. */
+/** A status read's answer, with what the read noted as it began. */
+interface StatusRead<T> {
+  polled: Status
+  asked: T
+}
+
+/** A status read that failed, with what it noted as it began. */
+class StatusReadFailure<T> {
+  constructor(
+    readonly error: unknown,
+    readonly asked: T,
+  ) {}
+}
+
+/**
+ * The status being followed: `restart` drops the read on its way and, while the stream is down or a read is still owed
+ * (one on its way, or a failed one due again), reads at once.
+ */
 export type StatusPoll = Pick<LiveTopicFollower, 'restart' | 'stop'>
 
 /**
@@ -41,20 +58,28 @@ export type StatusPoll = Pick<LiveTopicFollower, 'restart' | 'stop'>
  * taken.
  */
 export function statusPoll<T>(handlers: StatusPollHandlers<T>, events: LiveEvents = liveEvents): StatusPoll {
-  /** What the read on its way noted as it began; a read the follower dropped is never answered or failed. */
-  let asked: T
-  return followLiveTopic<Status, 'status'>(
+  return followLiveTopic<StatusRead<T>, 'status'>(
     {
       events: ['status'],
-      read: () => {
-        asked = handlers.asking()
-        return getStatus()
+      // Each read carries what it noted as it began to its own answer or failure.
+      read: async () => {
+        const asked = handlers.asking()
+        try {
+          return { polled: await getStatus(), asked }
+        } catch (error) {
+          throw new StatusReadFailure(error, asked)
+        }
       },
-      takeRead: async polled => ((await handlers.answered(polled, asked)) ? statusPollDelay(polled) : null),
+      takeRead: async ({ polled, asked }) =>
+        (await handlers.answered(polled, asked)) ? statusPollDelay(polled) : null,
       takeEvent: async ({ data }) => {
         await handlers.answered(data, handlers.asking())
       },
-      failed: error => (handlers.failed(error, asked) ? POLL_RETRY_MS : null),
+      // A read that could not note what it asks has nothing to compare a later answer with, so it is not tried again.
+      failed: failure =>
+        failure instanceof StatusReadFailure && handlers.failed(failure.error, (failure as StatusReadFailure<T>).asked)
+          ? POLL_RETRY_MS
+          : null,
     },
     events,
   )

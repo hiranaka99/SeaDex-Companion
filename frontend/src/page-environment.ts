@@ -1,6 +1,7 @@
-// The page a poll runs in, and waiting that a background browser tab stops outright: while the page is hidden no
-// timer waits, and showing it again runs at once. Where `document` is not declared at all, as in the Node tests, the
-// page counts as shown. `followLiveTopic` (live-topic.ts) builds its polling on these.
+// The page the app runs in (its clock and whether it is shown), and waiting that a background browser tab stops
+// outright: while the page is hidden no timer waits, and showing it again runs at once. Where `document` is not
+// declared at all, as in the Node tests, the page counts as shown. `followLiveTopic` (live-topic.ts) builds its
+// polling on these.
 
 /** The clock and visibility of the page a poll runs in: the browser's (`browserPage`), or a test's own. */
 export interface PageEnvironment {

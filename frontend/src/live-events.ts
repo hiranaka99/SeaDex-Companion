@@ -1,6 +1,6 @@
 import { LIVE_HEARTBEAT_MS, type LiveEventData, type LiveEventName } from '../../shared/contracts.js'
 import { listeners } from './listeners.js'
-import { whenShownAfter } from './visible-poll.js'
+import { whenShownAfter } from './page-environment.js'
 
 /** Every event name the client listens for on the stream. */
 const LIVE_EVENT_NAMES: LiveEventName[] = ['status', 'download_job', 'downloads', 'log', 'log_reset']
