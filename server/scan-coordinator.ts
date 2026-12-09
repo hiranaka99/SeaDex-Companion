@@ -61,9 +61,9 @@ export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
  * notifications are in flight). The scans are **busy** whenever they are not idle.
  *
  * The queue's precedence: a manual scan is refused while a scan runs, and otherwise empties the queue and drops a
- * pending scheduled scan, since it scans what they would. It drops the pending run in memory only: the schedule file
- * keeps it until the schedule is next saved, so a restart before then still runs it. Webhooks and import follow-through queue the titles they
- * name, and run as one scan of those titles once the debounce elapses; an import never postpones a scan already due.
+ * pending scheduled scan, since it scans what they would; it saves the schedule file without that pending run, so a
+ * restart does not run it either. Webhooks and import follow-through queue the titles they name, and run as one scan
+ * of those titles once the debounce elapses; an import never postpones a scan already due.
  * A scheduled scan that comes due while a scan runs or one is queued is held as pending, once; a pending scheduled
  * scan runs as soon as nothing runs or is queued, and when the queue comes due first it runs in the queue's place as
  * one full scan.
@@ -92,7 +92,10 @@ export interface ScanCoordinator {
    * unlocked. False when there is nothing left to cancel.
    */
   cancel(): boolean
-  /** Starts a manual scan of `scope` with `start`, after emptying the queue; false, starting nothing, while a scan runs. */
+  /**
+   * Starts a manual scan of `scope` with `start`, after emptying the queue and dropping a pending scheduled scan, which
+   * it saves to the schedule file; false, starting nothing, while a scan runs.
+   */
   startManual(config: Config, scope: ScanScope, start: ScanStarter): boolean
   /**
    * Queues an automatic scan of the title a Sonarr or Radarr webhook `event` names, after the debounce: an add event's
@@ -310,8 +313,10 @@ function buildScanCoordinator(): ScanCoordinator {
     startManual(config, scope, start) {
       if (active) return false
       emptyQueue()
-      // In memory only: the schedule file keeps a pending run until the schedule is next saved.
-      schedule.pending = false
+      if (schedule.pending) {
+        schedule.pending = false
+        persistSchedule()
+      }
       void start(config, 'manual', scope)
       return true
     },
