@@ -8,7 +8,8 @@ import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import type { LiveEventName } from '../shared/contracts.js'
 import { createLiveEvents, type EventSourceLike } from '../frontend/src/live-events.js'
 import { logPoll } from '../frontend/src/log-poll.js'
-import { statusPoll } from '../frontend/src/status-poll.js'
+import { createStatusStore } from '../frontend/src/status-store.js'
+import { fakeStatusFeed } from './support/live-stream.js'
 import type { Status } from '../frontend/src/types.js'
 
 /** A stand-in for the browser's EventSource that the test opens, feeds and drops. */
@@ -173,8 +174,7 @@ test('a stream connects only once it delivers, so one that opens but delivers no
     globalThis.fetch = originalFetch
   })
   const { events, opened, latest } = fakeLiveEvents()
-  const poll = statusPoll({ asking: () => null, answered: async () => true, failed: () => true }, events)
-  clock.stopping(() => poll.stop())
+  clock.stopping(createStatusStore(events).subscribeStatus({ take: () => undefined }))
   await settle()
   assert.equal(reads, 1)
 
@@ -212,8 +212,7 @@ test('a connected stream that misses its heartbeat is treated as down: polling s
     globalThis.fetch = originalFetch
   })
   const { events, opened, latest } = fakeLiveEvents()
-  const poll = statusPoll({ asking: () => null, answered: async () => true, failed: () => true }, events)
-  clock.stopping(() => poll.stop())
+  clock.stopping(createStatusStore(events).subscribeStatus({ take: () => undefined }))
   await settle()
 
   latest().open(10_000)
@@ -356,7 +355,8 @@ test('download_job events reach the bulk-job store as poll answers do, and a rep
   globalThis.window = clock.window
   const paths = fakeJobReads({ latest: bulkJob('earlier-job', 3) })
   const { events, latest } = fakeLiveEvents()
-  const store = createBulkJobStore(events)
+  const feed = fakeStatusFeed()
+  const store = createBulkJobStore(events, feed)
   const seen: string[] = []
   const stop = store.watchDownloadJob(job => seen.push(progress(job)))
   try {
@@ -366,7 +366,7 @@ test('download_job events reach the bulk-job store as poll answers do, and a rep
     latest().send('download_job', bulkJob('earlier-job', 3))
     // A job another tab or browser started arrives as events, and is shown until it finishes.
     latest().send('download_job', bulkJob('other-tab-job', 0))
-    store.observeActiveDownloadJob('other-tab-job')
+    feed.report({ active_download_job_id: 'other-tab-job' })
     latest().send('download_job', bulkJob('other-tab-job', 1))
     latest().send('download_job', bulkJob('other-tab-job', 1))
     latest().send('download_job', bulkJob('other-tab-job', 2))
@@ -395,7 +395,7 @@ test('a job followed after its events arrived resolves without a read', async ()
   globalThis.window = fakeTimers().window
   const paths = fakeJobReads({ latest: bulkJob('earlier-job', 3) })
   const { events, latest } = fakeLiveEvents()
-  const store = createBulkJobStore(events)
+  const store = createBulkJobStore(events, fakeStatusFeed())
   const stop = store.watchDownloadJob(() => undefined)
   try {
     await settle()
@@ -679,17 +679,7 @@ test('a hidden tab closes its event stream and asks nothing, and showing it resu
   }
   const { events, opened, latest } = fakeLiveEvents()
   const taken: string[] = []
-  const poll = statusPoll(
-    {
-      asking: () => null,
-      answered: async polled => {
-        taken.push(polled.message)
-        return true
-      },
-      failed: () => true,
-    },
-    events,
-  )
+  const stopStatus = createStatusStore(events).subscribeStatus({ take: polled => void taken.push(polled.message) })
   try {
     await settle()
     const first = latest()
@@ -716,7 +706,7 @@ test('a hidden tab closes its event stream and asks nothing, and showing it resu
     assert.equal(reads, 2, 'once the stream is back nothing more is polled')
     assert.deepEqual(taken, ['Read 1', 'Before', 'Read 2'])
   } finally {
-    poll.stop()
+    stopStatus()
     page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
@@ -773,7 +763,7 @@ test('a tab opened in the background reads the status once and opens no stream u
     return Response.json(status(`Read ${reads}`))
   }
   const { events, opened, latest } = fakeLiveEvents()
-  const poll = statusPoll({ asking: () => null, answered: async () => true, failed: () => true }, events)
+  const stopStatus = createStatusStore(events).subscribeStatus({ take: () => undefined })
   try {
     await settle()
     assert.equal(reads, 1, 'the status is read at once, so the tab is ready when shown')
@@ -787,7 +777,7 @@ test('a tab opened in the background reads the status once and opens no stream u
     latest().open()
     assert.deepEqual(clock.delays(), [30_000], 'only the watch on the stream waits')
   } finally {
-    poll.stop()
+    stopStatus()
     page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
@@ -806,7 +796,7 @@ test('a refused stream is asked for again when the tab is shown, while the statu
     return Response.json(status(`Read ${reads}`))
   }
   const { events, opened, latest } = fakeLiveEvents()
-  const poll = statusPoll({ asking: () => null, answered: async () => true, failed: () => true }, events)
+  const stopStatus = createStatusStore(events).subscribeStatus({ take: () => undefined })
   try {
     await settle()
     latest().fail(true)
@@ -822,7 +812,7 @@ test('a refused stream is asked for again when the tab is shown, while the statu
     assert.equal(opened.length, 2, 'the stream is asked for again')
     assert.equal(reads, polled + 1, 'and the status read at once')
   } finally {
-    poll.stop()
+    stopStatus()
     page.restore()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
@@ -838,7 +828,7 @@ test('a bulk-job update made while the tab was hidden is shown at once when it i
   const jobs: Record<string, DownloadJobStatus> = { latest: bulkJob('running-job', 0) }
   const paths = fakeJobReads(jobs)
   const { events, latest } = fakeLiveEvents()
-  const store = createBulkJobStore(events)
+  const store = createBulkJobStore(events, fakeStatusFeed())
   const seen: string[] = []
   const stop = store.watchDownloadJob(job => seen.push(progress(job)))
   try {

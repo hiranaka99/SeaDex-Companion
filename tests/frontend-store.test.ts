@@ -1,21 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
-import {
-  createBulkJobStore,
-  observeActiveDownloadJob,
-  waitForDownloadJob,
-  watchDownloadJob,
-} from '../frontend/src/bulk-job-store.js'
+import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
   controlDownload,
+  createDownloadStore,
   currentDownloadAssociations,
   getDownloadSnapshot,
   getDownloadsBySeason,
   hasCancelableDownload,
   invalidateDownloadProgress,
-  observeActiveDownloads,
   refreshDownloads,
   reloadDownloads,
   subscribeDownloads,
@@ -27,13 +22,9 @@ import {
   type UsenetAvailabilityResult,
 } from '../frontend/src/api.js'
 import type { ResultItem, Status } from '../frontend/src/types.js'
-import {
-  getStatusUpdatedAt,
-  keepUnchangedStatus,
-  publishStatusUpdatedAt,
-  statusPoll,
-  subscribeStatusUpdatedAt,
-} from '../frontend/src/status-poll.js'
+import { keepUnchangedStatus } from '../frontend/src/status-store.js'
+import { liveEvents } from '../frontend/src/live-events.js'
+import { fakeStatusFeed } from './support/live-stream.js'
 import { logPoll } from '../frontend/src/log-poll.js'
 import { setImmediate as settle } from 'node:timers/promises'
 import {
@@ -81,7 +72,8 @@ test('one job observer retries connectivity failures and follows the accepted ID
   }
   try {
     const updates: boolean[] = []
-    const result = waitForDownloadJob(accepted, job => updates.push(job.finished))
+    const store = createBulkJobStore(liveEvents, fakeStatusFeed())
+    const result = store.waitForDownloadJob(accepted, job => updates.push(job.finished))
     await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(updates, [false], 'A lost status request must not mark the job failed')
     assert.equal(timers.length, 1)
@@ -1023,24 +1015,6 @@ test('a status poll that reports any change replaces the status shown', () => {
   }
 })
 
-test('the time of the last answered status poll reaches only its own readers', () => {
-  const seen: (Date | null)[] = []
-  const unsubscribe = subscribeStatusUpdatedAt(() => seen.push(getStatusUpdatedAt()))
-  try {
-    const answered = new Date('2026-12-07T09:30:00.000Z')
-    publishStatusUpdatedAt(answered)
-    assert.deepEqual(seen, [answered])
-    unsubscribe()
-    publishStatusUpdatedAt(new Date('2026-12-07T09:30:10.000Z'))
-    assert.equal(seen.length, 1, 'An unsubscribed reader hears nothing more')
-    assert.deepEqual(getStatusUpdatedAt(), new Date('2026-12-07T09:30:10.000Z'))
-    publishStatusUpdatedAt(null)
-    assert.equal(getStatusUpdatedAt(), null, 'Once polling stops, the next session has not been answered yet')
-  } finally {
-    unsubscribe()
-  }
-})
-
 const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
   record_id,
   protocol: 'torrent',
@@ -1212,24 +1186,26 @@ test('the bulk-job store stops polling a finished job and restarts for a job the
     paths.push(path)
     return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
   }
+  const feed = fakeStatusFeed()
+  const store = createBulkJobStore(liveEvents, feed)
   const seen: string[] = []
-  const stop = watchDownloadJob(job => seen.push(`${job.id}:${job.finished}`))
+  const stop = store.watchDownloadJob(job => seen.push(`${job.id}:${job.finished}`))
   try {
     await settle()
     assert.deepEqual(paths, ['/api/download-jobs/latest'])
     assert.deepEqual(clock.delays(), [], 'A finished job is not polled again')
 
-    observeActiveDownloadJob(null)
-    observeActiveDownloadJob('done-job')
+    feed.report({ active_download_job_id: null })
+    feed.report({ active_download_job_id: 'done-job' })
     await settle()
     assert.deepEqual(paths, ['/api/download-jobs/latest'], 'A status naming no new job asks nothing')
 
     jobs = { 'other-tab-job': running }
-    observeActiveDownloadJob('other-tab-job')
+    feed.report({ active_download_job_id: 'other-tab-job' })
     await settle()
     assert.deepEqual(paths.slice(1), ['/api/download-jobs/other-tab-job'], 'A job started elsewhere is followed')
     assert.equal(clock.delays().length, 1, 'A running job is polled until it finishes')
-    observeActiveDownloadJob('other-tab-job')
+    feed.report({ active_download_job_id: 'other-tab-job' })
     await settle()
     assert.equal(paths.length, 2, 'A status repeating the job followed asks nothing more')
 
@@ -1269,7 +1245,8 @@ test('the bulk-job store follows the job a status names, switching from one it f
     paths.push(path)
     return Response.json(jobs[path.slice('/api/download-jobs/'.length)])
   }
-  const store = createBulkJobStore()
+  const feed = fakeStatusFeed()
+  const store = createBulkJobStore(liveEvents, feed)
   const seen: string[] = []
   const stops = [store.watchDownloadJob(job => seen.push(`one:${job.id}`))]
   try {
@@ -1286,12 +1263,12 @@ test('the bulk-job store follows the job a status names, switching from one it f
     assert.equal(paths.length, 2, 'A watcher joining once the job is known is handed it, and reads nothing')
     assert.deepEqual(seen, ['one:first-job', 'two:first-job', 'three:first-job'])
 
-    store.observeActiveDownloadJob('first-job')
+    feed.report({ active_download_job_id: 'first-job' })
     await settle()
     assert.equal(paths.length, 2, 'A status naming the job a read found running asks nothing more')
     assert.deepEqual(clock.delays(), [700])
 
-    store.observeActiveDownloadJob('second-job')
+    feed.report({ active_download_job_id: 'second-job' })
     await settle()
     assert.deepEqual(paths.slice(2), ['/api/download-jobs/second-job'], 'A status naming another running job switches')
     assert.deepEqual(clock.delays(), [700], 'and polls that job alone')
@@ -1316,22 +1293,21 @@ test('download polling backs off while nothing downloads and returns to its fast
     reads++
     return Response.json({ ok: true, downloads: Object.fromEntries(rows.map(row => [row.record_id, row])) })
   }
-  invalidateDownloadProgress()
-  // The status the store starts from, reported before it polls.
-  observeActiveDownloads({ count: 0, revision: 'r1', finished: '' })
-  const unsubscribe = subscribeDownloads(() => {})
+  const feed = fakeStatusFeed()
+  const store = createDownloadStore(liveEvents, feed)
+  const unsubscribe = store.subscribeDownloads(() => {})
   try {
     await settle()
     assert.equal(reads, 1)
     assert.deepEqual(clock.delays(), [30_000], 'With nothing downloading the next read waits the idle interval')
 
-    observeActiveDownloads({ count: 0, revision: 'r1', finished: '' })
+    feed.report({ active_downloads: { count: 0, revision: 'r1', finished: '' } })
     await settle()
     assert.equal(reads, 1, 'A status reporting nothing new asks the clients nothing')
     assert.deepEqual(clock.delays(), [30_000])
 
     rows = [...rows, controlled('idle:sent')]
-    observeActiveDownloads({ count: 1, revision: 'r2', finished: '' })
+    feed.report({ active_downloads: { count: 1, revision: 'r2', finished: '' } })
     await settle()
     assert.equal(reads, 2, 'A download reported active is read at once')
     assert.deepEqual(clock.delays(), [3000], 'and followed at the fast pace')
@@ -1341,22 +1317,55 @@ test('download polling backs off while nothing downloads and returns to its fast
     assert.deepEqual(clock.delays(), [3000])
 
     rows = [rows[0], controlled('idle:sent', { phase: 'complete', progress: 1, speed: 0 })]
-    observeActiveDownloads({ count: 0, revision: 'r3', finished: '' })
+    feed.report({ active_downloads: { count: 0, revision: 'r3', finished: '' } })
     await settle()
     assert.equal(reads, 4, 'A changed ledger is read at once')
     assert.deepEqual(clock.delays(), [30_000], 'Once nothing downloads, polling backs off again')
 
     rows = [rows[0]]
-    observeActiveDownloads({ count: 0, revision: 'r4', finished: '' })
+    feed.report({ active_downloads: { count: 0, revision: 'r4', finished: '' } })
     await settle()
     assert.equal(reads, 5, 'A removed download is noticed at once')
-    assert.equal(getDownloadSnapshot()['idle:sent'], undefined)
+    assert.equal(store.getDownloadSnapshot()['idle:sent'], undefined)
     assert.deepEqual(clock.delays(), [30_000])
+    assert.equal(feed.followed(), true, 'The store follows the status while it has readers')
+    unsubscribe()
+    assert.equal(feed.followed(), false, 'and stops once the last leaves')
   } finally {
     unsubscribe()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
+  }
+})
+
+test('a download reported active while a progress read is on its way waits for that read, then polls at the fast pace', async () => {
+  const originalWindow = globalThis.window,
+    originalFetch = globalThis.fetch
+  const clock = fakeTimers()
+  globalThis.window = clock.window
+  let reads = 0
+  const answers: (() => void)[] = []
+  globalThis.fetch = async () => {
+    reads++
+    await new Promise<void>(resolve => answers.push(resolve))
+    return Response.json({ ok: true, downloads: { 'sent:one': controlled('sent:one') } })
+  }
+  const feed = fakeStatusFeed()
+  const store = createDownloadStore(liveEvents, feed)
+  const unsubscribe = store.subscribeDownloads(() => {})
+  try {
+    await settle()
+    assert.equal(reads, 1)
+    feed.report({ active_downloads: { count: 1, revision: 'r1', finished: '' } })
+    answers.shift()!()
+    await settle()
+    await settle()
+    assert.equal(reads, 1, 'The read on its way shows the download; no second read follows it')
+    assert.deepEqual(clock.delays(), [3000], 'and the download is followed at the fast pace')
+  } finally {
+    unsubscribe()
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
   }
 })
 
@@ -1444,104 +1453,34 @@ test('a ledger change the store made itself by reading is not read again when th
     if (hold) await new Promise<void>(resolve => answers.push(resolve))
     return answer
   }
-  invalidateDownloadProgress()
-  // The status the store starts from, reported before it polls.
-  observeActiveDownloads({ count: 0, revision: 'self:1', finished: 'f' })
-  const unsubscribe = subscribeDownloads(() => {})
+  const feed = fakeStatusFeed()
+  const store = createDownloadStore(liveEvents, feed)
+  const unsubscribe = store.subscribeDownloads(() => {})
   try {
     await settle()
     assert.equal(reads, 1)
-    observeActiveDownloads({ count: 0, revision: ledger, finished: 'f' })
+    feed.report({ active_downloads: { count: 0, revision: ledger, finished: 'f' } })
     await settle()
     assert.equal(reads, 1, 'The revision the read answered with is not news')
     assert.deepEqual(clock.delays(), [30_000])
 
     hold = true
-    invalidateDownloadProgress()
+    store.invalidateDownloadProgress()
     clock.runAll()
     await settle()
     assert.equal(reads, 2)
-    observeActiveDownloads({ count: 0, revision: ledger, finished: 'f' })
+    feed.report({ active_downloads: { count: 0, revision: ledger, finished: 'f' } })
     answers.shift()!()
     await settle()
     assert.equal(reads, 2, 'A status naming the revision of the read on its way asks nothing more once it answers')
     assert.deepEqual(clock.delays(), [30_000])
 
     hold = false
-    observeActiveDownloads({ count: 0, revision: 'self:elsewhere', finished: 'f' })
+    feed.report({ active_downloads: { count: 0, revision: 'self:elsewhere', finished: 'f' } })
     await settle()
     assert.equal(reads, 3, 'A change made elsewhere is still read at once')
   } finally {
     unsubscribe()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-    invalidateDownloadProgress()
-  }
-})
-
-test('the status poll reads at once, paces its reads by what the server is doing, and retries a failed read soon', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  let reads = 0
-  let running = false
-  let failing = false
-  globalThis.fetch = async input => {
-    assert.equal(String(input), '/api/status')
-    reads++
-    if (failing) throw new Error('offline')
-    return Response.json({ ...polledStatus(), usenet_prefetch: undefined, running })
-  }
-  const answered: boolean[] = []
-  const failures: unknown[] = []
-  const poll = statusPoll({
-    asking: () => reads,
-    answered: async polled => {
-      answered.push(polled.running)
-      return true
-    },
-    failed: error => {
-      failures.push(error)
-      return true
-    },
-  })
-  try {
-    await settle()
-    assert.equal(reads, 1, 'The status is read as soon as polling starts')
-    assert.deepEqual(clock.delays(), [10_000], 'An idle server is asked again in ten seconds')
-
-    running = true
-    clock.runAll()
-    await settle()
-    assert.equal(reads, 2)
-    assert.deepEqual(answered, [false, true])
-    assert.deepEqual(clock.delays(), [1500], 'A running scan is followed at its faster pace')
-
-    failing = true
-    clock.runAll()
-    await settle()
-    assert.equal(failures.length, 1)
-    assert.deepEqual(clock.delays(), [3000], 'A failed read is retried soon')
-  } finally {
-    poll.stop()
-    globalThis.window = originalWindow
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('the status poll stops once a read is no longer the current one', async () => {
-  const originalWindow = globalThis.window,
-    originalFetch = globalThis.fetch
-  const clock = fakeTimers()
-  globalThis.window = clock.window
-  globalThis.fetch = async () => Response.json(polledStatus())
-  const poll = statusPoll({ asking: () => null, answered: async () => false, failed: () => false })
-  try {
-    await settle()
-    assert.deepEqual(clock.delays(), [], 'A superseded read schedules nothing')
-  } finally {
-    poll.stop()
     globalThis.window = originalWindow
     globalThis.fetch = originalFetch
   }

@@ -58,7 +58,9 @@ function fakeBrowser(answer: (path: string) => DownloadJobStatus) {
       setItem: (key: string, value: string) => void stored.set(key, value),
     },
   })
-  globalThis.fetch = async input => Response.json(answer(String(input)))
+  // The bulk-job store follows the status while it has watchers; the status names no job here.
+  globalThis.fetch = async input =>
+    Response.json(String(input) === '/api/status' ? { running: false, last_run: null } : answer(String(input)))
   return {
     stored,
     async tick() {

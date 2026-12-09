@@ -1,6 +1,7 @@
 import { getDownloadJobStatus, type DownloadJobStatus } from './api.js'
 import { liveEvents, type LiveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { statusStore, type StatusFeed } from './status-store.js'
 
 const POLL_MS = 700
 /** After a failed request about a job already finished, the server is asked again at this slower pace. */
@@ -8,13 +9,6 @@ const RETRY_FINISHED_MS = 10_000
 
 /** The download jobs the tab follows; see `createBulkJobStore`. */
 export interface BulkJobStore {
-  /**
-   * Follows the bulk job a status reports running, whichever tab or browser started it. The store asks nothing when
-   * the job named is the one it already follows or one it saw finish, or while the event stream brings every job as it
-   * changes. A job named while the store follows another is followed instead, as the status names the job running
-   * now.
-   */
-  observeActiveDownloadJob(this: void, id: string | null | undefined): void
   /**
    * Submission progress and reload recovery share one observer: `callback` is handed the latest job now, if one is
    * known, and every change to it after.
@@ -38,10 +32,15 @@ export interface BulkJobStore {
  * and the job followed is read at once when the stream drops; a hidden page reads nothing until it is shown (see
  * `followLiveTopic`).
  *
+ * While anyone subscribes, the store follows the status (`statuses`) too, and follows the bulk job it reports running,
+ * whichever tab or browser started it. It asks nothing when the job named is the one it already follows or one it saw
+ * finish, or while the event stream brings every job as it changes. A job named while the store follows another is
+ * followed instead, as the status names the job running now.
+ *
  * Readers are notified only when the job reads differently, so a repeated answer or event re-renders nothing. A poll
  * answer asked before an event is dropped, as older than the event.
  */
-export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStore {
+export function createBulkJobStore(events: LiveEvents = liveEvents, statuses: StatusFeed = statusStore): BulkJobStore {
   const subscribers = new Set<(job: DownloadJobStatus) => void>()
   let latest: DownloadJobStatus | null = null
   /** `latest` as JSON, kept so an answer is compared without serializing the job it replaces again. */
@@ -50,6 +49,8 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
   let selectedId: string | undefined
   /** Follows the job over the event stream, polling while it is down, while anyone subscribes. */
   let follower: LiveTopicFollower | undefined
+  /** Stops following the status, which the store follows while anyone subscribes. */
+  let stopStatus: (() => void) | undefined
 
   function publish(job: DownloadJobStatus): void {
     const text = JSON.stringify(job)
@@ -65,6 +66,15 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
    */
   function follow(job: DownloadJobStatus): void {
     selectedId = job.finished || !job.id ? undefined : job.id
+  }
+
+  /** Follows the job a status names running, unless it is followed already or seen finished. */
+  function observeActiveDownloadJob(id: string | null | undefined): void {
+    // The stream sends each change to the job, whichever tab started it.
+    if (!id || !follower || events.connected() || id === selectedId) return
+    if (latest?.id === id && latest.finished) return
+    selectedId = id
+    follower.restart()
   }
 
   /** Subscribes `callback`; the first reader starts the follower, which reads the job at once. */
@@ -89,6 +99,7 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
       },
       events,
     )
+    stopStatus = statuses.subscribeStatus({ take: status => observeActiveDownloadJob(status.active_download_job_id) })
   }
 
   function unsubscribe(callback: (job: DownloadJobStatus) => void): void {
@@ -96,6 +107,8 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
     if (subscribers.size) return
     follower?.stop()
     follower = undefined
+    stopStatus?.()
+    stopStatus = undefined
   }
 
   /** Resolves with the job `id` once it finishes, handing `onProgress` each change to it until then. */
@@ -115,13 +128,6 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
   }
 
   return {
-    observeActiveDownloadJob(id) {
-      // The stream sends each change to the job, whichever tab started it.
-      if (!id || !follower || events.connected() || id === selectedId) return
-      if (latest?.id === id && latest.finished) return
-      selectedId = id
-      follower.restart()
-    },
     watchDownloadJob(callback) {
       const joining = follower !== undefined
       subscribe(callback)
@@ -153,4 +159,4 @@ export function createBulkJobStore(events: LiveEvents = liveEvents): BulkJobStor
 /** The download jobs this tab follows. */
 const store = createBulkJobStore()
 
-export const { observeActiveDownloadJob, watchDownloadJob, waitForDownloadJob, followDownloadJob } = store
+export const { watchDownloadJob, waitForDownloadJob, followDownloadJob } = store

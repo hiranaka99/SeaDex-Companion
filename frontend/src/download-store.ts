@@ -5,6 +5,7 @@ import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
 import { liveEvents, type LiveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTopicFollower } from './live-topic.js'
+import { statusStore, type StatusFeed } from './status-store.js'
 import type { ResultItem } from './types.js'
 
 /** Attach records only where their source and effective file scope still cover the recommendation. */
@@ -80,7 +81,6 @@ export interface DownloadStore {
   getUnavailableClients(this: void): api.AllDownloadProgress['unavailable_clients']
   downloadsLoaded(this: void): boolean
   refreshDownloads(this: void): Promise<void>
-  observeActiveDownloads(this: void, active: ActiveDownloads | undefined): void
   subscribeDownloads(this: void, listener: () => void): () => void
   reloadDownloads(this: void): Promise<void>
   invalidateDownloadProgress(this: void): void
@@ -88,10 +88,14 @@ export interface DownloadStore {
 }
 
 /**
- * A download store that follows the server's event stream `events`. The tab has one (below); a test makes its own over
- * an event client of its own.
+ * A download store that follows the server's event stream `events` and, while it has readers, the status
+ * (`statuses`), which reports the downloads on their way. The tab has one (below); a test makes its own over an event
+ * client and a status of its own.
  */
-export function createDownloadStore(events: LiveEvents = liveEvents): DownloadStore {
+export function createDownloadStore(
+  events: LiveEvents = liveEvents,
+  statuses: StatusFeed = statusStore,
+): DownloadStore {
   const listeners = new Set<() => void>()
   let snapshot: Record<string, DownloadProgress> = {}
   let bySeason: DownloadsBySeason = new Map()
@@ -110,6 +114,8 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
   let readRevision: string | undefined
   /** Follows the downloads over the event stream, polling while it is down, while the store has readers. */
   let follower: LiveTopicFollower | undefined
+  /** Stops following the status, which the store follows while it has readers. */
+  let stopStatus: (() => void) | undefined
   let generation = 0
   let pending: Promise<void> | undefined
   /**
@@ -191,10 +197,10 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
 
   /** The pace while a download moves, so its progress shows as it goes. */
   const POLL_MS = 3000
-  /** The pace while nothing moves; the status poll wakes the store as soon as a download is sent or changes. */
+  /** The pace while nothing moves; the status wakes the store as soon as a download is sent or changes. */
   const IDLE_POLL_MS = 30_000
 
-  /** The downloads the last status poll reported, if one did. */
+  /** The downloads the last status reported, if one did. */
   let reported: ActiveDownloads | undefined
   /** Whether a download is on its way, as the status reports it or as the last read showed it. */
   const anythingMoving = (): boolean =>
@@ -206,16 +212,17 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
   const unread = () => reported?.revision !== readRevision
 
   /**
-   * Takes the downloads a status poll or event reports. A changed ledger (a download sent, finished or removed, from any
+   * Takes the downloads a status read or event reports. A changed ledger (a download sent, finished or removed, from any
    * tab) is read at once, unless the store's own last read or `downloads` event made the change, as is a download
    * reported active while the store polls at its idle pace. While the event stream carries progress, only a changed
-   * ledger is read, once. A read already on its way is followed by one more, unless it answered with the ledger
-   * reported.
+   * ledger is read, once. A read already on its way is followed by one more for a changed ledger, unless it answered
+   * with the ledger reported; a download reported active waits for that read, which shows it, and the fast pace
+   * follows it.
    */
   function observeActiveDownloads(active: ActiveDownloads | undefined): void {
     if (!active) return
     const changed = reported !== undefined && reported.revision !== active.revision && active.revision !== readRevision
-    const quickening = active.count > 0 && !anythingMoving()
+    const quickening = active.count > 0 && !anythingMoving() && !pending
     reported = active
     // The stream carries progress while a download is on its way; a change it does not carry, such as a download
     // removed in another tab, is still read.
@@ -227,7 +234,8 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
    * Follows the downloads while the store has readers. The first read goes ahead even in the background, so a tab
    * opened there is ready when it is shown. Each `downloads` event is taken as a read's answer, older ones by ledger
    * revision dropped (`takeProgress`), and while the event stream is down the progress is polled at `pollDelay`'s
-   * pace (see `followLiveTopic`).
+   * pace (see `followLiveTopic`). The status is followed meanwhile too, so a download sent, finished or removed in any
+   * tab reaches the store whoever else follows the status.
    */
   function subscribeDownloads(listener: () => void): () => void {
     listeners.add(listener)
@@ -242,10 +250,13 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
       },
       events,
     )
+    stopStatus ??= statuses.subscribeStatus({ take: status => observeActiveDownloads(status.active_downloads) })
     return () => {
       if (!listeners.delete(listener) || listeners.size) return
       follower?.stop()
       follower = undefined
+      stopStatus?.()
+      stopStatus = undefined
     }
   }
 
@@ -363,7 +374,6 @@ export function createDownloadStore(events: LiveEvents = liveEvents): DownloadSt
     getUnavailableClients,
     downloadsLoaded,
     refreshDownloads,
-    observeActiveDownloads,
     subscribeDownloads,
     reloadDownloads,
     invalidateDownloadProgress,
@@ -381,7 +391,6 @@ export const {
   getUnavailableClients,
   downloadsLoaded,
   refreshDownloads,
-  observeActiveDownloads,
   subscribeDownloads,
   reloadDownloads,
   invalidateDownloadProgress,

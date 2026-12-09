@@ -1,9 +1,12 @@
 import {
+  createDownloadStore,
   getDownloadSnapshot,
   invalidateDownloadProgress,
   refreshDownloads,
   subscribeDownloads,
 } from '../frontend/src/download-store.js'
+import { liveEvents } from '../frontend/src/live-events.js'
+import { fakeStatusFeed } from './support/live-stream.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -48,23 +51,24 @@ test('download-store subscribers share polling and unsubscribe independently', a
       downloads: {},
       unavailable_clients: [++reads % 2 ? 'qbittorrent' : 'sabnzbd'],
     })
+  const store = createDownloadStore(liveEvents, fakeStatusFeed())
   let firstCalls = 0,
     secondCalls = 0
-  const unsubscribeFirst = subscribeDownloads(() => {
+  const unsubscribeFirst = store.subscribeDownloads(() => {
     firstCalls += 1
   })
-  const unsubscribeSecond = subscribeDownloads(() => {
+  const unsubscribeSecond = store.subscribeDownloads(() => {
     secondCalls += 1
   })
   try {
-    await refreshDownloads()
+    await store.refreshDownloads()
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(firstCalls, 1)
     assert.equal(secondCalls, 1)
     unsubscribeFirst()
     assert.equal(clears, 0)
     tick()
-    await refreshDownloads()
+    await store.refreshDownloads()
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(firstCalls, 1)
     assert.equal(secondCalls, 2)
@@ -75,7 +79,6 @@ test('download-store subscribers share polling and unsubscribe independently', a
     unsubscribeSecond()
     globalThis.fetch = originalFetch
     globalThis.window = originalWindow
-    invalidateDownloadProgress()
   }
 })
 
