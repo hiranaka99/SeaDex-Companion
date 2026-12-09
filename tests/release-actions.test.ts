@@ -1872,3 +1872,107 @@ test("a card's update rebuilds only the summaries of the seasons it changed; eve
   assert.equal(after.seasons.other.rule.ignored, true, 'The changed season reads its new result')
   assert.equal(after.details!.seasons.other.summary, after.seasons.other)
 })
+
+// ── Title summaries ──
+
+/** Season `n` of the card, upgradable unless `fields` say otherwise. */
+const seasonNo = (n: number, fields: SeasonFields = {}) =>
+  seasonResult({ ...season([publicRelease], { key: `s${n}`, season: n }), ...fields })
+const bestOwned = (n: number, fields: SeasonFields = {}) =>
+  seasonNo(n, { status: 'best', local_size: 1000, parts: [{ settled: true, holders: ['Group A'] }], ...fields })
+
+const titleOf = (seasons: ResultItem[]) =>
+  createReleaseActions(memoryWorld().ports, { group: cardOf(seasons), config: config('torrent_only') }).getSnapshot()
+    .title
+
+test('a title with upgrades walks its upgradable seasons, which open with Details', () => {
+  const title = titleOf([bestOwned(1), seasonNo(2), seasonNo(3)])
+  assert.deepEqual(title.walk, { kind: 'upgrade', label: 'Review 2 upgrades', targets: [1, 2], landing: 'season' })
+  assert.deepEqual(title.openSeasons, [1, 2], 'The best-owned season stays closed')
+  assert.equal(title.upgradableSeasons, 2)
+  assert.deepEqual(title.overview, { kind: 'upgrade', title: '2 seasons can be upgraded' })
+  assert.equal(title.facts, '+2.0 KB if upgraded · 1 best owned')
+})
+
+test('a match needing review is walked before any upgrade, and both open with Details', () => {
+  const title = titleOf([seasonNo(1), bestOwned(2), seasonNo(3, { match_status: 'unmatched' })])
+  assert.deepEqual(title.walk, { kind: 'review', label: 'Review match', targets: [2], landing: 'season' })
+  assert.deepEqual(title.openSeasons, [0, 2])
+  assert.deepEqual(title.overview, { kind: 'review', title: '1 season needs a match review' })
+
+  const matches = titleOf([seasonNo(1, { match_status: 'unmatched' }), seasonNo(2, { match_status: 'unmatched' })])
+  assert.deepEqual(matches.walk?.label, 'Review 2 matches')
+  assert.deepEqual(matches.walk?.targets, [0, 1])
+})
+
+test('missing episodes are counted once for the title, and walked where nothing else waits on a decision', () => {
+  const title = titleOf([
+    bestOwned(1, { missing_episode_count: 2 }),
+    bestOwned(2),
+    bestOwned(3, { missing_episode_count: 1 }),
+  ])
+  assert.equal(title.missingEpisodes, 3)
+  assert.deepEqual(title.walk, {
+    kind: 'incomplete',
+    label: 'Show missing episodes',
+    targets: [0, 2],
+    landing: 'season',
+  })
+  assert.deepEqual(title.openSeasons, [], 'Missing episodes wait on no decision here')
+  assert.deepEqual(title.overview, { kind: 'incomplete', title: 'Your library has missing episodes' })
+  assert.equal(title.facts, '3 episodes missing · 1 best owned')
+
+  const one = titleOf([bestOwned(1, { missing_episode_count: 1 }), bestOwned(2)])
+  assert.equal(one.facts, '1 episode missing · 1 best owned')
+
+  const upgrading = titleOf([seasonNo(1), bestOwned(2, { missing_episode_count: 4 })])
+  assert.equal(upgrading.walk?.kind, 'upgrade', 'An upgrade is walked before missing episodes')
+  assert.equal(upgrading.missingEpisodes, 4)
+  assert.equal(upgrading.facts, '+1000 B if upgraded · 4 episodes missing · 1 with missing episodes')
+})
+
+test("seasons only partly on SeaDex are walked by the title's own unit", () => {
+  const partly = (n: number) => seasonNo(n, { status: 'partial' })
+  const seasons = titleOf([bestOwned(1), partly(2), partly(3)])
+  assert.deepEqual(seasons.walk, { kind: 'partial', label: 'Check 2 seasons', targets: [1, 2], landing: 'season' })
+  assert.deepEqual(seasons.openSeasons, [])
+
+  const movies = createReleaseActions(memoryWorld().ports, {
+    group: { ...cardOf([bestOwned(1), partly(2)]), arr: 'Radarr' },
+    config: config('torrent_only'),
+  }).getSnapshot().title
+  assert.equal(movies.walk?.label, 'Check movie')
+})
+
+test("a title's only season opens with Details; its walk lands on the release to send, and only for an upgrade", () => {
+  const upgrade = titleOf([seasonNo(1)])
+  assert.deepEqual(upgrade.walk, { kind: 'upgrade', label: 'Review upgrade', targets: [0], landing: 'recommended' })
+  assert.deepEqual(upgrade.openSeasons, [0])
+
+  const owned = titleOf([bestOwned(1, { missing_episode_count: 2 })])
+  assert.equal(owned.walk, null, 'The only season already opens below the summary')
+  assert.deepEqual(owned.openSeasons, [0])
+  assert.equal(titleOf([seasonNo(1, { match_status: 'unmatched' })]).walk, null)
+  assert.equal(titleOf([bestOwned(1), bestOwned(2)]).walk, null, 'A title best owned throughout has nothing to walk')
+})
+
+test("a title's summary is built once for its seasons, and again only when they change", async () => {
+  const seasons = [seasonNo(1), bestOwned(2)]
+  const group = cardOf(seasons)
+  const settings = config('torrent_only')
+  const { card, world } = await openCard(settings, seasons, memoryWorld(), group)
+  const before = card.getSnapshot().title
+  world.setDownloads([progress()])
+  await card.dispatch({ type: 'sync', group: { ...group }, config: settings, detailsOpen: false })
+  assert.equal(
+    card.getSnapshot().title,
+    before,
+    'Downloads, Details and a new card object over the same seasons keep it',
+  )
+
+  const rescanned = cardShowing([group.seasons[0], { ...group.seasons[1], missing_episode_count: 1 }])
+  await card.dispatch({ type: 'sync', group: rescanned, config: settings, detailsOpen: false })
+  const after = card.getSnapshot().title
+  assert.notEqual(after, before)
+  assert.equal(after.missingEpisodes, 1)
+})

@@ -1,23 +1,29 @@
 import { Suspense, useLayoutEffect, useRef, type RefObject } from 'react'
-import type { SeasonStatus } from '../../../shared/season-status'
 import { type GroupedCard, type ResultItem } from '../types'
-import { detailsSeasonName, formatBytes } from '../utils'
+import { detailsSeasonName } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import { buttonBase, cx } from '../styles'
-import Icon from './Icons'
-import type { IconName as QualityIconName } from './Icons'
+import Icon, { type IconName } from './Icons'
 import Modal from './Modal'
 import { DetailsSeason, MappingDialog } from '../deferred-parts'
 import { preloadOnIntent } from '../deferred'
 import { PRECISE_ICONS } from './DetailsReading'
-import { releaseOverview } from '../release-status'
 import { type groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import type { CardSnapshot, Dispatch } from '../release-actions'
+import type { TitleSummary, TitleWalk } from '../title-summary'
 
 /** AniList's `large` cover size; the attributes reserve the 2:3 poster frame before the image arrives. */
 export const POSTER_WIDTH = 230
 export const POSTER_HEIGHT = 345
+
+/** The icon of the summary's button, by what the seasons it walks wait on. */
+const WALK_ICONS: Record<TitleWalk['kind'], IconName> = {
+  review: 'refresh',
+  upgrade: 'arrow-up',
+  partial: PRECISE_ICONS.partial,
+  incomplete: PRECISE_ICONS.incomplete,
+}
 
 /** The id of a season's section in a title's Release details. */
 const detailsSectionId = (titleId: string, index: number) => `${titleId}-season-${index}`
@@ -70,10 +76,8 @@ interface Props {
   visible: boolean
   closeRef: RefObject<HTMLButtonElement | null>
   onClose: () => void
-  /** The card's readings of its seasons, in season order. */
-  seasonStatuses: SeasonStatus[]
-  /** The card's library size change if its upgrades are taken. */
-  delta: number
+  /** What the library says of the title: its headline, facts, the seasons its button walks and those that open. */
+  summary: TitleSummary
   unseenChanges: ReturnType<typeof groupReleaseChanges>
   reviewingChanges: boolean
   onReviewChanges: (ids: string[]) => Promise<void>
@@ -90,7 +94,8 @@ interface Props {
 
 /**
  * A title's Release details: the dialog a card opens, with the release overview, the facts behind it, the seasons
- * waiting on a decision and the title's links. A card mounts it only while open, so a closed card works none of them out.
+ * waiting on a decision and the title's links. It lays out the title's summary and its seasons' views from the card's
+ * store and derives none of them; a card mounts it only while open.
  */
 export default function TitleDetails({
   group,
@@ -98,8 +103,7 @@ export default function TitleDetails({
   visible,
   closeRef,
   onClose,
-  seasonStatuses,
-  delta,
+  summary,
   unseenChanges,
   reviewingChanges,
   onReviewChanges,
@@ -111,55 +115,8 @@ export default function TitleDetails({
   onCorrectMatch,
 }: Props) {
   const seasonCount = group.seasons.length
-  const overview = releaseOverview(group.seasons, group.arr)
-  const unit = group.arr === 'Radarr' ? 'movie' : 'season'
-  const preciseReadings = seasonStatuses.map(status => status.precise)
-  const indexesWhere = (keep: (index: number) => boolean) => group.seasons.map((_, index) => index).filter(keep)
-  const reviewTargets = indexesWhere(index => preciseReadings[index].kind === 'review')
-  const upgradeTargets = indexesWhere(
-    index => seasonStatuses[index].upgradeAvailable && preciseReadings[index].kind !== 'review',
-  )
-  // The summary's button walks the seasons that explain it, in the order the summary names them.
-  const action: { targets: number[]; label: string; icon: QualityIconName } | null = reviewTargets.length
-    ? {
-        targets: reviewTargets,
-        label: reviewTargets.length === 1 ? 'Review match' : `Review ${reviewTargets.length} matches`,
-        icon: 'refresh',
-      }
-    : upgradeTargets.length
-      ? {
-          targets: upgradeTargets,
-          label: upgradeTargets.length === 1 ? 'Review upgrade' : `Review ${upgradeTargets.length} upgrades`,
-          icon: 'arrow-up',
-        }
-      : overview.kind === 'partial' || overview.kind === 'incomplete'
-        ? (() => {
-            const targets = indexesWhere(index => preciseReadings[index].kind === overview.kind)
-            if (!targets.length) return null
-            return {
-              targets,
-              label:
-                overview.kind === 'incomplete'
-                  ? 'Show missing episodes'
-                  : `Check ${targets.length === 1 ? unit : `${targets.length} ${unit}s`}`,
-              icon: PRECISE_ICONS[overview.kind],
-            }
-          })()
-        : null
+  const { overview, facts, walk } = summary
   const sectionId = (index: number) => detailsSectionId(titleId, index)
-  // A title's only season with an upgrade still gets a way in: past owned releases to the one worth sending.
-  const singleUpgrade = seasonCount === 1 && upgradeTargets.length === 1 && reviewTargets.length === 0
-  // Seasons waiting on a decision open with the modal, and so does a title's only season.
-  const decisionTargets = new Set([...reviewTargets, ...upgradeTargets])
-  const missingEpisodes = group.seasons.reduce((sum, season) => sum + (season.missing_episode_count || 0), 0)
-  const verdictFacts = [
-    delta > 0 && `+${formatBytes(delta)} if upgraded`,
-    missingEpisodes > 0 && overview.kind !== 'incomplete' && `${missingEpisodes} episodes missing`,
-    overview.kind === 'incomplete' && `${missingEpisodes} episode${missingEpisodes === 1 ? '' : 's'} missing`,
-    overview.description,
-  ]
-    .filter(Boolean)
-    .join(' · ')
   const manualMatch = group.seasons.some(season => season.mapping_override)
   const changeIds = unseenChanges.map(({ change }) => change.id)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -291,10 +248,9 @@ export default function TitleDetails({
                 <Icon name={PRECISE_ICONS[overview.kind]} size={20} className="details-verdict-icon shrink-0" />
                 <div className="details-verdict-copy min-w-0">
                   <h3 className="m-0 text-base font-extrabold tracking-tight wrap-anywhere">{overview.title}</h3>
-                  {verdictFacts && <p className="details-verdict-facts m-0 text-xs wrap-anywhere">{verdictFacts}</p>}
+                  {facts && <p className="details-verdict-facts m-0 text-xs wrap-anywhere">{facts}</p>}
                 </div>
-                {/* A title's only season already opens below the summary; its jump lands on the release to send. */}
-                {action && (seasonCount > 1 || singleUpgrade) && (
+                {walk && (
                   <div className="details-index">
                     <button
                       type="button"
@@ -303,13 +259,14 @@ export default function TitleDetails({
                         'min-h-11 border-accent/40 bg-accent/10 px-3 text-xs text-accent-bright hover:bg-accent/16',
                       )}
                       onClick={() =>
-                        singleUpgrade
-                          ? jumpToDetails(sectionId(0), '[data-recommended]')
-                          : jumpToDetails(sectionId(action.targets[0]))
+                        jumpToDetails(
+                          sectionId(walk.targets[0]),
+                          walk.landing === 'recommended' ? '[data-recommended]' : undefined,
+                        )
                       }
                     >
-                      <Icon name={action.icon} size={15} />
-                      {action.label}
+                      <Icon name={WALK_ICONS[walk.kind]} size={15} />
+                      {walk.label}
                     </button>
                   </div>
                 )}
@@ -363,7 +320,7 @@ export default function TitleDetails({
                     <DetailsSeason
                       key={season.key}
                       sectionId={sectionId(index)}
-                      defaultOpen={seasonCount === 1 || decisionTargets.has(index) || index === initialSeasonIndex}
+                      defaultOpen={summary.openSeasons.includes(index) || index === initialSeasonIndex}
                       r={season}
                       view={seasonView}
                       dispatch={dispatch}

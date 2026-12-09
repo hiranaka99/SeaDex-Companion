@@ -3,8 +3,7 @@ import { useReleaseActions } from '../useReleaseActions'
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
 import { seasonAnilistIds } from '../../../shared/season-parts'
-import { seasonStatus } from '../../../shared/season-status'
-import { seasonLabel, cardSizeDelta, detailsSeasonName } from '../utils'
+import { seasonLabel, detailsSeasonName } from '../utils'
 import * as api from '../api'
 import { cx } from '../styles'
 import Icon from './Icons'
@@ -137,9 +136,7 @@ function Card({
   const seasonCount = group.seasons.length
   const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
   const changeIds = unseenChanges.map(({ change }) => change.id)
-  const seasonStatuses = useMemo(() => group.seasons.map(seasonStatus), [group.seasons])
-  const upgradableSeasonCount = seasonStatuses.filter(status => status.upgradeAvailable).length
-  const delta = cardSizeDelta(group)
+  const { upgradableSeasons, sizeDelta: delta, missingEpisodes } = view.title
 
   useEffect(() => {
     return () => {
@@ -246,16 +243,16 @@ function Card({
         <Icon name={STATUS_PRESENTATION[titleKind].icon} size={14} className="shrink-0" />
         <span>{group.titleStatus.label}</span>
       </span>
-      {titleKind === 'partial' && upgradableSeasonCount > 0 && (
+      {titleKind === 'partial' && upgradableSeasons > 0 && (
         <span className="library-status-upgrades">
           <Icon name="arrow-up" size={13} className="shrink-0" />
           <span>
-            {upgradableSeasonCount}{' '}
+            {upgradableSeasons}{' '}
             {group.arr === 'Radarr'
-              ? upgradableSeasonCount === 1
+              ? upgradableSeasons === 1
                 ? 'movie'
                 : 'movies'
-              : upgradableSeasonCount === 1
+              : upgradableSeasons === 1
                 ? 'season'
                 : 'seasons'}{' '}
             upgradable
@@ -271,7 +268,7 @@ function Card({
       <article
         data-library-key={group.key}
         data-library-status={titleKind}
-        data-needs-action={titleKind === 'review' || upgradableSeasonCount > 0 ? 'true' : 'false'}
+        data-needs-action={titleKind === 'review' || upgradableSeasons > 0 ? 'true' : 'false'}
         className={cx(CARD_BASE, 'library-card-readable')}
       >
         <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
@@ -410,11 +407,7 @@ function Card({
                 {seasonCount} {seasonCount === 1 ? 'season' : 'seasons'}
               </span>
             )}
-            {group.seasons.some(season => (season.missing_episode_count || 0) > 0) && (
-              <span className="text-xs text-warn">
-                {group.seasons.reduce((sum, season) => sum + (season.missing_episode_count || 0), 0)} episodes missing
-              </span>
-            )}
+            {missingEpisodes > 0 && <span className="text-xs text-warn">{missingEpisodes} episodes missing</span>}
           </div>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
             {group.arr_url ? (
@@ -483,8 +476,7 @@ function Card({
             visible={detailsVisible}
             closeRef={closeRef}
             onClose={requestClose}
-            seasonStatuses={seasonStatuses}
-            delta={delta}
+            summary={view.title}
             unseenChanges={unseenChanges}
             reviewingChanges={reviewingChanges}
             onReviewChanges={onReviewChanges}

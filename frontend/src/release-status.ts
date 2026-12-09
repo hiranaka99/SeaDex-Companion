@@ -1,8 +1,12 @@
 import { preferencesBlockAPart, privateOnly as onlyPrivate } from '../../shared/season-parts.js'
-import { seasonStatus, type PreciseKind, type StatusSource } from '../../shared/season-status.js'
+import { seasonStatus, type PreciseKind, type SeasonStatus, type StatusSource } from '../../shared/season-status.js'
 
-export function releaseOverview(seasons: readonly StatusSource[], arr: string) {
-  const seasonStatuses = seasons.map(seasonStatus)
+/** The headline of a title's Release details; `seasonStatuses` are its seasons' statuses, where already known. */
+export function releaseOverview(
+  seasons: readonly StatusSource[],
+  arr: string,
+  seasonStatuses: readonly SeasonStatus[] = seasons.map(seasonStatus),
+) {
   const statuses = seasonStatuses.map(status => status.precise)
   const count = (kind: PreciseKind) => statuses.filter(status => status.kind === kind).length
   const best = count('best'),

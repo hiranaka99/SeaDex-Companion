@@ -67,6 +67,7 @@ import {
 } from './usenet-review.js'
 import { formatBytes, sameValues, seasonLabel, sizeDelta } from './utils.js'
 import { seasonSummary, type PartReleases, type SeasonSummary } from './season-summary.js'
+import { titleSummary, type TitleSummary } from './title-summary.js'
 
 /**
  * A value worked out from one release alone, kept with the release object. A card's releases are never changed in
@@ -607,6 +608,8 @@ export interface CardSnapshot {
    * not change keeps its summary object, and its view in `details` carries the same one.
    */
   seasons: Record<string, SeasonSummary>
+  /** The title's summary, which the card and the top of Release details show; built once for each set of seasons. */
+  title: TitleSummary
   /** Null until Details first opens. Closing Details keeps the view last built, as it was but without its prompt, for
    * the way out. */
   details: { seasons: Record<string, SeasonView> } | null
@@ -1554,6 +1557,14 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       summarized = { seasons, byKey: Object.fromEntries(seasons.map(item => [item.key, summaryOf(item)])) }
     return summarized.byKey
   }
+  /** The title's summary, for the seasons it was built from. */
+  let titled: { group: GroupedCard; seasons: readonly ResultItem[]; summary: TitleSummary } | null = null
+  const titleOf = () => {
+    const { group } = inputs
+    if (titled?.seasons !== group.seasons || titled.group.arr !== group.arr)
+      titled = { group, seasons: group.seasons, summary: titleSummary(group) }
+    return titled.summary
+  }
   /** Each season's view as last built, with the inputs it was built from. */
   const seasonViews = new Map<string, { inputs: unknown[]; view: SeasonView }>()
   const seasonView = (item: ResultItem, entries: SeasonDownloads): SeasonView => {
@@ -1640,6 +1651,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     snapshot = {
       downloads: { active, busy },
       seasons: seasonSummaries(),
+      title: titleOf(),
       details: detailsOpen ? (details = buildDetails()) : details,
     }
     return snapshot
