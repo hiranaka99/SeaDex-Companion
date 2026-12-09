@@ -92,7 +92,10 @@ export interface ScanCoordinator {
    * unlocked. False when there is nothing left to cancel.
    */
   cancel(): boolean
-  /** Starts a manual scan of `scope` with `start`, after emptying the queue; false, starting nothing, while a scan runs. */
+  /**
+   * Starts a manual scan of `scope` with `start`, after emptying the queue and dropping a pending scheduled scan, which
+   * it saves to the schedule file; false, starting nothing, while a scan runs.
+   */
   startManual(config: Config, scope: ScanScope, start: ScanStarter): boolean
   /**
    * Queues an automatic scan of the title a Sonarr or Radarr webhook `event` names, after the debounce: an add event's
