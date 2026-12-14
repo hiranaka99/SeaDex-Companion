@@ -8,7 +8,7 @@
     "build": "npm run build:server && npm --prefix frontend run build",
     "build:server": "tsc -p tsconfig.json",
     "dev": "concurrently --kill-others --names server,frontend \"npm:dev:server\" \"npm:dev:frontend\"",
-    "dev:server": "tsx watch server/index.ts",
+    "dev:server": "tsx watch --env-file=scripts/dev.env server/index.ts",
     "dev:frontend": "npm --prefix frontend run dev",
     "prestart": "npm run build",
     "start": "node dist/server/index.js",
