@@ -70,13 +70,14 @@ interface ReleaseCheck {
   assets: ReleaseAsset[]
 }
 
-const managed = () => process.env[LAUNCHER_ENV] === '1'
+/** Started by the image's launcher, so this copy runs from the SeaDex Companion Docker image. */
+export const managed = () => process.env[LAUNCHER_ENV] === '1'
 const imageRoot = () => process.env[IMAGE_ROOT_ENV] || BASE_DIR
 
 let imageVersionRead: { root: string; version: string } | null = null
 
 /** The Docker image's own version. The image never changes while it runs, so its package file is read once. */
-function imageVersion(): string {
+export function imageVersion(): string {
   const root = imageRoot()
   if (imageVersionRead?.root !== root) imageVersionRead = { root, version: packageVersion(root) }
   return imageVersionRead.version

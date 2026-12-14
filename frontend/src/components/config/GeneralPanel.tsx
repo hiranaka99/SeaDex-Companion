@@ -8,11 +8,11 @@ import {
 import { control, cx } from '../../styles'
 import type { ConfigDraft, DraftSetter } from '../../config-services'
 import ChangePasswordForm from './ChangePasswordForm'
-import { subheading } from './parts'
+import { subheading, ToggleRow } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
 /** The settings the general panel shows; it is given these and no others. */
-export const GENERAL_FIELDS = ['datetime_format'] as const satisfies readonly (keyof ConfigDraft)[]
+export const GENERAL_FIELDS = ['datetime_format', 'send_usage_data'] as const satisfies readonly (keyof ConfigDraft)[]
 
 interface Props {
   base: string
@@ -27,7 +27,7 @@ interface Props {
   onAccountUpdated: (username: string) => void
 }
 
-/** How dates and times are written, and the account's password. */
+/** How dates and times are written, anonymous usage data, and the account's password. */
 function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set, onAccountUpdated }: Props) {
   const formatCandidate = draft.datetime_format ?? savedFormat ?? DEFAULT_DATETIME_FORMAT
   const previewDateTime = formatDateTime(
@@ -66,6 +66,16 @@ function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set
             them.
           </p>
         )}
+      </div>
+      <div>
+        <h3 className={subheading}>Usage data</h3>
+        <ToggleRow
+          className="mt-1"
+          label="Send anonymous usage data"
+          hint="Once a day, sends the app version, platform, library size range, and which integrations are set up, under a random ID. Never addresses, names, API keys, or titles."
+          checked={draft.send_usage_data !== false}
+          onChange={checked => set('send_usage_data', checked)}
+        />
       </div>
       <ChangePasswordForm username={username} onAccountUpdated={onAccountUpdated} />
     </SettingsPanel>

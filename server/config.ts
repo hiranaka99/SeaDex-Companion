@@ -23,6 +23,7 @@ import {
   DEFAULT_ARR_TAGS,
   DEFAULT_RELEASE_PREFERENCES,
   DEFAULT_TRACKER_MODE,
+  DOWNLOAD_MODES,
   EMPTY_LIBRARY_SCOPE,
   normalizeLibraryScope,
   normalizeReleasePreferences,
@@ -71,12 +72,11 @@ export const DEFAULT_CONFIG: Config = {
   notify_import_problems: true,
   datetime_format: DEFAULT_DATETIME_FORMAT,
   scan_schedule: DEFAULT_SCAN_SCHEDULE,
+  send_usage_data: true,
 }
 
 export const MAX_ARR_INSTANCES = 10
 const INSTANCE_ID_PATTERN = /^[a-z0-9]{4,20}$/
-
-export const DOWNLOAD_MODES = ['torrent_only', 'usenet_only', 'choose'] as const
 
 /** Validate a user-configured client/provider base URL. Preserves reverse-proxy path prefixes, never double-appends. */
 export function serviceBaseUrl(value: unknown, label: string): string {
@@ -347,6 +347,7 @@ export function applyConfigUpdate(config: Config, input: unknown): Config {
     'verify_release_files',
     'arr_tags_enabled',
     'arr_unmonitor_best_owned',
+    'send_usage_data',
   ] as const) {
     if (key in data) {
       if (typeof data[key] !== 'boolean') throw new Error(`${key} must be a boolean`)

@@ -189,6 +189,24 @@ A production package update in the root `package-lock.json` changes the containe
 
 To control Dependabot from a pull request, comment `@dependabot rebase`, `@dependabot recreate`, `@dependabot ignore this major version`, or `@dependabot ignore this dependency`.
 
+## Usage statistics
+
+Installs send the anonymous usage report (`shared/usage-report.ts`) to the usage Worker at `usage.hiranet.de`. The Worker takes the reports of SeaDex Companion and H-Tosho, keeps them in Cloudflare D1, and serves the usage dashboard. It lives in its own private repository, [hiranaka99/usage-stats](https://github.com/hiranaka99/usage-stats), whose README covers deploying it, setting it up from nothing, Cloudflare Access and reading the numbers. The README here lists what users are told a report holds; keep it in step with the report's fields.
+
+Released installs send to `USAGE_REPORT_URL` (`https://usage.hiranet.de/v1/reports`) for as long as they run, so that address must keep answering.
+
+A server run from source (`npm run dev`, `npm start`) reports like any install once it has run for 10 minutes. Set `DO_NOT_TRACK=1` in its environment to keep development copies out of the numbers. Tests never start the reports.
+
+### Changing the report
+
+The Worker's SeaDex Companion entry (`apps.ts` in usage-stats) restates the checks of `shared/usage-report.ts`. It refuses a report with a field it does not know or without one it expects, and installs keep sending the fields of the version they run. To add a field:
+
+1. Change `shared/usage-report.ts` and the server here.
+2. In usage-stats, make the entry accept reports with and without the field, and deploy the Worker.
+3. Only then release a version that sends it.
+
+Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list. `tests/usage-report.test.ts` checks the report the server builds against `parseUsageReport`.
+
 ## Publishing a release
 
 The [Publish Docker image workflow](../.github/workflows/docker-release.yml) builds and pushes Linux amd64 and arm64 images when a GitHub release is published.

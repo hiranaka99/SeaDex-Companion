@@ -662,6 +662,7 @@
         "server/usenet-provider-types.ts",
         "server/integration-tests.ts",
         "server/updates.ts",
+        "server/usage-report.ts",
         "server/index.ts",
         "server/anilist.ts",
         "server/qbittorrent.ts",
