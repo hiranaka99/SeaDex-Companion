@@ -1,15 +1,22 @@
 /**
  * The season-status module: the one reading of how the library describes a season, a part and a title (see "Season
  * status" and "Title status" in `GLOSSARY.md`). It reads a season result's stored `status` and `upgrade_available`,
- * and the season-parts reader for the rest; every other reader asks it instead.
+ * the ignore rules applied to it, and the season-parts reader for the rest; every other reader asks it instead.
  */
 import type { PartOutcome, ResultItem } from './contracts.js'
 import type { RecommendationRelease } from './download-plan.js'
 import { releaseOwned } from './release-ownership.js'
-import { isUnmatched, seasonParts, seasonUnavailable, type SeasonPart, type SeasonPartsSource } from './season-parts.js'
+import {
+  isUnmatched,
+  seasonParts,
+  seasonUnavailable,
+  type SeasonPart,
+  type SeasonPartsSource,
+  type UnavailablePart,
+} from './season-parts.js'
 
 /** A season's status, coarsely: what the chip, the card and the library filter tell apart. */
-export type StatusKind = 'best' | 'upgrade' | 'partial' | 'missing' | 'review'
+export type StatusKind = 'best' | 'upgrade' | 'partial' | 'missing' | 'review' | 'ignored'
 
 /** A precise reading's kind, for its tone: a status kind, or a season with episodes missing from the library. */
 export type PreciseKind = StatusKind | 'incomplete'
@@ -25,7 +32,15 @@ export interface SeasonStatus extends Reading {
   precise: Reading<PreciseKind>
   /** SeaDex lists a better release for this season than the library holds (see "Upgrade available"). */
   upgradeAvailable: boolean
-  /** What scan history records for the season: its kind, or `upgrade` when an upgrade is available. */
+  /**
+   * Every upgrade available in the season is in a season or part the user ignored, so the library leaves it out of its
+   * upgrades. `upgradeAvailable` stays true: Release details and scan history still read it.
+   */
+  upgradeIgnored: boolean
+  /**
+   * What scan history records for the season: its kind as if nothing were ignored, or `upgrade` when an upgrade is
+   * available.
+   */
   history: StatusKind
   /**
    * Why a season Not on SeaDex is offered nothing, as its label says: the settings leave out every release SeaDex
@@ -52,7 +67,7 @@ export type StatusRelease = Pick<RecommendationRelease, 'part' | 'kind' | 'targe
 
 /** A season result as the status reads it. */
 export type StatusSource<R extends StatusRelease = StatusRelease> = SeasonPartsSource<R> &
-  Partial<Pick<ResultItem, 'upgrade_available' | 'missing_episode_count'>> & { status?: string }
+  Partial<Pick<ResultItem, 'upgrade_available' | 'missing_episode_count' | 'excluded'>> & { status?: string }
 
 /** The short label of each kind, where nothing more precise is known. */
 export const STATUS_LABEL: Record<StatusKind, string> = {
@@ -61,6 +76,7 @@ export const STATUS_LABEL: Record<StatusKind, string> = {
   missing: 'Not on SeaDex',
   partial: 'Partially on SeaDex',
   review: 'Match needs review',
+  ignored: 'Ignored',
 }
 
 /**
@@ -156,16 +172,66 @@ function unavailableOutcome(season: StatusSource): UnavailableOutcome {
 export const offeredNothing = (status: SeasonStatus): boolean =>
   status.kind === 'missing' && offersNothing(status.unavailable)
 
+/** A part with an upgrade, once the season has one: SeaDex lists the part, and the library does not settle it. */
+const upgradePart = (part: SeasonPart): boolean => part.outcome === 'listed' && !part.settled
+
+/** The user ignored the part, or its whole season. */
+const partIgnored = (season: StatusSource, part: SeasonPart): boolean => season.excluded === true || part.ignored
+
+const IGNORED: Reading = { kind: 'ignored', label: STATUS_LABEL.ignored }
+
+/**
+ * The season's short reading with the user's ignores, when every upgrade it has is ignored: an ignored season reads
+ * Ignored, and a season whose upgrades are only in ignored parts reads as its other parts do, and Ignored when it has
+ * none. Undefined when the season has an upgrade the user still wants, or none at all.
+ */
+function ignoredReading(season: StatusSource, short: Reading): ShortReading | undefined {
+  if (short.kind === 'review' || !upgradeAvailable(season)) return undefined
+  if (season.excluded) return { short: IGNORED }
+  const parts = statusParts(season)
+  const upgrades = parts.filter(upgradePart)
+  if (!upgrades.length || upgrades.some(part => !partIgnored(season, part))) return undefined
+  // The other parts are settled, partly covered by their releases, or offered nothing.
+  const others = parts.filter(part => !upgradePart(part))
+  if (!others.length) return { short: IGNORED }
+  const kind = combinedKind(
+    others.map(part => ({
+      kind: part.outcome !== 'listed' ? 'missing' : part.uncoveredEpisodes.length > 0 ? 'partial' : 'best',
+    })),
+  )
+  if (kind !== 'missing') return { short: { kind, label: STATUS_LABEL[kind] } }
+  const unavailable = partsUnavailable(others as UnavailablePart[])
+  return { short: { kind, label: UNAVAILABLE[unavailable] }, unavailable }
+}
+
+/** Why SeaDex offers these parts nothing, read as a season's unavailable parts are. */
+function partsUnavailable(parts: readonly UnavailablePart[]): UnavailableOutcome {
+  if (parts.some(part => part.outcome === 'outside_preferences')) return 'outside_preferences'
+  if (parts.every(part => part.outcome === 'private_only')) return 'private_only'
+  return offersNothing(parts[0].outcome) ? parts[0].outcome : 'not_listed'
+}
+
 /** How the library describes one season. */
-export function seasonStatus(season: StatusSource): SeasonStatus {
+export const seasonStatus = (season: StatusSource): SeasonStatus => readSeason(season, true)
+
+/**
+ * How the library would describe the season had the user ignored nothing: for readers that judge the catalog and the
+ * library alone (regressions), or that leave ignored seasons and parts out by their own rules (status tags).
+ */
+export const seasonStatusWithoutIgnores = (season: StatusSource): SeasonStatus => readSeason(season, false)
+
+function readSeason(season: StatusSource, ignores: boolean): SeasonStatus {
   const { short, unavailable } = shortReading(season)
   const available = upgradeAvailable(season)
+  const ignored = ignores ? ignoredReading(season, short) : undefined
+  const reading = ignored ?? { short, unavailable }
   return {
-    ...short,
+    ...reading.short,
     precise: preciseReading(season, short),
     upgradeAvailable: available,
+    upgradeIgnored: ignored !== undefined,
     history: short.kind !== 'review' && available ? 'upgrade' : short.kind,
-    ...(unavailable ? { unavailable } : {}),
+    ...(reading.unavailable ? { unavailable: reading.unavailable } : {}),
   }
 }
 
@@ -182,21 +248,30 @@ function partReading(season: StatusSource, short: Reading, part: SeasonPart<Stat
   return short
 }
 
-/** How the library describes one part of the season, as `seasonParts` gives it. */
+/**
+ * How the library describes one part of the season, as `seasonParts` gives it. A part whose upgrade the user ignored,
+ * on its own or with its season, reads Ignored; its precise reading still says the upgrade is available.
+ */
 export function partStatus<R extends StatusRelease>(season: StatusSource<R>, part: SeasonPart<R>): PartStatus {
   const { short } = shortReading(season)
-  return { ...partReading(season, short, part), precise: preciseReading(season, short, part) }
+  const ignored = short.kind !== 'review' && upgradeAvailable(season) && upgradePart(part) && partIgnored(season, part)
+  return { ...(ignored ? IGNORED : partReading(season, short, part)), precise: preciseReading(season, short, part) }
 }
 
 /** How the library describes a title. */
 export interface TitleStatus extends Reading {
-  /** Some season of the title has an upgrade available. */
+  /** Some season of the title has an upgrade available that the user has not ignored. */
   upgradeAvailable: boolean
 }
 
-/** The title's kind, from its seasons' short readings. */
-function titleKind(seasons: readonly Reading[]): StatusKind {
-  const kinds = new Set(seasons.map(season => season.kind))
+/**
+ * A title's kind, from its seasons' short readings, or a season's from its parts': Ignored ones do not count, unless
+ * every one is.
+ */
+function combinedKind(readings: readonly Pick<Reading, 'kind'>[]): StatusKind {
+  const kinds = new Set(readings.map(reading => reading.kind))
+  if (kinds.size === 1 && kinds.has('ignored')) return 'ignored'
+  kinds.delete('ignored')
   if (kinds.has('review')) return 'review'
   const onSeaDex = kinds.has('upgrade') || kinds.has('best')
   if (kinds.has('partial') || (kinds.has('missing') && onSeaDex)) return 'partial'
@@ -204,16 +279,17 @@ function titleKind(seasons: readonly Reading[]): StatusKind {
   return kinds.has('upgrade') ? 'upgrade' : 'best'
 }
 
-/** How the library describes a title, from the statuses of its seasons. */
+/** How the library describes a title, from the statuses of its seasons: Ignored seasons do not count. */
 export function titleStatus(seasons: readonly StatusSource[]): TitleStatus {
-  const statuses = seasons.map(seasonStatus)
-  const kind = titleKind(statuses)
+  const all = seasons.map(seasonStatus)
+  const kind = combinedKind(all)
+  const counted = all.filter(status => status.kind !== 'ignored')
   // A title Not on SeaDex says why where every season is offered nothing for the same reason.
-  const [reason, ...others] = new Set(statuses.map(status => status.unavailable))
+  const [reason, ...others] = new Set(counted.map(status => status.unavailable))
   return {
     kind,
     label: kind === 'missing' && reason && others.length === 0 ? UNAVAILABLE[reason] : STATUS_LABEL[kind],
-    upgradeAvailable: statuses.some(status => status.upgradeAvailable),
+    upgradeAvailable: counted.some(status => status.upgradeAvailable && !status.upgradeIgnored),
   }
 }
 

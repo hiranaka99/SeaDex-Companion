@@ -34,6 +34,8 @@ const DISCORD_EMBED_COLORS: Record<StatusKind, number> = {
   best: 0x57f287,
   missing: 0xed4245,
   review: 0xed4245,
+  // Ignored seasons are never announced; a colour only keeps every status covered.
+  ignored: 0x95a5a6,
 }
 
 function truncateText(value: string, limit: number): string {

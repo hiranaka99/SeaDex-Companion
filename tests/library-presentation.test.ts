@@ -145,6 +145,7 @@ describe('library filters count and narrow the titles in one pass', () => {
     partial: 0,
     missing: 0,
     best: 0,
+    ignored: 0,
     ...overrides,
   })
 
@@ -217,6 +218,54 @@ describe('library filters count and narrow the titles in one pass', () => {
     )
     assert.deepEqual(view({ search: 'nothing like it' }).titles, [])
     assert.deepEqual(view({ search: '   ' }).titles, ['Claymore', 'Akira', 'Durarara', 'Eden', 'Berserk'])
+  })
+})
+
+describe('titles whose upgrades are ignored', () => {
+  const ignoredUpgrade = { excluded: true, parts: [{ ignored: true }] }
+  const owned: SeasonFields = { status: 'best', have: ['Group A'], releases: [release({ ownership: 'named' })] }
+  const library = libraryTitles(
+    groupResults([
+      titled('Akira'),
+      // To LOVE-Ru: S01 ignored, S02 best owned.
+      titled('To LOVE-Ru', ignoredUpgrade),
+      titled('To LOVE-Ru', { key: 'Sonarr:To LOVE-Ru:2', season: 2, ...owned }),
+      // Horimiya: The Missing Pieces: its only season ignored.
+      titled('Horimiya: The Missing Pieces', ignoredUpgrade),
+      titled('Berserk', owned),
+    ]),
+  )
+  const view = (statusFilter: LibraryStatusFilter) => {
+    const result = libraryView(sortLibraryTitles(library, 'recommended', false), {
+      ...DEFAULT_LIBRARY_FILTERS,
+      statusFilter,
+    })
+    return {
+      titles: result.titles.map(({ group }) => [group.title, group.titleStatus.kind]),
+      counts: result.statusCounts,
+    }
+  }
+
+  test('read as their other seasons do, or Ignored in a section of their own after every other status', () => {
+    assert.deepEqual(view(''), {
+      titles: [
+        ['Akira', 'upgrade'],
+        ['Berserk', 'best'],
+        ['To LOVE-Ru', 'best'],
+        ['Horimiya: The Missing Pieces', 'ignored'],
+      ],
+      counts: { '': 4, review: 0, upgrade: 1, partial: 0, missing: 0, best: 2, ignored: 1 },
+    })
+  })
+
+  test('leave Upgrade available, and the Ignored filter lists the titles that read Ignored', () => {
+    assert.deepEqual(view('upgrade').titles, [['Akira', 'upgrade']])
+    assert.deepEqual(view('ignored').titles, [['Horimiya: The Missing Pieces', 'ignored']])
+  })
+
+  test('the Ignored filter survives the URL round trip', () => {
+    const filters = { ...DEFAULT_LIBRARY_FILTERS, statusFilter: 'ignored' as const }
+    assert.deepEqual(parseLibraryFilters(libraryFiltersHash(filters)), filters)
   })
 })
 
