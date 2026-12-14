@@ -1,8 +1,9 @@
-import { api, ApiStatusError, fetchWithTimeout, httpStatus } from './http.js'
+import { api } from './http.js'
+import { arrWrite, type ArrWriteInput } from './arr-writes.js'
 import { log } from './logging.js'
 import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
-import { withArrApi, readTags, type InstanceTags, type OutOfScopeItem } from './library.js'
+import { withArrApi, readTags } from './library.js'
 import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstance } from '../shared/arr-instances.js'
 import { libraryItemKey } from './user-rules.js'
 import { wantedParts } from '../shared/download-plan.js'
@@ -40,31 +41,6 @@ export function titleTagState(seasons: ResultItem[]): TagState | null {
   return null
 }
 
-async function arrWrite(
-  instance: ArrInstance,
-  url: string,
-  method: 'POST' | 'PUT',
-  body: unknown,
-): Promise<JsonObject> {
-  const response = await fetchWithTimeout(url, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Api-Key': instance.key },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw new ApiStatusError(
-      response,
-      `${instance.name} rejected ${method} ${new URL(url).pathname} (${httpStatus(response)})`,
-    )
-  }
-  try {
-    return (await response.json()) as JsonObject
-  } catch {
-    return {}
-  }
-}
-
 async function applyTag(
   instance: ArrInstance,
   base: string,
@@ -82,23 +58,12 @@ async function applyTag(
   }
 }
 
-export interface TagSyncInput {
-  /** Titles loaded by this scan, with the tags they carry. */
-  items: LocalItem[]
-  /** Titles the library scope leaves out; a status tag on them is stale. */
-  outOfScope: OutOfScopeItem[]
-  results: ResultItem[]
-  sourceErrors: Record<string, string>
-  /** The tags the scan already read, by instance ID; an instance missing here has its tags read. */
-  tags?: Record<string, InstanceTags>
-}
-
 /**
  * Keeps the configured status tags on series and movies in step with the scan results.
  * Only the configured tags are ever added or removed, and only on titles this scan loaded
  * or found out of scope. Nothing is written unless status tags are enabled.
  */
-export async function syncArrTags(config: Config, input: TagSyncInput): Promise<void> {
+export async function syncArrTags(config: Config, input: ArrWriteInput): Promise<void> {
   if (!config.arr_tags_enabled) return
   const states = (Object.keys(TAG_SETTINGS) as TagState[]).filter(state => config[TAG_SETTINGS[state]])
   if (!states.length) return

@@ -16,6 +16,7 @@ import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from '.
 import { autoNotifyNew } from './notifications.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { syncArrTags } from './arr-tags.js'
+import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
 import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf } from '../shared/arr-instances.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
@@ -239,7 +240,7 @@ export interface ScanDependencies {
   /** The title and season matches the scan resolves with. Ignore rules are applied when results are read. */
   loadUserRules?: typeof loadUserRules
   onScanFinished?: (config: Config, results: ResultItem[]) => void
-  /** Writes status tags back to Sonarr and Radarr when that is enabled. */
+  /** Writes status tags back to Sonarr and Radarr when that is enabled; the first of the Sonarr and Radarr writers. */
   syncArrTags?: typeof syncArrTags
   /** Lets finished downloads learn from the new results whether they were imported. */
   settleImports?: typeof settleImports
@@ -344,8 +345,8 @@ async function performScan(
         [
           'loading the Sonarr/Radarr library',
           async signal => {
-            // The library is read once the last scan's status tags are written, so its tags are current.
-            await waitFor(previousPostScan.tags, signal)
+            // The library is read once the last scan's Sonarr and Radarr writes are done, so its tags are current.
+            await waitFor(previousPostScan.arrWrites, signal)
             return dependencies.loadLibrary(config, scope)
           },
         ],
@@ -476,23 +477,14 @@ async function performScan(
     } catch (error) {
       log('WARNING', `Could not save scan history: ${errorMessage(error)}`)
     }
-    // Status tags and notifications run together and go on after the scan unlocks. Each logs its own failure.
-    const tagsWritten = (async () => {
-      try {
-        await dependencies.syncArrTags(config, {
-          items,
-          outOfScope: loaded.outOfScope,
-          results: committed,
-          sourceErrors,
-          tags: loaded.tags,
-        })
-      } catch (error) {
-        log(
-          'WARNING',
-          `Status tags ${signal.aborted ? 'were cancelled' : `could not be written: ${errorMessage(error)}`}`,
-        )
-      }
-    })()
+    // The Sonarr and Radarr writes and the notifications run together and go on after the scan unlocks. Each writer
+    // logs its own failure. The writers run one after the other, in this order, so no two writes overlap.
+    const arrWritten = runArrWriters(
+      [{ name: 'Status tags', write: dependencies.syncArrTags }],
+      config,
+      { items, outOfScope: loaded.outOfScope, results: committed, sourceErrors, tags: loaded.tags },
+      signal,
+    )
     const partial = Object.keys(sourceErrors)
     if (partial.length) log('WARNING', `Notifications skipped after partial scan: ${partial.join(', ')} unavailable`)
     // A skipped run leaves the last scan's notifications for the next scan to wait for.
@@ -511,7 +503,7 @@ async function performScan(
           }
         })()
     // Cancelling after the scan unlocks still stops them.
-    scan.afterScan({ tags: tagsWritten, notifications: notified })
+    scan.afterScan({ arrWrites: arrWritten, notifications: notified })
     const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
