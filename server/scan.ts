@@ -243,7 +243,7 @@ export interface ScanDependencies {
   onScanFinished?: (config: Config, results: ResultItem[]) => void
   /** Writes status tags back to Sonarr and Radarr when that is enabled; the first of the Sonarr and Radarr writers. */
   syncArrTags?: typeof syncArrTags
-  /** Unmonitors Best owned Sonarr seasons when that is enabled; written after the status tags. */
+  /** Unmonitors Best owned Sonarr seasons and Radarr movies when that is enabled; written after the status tags. */
   unmonitorBestOwned?: typeof unmonitorBestOwned
   /** Lets finished downloads learn from the new results whether they were imported. */
   settleImports?: typeof settleImports

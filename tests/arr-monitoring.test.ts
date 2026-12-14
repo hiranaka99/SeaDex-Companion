@@ -117,7 +117,10 @@ interface Call {
   body?: JsonObject
 }
 
-/** A fake Sonarr per host, answering series reads from `series` (by `host/id`) and accepting series writes. */
+/**
+ * A fake Sonarr or Radarr per host, answering series reads from `series` (by `host/id`) and accepting series and
+ * movie editor writes.
+ */
 function fakeSonarr(series: Record<string, JsonObject>, calls: Call[]) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -125,6 +128,7 @@ function fakeSonarr(series: Record<string, JsonObject>, calls: Call[]) {
     const body = init?.body ? (JSON.parse(String(init.body)) as JsonObject) : undefined
     calls.push({ method, route: `${url.host}${url.pathname}`, ...(body ? { body } : {}) })
     if (url.pathname === '/api') return Response.json({ current: 'v3' })
+    if (url.pathname === '/api/v3/movie/editor' && method === 'PUT') return Response.json([], { status: 202 })
     const id = /^\/api\/v3\/series\/(\d+)$/.exec(url.pathname)?.[1]
     const found = id && series[`${url.host}/${id}`]
     if (!found) return new Response('not found', { status: 404 })
@@ -375,4 +379,185 @@ test('a cancelled scan is passed on once every instance has settled', async () =
   await assert.rejects(() => withFetch(cancelled, () => unmonitorBestOwned(twoInstances(), bothLibraries())), {
     name: 'AbortError',
   })
+})
+
+/** The result of Radarr movie `id`, which reads Best owned unless `fields` say otherwise. */
+function movieResult(id: number, fields: SeasonFields = {}, instance?: string): ResultItem {
+  const library = instance ? `Radarr@${instance}` : 'Radarr'
+  return season(0, {
+    key: `${library}:${id}:0`,
+    library_key: `${library}:item${id}`,
+    ...(instance ? { instance, instance_name: 'Radarr 4K' } : {}),
+    arr: 'Radarr',
+    title: `Movie ${id}`,
+    ...fields,
+  })
+}
+
+/** Radarr movie `id` as a scan loads it, monitored unless said otherwise. */
+function movie(id: number, monitored = true, instance?: string): LocalItem {
+  return {
+    arr: 'Radarr',
+    ...(instance ? { instance, instance_name: 'Radarr 4K' } : {}),
+    id,
+    title: `Movie ${id}`,
+    seasons: { 0: { groups: ['Best'], size: 1, monitored } },
+  }
+}
+
+const radarrConfig = (changes: Partial<Config> = {}) =>
+  config({ sonarr_url: '', sonarr_key: '', radarr_url: 'http://radarr', radarr_key: 'key', ...changes })
+
+test('Best owned movies are unmonitored through the movie editor, and nothing else about them is written', async () => {
+  const calls: Call[] = []
+  const before = recentLog().lines.length
+  await withFetch(fakeSonarr({}, calls), () =>
+    unmonitorBestOwned(radarrConfig(), input([movie(3), movie(4)], [movieResult(3), movieResult(4)])),
+  )
+  assert.deepEqual(calls, [
+    { method: 'PUT', route: 'radarr/api/v3/movie/editor', body: { movieIds: [3, 4], monitored: false } },
+  ])
+  assert.deepEqual(
+    logSince(before)
+      .filter(line => line.includes('Unmonitored'))
+      .map(line => line.replace(/^.*\] /, '')),
+    ['Unmonitored Movie 3 in Radarr', 'Unmonitored Movie 4 in Radarr'],
+  )
+})
+
+test('a movie is left monitored unless it is Best owned, not Ignored and monitored', async () => {
+  const cases: [string, ResultItem, LocalItem][] = [
+    ['Upgrade available', movieResult(1, { status: 'upgrade', upgrade_available: true, parts: [{}] }), movie(1)],
+    [
+      'Not on SeaDex',
+      movieResult(2, { status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] }),
+      movie(2),
+    ],
+    ['Match needs review', movieResult(3, { match_status: 'unmatched', anilist_id: null }), movie(3)],
+    ['Best owned', movieResult(4, { excluded: true }), movie(4)],
+    ['Best owned', movieResult(5), movie(5, false)],
+    ['Best owned', movieResult(6), movie(6)],
+  ]
+  assert.deepEqual(
+    cases.map(([, result]) => seasonStatus(result).precise.label),
+    cases.map(([label]) => label),
+  )
+  const calls: Call[] = []
+  await withFetch(fakeSonarr({}, calls), () =>
+    unmonitorBestOwned(
+      radarrConfig(),
+      input(
+        cases.map(([, , item]) => item),
+        cases.map(([, result]) => result),
+      ),
+    ),
+  )
+  assert.deepEqual(
+    calls.map(call => call.body),
+    [{ movieIds: [6], monitored: false }],
+    'An Ignored movie and an unmonitored one are left alone too',
+  )
+})
+
+test('many movies are unmonitored in batches, as status tags are written', async () => {
+  const ids = Array.from({ length: 501 }, (_, index) => index + 1)
+  const calls: Call[] = []
+  await withFetch(fakeSonarr({}, calls), () =>
+    unmonitorBestOwned(
+      radarrConfig(),
+      input(
+        ids.map(id => movie(id)),
+        ids.map(id => movieResult(id)),
+      ),
+    ),
+  )
+  assert.deepEqual(
+    calls.map(call => (call.body!.movieIds as number[]).length),
+    [500, 1],
+  )
+})
+
+const sonarrAndRadarr = () =>
+  applyConfigUpdate(config({ radarr_url: 'http://radarr', radarr_key: 'key' }), {
+    arr_instances: [{ id: 'uhd4k', kind: 'radarr', name: 'Radarr 4K', url: 'http://radarr4k', key: 'second-key' }],
+  })
+const everyLibrary = () =>
+  input(
+    [show(10, { 1: {} }), movie(3), movie(3, true, 'uhd4k')],
+    [season(1), movieResult(3), movieResult(3, {}, 'uhd4k')],
+  )
+
+test('Sonarr and Radarr instances are written at the same time', async () => {
+  const calls: Call[] = []
+  const base = fakeSonarr({ 'sonarr/10': sonarrSeries(10, [1]) }, calls)
+  const waiting = new Map<string, number>()
+  let most = 0
+  const slow = (async (request: RequestInfo | URL, init?: RequestInit) => {
+    const host = new URL(String(request)).host
+    waiting.set(host, (waiting.get(host) || 0) + 1)
+    most = Math.max(most, [...waiting.values()].filter(Boolean).length)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    waiting.set(host, waiting.get(host)! - 1)
+    return base(request, init)
+  }) as typeof fetch
+  const before = recentLog().lines.length
+  await withFetch(slow, () => unmonitorBestOwned(sonarrAndRadarr(), everyLibrary()))
+  assert.equal(most, 3, 'Every instance is written together')
+  assert.deepEqual(
+    writes(calls)
+      .map(call => call.route)
+      .sort(),
+    ['radarr/api/v3/movie/editor', 'radarr4k/api/v3/movie/editor', 'sonarr/api/v3/series/10'],
+  )
+  assert.deepEqual(
+    logSince(before)
+      .filter(line => line.includes('Unmonitored'))
+      .map(line => line.replace(/^.*\] /, ''))
+      .sort(),
+    ['Unmonitored Frieren Season 1 in Sonarr', 'Unmonitored Movie 3 in Radarr', 'Unmonitored Movie 3 in Radarr 4K'],
+  )
+})
+
+test('a Radarr instance that failed its scan is skipped, and one that rejects a write does not stop the others', async () => {
+  const calls: Call[] = []
+  const base = fakeSonarr({ 'sonarr/10': sonarrSeries(10, [1]) }, calls)
+  await withFetch(base, () =>
+    unmonitorBestOwned(sonarrAndRadarr(), { ...everyLibrary(), sourceErrors: { 'Radarr 4K': 'HTTP 503' } }),
+  )
+  assert.deepEqual(
+    writes(calls)
+      .map(call => call.route)
+      .sort(),
+    ['radarr/api/v3/movie/editor', 'sonarr/api/v3/series/10'],
+    'Nothing is unmonitored on what a failed scan left out',
+  )
+
+  calls.length = 0
+  const rejecting = (async (request: RequestInfo | URL, init?: RequestInit) =>
+    new URL(String(request)).host === 'radarr'
+      ? new Response('nope', { status: 500 })
+      : base(request, init)) as typeof fetch
+  const before = recentLog().lines.length
+  await withFetch(rejecting, () => unmonitorBestOwned(sonarrAndRadarr(), everyLibrary()))
+  assert.deepEqual(
+    writes(calls)
+      .map(call => call.route)
+      .sort(),
+    ['radarr4k/api/v3/movie/editor', 'sonarr/api/v3/series/10'],
+    'Sonarr and Radarr 4K are still written',
+  )
+  const lines = logSince(before)
+  assert.ok(
+    lines.some(line =>
+      /\[WARNING\] Monitoring changes could not be written to Radarr: .*rejected PUT \/api\/v3\/movie\/editor/.test(
+        line,
+      ),
+    ),
+    'The rejecting instance is named in a warning',
+  )
+  assert.equal(
+    lines.some(line => line.includes('Unmonitored Movie 3 in Radarr') && !line.includes('4K')),
+    false,
+    'A rejected write is not logged as a change',
+  )
 })

@@ -157,7 +157,7 @@ export interface LocalSeason {
   groups_by_episode?: Record<string, number[]>
   sizes_by_episode?: Record<string, number>
   files?: LocalFile[]
-  /** Sonarr seasons only: whether Sonarr monitors the season. */
+  /** Whether Sonarr monitors the season, or Radarr the movie (stored as season 0). */
   monitored?: boolean
   /**
    * Sonarr seasons only: every episode Sonarr lists for the season has a file, unaired episodes included, as the

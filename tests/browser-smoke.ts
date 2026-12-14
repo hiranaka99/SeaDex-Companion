@@ -4663,6 +4663,10 @@ try {
       await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('next scan')`),
       'Unmonitoring says when it takes effect',
     )
+    assert.ok(
+      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('Radarr movie')`),
+      'Unmonitoring says it covers Radarr movies',
+    )
     await evaluate(`document.querySelector('[aria-labelledby="arr-unmonitor-best-label"]').click()`)
     await wait(`document.querySelector('input[name=arr_tag_best]')`)
     assert.equal(await evaluate(`document.querySelector('input[name=arr_tag_best]').placeholder`), 'seadex-best')
@@ -4724,7 +4728,7 @@ try {
       strict: false,
     })
     assert.deepEqual([scanSettings.arr_tags_enabled, scanSettings.arr_tag_best], [true, 'top-release'])
-    assert.equal(scanSettings.arr_unmonitor_best_owned, true, 'Unmonitoring Best owned seasons is saved')
+    assert.equal(scanSettings.arr_unmonitor_best_owned, true, 'Unmonitoring Best owned seasons and movies is saved')
     assert.equal(
       await evaluate(`document.querySelector('[id^="instance-"] input[type=password]').value`),
       '',

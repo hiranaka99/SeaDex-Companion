@@ -1,5 +1,5 @@
 import { api } from './http.js'
-import { arrWrite, type ArrWriteInput } from './arr-writes.js'
+import { ARR_EDIT_BATCH, arrWrite, type ArrWriteInput } from './arr-writes.js'
 import { log } from './logging.js'
 import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
@@ -21,7 +21,6 @@ export const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
   unlisted: 'arr_tag_unlisted',
   review: 'arr_tag_review',
 }
-const EDIT_BATCH = 500
 
 /**
  * Sonarr and Radarr tag whole titles, so the seasons of a title share one state. A match that
@@ -49,9 +48,9 @@ async function applyTag(
   applyTags: 'add' | 'remove',
 ): Promise<void> {
   const [path, field] = instance.kind === 'sonarr' ? ['series/editor', 'seriesIds'] : ['movie/editor', 'movieIds']
-  for (let start = 0; start < ids.length; start += EDIT_BATCH) {
+  for (let start = 0; start < ids.length; start += ARR_EDIT_BATCH) {
     await arrWrite(instance, `${base}/${path}`, 'PUT', {
-      [field]: ids.slice(start, start + EDIT_BATCH),
+      [field]: ids.slice(start, start + ARR_EDIT_BATCH),
       tags: [tagId],
       applyTags,
     })

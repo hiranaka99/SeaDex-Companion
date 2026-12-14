@@ -817,6 +817,30 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
   }
 })
 
+test('a Radarr movie carries its monitored flag, from the whole list and from reads by ID', async () => {
+  const routes = radarrRoutes('radarr', [movie(20, { monitored: true }), movie(21, { monitored: false }), movie(22)])
+  for (const scope of [{}, { radarrIds: [20, 21, 22] }]) {
+    const calls: string[] = []
+    const { items } = await withFetch(serveArr(routes, calls), () => loadLocalLibrary(radarr(DEFAULT_CONFIG), scope))
+    assert.deepEqual(
+      items.map(item => [item.id, item.seasons[0].monitored]),
+      [
+        [20, true],
+        [21, false],
+        [22, false],
+      ],
+      'A movie Radarr does not say it monitors reads as unmonitored',
+    )
+    assert.deepEqual(
+      calls.sort(),
+      scope.radarrIds
+        ? ['GET radarr/api/v3/movie/20', 'GET radarr/api/v3/movie/21', 'GET radarr/api/v3/movie/22']
+        : ['GET radarr/api/v3/movie'],
+      'No extra request',
+    )
+  }
+})
+
 test("a scan's status-tag sync reuses the tags its library load read", async () => {
   resetRuntimeForTests()
   const config = sonarr({

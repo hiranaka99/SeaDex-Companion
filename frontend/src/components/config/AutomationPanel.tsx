@@ -139,8 +139,8 @@ function AutomationPanel({
       <div className="border-t border-line pt-6">
         <ToggleRow
           id="arr-unmonitor-best"
-          label="Unmonitor Best owned seasons in Sonarr"
-          hint="Starting with the next scan, each Sonarr season that is Best owned and has a file for every episode is unmonitored, so Sonarr stops replacing its release. Seasons you mark Ignored and specials stay monitored; a season you monitor again is unmonitored at the next scan. Turning this off monitors nothing again."
+          label="Unmonitor Best owned seasons and movies"
+          hint="Starting with the next scan, each Sonarr season that is Best owned and has a file for every episode, and each Best owned Radarr movie, is unmonitored, so Sonarr and Radarr stop replacing its release. Seasons and movies you mark Ignored, and specials, stay monitored; one you monitor again is unmonitored at the next scan. Turning this off monitors nothing again."
           checked={!!draft.arr_unmonitor_best_owned}
           onChange={checked => set('arr_unmonitor_best_owned', checked)}
         />

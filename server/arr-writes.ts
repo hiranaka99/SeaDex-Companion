@@ -5,6 +5,9 @@ import type { InstanceTags, OutOfScopeItem } from './library.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
+/** The most titles one series or movie editor write names; a longer list goes in several writes. */
+export const ARR_EDIT_BATCH = 500
+
 /**
  * Sends one write to a Sonarr or Radarr instance with its API key, under the scan's cancellation and the request
  * timeout. A rejection names the instance, the method and the route; an answer without a JSON body reads as `{}`.
