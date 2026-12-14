@@ -77,13 +77,23 @@ async function load(app) {
   let response
   try {
     const query = app ? `?app=${encodeURIComponent(app)}` : ''
-    response = await fetch(`/v1/stats${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+    // Cloudflare Access answers an expired sign-in with a redirect to its login page. Followed, that redirect
+    // fails like a lost connection, so it is caught here and named instead.
+    response = await fetch(`/v1/stats${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      redirect: 'manual',
+    })
   } catch {
     document.body.classList.remove('loading')
     setStatus('Could not reach the usage server. Check the connection and reload.')
     return
   }
   document.body.classList.remove('loading')
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    setStatus('Your sign-in has expired. Reload the page to sign in again.')
+    return
+  }
   if (response.status === 401) {
     token = ''
     savedToken.clear()

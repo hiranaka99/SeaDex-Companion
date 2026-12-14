@@ -212,6 +212,7 @@ To set it up again from nothing, for example in another account:
 3. Open **Workers & Pages** in the Cloudflare dashboard once, so the account has a workers.dev subdomain; Cloudflare refuses cron triggers without one, although this Worker does not use it.
 4. `npx wrangler@4 deploy`. The hostname in `routes` must be on a domain in the same account, with no DNS record of that name yet; Cloudflare creates the record and its certificate.
 5. `npx wrangler@4 secret put STATS_TOKEN` with a long random value, such as the output of `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Without it, the stats route answers 404.
+6. In Cloudflare Zero Trust, put the hostname behind Access: a self-hosted application on `usage.hiranet.de` with an Allow policy for the people who may read the numbers, and public paths `/v1/reports` and `/v1/*/reports`, so installs can still send reports. Check it from outside: `POST /v1/reports` with an empty body must answer 400, and `/` and `/v1/stats` must redirect to the Access login.
 
 `wrangler.toml` turns Workers Logs off, so request headers and addresses are not recorded, and limits each address to 10 reports a minute; the address is only counted, never stored. A daily cron trigger deletes days and installs not seen for 400 days.
 
@@ -221,12 +222,14 @@ A server run from source (`npm run dev`, `npm start`) reports like any install o
 
 ### Reading the numbers
 
-Open [usage.hiranet.de](https://usage.hiranet.de) and enter the stats token; the page can remember it on that device. It shows the active installs, a 90-day chart, and, for installs active in the last 30 days, every field of the report, with an app switcher once there is more than one app. The page is `usage-worker/dashboard/`: plain HTML, CSS and JavaScript the Worker serves under a content security policy that allows only its own scripts, styles and data. It knows no app; everything it shows comes from the stats.
+Open [usage.hiranet.de](https://usage.hiranet.de), sign in through Cloudflare Access, and enter the stats token; the page can remember it on that device. It shows the active installs, a 90-day chart, and, for installs active in the last 30 days, every field of the report, with an app switcher once there is more than one app. The page is `usage-worker/dashboard/`: plain HTML, CSS and JavaScript the Worker serves under a content security policy that allows only its own scripts, styles and data. It knows no app; everything it shows comes from the stats. When the Access sign-in has expired, the page says so and asks for a reload, which leads to the sign-in.
 
-The same numbers come as JSON from the stats route, for the first app or the one `app` names:
+The same numbers come as JSON from the stats route, for the first app or the one `app` names. Access stands in front of it, so outside a signed-in browser the request also needs an Access service token (the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers) that a Service Auth policy on the application allows:
 
 ```bash
-curl -H "Authorization: Bearer $STATS_TOKEN" "https://usage.hiranet.de/v1/stats?app=seadex-companion"
+curl -H "Authorization: Bearer $STATS_TOKEN" \
+  -H "CF-Access-Client-Id: $ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $ACCESS_CLIENT_SECRET" \
+  "https://usage.hiranet.de/v1/stats?app=seadex-companion"
 ```
 
 The answer gives installs active today and in the last 7 and 30 days (by the Worker's UTC calendar day), installs seen in the last 400 days and those new in the last 30, the installs active on each of the last 90 days, and, for installs seen in the last 30 days, how many report each value of every field, as of their latest report. For anything else, query D1 directly with `npx wrangler@4 d1 execute seadex-companion-usage --remote --command "…"`: `installs.report` is the latest report as JSON, without its install ID, and `app` says which app it belongs to.
