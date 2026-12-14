@@ -27,7 +27,7 @@ import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './re
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
 import { liveChanged } from './live-changes.js'
-import type { ReleaseChange } from '../shared/contracts.js'
+import type { IgnoreKind, ReleaseChange } from '../shared/contracts.js'
 
 /** Signatures of the settings the saved results were computed under. */
 export interface ResultSettings {
@@ -101,7 +101,7 @@ interface ResultView {
   rules: UserRules
   changes: ChangeStore
   /** `ignoredFlags` of the result; null for a result no rule covers. */
-  ignored: boolean[] | null
+  ignored: (IgnoreKind | null)[] | null
   unseen: ReleaseChange[] | undefined
   value: ResultItem
 }
@@ -163,7 +163,7 @@ function resultView(result: ResultItem, rules: UserRules, changes: ChangeStore):
   return value
 }
 
-function sameFlags(a: boolean[] | null, b: boolean[] | null): boolean {
+function sameFlags(a: (IgnoreKind | null)[] | null, b: (IgnoreKind | null)[] | null): boolean {
   return a === b || (!!a && !!b && a.length === b.length && a.every((flag, index) => flag === b[index]))
 }
 

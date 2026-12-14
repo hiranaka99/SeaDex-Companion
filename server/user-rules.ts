@@ -4,12 +4,23 @@ import { changeStampedFile, readJson } from './persistence.js'
 import { stampedFile } from './file-version.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import type { LocalItem, ResultItem } from './types.js'
+import type { IgnoreKind } from '../shared/contracts.js'
+import { parseIgnoreTargets, type IgnoredTarget } from '../shared/ignore-targets.js'
 
 export interface UserRules {
   mappings: Record<string, number>
   season_mappings?: Record<string, number[]>
+  /** The rule keys (`exclusionRuleKey`) of every ignored season and part, whichever kind of ignore it is. */
   exclusions: string[]
+  /**
+   * The targets each ignore that lasts until its targets change was set against, by rule key; every other ignore
+   * lasts until it is restored. Left out when there is none, as in rules saved before ignores had a kind.
+   */
+  ignore_targets?: Record<string, IgnoredTarget[]>
 }
+
+/** An ignore rule as stored: its kind, and for an ignore until the targets change, the targets it was set against. */
+export type StoredIgnore = { kind: 'always' } | { kind: 'until_targets_change'; targets: IgnoredTarget[] }
 
 const EMPTY_USER_RULES: UserRules = { mappings: {}, exclusions: [] }
 
@@ -44,7 +55,34 @@ function parseUserRules(file: string): UserRules {
         Object.entries(stored.season_mappings).filter(([key, ids]) => key && validSeasonMappingIds(ids)),
       )
     : {}
-  return { mappings, season_mappings: seasonMappings, exclusions }
+  const ignoreTargets = isRecord(stored.ignore_targets)
+    ? keptIgnoreTargets(
+        exclusions,
+        Object.fromEntries(
+          Object.entries(stored.ignore_targets).flatMap(([key, value]) => {
+            const targets = parseIgnoreTargets(value)
+            return targets ? [[key, targets]] : []
+          }),
+        ),
+      )
+    : undefined
+  return {
+    mappings,
+    season_mappings: seasonMappings,
+    exclusions,
+    ...(ignoreTargets ? { ignore_targets: ignoreTargets } : {}),
+  }
+}
+
+/** The stored targets of the rules that still exist; undefined when none is left. */
+function keptIgnoreTargets(
+  exclusions: readonly string[],
+  targets: Record<string, IgnoredTarget[]> | undefined,
+): Record<string, IgnoredTarget[]> | undefined {
+  if (!targets) return undefined
+  const ruleKeys = new Set(exclusions)
+  const kept = Object.entries(targets).filter(([key, value]) => ruleKeys.has(key) && value.length)
+  return kept.length ? Object.fromEntries(kept) : undefined
 }
 
 /** Writes the rules, and keeps what was written as the rules the next read returns. */
@@ -63,10 +101,13 @@ function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RU
     file,
     current => {
       const rules = change(current)
+      const exclusions = [...new Set(rules.exclusions)].sort()
+      const ignoreTargets = keptIgnoreTargets(exclusions, rules.ignore_targets)
       const value: UserRules = {
         mappings: { ...rules.mappings },
         season_mappings: { ...rules.season_mappings },
-        exclusions: [...new Set(rules.exclusions)].sort(),
+        exclusions,
+        ...(ignoreTargets ? { ignore_targets: ignoreTargets } : {}),
       }
       return { value, result: undefined }
     },
@@ -108,22 +149,48 @@ function ignoreRuleSet(rules: UserRules): Set<string> {
   return ruleKeys
 }
 
-/**
- * What the rules ignore of one result: whether its season is ignored, then whether each of its part records is,
- * in order; null for a result of no library title, which no rule covers. Results with the same reading under two
- * sets of rules are given the same flags by `applyUserRulesToResults`.
- */
-export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): boolean[] | null {
-  if (!result.library_key) return null
-  const ruleKeys = ignoreRuleSet(rules)
-  const season = result.season || 0
-  const ignored = (label: string) => ruleKeys.has(exclusionRuleKey(result.library_key!, season, label))
-  return [ignored(''), ...(result.parts || []).map(part => ignored(part.label))]
+/** The kind of the ignore rule with this key, or null when there is no such rule. */
+function ruleKind(rules: UserRules, ruleKey: string): IgnoreKind | null {
+  if (!ignoreRuleSet(rules).has(ruleKey)) return null
+  return rules.ignore_targets?.[ruleKey] ? 'until_targets_change' : 'always'
 }
 
 /**
+ * The ignore rule on a season (`part` is `''`) or one of its parts, as stored; null when there is none. A rule that
+ * lasts until its targets change gives the targets it was set against, which `ignoreTargets` in
+ * `shared/ignore-targets.ts` reads from a result in the same shape, for `sameIgnoreTargets` to compare.
+ */
+export function ignoreRuleOf(
+  rules: UserRules,
+  libraryKey: string,
+  season: number | null,
+  part: string,
+): StoredIgnore | null {
+  const key = exclusionRuleKey(libraryKey, season, part)
+  const kind = ruleKind(rules, key)
+  if (!kind) return null
+  return kind === 'always' ? { kind } : { kind, targets: rules.ignore_targets![key] }
+}
+
+/**
+ * What the rules ignore of one result: the kind of ignore on its season, then on each of its part records, in
+ * order, null where none is; null for a result of no library title, which no rule covers. Results with the same
+ * reading under two sets of rules are given the same flags by `applyUserRulesToResults`.
+ */
+export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): (IgnoreKind | null)[] | null {
+  if (!result.library_key) return null
+  const season = result.season || 0
+  const kind = (label: string) => ruleKind(rules, exclusionRuleKey(result.library_key!, season, label))
+  return [kind(''), ...(result.parts || []).map(part => kind(part.label))]
+}
+
+/** `ignore_kind` as a read sets it: the kind, or nothing when not ignored. */
+const kindField = (kind: IgnoreKind | null) => (kind ? { ignore_kind: kind } : {})
+
+/**
  * The results with the user's ignore rules applied as they stand: `excluded` on a season the user ignored, and
- * `ignored` on every part a rule covers. A rule on the unnamed part is a rule on the whole season.
+ * `ignored` on every part a rule covers, each with the kind of ignore (`ignore_kind`). A rule on the unnamed part is
+ * a rule on the whole season.
  */
 export function applyUserRulesToResults<Result extends RuleScopedResult>(
   results: Result[],
@@ -132,11 +199,20 @@ export function applyUserRulesToResults<Result extends RuleScopedResult>(
   return results.map(result => {
     const flags = ignoredFlags(result, rules)
     if (!flags) return { ...result }
+    const { ignore_kind: _season, ...rest } = result as Result & { ignore_kind?: IgnoreKind }
     return {
-      ...result,
-      excluded: flags[0],
-      ...(result.parts ? { parts: result.parts.map((part, index) => ({ ...part, ignored: flags[index + 1] })) } : {}),
-    }
+      ...rest,
+      excluded: Boolean(flags[0]),
+      ...kindField(flags[0]),
+      ...(result.parts
+        ? {
+            parts: result.parts.map((part, index) => {
+              const { ignore_kind: _part, ...record } = part
+              return { ...record, ignored: Boolean(flags[index + 1]), ...kindField(flags[index + 1]) }
+            }),
+          }
+        : {}),
+    } as Result & { excluded?: boolean }
   })
 }
 
@@ -160,12 +236,26 @@ export function setSeasonMapping(libraryKey: string, season: number, anilistIds:
   })
 }
 
-/** Keeps a season or one of its cours out of bulk downloads and notifications, or brings it back. */
-export function setExclusion(libraryKey: string, season: number, part: string, excluded: boolean): Promise<void> {
+/**
+ * Ignores a season (`part` is `''`) or one of its parts, or restores it with `excluded` false. Given the targets it
+ * has now, the ignore lasts until its targets change; otherwise it lasts until it is restored. Setting either kind
+ * on an ignored season or part switches it, and the targets given replace any stored before.
+ */
+export function setExclusion(
+  libraryKey: string,
+  season: number,
+  part: string,
+  excluded: boolean,
+  targets?: readonly IgnoredTarget[],
+): Promise<void> {
+  const key = exclusionRuleKey(libraryKey, season, part)
   return changeUserRules(rules => {
     const exclusions = new Set(rules.exclusions)
-    if (excluded) exclusions.add(exclusionRuleKey(libraryKey, season, part))
-    else exclusions.delete(exclusionRuleKey(libraryKey, season, part))
-    return { ...rules, exclusions: [...exclusions] }
+    const ignoreTargets = { ...rules.ignore_targets }
+    delete ignoreTargets[key]
+    if (excluded) exclusions.add(key)
+    else exclusions.delete(key)
+    if (excluded && targets?.length) ignoreTargets[key] = [...targets]
+    return { ...rules, exclusions: [...exclusions], ignore_targets: ignoreTargets }
   })
 }
