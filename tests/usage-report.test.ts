@@ -11,6 +11,8 @@ import {
   type RunningFacts,
 } from '../server/usage-report.js'
 import { librarySizeBand, parseUsageReport, type UsageReport } from '../shared/usage-report.js'
+import { committedTitleCount } from '../server/current-results.js'
+import { seasonResult, seedResults } from './support/results.js'
 
 const ENDPOINT = 'https://usage.test/v1/reports'
 const INSTALL_ID = '0b5f8e8a-3c1d-4e2f-9a6b-7c8d9e0f1a2b'
@@ -96,6 +98,46 @@ describe('the usage report', () => {
     const report = buildUsageReport(config(), INSTALL_ID, { ...facts, arch: 'riscv64', platform: 'freebsd' })
     assert.equal(report.arch, 'other')
     assert.equal(report.platform, 'other')
+  })
+
+  test('counts titles as the library counts its cards, not one per season', async () => {
+    await seedResults([
+      seasonResult({
+        arr: 'Sonarr',
+        key: 'Sonarr:1:1',
+        library_key: 'Sonarr:1',
+        title: 'Show',
+        group_id: 10,
+        season: 1,
+      }),
+      seasonResult({
+        arr: 'Sonarr',
+        key: 'Sonarr:1:2',
+        library_key: 'Sonarr:1',
+        title: 'Show',
+        group_id: 10,
+        season: 2,
+      }),
+      seasonResult({
+        arr: 'Sonarr',
+        key: 'Sonarr:1:3',
+        library_key: 'Sonarr:1',
+        title: 'Show',
+        group_id: 10,
+        season: 3,
+      }),
+      seasonResult({
+        arr: 'Radarr',
+        key: 'Radarr:7:0',
+        library_key: 'Radarr:7',
+        title: 'Film',
+        group_id: 20,
+        season: 0,
+      }),
+    ])
+    assert.equal(committedTitleCount(), 2)
+    await seedResults([])
+    assert.equal(committedTitleCount(), 0)
   })
 
   test('is refused with a missing, extra or invalid field', () => {

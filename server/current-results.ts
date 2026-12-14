@@ -26,6 +26,7 @@ import { runRevision } from './run-revision.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
+import { resultGroupKey } from '../shared/ids.js'
 import { liveChanged } from './live-changes.js'
 import type { IgnoreKind, ReleaseChange } from '../shared/contracts.js'
 
@@ -193,6 +194,14 @@ export interface ScanResults {
   results(): ResultItem[]
   /** Commits the results as they are, already finished, like `commitResults`, once they are on disk. */
   commit(lastRun: string, settings?: ResultSettings): Promise<void>
+}
+
+/**
+ * How many titles the last finished scan found, counted as the library counts its cards: the seasons of one anime
+ * in one Sonarr or Radarr instance are one title. The results hold one entry per season, so their count is larger.
+ */
+export function committedTitleCount(): number {
+  return new Set((loadSaved()?.results ?? []).map(resultGroupKey)).size
 }
 
 /**

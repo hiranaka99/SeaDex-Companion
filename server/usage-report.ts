@@ -12,7 +12,7 @@ import {
   type UsageReport,
 } from '../shared/usage-report.js'
 import { readOnlyConfig } from './config.js'
-import { loadResultSettings } from './current-results.js'
+import { committedTitleCount } from './current-results.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
@@ -48,7 +48,7 @@ export interface RunningFacts {
   arch: string
   platform: string
   node_major: number
-  /** Titles the last finished scan found. */
+  /** Titles the last finished scan found, one per library card rather than one per season. */
   titles: number
 }
 
@@ -60,7 +60,7 @@ function runningFacts(): RunningFacts {
     arch: process.arch,
     platform: process.platform,
     node_major: Number(process.versions.node.split('.')[0]),
-    titles: loadResultSettings().count,
+    titles: committedTitleCount(),
   }
 }
 
