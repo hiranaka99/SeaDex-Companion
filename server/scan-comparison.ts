@@ -4,6 +4,7 @@ import { describeRegression, describeReleaseChanges } from '../shared/release-ch
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, sameGroup, unavailableParts } from '../shared/season-parts.js'
 import { seasonStatus } from '../shared/season-status.js'
+import type { IgnoreLapse } from './ignore-lapses.js'
 
 const titleKey = (title: string): string =>
   title
@@ -20,6 +21,8 @@ export interface SeasonComparison {
   releaseChanges: ReleaseChangeDetail[]
   /** How the season lost its best release through a library change. Always null in a baseline scan. */
   regression: ReleaseChangeDetail | null
+  /** Why each ignore on the season or one of its parts ended in this scan, one line each (`IgnoreLapse`). */
+  endedIgnores: string[]
 }
 
 /**
@@ -61,11 +64,13 @@ function titleIdentity(result: ResultItem): string {
  * `settingsChanged` says the results were judged under other assessment settings than the previous ones. Such
  * a baseline scan still lists each season's release changes, which history shows next to the status moves, but
  * finds no regressions: results judged under other settings say nothing about the library.
+ *
+ * `endedIgnores` are the ignores the scan ended because their targets changed, each on one of the current seasons.
  */
 export function compareScans(
   previous: ResultItem[],
   current: ResultItem[],
-  options: { settingsChanged?: boolean } = {},
+  options: { settingsChanged?: boolean; endedIgnores?: readonly Pick<IgnoreLapse, 'season' | 'description'>[] } = {},
 ): ScanComparison {
   const firstScan = previous.length === 0
   const baseline = firstScan || options.settingsChanged === true
@@ -79,16 +84,21 @@ export function compareScans(
     for (const result of results)
       byTitle.set(titleIdentity(result), [...(byTitle.get(titleIdentity(result)) || []), result])
   }
+  const endedIgnores = new Map<ResultItem, string[]>()
+  for (const { season, description } of options.endedIgnores ?? [])
+    endedIgnores.set(season, [...(endedIgnores.get(season) ?? []), description])
   const matched = new Set<ResultItem>()
   const seasons = current.map((result): SeasonComparison => {
     const old = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
-    if (!old) return { current: result, previous: null, releaseChanges: [], regression: null }
+    const ended = endedIgnores.get(result) ?? []
+    if (!old) return { current: result, previous: null, releaseChanges: [], regression: null, endedIgnores: ended }
     matched.add(old)
     return {
       current: result,
       previous: old,
       releaseChanges: describeReleaseChanges(old, result),
       regression: baseline ? null : describeRegression(old, result),
+      endedIgnores: ended,
     }
   })
   const byCurrent = new Map(seasons.map(season => [resultIdentity(season.current), season]))
