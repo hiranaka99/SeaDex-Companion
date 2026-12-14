@@ -23,11 +23,12 @@ export function nextScheduledTime(schedule: ScanSchedule, after: number): number
 export type ScanProgress = Omit<ScanState, 'running'>
 
 /**
- * A scan's status tags and notifications, which go on after it unlocks. The next scan waits for them, so its own tag
- * writes and notifications never overlap them.
+ * A scan's Sonarr and Radarr writes (status tags first) and its notifications, which go on after it unlocks. The next
+ * scan waits for them, so its own writes and notifications never overlap them.
  */
 export interface PostScanWork {
-  tags: Promise<void>
+  /** The Sonarr and Radarr writes step, which runs its writers one after the other. */
+  arrWrites: Promise<void>
   notifications: Promise<void>
 }
 
@@ -39,9 +40,9 @@ export interface AdmittedScan {
   readonly before: ScanProgress
   /** Changes what the status shows of the scan, and sends a status event. A function of its own, bound to the scan. */
   readonly report: (values: Partial<ScanProgress>) => void
-  /** The last scan's status tags and notifications, which this scan waits for. */
+  /** The last scan's Sonarr and Radarr writes and notifications, which this scan waits for. */
   readonly previousPostScan: PostScanWork
-  /** Hands over this scan's status tags and notifications; cancelling still stops them once the scan unlocked. */
+  /** Hands over this scan's Sonarr and Radarr writes and notifications; cancelling stops them after it unlocks. */
   afterScan(work: PostScanWork): void
 }
 
@@ -57,7 +58,7 @@ export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
  * are idle. Every change to what `statusFields` reports sends a status event (`liveChanged('status')`).
  *
  * Two questions tell whether scans are in the way, and callers ask the one they need by name: `scanning` (a scan
- * holds the lock, so what it reads must not change) and `idle` (no scan runs and no scan's status tags or
+ * holds the lock, so what it reads must not change) and `idle` (no scan runs and no scan's Sonarr and Radarr writes or
  * notifications are in flight). The scans are **busy** whenever they are not idle.
  *
  * The queue's precedence: a manual scan is refused while a scan runs, and otherwise empties the queue and drops a
@@ -74,13 +75,13 @@ export interface ScanCoordinator {
   /** True while an admitted scan runs. */
   scanning(): boolean
   /**
-   * Whether the scans are idle: resolves true once no scan runs and no scan's status tags or notifications are in
-   * flight, or false as soon as a scan is found running, before or after the wait. The scans are **busy** while this
-   * is false. Work that must not overlap a scan's writes to Sonarr, Radarr or Discord, or that ends the process, waits
-   * for it; work that only must not change what a running scan reads asks `scanning` instead.
+   * Whether the scans are idle: resolves true once no scan runs and no scan's Sonarr and Radarr writes or
+   * notifications are in flight, or false as soon as a scan is found running, before or after the wait. The scans are
+   * **busy** while this is false. Work that must not overlap a scan's writes to Sonarr, Radarr or Discord, or that
+   * ends the process, waits for it; work that only must not change what a running scan reads asks `scanning` instead.
    */
   idle(): Promise<boolean>
-  /** Resolves once the last scan's status tags and notifications are done. */
+  /** Resolves once the last scan's Sonarr and Radarr writes and notifications are done. */
   postScanSettled(): Promise<void>
   /**
    * Admits `work`, a scan, unless one already runs: then null. The scan holds the lock until `work` settles, and its
@@ -88,8 +89,8 @@ export interface ScanCoordinator {
    */
   admit(work: (scan: AdmittedScan) => Promise<void>): Promise<void> | null
   /**
-   * Cancels the running scan, or, when none runs, the last scan's status tags and notifications that go on after it
-   * unlocked. False when there is nothing left to cancel.
+   * Cancels the running scan, or, when none runs, the last scan's Sonarr and Radarr writes and notifications that go
+   * on after it unlocked. False when there is nothing left to cancel.
    */
   cancel(): boolean
   /**
@@ -138,8 +139,8 @@ const seconds = () => Date.now() / 1000
 function buildScanCoordinator(): ScanCoordinator {
   let progress: ScanProgress = { ...IDLE }
   let active: AbortController | null = null
-  let postScan: PostScanWork = { tags: Promise.resolve(), notifications: Promise.resolve() }
-  /** The controller of the last scan while its status tags and notifications still run after it unlocked. */
+  let postScan: PostScanWork = { arrWrites: Promise.resolve(), notifications: Promise.resolve() }
+  /** The controller of the last scan while its Sonarr and Radarr writes or notifications run after it unlocked. */
   let postScanController: AbortController | null = null
 
   const queue: {
@@ -269,13 +270,13 @@ function buildScanCoordinator(): ScanCoordinator {
       for (;;) {
         if (active) return false
         const work = postScan
-        await Promise.all([work.tags, work.notifications])
-        // A whole scan may have run during the wait: its own status tags and notifications are waited for in turn.
+        await Promise.all([work.arrWrites, work.notifications])
+        // A whole scan may have run during the wait: its own post-scan work is waited for in turn.
         if (work === postScan && !active) return true
       }
     },
     async postScanSettled() {
-      await Promise.all([postScan.tags, postScan.notifications])
+      await Promise.all([postScan.arrWrites, postScan.notifications])
     },
     admit(work) {
       if (active) return null
@@ -290,7 +291,7 @@ function buildScanCoordinator(): ScanCoordinator {
         afterScan(work) {
           postScan = work
           postScanController = controller
-          void Promise.all([work.tags, work.notifications]).finally(() => {
+          void Promise.all([work.arrWrites, work.notifications]).finally(() => {
             if (postScanController === controller) postScanController = null
           })
         },

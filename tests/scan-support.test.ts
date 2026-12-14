@@ -629,8 +629,10 @@ describe('Sonarr and Radarr URL normalization', () => {
         missing_episode_count: 12,
         groups_by_episode: {},
         sizes_by_episode: {},
+        monitored: false,
+        every_episode_has_file: false,
       })
-      assert.deepEqual(items[1].seasons[0], { groups: [], size: 0 })
+      assert.deepEqual(items[1].seasons[0], { groups: [], size: 0, monitored: false })
     } finally {
       globalThis.fetch = originalFetch
     }

@@ -46,6 +46,7 @@ export const DEFAULT_CONFIG: Config = {
   verify_release_files: true,
   arr_tags_enabled: false,
   ...DEFAULT_ARR_TAGS,
+  arr_unmonitor_best_owned: false,
   qbittorrent_url: '',
   qbittorrent_user: '',
   qbittorrent_pass: '',
@@ -345,6 +346,7 @@ export function applyConfigUpdate(config: Config, input: unknown): Config {
     'prowlarr_background_search',
     'verify_release_files',
     'arr_tags_enabled',
+    'arr_unmonitor_best_owned',
   ] as const) {
     if (key in data) {
       if (typeof data[key] !== 'boolean') throw new Error(`${key} must be a boolean`)

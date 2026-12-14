@@ -771,6 +771,76 @@ test('a library load reads titles and scope tags at the same time and returns th
   }
 })
 
+test("a Sonarr season carries its monitored flag and whether every episode has a file, from the series' statistics", async () => {
+  const show = series(10, 'Airing Anime', {
+    seasons: [
+      { seasonNumber: 0, monitored: false, statistics: { episodeFileCount: 0, totalEpisodeCount: 1 } },
+      { seasonNumber: 1, monitored: true, statistics: { episodeFileCount: 2, totalEpisodeCount: 2, sizeOnDisk: 9 } },
+      // The third episode has not aired, so it has no file yet.
+      { seasonNumber: 2, monitored: false, statistics: { episodeFileCount: 2, totalEpisodeCount: 3, sizeOnDisk: 9 } },
+      // Statistics an older Sonarr leaves out say nothing of the files.
+      { seasonNumber: 3, monitored: true },
+    ],
+  })
+  const withFile = (season: number, episode: number, fileId: number) => ({
+    seasonNumber: season,
+    episodeNumber: episode,
+    episodeFileId: fileId,
+    episodeFile: { id: fileId, size: 100, releaseGroup: 'Group' },
+    airDate: aired,
+  })
+  const routes = {
+    ...sonarrRoutes('sonarr', [show, series(11, 'Other Anime')]),
+    'sonarr/api/v3/episode?seriesId=10&includeEpisodeFile=true': [
+      withFile(1, 1, 1),
+      withFile(1, 2, 2),
+      withFile(2, 1, 3),
+      withFile(2, 2, 4),
+      { seasonNumber: 2, episodeNumber: 3, episodeFileId: 0, airDate: '2999-01-01T00:00:00Z' },
+      withFile(3, 1, 5),
+    ],
+  }
+  // The whole series list, then the series read by its ID.
+  for (const scope of [{}, { sonarrIds: [10] }]) {
+    const calls: string[] = []
+    const { items } = await withFetch(serveArr(routes, calls), () => loadLocalLibrary(sonarr(), scope))
+    const seasons = items.find(item => item.id === 10)!.seasons
+    assert.deepEqual(
+      Object.entries(seasons).map(([number, season]) => [number, season.monitored, season.every_episode_has_file]),
+      [
+        ['1', true, true],
+        ['2', false, false],
+        ['3', true, false],
+      ],
+    )
+    assert.equal(calls.filter(call => call.includes('/episode')).length, scope.sonarrIds ? 1 : 2, 'No extra request')
+  }
+})
+
+test('a Radarr movie carries its monitored flag, from the whole list and from reads by ID', async () => {
+  const routes = radarrRoutes('radarr', [movie(20, { monitored: true }), movie(21, { monitored: false }), movie(22)])
+  for (const scope of [{}, { radarrIds: [20, 21, 22] }]) {
+    const calls: string[] = []
+    const { items } = await withFetch(serveArr(routes, calls), () => loadLocalLibrary(radarr(DEFAULT_CONFIG), scope))
+    assert.deepEqual(
+      items.map(item => [item.id, item.seasons[0].monitored]),
+      [
+        [20, true],
+        [21, false],
+        [22, false],
+      ],
+      'A movie Radarr does not say it monitors reads as unmonitored',
+    )
+    assert.deepEqual(
+      calls.sort(),
+      scope.radarrIds
+        ? ['GET radarr/api/v3/movie/20', 'GET radarr/api/v3/movie/21', 'GET radarr/api/v3/movie/22']
+        : ['GET radarr/api/v3/movie'],
+      'No extra request',
+    )
+  }
+})
+
 test("a scan's status-tag sync reuses the tags its library load read", async () => {
   resetRuntimeForTests()
   const config = sonarr({
