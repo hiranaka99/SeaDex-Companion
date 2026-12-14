@@ -8,6 +8,7 @@ import { seasonParts, type SeasonPart, type UnavailablePart } from '../../shared
 import {
   partStatus,
   seasonStatus,
+  STATUS_LABEL,
   type PartKind,
   type PreciseKind,
   type Reading,
@@ -133,6 +134,13 @@ const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; u
   },
 }
 
+/**
+ * The precise reading of a season or part whose upgrade the user ignored: it still says that a better release exists,
+ * in the ignored tone, so nothing opens it for a decision.
+ */
+const ignoredReading = (precise: Reading<PreciseKind>, ignored: boolean): Reading<PreciseKind> =>
+  ignored && precise.kind === 'upgrade' ? { kind: 'ignored', label: `${STATUS_LABEL.upgrade} · ignored` } : precise
+
 /** SeaDex's notes, where it gives any: `-` says it has none. */
 const notesOf = (notes: string | null | undefined): string | null => (notes && notes !== '-' ? notes : null)
 
@@ -184,11 +192,12 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
   return {
     badge: badgeSummary(season, parts, status),
     name,
-    reading: status.precise,
+    reading: ignoredReading(status.precise, status.upgradeIgnored),
     split,
     ownedByPart: split && Boolean(season.precise_part_ownership),
     namedParts: named.map(part => {
-      const reading = partStatus(season, part).precise
+      const partReading = partStatus(season, part)
+      const reading = ignoredReading(partReading.precise, partReading.kind === 'ignored')
       const unavailable = partUnavailable(season, part)
       return {
         key: part.key,

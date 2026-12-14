@@ -3,7 +3,7 @@
 // its Release details, which lay it out and derive nothing; GLOSSARY.md names what it reads (Title status, Season
 // status, Upgrade available).
 
-import { seasonStatus, type PreciseKind } from '../../shared/season-status.js'
+import { seasonStatus, upgradeWanted, type PreciseKind } from '../../shared/season-status.js'
 import { releaseOverview } from './release-status.js'
 import type { GroupedCard, ResultItem } from './types.js'
 import { cardSizeDelta, formatBytes } from './utils.js'
@@ -31,7 +31,7 @@ export interface TitleSummary {
   missingEpisodes: number
   /** How much the title's size on disk changes if its upgrades are taken. */
   sizeDelta: number | null
-  /** Seasons with an upgrade available. */
+  /** Seasons with an upgrade available that the user has not ignored. */
   upgradableSeasons: number
   /** The summary's button; null where the title has nothing to walk, or its only season already opens below. */
   walk: TitleWalk | null
@@ -51,8 +51,9 @@ export function titleSummary(group: GroupedCard): TitleSummary {
   const unit = arr === 'Radarr' ? 'movie' : 'season'
   const indexesWhere = (keep: (index: number) => boolean) => seasons.map((_, index) => index).filter(keep)
   const reviewTargets = indexesWhere(index => statuses[index].precise.kind === 'review')
+  // An upgrade the user ignored waits on no decision.
   const upgradeTargets = indexesWhere(
-    index => statuses[index].upgradeAvailable && statuses[index].precise.kind !== 'review',
+    index => upgradeWanted(statuses[index]) && statuses[index].precise.kind !== 'review',
   )
   const coverageTargets = indexesWhere(index => statuses[index].precise.kind === overview.kind)
   const single = seasons.length === 1
@@ -97,7 +98,7 @@ export function titleSummary(group: GroupedCard): TitleSummary {
     facts,
     missingEpisodes,
     sizeDelta,
-    upgradableSeasons: statuses.filter(status => status.upgradeAvailable).length,
+    upgradableSeasons: statuses.filter(upgradeWanted).length,
     // A title's only season already opens below the summary; its walk lands on the release to send.
     walk: walk && (!single || singleUpgrade) ? { ...walk, landing: singleUpgrade ? 'recommended' : 'season' } : null,
     openSeasons: indexesWhere(index => single || decisions.has(index)),

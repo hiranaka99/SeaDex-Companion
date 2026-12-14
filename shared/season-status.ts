@@ -86,6 +86,13 @@ export const STATUS_LABEL: Record<StatusKind, string> = {
 export const upgradeAvailable = (season: { status?: string; upgrade_available?: boolean }): boolean =>
   season.status === 'upgrade' || (season.status === 'partial' && season.upgrade_available === true)
 
+/**
+ * The season has an upgrade available that the user has not ignored: what the library's counts and walks of upgrades
+ * ask, where `upgradeAvailable` is the fact about SeaDex and the library.
+ */
+export const upgradeWanted = (status: Pick<SeasonStatus, 'upgradeAvailable' | 'upgradeIgnored'>): boolean =>
+  status.upgradeAvailable && !status.upgradeIgnored
+
 /** The season's kind: an unconfirmed match needs review, and a season SeaDex lists no releases for is missing. */
 function seasonKind(season: StatusSource): StatusKind {
   if (isUnmatched(season)) return 'review'
@@ -289,7 +296,7 @@ export function titleStatus(seasons: readonly StatusSource[]): TitleStatus {
   return {
     kind,
     label: kind === 'missing' && reason && others.length === 0 ? UNAVAILABLE[reason] : STATUS_LABEL[kind],
-    upgradeAvailable: counted.some(status => status.upgradeAvailable && !status.upgradeIgnored),
+    upgradeAvailable: counted.some(upgradeWanted),
   }
 }
 

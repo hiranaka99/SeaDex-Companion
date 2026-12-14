@@ -263,6 +263,11 @@ describe('titles whose upgrades are ignored', () => {
     assert.deepEqual(view('ignored').titles, [['Horimiya: The Missing Pieces', 'ignored']])
   })
 
+  test('promise no size change for an upgrade the user ignored', () => {
+    const sizes = Object.fromEntries(library.map(({ group, sizeDelta }) => [group.title, sizeDelta]))
+    assert.deepEqual(sizes, { Akira: 600, 'To LOVE-Ru': 0, 'Horimiya: The Missing Pieces': 0, Berserk: 0 })
+  })
+
   test('the Ignored filter survives the URL round trip', () => {
     const filters = { ...DEFAULT_LIBRARY_FILTERS, statusFilter: 'ignored' as const }
     assert.deepEqual(parseLibraryFilters(libraryFiltersHash(filters)), filters)

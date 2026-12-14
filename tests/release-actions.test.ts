@@ -388,6 +388,21 @@ test('a public torrent release sends the whole release to qBittorrent and is the
   })
 })
 
+test('a single review can still send a release of an ignored season or part', async () => {
+  const settings = config('torrent_only')
+  const ignoredSeason = seasonResult({ ...season([publicRelease]), excluded: true, parts: [{ ignored: true }] })
+  assert.equal((await verdictFor(settings, ignoredSeason)).enabled, true)
+
+  const ignoredCour = seasonResult({
+    ...season([
+      { ...publicRelease, part: 'Cour 1' },
+      { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2', info_hashes: ['c'.repeat(40)] },
+    ]),
+    parts: [{ key: 'Cour 1' }, { key: 'Cour 2', ignored: true }],
+  })
+  assert.equal((await verdictFor(settings, ignoredCour, undefined, 1)).enabled, true)
+})
+
 test('a release names the category of the instance it came from, or that it has none', async () => {
   const settings = config('choose', {
     sabnzbd_sonarr_category: 'anime-nzb',
@@ -1639,6 +1654,39 @@ test("an ignored season's chip reads Ignored where it would read Upgrade availab
   assert.deepEqual(ignoredSeason.badge.segments, [{ kind: 'ignored', label: 'Ignored' }])
 })
 
+test('Release details still say a better release exists for an ignored season or part', () => {
+  const ignoredUpgrade = { kind: 'ignored', label: 'Upgrade available · ignored' }
+  const ignoredSeason = summariesOf([
+    seasonResult({ ...season([publicRelease]), excluded: true, parts: [{ ignored: true }] }),
+  ]).show
+  assert.deepEqual(ignoredSeason.reading, ignoredUpgrade)
+
+  const ignoredCour = summariesOf([
+    twoParts({}, [
+      { key: 'Cour 1', holders: ['Other'] },
+      { key: 'Cour 2', ignored: true },
+    ]),
+  ]).show
+  assert.deepEqual(ignoredCour.reading, { kind: 'upgrade', label: 'Upgrade available' }, 'Cour 1 is still wanted')
+  assert.deepEqual(
+    ignoredCour.namedParts.map(({ name, reading, needsAction }) => [name, reading, needsAction]),
+    [
+      ['Cour 1', { kind: 'upgrade', label: 'Upgrade available' }, true],
+      ['Cour 2', ignoredUpgrade, false],
+    ],
+    'Review upgrade opens only the cour still wanted',
+  )
+})
+
+test('an ignored upgrade only a private tracker has still says it is sent by hand', async () => {
+  const manualOnly = async (fields: SeasonFields) => {
+    const { card } = await openCard(config('torrent_only'), [seasonResult({ ...season([privateRelease]), ...fields })])
+    return card.getSnapshot().details!.seasons.show.manualOnly.season
+  }
+  assert.equal(await manualOnly({}), true)
+  assert.equal(await manualOnly({ excluded: true, parts: [{ ignored: true }] }), true)
+})
+
 test("an open season's view carries its summary: its own reading and each part's, with the files found of it", async () => {
   const { card } = await openCard(config('torrent_only'), [twoParts()])
   const { summary } = card.getSnapshot().details!.seasons.show
@@ -1974,6 +2022,43 @@ test("a title's only season opens with Details; its walk lands on the release to
   assert.deepEqual(owned.openSeasons, [0])
   assert.equal(titleOf([seasonNo(1, { match_status: 'unmatched' })]).walk, null)
   assert.equal(titleOf([bestOwned(1), bestOwned(2)]).walk, null, 'A title best owned throughout has nothing to walk')
+})
+
+test('Review upgrade walks only the seasons whose upgrade is not ignored', () => {
+  const ignored = (n: number) => seasonNo(n, { excluded: true, parts: [{ ignored: true }] })
+  const title = titleOf([ignored(1), seasonNo(2), bestOwned(3)])
+  assert.deepEqual(title.walk, { kind: 'upgrade', label: 'Review upgrade', targets: [1], landing: 'season' })
+  assert.equal(title.upgradableSeasons, 1, 'The card counts only the upgrade still wanted')
+  assert.deepEqual(title.openSeasons, [1], 'The ignored season waits on no decision')
+
+  assert.equal(titleOf([ignored(1), bestOwned(2)]).walk, null, 'A title whose only upgrade is ignored has no walk')
+  assert.equal(titleOf([ignored(1), bestOwned(2)]).upgradableSeasons, 0)
+  assert.equal(titleOf([ignored(1)]).walk, null, 'Nor does one whose only season is ignored')
+})
+
+test('the headline leaves ignored upgrades out, as the card does', () => {
+  const ignored = (n: number, fields: SeasonFields = {}) =>
+    seasonNo(n, { excluded: true, parts: [{ ignored: true }], ...fields })
+  // To LOVE-Ru: S01 ignored, S02–S04 best owned.
+  const toLoveRu = titleOf([ignored(1), bestOwned(2), bestOwned(3), bestOwned(4)])
+  assert.deepEqual(toLoveRu.overview, { kind: 'best', title: 'Best releases owned for 3 seasons' })
+  assert.equal(toLoveRu.facts, '1 ignored', 'No size change is promised for an upgrade the user declined')
+
+  const mixed = titleOf([ignored(1), seasonNo(2), bestOwned(3)])
+  assert.deepEqual(mixed.overview, { kind: 'upgrade', title: '1 season can be upgraded' })
+  assert.equal(mixed.facts, '+1000 B if upgraded · 1 best owned · 1 ignored')
+
+  // Horimiya: The Missing Pieces: its only season ignored.
+  assert.deepEqual(titleOf([ignored(1)]).overview, { kind: 'ignored', title: 'Upgrade ignored' })
+  assert.deepEqual(titleOf([ignored(1), ignored(2)]).overview, {
+    kind: 'ignored',
+    title: 'Upgrades ignored for all 2 seasons',
+  })
+  assert.deepEqual(
+    titleOf([ignored(1, { missing_episode_count: 2 })]).overview,
+    { kind: 'incomplete', title: 'Your library has missing episodes' },
+    'Missing episodes still ask for attention',
+  )
 })
 
 test("a title's summary is built once for its seasons, and again only when they change", async () => {
