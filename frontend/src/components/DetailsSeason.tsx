@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import type { IgnoreKind } from '../../../shared/contracts'
+import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../../shared/ignore-kinds'
 import type { ResultItem } from '../types'
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
@@ -51,15 +52,11 @@ function SummaryLinkAnchor({ link }: { link: SummaryLink }) {
   )
 }
 
-/** What an ignore of this kind reads as, in the control and the season's and part's notes. */
-const ignoredNote = (kind: IgnoreKind | null) =>
-  kind === 'until_targets_change' ? 'Ignored until SeaDex changes' : 'Ignored'
+/** What an ignore of this kind reads as, in the season's and part's notes. */
+const ignoredNote = (kind: IgnoreKind | null) => IGNORE_KIND_LABELS[ignoreKindOf(kind)].note
 
 /** The two kinds of ignore, in the order the control offers them. */
-const IGNORE_CHOICES: { kind: IgnoreKind; text: string }[] = [
-  { kind: 'until_targets_change', text: 'Ignore until SeaDex changes' },
-  { kind: 'always', text: 'Ignore always' },
-]
+const IGNORE_CHOICES: readonly IgnoreKind[] = ['until_targets_change', 'always']
 
 /**
  * The ignore control of a season or a part: a button naming the ignore that is set, or offering one, which opens its
@@ -81,6 +78,7 @@ function IgnoreControl({
 }) {
   const [open, setOpen] = useState(false)
   const choicesId = useId()
+  const noTargetId = useId()
   const toggle = useRef<HTMLButtonElement>(null)
   const choose = (kind: IgnoreKind | null) => {
     setOpen(false)
@@ -110,28 +108,24 @@ function IgnoreControl({
         onClick={() => setOpen(!open)}
       >
         <Icon name="ban" size={15} />
-        {!rule.ignored
-          ? `Ignore ${name}`
-          : rule.kind === 'until_targets_change'
-            ? `${name} ignored until SeaDex changes`
-            : `${name} ignored`}
+        {rule.ignored ? `${name} ${IGNORE_KIND_LABELS[ignoreKindOf(rule.kind)].ignored}` : `Ignore ${name}`}
         <Icon name="chevron-right" size={14} className={cx('transition-transform', open && 'rotate-90')} />
       </button>
       {open && (
         <span id={choicesId} role="group" aria-label={`Ignore ${name}`} className="contents">
-          {IGNORE_CHOICES.map(choice => {
-            const unavailable = choice.kind === 'until_targets_change' && !rule.waitable
+          {IGNORE_CHOICES.map(kind => {
+            const unavailable = kind === 'until_targets_change' && !rule.waitable
             return (
               <button
-                key={choice.kind}
+                key={kind}
                 type="button"
                 className={choiceClass}
-                aria-pressed={rule.kind === choice.kind}
-                title={unavailable ? 'SeaDex lists no target here to wait on a change of' : undefined}
-                disabled={busy || unavailable || rule.kind === choice.kind}
-                onClick={() => choose(choice.kind)}
+                aria-pressed={rule.kind === kind}
+                aria-describedby={unavailable ? noTargetId : undefined}
+                disabled={busy || unavailable || rule.kind === kind}
+                onClick={() => choose(kind)}
               >
-                {choice.text}
+                {IGNORE_KIND_LABELS[kind].choice}
               </button>
             )
           })}
@@ -139,6 +133,11 @@ function IgnoreControl({
             <button type="button" className={choiceClass} disabled={busy} onClick={() => choose(null)}>
               Restore
             </button>
+          )}
+          {!rule.waitable && (
+            <span id={noTargetId} className="text-xs text-muted">
+              SeaDex lists no target here to wait on a change of.
+            </span>
           )}
         </span>
       )}

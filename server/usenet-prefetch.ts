@@ -121,7 +121,9 @@ export function usenetSearchSweepEligible(config: Config): boolean {
 
 /**
  * Results the user is most likely to download from are checked first: seasons not or partly on SeaDex, then upgrades,
- * and owned best releases last. A partial season with an upgrade available is checked with the partial ones.
+ * and owned best releases last. A partial season with an upgrade available is checked with the partial ones. A season
+ * that reads Ignored is placed with the upgrades it would otherwise be, though the releases of its ignored parts are
+ * left out of the sweep anyway (`prefetchPlan`).
  */
 const STATUS_PRIORITY: Record<StatusKind, number> = {
   missing: 0,

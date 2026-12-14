@@ -708,8 +708,24 @@ describe('ignored seasons and parts', () => {
     )
   })
 
-  test('an ignored season partly on SeaDex with an upgrade reads ignored', () => {
-    assert.equal(seasonStatus(partlyListed({ excluded: true })).kind, 'ignored')
+  test('an ignored season partly on SeaDex with an upgrade reads as when only its listed part is ignored', () => {
+    const reading = (result: ResultItem) => {
+      const status = seasonStatus(result)
+      return {
+        kind: status.kind,
+        label: status.label,
+        unavailable: status.unavailable,
+        upgradeIgnored: status.upgradeIgnored,
+      }
+    }
+    assert.deepEqual(reading(partlyListed({ excluded: true })), reading(partlyListed({}, { ignored: true })))
+    assert.equal(reading(partlyListed({ excluded: true })).label, 'Outside your preferences')
+  })
+
+  test('an ignored season reads as its parts without an upgrade, as when only its parts with one are ignored', () => {
+    const result = { ...cours({ settled: true }, {}), excluded: true }
+    assert.deepEqual(seasonReading(result), seasonReading(cours({ settled: true }, { ignored: true })))
+    assert.equal(seasonReading(result).kind, 'best')
   })
 
   const partReadings = (result: ResultItem) =>

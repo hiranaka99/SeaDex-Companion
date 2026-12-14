@@ -1,4 +1,5 @@
 import type { IgnoreKind } from '../../shared/contracts.js'
+import { ignoreKindOf } from '../../shared/ignore-kinds.js'
 import type { ResultItem } from './types.js'
 
 /** An ignore rule as the library sets it: one season, or one of its parts, ignored or restored. */
@@ -21,7 +22,7 @@ export interface IgnoreRule {
  */
 export function withIgnoreRule(results: ResultItem[], rule: IgnoreRule): ResultItem[] {
   const season = rule.season || 0
-  const kind = rule.ignored ? (rule.kind ?? 'always') : undefined
+  const kind = rule.ignored ? ignoreKindOf(rule.kind) : undefined
   /** The flag and kind a covered record takes, or null when it already has them. */
   const covered = <R extends { ignore_kind?: IgnoreKind }>(record: R, flag: boolean | undefined, field: keyof R) => {
     if (flag === rule.ignored && record.ignore_kind === kind) return null

@@ -8,8 +8,8 @@ import { beginScanResults, committedResults, discardScanResults, loadResultSetti
 import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
-import { compareScans } from './scan-comparison.js'
-import { endLapsedIgnores, lapsedIgnores, type IgnoreLapse } from './ignore-lapses.js'
+import { compareScans, withEndedIgnores } from './scan-comparison.js'
+import { endIgnores, ignoresToEnd } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
@@ -196,22 +196,6 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
     else requiredSeasons.push(season)
   }
   return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
-}
-
-/**
- * Ends the lapsed ignores and answers those it ended. A failed write keeps every rule, and the next scan finds the
- * same differences again, so the scan goes on and records none as ended.
- */
-async function endIgnoresWhoseTargetsChanged(lapses: IgnoreLapse[]): Promise<IgnoreLapse[]> {
-  if (!lapses.length) return []
-  try {
-    const ended = await endLapsedIgnores(lapses)
-    for (const lapse of ended) log('INFO', `${lapse.season.title || 'Unknown title'}: ${lapse.description}`)
-    return ended
-  } catch (error) {
-    log('WARNING', `Ignores whose targets changed could not be ended: ${errorMessage(error)}`)
-    return []
-  }
 }
 
 /** A stage of a scan by the name its log gives it, and its work, which stops when the signal it is given aborts. */
@@ -468,18 +452,19 @@ async function performScan(
     // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = scanResults.results()
-    // Ignores that last until their targets change end once the titles this scan assessed have other targets, before
-    // what follows reads the results with the ignore rules applied.
-    stage = 'ending ignores whose targets changed'
-    const endedIgnores = await endIgnoresWhoseTargetsChanged(
-      lapsedIgnores(finalResults, dependencies.loadUserRules(), new Set(items.map(libraryItemKey)), settingsChanged),
-    )
+    // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
+    // worked out now and ended once the results are committed, so a scan that fails before ends none.
+    const ending = ignoresToEnd(finalResults, dependencies.loadUserRules(), items, settingsChanged)
     // Release changes, history and notifications all read this one comparison with the previous results.
-    const comparison = compareScans(previousResults, finalResults, { settingsChanged, endedIgnores })
+    const compared = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
-    await dependencies.recordReleaseChanges(comparison)
+    await dependencies.recordReleaseChanges(compared)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
     await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
+    // Ended before what follows reads the results with the ignore rules applied; history and notifications read
+    // which ended, and why, from the comparison.
+    stage = 'ending ignores whose targets changed'
+    const comparison = withEndedIgnores(compared, await endIgnores(ending))
     report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',

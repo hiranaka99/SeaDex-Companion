@@ -6,6 +6,7 @@
  */
 import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from './contracts.js'
 import { seasonTag } from './ids.js'
+import { ignoreKindOf } from './ignore-kinds.js'
 
 /** A release group name as groups are compared: ignoring case and surrounding space. */
 export const groupKey = (group: string): string => group.trim().toLowerCase()
@@ -49,7 +50,7 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
   settled: boolean
   /** The user ignored the part for bulk download, notifications and upgrade tags. */
   ignored: boolean
-  /** Which kind of ignore the part's own rule is; absent when it has none. */
+  /** Which kind of ignore the part's own rule is; absent when it has none (`seasonIgnoreKind` gives its season's). */
   ignoreKind?: IgnoreKind
   /** The size of the part's files in the library; undefined when it is not known. */
   localSize?: number
@@ -96,7 +97,7 @@ function partView<R extends PartRelease>(
     url: record.url,
     settled: record.settled,
     ignored: record.ignored,
-    ...(record.ignore_kind ? { ignoreKind: record.ignore_kind } : {}),
+    ...(record.ignored ? { ignoreKind: ignoreKindOf(record.ignore_kind) } : {}),
     localSize: typeof size === 'number' && Number.isFinite(size) ? size : undefined,
     notes: record.notes,
     holders,
@@ -162,6 +163,14 @@ export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>)
   return parts
 }
 
+/**
+ * Which kind of ignore the user's rule on the whole season is; undefined when the season is not ignored. Whether a
+ * season or part is ignored is asked of `seasonIgnored` and `partIgnored` in `shared/download-plan.ts`.
+ */
+export const seasonIgnoreKind = (
+  season: Partial<Pick<ResultItem, 'excluded' | 'ignore_kind'>>,
+): IgnoreKind | undefined => (season.excluded === true ? ignoreKindOf(season.ignore_kind) : undefined)
+
 /** One part of the season by its key (`''` for the unnamed part), or undefined when the season has no such part. */
 export function seasonPart<R extends PartRelease>(
   season: SeasonPartsSource<R>,
@@ -221,12 +230,15 @@ export interface SeasonUnavailable {
 }
 
 /** What the season's parts say of why SeaDex offers the season nothing. */
-export function seasonUnavailable(season: SeasonPartsSource): SeasonUnavailable {
+export const seasonUnavailable = (season: SeasonPartsSource): SeasonUnavailable => partsUnavailable(seasonParts(season))
+
+/** What these parts of a season say of why SeaDex offers them nothing, read as a season's parts are. */
+export function partsUnavailable(parts: readonly SeasonPart[]): SeasonUnavailable {
   let preferencesBlock = false
   let unavailable = 0
   let privateParts = 0
   let unnamedOutcome: PartOutcome | undefined
-  for (const part of seasonParts(season)) {
+  for (const part of parts) {
     if (!part.key && unnamedOutcome === undefined) unnamedOutcome = part.outcome
     if (part.outcome === 'listed') continue
     unavailable++

@@ -15,6 +15,7 @@ import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds 
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
+import { IGNORE_KIND_LABELS, ignoreKindOf } from '../shared/ignore-kinds.js'
 import {
   IGNORE_KINDS,
   type IgnoreKind,
@@ -134,7 +135,7 @@ export const libraryRoutes: Route[] = [
     const season = Number(data.season || 0)
     const part = String(data.part || '').trim()
     const excluded = Boolean(data.excluded)
-    const kind: IgnoreKind = data.kind == null ? 'always' : data.kind
+    const kind: IgnoreKind = ignoreKindOf(data.kind)
     if (!IGNORE_KINDS.includes(kind)) throw new HttpError(400, 'An ignore lasts "always" or "until_targets_change"')
     const findSeason = () =>
       currentResults().results.find(result => result.library_key === libraryKey && (result.season || 0) === season)
@@ -151,12 +152,7 @@ export const libraryRoutes: Route[] = [
       return { excluded }
     })) satisfies IgnoreRuleChange
     const name = `${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''}`
-    log(
-      'INFO',
-      excluded
-        ? `Ignored ${name} ${kind === 'always' ? 'always' : 'until SeaDex changes its targets'}`
-        : `Restored ${name}`,
-    )
+    log('INFO', `${name} ${excluded ? IGNORE_KIND_LABELS[kind].ignored : 'restored'}`)
     sendJson(response, 200, answer)
   }),
   route('POST', '/api/release-changes/review', async ({ request, response }) => {

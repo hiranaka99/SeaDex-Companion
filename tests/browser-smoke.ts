@@ -3472,6 +3472,29 @@ try {
     )
     await evaluate(`${courToggle}.click()`)
     await wait(`${courChoices}.length === 0`)
+    // Cour 2 has no target, so it can only be ignored always, and the choice says why in text it is described by.
+    const cour2Control = `${thirdSeason}.querySelector('[data-ignore-control="Cour 2"]')`
+    const seasonWasOpen = await evaluate(`${thirdSeason}.open`)
+    await evaluate(
+      `(() => { const season = ${thirdSeason}; if (!season.open) season.querySelector('summary').click(); const cour = season.querySelectorAll('.details-cour')[1]; if (!cour.open) cour.querySelector('summary').click() })()`,
+    )
+    await wait(`${cour2Control}?.querySelector('button[aria-expanded]')`)
+    await evaluate(`${cour2Control}.querySelector('button[aria-expanded]').click()`)
+    await wait(`${cour2Control}.querySelector(':scope [role="group"] button')`)
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const choice = ${cour2Control}.querySelector(':scope [role="group"] button'); const reason = document.getElementById(choice.getAttribute('aria-describedby') || ''); return { text: choice.textContent, disabled: choice.disabled, reason: reason?.checkVisibility() ? reason.textContent : null } })()`,
+      ),
+      {
+        text: 'Ignore until SeaDex changes',
+        disabled: true,
+        reason: 'SeaDex lists no target here to wait on a change of.',
+      },
+      'A part with no target says why it cannot be ignored until SeaDex changes, in visible text tied to the choice',
+    )
+    await evaluate(`${cour2Control}.querySelector('button[aria-expanded]').click()`)
+    await wait(`!${cour2Control}.querySelector(':scope [role="group"]')`)
+    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
 
     let answerRule!: () => void
     exclusionHeld = new Promise<void>(resolve => {
