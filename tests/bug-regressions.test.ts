@@ -715,6 +715,8 @@ test('notifications delivered before interruption remain marked as delivered', a
 test('missing qBittorrent files remain an error at any progress', () => {
   assert.equal(qbPhase('missingFiles', 0), 'error')
   assert.equal(qbPhase('missingFiles', 0.5), 'error')
+  assert.equal(qbPhase('forcedUP', 1), 'seeding')
+  assert.equal(qbPhase('stoppedUP', 1), 'complete')
 })
 
 test('release uploads without known episode coverage stay separate from complementary batches', () => {

@@ -34,6 +34,8 @@ const DOWNLOADING_STATES: Record<string, true> = {
 const PAUSED_DOWNLOAD_STATES: Record<string, true> = { pausedDL: true, stoppedDL: true }
 const VERIFYING_STATES: Record<string, true> = { checkingDL: true, checkingUP: true, checking: true }
 const ERROR_STATES: Record<string, true> = { error: true, missingFiles: true }
+/** A finished torrent still sharing: forced seeding counts as seeding too. */
+const SEEDING_STATES: Record<string, true> = { uploading: true, stalledUP: true, forcedUP: true }
 
 function qbCapabilities(state: string, progress: number): DownloadCapabilities {
   const paused = Object.hasOwn(PAUSED_DOWNLOAD_STATES, state)
@@ -51,7 +53,7 @@ export function qbPhase(state: string, progress: number): DownloadPhase {
   if (Object.hasOwn(ERROR_STATES, state)) return 'error'
   if (Object.hasOwn(PAUSED_DOWNLOAD_STATES, state)) return 'paused'
   if (Object.hasOwn(VERIFYING_STATES, state)) return 'verifying'
-  if (progress >= 1) return state === 'uploading' || state === 'stalledUP' ? 'seeding' : 'complete'
+  if (progress >= 1) return Object.hasOwn(SEEDING_STATES, state) ? 'seeding' : 'complete'
   if (Object.hasOwn(QUEUED_STATES, state)) return 'queued'
   return 'downloading'
 }
