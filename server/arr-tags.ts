@@ -1,17 +1,16 @@
 import { api } from './http.js'
-import { ARR_EDIT_BATCH, arrWrite, type ArrWriteInput } from './arr-writes.js'
+import { arrWrite, forEachArrInstance, inEditBatches, type ArrWriteInput } from './arr-writes.js'
 import { log } from './logging.js'
 import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
 import { withArrApi, readTags } from './library.js'
-import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstance } from '../shared/arr-instances.js'
+import { configuredArrInstances, type ArrInstance } from '../shared/arr-instances.js'
 import { libraryItemKey } from './user-rules.js'
-import { wantedParts } from '../shared/download-plan.js'
+import { seasonIgnored, wantedParts } from '../shared/download-plan.js'
 import { isUnmatched } from '../shared/season-parts.js'
 import { offeredNothing, seasonStatus } from '../shared/season-status.js'
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
-import { addToList } from '../shared/maps.js'
 
 /** The one SeaDex status a series or movie can carry as a tag. */
 export type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
@@ -34,7 +33,7 @@ export function titleTagState(seasons: ResultItem[]): TagState | null {
   if (seasons.some(isUnmatched)) return 'review'
   if (seasons.some(season => wantedParts(season).length > 0)) return 'upgrade'
   const readings = seasons.map(season => ({ season, reading: seasonStatus(season) }))
-  const counted = readings.filter(({ season }) => !season.excluded)
+  const counted = readings.filter(({ season }) => !seasonIgnored(season))
   if (counted.length && counted.every(({ reading }) => reading.kind === 'best')) return 'best'
   if (readings.every(({ reading }) => offeredNothing(reading))) return 'unlisted'
   return null
@@ -48,13 +47,9 @@ async function applyTag(
   applyTags: 'add' | 'remove',
 ): Promise<void> {
   const [path, field] = instance.kind === 'sonarr' ? ['series/editor', 'seriesIds'] : ['movie/editor', 'movieIds']
-  for (let start = 0; start < ids.length; start += ARR_EDIT_BATCH) {
-    await arrWrite(instance, `${base}/${path}`, 'PUT', {
-      [field]: ids.slice(start, start + ARR_EDIT_BATCH),
-      tags: [tagId],
-      applyTags,
-    })
-  }
+  await inEditBatches(ids, async batch => {
+    await arrWrite(instance, `${base}/${path}`, 'PUT', { [field]: batch, tags: [tagId], applyTags })
+  })
 }
 
 /**
@@ -66,54 +61,39 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
   if (!config.arr_tags_enabled) return
   const states = (Object.keys(TAG_SETTINGS) as TagState[]).filter(state => config[TAG_SETTINGS[state]])
   if (!states.length) return
-  const seasonsByTitle = new Map<string, ResultItem[]>()
-  for (const result of input.results) {
-    if (!result.library_key) continue
-    addToList(seasonsByTitle, result.library_key, result)
-  }
-  const instances = configuredArrInstances(config)
-  // Instances are written at the same time, each catching its own failures; a cancelled scan is passed on once
-  // every instance has settled.
-  await forEachBounded(instances, instances.length, async instance => {
-    if (input.sourceErrors[instance.name]) return
-    const items = input.items.filter(item => sourceKeyOf(item) === instanceSourceKey(instance))
+  await forEachArrInstance(input, config, 'Status tags', async (instance, items, seasonsByTitle) => {
     const outOfScope = input.outOfScope.filter(item => item.instance === instance.id)
     if (!items.length && !outOfScope.length) return
-    try {
-      await withArrApi(instance, async base => {
-        const tagIds = input.tags?.[instance.id] ?? (await readTags(instance, base))
-        const stateOf = new Map(
-          items.map(item => [Number(item.id), titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
-        )
-        let added = 0,
-          removed = 0
-        for (const state of states) {
-          const label = config[TAG_SETTINGS[state]]
-          let tagId = tagIds.get(label)
-          const carries = (tags: number[] | undefined) => tagId !== undefined && Boolean(tags?.includes(tagId))
-          const wanted = (item: LocalItem) => stateOf.get(Number(item.id)) === state
-          const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => Number(item.id))
-          const remove = [
-            ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => Number(item.id)),
-            ...outOfScope.filter(item => carries(item.tags)).map(item => item.id),
-          ]
-          if (add.length && tagId === undefined) {
-            tagId = Number((await arrWrite(instance, `${base}/tag`, 'POST', { label })).id)
-            if (!Number.isInteger(tagId))
-              throw new Error(`${instance.name} did not return an ID for the new tag "${label}"`)
-          }
-          if (tagId === undefined) continue
-          await applyTag(instance, base, tagId, add, 'add')
-          await applyTag(instance, base, tagId, remove, 'remove')
-          added += add.length
-          removed += remove.length
+    await withArrApi(instance, async base => {
+      const tagIds = input.tags?.[instance.id] ?? (await readTags(instance, base))
+      const stateOf = new Map(
+        items.map(item => [Number(item.id), titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
+      )
+      let added = 0,
+        removed = 0
+      for (const state of states) {
+        const label = config[TAG_SETTINGS[state]]
+        let tagId = tagIds.get(label)
+        const carries = (tags: number[] | undefined) => tagId !== undefined && Boolean(tags?.includes(tagId))
+        const wanted = (item: LocalItem) => stateOf.get(Number(item.id)) === state
+        const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => Number(item.id))
+        const remove = [
+          ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => Number(item.id)),
+          ...outOfScope.filter(item => carries(item.tags)).map(item => item.id),
+        ]
+        if (add.length && tagId === undefined) {
+          tagId = Number((await arrWrite(instance, `${base}/tag`, 'POST', { label })).id)
+          if (!Number.isInteger(tagId))
+            throw new Error(`${instance.name} did not return an ID for the new tag "${label}"`)
         }
-        if (added || removed) log('INFO', `Status tags updated in ${instance.name}: ${added} added, ${removed} removed`)
-      })
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') throw error
-      log('WARNING', `Status tags could not be written to ${instance.name}: ${errorMessage(error)}`)
-    }
+        if (tagId === undefined) continue
+        await applyTag(instance, base, tagId, add, 'add')
+        await applyTag(instance, base, tagId, remove, 'remove')
+        added += add.length
+        removed += remove.length
+      }
+      if (added || removed) log('INFO', `Status tags updated in ${instance.name}: ${added} added, ${removed} removed`)
+    })
   })
 }
 

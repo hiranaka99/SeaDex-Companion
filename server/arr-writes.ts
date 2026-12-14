@@ -1,12 +1,19 @@
 import { ApiStatusError, fetchWithTimeout, httpStatus } from './http.js'
 import { log } from './logging.js'
+import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
+import { addToList } from '../shared/maps.js'
 import type { InstanceTags, OutOfScopeItem } from './library.js'
-import type { ArrInstance } from '../shared/arr-instances.js'
+import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstance } from '../shared/arr-instances.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
 /** The most titles one series or movie editor write names; a longer list goes in several writes. */
-export const ARR_EDIT_BATCH = 500
+const ARR_EDIT_BATCH = 500
+
+/** Hands `ids` to `write` in batches of at most `ARR_EDIT_BATCH`, one batch after the other, for the editor writes. */
+export async function inEditBatches<T>(ids: readonly T[], write: (batch: T[]) => Promise<void>): Promise<void> {
+  for (let start = 0; start < ids.length; start += ARR_EDIT_BATCH) await write(ids.slice(start, start + ARR_EDIT_BATCH))
+}
 
 /**
  * Sends one write to a Sonarr or Radarr instance with its API key, under the scan's cancellation and the request
@@ -49,6 +56,36 @@ export interface ArrWriteInput {
   /** The tags the scan already read, by instance ID; an instance missing here has its tags read. */
   tags?: Record<string, InstanceTags>
 }
+
+/**
+ * Runs `write` for every configured instance whose scan did not fail, with the titles this scan loaded from it and the
+ * scan's season results by library title. Instances are written at the same time, each catching its own failure and
+ * logging it as one WARNING, "`what` could not be written to" the instance; a cancelled scan is passed on once every
+ * instance has settled.
+ */
+export async function forEachArrInstance(
+  input: ArrWriteInput,
+  config: Config,
+  what: string,
+  write: (instance: ArrInstance, items: LocalItem[], seasonsByTitle: Map<string, ResultItem[]>) => Promise<void>,
+): Promise<void> {
+  const seasonsByTitle = new Map<string, ResultItem[]>()
+  for (const result of input.results) if (result.library_key) addToList(seasonsByTitle, result.library_key, result)
+  const instances = configuredArrInstances(config)
+  await forEachBounded(instances, instances.length, async instance => {
+    if (input.sourceErrors[instance.name]) return
+    const items = input.items.filter(item => sourceKeyOf(item) === instanceSourceKey(instance))
+    try {
+      await write(instance, items, seasonsByTitle)
+    } catch (error) {
+      if (isAbort(error)) throw error
+      log('WARNING', `${what} could not be written to ${instance.name}: ${errorMessage(error)}`)
+    }
+  })
+}
+
+/** Whether `error` is the scan's cancellation, which a writer passes on rather than logs. */
+export const isAbort = (error: unknown): boolean => error instanceof DOMException && error.name === 'AbortError'
 
 /** One kind of write the post-scan step makes to Sonarr and Radarr. */
 export interface ArrWriter {

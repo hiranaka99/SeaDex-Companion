@@ -372,6 +372,45 @@ test('an instance that failed its scan is skipped, and one that rejects a write 
   )
 })
 
+test('a series whose read or write fails does not stop the other series of its instance', async () => {
+  const calls: Call[] = []
+  const base = fakeSonarr(
+    { 'sonarr/10': sonarrSeries(10, [1]), 'sonarr/11': sonarrSeries(11, [1]), 'sonarr/12': sonarrSeries(12, [1]) },
+    calls,
+  )
+  const failing = (async (request: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(request)).pathname
+    const answer = await base(request, init)
+    if (path === '/api/v3/series/10' && init?.method === 'PUT') return new Response('nope', { status: 500 })
+    if (path === '/api/v3/series/11' && !init?.method) return new Response('down', { status: 503 })
+    return answer
+  }) as typeof fetch
+  const before = recentLog().lines.length
+  await withFetch(failing, () =>
+    unmonitorBestOwned(
+      config(),
+      input(
+        [show(10, { 1: {} }), show(11, { 1: {} }), show(12, { 1: {} })],
+        [season(1), season(1, {}, 11), season(1, {}, 12)],
+      ),
+    ),
+  )
+  assert.deepEqual(
+    writes(calls).map(call => call.route),
+    ['sonarr/api/v3/series/10', 'sonarr/api/v3/series/12'],
+    'The series after a failed one are still written',
+  )
+  const lines = logSince(before)
+  assert.deepEqual(
+    lines.filter(line => line.includes('Unmonitored')).map(line => line.replace(/^.*\] /, '')),
+    ['Unmonitored Frieren Season 1 in Sonarr'],
+    'Only the series written is logged as a change',
+  )
+  const warnings = lines.filter(line => line.includes('[WARNING]'))
+  assert.equal(warnings.length, 1, 'The instance gets one warning')
+  assert.match(warnings[0], /\[WARNING\] Monitoring changes could not be written to Sonarr: /)
+})
+
 test('a cancelled scan is passed on once every instance has settled', async () => {
   const cancelled = (async () => {
     throw new DOMException('Scan cancelled', 'AbortError')
