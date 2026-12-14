@@ -1620,6 +1620,25 @@ test("a closed card reads each season's chip from its parts: one segment per par
   )
 })
 
+test("an ignored season's chip reads Ignored where it would read Upgrade available", () => {
+  const ignoredCour = summariesOf([
+    twoParts({}, [
+      { key: 'Cour 1', settled: true, holders: ['Group A'] },
+      { key: 'Cour 2', ignored: true },
+    ]),
+  ]).show
+  assert.deepEqual(ignoredCour.badge.segments, [
+    { kind: 'best', label: 'Best owned' },
+    { kind: 'ignored', label: 'Ignored' },
+  ])
+  assert.equal(ignoredCour.badge.title, 'Cour 1: Best owned; Cour 2: Ignored')
+
+  const ignoredSeason = summariesOf([
+    seasonResult({ ...season([publicRelease]), excluded: true, parts: [{ ignored: true }] }),
+  ]).show
+  assert.deepEqual(ignoredSeason.badge.segments, [{ kind: 'ignored', label: 'Ignored' }])
+})
+
 test("an open season's view carries its summary: its own reading and each part's, with the files found of it", async () => {
   const { card } = await openCard(config('torrent_only'), [twoParts()])
   const { summary } = card.getSnapshot().details!.seasons.show

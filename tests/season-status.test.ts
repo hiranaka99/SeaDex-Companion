@@ -596,3 +596,142 @@ describe('a status saved in scan history', () => {
   ]
   for (const [saved, expected] of rows) test(saved, () => assert.equal(savedHistoryStatus(saved), expected))
 })
+
+describe('ignored seasons and parts', () => {
+  const best = season({ status: 'best', parts: [{ settled: true }] })
+  /** A season whose upgrade the user ignored, as the results give it with the ignore rules applied. */
+  const ignoredUpgrade = season({ status: 'upgrade', excluded: true, parts: [{ ignored: true }] })
+  const titleReading = (seasons: ResultItem[]) => {
+    const status = titleStatus(seasons)
+    return { kind: status.kind, label: status.label, upgradeAvailable: status.upgradeAvailable }
+  }
+
+  test('a title with an ignored season and best owned ones reads best owned, as To LOVE-Ru does', () => {
+    assert.deepEqual(titleReading([ignoredUpgrade, best, best, best]), {
+      kind: 'best',
+      label: 'Best owned',
+      upgradeAvailable: false,
+    })
+  })
+
+  test('a title whose every season is ignored reads ignored, as Horimiya: The Missing Pieces does', () => {
+    assert.deepEqual(titleReading([ignoredUpgrade]), { kind: 'ignored', label: 'Ignored', upgradeAvailable: false })
+  })
+
+  const seasonReading = (result: ResultItem) => {
+    const status = seasonStatus(result)
+    return {
+      kind: status.kind,
+      label: status.label,
+      precise: status.precise.label,
+      upgradeAvailable: status.upgradeAvailable,
+      history: status.history,
+    }
+  }
+
+  test('an ignored season with an upgrade reads ignored, and still has the upgrade available that history records', () => {
+    assert.deepEqual(seasonReading(ignoredUpgrade), {
+      kind: 'ignored',
+      label: 'Ignored',
+      precise: 'Upgrade available',
+      upgradeAvailable: true,
+      history: 'upgrade',
+    })
+  })
+
+  test('an ignored season without an upgrade reads as it always did', () => {
+    const ignoredBest = season({ status: 'best', excluded: true, parts: [{ settled: true, ignored: true }] })
+    assert.deepEqual(seasonReading(ignoredBest), seasonReading({ ...ignoredBest, excluded: false }))
+    assert.equal(seasonReading(ignoredBest).kind, 'best')
+    const ignoredMissing = { ...unavailable('not_listed'), excluded: true }
+    assert.deepEqual(seasonReading(ignoredMissing), seasonReading(unavailable('not_listed')))
+  })
+
+  /** A split season whose upgrade is in Cour 2, the cours ignored as given. */
+  const cours = (cour1: { settled?: boolean; ignored?: boolean }, cour2: { ignored?: boolean }) =>
+    season({
+      status: 'upgrade',
+      precise_part_ownership: true,
+      releases: [release({ part: 'Cour 1' }), release({ part: 'Cour 2' })],
+      parts: [
+        { key: 'Cour 1', holders: cour1.settled ? ['Group A'] : [], ...cour1 },
+        { key: 'Cour 2', ...cour2 },
+      ],
+    })
+
+  test('a season whose upgrade is only in ignored parts reads as its other parts do', () => {
+    const result = cours({ settled: true }, { ignored: true })
+    assert.deepEqual(seasonReading(result), {
+      kind: 'best',
+      label: 'Best owned',
+      precise: 'Upgrade available',
+      upgradeAvailable: true,
+      history: 'upgrade',
+    })
+    assert.deepEqual(titleReading([result]), { kind: 'best', label: 'Best owned', upgradeAvailable: false })
+  })
+
+  test('a season whose every part with an upgrade is ignored, and that has no other part, reads ignored', () => {
+    const result = cours({ ignored: true }, { ignored: true })
+    assert.equal(seasonReading(result).kind, 'ignored')
+    assert.deepEqual(titleReading([result]), { kind: 'ignored', label: 'Ignored', upgradeAvailable: false })
+  })
+
+  test('a season with an upgrade in a part that is not ignored still reads upgrade available', () => {
+    const result = cours({}, { ignored: true })
+    assert.equal(seasonReading(result).kind, 'upgrade')
+    assert.deepEqual(titleReading([result]), {
+      kind: 'upgrade',
+      label: 'Upgrade available',
+      upgradeAvailable: true,
+    })
+  })
+
+  /** A season SeaDex lists only Cour 1 of, with an upgrade there; Cour 2 is outside the release preferences. */
+  const partlyListed = (fields: SeasonFields, cour1: { ignored?: boolean } = {}) =>
+    season({
+      status: 'partial',
+      upgrade_available: true,
+      releases: [release({ part: 'Cour 1' })],
+      parts: [
+        { key: 'Cour 1', ...cour1 },
+        { key: 'Cour 2', outcome: 'outside_preferences' },
+      ],
+      ...fields,
+    })
+
+  test('a partly listed season whose upgrade is in an ignored part reads as the part SeaDex offers nothing', () => {
+    const status = seasonStatus(partlyListed({}, { ignored: true }))
+    assert.deepEqual(
+      { kind: status.kind, label: status.label, unavailable: status.unavailable, history: status.history },
+      { kind: 'missing', label: 'Outside your preferences', unavailable: 'outside_preferences', history: 'upgrade' },
+    )
+  })
+
+  test('an ignored season partly on SeaDex with an upgrade reads ignored', () => {
+    assert.equal(seasonStatus(partlyListed({ excluded: true })).kind, 'ignored')
+  })
+
+  const partReadings = (result: ResultItem) =>
+    seasonParts(result).map(part => {
+      const status = partStatus(result, part)
+      return { name: part.name, kind: status.kind, label: status.label, precise: status.precise.label }
+    })
+
+  test('a part whose upgrade is ignored reads ignored, and Details still say the upgrade is available', () => {
+    assert.deepEqual(partReadings(cours({ settled: true }, { ignored: true })), [
+      { name: 'Cour 1', kind: 'best', label: 'Best owned', precise: 'Best owned' },
+      { name: 'Cour 2', kind: 'ignored', label: 'Ignored', precise: 'Upgrade available' },
+    ])
+    assert.deepEqual(partReadings(ignoredUpgrade), [
+      { name: 'S02', kind: 'ignored', label: 'Ignored', precise: 'Upgrade available' },
+    ])
+  })
+
+  test('the parts of an ignored season read ignored where they have an upgrade, and as before where they have none', () => {
+    assert.deepEqual(partReadings({ ...cours({ settled: true }, {}), excluded: true }), [
+      { name: 'Cour 1', kind: 'best', label: 'Best owned', precise: 'Best owned' },
+      { name: 'Cour 2', kind: 'ignored', label: 'Ignored', precise: 'Upgrade available' },
+    ])
+  })
+})

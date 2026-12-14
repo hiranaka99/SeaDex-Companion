@@ -516,7 +516,7 @@ async function performScan(
       counts[kind] = (counts[kind] || 0) + 1
       return counts
     }, {})
-    const statusDetails = (['upgrade', 'best', 'partial', 'missing', 'review'] as const)
+    const statusDetails = (['upgrade', 'best', 'partial', 'missing', 'review', 'ignored'] as const)
       .filter(status => statusCounts[status])
       .map(status => `${statusCounts[status]} ${status}`)
       .join(', ')

@@ -114,6 +114,24 @@ test('a changed recommendation, unchanged files, or a season that was never best
   )
   // A reworded SeaDex note does not turn a file change into a recommendation change.
   assert.deepEqual(describeRegression(season(), { ...replaced(), notes: 'Updated note' })?.kind, 'regression')
+  // Cour 1 is held and Cour 2's upgrade is ignored: the library reads the season Best owned, but it never held
+  // every best release.
+  const ignoredCour = (changes: SeasonFields) =>
+    season({
+      status: 'upgrade',
+      precise_part_ownership: true,
+      releases: [release('Best', { part: 'Cour 1' }), release('Best', { part: 'Cour 2' })],
+      parts: [
+        { key: 'Cour 1', settled: true, holders: ['Best'] },
+        { key: 'Cour 2', ignored: true },
+      ],
+      ...changes,
+    })
+  assert.equal(
+    describeRegression(ignoredCour({}), ignoredCour({ have: ['Weekly'], local_size: 700 })),
+    null,
+    'A season whose upgrade was ignored was never best',
+  )
 })
 
 test('scan history tells a regression apart from a new upgrade', () => {

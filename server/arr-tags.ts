@@ -8,7 +8,7 @@ import { configuredArrInstances, type ArrInstance } from '../shared/arr-instance
 import { libraryItemKey } from './user-rules.js'
 import { seasonIgnored, wantedParts } from '../shared/download-plan.js'
 import { isUnmatched } from '../shared/season-parts.js'
-import { offeredNothing, seasonStatus } from '../shared/season-status.js'
+import { offeredNothing, seasonStatusWithoutIgnores } from '../shared/season-status.js'
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
@@ -32,7 +32,7 @@ export function titleTagState(seasons: ResultItem[]): TagState | null {
   if (!seasons.length) return null
   if (seasons.some(isUnmatched)) return 'review'
   if (seasons.some(season => wantedParts(season).length > 0)) return 'upgrade'
-  const readings = seasons.map(season => ({ season, reading: seasonStatus(season) }))
+  const readings = seasons.map(season => ({ season, reading: seasonStatusWithoutIgnores(season) }))
   const counted = readings.filter(({ season }) => !seasonIgnored(season))
   if (counted.length && counted.every(({ reading }) => reading.kind === 'best')) return 'best'
   if (readings.every(({ reading }) => offeredNothing(reading))) return 'unlisted'
