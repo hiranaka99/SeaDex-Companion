@@ -4,7 +4,7 @@ import type { EpisodeSelection, ExclusionKind, Ownership, PartRecord } from './c
 import { fileSummary, namedFiles } from './file-summaries.js'
 import { sameEpisodes } from './releases.js'
 import { releaseOwned } from './release-ownership.js'
-import { seasonPart, seasonParts } from './season-parts.js'
+import { seasonIgnoreKind, seasonPart, seasonParts, type SeasonPart } from './season-parts.js'
 import { upgradeAvailable } from './season-status.js'
 
 export type { Ownership }
@@ -73,11 +73,21 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
 }
 
 /** Whether the user ignored this whole season (an ignored part leaves the season not Ignored). */
-export const seasonIgnored = (season: Pick<RecommendationSeason, 'excluded'>): boolean => season.excluded === true
+export const seasonIgnored = (season: Pick<RecommendationSeason, 'excluded'>): boolean =>
+  seasonIgnoreKind(season) !== undefined
+
+/**
+ * Whether the user ignored this part of the season, as the season-parts reader gives it: on its own, or with its whole
+ * season, which ignores every part.
+ */
+export const partIgnored = (
+  season: Pick<RecommendationSeason, 'excluded'>,
+  part: Pick<SeasonPart, 'ignored'> | undefined,
+): boolean => seasonIgnored(season) || part?.ignored === true
 
 /** Whether the user ignored this release's season, or its part of the season. */
 export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>
-  seasonIgnored(season) || Boolean(seasonPart(season, release.part)?.ignored)
+  partIgnored(season, seasonPart(season, release.part))
 
 /** A video spanning unwanted episodes, or a selection without an exact file list, needs an explicit whole send. */
 export const requiresWholeRelease = (release: Pick<RecommendationRelease, 'episode_selection'>): boolean =>
@@ -133,7 +143,7 @@ export type UnwantedReason =
 export function unwantedReason(season: RecommendationSeason, index: number): UnwantedReason | undefined {
   const release = season.releases[index]
   if (!upgradeAvailable(season)) return 'no_upgrade'
-  if (season.excluded) return 'ignored'
+  if (seasonIgnored(season)) return 'ignored'
   if (!release || !releaseOffered(release)) return 'not_offered'
   const part = seasonPart(season, release.part)
   if (part?.ignored) return 'ignored_part'
@@ -150,7 +160,7 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
 export function wantedParts<R extends RecommendationRelease>(
   season: RecommendationSeason<R>,
 ): { part: string; options: { index: number; release: R }[]; torrent_available: boolean }[] {
-  if (!upgradeAvailable(season) || season.excluded) return []
+  if (!upgradeAvailable(season) || seasonIgnored(season)) return []
   const byKey = new Map(seasonParts(season).map(part => [part.key, part]))
   const parts = new Map<string, { index: number; release: R }[]>()
   season.releases.forEach((release, index) => {

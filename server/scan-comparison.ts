@@ -4,7 +4,7 @@ import { describeRegression, describeReleaseChanges } from '../shared/release-ch
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, sameGroup, unavailableParts } from '../shared/season-parts.js'
 import { seasonStatus } from '../shared/season-status.js'
-import type { IgnoreLapse } from './ignore-lapses.js'
+import type { EndedIgnore } from './ended-ignores.js'
 
 const titleKey = (title: string): string =>
   title
@@ -21,7 +21,7 @@ export interface SeasonComparison {
   releaseChanges: ReleaseChangeDetail[]
   /** How the season lost its best release through a library change. Always null in a baseline scan. */
   regression: ReleaseChangeDetail | null
-  /** Why each ignore on the season or one of its parts ended in this scan, one line each (`IgnoreLapse`). */
+  /** Why each ignore on the season or one of its parts ended in this scan, one line each (`withEndedIgnores`). */
   endedIgnores: string[]
 }
 
@@ -64,13 +64,11 @@ function titleIdentity(result: ResultItem): string {
  * `settingsChanged` says the results were judged under other assessment settings than the previous ones. Such
  * a baseline scan still lists each season's release changes, which history shows next to the status moves, but
  * finds no regressions: results judged under other settings say nothing about the library.
- *
- * `endedIgnores` are the ignores the scan ended because their targets changed, each on one of the current seasons.
  */
 export function compareScans(
   previous: ResultItem[],
   current: ResultItem[],
-  options: { settingsChanged?: boolean; endedIgnores?: readonly Pick<IgnoreLapse, 'season' | 'description'>[] } = {},
+  options: { settingsChanged?: boolean } = {},
 ): ScanComparison {
   const firstScan = previous.length === 0
   const baseline = firstScan || options.settingsChanged === true
@@ -84,31 +82,53 @@ export function compareScans(
     for (const result of results)
       byTitle.set(titleIdentity(result), [...(byTitle.get(titleIdentity(result)) || []), result])
   }
-  const endedIgnores = new Map<ResultItem, string[]>()
-  for (const { season, description } of options.endedIgnores ?? [])
-    endedIgnores.set(season, [...(endedIgnores.get(season) ?? []), description])
   const matched = new Set<ResultItem>()
   const seasons = current.map((result): SeasonComparison => {
     const old = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
-    const ended = endedIgnores.get(result) ?? []
-    if (!old) return { current: result, previous: null, releaseChanges: [], regression: null, endedIgnores: ended }
+    if (!old) return { current: result, previous: null, releaseChanges: [], regression: null, endedIgnores: [] }
     matched.add(old)
     return {
       current: result,
       previous: old,
       releaseChanges: describeReleaseChanges(old, result),
       regression: baseline ? null : describeRegression(old, result),
-      endedIgnores: ended,
+      endedIgnores: [],
     }
   })
-  const byCurrent = new Map(seasons.map(season => [resultIdentity(season.current), season]))
-  return {
+  return comparisonOf(
     baseline,
     firstScan,
     seasons,
-    removed: previous.filter(result => !matched.has(result)),
-    seasonOf: result => byCurrent.get(resultIdentity(result)),
-  }
+    previous.filter(result => !matched.has(result)),
+  )
+}
+
+function comparisonOf(
+  baseline: boolean,
+  firstScan: boolean,
+  seasons: SeasonComparison[],
+  removed: ResultItem[],
+): ScanComparison {
+  const byCurrent = new Map(seasons.map(season => [resultIdentity(season.current), season]))
+  return { baseline, firstScan, seasons, removed, seasonOf: result => byCurrent.get(resultIdentity(result)) }
+}
+
+/**
+ * The comparison with the ignores the scan ended (`endIgnores` in `server/ended-ignores.ts`): each current season
+ * lists the lines of those on it or its parts. An ignore on a season the results no longer have is on none.
+ */
+export function withEndedIgnores(
+  comparison: ScanComparison,
+  ended: readonly Pick<EndedIgnore, 'season' | 'description'>[],
+): ScanComparison {
+  const lines = new Map<ResultItem, string[]>()
+  for (const { season, description } of ended)
+    if (season) lines.set(season, [...(lines.get(season) ?? []), description])
+  if (!lines.size) return comparison
+  const seasons = comparison.seasons.map(season =>
+    lines.has(season.current) ? { ...season, endedIgnores: lines.get(season.current)! } : season,
+  )
+  return comparisonOf(comparison.baseline, comparison.firstScan, seasons, comparison.removed)
 }
 
 function releaseGroupSet(result: ResultItem): Set<string> {

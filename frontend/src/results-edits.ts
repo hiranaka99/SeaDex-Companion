@@ -17,6 +17,7 @@ import type {
   setSeasonMappingOverride,
 } from './api.js'
 import { withIgnoreRule } from './ignore-rules.js'
+import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../shared/ignore-kinds.js'
 import { releaseResultIdentity } from '../../shared/release-changes.js'
 import { withChangesRestored, withChangesReviewed, type ReviewedChange } from './release-changes.js'
 import type { ResultItem } from './types.js'
@@ -103,7 +104,8 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
   }
 
   /** One rule at a time: the details disable every rule and match control while one is on its way. */
-  async function ignore(season: ResultItem, part: string, ignored: boolean, kind: IgnoreKind = 'always') {
+  async function ignore(season: ResultItem, part: string, ignored: boolean, given?: IgnoreKind) {
+    const kind = ignoreKindOf(given)
     const libraryKey = season.library_key
     if (!libraryKey || snapshot.ignoring) return
     update({ ignoring: { season: season.key, part } })
@@ -116,7 +118,7 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
             ? ports.api.setExclusion(libraryKey, season.season, part, true, kind)
             : ports.api.setExclusion(libraryKey, season.season, part, false),
       )
-      const done = !ignored ? 'restored' : kind === 'always' ? 'ignored' : 'ignored until SeaDex changes'
+      const done = ignored ? IGNORE_KIND_LABELS[kind].ignored : 'restored'
       ports.notify({ message: `${part || seasonLabel(season)} ${done}`, tone: 'success' })
     } catch (error) {
       ports.notify({ message: 'Could not update the ignore: ' + errorMessage(error), tone: 'error' })

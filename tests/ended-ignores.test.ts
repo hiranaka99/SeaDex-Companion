@@ -8,8 +8,9 @@ import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { createScanService } from '../server/scan.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
-import { saveUserRules, setExclusion } from '../server/user-rules.js'
+import { loadUserRules, saveUserRules, setExclusion } from '../server/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
+import { seasonIgnoreKind } from '../shared/season-parts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -75,6 +76,8 @@ function library() {
     [43, [remux, encode]],
   ])
   let clock = 0
+  /** Saving the scan's release changes fails, so the scan fails after it assessed every title. */
+  let failSaving = false
   const notified = new Set<string>()
   const announced: NotifiedResult[][] = []
   const history: ScanHistoryEntry[] = []
@@ -92,7 +95,9 @@ function library() {
     syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
     unmonitorBestOwned: async () => ({ updated: 0, errors: {} }) as never,
     settleImports: () => 0,
-    recordReleaseChanges: async () => {},
+    recordReleaseChanges: async () => {
+      if (failSaving) throw new Error('The disk is full')
+    },
     recordScanHistory: async (comparison, runAt, _file, trigger, metadata) => {
       const entry = buildScanHistoryEntry(comparison, runAt, trigger, metadata)
       history.unshift(entry)
@@ -134,18 +139,34 @@ function library() {
       await scanCoordinator().postScanSettled()
       assert.equal(scanCoordinator().statusFields().error, null, 'The scan finished')
     },
+    /** A scan that fails once it has assessed every title, while it saves what it found. */
+    async failedScan() {
+      announced.length = 0
+      failSaving = true
+      try {
+        await service.run(config, 'manual')
+        await scanCoordinator().postScanSettled()
+      } finally {
+        failSaving = false
+      }
+      assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
+    },
     /** Ignores the title's season until SeaDex changes, as the ignore route sets it: against its targets now. */
     ignoreUntilChanged(title: string) {
       const result = season(title)
       return setExclusion(result.library_key!, 1, '', true, ignoreTargets(result, ''))
+    },
+    /** Ignores a season the title had until SeaDex changes, as a rule saved when the season was in the results. */
+    ignoreGoneSeason(title: string, seasonNumber: number) {
+      const result = season(title)
+      return setExclusion(result.library_key!, seasonNumber, '', true, ignoreTargets(result, ''))
     },
     ignoreAlways(title: string) {
       return setExclusion(season(title).library_key!, 1, '', true)
     },
     /** The kind of ignore the current results read for the title's season, or null when it is not ignored. */
     ignored(title: string) {
-      const result = season(title)
-      return result.excluded ? (result.ignore_kind ?? 'always') : null
+      return seasonIgnoreKind(season(title)) ?? null
     },
     /** The latest scan's history lines that end an ignore. */
     endedLines() {
@@ -276,6 +297,33 @@ describe('an ignore until SeaDex changes', () => {
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.equal(show.announced.flat().length, 0, 'Nothing is announced')
+  })
+
+  test('ends when the season is no longer in the results of its title, and announces nothing', async () => {
+    const show = library()
+    await show.scan()
+    await show.ignoreGoneSeason('Show', 2)
+    assert.ok(loadUserRules().exclusions.includes('Sonarr:item1:2:*'), 'The rule on the gone season is stored')
+    await show.scan()
+    assert.deepEqual(loadUserRules().exclusions, [], 'No stale rule lingers')
+    assert.equal(loadUserRules().ignore_targets, undefined)
+    assert.equal(show.announced.flat().length, 0, 'Nothing is announced')
+  })
+
+  test('a scan that fails after assessing its titles ends no ignore, and the next scan ends it as usual', async () => {
+    const show = library()
+    await show.scan()
+    await show.ignoreUntilChanged('Show')
+    show.listings.set(42, [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    await show.failedScan()
+    assert.equal(show.ignored('Show'), 'until_targets_change', 'The failed scan ended nothing')
+    await show.scan()
+    assert.equal(show.ignored('Show'), null)
+    assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    assert.deepEqual(
+      show.announced.flat().map(result => [result.title, result.change_details]),
+      [['Show', ['Remux (Nyaa) · Torrent changed']]],
+    )
   })
 
   test('an ignore always never ends', async () => {
