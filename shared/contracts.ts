@@ -402,6 +402,8 @@ export interface Config {
   notify_import_problems: boolean
   datetime_format: string
   scan_schedule: ScanSchedule
+  /** Send the anonymous usage report (`shared/usage-report.ts`) once a day. On unless the user turns it off. */
+  send_usage_data: boolean
 }
 
 export const SECRET_CONFIG_KEYS = [

@@ -1,4 +1,8 @@
 import type { LibraryScope, ReleasePreferences, TrackerMode } from './contracts.js'
+import type { DownloadMode } from './download-contracts.js'
+
+export const DOWNLOAD_MODES = ['torrent_only', 'usenet_only', 'choose'] as const satisfies readonly DownloadMode[]
+export const TRACKER_MODES = ['public', 'private', 'reachable'] as const satisfies readonly TrackerMode[]
 
 export const DEFAULT_TRACKER_MODE: TrackerMode = 'private'
 

@@ -8,7 +8,7 @@
     "builtin": true,
     "es2024": true
   },
-  "ignorePatterns": ["dist/**", "static/**", "frontend/dist/**", "frontend/public/**"],
+  "ignorePatterns": ["dist/**", "static/**", "frontend/dist/**", "frontend/public/**", "**/.wrangler/**"],
   "rules": {
     // Copying a Set or Map before looping over it is deliberate where the loop body can change it.
     "unicorn/no-useless-spread": "off",
@@ -662,6 +662,8 @@
         "server/usenet-provider-types.ts",
         "server/integration-tests.ts",
         "server/updates.ts",
+        "server/usage-report.ts",
+        "usage-worker/dashboard/dashboard.js",
         "server/index.ts",
         "server/anilist.ts",
         "server/qbittorrent.ts",

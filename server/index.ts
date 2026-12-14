@@ -25,6 +25,7 @@ import { shutDown } from './shutdown.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
 import { staticFiles } from './static-files.js'
+import { startUsageReports } from './usage-report.js'
 import { createUsenetRuntime, readLedger, usenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
@@ -145,6 +146,7 @@ function main(): void {
   // Background sweeps run only in the real server.
   const usenet = createUsenetRuntime({ sweep: true })
   const scheduler = startScheduler()
+  const usageReports = startUsageReports()
   const server = makeServer()
   let shuttingDown = false
   // A restart exits with the launcher's restart code whatever else fails (`shutDown`), so the
@@ -154,6 +156,7 @@ function main(): void {
     shuttingDown = true
     log('INFO', restart ? 'Restarting to apply an update' : `${signal} received; shutting down`)
     clearInterval(scheduler)
+    usageReports.stop()
     // No sweep starts more lookups while the server finishes the requests under way.
     usenet.shutdown()
     shutDown(

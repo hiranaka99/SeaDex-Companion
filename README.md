@@ -122,6 +122,25 @@ With `docker run`, pull the new image, remove the old container, and run the ins
 - Keep the `seadex-data` volume and its backups private. They hold your credentials and Usenet indexer data.
 - SeaDex Companion only changes Sonarr and Radarr when you enable status tags or unmonitoring Best owned seasons and movies, and then only those tags and the monitoring of those seasons, their episodes and those movies.
 
+## Anonymous usage data
+
+To show how many people use SeaDex Companion and which features matter to them, the app sends a small anonymous report once a day. It is on by default, including after upgrading. To turn it off, open **Configuration → General** and switch off **Send anonymous usage data**, or set `DO_NOT_TRACK=1` in the container's environment, which turns it off whatever the setting says:
+
+```yaml
+    environment:
+      - DO_NOT_TRACK=1
+```
+
+Each report contains:
+
+- A random ID created for this install. It isn't derived from your hardware or accounts, and it's deleted when you turn reports off.
+- The app and image versions, whether it runs from the Docker image, the CPU architecture, the operating system and the Node.js major version.
+- How many titles your library has, as a range such as `200-499`.
+- How many Sonarr and Radarr instances are connected, the download method, and the tracker mode.
+- Whether qBittorrent, SABnzbd, Prowlarr, Discord notifications, the scan schedule, status tags and unmonitoring Best owned releases are set up or turned on.
+
+Reports never include addresses, user names, API keys, passwords, webhook URLs, or titles. Your IP address isn't stored with them either. The first report goes out 10 minutes after the app starts, then at most once a day, and each one is noted in the server log. Reports from an install that stops sending them are deleted after 400 days.
+
 ## Support and license
 
 - Report defects through [GitHub Issues](https://github.com/hiranaka99/SeaDex-Companion/issues).

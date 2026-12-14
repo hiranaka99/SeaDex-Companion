@@ -15,6 +15,9 @@ try {
     name,
     '--health-interval=1s',
     '--health-start-period=0s',
+    // A test container is not an install: it never sends a usage report.
+    '-e',
+    'DO_NOT_TRACK=1',
     '-p',
     '127.0.0.1::8080',
     image,

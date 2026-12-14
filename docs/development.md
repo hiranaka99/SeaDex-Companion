@@ -189,6 +189,54 @@ A production package update in the root `package-lock.json` changes the containe
 
 To control Dependabot from a pull request, comment `@dependabot rebase`, `@dependabot recreate`, `@dependabot ignore this major version`, or `@dependabot ignore this dependency`.
 
+## Usage statistics
+
+Installs send the anonymous usage report (`shared/usage-report.ts`) to the usage Worker in `usage-worker/`, a Cloudflare Worker with a D1 database, which also serves the usage dashboard. The README lists what users are told a report holds; keep it in step with the report's fields.
+
+The Worker can take reports from other apps too. Each app is an entry in `usage-worker/apps.ts`: its ID, its name, how its reports are checked (`parse`), and how the dashboard labels its fields. Its installs report to `/v1/<id>/reports`, and its rows are kept apart by the `app` column. SeaDex Companion also reports to `/v1/reports`, the address released before apps had their own.
+
+### Deploying the Worker
+
+The Worker runs as `seadex-companion-usage` on the custom domain `usage.hiranet.de`, with the D1 database `seadex-companion-usage`. Released installs send to `USAGE_REPORT_URL` (`https://usage.hiranet.de/v1/reports`) for as long as they run, so that address must keep answering; never move the Worker to another hostname.
+
+After changing anything in `usage-worker/`, `shared/usage-report.ts` or `shared/settings.ts`, deploy from `usage-worker/` with Wrangler 4.36 or later, signed in to the Cloudflare account that holds the data (`npx wrangler@4 login`):
+
+```bash
+npx wrangler@4 deploy
+```
+
+To set it up again from nothing, for example in another account:
+
+1. `npx wrangler@4 d1 create seadex-companion-usage`, and put the `database_id` it prints into `wrangler.toml`.
+2. `npx wrangler@4 d1 execute seadex-companion-usage --remote --file=schema.sql` creates the tables. It is safe to run again.
+3. Open **Workers & Pages** in the Cloudflare dashboard once, so the account has a workers.dev subdomain; Cloudflare refuses cron triggers without one, although this Worker does not use it.
+4. `npx wrangler@4 deploy`. The hostname in `routes` must be on a domain in the same account, with no DNS record of that name yet; Cloudflare creates the record and its certificate.
+5. `npx wrangler@4 secret put STATS_TOKEN` with a long random value, such as the output of `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Without it, the stats route answers 404.
+
+`wrangler.toml` turns Workers Logs off, so request headers and addresses are not recorded, and limits each address to 10 reports a minute; the address is only counted, never stored. A daily cron trigger deletes days and installs not seen for 400 days.
+
+`worker.ts` is the entry point and exports only the handlers: Cloudflare reads every export of that module as one, and refuses to start on any other. Everything else lives in `handler.ts`.
+
+A server run from source (`npm run dev`, `npm start`) reports like any install once it has run for 10 minutes. Set `DO_NOT_TRACK=1` in its environment to keep development copies out of the numbers. Tests never start the reports.
+
+### Reading the numbers
+
+Open [usage.hiranet.de](https://usage.hiranet.de) and enter the stats token; the page can remember it on that device. It shows the active installs, a 90-day chart, and, for installs active in the last 30 days, every field of the report, with an app switcher once there is more than one app. The page is `usage-worker/dashboard/`: plain HTML, CSS and JavaScript the Worker serves under a content security policy that allows only its own scripts, styles and data. It knows no app; everything it shows comes from the stats.
+
+The same numbers come as JSON from the stats route, for the first app or the one `app` names:
+
+```bash
+curl -H "Authorization: Bearer $STATS_TOKEN" "https://usage.hiranet.de/v1/stats?app=seadex-companion"
+```
+
+The answer gives installs active today and in the last 7 and 30 days (by the Worker's UTC calendar day), installs seen in the last 400 days and those new in the last 30, the installs active on each of the last 90 days, and, for installs seen in the last 30 days, how many report each value of every field, as of their latest report. For anything else, query D1 directly with `npx wrangler@4 d1 execute seadex-companion-usage --remote --command "…"`: `installs.report` is the latest report as JSON, without its install ID, and `app` says which app it belongs to.
+
+To try a change to the Worker or the dashboard locally, run `npx wrangler@4 dev --local` in `usage-worker/` with `STATS_TOKEN=<any value>` in `usage-worker/.dev.vars`, after creating the local tables with `npx wrangler@4 d1 execute seadex-companion-usage --local --file=schema.sql`. The local database and `.dev.vars` stay out of git.
+
+### Changing the report
+
+The Worker refuses a report with a field it does not know or without one it expects, and installs keep sending the fields of the version they run. To add a field, make the Worker accept reports with and without it and deploy the Worker first; only then release an app that sends it. Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list. `tests/usage-report.test.ts` runs the Worker against an in-memory SQLite database with the real `schema.sql`.
+
 ## Publishing a release
 
 The [Publish Docker image workflow](../.github/workflows/docker-release.yml) builds and pushes Linux amd64 and arm64 images when a GitHub release is published.
