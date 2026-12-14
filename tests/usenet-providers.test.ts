@@ -454,12 +454,39 @@ test('AmeNZB matches a single hash-search result', async () => {
   assert.equal(lookup.match.files, undefined)
 })
 
-test('AmeNZB takes the entry id from the enclosure URL when an item names no guid and no link', async () => {
-  const item = `<item><title>Show S01E01 1080p</title><enclosure url="https://amenzb.example/getnzb/abc123def.nzb/${API_KEY}" length="987654" type="application/x-nzb"/><newznab:attr name="info_hash" value="${HASH}"/></item>`
-  const lookup = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(newznab(item))).fetchImpl)
-  assert.ok(lookup.kind === 'match', JSON.stringify(lookup))
-  assert.equal(lookup.match.entry_id, 'abc123def')
-  assert.equal(lookup.match.total_bytes, 987654)
+function enclosureItem(path: string): string {
+  return `<item><title>Show S01E01 1080p</title><enclosure url="https://amenzb.example/${path}" length="987654" type="application/x-nzb"/><newznab:attr name="info_hash" value="${HASH}"/></item>`
+}
+
+test('AmeNZB retrieves the entry named by a getnzb or t=get enclosure without a guid or link', async () => {
+  for (const path of [`getnzb/abc123def.nzb/${API_KEY}`, `api?t=get&amp;id=abc123def&amp;apikey=${API_KEY}`]) {
+    const search = recorder(() => xmlResponse(newznab(enclosureItem(path))))
+    const lookup = await lookupAmeNZB(AMENZB, HASH, search.fetchImpl)
+    assert.ok(lookup.kind === 'match')
+    assert.equal(lookup.match.entry_id, 'abc123def')
+    assert.equal(lookup.match.total_bytes, 987654)
+    const download = recorder(() => bytesResponse(NZB_BYTES))
+    assert.deepEqual(await fetchAmeNZBNzb(AMENZB, lookup.match, download.fetchImpl), NZB_BYTES)
+    assert.equal(download.calls[0].url, `https://amenzb.example/api?t=get&apikey=${API_KEY}&id=abc123def`)
+  }
+})
+
+test('AmeNZB rejects ambiguous or unsupported enclosures and never returns its key as an entry id', async () => {
+  for (const item of [
+    enclosureItem(`getnzb/abc123def/${API_KEY}`),
+    enclosureItem('other/abc123def.nzb'),
+    enclosureItem('api?t=get'),
+    enclosureItem('api?t=search&amp;id=abc123def'),
+    enclosureItem('api?t=get&amp;id=abc123def&amp;id=other'),
+    enclosureItem('api?t=get&amp;id=abc%2Fdef'),
+    enclosureItem(`api?t=get&amp;id=${API_KEY}`),
+    enclosureItem(`getnzb/${API_KEY}.nzb`),
+    itemXml('Show', `prefix-${API_KEY}`),
+  ]) {
+    const lookup = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(newznab(item))).fetchImpl)
+    assert.ok(!JSON.stringify(lookup).includes(API_KEY))
+    assert.ok(lookup.kind === 'failed' && lookup.code === 'invalid_response')
+  }
 })
 
 test('An empty AmeNZB result set is a genuine no match', async () => {
