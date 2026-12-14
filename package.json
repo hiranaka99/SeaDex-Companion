@@ -28,11 +28,11 @@
     "node": ">=26"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "concurrently": "^10.1.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.3",
-    "oxlint": "1.96.0",
+    "lint-staged": "^17.7.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.2",
     "tsx": "^4.23.15",
