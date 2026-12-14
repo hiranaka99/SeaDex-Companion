@@ -6373,6 +6373,10 @@ try {
   const answeredLogReads = () => logRequests().filter(request => request.answered).length
   const settled = answeredLogReads()
   for (let attempt = 0; attempt < 250 && answeredLogReads() === settled; attempt++) await pause(20)
+  // The fixture marks a read answered once it has sent the reply, before the page has taken it. Shown while that read
+  // is still on its way, a tab that was never hidden has nothing to catch up on and waits for the next tick, so give
+  // the page a moment to take the answer and set its next poll first.
+  await pause(250)
   const afterTick = logRequests().length
   await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
   for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
