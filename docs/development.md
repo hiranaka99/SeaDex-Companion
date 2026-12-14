@@ -195,7 +195,7 @@ Installs send the anonymous usage report (`shared/usage-report.ts`) to the usage
 
 Released installs send to `USAGE_REPORT_URL` (`https://usage.hiranet.de/v1/reports`) for as long as they run, so that address must keep answering.
 
-A server run from source (`npm run dev`, `npm start`) reports like any install once it has run for 10 minutes. Set `DO_NOT_TRACK=1` in its environment to keep development copies out of the numbers. Tests never start the reports.
+The development server (`npm run dev`, `npm run dev:server`) sends no report: it reads `scripts/dev.env`, which sets `DO_NOT_TRACK=1`. To try the report from it, start it with `DO_NOT_TRACK=0`, which wins over the file. `npm start` runs the built server like any install and reports once it has run for 10 minutes; set `DO_NOT_TRACK=1` in its environment to keep it out of the numbers. Tests never send a report.
 
 ### Changing the report
 
