@@ -126,7 +126,7 @@ test("a scan's post-scan work stays cancellable after it unlocks, until that wor
   let signal!: AbortSignal
   await coordinator.admit(async scan => {
     signal = scan.signal
-    scan.afterScan({ tags: tags.promise, notifications: Promise.resolve() })
+    scan.afterScan({ arrWrites: tags.promise, notifications: Promise.resolve() })
   })
   assert.equal(coordinator.scanning(), false)
   assert.equal(coordinator.cancel(), true, 'the status tags can still be cancelled')
@@ -138,10 +138,10 @@ test("a scan's post-scan work stays cancellable after it unlocks, until that wor
 
 test("the next scan is handed the last scan's post-scan work to wait for", async () => {
   const coordinator = createScanCoordinator()
-  const work = { tags: deferred().promise, notifications: deferred().promise }
+  const work = { arrWrites: deferred().promise, notifications: deferred().promise }
   await coordinator.admit(async scan => scan.afterScan(work))
   await coordinator.admit(async scan => {
-    assert.equal(scan.previousPostScan.tags, work.tags)
+    assert.equal(scan.previousPostScan.arrWrites, work.arrWrites)
     assert.equal(scan.previousPostScan.notifications, work.notifications)
   })
 })
@@ -155,7 +155,7 @@ test('the scans are idle once no scan runs and the last post-scan work is done',
 
   const notifications = deferred()
   await coordinator.admit(async admitted =>
-    admitted.afterScan({ tags: Promise.resolve(), notifications: notifications.promise }),
+    admitted.afterScan({ arrWrites: Promise.resolve(), notifications: notifications.promise }),
   )
   let idle: boolean | undefined
   const answer = coordinator.idle().then(value => {
@@ -171,7 +171,7 @@ test('the scans are idle once no scan runs and the last post-scan work is done',
 test('the scans are not idle when a scan starts while the last post-scan work finishes', async () => {
   const coordinator = createScanCoordinator()
   const tags = deferred()
-  await coordinator.admit(async scan => scan.afterScan({ tags: tags.promise, notifications: Promise.resolve() }))
+  await coordinator.admit(async scan => scan.afterScan({ arrWrites: tags.promise, notifications: Promise.resolve() }))
   const answer = coordinator.idle()
   const next = holdScan(coordinator)
   tags.resolve()
@@ -183,13 +183,13 @@ test('a whole scan run during the wait is waited for in turn', async () => {
   const coordinator = createScanCoordinator()
   const first = deferred()
   const second = deferred()
-  await coordinator.admit(async scan => scan.afterScan({ tags: first.promise, notifications: Promise.resolve() }))
+  await coordinator.admit(async scan => scan.afterScan({ arrWrites: first.promise, notifications: Promise.resolve() }))
   let idle: boolean | undefined
   const answer = coordinator.idle().then(value => {
     idle = value
   })
   // A scan runs and finishes while the first one's status tags are written.
-  await coordinator.admit(async scan => scan.afterScan({ tags: second.promise, notifications: Promise.resolve() }))
+  await coordinator.admit(async scan => scan.afterScan({ arrWrites: second.promise, notifications: Promise.resolve() }))
   first.resolve()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(idle, undefined, "the second scan's status tags are still being written")

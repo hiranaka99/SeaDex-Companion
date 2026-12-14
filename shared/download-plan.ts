@@ -72,9 +72,12 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
   releases: R[]
 }
 
+/** Whether the user ignored this whole season (an ignored part leaves the season not Ignored). */
+export const seasonIgnored = (season: Pick<RecommendationSeason, 'excluded'>): boolean => season.excluded === true
+
 /** Whether the user ignored this release's season, or its part of the season. */
 export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>
-  season.excluded === true || Boolean(seasonPart(season, release.part)?.ignored)
+  seasonIgnored(season) || Boolean(seasonPart(season, release.part)?.ignored)
 
 /** A video spanning unwanted episodes, or a selection without an exact file list, needs an explicit whole send. */
 export const requiresWholeRelease = (release: Pick<RecommendationRelease, 'episode_selection'>): boolean =>

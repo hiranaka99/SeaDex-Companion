@@ -65,7 +65,8 @@ export const configRoutes: Route[] = [
   route('POST', '/api/update/install', async ({ response }) => {
     if (scanCoordinator().scanning()) throw new HttpError(409, 'Wait for the current scan to finish before updating')
     if (downloadJobs.active()) throw new HttpError(409, 'Wait for the bulk download to finish before updating')
-    // The restart would cut off the last scan's status tags and notifications, and a scan may start meanwhile.
+    // The restart would cut off the last scan's Sonarr and Radarr writes and notifications, and a scan may start
+    // meanwhile.
     if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before updating')
     const { version } = await installUpdate()

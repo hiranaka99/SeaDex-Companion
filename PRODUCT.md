@@ -38,7 +38,7 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 - Ownership of a release is confirmed by exact file sizes where both sides provide them; a matching group name with different files is not the listed release. Keep verified, mismatched, and unverified ownership distinct.
 - Preferences never hide a release. A release they exclude stays listed with its reason and remains available for an explicit single download; bulk download never offers it.
 - Finished downloads are followed until Sonarr or Radarr imports them. This is read-only: the app reports the queue's own reason and never imports, retries, or removes anything there.
-- Writing to Sonarr or Radarr is limited to the optional status tags, which are off by default. Nothing else in those apps is changed.
+- Writing to Sonarr or Radarr is limited to the optional status tags and the optional unmonitoring of Best owned seasons and movies, both off by default. Unmonitoring is re-applied after every scan, never monitors anything again, and spares Ignored seasons and movies, specials and series-level monitoring. Nothing else in those apps is changed.
 - Downloads require configured qBittorrent access and are limited to supported public releases. Preserve missing-episode file selection where possible.
 - Bulk review deduplicates shared torrents and selected files, skips existing hashes, and checks download-disk space where supported. Low-space warnings require acknowledgement.
 - Estimates do not reserve space or include torrent overhead or library-import copies. Unavailable size or disk-space information must remain explicit.

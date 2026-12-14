@@ -81,11 +81,13 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
     assert.deepEqual(items.find(item => item.id === 3)?.seasons[0], {
       groups: ['Best group'],
       size: 123,
+      monitored: false,
       files: [{ size: 123, episodes: [], group: 'Best group' }],
     })
     assert.deepEqual(items.find(item => item.id === 6)?.seasons[0], {
       groups: ['Another group'],
       size: 456,
+      monitored: false,
       files: [{ size: 456, episodes: [], group: 'Another group' }],
     })
   } finally {
@@ -114,6 +116,7 @@ test('empty Radarr statistics cannot hide an already-owned best movie file', asy
     assert.deepEqual(items[0].seasons[0], {
       groups: ['Best group'],
       size: 123,
+      monitored: false,
       files: [{ size: 123, episodes: [], group: 'Best group' }],
     })
     const result = assessedSeason(

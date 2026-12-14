@@ -81,7 +81,7 @@ A listed release that the release preferences, a private tracker Prowlarr cannot
 _Avoid_: ignored release
 
 **Ignored**:
-A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, although the library still shows that a better release exists, and a single review can still send one of its releases.
+A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, and an Ignored season or movie is never unmonitored in Sonarr or Radarr (see ADR 0004), although the library still shows that a better release exists, and a single review can still send one of its releases.
 _Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature)
 
 **Covered episodes**:

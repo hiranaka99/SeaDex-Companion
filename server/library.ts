@@ -305,6 +305,10 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
             )
           : {},
         sizes_by_episode: episodeSizes ? Object.fromEntries(episodeSizes) : {},
+        monitored: season.monitored === true,
+        // Sonarr's total counts every episode it lists for the season, unaired ones included.
+        every_episode_has_file:
+          count(stats.totalEpisodeCount) > 0 && count(stats.episodeFileCount) >= count(stats.totalEpisodeCount),
         ...(filesBySeason.has(Number(number))
           ? {
               files: filesBySeason
@@ -439,6 +443,7 @@ async function radarrItems(instance: ArrInstance, base: string, ids?: number[]):
         0: {
           groups,
           size,
+          monitored: movie.monitored === true,
           ...(fileSize > 0
             ? { files: [{ size: fileSize, episodes: [], group: fileGroup || String(groups[0] || '') }] }
             : {}),
