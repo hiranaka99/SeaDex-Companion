@@ -14,6 +14,8 @@ const TONES: Record<PartKind, { classes: string; color: string; icon: IconName }
   partial: { classes: 'border-warn/35 bg-warn/12', color: 'var(--color-warn)', icon: 'alert' },
   // The match itself is in doubt, so the chip says that instead of reporting SeaDex coverage.
   review: { classes: 'border-warn/45 bg-canvas-soft', color: 'var(--color-warn)', icon: 'search' },
+  // An upgrade the user set aside: the ignored mark takes the upgrade arrow's place.
+  ignored: { classes: 'border-line-strong bg-canvas-soft', color: 'var(--color-muted)', icon: 'eye-off' },
 }
 
 /** A season's chip, as its summary from the card's release actions says; with `onSelect`, a button that hands its season to that handler. */

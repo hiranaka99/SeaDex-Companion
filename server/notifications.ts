@@ -34,6 +34,8 @@ const DISCORD_EMBED_COLORS: Record<StatusKind, number> = {
   best: 0x57f287,
   missing: 0xed4245,
   review: 0xed4245,
+  // Ignored seasons are never announced; a colour only keeps every status covered.
+  ignored: 0x95a5a6,
 }
 
 function truncateText(value: string, limit: number): string {
@@ -216,7 +218,8 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
 
 /**
  * Announces the seasons of a scan's results that have wanted parts and were not announced yet. The results come
- * with the ignore rules applied, as the current results give them (`committedResults`). The scan's comparison says what changed for each: a regression replaces the change details, a first scan has none.
+ * with the ignore rules applied, as the current results give them (`committedResults`). The scan's comparison says what changed for each: a regression replaces the change details, a first scan has none. A season
+ * whose ignore the scan ended is forgotten first, so it is announced again although it was before.
  */
 export async function autoNotifyNew(
   config: Config,
@@ -228,6 +231,10 @@ export async function autoNotifyNew(
   const save = dependencies.save || saveNotified
   const currentByKey = new Map(results.filter(result => result.key).map(result => [result.key, result]))
   let notificationStateChanged = false
+  // A season whose ignore ended is announced again when it has wanted parts, as a fresh upgrade.
+  for (const { current, endedIgnores } of comparison.seasons) {
+    if (endedIgnores.length && current.key && notified.delete(current.key)) notificationStateChanged = true
+  }
   for (const key of [...notified]) {
     const current = currentByKey.get(key)
     // Forgotten only once the upgrade is gone, so ignoring a part and restoring it announces nothing new.

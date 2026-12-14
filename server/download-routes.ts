@@ -11,7 +11,7 @@ import { currentResults } from './current-results.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
-import { route, type Route } from './router.js'
+import { route, type Route, type RouteContext } from './router.js'
 import { usenetAvailability } from './usenet-copies.js'
 import { prowlarrIndexerUsage } from './usenet-search.js'
 import { usenetSearchStatus } from './usenet-prefetch.js'
@@ -76,6 +76,30 @@ function claimOperation(message: string): () => void {
   }
 }
 
+/** Claim the slot after reading the body but before consuming the review. An accepted job holds it until settlement. */
+async function acceptReview(request: RouteContext['request'], kind: ReviewKind) {
+  const busy =
+    kind === 'single' ? 'Another download operation is already running' : 'Another bulk operation is already running'
+  requireIdle(busy)
+  const body = await readJson(request)
+  const release = claimOperation(busy)
+  try {
+    const plan = readPlan(body, kind)
+    const config = readOnlyConfig()
+    const { job, completion } = await acceptDownloadPlan(
+      config,
+      plan,
+      acknowledgeFlags(body),
+      currentResults().results,
+      downloadClients(config),
+    )
+    return { job, completion: completion.finally(release) }
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
 /** A download client that fails is a bad gateway; deliberate refusals keep their own status. */
 async function throughClient<Result>(work: () => Promise<Result>): Promise<Result> {
   try {
@@ -135,64 +159,28 @@ export const downloadRoutes: Route[] = [
   }),
   // One reviewed release, answered once every source it needs has settled.
   route('POST', '/api/download', async ({ request, response }) => {
-    const busy = 'Another download operation is already running'
-    requireIdle(busy)
-    const body = await readJson(request)
-    const plan = readPlan(body, 'single')
-    const release = claimOperation(busy)
-    try {
-      const config = readOnlyConfig()
-      const { job, completion } = await acceptDownloadPlan(
-        config,
-        plan,
-        acknowledgeFlags(body),
-        currentResults().results,
-        downloadClients(config),
-      )
-      await completion
-      const settled = downloadJobs.get(job.id)
-      const receipt = settled
-        ? receiptFromJob(settled)
-        : { error: 'The submission did not settle; check the download client before retrying.' }
-      // An unsettled or partly failed send is a bad gateway that still carries the receipt for the browser.
-      if ('error' in receipt) throw new HttpError(502, String(receipt.error), { ok: false, ...receipt })
-      sendJson(response, 200, receipt)
-    } finally {
-      release()
-    }
+    const { job, completion } = await acceptReview(request, 'single')
+    await completion
+    const settled = downloadJobs.get(job.id)
+    const receipt = settled
+      ? receiptFromJob(settled)
+      : { error: 'The submission did not settle; check the download client before retrying.' }
+    // An unsettled or partly failed send is a bad gateway that still carries the receipt for the browser.
+    if ('error' in receipt) throw new HttpError(502, String(receipt.error), { ok: false, ...receipt })
+    sendJson(response, 200, receipt)
   }),
   // A reviewed batch, accepted as a job the browser then follows.
   route('POST', '/api/download-jobs', async ({ request, response }) => {
-    const busy = 'Another bulk operation is already running'
-    requireIdle(busy)
-    const body = await readJson(request)
-    const plan = readPlan(body, 'bulk')
-    const release = claimOperation(busy)
-    try {
-      const config = readOnlyConfig()
-      const { job, completion } = await acceptDownloadPlan(
-        config,
-        plan,
-        acknowledgeFlags(body),
-        currentResults().results,
-        downloadClients(config),
-      )
-      // The job holds the operation slot until every unit has settled.
-      void completion
-        .then(
-          result =>
-            log(
-              'INFO',
-              `Bulk download job ${job.id} settled: ${result.count}/${result.rows.length} release(s) ready, ${result.failures.length} failure(s)`,
-            ),
-          (error: unknown) => log('ERROR', `Bulk download job ${job.id} crashed: ${errorMessage(error)}`),
-        )
-        .finally(release)
-      sendJson(response, 202, { ok: true, job_id: job.id })
-    } catch (error) {
-      release()
-      throw error
-    }
+    const { job, completion } = await acceptReview(request, 'bulk')
+    void completion.then(
+      result =>
+        log(
+          'INFO',
+          `Bulk download job ${job.id} settled: ${result.count}/${result.rows.length} release(s) ready, ${result.failures.length} failure(s)`,
+        ),
+      (error: unknown) => log('ERROR', `Bulk download job ${job.id} crashed: ${errorMessage(error)}`),
+    )
+    sendJson(response, 202, { ok: true, job_id: job.id })
   }),
   // What Prowlarr's indexers can find, so private-tracker downloads are only offered where they can work.
   route('GET', '/api/prowlarr/coverage', async ({ url, response }) => {

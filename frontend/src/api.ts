@@ -42,6 +42,7 @@ import {
   SECRET_CONFIG_KEYS,
   type ArrScopeOptions,
   type ConfigUpdate,
+  type IgnoreKind,
   type IgnoreRuleChange,
   type ProwlarrCoverage,
   type ProwlarrSearchStatus,
@@ -290,11 +291,18 @@ export const setSeasonMappingOverride = (libraryKey: string, season: number, ani
     body: JSON.stringify({ library_key: libraryKey, season, anilist_ids: anilistIds }),
   })
 
-export const setExclusion = (libraryKey: string, season: number | null, part: string, excluded: boolean) =>
+/** Ignores a season or part (`always` when `kind` is left out), or restores it with `excluded` false. */
+export const setExclusion = (
+  libraryKey: string,
+  season: number | null,
+  part: string,
+  excluded: boolean,
+  kind?: IgnoreKind,
+) =>
   api<IgnoreRuleChange>('/api/exclusions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ library_key: libraryKey, season, part, excluded }),
+    body: JSON.stringify({ library_key: libraryKey, season, part, excluded, ...(kind ? { kind } : {}) }),
   })
 
 /** The latest `lines` lines of the server log, and the id of the newest, which the log event stream resumes after. */

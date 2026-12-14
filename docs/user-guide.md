@@ -59,10 +59,11 @@ In the recommended order, titles are grouped under a heading for each status, wi
 | Symbol | Status | Meaning |
 | --- | --- | --- |
 | Magnifier | **Match needs review** | SeaDex Companion needs help identifying the correct anime or season. Until you confirm or correct the match, its season badges also read **Match needs review** instead of reporting SeaDex coverage. |
-| Up arrow | **Upgrade available** | SeaDex lists a better release than the one you own for at least one season. |
+| Up arrow | **Upgrade available** | SeaDex lists a better release than the one you own for at least one season you have not ignored. |
 | Warning | **Partially on SeaDex** | SeaDex lists releases for some seasons or episodes but not others, or ownership could not be confirmed. |
 | Minus | **Not on SeaDex** | There is no matching SeaDex listing, or SeaDex lists the title without any release. |
-| Check | **Best owned** | You own the release SeaDex recommends for every season. |
+| Check | **Best owned** | You own the release SeaDex recommends for every season, apart from seasons whose upgrade you ignored. |
+| Crossed-out eye | **Ignored** | You [ignored](#ignore-an-upgrade) the upgrade of every season. |
 
 Season badges use the same symbols and labels as the card they sit on, and selecting a badge opens **Details** at that season. A matching release group alone does not mean a season is complete; review any missing-episode or uncertain-coverage messages as well.
 
@@ -98,9 +99,25 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library. Your matching corrections and exclusions survive clearing scanned data.
 
-### Exclude seasons from upgrades
+### Ignore an upgrade
 
-You can ignore individual seasons or cours for bulk downloads. Ignored seasons are left out of bulk review, are not announced on Discord, get no upgrade tag in Sonarr or Radarr, and are never unmonitored in Sonarr or Radarr. The library still shows them as upgradable, and you can still download one of their releases from its release details.
+When SeaDex lists a better release that you don't want, for example because it is far larger or you prefer what you have, ignore it. Open **Details**, expand the season, cour or movie, and select its ignore button, such as **Ignore Season 1**, then choose how long the ignore lasts:
+
+- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for that season or cour than the one you ignored. That happens when SeaDex marks a new best release that becomes your target, when the target's torrent is replaced, for example by a v2, when SeaDex leaves no target, or when a change to your [release preferences](#release-preferences) makes another release your target. A new alternative that would not become your target leaves the ignore in place. A season or cour with no target can only be ignored always.
+- **Ignore always** lasts until you restore it.
+
+The button then says which kind is set, such as **Season 1 ignored until SeaDex changes** or **Season 1 ignored**. Select it to switch to the other kind, or choose **Restore** to want the upgrade again straight away. Switching to **Ignore until SeaDex changes** waits for a change from that moment on, so a change SeaDex made earlier doesn't end it. To change the rule of a single cour, restore its season first.
+
+Either kind of ignore:
+
+- leaves the season or cour out of bulk download, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr;
+- stops the upgrade from counting as one in the library. The sidebar's upgrade count, the upgrades listed under **History** and the card's **Review upgrade** leave it out. The **Details** headline counts it apart, for example **Best releases owned for 3 seasons** with **1 ignored**, or **Upgrade ignored** when it is the only season;
+- keeps showing that a better release exists. In release details the season reads **Upgrade available · ignored**, and **Download** still sends any of its releases;
+- keeps recording what SeaDex changes for it under **Unseen changes**.
+
+A season whose upgrade you ignored reads **Ignored**, and its badge on the card shows the ignored mark in place of the upgrade arrow. A season with an ignore but no upgrade, such as one you already hold the best release of, reads as it otherwise would. A season whose only upgrades are in ignored cours reads as its other cours do, and **Ignored** when it has none. A title reads as its other seasons do: with Season 1 ignored and Seasons 2–4 **Best owned**, it reads **Best owned**. A title whose every season is ignored reads **Ignored** and sits in the **Ignored** section, which has its own entry in the status filter.
+
+When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again with what changed, even if it was announced before you ignored it, and [scan history](#scan-history) records why, for example **S01 no longer ignored: SeaDex's target changed** or **S01 no longer ignored: your preferences now pick another release**. When SeaDex leaves it with no upgrade at all, nothing is announced.
 
 ### Releases that don't fit your episode order
 
@@ -152,7 +169,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 <img width="100%" alt="Bulk download review showing selected season upgrades, download size, and available disk space" src="screenshots/bulk-download-review.png" />
 
-**Bulk download** opens a review of several upgrades at once. It includes titles matching your current filters across all pages; choose **Entire library** to include titles outside those filters. Every row that can be downloaded starts checked; seasons and cours you ignore for bulk downloads are left out.
+**Bulk download** opens a review of several upgrades at once. It includes titles matching your current filters across all pages; choose **Entire library** to include titles outside those filters. Every row that can be downloaded starts checked; seasons and cours you [ignored](#ignore-an-upgrade) are left out.
 
 Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
@@ -290,7 +307,7 @@ Keep a scheduled scan enabled as well to check existing titles for changed SeaDe
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you ignore for bulk downloads are not announced.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
 
 ### Status tags in Sonarr and Radarr
 
@@ -301,7 +318,7 @@ Add a Discord webhook under **Configuration** to receive upgrade notifications. 
 - `seadex-unlisted`: every season of the title reads **Not on SeaDex** in the library, including seasons whose SeaDex entry lists no releases. A title whose releases are only on private trackers, or all outside your release preferences, is not tagged.
 - `seadex-review`: the AniList match is not confirmed yet.
 
-A title carries at most one of these tags, and titles in any other state carry none. You can rename each tag, or leave a name empty to skip that status. Only these tags are ever added or removed; your own tags and everything else in Sonarr and Radarr stay untouched. Seasons you excluded from upgrades do not make a title upgradable.
+A title carries at most one of these tags, and titles in any other state carry none. You can rename each tag, or leave a name empty to skip that status. Only these tags are ever added or removed; your own tags and everything else in Sonarr and Radarr stay untouched. Seasons and cours you ignored do not make a title upgradable.
 
 Turning the setting off leaves existing tags in place. Use **Remove these tags from all titles** to clear them.
 
@@ -336,7 +353,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 
-A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
+A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
 
 Filter by library app, by scans with changes or failed scans, or search a title, release group, or season such as **S02**. Older scans and long change lists load in steps.
 

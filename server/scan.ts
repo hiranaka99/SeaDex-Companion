@@ -8,7 +8,8 @@ import { beginScanResults, committedResults, discardScanResults, loadResultSetti
 import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
-import { compareScans } from './scan-comparison.js'
+import { compareScans, withEndedIgnores } from './scan-comparison.js'
+import { endIgnores, ignoresToEnd } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
@@ -238,7 +239,10 @@ export interface ScanDependencies {
   /** Adds the scan's release changes and regressions to the changes waiting for review. */
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
-  /** The title and season matches the scan resolves with. Ignore rules are applied when results are read. */
+  /**
+   * The title and season matches the scan resolves with, and the ignores it checks for changed targets. Ignore rules
+   * are applied when results are read.
+   */
   loadUserRules?: typeof loadUserRules
   onScanFinished?: (config: Config, results: ResultItem[]) => void
   /** Writes status tags back to Sonarr and Radarr when that is enabled; the first of the Sonarr and Radarr writers. */
@@ -448,12 +452,19 @@ async function performScan(
     // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = scanResults.results()
+    // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
+    // worked out now and ended once the results are committed, so a scan that fails before ends none.
+    const ending = ignoresToEnd(finalResults, dependencies.loadUserRules(), items, settingsChanged)
     // Release changes, history and notifications all read this one comparison with the previous results.
-    const comparison = compareScans(previousResults, finalResults, { settingsChanged })
+    const compared = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
-    await dependencies.recordReleaseChanges(comparison)
+    await dependencies.recordReleaseChanges(compared)
     // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
     await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
+    // Ended before what follows reads the results with the ignore rules applied; history and notifications read
+    // which ended, and why, from the comparison.
+    stage = 'ending ignores whose targets changed'
+    const comparison = withEndedIgnores(compared, await endIgnores(ending))
     report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
@@ -516,7 +527,7 @@ async function performScan(
       counts[kind] = (counts[kind] || 0) + 1
       return counts
     }, {})
-    const statusDetails = (['upgrade', 'best', 'partial', 'missing', 'review'] as const)
+    const statusDetails = (['upgrade', 'best', 'partial', 'missing', 'review', 'ignored'] as const)
       .filter(status => statusCounts[status])
       .map(status => `${statusCounts[status]} ${status}`)
       .join(', ')

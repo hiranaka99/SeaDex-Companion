@@ -11,7 +11,7 @@ import { currentResults, resultsRevision } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RELEASE_CHANGES_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
-import { loadUserRules } from '../server/user-rules.js'
+import { ignoreRuleOf, loadUserRules } from '../server/user-rules.js'
 import { withIgnoreRule } from '../frontend/src/ignore-rules.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import { seasonPart } from '../shared/season-parts.js'
@@ -247,4 +247,190 @@ test('the rules are not read again while their file is unchanged, even when the 
   )
   assert.equal(loadUserRules(), rules, 'The rules parsed before are kept')
   assert.equal(results[2], before[2], 'A title the move does not touch keeps its view')
+})
+
+/** A target release of a part: the one the saved preferences pick. */
+const target = (part: string, hash: string, group = 'Group A'): Release => ({
+  ...release(part, hash),
+  releaseGroup: group,
+  target: true,
+})
+
+/**
+ * A library for the kinds of ignore: a split season whose first cour has a target and whose second has only an
+ * alternative the preferences don't pick, the same title in a second Sonarr instance, and a movie with a target.
+ */
+const targetedLibrary = (): ResultItem[] => [
+  seasonResult({
+    key: 'Sonarr:20:1',
+    library_key: 'Sonarr:item20',
+    arr: 'Sonarr',
+    title: 'Split anime',
+    season: 1,
+    releases: [target('Cour 1', 'c'), release('Cour 1', 'd'), release('Cour 2', 'e')],
+  }),
+  seasonResult({
+    key: 'Sonarr@second:20:1',
+    library_key: 'Sonarr@second:item20',
+    arr: 'Sonarr',
+    instance: 'second',
+    title: 'Split anime',
+    season: 1,
+    releases: [target('Cour 1', 'c'), release('Cour 1', 'd'), release('Cour 2', 'e')],
+  }),
+  seasonResult({
+    key: 'Radarr:21',
+    library_key: 'Radarr:item21',
+    arr: 'Radarr',
+    title: 'A film',
+    season: null,
+    releases: [target('', 'f')],
+  }),
+]
+
+async function startTargeted(rules: object = { mappings: {}, season_mappings: {}, exclusions: [] }): Promise<void> {
+  writeFileSync(USER_RULES_FILE, JSON.stringify(rules))
+  writeFileSync(RELEASE_CHANGES_FILE, JSON.stringify({}))
+  await seedResults(targetedLibrary())
+}
+
+const cour1Target = { part: 'Cour 1', group: 'Group A', tracker: 'Nyaa', info_hashes: ['c'.repeat(40)] }
+
+test('a part ignored until SeaDex changes stores the targets it has now, and the results say which kind covers it', async () => {
+  await startTargeted()
+  const answer = await post('/api/exclusions', {
+    library_key: 'Sonarr:item20',
+    season: 1,
+    part: 'Cour 1',
+    excluded: true,
+    kind: 'until_targets_change',
+  })
+  assert.equal(answer.status, 200)
+  assert.deepEqual(ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, 'Cour 1'), {
+    kind: 'until_targets_change',
+    targets: [cour1Target],
+  })
+  const [season, other] = currentResults().results
+  assert.equal(seasonPart(season, 'Cour 1')?.ignored, true)
+  assert.equal(seasonPart(season, 'Cour 1')?.ignoreKind, 'until_targets_change')
+  assert.equal(seasonPart(season, 'Cour 2')?.ignoreKind, undefined)
+  assert.equal(seasonPart(other, 'Cour 1')?.ignored, false, 'The same title in another instance is left alone')
+})
+
+/** Sets or restores an ignore through the route; a refusal answers with its status, as the server would. */
+const ignore = (library_key: string, season: number | null, part: string, kind?: string, excluded = true) =>
+  post('/api/exclusions', { library_key, season, part, excluded, ...(kind ? { kind } : {}) }).catch(
+    (error: unknown) => {
+      const status = (error as { status?: number }).status
+      if (!status) throw error
+      return { status, body: null }
+    },
+  )
+
+test('switching an ignore between the kinds stores the targets afresh, and restoring it leaves no rule', async () => {
+  await startTargeted()
+  await ignore('Sonarr:item20', 1, '', 'until_targets_change')
+  assert.deepEqual(
+    ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, ''),
+    { kind: 'until_targets_change', targets: [cour1Target] },
+    'A rule on the whole season stores the targets of every part',
+  )
+  assert.equal(currentResults().results[0].ignore_kind, 'until_targets_change')
+
+  await ignore('Sonarr:item20', 1, '', 'always')
+  assert.deepEqual(ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, ''), { kind: 'always' })
+  assert.equal(currentResults().results[0].excluded, true)
+  assert.equal(currentResults().results[0].ignore_kind, 'always')
+
+  // SeaDex replaces the first cour's torrent and targets the second cour before the person switches back.
+  const [season, ...rest] = targetedLibrary()
+  season.releases = [target('Cour 1', '1'), release('Cour 1', 'd'), target('Cour 2', '2', 'Group B')]
+  await seedResults([season, ...rest])
+  await ignore('Sonarr:item20', 1, '', 'until_targets_change')
+  assert.deepEqual(ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, ''), {
+    kind: 'until_targets_change',
+    targets: [
+      { ...cour1Target, info_hashes: ['1'.repeat(40)] },
+      { part: 'Cour 2', group: 'Group B', tracker: 'Nyaa', info_hashes: ['2'.repeat(40)] },
+    ],
+  })
+
+  await ignore('Sonarr:item20', 1, '', undefined, false)
+  assert.equal(ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, ''), null)
+  assert.equal(loadUserRules().ignore_targets, undefined, 'No stored targets are left behind')
+  assert.equal(currentResults().results[0].excluded, false)
+  assert.equal(currentResults().results[0].ignore_kind, undefined)
+})
+
+test('a part with no target can only be ignored always', async () => {
+  await startTargeted()
+  const refused = await ignore('Sonarr:item20', 1, 'Cour 2', 'until_targets_change')
+  assert.equal(refused.status, 400)
+  assert.equal(ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, 'Cour 2'), null, 'Nothing is ignored')
+
+  assert.equal((await ignore('Sonarr:item20', 1, 'Cour 2', 'always')).status, 200)
+  assert.equal(seasonPart(currentResults().results[0], 'Cour 2')?.ignoreKind, 'always')
+  assert.equal((await ignore('Sonarr:item20', 1, 'Cour 2', 'until_targets_change')).status, 400)
+  assert.deepEqual(
+    ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, 'Cour 2'),
+    { kind: 'always' },
+    'A refused switch leaves the ignore as it was',
+  )
+  assert.equal((await ignore('Sonarr:item20', 1, 'Cour 2', 'sometimes')).status, 400, 'An unknown kind is refused')
+})
+
+test('ignores stored before they had a kind last always', async () => {
+  await startTargeted({
+    mappings: {},
+    season_mappings: {},
+    exclusions: ['Sonarr:item20:1:Cour 1', 'Radarr:item21:0:*'],
+  })
+  assert.deepEqual(ignoreRuleOf(loadUserRules(), 'Sonarr:item20', 1, 'Cour 1'), { kind: 'always' })
+  const [season, , film] = currentResults().results
+  assert.equal(seasonPart(season, 'Cour 1')?.ignoreKind, 'always')
+  assert.equal(film.excluded, true)
+  assert.equal(film.ignore_kind, 'always')
+})
+
+test('a movie can be ignored either way', async () => {
+  await startTargeted()
+  await ignore('Radarr:item21', null, '', 'until_targets_change')
+  assert.deepEqual(ignoreRuleOf(loadUserRules(), 'Radarr:item21', null, ''), {
+    kind: 'until_targets_change',
+    targets: [{ part: '', group: 'Group A', tracker: 'Nyaa', info_hashes: ['f'.repeat(40)] }],
+  })
+  assert.equal(currentResults().results[2].ignore_kind, 'until_targets_change')
+  assert.equal(seasonPart(currentResults().results[2], '')?.ignoreKind, 'until_targets_change')
+  await ignore('Radarr:item21', null, '')
+  assert.deepEqual(
+    ignoreRuleOf(loadUserRules(), 'Radarr:item21', null, ''),
+    { kind: 'always' },
+    'The kind defaults to always',
+  )
+  assert.equal(currentResults().results[2].ignore_kind, 'always')
+})
+
+test('the library sets and switches each kind of ignore as the server does', async () => {
+  await startTargeted()
+  for (const [libraryKey, season, part, ignored, kind] of [
+    ['Sonarr:item20', 1, 'Cour 1', true, 'until_targets_change'],
+    ['Sonarr:item20', 1, 'Cour 1', true, 'always'],
+    ['Sonarr:item20', 1, '', true, 'until_targets_change'],
+    ['Sonarr:item20', 1, '', true, 'always'],
+    ['Sonarr:item20', 1, '', false, undefined],
+    ['Sonarr:item20', 1, 'Cour 1', false, undefined],
+    ['Radarr:item21', null, '', true, 'until_targets_change'],
+    ['Radarr:item21', null, '', false, undefined],
+  ] as const) {
+    const shown = libraryResults(currentResults().results)
+    const patched = withIgnoreRule(shown, { libraryKey, season, part, ignored, kind })
+    await ignore(libraryKey, season, part, kind, ignored)
+    const label = `${ignored ? `Ignoring (${kind})` : 'Restoring'} ${libraryKey} ${part || 'season'}`
+    assert.deepEqual(patched, libraryResults(currentResults().results), `${label} shows what the server reads`)
+    assert.equal(
+      withIgnoreRule(patched, { libraryKey, season, part, ignored, kind }),
+      patched,
+      `${label} again changes nothing`,
+    )
+  }
 })

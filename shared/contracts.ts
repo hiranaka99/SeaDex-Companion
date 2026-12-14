@@ -237,7 +237,16 @@ export interface PartRecord {
   notes?: string
   /** The user ignored the part; set from the ignore rules when results are read. */
   ignored: boolean
+  /** Which kind of ignore covers the part; absent when it is not ignored. Set when results are read. */
+  ignore_kind?: IgnoreKind
 }
+
+/**
+ * How long an ignore on a season or part lasts (see **Ignored** in `GLOSSARY.md`): until the user restores it
+ * (`always`), or until a scan finds different targets for it than when it was ignored (`until_targets_change`).
+ */
+export type IgnoreKind = 'always' | 'until_targets_change'
+export const IGNORE_KINDS: readonly IgnoreKind[] = ['always', 'until_targets_change']
 
 export interface ResultItem {
   unseen_changes?: ReleaseChange[]
@@ -283,7 +292,10 @@ export interface ResultItem {
   library_key?: string
   mapping_override?: boolean
   season_mapping_override?: boolean
+  /** The user ignored the whole season; set from the ignore rules when results are read. */
   excluded?: boolean
+  /** Which kind of ignore covers the whole season; absent when it is not ignored. Set when results are read. */
+  ignore_kind?: IgnoreKind
 }
 
 export interface ReleaseChangeDetail {
@@ -502,7 +514,7 @@ export interface ResultsMutation {
   results_revision: string
 }
 
-/** The answer to `POST /api/exclusions`: whether the season or part is now ignored for bulk downloads and notifications. */
+/** The answer to `POST /api/exclusions`: whether the season or part is now ignored. */
 export interface IgnoreRuleChange extends ResultsMutation {
   excluded: boolean
 }

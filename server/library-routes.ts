@@ -14,15 +14,19 @@ import { scanCoordinator } from './scan-coordinator.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
-import type {
-  IgnoreRuleChange,
-  ReleaseChange,
-  ReleaseChangeRestore,
-  ReleaseChangeReview,
-  ResultsMutation,
-  ResultsResponse,
-  ScannedDataInfo,
-  TitleFiles,
+import { ignoreTargets } from '../shared/ignore-targets.js'
+import { IGNORE_KIND_LABELS, ignoreKindOf } from '../shared/ignore-kinds.js'
+import {
+  IGNORE_KINDS,
+  type IgnoreKind,
+  type IgnoreRuleChange,
+  type ReleaseChange,
+  type ReleaseChangeRestore,
+  type ReleaseChangeReview,
+  type ResultsMutation,
+  type ResultsResponse,
+  type ScannedDataInfo,
+  type TitleFiles,
 } from '../shared/contracts.js'
 
 /** Matches feed the running scan, so they only change between scans. */
@@ -131,22 +135,24 @@ export const libraryRoutes: Route[] = [
     const season = Number(data.season || 0)
     const part = String(data.part || '').trim()
     const excluded = Boolean(data.excluded)
-    if (
-      !libraryKey ||
-      !Number.isInteger(season) ||
-      season < 0 ||
-      !currentResults().results.some(result => result.library_key === libraryKey && (result.season || 0) === season)
-    ) {
+    const kind: IgnoreKind = ignoreKindOf(data.kind)
+    if (!IGNORE_KINDS.includes(kind)) throw new HttpError(400, 'An ignore lasts "always" or "until_targets_change"')
+    const findSeason = () =>
+      currentResults().results.find(result => result.library_key === libraryKey && (result.season || 0) === season)
+    if (!libraryKey || !Number.isInteger(season) || season < 0 || !findSeason()) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
     const answer = (await resultsChange(async () => {
-      await setExclusion(libraryKey, season, part, excluded)
+      // The targets are read as the change's turn comes, so they are those of the results it changes.
+      const targets =
+        excluded && kind === 'until_targets_change' ? ignoreTargets(findSeason() ?? { releases: [] }, part) : undefined
+      if (targets && !targets.length)
+        throw new HttpError(400, 'SeaDex lists no target for this to change, so it can only be ignored always')
+      await setExclusion(libraryKey, season, part, excluded, targets)
       return { excluded }
     })) satisfies IgnoreRuleChange
-    log(
-      'INFO',
-      `${excluded ? 'Ignored' : 'Restored'} ${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''} for bulk downloads and notifications`,
-    )
+    const name = `${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''}`
+    log('INFO', `${name} ${excluded ? IGNORE_KIND_LABELS[kind].ignored : 'restored'}`)
     sendJson(response, 200, answer)
   }),
   route('POST', '/api/release-changes/review', async ({ request, response }) => {

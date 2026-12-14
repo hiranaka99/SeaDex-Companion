@@ -133,6 +133,7 @@ test('a season compares its releases with the previous season', () => {
     previous: null,
     releaseChanges: [],
     regression: null,
+    endedIgnores: [],
   })
   assert.equal(added.firstScan, true, 'Without previous results the scan is the first one')
   assert.equal(added.baseline, true, 'A first scan is a baseline scan')

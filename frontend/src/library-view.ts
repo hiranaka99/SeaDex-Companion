@@ -30,7 +30,7 @@ export interface LibraryTitle {
 
 const TITLE_ORDER = new Intl.Collator(undefined, { sensitivity: 'base' })
 const SIZE_TITLE_ORDER = new Intl.Collator()
-const STATUS_RANK: Record<StatusKind, number> = { review: 0, upgrade: 1, partial: 2, missing: 3, best: 4 }
+const STATUS_RANK: Record<StatusKind, number> = { review: 0, upgrade: 1, partial: 2, missing: 3, best: 4, ignored: 5 }
 
 /** The library's titles with their metadata; call it once whenever the grouped results change. */
 export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
@@ -122,7 +122,7 @@ export function libraryView(
   const view: LibraryView = {
     titles: [],
     groups: [],
-    statusCounts: { '': 0, review: 0, upgrade: 0, partial: 0, missing: 0, best: 0 },
+    statusCounts: { '': 0, review: 0, upgrade: 0, partial: 0, missing: 0, best: 0, ignored: 0 },
     episodeCount: 0,
     unseenTitles: [],
   }

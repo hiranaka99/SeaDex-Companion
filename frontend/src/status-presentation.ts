@@ -11,10 +11,11 @@ export const STATUS_PRESENTATION: Record<StatusKind, { icon: IconName; tone: str
   partial: { icon: 'alert', tone: 'text-warn' },
   missing: { icon: 'minus', tone: 'text-muted' },
   best: { icon: 'check', tone: 'text-good' },
+  ignored: { icon: 'eye-off', tone: 'text-muted' },
 }
 
 /** Display order of statuses, matching the recommended sort. */
-export const STATUS_ORDER: StatusKind[] = ['review', 'upgrade', 'partial', 'missing', 'best']
+export const STATUS_ORDER: StatusKind[] = ['review', 'upgrade', 'partial', 'missing', 'best', 'ignored']
 
 /** Plain-language meaning of each status and filter, for the status guide. */
 export const STATUS_MEANING: Record<StatusKind | 'episodes' | 'unseen', string> = {
@@ -23,6 +24,8 @@ export const STATUS_MEANING: Record<StatusKind | 'episodes' | 'unseen', string> 
   partial: 'SeaDex covers some seasons or cours of this title, but not all of them.',
   missing: 'SeaDex lists no release for this title, or your release preferences exclude every release it lists.',
   best: 'You already have the release SeaDex recommends.',
+  ignored:
+    'You ignored the upgrade of every season. Restore a season in Details to want its upgrade again; an ignore until SeaDex changes also ends on its own.',
   episodes: 'Your library is missing episodes of at least one season.',
   unseen: 'SeaDex changed a recommendation since you last marked it reviewed.',
 }

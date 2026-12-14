@@ -717,6 +717,11 @@ test('missing qBittorrent files remain an error at any progress', () => {
   assert.equal(qbPhase('missingFiles', 0.5), 'error')
 })
 
+test('qBittorrent reports forced uploads as seeding and stopped uploads as complete', () => {
+  assert.equal(qbPhase('forcedUP', 1), 'seeding')
+  assert.equal(qbPhase('stoppedUP', 1), 'complete')
+})
+
 test('release uploads without known episode coverage stay separate from complementary batches', () => {
   const candidate = (hash: string, names: string[]) => ({
     releaseGroup: 'Group',

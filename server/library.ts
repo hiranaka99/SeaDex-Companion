@@ -245,7 +245,8 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       const season = Number(episode.seasonNumber || 0)
       const fileId = Number(episode.episodeFileId || episode.episodeFile?.id || 0)
       if (Number.isInteger(season) && season > 0) {
-        const airDate = Date.parse(String(episode.airDate || ''))
+        // `airDate` is a calendar date in the network's time zone; `airDateUtc` is when the episode aired.
+        const airDate = Date.parse(String(episode.airDateUtc || episode.airDate || ''))
         if (Number.isFinite(airDate)) seasonAired.set(season, (seasonAired.get(season) ?? false) || airDate <= now)
         if (airDate <= now && !fileId) missingBySeason.set(season, (missingBySeason.get(season) ?? 0) + 1)
       }

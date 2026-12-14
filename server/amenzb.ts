@@ -24,29 +24,25 @@ interface AmeNZBItem {
   total_bytes?: number
 }
 
-/**
- * Entry id carried by a getnzb URL. The `.nzb` segment is preferred because the
- * documented URL shape appends the API key as the final path segment.
- */
-function urlEntryId(url: string | undefined): string | undefined {
-  if (!url) return undefined
-  let segments: string[]
-  try {
-    segments = new URL(url).pathname.split('/').filter(Boolean)
-  } catch {
-    return undefined
+/** Read only the ID in a download URL. The last segment of a getnzb path can be the API key. */
+function urlEntryId(value: string | undefined): string | undefined {
+  const url = value && URL.parse(value)
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) return undefined
+  if (/\/api\/?$/i.test(url.pathname)) {
+    const actions = url.searchParams.getAll('t')
+    const ids = url.searchParams.getAll('id')
+    return actions.length === 1 && actions[0] === 'get' && ids.length === 1 ? ids[0] : undefined
   }
-  const withExtension = [...segments].reverse().find(segment => /\.nzb$/i.test(segment))
-  const candidate = withExtension ?? segments[segments.length - 1]
-  return candidate?.replace(/\.nzb$/i, '')
+  return /\/getnzb\/([^/]+)\.nzb(?:\/[^/]+)?\/?$/i.exec(url.pathname)?.[1]
 }
 
-function parseItem(value: unknown): AmeNZBItem | undefined {
+function parseItem(value: unknown, apiKey: string): AmeNZBItem | undefined {
   if (!isRecord(value)) return undefined
   const attributes = newznabAttributes(value)
   const enclosure = isRecord(value.enclosure) ? value.enclosure : undefined
-  const entryId = attributes.get('guid') ?? urlEntryId(elementText(value.link)) ?? urlEntryId(text(enclosure?.url))
-  if (!entryId || !AMENZB_ENTRY_PATTERN.test(entryId)) return undefined
+  const entryId =
+    attributes.get('guid') ?? urlEntryId(elementText(value.link)) ?? urlEntryId(text(enclosure?.['@_url']))
+  if (!entryId || !AMENZB_ENTRY_PATTERN.test(entryId) || entryId.includes(apiKey)) return undefined
   const title = elementText(value.title)
   return {
     entry_id: entryId,
@@ -81,7 +77,7 @@ async function search(settings: ProviderSettings, requested: string, fetchImpl: 
 
   const items: AmeNZBItem[] = []
   for (const raw of rawItems) {
-    const item = parseItem(raw)
+    const item = parseItem(raw, settings.apiKey)
     if (!item) return failedLookup('invalid_response', 'AmeNZB returned an unusable search entry')
     items.push(item)
   }

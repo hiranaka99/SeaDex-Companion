@@ -1,4 +1,4 @@
-export type LibraryStatusFilter = '' | 'review' | 'upgrade' | 'partial' | 'missing' | 'best'
+export type LibraryStatusFilter = '' | 'review' | 'upgrade' | 'partial' | 'missing' | 'best' | 'ignored'
 export type LibrarySort = 'recommended' | 'title' | 'size' | 'changed'
 
 export interface LibraryFilters {
@@ -21,7 +21,7 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   unseen: false,
 }
 
-const STATUSES: LibraryStatusFilter[] = ['', 'review', 'upgrade', 'partial', 'missing', 'best']
+const STATUSES: LibraryStatusFilter[] = ['', 'review', 'upgrade', 'partial', 'missing', 'best', 'ignored']
 const SORTS: LibrarySort[] = ['recommended', 'title', 'size', 'changed']
 const TAB = 'anime'
 

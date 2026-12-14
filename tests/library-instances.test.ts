@@ -817,6 +817,22 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
   }
 })
 
+test('an episode counts as aired at its UTC air time, not at the start of its local air date', async () => {
+  const now = Date.now()
+  const hours = (count: number) => new Date(now + count * 3_600_000).toISOString()
+  // Sonarr's `airDate` is a date in the network's time zone: here today's, for an episode still hours away.
+  const today = hours(0).slice(0, 10)
+  const routes = {
+    ...sonarrRoutes('sonarr', [series(30, 'Weekly Anime')]),
+    'sonarr/api/v3/episode?seriesId=30&includeEpisodeFile=true': [
+      { seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: today, airDateUtc: hours(-24 * 7) },
+      { seasonNumber: 1, episodeNumber: 2, episodeFileId: 0, airDate: today, airDateUtc: hours(30) },
+    ],
+  }
+  const { items } = await withFetch(serveArr(routes, []), () => loadLocalLibrary(sonarr()))
+  assert.equal(items.find(item => item.id === 30)!.seasons[1].missing_episode_count, 1)
+})
+
 test('a Radarr movie carries its monitored flag, from the whole list and from reads by ID', async () => {
   const routes = radarrRoutes('radarr', [movie(20, { monitored: true }), movie(21, { monitored: false }), movie(22)])
   for (const scope of [{}, { radarrIds: [20, 21, 22] }]) {

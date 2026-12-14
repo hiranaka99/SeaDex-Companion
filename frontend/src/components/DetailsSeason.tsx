@@ -1,4 +1,6 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
+import type { IgnoreKind } from '../../../shared/contracts'
+import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../../shared/ignore-kinds'
 import type { ResultItem } from '../types'
 import { buttonBase, cx } from '../styles'
 import type { Dispatch, SeasonView } from '../release-actions'
@@ -50,6 +52,99 @@ function SummaryLinkAnchor({ link }: { link: SummaryLink }) {
   )
 }
 
+/** What an ignore of this kind reads as, in the season's and part's notes. */
+const ignoredNote = (kind: IgnoreKind | null) => IGNORE_KIND_LABELS[ignoreKindOf(kind)].note
+
+/** The two kinds of ignore, in the order the control offers them. */
+const IGNORE_CHOICES: readonly IgnoreKind[] = ['until_targets_change', 'always']
+
+/**
+ * The ignore control of a season or a part: a button naming the ignore that is set, or offering one, which opens its
+ * choices: either kind of ignore (the kind set already shown as chosen) and, once ignored, Restore. Choosing one closes
+ * the choices and gives focus back to the button.
+ */
+function IgnoreControl({
+  name,
+  rule,
+  busy,
+  describedBy,
+  onChoose,
+}: {
+  name: string
+  rule: IgnoreRule
+  busy: boolean
+  describedBy?: string
+  onChoose: (kind: IgnoreKind | null) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const choicesId = useId()
+  const noTargetId = useId()
+  const toggle = useRef<HTMLButtonElement>(null)
+  const choose = (kind: IgnoreKind | null) => {
+    setOpen(false)
+    toggle.current?.focus()
+    onChoose(kind)
+  }
+  const choiceClass = cx(
+    buttonBase,
+    'min-h-11 min-w-0 max-w-full border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink aria-pressed:text-warn',
+  )
+  return (
+    <>
+      <button
+        ref={toggle}
+        type="button"
+        className={cx(
+          buttonBase,
+          'min-h-11 min-w-0 max-w-full px-3 text-xs',
+          rule.ignored
+            ? 'border-warn/40 bg-warn/10 text-warn'
+            : 'border-transparent bg-transparent text-muted hover:bg-panel-raised hover:text-ink',
+        )}
+        aria-expanded={open}
+        aria-controls={choicesId}
+        aria-describedby={describedBy}
+        disabled={Boolean(rule.blocked) || busy}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="ban" size={15} />
+        {rule.ignored ? `${name} ${IGNORE_KIND_LABELS[ignoreKindOf(rule.kind)].ignored}` : `Ignore ${name}`}
+        <Icon name="chevron-right" size={14} className={cx('transition-transform', open && 'rotate-90')} />
+      </button>
+      {open && (
+        <span id={choicesId} role="group" aria-label={`Ignore ${name}`} className="contents">
+          {IGNORE_CHOICES.map(kind => {
+            const unavailable = kind === 'until_targets_change' && !rule.waitable
+            return (
+              <button
+                key={kind}
+                type="button"
+                className={choiceClass}
+                aria-pressed={rule.kind === kind}
+                aria-describedby={unavailable ? noTargetId : undefined}
+                disabled={busy || unavailable || rule.kind === kind}
+                onClick={() => choose(kind)}
+              >
+                {IGNORE_KIND_LABELS[kind].choice}
+              </button>
+            )
+          })}
+          {rule.ignored && (
+            <button type="button" className={choiceClass} disabled={busy} onClick={() => choose(null)}>
+              Restore
+            </button>
+          )}
+          {!rule.waitable && (
+            <span id={noTargetId} className="text-xs text-muted">
+              SeaDex lists no target here to wait on a change of.
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  )
+}
+
 interface Props {
   sectionId: string
   r: ResultItem
@@ -84,30 +179,23 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
     if (initiallyOpen) void dispatch({ type: 'season', key: r.key, open: true })
   }, [])
 
-  const exclusion = ({ ignored: excluded, blocked: blockedReason }: IgnoreRule, part = '') => {
-    const name = part || seasonName
+  const exclusion = (rule: IgnoreRule, part = '') => {
+    const blockedReason = rule.blocked
     return (
-      <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2">
-        <button
-          type="button"
-          className={cx(
-            buttonBase,
-            'min-h-11 min-w-0 max-w-full px-3 text-xs',
-            excluded
-              ? 'border-warn/40 bg-warn/10 text-warn'
-              : 'border-transparent bg-transparent text-muted hover:bg-panel-raised hover:text-ink',
-          )}
-          // A toggle keeps one name; its pressed state says whether the rule is on. The visible label names its scope,
-          // since a split season shows one of these for the season and one for every cour.
-          aria-pressed={excluded}
-          aria-label={`Ignore ${name} for bulk downloads and notifications`}
-          aria-describedby={blockedReason ? `${sectionId}-rule-${part || 'season'}` : undefined}
-          disabled={Boolean(blockedReason) || ruleBusy}
-          onClick={() => void sendEdit({ type: 'ignore', season: r, part, ignored: !excluded })}
-        >
-          <Icon name="ban" size={15} />
-          {excluded ? `${name} ignored for bulk` : `Ignore ${name} for bulk`}
-        </button>
+      <span
+        className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2"
+        data-ignore-control={part || 'season'}
+      >
+        {/* The visible label names its scope, since a split season shows one of these for the season and every cour. */}
+        <IgnoreControl
+          name={part || seasonName}
+          rule={rule}
+          busy={ruleBusy}
+          describedBy={blockedReason ? `${sectionId}-rule-${part || 'season'}` : undefined}
+          onChoose={kind =>
+            void sendEdit({ type: 'ignore', season: r, part, ignored: kind !== null, ...(kind ? { kind } : {}) })
+          }
+        />
         {blockedReason && (
           <span id={`${sectionId}-rule-${part || 'season'}`} className="text-xs text-muted">
             {blockedReason}
@@ -201,11 +289,11 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
               {r.season_mapping_override && (
                 <span className="details-summary-note text-muted">Manual season match</span>
               )}
-              {summary.rule.ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+              {summary.rule.ignored && (
+                <span className="details-summary-note text-warn">{ignoredNote(summary.rule.kind)}</span>
+              )}
               {summary.ignoredParts.length > 0 && (
-                <span className="details-summary-note text-warn">
-                  Ignored for bulk: {summary.ignoredParts.join(', ')}
-                </span>
+                <span className="details-summary-note text-warn">Ignored: {summary.ignoredParts.join(', ')}</span>
               )}
               {activeReleases && (
                 <span className="details-summary-note text-accent-bright">Download activity · expand for controls</span>
@@ -293,7 +381,9 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                     {(part.ignored || partManual) && (
                       <span className="details-summary-body">
                         {partManual && manualNote}
-                        {part.ignored && <span className="details-summary-note text-warn">Ignored for bulk</span>}
+                        {part.ignored && (
+                          <span className="details-summary-note text-warn">{ignoredNote(part.rule.kind)}</span>
+                        )}
                       </span>
                     )}
                     <Icon name="chevron-right" size={16} className="disclosure-chevron text-muted" />

@@ -1,4 +1,4 @@
-// The library's edits that change results: ignoring a season or part for bulk downloads and restoring it, correcting
+// The library's edits that change results: ignoring a season or part, either kind, and restoring it, correcting
 // a title's or season's AniList match, and marking release changes reviewed, with Undo. One store serves the whole
 // library: it owns what is on its way and what each edit tells the person, and the views only send commands
 // (`send`) and render its snapshot.
@@ -7,7 +7,7 @@
 // rescan of a title and the page's focus. The browser's adapter is in `useResultsEdits.ts`; the tests use an
 // in-memory one.
 
-import type { ResultsMutation } from '../../shared/contracts.js'
+import type { IgnoreKind, ResultsMutation } from '../../shared/contracts.js'
 import { errorMessage } from '../../shared/errors.js'
 import type {
   restoreReleaseChanges,
@@ -17,6 +17,7 @@ import type {
   setSeasonMappingOverride,
 } from './api.js'
 import { withIgnoreRule } from './ignore-rules.js'
+import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../shared/ignore-kinds.js'
 import { releaseResultIdentity } from '../../shared/release-changes.js'
 import { withChangesRestored, withChangesReviewed, type ReviewedChange } from './release-changes.js'
 import type { ResultItem } from './types.js'
@@ -70,8 +71,11 @@ export interface ResultsEditsSnapshot {
 }
 
 export type ResultsEditCommand =
-  /** Ignores a season, or one of its parts, for bulk downloads and notifications; `ignored: false` restores it. */
-  | { type: 'ignore'; season: ResultItem; part: string; ignored: boolean }
+  /**
+   * Ignores a season, or one of its parts, `always` (when `kind` is left out) or until SeaDex changes its targets;
+   * setting either kind on an ignored season or part switches it, and `ignored: false` restores it.
+   */
+  | { type: 'ignore'; season: ResultItem; part: string; ignored: boolean; kind?: IgnoreKind }
   /** Marks the release changes with these ids reviewed; its notice offers Undo. */
   | { type: 'mark-reviewed'; ids: readonly string[] }
   /** Opens the match correction of a card (`cardKey`): of one season, or of the whole title when given none. */
@@ -100,22 +104,24 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
   }
 
   /** One rule at a time: the details disable every rule and match control while one is on its way. */
-  async function ignore(season: ResultItem, part: string, ignored: boolean) {
+  async function ignore(season: ResultItem, part: string, ignored: boolean, given?: IgnoreKind) {
+    const kind = ignoreKindOf(given)
     const libraryKey = season.library_key
     if (!libraryKey || snapshot.ignoring) return
     update({ ignoring: { season: season.key, part } })
     try {
       // The rule shows at once; the server is told alongside.
       await ports.results(
-        shown => withIgnoreRule(shown, { libraryKey, season: season.season, part, ignored }),
-        () => ports.api.setExclusion(libraryKey, season.season, part, ignored),
+        shown => withIgnoreRule(shown, { libraryKey, season: season.season, part, ignored, kind }),
+        () =>
+          ignored
+            ? ports.api.setExclusion(libraryKey, season.season, part, true, kind)
+            : ports.api.setExclusion(libraryKey, season.season, part, false),
       )
-      ports.notify({
-        message: `${part || seasonLabel(season)} ${ignored ? 'ignored' : 'restored'} for bulk downloads and notifications`,
-        tone: 'success',
-      })
+      const done = ignored ? IGNORE_KIND_LABELS[kind].ignored : 'restored'
+      ports.notify({ message: `${part || seasonLabel(season)} ${done}`, tone: 'success' })
     } catch (error) {
-      ports.notify({ message: 'Could not update the exclusion: ' + errorMessage(error), tone: 'error' })
+      ports.notify({ message: 'Could not update the ignore: ' + errorMessage(error), tone: 'error' })
     } finally {
       update({ ignoring: null })
     }
@@ -192,7 +198,7 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     async send(command) {
       switch (command.type) {
         case 'ignore':
-          return ignore(command.season, command.part, command.ignored)
+          return ignore(command.season, command.part, command.ignored, command.kind)
         case 'mark-reviewed':
           return markReviewed(command.ids)
         case 'correct-match':

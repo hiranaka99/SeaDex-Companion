@@ -378,7 +378,7 @@ test('real download adapters implement freeSpace with deduplicated paths, unconf
     const locations = await downloadSpace(configured, downloadClients(configured))
     assert.deepEqual(locations, [
       { client: 'qbittorrent', label: '/downloads/anime', free_bytes: 500_000_000_000 },
-      { client: 'sabnzbd', label: 'SABnzbd completed folder', free_bytes: 931_500_000_000 },
+      { client: 'sabnzbd', label: 'SABnzbd completed folder', free_bytes: 931.5 * 2 ** 30 },
     ])
 
     // The clients go offline after the storage reading above has expired.
