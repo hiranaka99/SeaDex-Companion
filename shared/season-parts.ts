@@ -4,7 +4,7 @@
  * it is settled or ignored, which groups hold it, and its releases, instead of reading the season's part records
  * themselves. It also owns the one comparison of release group names.
  */
-import type { PartOutcome, PartRecord, ResultItem } from './contracts.js'
+import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from './contracts.js'
 import { seasonTag } from './ids.js'
 
 /** A release group name as groups are compared: ignoring case and surrounding space. */
@@ -49,6 +49,8 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
   settled: boolean
   /** The user ignored the part for bulk download, notifications and upgrade tags. */
   ignored: boolean
+  /** Which kind of ignore the part's own rule is; absent when it has none. */
+  ignoreKind?: IgnoreKind
   /** The size of the part's files in the library; undefined when it is not known. */
   localSize?: number
   /** SeaDex's notes for the part; absent when SeaDex gives none. */
@@ -94,6 +96,7 @@ function partView<R extends PartRelease>(
     url: record.url,
     settled: record.settled,
     ignored: record.ignored,
+    ...(record.ignore_kind ? { ignoreKind: record.ignore_kind } : {}),
     localSize: typeof size === 'number' && Number.isFinite(size) ? size : undefined,
     notes: record.notes,
     holders,

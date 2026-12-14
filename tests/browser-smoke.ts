@@ -13,6 +13,7 @@ import type {
   ActiveDownloads,
   ConfigUpdate,
   PublicArrInstance,
+  IgnoreKind,
   IgnoreRuleChange,
   PublicConfig,
   Release,
@@ -267,10 +268,18 @@ const changeReviewRequests: string[][] = []
 /** While set, the review route waits for it before answering. */
 let changeReviewHeld: Promise<void> | null = null
 const changeRestoreRequests: string[][] = []
-const exclusionRequests: { library_key: string; season: number | null; part: string; excluded: boolean }[] = []
+const exclusionRequests: {
+  library_key: string
+  season: number | null
+  part: string
+  excluded: boolean
+  kind?: IgnoreKind
+}[] = []
 /** While set, the exclusions route waits for it before answering. */
 let exclusionHeld: Promise<void> | null = null
 let failExclusion = false
+/** A result or part record without its ignore kind, which the fixture rules route sets again. */
+const withoutKind = <R extends { ignore_kind?: IgnoreKind }>({ ignore_kind: _kind, ...rest }: R) => rest
 let fixtureHistory: ScanHistoryEntry[] | null = null
 /** While set, the history route waits for it before answering. */
 let historyHeld: Promise<void> | null = null
@@ -930,14 +939,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { error: 'Fixture rules unavailable' }
       } else {
         assert.ok(fixtureResults, 'Rules are set on fixture results')
-        // A rule on the whole season marks the season, and a rule on a part every part record of that label.
+        // A rule on the whole season marks the season, and a rule on a part every part record of that label, each
+        // with the rule's kind.
+        const kind = rule.excluded ? { ignore_kind: rule.kind ?? 'always' } : {}
         fixtureResults = served(fixtureResults).map(result =>
           result.library_key === rule.library_key && (result.season || 0) === (rule.season || 0)
             ? {
-                ...result,
-                ...(rule.part ? {} : { excluded: rule.excluded }),
+                ...withoutKind(result),
+                ...(rule.part ? {} : { excluded: rule.excluded, ...kind }),
                 parts: result.parts!.map(part =>
-                  part.label === rule.part ? { ...part, ignored: rule.excluded } : part,
+                  part.label === rule.part ? { ...withoutKind(part), ignored: rule.excluded, ...kind } : part,
                 ),
               }
             : result,
@@ -3172,9 +3183,9 @@ try {
     )
     assert.ok(
       await evaluate(
-        `(() => { const season = document.activeElement; return Boolean(season.querySelector('.release-notes').compareDocumentPosition(season.querySelector('.release-row')) & Node.DOCUMENT_POSITION_FOLLOWING) && season.querySelector('button[aria-label="Ignore Season 2 for bulk downloads and notifications"]').textContent.includes('Ignore Season 2 for bulk') })()`,
+        `(() => { const season = document.activeElement; return Boolean(season.querySelector('.release-notes').compareDocumentPosition(season.querySelector('.release-row')) & Node.DOCUMENT_POSITION_FOLLOWING) && season.querySelector('[data-ignore-control="season"] button[aria-expanded]').textContent === 'Ignore Season 2' })()`,
       ),
-      'Upgrade navigation lands at recommendation evidence and a clear bulk action',
+      'Upgrade navigation lands at recommendation evidence and a clear ignore action',
     )
     await key('Escape')
     await evaluate(`document.querySelector('button[aria-label="Details for Fixture movie"]').click()`)
@@ -3391,7 +3402,11 @@ try {
       ...overviewFields(3, 2),
       status: 'partial',
       upgrade_available: true,
-      releases: [fixtureResults[2].releases[0], { ...fixtureResults[2].releases[1], ownership: 'partial' }],
+      // Cour 1 has a target, so it can be ignored until SeaDex changes.
+      releases: [
+        { ...fixtureResults[2].releases[0], target: true },
+        { ...fixtureResults[2].releases[1], ownership: 'partial' },
+      ],
       parts: [
         { key: 'Cour 1', settled: true, holders: ['sam'] },
         { key: 'Cour 2', holders: [], partialHolders: ['sam'] },
@@ -3422,14 +3437,24 @@ try {
       'Unavailable cours remain in the overview',
     )
 
-    // Ignore and Restore for bulk show at once and send one request: neither the click nor the next status poll reads
-    // the results, the downloads or free space again.
+    // The ignore control offers both kinds, shows the kind set and Restore, and each choice shows at once and sends one
+    // request: neither the click nor the next status poll reads the results, the downloads or free space again.
     const thirdSeason = `document.querySelectorAll('.details-season-disclosure')[2]`
-    const ignoreCour = `${thirdSeason}.querySelector('[aria-label="Ignore Cour 1 for bulk downloads and notifications"]')`
-    const courIgnored = (ignored: boolean) =>
-      `${ignoreCour}.getAttribute('aria-pressed') === '${ignored}' && ${ignoreCour}.textContent === '${ignored ? 'Cour 1 ignored for bulk' : 'Ignore Cour 1 for bulk'}'`
+    const courControl = `${thirdSeason}.querySelector('[data-ignore-control="Cour 1"]')`
+    const courToggle = `${courControl}.querySelector('button[aria-expanded]')`
+    const courChoices = `[...(${courControl}.querySelector('[role="group"]')?.querySelectorAll('button') ?? [])]`
+    const courReads = (text: string) =>
+      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled`
+    /** Opens the cour's ignore choices and picks one. */
+    const chooseForCour = async (text: string) => {
+      await evaluate(`${courToggle}.click()`)
+      await wait(`${courChoices}.some(choice => choice.textContent === ${JSON.stringify(text)} && !choice.disabled)`)
+      await evaluate(`${courChoices}.find(choice => choice.textContent === ${JSON.stringify(text)}).click()`)
+    }
     const toastSays = (text: string) =>
       `[...document.querySelectorAll('[role="status"], [role="alert"]')].some(toast => toast.textContent.includes(${JSON.stringify(text)}))`
+    const dismissNotices = () =>
+      evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
     // Download progress keeps its own 3-second poll, which showing the tab also fires, so it is not counted here.
     const ruleReads = ['/api/exclusions', '/api/results', '/api/download-space']
     const askedSinceRule = (start: number) =>
@@ -3437,14 +3462,25 @@ try {
     await evaluate(
       `(() => { const cour = ${thirdSeason}.querySelector('.details-cour'); if (!cour.open) cour.querySelector('summary').click() })()`,
     )
-    await wait(ignoreCour)
+    await wait(courReads('Ignore Cour 1'))
+    await evaluate(`${courToggle}.click()`)
+    await wait(`${courChoices}.length > 0`)
+    assert.deepEqual(
+      await evaluate(`${courChoices}.map(choice => choice.textContent)`),
+      ['Ignore until SeaDex changes', 'Ignore always'],
+      'Both kinds are offered, until SeaDex changes first, and nothing to restore',
+    )
+    await evaluate(`${courToggle}.click()`)
+    await wait(`${courChoices}.length === 0`)
+
     let answerRule!: () => void
     exclusionHeld = new Promise<void>(resolve => {
       answerRule = resolve
     })
     let ruleRequestsBefore = apiRequests.length
-    await evaluate(`${ignoreCour}.click()`)
-    await wait(courIgnored(true))
+    await dismissNotices()
+    await chooseForCour('Ignore until SeaDex changes')
+    await wait(`${courToggle}.textContent === 'Cour 1 ignored until SeaDex changes'`)
     assert.equal(
       apiRequests.slice(ruleRequestsBefore).find(request => request.path === '/api/exclusions')?.answered,
       false,
@@ -3452,12 +3488,13 @@ try {
     )
     answerRule()
     exclusionHeld = null
-    await wait(toastSays('Cour 1 ignored for bulk downloads and notifications'))
+    await wait(toastSays('Cour 1 ignored until SeaDex changes'))
     assert.deepEqual(exclusionRequests.at(-1), {
       library_key: example.library_key,
       season: 3,
       part: 'Cour 1',
       excluded: true,
+      kind: 'until_targets_change',
     })
     await pollStatusNow()
     assert.deepEqual(
@@ -3465,24 +3502,48 @@ try {
       [1, 0, 0],
       'One ignore request, and no results or free-space read, across the next status poll',
     )
-    assert.ok(await evaluate(courIgnored(true)), 'The cour stays ignored after the status poll')
+    assert.ok(await evaluate(courReads('Cour 1 ignored until SeaDex changes')), 'The cour stays ignored after the poll')
+    assert.ok(
+      await evaluate(
+        `${thirdSeason}.querySelector('.details-cour > summary').textContent.includes('Ignored until SeaDex changes')`,
+      ),
+      'The cour’s summary says which kind of ignore is set',
+    )
 
+    // Switching to always and restoring each send one request.
     ruleRequestsBefore = apiRequests.length
-    await evaluate(`${ignoreCour}.click()`)
-    await wait(courIgnored(false))
-    await wait(toastSays('Cour 1 restored for bulk downloads and notifications'))
+    await dismissNotices()
+    await chooseForCour('Ignore always')
+    await wait(`${courReads('Cour 1 ignored')} && ${toastSays('Cour 1 ignored')}`)
+    assert.equal(exclusionRequests.at(-1)?.kind, 'always')
+    await evaluate(`${courToggle}.click()`)
+    await wait(`${courChoices}.length > 0`)
+    assert.deepEqual(
+      await evaluate(`${courChoices}.map(choice => [choice.textContent, choice.getAttribute('aria-pressed')])`),
+      [
+        ['Ignore until SeaDex changes', 'false'],
+        ['Ignore always', 'true'],
+        ['Restore', null],
+      ],
+      'An ignored cour shows the kind set and offers Restore',
+    )
+    await evaluate(`${courToggle}.click()`)
+    await dismissNotices()
+    await chooseForCour('Restore')
+    await wait(`${courReads('Ignore Cour 1')} && ${toastSays('Cour 1 restored')}`)
+    assert.equal(exclusionRequests.at(-1)?.excluded, false)
     await pollStatusNow()
     assert.deepEqual(
       askedSinceRule(ruleRequestsBefore),
-      [1, 0, 0],
-      'One restore request, and no results or free-space read, across the next status poll',
+      [2, 0, 0],
+      'One request each to switch and restore, and no results or free-space read, across the next status poll',
     )
 
     // A refused rule is taken back without reading the results.
     failExclusion = true
     ruleRequestsBefore = apiRequests.length
-    await evaluate(`${ignoreCour}.click()`)
-    await wait(`${toastSays('Could not update the exclusion')} && ${courIgnored(false)} && !${ignoreCour}.disabled`)
+    await chooseForCour('Ignore always')
+    await wait(`${toastSays('Could not update the ignore')} && ${courReads('Ignore Cour 1')}`)
     assert.deepEqual(askedSinceRule(ruleRequestsBefore), [1, 0, 0], 'A refused ignore is taken back without a reload')
     failExclusion = false
 
@@ -3490,19 +3551,22 @@ try {
     statusOverrides = { running: true, message: 'Scanning library' }
     await pollStatusNow()
     ruleRequestsBefore = apiRequests.length
-    await evaluate(`${ignoreCour}.click()`)
-    await wait(courIgnored(true))
+    await chooseForCour('Ignore always')
+    await wait(`${courToggle}.textContent === 'Cour 1 ignored'`)
     for (let attempt = 0; attempt < 150 && !askedSinceRule(ruleRequestsBefore)[1]; attempt++) await pause(20)
     assert.ok(askedSinceRule(ruleRequestsBefore)[1] > 0, 'An ignore during a scan reads the results again')
-    assert.ok(await evaluate(courIgnored(true)), 'The results read again keep the cour ignored')
+    assert.ok(
+      await evaluate(`${courToggle}.textContent === 'Cour 1 ignored'`),
+      'The results read again keep the cour ignored',
+    )
     statusOverrides = {}
     await pollStatusNow()
-    await wait(`!${ignoreCour}.disabled`)
-    await evaluate(`${ignoreCour}.click()`)
-    await wait(`${courIgnored(false)} && !${ignoreCour}.disabled`)
+    await wait(courReads('Cour 1 ignored'))
+    await chooseForCour('Restore')
+    await wait(courReads('Ignore Cour 1'))
     await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
-    await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
-    console.log('PASS Ignore and Restore for bulk show at once with one request and no reads across the next poll')
+    await dismissNotices()
+    console.log('PASS The ignore control sets either kind, switches and restores at once with one request each')
     await key('Escape')
     // A single-part season whose only part SeaDex offers nothing for says why in its release details, and a cour
     // whose files have no recorded size claims no size change on the card or in bulk review.

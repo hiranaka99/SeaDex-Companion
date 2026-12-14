@@ -1797,13 +1797,20 @@ test("a season names its ignored parts, and each ignore rule says whether it is 
     ]),
   ]).show
   assert.deepEqual(partIgnored.ignoredParts, ['Cour 2'])
-  assert.deepEqual(partIgnored.rule, { ignored: false, blocked: null })
+  // Nothing is targeted in these seasons, so they can only be ignored always.
+  const rule = (kind: string | null, blocked: string | null = null) => ({
+    ignored: !!kind,
+    kind,
+    waitable: false,
+    blocked,
+  })
+  assert.deepEqual(partIgnored.rule, rule(null))
   assert.deepEqual(
     partIgnored.namedParts.map(part => [part.name, part.ignored, part.rule]),
     [
-      ['Cour 1', false, { ignored: false, blocked: null }],
-      ['Cour 2', true, { ignored: true, blocked: null }],
-      ['Cour 3', true, { ignored: true, blocked: null }],
+      ['Cour 1', false, rule(null)],
+      ['Cour 2', true, rule('always')],
+      ['Cour 3', true, rule('always')],
     ],
   )
 
@@ -1813,22 +1820,52 @@ test("a season names its ignored parts, and each ignore rule says whether it is 
       { key: 'Cour 2', ignored: true },
     ]),
   ]).show
-  assert.deepEqual(seasonIgnored.rule, { ignored: true, blocked: null })
+  assert.deepEqual(seasonIgnored.rule, rule('always'))
   assert.deepEqual(seasonIgnored.ignoredParts, [], 'The whole season is ignored, so no part is named on its own')
   for (const part of seasonIgnored.namedParts) {
     assert.equal(part.ignored, false, 'A part is not ignored on its own while its season is')
-    assert.deepEqual(part.rule, {
-      ignored: true,
-      blocked: 'Restore the season to change individual cour rules.',
-    })
+    assert.deepEqual(part.rule, rule('always', 'Restore the season to change individual cour rules.'))
   }
 
   const unscanned = summariesOf([twoParts({ library_key: undefined })]).show
-  const notScanned = { ignored: false, blocked: 'Run a new scan to enable season rules.' }
+  const notScanned = rule(null, 'Run a new scan to enable season rules.')
   assert.deepEqual(unscanned.rule, notScanned, 'A result saved before results named their title takes no rules')
   assert.deepEqual(
     unscanned.namedParts.map(part => part.rule),
     [notScanned, notScanned],
+  )
+})
+
+test('each ignore rule says which kind covers it, and offers an ignore until SeaDex changes only where there is a target', () => {
+  const targeted = (fields: SeasonFields, parts: SeasonFields['parts']) =>
+    seasonResult({
+      ...season([
+        { ...publicRelease, part: 'Cour 1', target: true },
+        { ...publicRelease, releaseGroup: 'Group C', part: 'Cour 2' },
+      ]),
+      parts,
+      ...fields,
+    })
+  const partRule = summariesOf([
+    targeted({}, [{ key: 'Cour 1', ignored: true, ignoreKind: 'until_targets_change' }, { key: 'Cour 2' }]),
+  ]).show
+  assert.deepEqual(partRule.rule, { ignored: false, kind: null, waitable: true, blocked: null })
+  assert.deepEqual(
+    partRule.namedParts.map(part => part.rule),
+    [
+      { ignored: true, kind: 'until_targets_change', waitable: true, blocked: null },
+      { ignored: false, kind: null, waitable: false, blocked: null },
+    ],
+  )
+
+  const seasonRule = summariesOf([
+    targeted({ excluded: true, ignore_kind: 'until_targets_change' }, [{ key: 'Cour 1' }, { key: 'Cour 2' }]),
+  ]).show
+  assert.deepEqual(seasonRule.rule.kind, 'until_targets_change')
+  assert.deepEqual(
+    seasonRule.namedParts.map(part => part.rule.kind),
+    ['until_targets_change', 'until_targets_change'],
+    'A part reads the kind of its season’s ignore',
   )
 })
 
