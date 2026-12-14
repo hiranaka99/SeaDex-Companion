@@ -348,7 +348,7 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
     )
     assert.deepEqual(
       sab.review.disk_space.map(check => check.free_bytes),
-      [931_500_000_000, null],
+      [931.5 * 2 ** 30, null],
     )
     const approximateResults = [resultFixture([releaseFixture({ torrent_files: [] })])] as unknown as ResultItem[]
     const qb = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
