@@ -1,7 +1,13 @@
 import type { ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import type { ResultItem } from './types.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
-import { savedHistoryStatus, seasonHistoryStatus, STATUS_LABEL, upgradeAvailable } from '../../shared/season-status.js'
+import {
+  savedHistoryStatus,
+  seasonHistoryStatus,
+  seasonStatus,
+  STATUS_LABEL,
+  upgradeWanted,
+} from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
 /** Change types in the order a reader cares about them: actionable first, bookkeeping last. */
@@ -280,7 +286,8 @@ const scanNeedsAttention = (scan: ScanHistoryEntry) =>
 /**
  * What changed since the reader last opened history, netted per title so a title upgraded and then
  * resolved within the window counts once, as resolved. Scans are newest first. Given the library's current result
- * for a change, upgrades and resolved seasons are kept only while the library still reads them so.
+ * for a change, upgrades and resolved seasons are kept only while the library still reads them so: an upgrade the
+ * user has since ignored is left out, as the library leaves it out.
  */
 export function visitDigest(
   scans: ScanHistoryEntry[],
@@ -313,15 +320,20 @@ export function visitDigest(
     const result = currentResult(change)
     return Boolean(result && change.to && seasonHistoryStatus(result) === savedHistoryStatus(change.to))
   }
+  const stillWanted = (change: ScanHistoryChange) => {
+    const result = currentResult?.(change)
+    return !result || upgradeWanted(seasonStatus(result))
+  }
   return {
     scope,
     scans: window,
-    upgrades: upgrades.filter(stillTrue),
+    upgrades: upgrades.filter(change => stillTrue(change) && stillWanted(change)),
     resolved: resolved.filter(stillTrue),
     attention: window.filter(scanNeedsAttention),
     other: summarizeChanges(rest),
   }
 }
 
-/** The library's seasons with an upgrade available, as the library's Upgrade filter counts them. */
-export const upgradeSeasonCount = (results: ResultItem[]): number => results.filter(upgradeAvailable).length
+/** The library's seasons with an upgrade available that the user has not ignored, as the library counts them. */
+export const upgradeSeasonCount = (results: ResultItem[]): number =>
+  results.filter(result => upgradeWanted(seasonStatus(result))).length

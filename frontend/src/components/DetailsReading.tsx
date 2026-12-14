@@ -9,6 +9,7 @@ export const PRECISE_ICONS: Record<PreciseKind, IconName> = {
   partial: 'info',
   missing: 'minus',
   incomplete: 'alert',
+  ignored: 'eye-off',
 }
 
 /** The same tones as the library card: green owned, blue upgrade, amber attention, muted absence. */
@@ -19,6 +20,7 @@ export const PRECISE_TONES: Record<PreciseKind, string> = {
   partial: 'text-warn',
   missing: 'text-muted',
   incomplete: 'text-warn',
+  ignored: 'text-muted',
 }
 
 /** A season's or a part's precise reading, as the release details show it. */

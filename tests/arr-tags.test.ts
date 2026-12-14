@@ -67,6 +67,30 @@ test('a title carries one status: review first, then upgradable, best, and not o
   assert.equal(titleTagState([season('upgrade', { parts: [{ ignored: true }] })]), null)
 })
 
+test('a season whose upgrade is only in an ignored cour is tagged as before, whatever the library reads', () => {
+  const cour = (part: string) => ({ ...season('upgrade').releases[0], part })
+  // Cour 1 is held, and Cour 2's upgrade is ignored: the library reads the season Best owned.
+  const ignoredCour = season('upgrade', {
+    releases: [cour('Cour 1'), cour('Cour 2')],
+    precise_part_ownership: true,
+    parts: [
+      { key: 'Cour 1', settled: true, holders: ['Best'] },
+      { key: 'Cour 2', ignored: true },
+    ],
+  })
+  assert.equal(titleTagState([ignoredCour]), null)
+  // Cour 2 is not on SeaDex, and Cour 1's upgrade is ignored: the library reads the season Not on SeaDex.
+  const ignoredBesideUnlisted = season('partial', {
+    upgrade_available: true,
+    releases: [cour('Cour 1')],
+    parts: [
+      { key: 'Cour 1', ignored: true },
+      { key: 'Cour 2', outcome: 'not_listed' },
+    ],
+  })
+  assert.equal(titleTagState([ignoredBesideUnlisted]), null)
+})
+
 test('a title is not on SeaDex when every season reads Not on SeaDex in the library', () => {
   const noReleases = (changes: SeasonFields = {}) =>
     season('uncovered', { parts: [{ outcome: 'no_releases' }], ...changes })

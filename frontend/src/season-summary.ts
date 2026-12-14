@@ -4,10 +4,11 @@
 // status, Ignored, Ownership).
 
 import { mismatchedGroups } from '../../shared/release-ownership.js'
-import { seasonParts, type SeasonPart, type UnavailablePart } from '../../shared/season-parts.js'
+import { seasonIgnoreKind, seasonParts, type SeasonPart, type UnavailablePart } from '../../shared/season-parts.js'
 import {
   partStatus,
   seasonStatus,
+  STATUS_LABEL,
   type PartKind,
   type PreciseKind,
   type Reading,
@@ -15,6 +16,8 @@ import {
 } from '../../shared/season-status.js'
 import { PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import type { Release, ResultItem } from './types.js'
+import type { IgnoreKind } from '../../shared/contracts.js'
+import { ignoreTargets } from '../../shared/ignore-targets.js'
 import { detailsSeasonName, seasonLabel } from './utils.js'
 
 /** A season's chip: its label and one reading per part SeaDex lists releases for, or the season's own. */
@@ -28,10 +31,14 @@ export interface BadgeSummary {
 /** Releases of a part, each with its position in the season's list, which its release row is found by. */
 export type PartReleases = SeasonPart<Release>['releases']
 
-/** An ignore rule of a season or a part: whether it is on, and why it cannot be changed, where it cannot. */
+/** An ignore rule of a season or a part: whether it is on and which kind, and why it cannot be changed, where it cannot. */
 export interface IgnoreRule {
   /** The season or part is ignored, by its own rule or, for a part, by its season's. */
   ignored: boolean
+  /** The kind of the ignore that covers it; null when it is not ignored. */
+  kind: IgnoreKind | null
+  /** It has a target to wait on a change of, so it can be ignored until SeaDex changes; otherwise only always. */
+  waitable: boolean
   blocked: string | null
 }
 
@@ -133,6 +140,13 @@ const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; u
   },
 }
 
+/**
+ * The precise reading of a season or part whose upgrade the user ignored: it still says that a better release exists,
+ * in the ignored tone, so nothing opens it for a decision.
+ */
+const preciseWithIgnore = (precise: Reading<PreciseKind>, ignored: boolean): Reading<PreciseKind> =>
+  ignored && precise.kind === 'upgrade' ? { kind: 'ignored', label: `${STATUS_LABEL.upgrade} · ignored` } : precise
+
 /** SeaDex's notes, where it gives any: `-` says it has none. */
 const notesOf = (notes: string | null | undefined): string | null => (notes && notes !== '-' ? notes : null)
 
@@ -175,7 +189,8 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
   const split = named.length > 0
   const status = seasonStatus(season)
   const releases = unnamed?.releases ?? []
-  const ignored = Boolean(season.excluded)
+  const seasonKind = seasonIgnoreKind(season) ?? null
+  const ignored = seasonKind !== null
   // Results saved before results named their library title cannot say which title a rule is for.
   const unscanned = season.library_key ? null : 'Run a new scan to enable season rules.'
   const name = detailsSeasonName(season)
@@ -184,11 +199,12 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
   return {
     badge: badgeSummary(season, parts, status),
     name,
-    reading: status.precise,
+    reading: preciseWithIgnore(status.precise, status.upgradeIgnored),
     split,
     ownedByPart: split && Boolean(season.precise_part_ownership),
     namedParts: named.map(part => {
-      const reading = partStatus(season, part).precise
+      const partReading = partStatus(season, part)
+      const reading = preciseWithIgnore(partReading.precise, partReading.kind === 'ignored')
       const unavailable = partUnavailable(season, part)
       return {
         key: part.key,
@@ -202,6 +218,8 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
         ignored: part.ignored && !ignored,
         rule: {
           ignored: ignored || part.ignored,
+          kind: seasonKind ?? part.ignoreKind ?? null,
+          waitable: ignoreTargets(season, part.key).length > 0,
           blocked: ignored ? 'Restore the season to change individual cour rules.' : unscanned,
         },
         notes: notesOf(part.notes),
@@ -217,7 +235,7 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
     releases,
     unavailable: (!split && status.unavailable && DETAILS_UNAVAILABLE[status.unavailable].unnamed) || null,
     noDetails: !split && !releases.length && status.kind !== 'missing' && status.kind !== 'review',
-    rule: { ignored, blocked: unscanned },
+    rule: { ignored, kind: seasonKind, waitable: ignoreTargets(season, '').length > 0, blocked: unscanned },
     ignoredParts: ignored ? [] : parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name),
     mismatched: mismatchedGroups(season),
     notes: split ? null : notesOf(season.notes),

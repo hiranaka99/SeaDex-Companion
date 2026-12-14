@@ -31,6 +31,7 @@ type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never
 const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   unseen_changes: 'read',
   excluded: 'read',
+  ignore_kind: 'read',
   instance: 'scan',
   instance_name: 'scan',
   split_seasons: 'scan',
@@ -62,7 +63,8 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   excluded_kind: 'scan',
   episode_misfit: 'scan',
 }
-const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan'> = {
+const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan' | 'read'> = {
+  ignore_kind: 'read',
   url: 'scan',
   local_size: 'scan',
   notes: 'scan',

@@ -562,7 +562,8 @@ html.sidebar-resizing .app-shell {
   color: var(--color-accent-bright);
   background: color-mix(in srgb, var(--color-accent) 9%, var(--color-canvas));
 }
-.details-verdict[data-quality='missing'] {
+.details-verdict[data-quality='missing'],
+.details-verdict[data-quality='ignored'] {
   color: var(--color-muted);
   background: var(--color-panel);
 }
