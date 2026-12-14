@@ -370,6 +370,31 @@ test('fallback snapshots preserve provider observation ages and deduplicate the 
   })
 })
 
+test('a malformed AmeNZB enclosure keeps the API key out of live availability and the saved cache', async t => {
+  await fixture(t, async state => {
+    const cfg = config({
+      animetosho_enabled: false,
+      amenzb_enabled: true,
+      amenzb_url: 'https://second-provider.test',
+      amenzb_key: 'second-secret',
+    })
+    state.respond(
+      () =>
+        new Response(
+          `<rss><channel><item><enclosure url="${cfg.amenzb_url}/getnzb/entry-123/${cfg.amenzb_key}"/></item></channel></rss>`,
+          { headers: { 'content-type': 'application/xml' } },
+        ),
+    )
+    const checked = await resolveUsenetHash(cfg, HASH)
+    assert.equal(checked.error_code, 'invalid_response')
+    const live = await state.snapshot([HASH], false, cfg)
+    assert.equal(live.hashes[0].state, 'lookup_failed')
+    assert.ok(!JSON.stringify(live).includes(cfg.amenzb_key))
+    assert.equal(state.usenet.runtime.flush(), true)
+    assert.ok(!fs.readFileSync(state.usenet.paths.cache, 'utf8').includes(cfg.amenzb_key))
+  })
+})
+
 test('provider URL and key changes remove only incompatible records while unrelated config saves retain matches', async t => {
   await fixture(t, async state => {
     const cfg = config({ amenzb_enabled: true, amenzb_url: 'https://second-provider.test', amenzb_key: 'old-key' })

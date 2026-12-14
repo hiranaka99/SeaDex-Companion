@@ -283,8 +283,8 @@ test('a SABnzbd review sizes against the free space its queue read reported, wit
     assert.deepEqual(
       review.disk_space.map(check => [check.label, check.free_bytes]),
       [
-        ['SABnzbd incomplete folder', 12_500_000_000],
-        ['SABnzbd completed folder', 34_500_000_000],
+        ['SABnzbd incomplete folder', 12.5 * 2 ** 30],
+        ['SABnzbd completed folder', 34.5 * 2 ** 30],
       ],
     )
     const queueReads = sabQueueCalls(state)
