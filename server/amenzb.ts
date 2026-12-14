@@ -45,7 +45,8 @@ function parseItem(value: unknown): AmeNZBItem | undefined {
   if (!isRecord(value)) return undefined
   const attributes = newznabAttributes(value)
   const enclosure = isRecord(value.enclosure) ? value.enclosure : undefined
-  const entryId = attributes.get('guid') ?? urlEntryId(elementText(value.link)) ?? urlEntryId(text(enclosure?.url))
+  const entryId =
+    attributes.get('guid') ?? urlEntryId(elementText(value.link)) ?? urlEntryId(text(enclosure?.['@_url']))
   if (!entryId || !AMENZB_ENTRY_PATTERN.test(entryId)) return undefined
   const title = elementText(value.title)
   return {

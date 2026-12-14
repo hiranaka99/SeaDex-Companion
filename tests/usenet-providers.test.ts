@@ -454,6 +454,14 @@ test('AmeNZB matches a single hash-search result', async () => {
   assert.equal(lookup.match.files, undefined)
 })
 
+test('AmeNZB takes the entry id from the enclosure URL when an item names no guid and no link', async () => {
+  const item = `<item><title>Show S01E01 1080p</title><enclosure url="https://amenzb.example/getnzb/abc123def.nzb/${API_KEY}" length="987654" type="application/x-nzb"/><newznab:attr name="info_hash" value="${HASH}"/></item>`
+  const lookup = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(newznab(item))).fetchImpl)
+  assert.ok(lookup.kind === 'match', JSON.stringify(lookup))
+  assert.equal(lookup.match.entry_id, 'abc123def')
+  assert.equal(lookup.match.total_bytes, 987654)
+})
+
 test('An empty AmeNZB result set is a genuine no match', async () => {
   const lookup = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(newznab(''))).fetchImpl)
   assert.deepEqual(lookup, { kind: 'no_match' })
