@@ -193,7 +193,7 @@ To control Dependabot from a pull request, comment `@dependabot rebase`, `@depen
 
 Installs send the anonymous usage report (`shared/usage-report.ts`) to the usage Worker in `usage-worker/`, a Cloudflare Worker with a D1 database, which also serves the usage dashboard. The README lists what users are told a report holds; keep it in step with the report's fields.
 
-The Worker can take reports from other apps too. Each app is an entry in `usage-worker/apps.ts`: its ID, its name, how its reports are checked (`parse`), and how the dashboard labels its fields. Its installs report to `/v1/<id>/reports`, and its rows are kept apart by the `app` column. SeaDex Companion also reports to `/v1/reports`, the address released before apps had their own.
+The Worker can take reports from other apps too. Each app is an entry in `usage-worker/apps.ts`: its ID, its name, how its reports are checked (`parse`), and how the dashboard labels its fields. Its installs report to `/v1/<id>/reports`, and its rows are kept apart by the `app` column. SeaDex Companion also reports to `/v1/reports`, the address released before apps had their own. H-Tosho reports to `/v1/h-tosho/reports`; its entry restates the checks of H-Tosho's own report contract (`server/src/contracts/usageReport.ts` in that repository), so a field H-Tosho adds must be added here and deployed before an H-Tosho release sends it.
 
 ### Deploying the Worker
 

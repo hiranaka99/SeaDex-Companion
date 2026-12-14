@@ -12,7 +12,7 @@ import {
   type RunningFacts,
 } from '../server/usage-report.js'
 import { librarySizeBand, parseUsageReport, USAGE_REPORT_FIELDS, type UsageReport } from '../shared/usage-report.js'
-import { USAGE_APPS, type UsageApp } from '../usage-worker/apps.js'
+import { HTOSHO_REPORT_FIELDS, USAGE_APPS, type UsageApp } from '../usage-worker/apps.js'
 import {
   handleRequest,
   prune,
@@ -318,6 +318,7 @@ describe('the usage Worker', () => {
     assert.deepEqual(seadex.app, { id: 'seadex-companion', name: 'SeaDex Companion' })
     assert.deepEqual(seadex.apps, [
       { id: 'seadex-companion', name: 'SeaDex Companion' },
+      { id: 'h-tosho', name: 'H-Tosho' },
       { id: 'other-app', name: 'Other app' },
     ])
     assert.deepEqual(seadex.active, { today: 1, last_7_days: 2, last_30_days: 2 })
@@ -352,6 +353,66 @@ describe('the usage Worker', () => {
       [...shown].sort(),
       USAGE_REPORT_FIELDS.filter(field => field !== 'install_id' && field !== 'schema').sort(),
     )
+  })
+
+  test("takes H-Tosho's reports at its own address and shows every field of them", async () => {
+    const htosho = USAGE_APPS.find(app => app.id === 'h-tosho')
+    assert.ok(htosho)
+    assert.deepEqual(
+      htosho.fields.map(field => field.key).sort(),
+      HTOSHO_REPORT_FIELDS.filter(field => field !== 'install_id' && field !== 'schema').sort(),
+    )
+    const sample = {
+      schema: 1,
+      install_id: OTHER_ID,
+      version: '2.4.0',
+      install_mode: 'docker',
+      image_version: '2.4.0',
+      arch: 'arm64',
+      platform: 'linux',
+      node_major: 24,
+      kavita: true,
+      anilist: true,
+      mangadex: false,
+      myanimelist: false,
+      matched_series: '50-199',
+      auto_scan: true,
+      match_refresh: false,
+      library_path_mappings: 10,
+      download_folder: true,
+      download_format: 'cbz',
+      downloaded_galleries: '1000+',
+      hitomi: true,
+      nhentai: false,
+      ehentai: true,
+      ehentai_account: 'exhentai',
+      nhentai_api_key: false,
+      followed_searches: '10-49',
+      better_edition_search: true,
+      protected_fields: false,
+      discord: true,
+      cover_history: false,
+      update_checks: true,
+    }
+    const env: Env = { DB: memoryD1().d1, STATS_TOKEN: TOKEN }
+    const path = '/v1/h-tosho/reports'
+    assert.equal((await post(env, sample, undefined, path)).status, 204)
+    for (const refused of [
+      { ...sample, hostname: 'nas' },
+      { ...sample, library_path_mappings: 11 },
+      { ...sample, image_version: 'latest' },
+      { ...sample, install_id: INSTALL_ID.toUpperCase() },
+      Object.fromEntries(Object.entries(sample).filter(([key]) => key !== 'discord')),
+      report(),
+    ])
+      assert.equal((await post(env, refused, undefined, path)).status, 400)
+    assert.equal((await post(env, sample)).status, 400, 'H-Tosho reports do not go to the SeaDex address')
+
+    const stats = (await (await getStats(env, '?app=h-tosho')).json()) as UsageStats
+    assert.deepEqual(stats.installs, { total: 1, new_last_30_days: 1 })
+    assert.deepEqual(stats.breakdown.install_mode, { docker: 1 })
+    assert.deepEqual(stats.breakdown.library_path_mappings, { 10: 1 })
+    assert.deepEqual(stats.breakdown.kavita, { true: 1 })
   })
 
   test('serves the dashboard, and every answer, under its security headers', async () => {
