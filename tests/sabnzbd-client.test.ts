@@ -237,7 +237,7 @@ describe('sabAddNzb', () => {
 })
 
 describe('sabQueueJobs', () => {
-  test('converts decimal megabytes, speed strings and diskspace gigabytes', async () => {
+  test('converts binary megabytes, speed strings and diskspace gigabytes, as SABnzbd reports them', async () => {
     const { fetchImpl } = recordingFetch(() =>
       queueResponse(
         [
@@ -269,18 +269,18 @@ describe('sabQueueJobs', () => {
     const read = await sabQueueJobs(settings, ['q1', 'q2'], fetchImpl)
     assert.equal(read.read_complete, true)
     assert.equal(read.globalPaused, false)
-    assert.equal(read.incomplete_free_bytes, 161160000000)
-    assert.equal(read.complete_free_bytes, 500000000)
+    assert.equal(read.incomplete_free_bytes, Math.round(161.16 * 2 ** 30))
+    assert.equal(read.complete_free_bytes, 2 ** 29)
     assert.deepEqual(read.jobs, [
       {
         nzo_id: 'q1',
         name: 'Show',
         status: 'Downloading',
         category: 'sonarr-anime',
-        total_bytes: 10500000,
-        remaining_bytes: 5250000,
-        downloaded_bytes: 5250000,
-        speed_bytes_per_sec: 1296020,
+        total_bytes: 10.5 * 2 ** 20,
+        remaining_bytes: 5.25 * 2 ** 20,
+        downloaded_bytes: 5.25 * 2 ** 20,
+        speed_bytes_per_sec: Math.round(1296.02 * 1024),
         percentage: 50.5,
         labels: ['DUPLICATE'],
       },
@@ -289,8 +289,8 @@ describe('sabQueueJobs', () => {
         name: 'Other',
         status: 'Paused',
         category: '',
-        total_bytes: 1000000,
-        remaining_bytes: 1000000,
+        total_bytes: 2 ** 20,
+        remaining_bytes: 2 ** 20,
         downloaded_bytes: 0,
         speed_bytes_per_sec: 0,
         percentage: 0,
@@ -340,8 +340,8 @@ describe('sabQueueJobs', () => {
       read.jobs.map(job => job.nzo_id),
       ['id-20', 'id-40'],
     )
-    assert.equal(read.incomplete_free_bytes, 2e9)
-    assert.equal(read.complete_free_bytes, 1e9)
+    assert.equal(read.incomplete_free_bytes, 2 * 2 ** 30)
+    assert.equal(read.complete_free_bytes, 2 ** 30)
   })
 
   test('an empty id list performs no request and reports a complete empty read', async () => {

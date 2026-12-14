@@ -21,9 +21,10 @@ import { resetQbRuntime } from '../server/qbittorrent.js'
 import { type ResultItem } from '../server/types.js'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { Readable } from 'node:stream'
+import { PassThrough, Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { downloadRoutes } from '../server/download-routes.js'
+import type { ReviewKind } from '../shared/download-contracts.js'
 
 import {
   HASH,
@@ -587,17 +588,21 @@ test('a rejected plan row still lets the other rows submit', async () => {
   }
 })
 
+function putTorrentPlan(kind: ReviewKind, key: string, generation = currentGeneration()) {
+  return putPlan({
+    kind,
+    config_generation: generation,
+    selections: [{ key, release: 0, protocol: 'torrent' }],
+    requires_whole_ack: false,
+    requires_space_ack: false,
+  })
+}
+
 test('a rejected download-job route releases operation ownership for the next request', async () => {
   const cleanup = installRouter({ calls: [] })
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const plan = putPlan({
-        kind: 'bulk',
-        config_generation: currentGeneration() - 1,
-        selections: [{ key: 'show-1', release: 0, protocol: 'torrent' }],
-        requires_whole_ack: false,
-        requires_space_ack: false,
-      })
+      const plan = putTorrentPlan('bulk', 'show-1', currentGeneration() - 1)
       const request = Readable.from([Buffer.from(JSON.stringify({ plan_id: plan.id }))]) as unknown as IncomingMessage
       request.method = 'POST'
       const response = {} as ServerResponse
@@ -612,6 +617,52 @@ test('a rejected download-job route releases operation ownership for the next re
     cleanup()
   }
 })
+
+for (const [kind, path] of [
+  ['single', '/api/download'],
+  ['bulk', '/api/download-jobs'],
+] as const) {
+  test(`a ${kind} send refused because another operation took the slot keeps its review usable`, async () => {
+    const cleanup = installRouter({ calls: [] })
+    const gate = Promise.withResolvers<void>()
+    try {
+      const config = baseConfig()
+      const waiting = putTorrentPlan(kind, 'show-1')
+      // The send passes the first busy check, then waits for its body while a bulk job takes the operation slot.
+      const body = new PassThrough()
+      const request = body as unknown as IncomingMessage
+      request.method = 'POST'
+      const url = new URL(path, 'http://companion.test')
+      const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
+      const sent = Promise.resolve(route.handle({ request, response: {} as ServerResponse, url, params: [] }))
+      const results = [resultFixture([releaseFixture()], { key: 'show-2' })] as unknown as ResultItem[]
+      const bulk = putTorrentPlan('bulk', 'show-2')
+      const real = downloadClients(config)
+      const held = {
+        ...real,
+        torrent: {
+          ...real.torrent,
+          submit: async () => {
+            await gate.promise
+            throw new Error('released')
+          },
+        },
+      }
+      const { completion } = await acceptDownloadPlan(config, consumePlan(bulk.id)!, undefined, results, held)
+      try {
+        assert.equal(downloadJobs.active(), true)
+        body.end(JSON.stringify({ plan_id: waiting.id }))
+        await assert.rejects(sent, (error: HttpError) => error.status === 409)
+        assert.ok(consumePlan(waiting.id), 'the refused send did not burn its review')
+      } finally {
+        gate.resolve()
+        await completion
+      }
+    } finally {
+      cleanup()
+    }
+  })
+}
 
 test('an intent write failure finalizes every pending unit without submitting to a client', async () => {
   const state: RouterState = { calls: [] }

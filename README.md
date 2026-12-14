@@ -107,6 +107,16 @@ When SeaDex lists a better release you don't want, open the title's **Details**,
 
 You can switch between the two or restore at any time. An ignored season or cour gets no bulk download, Discord notification or upgrade tag, is never unmonitored, and no longer counts as an upgrade: a title reads as its other seasons do, and a title whose every season is ignored moves to the **Ignored** section, which has its own status filter. Release details still say **Upgrade available · ignored**, and you can still download one of its releases there. When an ignore until SeaDex changes ends, the season comes back as an upgrade, is announced on Discord again, and scan history says why. See the [user guide](docs/user-guide.md#ignore-an-upgrade) for details.
 
+## Checking your library and downloads
+
+SeaDex Companion uses Sonarr's scheduled air time when counting missing episodes. If only the date is available, it uses that date. A new season appears on the first scan after an episode airs or Sonarr finds an episode file.
+
+- **SABnzbd** uses binary units for download sizes, speeds and free space. SeaDex Companion accounts for those units when showing progress and checking whether a download will fit.
+- **AmeNZB** can find a release even when its only download link is the attached NZB. If an earlier check missed it, select **Re-check** in release details.
+- **qBittorrent** downloads that you force to keep sharing appear as **Seeding**.
+
+If another download operation is running, wait for it to finish and try again. A refusal because the app is busy leaves your review valid until it expires.
+
 ## Updating and backups
 
 Back up the whole `seadex-data` volume before upgrading or moving hosts. Its encryption key and data belong together, or your saved credentials become unusable.

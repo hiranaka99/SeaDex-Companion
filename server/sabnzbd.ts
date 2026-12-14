@@ -126,23 +126,29 @@ function toNumber(value: unknown): number {
   return NaN
 }
 
-// Queue payload sizes are decimal megabytes.
+// SABnzbd reports sizes in binary units whatever the field names say: its `mb` and `mbleft` are bytes divided by
+// 2^20, `kbpersec` by 2^10 and `diskspace1`/`diskspace2` by 2^30 (`MEBI`, `KIBI` and `GIGI` in its constants).
+const KIBI = 1024
+const MEBI = KIBI * KIBI
+const GIBI = KIBI * MEBI
+
+// Queue payload sizes are mebibytes.
 function mbToBytes(value: unknown): number {
   const n = toNumber(value)
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000 * 1000) : 0
+  return Number.isFinite(n) && n > 0 ? Math.round(n * MEBI) : 0
 }
 
-// Queue speed is a decimal kilobyte/second string.
+// Queue speed is a kibibyte/second string.
 function kbToBytes(value: unknown): number {
   const n = toNumber(value)
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : 0
+  return Number.isFinite(n) && n > 0 ? Math.round(n * KIBI) : 0
 }
 
-// Queue diskspace values are gigabyte-float strings; absence or an
+// Queue diskspace values are gibibyte-float strings; absence or an
 // unparseable value is unknown space, never zero.
 function gbToBytes(value: unknown): number | null {
   const n = toNumber(value)
-  return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e9) : null
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * GIBI) : null
 }
 
 function text(value: unknown): string {
