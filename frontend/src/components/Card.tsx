@@ -331,7 +331,9 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
         )}
         <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 max-[600px]:px-3">
           <div className="flex min-w-0 grow basis-24 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
-            {delta !== 0 ? (
+            {delta === null ? (
+              <span className="text-xs text-muted-dim">Size change unknown</span>
+            ) : delta !== 0 ? (
               <LibrarySizeChange delta={delta} title={group.title} note={delta > 0 ? 'if upgraded' : undefined} />
             ) : (
               <span className="text-xs text-muted-dim">

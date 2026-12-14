@@ -1,7 +1,8 @@
 import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
-import type { ExclusionKind, Ownership, PartRecord } from './contracts.js'
+import type { EpisodeSelection, ExclusionKind, Ownership, PartRecord } from './contracts.js'
 import { fileSummary, namedFiles } from './file-summaries.js'
+import { sameEpisodes } from './releases.js'
 import { releaseOwned } from './release-ownership.js'
 import { seasonPart, seasonParts } from './season-parts.js'
 import { upgradeAvailable } from './season-status.js'
@@ -43,6 +44,7 @@ export interface RecommendationRelease extends EstimatableRelease {
   torrent_available: boolean
   /** The download target the saved preferences pick for the part. */
   target?: boolean
+  episode_selection?: EpisodeSelection
   /** Why the library holds this release, or does not; absent means `none`. */
   ownership?: Ownership
   /** Set when this release is never offered for download. */
@@ -74,9 +76,40 @@ export interface RecommendationSeason<R extends RecommendationRelease = Recommen
 export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>
   season.excluded === true || Boolean(seasonPart(season, release.part)?.ignored)
 
-/** Whether bulk download may offer this release: SeaDex's best releases and the preferred target, minus exclusions. */
-export const releaseOffered = (release: Pick<RecommendationRelease, 'kind' | 'target' | 'excluded_by'>): boolean =>
-  !release.excluded_by && (release.kind === 'best' || release.target === true)
+/** A video spanning unwanted episodes, or a selection without an exact file list, needs an explicit whole send. */
+export const requiresWholeRelease = (release: Pick<RecommendationRelease, 'episode_selection'>): boolean =>
+  release.episode_selection?.scope === 'inseparable'
+
+/** Episodes selected for this row, including manual re-downloads of settled targets. */
+export const selectedEpisodes = (selection: EpisodeSelection): number[] =>
+  selection.wanted.length ? selection.wanted : selection.target
+
+/** Whether the selected episodes differ from the episodes of this listing. */
+export function needsFileSelection(selection: EpisodeSelection): boolean {
+  const selected = selectedEpisodes(selection)
+  const covered = new Set(selection.covered)
+  return selected.length > 0 && !sameEpisodes(new Set(selected), covered)
+}
+
+/** A best release may be an option for another target once its own episodes are settled. */
+export function leadsSelection(release: Pick<RecommendationRelease, 'target' | 'episode_selection'>): boolean {
+  const selection = release.episode_selection
+  return Boolean(release.target && (!selection?.wanted.length || selection.target.includes(selection.wanted[0])))
+}
+
+/** Whether bulk download may offer this release for the wanted episodes of a target. */
+export const releaseOffered = (
+  release: Pick<RecommendationRelease, 'kind' | 'target' | 'excluded_by' | 'episode_selection'>,
+): boolean =>
+  !release.excluded_by &&
+  (release.kind === 'best' || release.target === true) &&
+  (!release.episode_selection || (release.episode_selection.wanted.length > 0 && !requiresWholeRelease(release)))
+
+/** Options for the same episodes compete for one choice. Old results have one choice per part. */
+export function targetKey(release: Pick<RecommendationRelease, 'part' | 'episode_selection'>): string {
+  const wanted = release.episode_selection?.wanted
+  return wanted?.length ? JSON.stringify([release.part || '', wanted]) : release.part || ''
+}
 
 /** Why a release is not a wanted option of its season. */
 export type UnwantedReason =
@@ -90,7 +123,7 @@ export type UnwantedReason =
   | 'ignored_part'
   /** The library holds this release. */
   | 'owned'
-  /** The library holds another release that settles the part. */
+  /** The library's releases already settle this part. */
   | 'settled'
 
 /** Why this release is not one of the season's wanted options, or undefined when it is one. */
@@ -121,16 +154,25 @@ export function wantedParts<R extends RecommendationRelease>(
     const part = byKey.get(release.part || '')
     if (!part || part.settled || releaseOwned(release)) return
     if (!releaseOffered(release) || part.ignored) return
-    parts.set(part.key, [...(parts.get(part.key) || []), { index, release }])
+    const key = targetKey(release)
+    parts.set(key, [...(parts.get(key) || []), { index, release }])
   })
-  return [...parts].map(([part, offered]) => {
-    // The preferred target leads, so it is the default choice wherever several releases are offered.
-    const options = [...offered].sort(
-      (left, right) => Number(right.release.target === true) - Number(left.release.target === true),
+  return [...parts.values()]
+    .map(offered => {
+      const part = offered[0].release.part || ''
+      // The preferred target leads, so it is the default choice wherever several releases are offered.
+      const options = [...offered].sort(
+        (left, right) => Number(leadsSelection(right.release)) - Number(leadsSelection(left.release)),
+      )
+      const available = options.filter(({ release }) => release.torrent_available && torrentHashes(release).length > 0)
+      return { part, options: available.length ? available : options, torrent_available: available.length > 0 }
+    })
+    .sort((a, b) =>
+      a.part === b.part
+        ? (a.options[0].release.episode_selection?.wanted[0] ?? 0) -
+          (b.options[0].release.episode_selection?.wanted[0] ?? 0)
+        : 0,
     )
-    const available = options.filter(({ release }) => release.torrent_available && torrentHashes(release).length > 0)
-    return { part, options: available.length ? available : options, torrent_available: available.length > 0 }
-  })
 }
 
 export interface PlannedTorrent {

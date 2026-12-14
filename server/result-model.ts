@@ -3,13 +3,14 @@ import {
   OWNERSHIPS,
   PART_OUTCOMES,
   type ExclusionKind,
+  type EpisodeSelection,
   type Ownership,
   type PartOutcome,
   type PartRecord,
   type Release,
   type ResultItem,
 } from '../shared/contracts.js'
-import { torrentHashes } from '../shared/download-plan.js'
+import { needsFileSelection, torrentHashes } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
 import { releaseComparison } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
@@ -63,6 +64,32 @@ const seasonList = (value: unknown): number[] =>
         (left, right) => left - right,
       )
     : []
+
+/** Missing episode data is a legacy whole-part choice. Never widen a saved partial choice with missing files. */
+function savedSelection(value: unknown, release: Release): EpisodeSelection | undefined {
+  if (!isRecord(value)) return undefined
+  const covered = seasonList(value.covered)
+  const valid = new Set(covered)
+  const held = seasonList(value.held).filter(episode => valid.has(episode))
+  const target = seasonList(value.target)
+  const wanted = seasonList(value.wanted)
+  const local = partSize(value.local_size)
+  const selection: EpisodeSelection = {
+    covered,
+    held,
+    target,
+    wanted,
+    ...(local === undefined ? {} : { local_size: local }),
+  }
+  if (value.scope === 'narrowed' && release.selected_files?.length) {
+    selection.scope = 'narrowed'
+    selection.listed_size = number(value.listed_size)
+    selection.listed_hashes = strings(value.listed_hashes)
+  } else if (value.scope || !covered.length || needsFileSelection(selection)) {
+    selection.scope = 'inseparable'
+  }
+  return selection
+}
 const EXCLUSION_KINDS: readonly ExclusionKind[] = ['preferences', 'unreachable_tracker', 'episode_order']
 const positiveCount = (value: unknown): number | null =>
   Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : null
@@ -161,6 +188,9 @@ function savedParts(value: unknown[]): PartRecord[] {
     const url = trackerUrl(raw.url)
     const notes = text(raw.notes)
     const size = partSize(raw.local_size)
+    const uncovered = Array.isArray(raw.uncovered_episodes)
+      ? raw.uncovered_episodes.filter((episode): episode is number => Number.isSafeInteger(episode) && episode > 0)
+      : []
     return [
       {
         label: raw.label,
@@ -170,6 +200,7 @@ function savedParts(value: unknown[]): PartRecord[] {
         settled: raw.settled === true,
         holders: strings(raw.holders),
         partial_holders: strings(raw.partial_holders),
+        ...(uncovered.length ? { uncovered_episodes: uncovered } : {}),
         ...(size === undefined ? {} : { local_size: size }),
         ...(notes ? { notes } : {}),
         ignored: false,
@@ -338,6 +369,8 @@ function decodeResults(value: unknown[]): ResultItem[] {
               }
             : {}),
         }
+        const selection = savedSelection(source.episode_selection, release)
+        if (selection) release.episode_selection = selection
         release.info_hashes = scopeHashes(release)
         release.torrent_available = release.info_hashes.length > 0
         const sources = release.torrent_available ? undefined : privateSources(source.private_sources)
@@ -346,6 +379,12 @@ function decodeResults(value: unknown[]): ResultItem[] {
           files_match: source.files_match === true,
           ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
         })
+        // Episode selections are already deduplicated before narrowing. Two different encodes can
+        // share the remaining files even though their original listings differ.
+        if (selection) {
+          releases.push(release)
+          continue
+        }
         // Older results could list one release once per tracker; a group's other releases stay listed.
         const index = releases.findIndex(
           previous => (previous.part || '') === (release.part || '') && same(previous, release, true),

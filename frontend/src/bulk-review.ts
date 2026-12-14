@@ -9,7 +9,7 @@
 // those checks are done. It reaches the outside world only through `BulkReviewPorts`; the browser's adapter is in
 // `useBulkReview.ts`, the tests use an in-memory one.
 
-import { wantedParts } from '../../shared/download-plan.js'
+import { leadsSelection, targetKey, wantedParts } from '../../shared/download-plan.js'
 import {
   jobResult,
   type DownloadJobStatus,
@@ -20,7 +20,7 @@ import {
 } from '../../shared/download-contracts.js'
 import { rowKey } from '../../shared/ids.js'
 import { seasonPart } from '../../shared/season-parts.js'
-import { releaseIdentity } from '../../shared/releases.js'
+import { episodeNumbersLabel, releaseIdentity } from '../../shared/releases.js'
 import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
 import { awaitsCheck, type BrowserSendRoutes } from './send-routes.js'
@@ -241,6 +241,7 @@ interface ReviewGroup {
   id: string
   result: ResultItem
   part: string
+  label: string
   options: IndexedRelease[]
 }
 
@@ -298,7 +299,7 @@ function usenetEligibility(rows: Rows | null, routes: BrowserSendRoutes) {
   }
 }
 
-/** Sorts every wanted season or cour into what can be sent now and what cannot. */
+/** Sorts each wanted target into what can be sent now and what cannot. */
 function buildReview(
   results: ResultItem[],
   usenetEligible: (result: ResultItem, option: IndexedRelease) => boolean,
@@ -308,7 +309,16 @@ function buildReview(
   const blocked: ReviewGroup[] = []
   for (const result of results)
     for (const part of wantedParts(result)) {
-      const group = { id: `${result.key}::${part.part || 'all'}`, result, part: part.part, options: part.options }
+      const { release } = part.options[0]
+      const episodes = episodeNumbersLabel(release.episode_selection?.wanted ?? [])
+      const label = [part.part, episodes].filter(Boolean).join(' · ')
+      const group = {
+        id: `${result.key}::${targetKey(release) || 'all'}`,
+        result,
+        part: part.part,
+        label,
+        options: part.options,
+      }
       const torrent = group.options.some(option => routes.release(result, option.release, undefined).torrent.open)
       if (torrent || group.options.some(option => usenetEligible(result, option))) ready.push(group)
       else blocked.push(group)
@@ -579,14 +589,22 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   // Derivations, each kept until what it reads changes.
   /** Every wanted part a torrent or a Usenet lookup could send, before any availability is known. */
   const candidatesOf = memoized((results: ResultItem[], routes: BrowserSendRoutes) =>
-    buildReview(results, (_result, { release }) => routes.usenetSearchable(release), routes),
+    buildReview(
+      results,
+      (result, { release }) =>
+        !routes.release(result, release, undefined).usenet.refused && routes.usenetSearchable(release),
+      routes,
+    ),
   )
   const candidates = () => candidatesOf(inputs.results, inputs.sendRoutes)
   const usenetSelectionsOf = memoized((current: Review, routes: BrowserSendRoutes) => {
     const rows = new Map<string, DownloadSelection>()
     for (const group of current.ready)
       for (const option of group.options)
-        if (routes.usenetSearchable(option.release)) {
+        if (
+          !routes.release(group.result, option.release, undefined).usenet.refused &&
+          routes.usenetSearchable(option.release)
+        ) {
           const ref = optionRef(group.result, option)
           rows.set(rowKey(ref), ref)
         }
@@ -660,7 +678,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         group.options.length === 1
           ? group.options[0]
           : inputs.preferTarget
-            ? group.options.find(({ release }) => release.target)
+            ? group.options.find(({ release }) => leadsSelection(release))
             : undefined
       if (option) next[group.id] = option.index
     }
@@ -1012,13 +1030,14 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       const outcome = outcomeFor(group)
       const part = seasonPart(group.result, group.part)
       // Undefined when the size of the part's files is not known: it is shown as unknown, with no size change.
-      const localSize = part?.localSize
+      const scope = group.options[0].release.episode_selection
+      const localSize = scope ? scope.local_size : part?.localSize
       const local = localSize === undefined ? 'Unknown' : formatBytes(localSize) || null
       const base = {
         id: group.id,
         title: group.result.title,
         season: seasonLabel(group.result),
-        part: group.part,
+        part: group.label,
         included: included(group),
         outcome,
       }
@@ -1092,10 +1111,17 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         id: group.id,
         title: group.result.title,
         season: seasonLabel(group.result),
-        part: group.part,
+        part: group.label,
         exclusion:
           protocols[group.id] === 'usenet' && selected[group.id] !== undefined ? { included: included(group) } : null,
-        sources: { label: group.options.length ? `Private: ${groups}` : 'No public magnet available', title: groups },
+        sources: {
+          label: group.options.every(option => option.release.episode_selection?.scope)
+            ? `Torrent only · ${groups}`
+            : group.options.length
+              ? `Private: ${groups}`
+              : 'No public magnet available',
+          title: groups,
+        },
         usenet: usenetShown ? group.options.map(option => usenetLine(group, option)) : [],
       }
     }

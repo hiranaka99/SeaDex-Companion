@@ -159,13 +159,13 @@ export default function ReleasePreferencesEditor({
       <div className="space-y-5 border-t border-line pt-6">
         <ToggleRow
           label="Alternatives are good enough"
-          hint="A season counts as best when you own a release SeaDex lists as an alternative. An alternative can become the target when no best release fits the rules above."
+          hint="An alternative can count for the episodes you own. A complete alternative can become the target ahead of a best release that covers only some episodes."
           checked={preferences.accept_alternatives}
           onChange={checked => set('accept_alternatives', checked)}
         />
         <ToggleRow
           label="Only my target counts as best"
-          hint="Off: owning any best release settles a season, and these preferences only choose what to download. On: a season where you own a different best release becomes upgradable to your target."
+          hint="When enabled, each episode must come from the release your preferences pick for it. Otherwise, any best release covering that episode counts."
           checked={preferences.strict}
           onChange={checked => set('strict', checked)}
         />

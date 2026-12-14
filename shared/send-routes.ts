@@ -5,7 +5,7 @@
 
 import type { AnyRelease, Config, ProwlarrCoverage, ResultItem } from './contracts.js'
 import { modeAllowsProtocol, type DownloadMode, type DownloadProtocol } from './download-contracts.js'
-import { releaseForbidden } from './download-plan.js'
+import { releaseForbidden, requiresWholeRelease } from './download-plan.js'
 import { EPISODE_MISFIT_TITLE } from './episode-order.js'
 import { DEFAULT_TRACKER_MODE } from './settings.js'
 import { seasonAlone, wholeReleaseOf } from './split-season.js'
@@ -99,12 +99,14 @@ export const SEND_ROUTE_REASONS = [
   'usenet_unchecked',
   'no_usenet_copy',
   'split_season',
+  'episode_selection',
+  'inseparable',
 ] as const
 export type SendRouteReason = (typeof SEND_ROUTE_REASONS)[number]
 
 export type TorrentReason = Extract<
   SendRouteReason,
-  'episode_order' | 'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
+  'episode_order' | 'inseparable' | 'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
 >
 export type UsenetReason = Exclude<
   SendRouteReason,
@@ -116,6 +118,8 @@ export type UsenetReason = Exclude<
  * the release's tracker name.
  */
 export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
+  episode_selection: 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release',
+  inseparable: 'The files cannot be separated safely. Use Download whole release to include all episodes',
   episode_order: EPISODE_MISFIT_TITLE,
   usenet_only_mode: 'The download mode sends over Usenet only',
   private_tracker: 'No public magnet: {tracker} is a private tracker',
@@ -168,10 +172,10 @@ export interface UsenetSendRoute {
   /** Why it cannot; null when it can. A season's refusal is the reason only when nothing else stands in the way. */
   reason: UsenetReason | null
   /**
-   * Set when Usenet cannot take this send whatever its copies: a split season's own files, which an NZB cannot be
+   * Set when Usenet cannot take a split season or selected episodes, which an NZB cannot be
    * narrowed to. Null when the mode sends no Usenet, for a release excluded for its numbering, and otherwise.
    */
-  refused: 'split_season' | null
+  refused: 'split_season' | 'episode_selection' | null
 }
 
 export interface SendRoute {
@@ -194,7 +198,13 @@ export interface SendOptions {
 /** What a send route needs to know of a release, as either results list it. */
 export type SendRelease = Pick<
   AnyRelease,
-  'tracker' | 'torrent_available' | 'private_sources' | 'info_hashes' | 'excluded_kind' | 'whole_release'
+  | 'tracker'
+  | 'torrent_available'
+  | 'private_sources'
+  | 'info_hashes'
+  | 'excluded_kind'
+  | 'whole_release'
+  | 'episode_selection'
 >
 /** What a send route needs to know of the season a release is sent for. */
 export type SendSeason = Pick<ResultItem, 'split_seasons'>
@@ -227,9 +237,9 @@ export interface SendRoutes {
    * hash by hash, a private-tracker source by file list.
    */
   usenetLookupBlocked(release: SendRelease): UsenetReason | null
-  /** The send route of the season's own files of a release. A split season's own files go by torrent only. */
+  /** The send route of the selected files. A split season or partial episode selection requires a torrent. */
   send(season: SendSeason, release: SendRelease, options?: SendOptions): SendRoute
-  /** The send route of a split season's whole release; null where the season offers none. */
+  /** The send route of an explicit whole release; null where the season offers none. */
   sendWhole(season: SendSeason, release: SendRelease, options?: SendOptions): SendRoute | null
 }
 
@@ -294,10 +304,11 @@ export function sendRoutes(
         ? lookupBlocked.file_list
         : 'no_usenet_source'
 
-  const usenet = (release: SendRelease, refused: 'split_season' | null, availability?: UsenetAvailability) => {
+  const usenet = (release: SendRelease, refused: UsenetSendRoute['refused'], availability?: UsenetAvailability) => {
     const closed = (reason: UsenetReason): UsenetSendRoute => ({ open: false, pending: false, reason, refused })
     if (usenetGate === 'torrent_only_mode') return { ...closed(usenetGate), refused: null }
     if (usenetGate) return closed(usenetGate)
+    if (refused === 'episode_selection') return closed(refused)
     // A proven or pending copy was looked up under these settings, whatever is known of Prowlarr's indexers now.
     const copies = availability === 'proven' || availability === 'pending'
     if (!copies) {
@@ -312,7 +323,7 @@ export function sendRoutes(
 
   const sendRoute = (
     release: SendRelease,
-    refused: 'split_season' | null,
+    refused: UsenetSendRoute['refused'],
     { availability, requested }: SendOptions = {},
   ): SendRoute => {
     // A release excluded for its episode numbering has no send route at all: Sonarr would misplace its files.
@@ -339,7 +350,15 @@ export function sendRoutes(
     usenetLookupBlocked: release =>
       releaseForbidden(release) ? 'episode_order' : (usenetGate ?? sourcesBlocked(release)),
     send(season, release, options) {
-      return sendRoute(release, seasonAlone(season, release, 'usenet') ? null : 'split_season', options)
+      const refusal = release.episode_selection?.scope
+        ? 'episode_selection'
+        : seasonAlone(season, release, 'usenet')
+          ? null
+          : 'split_season'
+      const route = sendRoute(release, refusal, options)
+      if (!releaseForbidden(release) && requiresWholeRelease(release))
+        route.torrent = { open: false, viaProwlarr: false, reason: 'inseparable' }
+      return route
     },
     sendWhole(season, release, options) {
       return wholeReleaseOf(season, release) ? sendRoute(release, null, options) : null

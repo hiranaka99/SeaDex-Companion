@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { replayCase } from './support/seadex-replay.js'
 import { describe, mock, test } from 'node:test'
 import type { LibraryResult, PartOutcome, Release, ResultItem, TitleFiles } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
@@ -1975,4 +1976,17 @@ test("a title's summary is built once for its seasons, and again only when they 
   const after = card.getSnapshot().title
   assert.notEqual(after, before)
   assert.equal(after.missingEpisodes, 1)
+})
+
+test('a partial release labels covered, held, targeted and wanted episodes and offers a deliberate whole send', async () => {
+  const { results } = await replayCase('black-clover.json', 'holding CloverKnights through 40 and iAHD after 51')
+  const { row } = await openCard(config('torrent_only'), results)
+  assert.equal(
+    row().episodeSummary,
+    'Covers Eps 1–51  /  Owned · Eps 1–40  /  Your target · Eps 1–51  /  Download · Eps 41–51',
+  )
+  assert.equal(row().send.label, 'Download 11 files')
+  assert.equal(row().whole?.label, 'Download whole release')
+  assert.equal(row().whole?.enabled, true)
+  assert.equal(row(1).recommended, false)
 })

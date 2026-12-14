@@ -64,8 +64,7 @@ export interface DownloadSelection extends DownloadSelectionRef {
    */
   nzb?: string
   /**
-   * Asks for the whole release instead of the row's season files. Only a split season's row accepts it; Bulk
-   * download never sends it.
+   * Explicitly requests every file of a split season or partial episode selection in release details.
    */
   whole_release?: boolean
 }
@@ -139,6 +138,7 @@ export interface PreflightBlocked {
     | 'client_unreachable'
     | 'category_missing'
     | 'split_season'
+    | 'episode_selection'
   reason: string
 }
 

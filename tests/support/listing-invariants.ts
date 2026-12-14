@@ -1,7 +1,7 @@
 import type { Release, ResultItem } from '../../shared/contracts.js'
 import { normalizeTorrentPath, releaseForbidden } from '../../shared/download-plan.js'
 import { normalizeInfoHash } from '../../shared/ids.js'
-import { VIDEO_FILE, episodeFromFilename, sameRelease } from '../../shared/releases.js'
+import { VIDEO_FILE, episodeFromFilename, sameEpisodes, sameRelease } from '../../shared/releases.js'
 
 const label = (release: Release) => `${release.releaseGroup} (${release.tracker})`
 const partOf = (release: Release) => release.part || 'the season'
@@ -62,7 +62,7 @@ function filesByEpisode(files: string[]): Map<string, string[]> {
  * Rules every season result's release listing keeps, whatever the catalog and library:
  * - each part selects its own files, so no source file is selected for two parts (whether selected explicitly
  *   or by taking the whole source);
- * - a part lists each release once, so two listings proven to be one release (a shared torrent, or the same
+ * - a part lists each release once for the same covered episodes, so two listings proven to be one release (a shared torrent, or the same
  *   video files byte for byte) never appear in the same part;
  * - a release excluded for its episode order is never the target and never offers a download, so it selects no
  *   files of its own;
@@ -107,6 +107,13 @@ export function listingViolations(result: ResultItem): string[] {
   }
   result.releases.forEach((release, index) => {
     for (const other of result.releases.slice(index + 1)) {
+      // A later batch can contain all the videos of an earlier release plus new regular episodes.
+      if (
+        release.episode_selection &&
+        other.episode_selection &&
+        !sameEpisodes(new Set(release.episode_selection.covered), new Set(other.episode_selection.covered))
+      )
+        continue
       if (partOf(other) === partOf(release) && sameRelease(listing(release), listing(other)))
         violations.push(`${partOf(release)} lists ${label(release)} and ${label(other)}, which are the same release`)
     }

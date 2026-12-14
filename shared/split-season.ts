@@ -115,13 +115,13 @@ function splitListings<T extends SplitResult>(results: readonly T[]) {
 const sortedSeasons = (seasons: number[]): number[] => [...new Set(seasons)].sort((left, right) => left - right)
 
 /**
- * The whole release of one listing: the split seasons that list the release, when that is more than this season, and
+ * The whole release of one listing: the split seasons that list the release, including a single season with a narrower episode selection, and
  * those whose library already holds it. A release whose numbering does not fit the episode order of any of them has
  * none, because downloading it whole would put that season's files on the wrong episodes.
  */
 function linkedWholeRelease(found: Listing<ResultItem>[]): WholeRelease | null {
   const seasons = sortedSeasons(found.map(listing => listing.season))
-  if (seasons.length < 2) return null
+  if (seasons.length < 2 && !found.some(listing => listing.release.episode_selection?.scope)) return null
   if (found.some(listing => releaseForbidden(listing.release))) return null
   const held = sortedSeasons(found.filter(listing => releaseOwned(listing.release)).map(listing => listing.season))
   return { seasons, held }
@@ -167,15 +167,20 @@ export interface OfferedWholeRelease extends WholeRelease {
 }
 
 /**
- * The whole release this row offers: a split season's listing of a release that covers more than this season. Null
- * where there is none, which includes every release whose numbering does not fit the episode order.
+ * A split season offers the linked seasons. A narrower episode selection also offers the entire release,
+ * without claiming it covers other seasons.
  */
 export function wholeReleaseOf(
   result: Pick<ResultItem, 'split_seasons'>,
-  release: Pick<Release, 'whole_release'>,
+  release: Pick<Release, 'whole_release' | 'episode_selection' | 'excluded_kind'>,
 ): OfferedWholeRelease | null {
   const whole = release.whole_release
-  if (!result.split_seasons?.length || !whole || whole.seasons.length < 2) return null
+  if (!result.split_seasons?.length)
+    return release.episode_selection?.scope && !releaseForbidden(release)
+      ? { seasons: [], held: [], everyHeld: false }
+      : null
+  // Only linking can prove that no sibling has incompatible episode numbering.
+  if (!whole?.seasons.length || (whole.seasons.length < 2 && !release.episode_selection?.scope)) return null
   return { ...whole, everyHeld: whole.seasons.every(season => whole.held.includes(season)) }
 }
 
@@ -186,7 +191,7 @@ export function wholeReleaseOf(
  */
 export const seasonAlone = (
   result: Pick<ResultItem, 'split_seasons'>,
-  release: Pick<Release, 'whole_release'>,
+  release: Pick<Release, 'whole_release' | 'episode_selection' | 'excluded_kind'>,
   protocol: DownloadProtocol,
 ): boolean => protocol !== 'usenet' || !wholeReleaseOf(result, release)
 

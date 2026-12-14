@@ -11,7 +11,7 @@ import {
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
-import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
+import { releaseOwnership, requestedEpisodesOwned } from '../shared/release-ownership.js'
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
@@ -60,7 +60,8 @@ function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | n
   if (!result) return null
   // A group can list several releases for one part; holding any of them is an import of the group's files.
   const releases = groupReleases(result, target)
-  if (releases.length) return releases.some(releaseOwned)
+  if (releases.length) return requestedEpisodesOwned(releases, target.episodes)
+  if (target.episodes?.length && result.precise_part_ownership) return false
   // The recommendation changed since the download was sent; the files themselves still tell. A season without the
   // part, such as one whose match needs review, tells by the season's groups, unless they are named per part.
   const part = seasonPart(result, target.part)

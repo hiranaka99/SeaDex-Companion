@@ -79,7 +79,7 @@ Tests that need a season result build it with `seasonResult({ parts, ...seasonFi
 
 Tests that need a SeaDex entry build it with `seadexEntry` from `tests/support/seadex-entry.ts`, which takes the entry's release list (and optionally its `url` and `notes`) and gives the entry as the catalog reading would. It is the one place in the tests that knows an entry's shape: use it rather than writing a `SeaDexEntry` literal.
 
-Tests that assess a title import `assessTitle` from `tests/support/assessment.ts`, the scan's one call per library item, and `assessedSeason` to pick one season's result from it. It fails any season's result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice in a part, a release excluded for its episode order that is the target or selects files, a release whose selected files name one episode twice, or a release listed at size 0 with no files selected. How a title's seasons divide into parts is tested in `tests/season-layout.test.ts`, with season layouts built from AniList entries and Sonarr's episodes alone, without releases.
+Tests that assess a title import `assessTitle` from `tests/support/assessment.ts`, the scan's one call per library item, and `assessedSeason` to pick one season's result from it. It fails any season's result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice for the same covered episodes in a part, a release excluded for its episode order that is the target or selects files, a release whose selected files name one episode twice, or a release listed at size 0 with no files selected. How a title's seasons divide into parts is tested in `tests/season-layout.test.ts`, with season layouts built from AniList entries and Sonarr's episodes alone, without releases.
 
 ### Replaying SeaDex entries
 
@@ -132,6 +132,16 @@ Each fixture's replayed listing is recorded beside it in `<fixture>.listing.txt`
 How file names read is recorded the same way, over one real name of each way the catalog names its files: `tests/fixtures/file-names.txt` gives each name's episode as `episodeFromFilename` reads it (`S1:5`, `S1:14-15` for a file of two, `-:5?` for an unlabelled number, `∅` for none) and its series title as `episodeTitle` reads it. `npm test -- file-names` fails when a name reads otherwise; after a change to how file names are read, run `UPDATE_LISTINGS=1 npm test -- file-names` and read the diff. To add a name, append a line `?<tab><tab><name>` and rewrite the file.
 
 To turn a case into a regression test, save its entries with `--save`, add the fixture and its cases to `cases.json`, record its listing with `UPDATE_LISTINGS=1`, and assert what the listing means with `replayCase` from `tests/support/seadex-replay.ts`, as `tests/seadex-replay.test.ts` does.
+
+### Replaying mixed ownership
+
+`--own` accepts a comma-separated list of release groups. A bare name holds the whole season. Append an inclusive range of Sonarr episode numbers to hold only those episodes. Repeated ranges for one group are combined. For example, these files settle Black Clover under the default preferences.
+
+```sh
+npm run replay:seadex -- --from tests/fixtures/seadex/black-clover.json --alid 97940 --episodes 170 --sonarr 170 --own "CloverKnights:1-51,iAHD:52-100,iAHD:101-170"
+```
+
+In tests, `seasonResult` accepts `uncoveredEpisodes` on a part. Use synthetic assessment tests for gaps that do not occur in the real TVDB season.
 
 ### Auditing the whole catalog
 

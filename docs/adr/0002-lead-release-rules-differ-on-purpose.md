@@ -12,7 +12,7 @@ All three agree that the target leads. They differ in what they are allowed to d
 
 **Release details only orders buttons.** It never sends anything on its own: every download there is a click on one release. Leading with the target costs nothing and points at the release the preferences rank first, even under default preferences. Its preference for a release that can be sent only matters when a part has several best releases and no target.
 
-**The size estimate and the wanted parts count the target** because they need one number per part before any choice is made. Under default preferences the target is the largest best release, so the estimate is an upper bound on what bulk download would fetch.
+**The size estimate and the wanted parts count the target** because they need one number per wanted target before any choice is made. Under default preferences the target is the largest best release, so the estimate is an upper bound on what bulk download would fetch.
 
 **Bulk download prefers a public torrent.** The wanted parts drop a target that has no public torrent when another offered release has one: "Bulk download offers these releases where a season has no public release" (`docs/user-guide.md`). Release details still leads with the target, which a single click can fetch through Prowlarr or Usenet.
 
@@ -22,3 +22,7 @@ All three agree that the target leads. They differ in what they are allowed to d
 - **Hide "Your target" under default preferences.** Rejected: the target still leads in release details and still sizes the estimate, so naming it explains both.
 
 Do not unify these rules without first deciding that bulk download may choose between SeaDex's best releases for a person who has set no preferences.
+
+## Per-episode targets
+
+Under [ADR 0003](0003-parts-settled-and-targeted-per-episode.md), these three rules apply independently to each target. Bulk review shows one row per wanted target, even when several belong to one part.

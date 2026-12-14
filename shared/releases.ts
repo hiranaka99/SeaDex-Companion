@@ -333,6 +333,19 @@ export function episodeRangeLabel(names: string[]): string | null {
   ]
   if (!numbers.length || numbers.some(number => !Number.isInteger(number))) return null
   numbers.sort((a, b) => a - b)
+  return episodeNumbersLabel(numbers, 3)
+}
+
+/** Two selections cover the same regular episodes, regardless of their file names or order. */
+export function sameEpisodes(left: ReadonlySet<number>, right: ReadonlySet<number>): boolean {
+  if (left.size !== right.size) return false
+  for (const episode of left) if (!right.has(episode)) return false
+  return true
+}
+
+/** A sorted list of Sonarr episode numbers, including gaps in a wanted download. */
+export function episodeNumbersLabel(numbers: readonly number[], limit = Infinity): string | null {
+  if (!numbers.length) return null
   const ranges: string[] = []
   for (let index = 0; index < numbers.length;) {
     let end = index
@@ -340,7 +353,7 @@ export function episodeRangeLabel(names: string[]): string | null {
     ranges.push(end > index ? `${numbers[index]}–${numbers[end]}` : String(numbers[index]))
     index = end + 1
   }
-  if (ranges.length > 3) return null
+  if (ranges.length > limit) return null
   return `${numbers.length === 1 ? 'Ep' : 'Eps'} ${ranges.join(', ')}`
 }
 

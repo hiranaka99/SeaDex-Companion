@@ -82,9 +82,12 @@ Open **Details** on an anime to see its quality verdict, the release groups in y
 
 A release group's name does not say which of the group's releases you have. An earlier batch, or the group's web release beside its Blu-ray release, carries the same name. SeaDex Companion therefore compares the sizes of your files with the files SeaDex lists for a release:
 
-- When every file matches, release details show **Your files match this release exactly**. This also recognizes a release whose files carry no group name.
+- When Sonarr episode numbers are known, each file is compared with the listed file for that episode. When every file matches, release details show **Your files match this release exactly**. This also recognizes a release whose files carry no group name.
 - When your files carry the right group but differ in size, the season shows **Upgrade available**, and release details say that your files differ from the listed release.
-- When your files of a group hold only some of a season's or cour's episodes, that group's releases say so in release details, and they do not count as owned.
+- When your files of a group hold only some of the episodes a release covers, that release says so in release details, and it does not count as owned. Your files still count for the episodes they hold.
+- A release counts as owned when you hold all the episodes it covers. You can earn **Best owned** with a mix of releases. For example, you might have the best release for episodes 1–51 and the only listed release for episodes 52–170. If the best release later adds episode 52, the next scan can flag an upgrade for that episode.
+- Episodes missing from every listed release leave the season **Partially on SeaDex**. Only covered episodes count toward an upgrade.
+- When Sonarr gives no release groups per episode, Companion checks the whole season or part instead.
 - When either side has no file sizes, the group name decides.
 
 If your files are changed after import, for example remuxed or stripped of tracks, they can never match. Turn off **Check owned releases by file size** under **Configuration → Release preferences** to rely on group names alone. Run a new scan if older results are missing file-size information.
@@ -119,21 +122,27 @@ SeaDex often lists more than one best release for a season, such as a remux and 
 
 - **Trackers**:
   - **Include private trackers** (the default) lists releases from every tracker SeaDex indexes. Releases on private trackers, such as AnimeBytes, have no public torrent, so you download them from the tracker yourself, or let SeaDex Companion find them through [Prowlarr](#private-tracker-releases-through-prowlarr).
-  - **Public trackers only** leaves out every release that has no public torrent. Those releases then do not appear in results, release details, bulk downloads, or notifications, and the best release available on a public tracker becomes the target. A season SeaDex lists only on private trackers shows **No public release**.
+  - **Public trackers only** targets public torrents. Episodes you already own from a private best release can count toward **Best owned**, even if you hold only some of that release. A season with only private releases you don't own shows **No public release**.
   - **Include private trackers Prowlarr can reach** also lists every release, but a target on a private tracker Prowlarr has no torrent indexer for gives way to the best release you can download: a public one, or one on a tracker Prowlarr covers. The other release stays listed with the reason it is not the target, and bulk download skips it. Where SeaDex lists nothing else you can download, it stays the target. Each scan asks Prowlarr which trackers it covers; if Prowlarr cannot be reached, the scan uses the trackers of the previous scan. Without Prowlarr set up, no private tracker counts as reachable.
 - **Download target**: the largest release (the default) or the smallest. A release that holds every episode of the season or part comes before one that lacks some, and sizes are those of the files you would get for the season or part, so a batch of the whole season competes for one part on that part's episodes.
 - **Prefer dual audio**: whenever a dual-audio release is listed for a season, it becomes the target.
 - **Size limit per episode**: releases above this average episode size are never offered, judged on the files of the season or part you would get. Movies are not limited.
 - **Ignored release groups** and **Ignored trackers**: releases from these are never offered.
-- **Alternatives are good enough**: owning a release SeaDex lists as an alternative counts as having the best release, and an alternative can become the target when no best release fits your other rules.
-- **Only my target counts as best**: off by default. While it is off, owning any best release settles a season and your preferences only choose what to download. Turn it on to make a season upgradable whenever you own a different best release than your target.
+- **Alternatives are good enough** lets an alternative count for the episodes you own. A complete alternative can become the target ahead of a best release covering only some episodes.
+- **Only my target counts as best** requires the release your preferences pick for each episode. With this setting off, any best release for that episode counts.
 - **Check owned releases by file size**: on by default. See [Exact-release check](#exact-release-check).
 
-In release details the target is marked **Your target**, and a release your preferences leave out says why. Bulk download offers only your target and other releases your preferences allow. Where it offers several for one season or cour, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
+In release details the target is marked **Your target**, and a release your preferences leave out says why. Bulk download offers only your target and other releases your preferences allow. Where it offers several for the same episodes, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
 
 Preferences and library scope take effect with the next scan. Until then the library shows a notice that its results still reflect the earlier settings.
 
 ## Download and monitor upgrades
+
+### Upgrading part of a season
+
+Release details show which episodes a release covers, which you own, which your preferences target and which the download will fetch. For example, if you own CloverKnights for episodes 1–40 and iAHD for 52–170 of Black Clover, the only upgrade is CloverKnights for 41–51. Bulk review gives each target its own row, so you can choose them independently.
+
+When you need only some episodes from a release, qBittorrent can select their files. An NZB always downloads the whole release, so **Usenet only** skips these selections in bulk review. If a single file also contains an episode outside the selection, the app leaves that download out of bulk review. You can still choose **Download whole release** in release details. This can download episodes you already own. If a release uses incompatible episode numbering for another split season, the whole download stays unavailable. When a file you would replace has no reported size, the size change is shown as unknown.
 
 ### Download a single release
 
@@ -172,7 +181,7 @@ On these seasons, a season's own episodes download by torrent only, because an N
 A finished download is only an upgrade once Sonarr or Radarr has imported it. SeaDex Companion keeps watching after the download completes:
 
 - **Waiting for Sonarr to import** while the download is finished and the library still holds the old files.
-- **Imported by Sonarr** once a rescan of that title finds the new release in your library. The title is rescanned on its own, so the card updates without a full library scan.
+- **Imported by Sonarr** once a rescan of that title finds the requested episodes in your library. A partial download is complete when all its requested episodes are present. The title is rescanned on its own, so the card updates without a full library scan.
 - **Sonarr has not imported this download**, with Sonarr's own reason, when its queue reports a problem such as a file that is not an upgrade under your quality profile or a name it cannot parse.
 - **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder.
 - **Not the release SeaDex lists** when a Usenet download found through Prowlarr without an exact match brought files of the right group whose sizes differ from the listed release. See [Private-tracker releases through Prowlarr](#private-tracker-releases-through-prowlarr).

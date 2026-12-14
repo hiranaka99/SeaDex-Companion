@@ -306,7 +306,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
       assert.deepEqual(
         plan.review.blocked.map(row => [row.release, row.code, row.reason]),
         [
-          [0, 'owned', 'The library already holds a release that settles this season or cour.'],
+          [0, 'owned', 'The releases in your library already settle this part of the season.'],
           [2, 'ignored', 'This part is ignored for bulk downloads.'],
         ],
       )

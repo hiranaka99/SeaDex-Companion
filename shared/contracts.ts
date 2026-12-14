@@ -65,7 +65,7 @@ export interface PublicArrInstance extends ArrInstanceConfig {
   key_configured: boolean
 }
 
-/** How a download target is chosen among the releases one season or part lists of its SeaDex entry. */
+/** How targets are chosen for a part and for the stretches of episodes its releases cover. */
 export interface ReleasePreferences {
   /** Which release to target when several qualify. */
   size: 'largest' | 'smallest'
@@ -77,7 +77,7 @@ export interface ReleasePreferences {
   ignored_trackers: string[]
   /** Owning a listed alternative counts as having the best release, and alternatives may be targeted. */
   accept_alternatives: boolean
-  /** Only the targeted release counts as best; any other owned release stays upgradable. */
+  /** Only the target chosen for an episode settles it. */
   strict: boolean
 }
 
@@ -87,6 +87,22 @@ export interface ReleasePreferences {
  * on a private tracker Prowlarr has no indexer for gives way to the best release that can be fetched.
  */
 export type TrackerMode = 'public' | 'private' | 'reachable'
+
+/** Sonarr numbers for a release where ownership or targeting varies within the part. */
+export interface EpisodeSelection {
+  covered: number[]
+  held: number[]
+  /** Episodes this release leads, including the ones already settled. */
+  target: number[]
+  /** Unsettled episodes for which this row is a download option. */
+  wanted: number[]
+  /** Local bytes replaced by this option, when Sonarr reports them. */
+  local_size?: number
+  /** Original listing before narrowing to wanted files. An inseparable selection requires an explicit whole send. */
+  scope?: 'narrowed' | 'inseparable'
+  listed_size?: number
+  listed_hashes?: string[]
+}
 
 export interface Release {
   kind: 'best' | 'alt'
@@ -113,8 +129,9 @@ export interface Release {
   torrent_files?: TorrentFiles[]
   /** Private-tracker torrents behind this release, which only Prowlarr can find. Empty for public releases. */
   private_sources?: PrivateSource[]
-  /** The release the saved preferences pick as the download target for its season or cour. */
+  /** The saved preferences target this release for the part or one of its stretches. */
   target?: boolean
+  episode_selection?: EpisodeSelection
   /** Why the library holds this release, or does not (see `GLOSSARY.md`); absent means `none`. */
   ownership?: Ownership
   /**
@@ -124,8 +141,8 @@ export interface Release {
    */
   excluded_by?: string
   /**
-   * On a split season, the whole release: the split seasons that list this release, present only when that is more
-   * than this season, and those of them whose library already holds it.
+   * A safe whole release linked across split seasons. A narrowed episode selection can have a single
+   * linked season. Incompatible numbering on any sibling suppresses this link.
    */
   whole_release?: WholeRelease
   /** What kind of reason `excluded_by` gives. Results saved before kinds existed leave it out. */
@@ -155,15 +172,14 @@ export interface WholeRelease {
 export type ExclusionKind = 'preferences' | 'unreachable_tracker' | 'episode_order'
 
 /**
- * The ownership of a listed release (see `GLOSSARY.md`), first that holds:
- * - `verified`: the library's files of the part are this release's files, byte for byte, or those of the group's
- *   best releases together.
- * - `sibling`: they are, byte for byte, another release the same group lists for the part.
- * - `mismatched`: the group's files of the part differ in size from what SeaDex lists.
- * - `named`: the group holds every episode of the part by name, and no sizes say otherwise.
- * - `partial`: the group holds some of the part's episodes, but not every one. Known only where the library names
- *   groups per episode.
- * - `none`: the group holds none of the part.
+ * Ownership of a listed release (see `GLOSSARY.md`). Judge its covered episodes, or the whole part
+ * when Sonarr gives no per-episode groups.
+ * - `verified`: all the files match by size.
+ * - `sibling`: the files match another release of the same group.
+ * - `mismatched`: the group's files differ in size and another listed release does not explain the difference.
+ * - `named`: all episodes are held, with names filling in where sizes are unknown.
+ * - `partial`: only some episodes are held from this release.
+ * - `none`: none of the episodes are held from this release.
  */
 export type Ownership = 'verified' | 'sibling' | 'mismatched' | 'named' | 'partial' | 'none'
 export const OWNERSHIPS: readonly Ownership[] = ['verified', 'sibling', 'mismatched', 'named', 'partial', 'none']
@@ -207,12 +223,14 @@ export interface PartRecord {
   /** The part's SeaDex page; absent when SeaDex has no entry for the part. */
   url?: string
   outcome: PartOutcome
-  /** The library holds a release that settles the part. */
+  /** The library holds releases that together settle the part. */
   settled: boolean
   /** The release groups holding every episode of the part. */
   holders: string[]
   /** The release groups holding some of its episodes. */
   partial_holders: string[]
+  /** The part's episodes none of its listed releases covers; absent when every episode is covered or it is not known. */
+  uncovered_episodes?: number[]
   /** The size of the part's files in the library; absent when it is not known. */
   local_size?: number
   /** SeaDex's notes for the part; absent when SeaDex gives none. */

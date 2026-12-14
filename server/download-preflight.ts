@@ -1,5 +1,11 @@
-import { releaseIdentity } from '../shared/releases.js'
-import { releaseForbidden, unwantedReason, type UnwantedReason } from '../shared/download-plan.js'
+import { episodeNumbersLabel, releaseIdentity } from '../shared/releases.js'
+import {
+  releaseForbidden,
+  requiresWholeRelease,
+  targetKey,
+  unwantedReason,
+  type UnwantedReason,
+} from '../shared/download-plan.js'
 import { splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
@@ -88,6 +94,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   client_unreachable:
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   split_season: sendRouteSentence('split_season'),
+  episode_selection: sendRouteSentence('episode_selection'),
   category_missing:
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
@@ -192,7 +199,8 @@ class PlannedUnits {
 }
 
 function selectionLabel(result: ResultItem, release: Release): string {
-  return `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}${release.part ? ` · ${release.part}` : ''} [${release.releaseGroup}]`
+  const episodes = episodeNumbersLabel(release.episode_selection?.wanted ?? [])
+  return `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}${release.part ? ` · ${release.part}` : ''}${episodes ? ` · ${episodes}` : ''} [${release.releaseGroup}]`
 }
 
 /** Entry IDs of NZBs found through Prowlarr: indexer ID and a GUID digest. */
@@ -243,7 +251,7 @@ function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: 
       return blocks.add(row, 'owned')
     case 'settled':
       return blocks.add(row, 'owned', {
-        reason: 'The library already holds a release that settles this season or cour.',
+        reason: 'The releases in your library already settle this part of the season.',
       })
   }
 }
@@ -283,6 +291,12 @@ function resolveRows(
     }
     // The row offered a whole release when it was shown; a rescan since then can take it away.
     if (selection.whole_release && !wholeReleaseOf(result, release)) throw new HttpError(409, RELEASE_CHANGED)
+    if (selection.whole_release && bulk && release.episode_selection?.scope)
+      throw new HttpError(400, 'Choose Download whole release in release details.')
+    if (!selection.whole_release && requiresWholeRelease(release)) {
+      blocks.add(selection, 'invalid', { reason: sendRouteSentence('inseparable') })
+      continue
+    }
     // A single review is an explicit choice: an ignored season or part, an owned or an excluded release can still be
     // sent. A bulk review takes only the wanted options it offers; the reason picks the copy the review shows.
     if (bulk) {
@@ -291,8 +305,14 @@ function resolveRows(
         blockUnwanted(blocks, selection, release, unwanted)
         continue
       }
-      const part = `${selection.key}\u0000${release.part || ''}`
-      if (seenParts.has(part)) throw new HttpError(400, 'Choose only one best release per season or cour')
+      const part = `${selection.key}\u0000${targetKey(release)}`
+      if (seenParts.has(part))
+        throw new HttpError(
+          400,
+          release.episode_selection
+            ? 'Choose only one release for these episodes'
+            : 'Choose only one best release per part',
+        )
       seenParts.add(part)
     }
     const protocol = sendRouteRules.protocolFor(selection.protocol)
@@ -305,8 +325,8 @@ function resolveRows(
       blocks.add(selection, 'usenet_unconfigured')
       continue
     }
-    if (protocol === 'usenet' && !selection.whole_release && usenet.refused === 'split_season') {
-      blocks.add(selection, 'split_season')
+    if (protocol === 'usenet' && !selection.whole_release && usenet.refused) {
+      blocks.add(selection, usenet.refused)
       continue
     }
     const nzbBlocked = selection.nzb ? chosenNzbBlocked(protocol) : null
@@ -323,7 +343,7 @@ function resolveRows(
       ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
       category: instanceCategoryOf(instanceFor(result), protocol),
-      label: selectionLabel(result, release),
+      label: selectionLabel(result, selection.whole_release ? { ...release, episode_selection: undefined } : release),
       search: searchContext(result, release),
       ...(selection.nzb ? { nzb: selection.nzb } : {}),
     })
@@ -386,7 +406,7 @@ async function collectDiskChecks(
  * acceptance both start here.
  *
  * `kind` decides which rules a selection must meet: a single review is an explicit choice of one release, a bulk
- * review takes only the wanted options, one per season or cour. With `stage`, it decides what a Usenet copy may
+ * review takes only the wanted options, one per wanted target. With `stage`, it decides what a Usenet copy may
  * cost: a bulk review and any acceptance only read stored Prowlarr results, with no search and no NZB fetch; a
  * single review searches a source without a fresh result and checks its candidates.
  */

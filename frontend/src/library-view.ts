@@ -1,10 +1,10 @@
-import type { GroupedCard, ResultItem } from './types.js'
+import type { GroupedCard } from './types.js'
 import { torrentPathNormalizer, wantedParts } from '../../shared/download-plan.js'
 import { estimateDownloads, type EstimatableRelease } from '../../shared/download-estimate.js'
 import type { LibraryFilters, LibrarySort, LibraryStatusFilter } from './library-filters.js'
 import type { StatusKind } from '../../shared/season-status.js'
 import { latestReleaseChange } from './release-changes.js'
-import { cardSizeDelta, seasonLabel } from './utils.js'
+import { addGrowth, cardSizeDelta, seasonGrowth, seasonLabel } from './utils.js'
 import { missingEpisodeCount } from './title-summary.js'
 
 /** A library title with what filtering, sorting and the summary line read, worked out once per results change. */
@@ -15,11 +15,11 @@ export interface LibraryTitle {
   /** When the newest unseen release change was detected, in milliseconds; 0 without one. */
   latestChange: number
   /** How much the title's upgrades change its size on disk, as its card shows it. */
-  sizeDelta: number
+  sizeDelta: number | null
   /** Wanted parts across the title's seasons: what Bulk download would fetch. */
   wantedPartCount: number
   /** How much the library grows once the wanted upgrades replace the current files. */
-  growth: number
+  growth: number | null
   /** Bytes per torrent hash of the default release of each wanted part, or null where the size is unknown. */
   torrents: ReadonlyMap<string, number | null>
   /** The default release of each wanted part, kept to size a torrent shared with other titles. */
@@ -38,14 +38,13 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
   const normalizePath = torrentPathNormalizer()
   return groups.map(group => {
     let wantedPartCount = 0
-    let growth = 0
+    let growth: number | null = 0
     const selections: LibraryTitle['selections'][number][] = []
     for (const season of group.seasons) {
       const parts = wantedParts(season)
       if (!parts.length) continue
       wantedPartCount += parts.length
-      // The library's size is known per season, not per part, so a season with an ignored part counts whole.
-      growth += seasonGrowth(season)
+      growth = addGrowth(growth, seasonGrowth(season))
       for (const part of parts) if (part.options[0]) selections.push({ release: part.options[0].release, category: '' })
     }
     return {
@@ -64,8 +63,6 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
   })
 }
 
-const seasonGrowth = (season: ResultItem) => (season.best_size || 0) - (season.local_size || 0)
-
 /**
  * The titles in the chosen order. Unseen changes always lists the latest change first. Filtering keeps this order,
  * so it only needs sorting again when the titles or the sort change.
@@ -76,7 +73,9 @@ export function sortLibraryTitles(titles: readonly LibraryTitle[], sort: Library
     return ordered.sort((a, b) => b.latestChange - a.latestChange || TITLE_ORDER.compare(a.group.title, b.group.title))
   if (sort === 'size')
     return ordered.sort(
-      (a, b) => Math.abs(b.sizeDelta) - Math.abs(a.sizeDelta) || SIZE_TITLE_ORDER.compare(a.group.title, b.group.title),
+      (a, b) =>
+        Math.abs(b.sizeDelta ?? 0) - Math.abs(a.sizeDelta ?? 0) ||
+        SIZE_TITLE_ORDER.compare(a.group.title, b.group.title),
     )
   return ordered.sort(
     (a, b) =>
@@ -156,15 +155,15 @@ export function libraryView(
 export function libraryUpgradeSummary(titles: readonly LibraryTitle[]): {
   titles: number
   download: { bytes: number; unknown: number }
-  growth: number
+  growth: number | null
 } {
   let withUpgrades = 0
-  let growth = 0
+  let growth: number | null = 0
   const owners = new Map<string, LibraryTitle[]>()
   for (const title of titles) {
     if (!title.wantedPartCount) continue
     withUpgrades++
-    growth += title.growth
+    growth = addGrowth(growth, title.growth)
     for (const hash of title.torrents.keys()) {
       const holders = owners.get(hash)
       if (holders) holders.push(title)

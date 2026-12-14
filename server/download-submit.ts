@@ -32,6 +32,7 @@ import { errorMessage } from '../shared/errors.js'
 import { forEachBounded } from './concurrency.js'
 import { rowKey } from '../shared/ids.js'
 import { seasonPart } from '../shared/season-parts.js'
+import { selectedEpisodes } from '../shared/download-plan.js'
 import { wholeRelease } from '../shared/split-season.js'
 
 /** A plan failed acceptance validation; the status is the HTTP status the route reports. */
@@ -88,7 +89,8 @@ function cardFor(unit: SubmissionUnit, resultsByKey: Map<string, ResultItem>) {
 }
 
 /** The library seasons a source is downloaded for, so its import can be confirmed against later scans. */
-function libraryTargets(selections: DownloadSelectionRef[], resultsById: Map<string, ResultItem>): LibraryTarget[] {
+function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
+  const selections = [...unit.selections, ...(unit.links ?? [])]
   const targets = new Map<string, LibraryTarget>()
   for (const selection of selections) {
     const result = resultsById.get(selection.key)
@@ -96,11 +98,14 @@ function libraryTargets(selections: DownloadSelectionRef[], resultsById: Map<str
     if (!result?.library_key || !release) continue
     // Kept so a later size mismatch can be told apart from files the library already held; left out when unknown.
     const localSize = seasonPart(result, release.part)?.localSize
+    const choice = release.episode_selection
+    const episodes = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))
     const target: LibraryTarget = {
       key: result.library_key,
       season: result.season ?? null,
       part: release.part || '',
       group: release.releaseGroup,
+      ...(episodes?.length ? { episodes } : {}),
       ...(localSize === undefined ? {} : { local_size: localSize }),
     }
     targets.set(JSON.stringify(target), target)
@@ -212,7 +217,7 @@ export async function acceptDownloadPlan(
   const completion = serialized(async () => {
     try {
       await sendConcurrently(newUnits, unit => {
-        const library = libraryTargets([...unit.selections, ...(unit.links || [])], resultsByKey)
+        const library = libraryTargets(unit, resultsByKey)
         return unit.widens && unit.existing_record_id
           ? widenUnit(clients[unit.protocol], job.id, unit, library)
           : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey), library)

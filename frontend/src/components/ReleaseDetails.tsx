@@ -309,6 +309,9 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
         </div>
       </div>
+      {row.episodeSummary && (
+        <p className="m-0 mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
+      )}
       {leader && (
         <p className="release-difference m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
@@ -341,7 +344,8 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">
-            Your {rel.releaseGroup} files hold only some of these episodes, so they are not counted as this release.
+            Your {rel.releaseGroup} files hold only some of these episodes. They count for the episodes they hold, not
+            as this whole release.
           </span>
         </p>
       )}
@@ -391,7 +395,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           <span className="min-w-0 wrap-anywhere">{row.bundledSpecials}</span>
         </p>
       )}
-      {whole && !row.manualOnly && (
+      {whole && (!row.manualOnly || whole.enabled) && (
         <div className="release-whole mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
           <div className="min-w-0 flex-1 basis-44">
             <p className="m-0 text-sm font-semibold text-ink">Whole release</p>

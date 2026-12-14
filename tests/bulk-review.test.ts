@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { replayCase } from './support/seadex-replay.js'
 import type { LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import type {
   DownloadJobStatus,
@@ -989,4 +990,73 @@ test('new Usenet availability replaces only the rows whose availability changed'
   await w.observe()
   assert.equal(w.row('three::all').usenet?.row?.aggregate, 'available')
   assert.deepEqual(keptRows(before.ready, w.view().ready), ['one::all', 'two::all'])
+})
+
+test('the two Black Clover targets can be selected independently and Usenet skips a partial release', async () => {
+  const { results } = await replayCase('black-clover.json', 'holding no episodes')
+  const items = [libraryResult(results[0])]
+  const w = world(items, USENET)
+  w.sync()
+  const rows = w.view().ready
+  assert.deepEqual(
+    rows.map(row => row.part),
+    ['Eps 1–51', 'Eps 52–170'],
+  )
+  assert.ok(rows.every(row => row.included))
+  w.review.dispatch({ type: 'include', row: rows[0].id, included: false })
+  assert.deepEqual(
+    w.view().ready.map(row => row.included),
+    [false, true],
+  )
+  const nzb = world(items, { ...USENET, download_mode: 'usenet_only' })
+  nzb.answers[items[0].key] = usenetRow('available')
+  nzb.sync()
+  await nzb.observe()
+  assert.deepEqual(
+    nzb.view().ready.map(row => row.part),
+    ['Eps 1–51'],
+  )
+  assert.deepEqual(
+    nzb.view().blocked.map(row => row.part),
+    ['Eps 52–170'],
+  )
+})
+
+test('overlapping best options wait for a choice and preferences select the leader of the wanted episodes', () => {
+  const wanted = [5, 6, 7, 8]
+  const results = [
+    season('overlap', [
+      release({
+        releaseGroup: 'Later',
+        target: true,
+        episode_selection: {
+          covered: [...wanted, 9, 10, 11, 12],
+          held: [9, 10, 11, 12],
+          target: [9, 10, 11, 12],
+          wanted,
+          scope: 'narrowed',
+        },
+      }),
+      release({
+        releaseGroup: 'Earlier',
+        target: true,
+        episode_selection: {
+          covered: [1, 2, 3, 4, ...wanted],
+          held: [1, 2, 3, 4],
+          target: [1, 2, 3, 4, ...wanted],
+          wanted,
+          scope: 'narrowed',
+        },
+      }),
+    ]),
+  ]
+  const defaults = world(results, USENET)
+  defaults.sync()
+  const [row] = defaults.view().ready
+  assert.equal(row.part, 'Eps 5–8')
+  assert.equal(row.choice?.pending, true)
+  assert.equal(defaults.view().start.disabled, true)
+  const preferred = world(results, USENET, { preferTarget: true })
+  preferred.sync()
+  assert.equal(preferred.view().ready[0].release?.releaseGroup, 'Earlier')
 })
