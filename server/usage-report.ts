@@ -20,8 +20,9 @@ import type { Config } from './types.js'
 import { APP_VERSION, imageVersion, managed } from './updates.js'
 
 /**
- * Where reports go: the usage Worker in `usage-worker/` (see "Usage statistics" in `docs/development.md`). Released
- * installs keep sending here, so the address must never change. No report is sent while it is empty.
+ * Where reports go: the usage Worker, in the usage-stats repository (see "Usage statistics" in
+ * `docs/development.md`). Released installs keep sending here, so the address must never change. No report is sent
+ * while it is empty.
  */
 export const USAGE_REPORT_URL = 'https://usage.hiranet.de/v1/reports'
 /** This install's random ID and when its last report was accepted. Removed when reports are turned off. */

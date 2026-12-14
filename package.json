@@ -20,8 +20,8 @@
     "audit:catalog": "npm run build:server && node scripts/audit-catalog.mjs",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "lint:fix": "oxlint --type-aware --fix --deny-warnings --report-unused-disable-directives",
-    "format": "prettier --write server shared tests usage-worker frontend/src frontend/vite.config.ts",
-    "format:check": "prettier --check server shared tests usage-worker frontend/src frontend/vite.config.ts",
+    "format": "prettier --write server shared tests frontend/src frontend/vite.config.ts",
+    "format:check": "prettier --check server shared tests frontend/src frontend/vite.config.ts",
     "prepare": "husky"
   },
   "engines": {

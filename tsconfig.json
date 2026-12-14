@@ -16,5 +16,5 @@
     "noUncheckedIndexedAccess": false,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["server/**/*.ts", "tests/**/*.ts", "usage-worker/**/*.ts"]
+  "include": ["server/**/*.ts", "tests/**/*.ts"]
 }

@@ -1,8 +1,8 @@
 /**
  * The anonymous usage report: what an install sends once a day while **Send anonymous usage data** is on, and the
- * only shape the usage Worker stores. The server builds it and the Worker checks it with the same rules, so a field
- * is added in one place. Nothing here may identify a person or reveal a library: no addresses, names, keys, titles
- * or exact counts.
+ * only shape the usage Worker stores. The server builds it with these rules. The Worker, in the usage-stats repository,
+ * restates them, so a field added here is added there and deployed before a release sends it. Nothing here may
+ * identify a person or reveal a library: no addresses, names, keys, titles or exact counts.
  */
 
 import { DOWNLOAD_MODES, TRACKER_MODES } from './settings.js'
