@@ -24,7 +24,8 @@ export const STATUS_MEANING: Record<StatusKind | 'episodes' | 'unseen', string> 
   partial: 'SeaDex covers some seasons or cours of this title, but not all of them.',
   missing: 'SeaDex lists no release for this title, or your release preferences exclude every release it lists.',
   best: 'You already have the release SeaDex recommends.',
-  ignored: 'You ignored every upgrade SeaDex lists for this title. Restore it in Details to want it again.',
+  ignored:
+    'You ignored the upgrade of every season. Restore a season in Details to want its upgrade again; an ignore until SeaDex changes also ends on its own.',
   episodes: 'Your library is missing episodes of at least one season.',
   unseen: 'SeaDex changed a recommendation since you last marked it reviewed.',
 }

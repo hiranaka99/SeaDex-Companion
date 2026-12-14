@@ -16,6 +16,7 @@ SeaDex Companion compares your **Sonarr** and **Radarr** anime libraries with th
 - Review which episodes need an upgrade and download just those files with qBittorrent. After import, SeaDex Companion checks for the episodes you requested.
 - Check that your files are the exact release SeaDex lists, not just one by the same group.
 - Choose which release to target: larger or smaller, dual audio, size limits, and groups or trackers to skip.
+- Ignore an upgrade you don't want, always or until SeaDex offers something different.
 - Download single releases or review a batch, over qBittorrent or Usenet through SABnzbd, with disk-space checks.
 - Find private-tracker releases through Prowlarr, matched to SeaDex's file list.
 - Follow downloads until Sonarr or Radarr imports them, and see why when they don't.
@@ -96,6 +97,15 @@ Sonarr keeps a season monitored after you have its best release, and Radarr a mo
 It also unmonitors each Radarr movie it scanned that reads **Best owned** and that you have not ignored.
 
 The series stays monitored, so new seasons are still picked up. Every change is named in the Server log. If you monitor such a season or movie again, the next scan unmonitors it again; to keep a Best owned season or movie monitored, ignore it in SeaDex Companion instead. SeaDex Companion never monitors anything again, including when you turn the setting off, and releases you send from it still import into unmonitored seasons and movies.
+
+### Ignore upgrades you don't want
+
+When SeaDex lists a better release you don't want, open the title's **Details**, expand the season, cour or movie, and use its ignore button:
+
+- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for it: a new best release, a replaced torrent, no target at all, or another release your preferences now pick.
+- **Ignore always** lasts until you choose **Restore**.
+
+You can switch between the two or restore at any time. An ignored season or cour gets no bulk download, Discord notification or upgrade tag, is never unmonitored, and no longer counts as an upgrade: a title reads as its other seasons do, and a title whose every season is ignored moves to the **Ignored** section, which has its own status filter. Release details still say **Upgrade available · ignored**, and you can still download one of its releases there. When an ignore until SeaDex changes ends, the season comes back as an upgrade, is announced on Discord again, and scan history says why. See the [user guide](docs/user-guide.md#ignore-an-upgrade) for details.
 
 ## Updating and backups
 
