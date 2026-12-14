@@ -330,3 +330,26 @@ test('the upgrade count counts every season with an upgrade available, partial o
     2,
   )
 })
+
+test('history leaves ignored upgrades out of its upgrade list and count, as the library does', () => {
+  // To LOVE-Ru: S01 ignored with an upgrade, S02 upgradable.
+  const ignored = libraryItem({ key: 'to-love-ru:1', status: 'upgrade', excluded: true, anilist_id: 1 })
+  const wanted = libraryItem({ key: 'to-love-ru:2', season: 2, status: 'upgrade', anilist_id: 2 })
+  const scans: ScanHistoryEntry[] = [
+    {
+      id: 'newest',
+      run_at: '2026-11-22 10:00:00',
+      counts: {},
+      changes: [
+        change({ key: 'to-love-ru:1', season: 1, type: 'upgrade', from: 'best', to: 'upgrade' }),
+        change({ key: 'to-love-ru:2', season: 2, type: 'upgrade', from: 'best', to: 'upgrade' }),
+      ],
+    },
+  ]
+  const current = new Map([ignored, wanted].map(result => [result.key, result]))
+  assert.deepEqual(
+    visitDigest(scans, null, entry => current.get(entry.key))!.upgrades.map(entry => entry.key),
+    ['to-love-ru:2'],
+  )
+  assert.equal(upgradeSeasonCount([ignored, wanted]), 1)
+})

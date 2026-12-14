@@ -1621,12 +1621,13 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     }
     // One leading release per target, preferring one that can actually be sent.
     const recommended = recommendedReleases(item, canSend)
-    // An upgrade that only exists on a private tracker: the summary says so up front.
+    // An upgrade that only exists on a private tracker: the summary says so up front, ignored or not, since a single
+    // review can still send an ignored upgrade.
     const manualOnly = (releases: PartReleases, reading: Reading<PreciseKind>) => {
       const wanted = releases.filter(({ release }) => !releaseOwned(release))
       return (
         send.mode === 'torrent_only' &&
-        reading.kind === 'upgrade' &&
+        (reading.kind === 'upgrade' || reading.kind === 'ignored') &&
         wanted.length > 0 &&
         wanted.every(({ release }) => !send.release(item, release, undefined).torrent.open)
       )

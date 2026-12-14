@@ -3,7 +3,7 @@ import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
 import { wantedParts } from '../../shared/download-plan.js'
 import { seasonPart } from '../../shared/season-parts.js'
-import { titleStatus, upgradeAvailable } from '../../shared/season-status.js'
+import { seasonStatus, titleStatus, upgradeWanted } from '../../shared/season-status.js'
 import type { GroupedCard, ResultItem } from './types.js'
 
 /** Short explanation for a background Usenet sweep that is waiting on paused providers or Prowlarr indexers. */
@@ -56,10 +56,10 @@ export function seasonGrowth(season: ResultItem): number | null {
   return growth
 }
 
-/** Potential library growth if every upgradable season used its targets. */
+/** Potential library growth if every upgradable season the user has not ignored used its targets. */
 export function cardSizeDelta(group: GroupedCard): number | null {
   return group.seasons.reduce<number | null>(
-    (total, season) => (upgradeAvailable(season) ? addGrowth(total, seasonGrowth(season)) : total),
+    (total, season) => (upgradeWanted(seasonStatus(season)) ? addGrowth(total, seasonGrowth(season)) : total),
     0,
   )
 }
