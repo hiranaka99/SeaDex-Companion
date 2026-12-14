@@ -12,6 +12,8 @@ SeaDex Companion compares your **Sonarr** and **Radarr** anime libraries with th
 ## Highlights
 
 - See every season of an anime together, with clear upgrade status and the release groups you own.
+- Count a season as **Best owned** when several releases together give you the best available episodes. If SeaDex covers only some episodes, the season shows **Partially on SeaDex**.
+- Review which episodes need an upgrade and download just those files with qBittorrent. After import, SeaDex Companion checks for the episodes you requested.
 - Check that your files are the exact release SeaDex lists, not just one by the same group.
 - Choose which release to target: larger or smaller, dual audio, size limits, and groups or trackers to skip.
 - Download single releases or review a batch, over qBittorrent or Usenet through SABnzbd, with disk-space checks.

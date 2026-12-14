@@ -5,6 +5,7 @@ import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { wantedParts } from '../shared/download-plan.js'
+import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
@@ -40,6 +41,16 @@ function truncateText(value: string, limit: number): string {
 }
 
 function bestReleaseInfo(result: ResultItem): { group: string; quality: string; tracker: string; tags: string[] } {
+  if (result.releases.some(row => row.episode_selection)) {
+    const targets = wantedParts(result).map(part => part.options[0].release)
+    const group = targets
+      .map(row =>
+        [row.releaseGroup, episodeNumbersLabel(row.episode_selection?.wanted ?? [])].filter(Boolean).join(' '),
+      )
+      .join(', ')
+    const [only] = targets.length === 1 ? targets : []
+    return { group, quality: only?.quality ?? '', tracker: only?.tracker ?? '', tags: only?.tags ?? [] }
+  }
   const release = result.releases.find(candidate => candidate.kind === 'best') || result.releases[0]
   return {
     group: (result.best_group || '').trim(),
@@ -53,7 +64,7 @@ function alternativeSummary(result: ResultItem): string {
   const seen = new Set<string>()
   const parts: string[] = []
   for (const release of result.releases) {
-    if (release.kind !== 'alt') continue
+    if (release.kind !== 'alt' || release.episode_selection) continue
     const group = release.releaseGroup.trim()
     if (!group || seen.has(groupKey(group))) continue
     seen.add(groupKey(group))

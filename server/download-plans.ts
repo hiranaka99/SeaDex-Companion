@@ -14,7 +14,7 @@ export interface StoredPlanSelection {
   protocol: DownloadProtocol
   /** An unproven NZB the user chose for a private-tracker release. */
   nzb?: string
-  /** The whole release of a split season's row, not only its season files. */
+  /** The user explicitly requested every file instead of the selected episodes or season. */
   whole_release?: boolean
 }
 

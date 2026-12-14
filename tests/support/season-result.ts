@@ -42,6 +42,8 @@ export interface PartFixture {
   holders?: string[]
   /** Groups holding some of its episodes; the holders when left out. */
   partialHolders?: string[]
+  /** Episodes no release covers. */
+  uncoveredEpisodes?: number[]
   /** The part's AniList entry. */
   anilistId?: number
 }
@@ -60,6 +62,7 @@ export function partRecord(part: PartFixture = {}, seasonSize?: number): PartRec
     settled: part.settled ?? false,
     holders: part.holders ?? [],
     partial_holders: part.partialHolders ?? part.holders ?? [],
+    ...(part.uncoveredEpisodes ? { uncovered_episodes: part.uncoveredEpisodes } : {}),
     ...(size === undefined ? {} : { local_size: size }),
     ...(part.notes ? { notes: part.notes } : {}),
     ignored: part.ignored ?? false,

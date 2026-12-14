@@ -407,7 +407,7 @@ export default function BulkDownloadDialog({ open, session, config, onClose }: P
               ? 'Sending your fixed selection to the download clients. Closing this review keeps the batch running in the background.'
               : stage === 'finished'
                 ? 'Review the submitted selection and each outcome below. Operation Center shows the batch results and any error details.'
-                : 'Choose a release and download method for each season or cour you want to upgrade.'}
+                : 'Choose a release and download method for each upgrade. Episode numbers show which files will be sent.'}
           </p>
         </header>
 

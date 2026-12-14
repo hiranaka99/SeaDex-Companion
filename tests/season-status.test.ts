@@ -46,6 +46,20 @@ describe('the status of a season', () => {
     history: string
   }[] = [
     {
+      name: 'a settled season with episodes past every listed release stays partially on SeaDex',
+      season: season({
+        status: 'partial',
+        precise_part_ownership: true,
+        parts: [{ settled: true, uncoveredEpisodes: [11, 12] }],
+      }),
+      kind: 'partial',
+      label: 'Partially on SeaDex',
+      preciseKind: 'partial',
+      precise: 'Partially on SeaDex',
+      upgradeAvailable: false,
+      history: 'partial',
+    },
+    {
       name: 'a season SeaDex lists a better release for',
       season: season({ status: 'upgrade', have: ['Old group'] }),
       kind: 'upgrade',
@@ -240,6 +254,23 @@ describe('the status of a part', () => {
     season: ResultItem
     parts: { name: string; kind: string; label: string; preciseKind: string; precise: string }[]
   }[] = [
+    {
+      name: 'a settled part with uncovered episodes reads as partially on SeaDex in Details',
+      season: season({
+        status: 'partial',
+        precise_part_ownership: true,
+        parts: [{ settled: true, uncoveredEpisodes: [11, 12] }],
+      }),
+      parts: [
+        {
+          name: 'S02',
+          kind: 'partial',
+          label: 'Partially on SeaDex',
+          preciseKind: 'partial',
+          precise: 'Partially on SeaDex',
+        },
+      ],
+    },
     {
       name: 'a split season’s settled part reads as best owned, confirmed where files name groups per episode',
       season: cours(

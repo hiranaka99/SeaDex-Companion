@@ -170,3 +170,19 @@ test('a release of one torrent per stretch of episodes is one whole release of a
     assert.equal(whole.selected_files, undefined)
   }
 })
+
+test('a partial episode selection never reopens a whole release forbidden by another split season', () => {
+  const first = splitSeason(
+    1,
+    {},
+    {
+      episode_selection: { covered: [1, 2], held: [1], target: [1, 2], wanted: [2], scope: 'narrowed' },
+      selected_files: [FILES[1].name],
+    },
+  )
+  const second = splitSeason(2, {}, { excluded_by: 'Wrong numbering', excluded_kind: 'episode_order' })
+  const [linked] = linkSplitSeasons([first, second])
+  assert.equal(wholeReleaseOf(linked, linked.releases[0]), null)
+  const [safe] = linkSplitSeasons([first, splitSeason(2)])
+  assert.deepEqual(wholeReleaseOf(safe, safe.releases[0])?.seasons, [1, 2])
+})

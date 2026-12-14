@@ -8,12 +8,19 @@
 // is in `useReleaseActions.ts`; the tests use an in-memory one.
 
 import { downloadCategory } from '../../shared/arr-instances.js'
-import { normalizeTorrentPath as normalizeFile, releaseForbidden } from '../../shared/download-plan.js'
+import {
+  leadsSelection,
+  requiresWholeRelease,
+  normalizeTorrentPath as normalizeFile,
+  releaseForbidden,
+  releaseOffered,
+  targetKey,
+} from '../../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
 import { estimateDownloads } from '../../shared/download-estimate.js'
 import { fileSummary, namedFiles, namesEveryFile, totalBytes, type AnyTorrent } from '../../shared/file-summaries.js'
-import { bundledSpecialLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
+import { bundledSpecialLabel, episodeNumbersLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '../../shared/episode-order.js'
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
 import type { DownloadPhase, DownloadProgress } from '../../shared/download-contracts.js'
@@ -176,11 +183,11 @@ function releaseFileScope(rel: AnyRelease): ReleaseFileScope {
 
 /** The release's file scope, worked out once per release. */
 const fileScopeOf = perRelease(releaseFileScope)
-/** The file scope of a split season's whole release, without the season narrowing. */
+/** The file scope of a whole release, without the season narrowing. */
 const wholeFileScopeOf = perRelease(rel => releaseFileScope(wholeRelease(rel)))
 /** The episodes a torrent send of the release covers, as "Eps 13–24"; null where its files do not all name one. */
 const episodesOf = perRelease(rel => episodeRangeLabel(fileScopeOf(rel).files.map(file => file.name)))
-/** The same for a split season's whole release; null for a library release, which names only its season scope's files. */
+/** The same for a whole release; null for a library release, which names only its season scope's files. */
 const wholeEpisodesOf = perRelease(rel => {
   const scope = wholeFileScopeOf(rel)
   return scope.allNamed ? episodeRangeLabel(scope.files.map(file => file.name)) : null
@@ -201,7 +208,7 @@ export interface SendVerdict {
   enabled: boolean
   /** Where an enabled send goes, or why the release cannot be sent. */
   reason: string
-  /** The row's recommended next step: the one release its season or cour leads with (`recommendedReleases`). */
+  /** The row's recommended next step: the release leading its wanted episodes (`recommendedReleases`). */
   recommended: boolean
   /** What an enabled send covers and where it goes; empty when no send is possible. */
   facts: string
@@ -233,9 +240,9 @@ interface SendVerdictInput {
 }
 
 /**
- * The one release per season or cour whose download button leads: your preferred target, else SeaDex's best
+ * The release per target whose download button leads: your preferred target, else SeaDex's best
  * release. When several qualify, the first one that can be sent wins, then SeaDex's own order. Owned and excluded
- * releases never lead, so a season or cour with nothing worth sending recommends nothing.
+ * releases never lead, so a part with nothing worth sending recommends nothing.
  */
 function recommendedReleases(
   result: ResultItem,
@@ -243,10 +250,10 @@ function recommendedReleases(
 ): Set<number> {
   const leaders = new Map<string, number>()
   result.releases.forEach((rel, index) => {
-    if (releaseOwned(rel) || rel.excluded_by) return
-    const part = rel.part || ''
-    const targeted = result.releases.some(other => other.target && (other.part || '') === part)
-    if (targeted ? rel.target !== true : rel.kind !== 'best') return
+    if (releaseOwned(rel) || !releaseOffered(rel)) return
+    const part = targetKey(rel)
+    const targeted = result.releases.some(other => leadsSelection(other) && targetKey(other) === part)
+    if (targeted ? !leadsSelection(rel) : rel.kind !== 'best') return
     const current = leaders.get(part)
     if (current === undefined || (!sendable(result.releases[current], current) && sendable(rel, index)))
       leaders.set(part, index)
@@ -328,7 +335,9 @@ function sendVerdict({
       : !usable
         ? protocol === 'usenet'
           ? sendRoute.usenet.refused
-            ? 'Season alone not on Usenet'
+            ? rel.episode_selection?.scope
+              ? 'Episodes require a torrent'
+              : 'Season alone not on Usenet'
             : 'Usenet unavailable'
           : 'Unavailable'
         : protocol === 'usenet'
@@ -369,8 +378,7 @@ function seasonsLabel(seasons: number[]): string {
 }
 
 /**
- * What a split season row's "Download whole release" button offers: the same release without the season narrowing,
- * every split season it covers in one torrent or one NZB. `sendRoute` is the whole release's (`BrowserSendRoutes.whole`).
+ * The whole-release button sends every file, including episodes outside the selection or split season. `sendRoute` is the whole release's (`BrowserSendRoutes.whole`).
  * Null where the row has no whole release to offer. Only a download of the whole release counts as sent; one of this
  * season's files alone leaves the rest to switch on.
  */
@@ -393,7 +401,7 @@ function wholeReleaseVerdict({
   const protocol = sendRoute.protocol
   const usable = protocol === 'torrent' ? sendRoute.torrent.open : sendRoute.usenet.sendable
   const enabled = !inClient && !complete && usable
-  const covered = seasonsLabel(seasons)
+  const covered = seasons.length ? seasonsLabel(seasons) : 'all files, including episodes outside the selection'
   const reason = complete
     ? `Download completed in ${clientName(whole[0].client)}`
     : inClient
@@ -702,7 +710,7 @@ export interface RowView {
   /** "Downloading in qBittorrent" or "Download completed in SABnzbd"; null while nothing is in a client. */
   status: string | null
   send: SendVerdict
-  /** A split season's whole release; null where the row has none. */
+  /** An explicit whole release; null where the row has none. */
   whole: (SendVerdict & { complete: boolean; everyHeld: boolean }) | null
   /** This row's send running now. */
   sending: 'season' | 'whole' | null
@@ -716,6 +724,7 @@ export interface RowView {
   destination: string
   recommended: boolean
   targeted: boolean
+  episodeSummary?: string
   tags: string[]
   leader: RowLeader | null
   exclusion: ExclusionNote | null
@@ -1241,13 +1250,13 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
 
     // A second SeaDex best release says why the other one leads and how the two differ, so the choice is informed.
     const part = rel.part || ''
-    const leaderIndex = [...recommended].find(other => (item.releases[other].part || '') === part)
+    const leaderIndex = [...recommended].find(other => targetKey(item.releases[other]) === targetKey(rel))
     const leaderRelease = leaderIndex === undefined || leaderIndex === index ? null : item.releases[leaderIndex]
     const leader: RowLeader | null =
       leaderRelease && leaderIndex !== undefined && isBest && !owned && !rel.excluded_by && !inClient && !complete
         ? {
             group: leaderRelease.releaseGroup,
-            why: leaderRelease.target
+            why: leadsSelection(leaderRelease)
               ? 'preferences'
               : canSend(leaderRelease, leaderIndex) && !canSend(rel, index)
                 ? 'sendable'
@@ -1255,7 +1264,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             difference: releaseDifference(rel, leaderRelease),
           }
         : null
-    // Naming the target only helps where several releases compete for the same season or cour.
+    // Naming the target only helps where several releases compete for the same episodes.
     const competing = item.releases.filter(other => (other.part || '') === part).length > 1
 
     // `rel.url` is the SeaDex page listing the release; only `tracker_url` leads to the tracker itself.
@@ -1270,7 +1279,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const sizeLabel = scopeSize(fileScope)
     const usenetBytes = rowAvailability?.hashes[0]?.total_bytes || 0
     // Undefined when the size of the part's files is not known, so no size change is claimed.
-    const localSize = releasePart?.localSize
+    const selection = rel.episode_selection
+    const localSize = selection ? selection.local_size : releasePart?.localSize
 
     const usenetInfo: UsenetInfo | null = usenetEnabled
       ? describeUsenet(rowAvailability, send.usenetReady, Boolean(rel.private_sources?.length), send.prowlarrConfigured)
@@ -1373,7 +1383,21 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       failure: null,
       destination: protocolClientName(protocol),
       recommended: verdict.recommended,
-      targeted: Boolean(rel.target) && competing && !verified && !complete && !inClient,
+      targeted: !selection && Boolean(rel.target) && competing && !verified && !complete && !inClient,
+      ...(selection
+        ? {
+            episodeSummary: [
+              `Covers ${episodeNumbersLabel(selection.covered) ?? 'unknown episodes'}`,
+              selection.held.length && `Owned · ${episodeNumbersLabel(selection.held)}`,
+              rel.target && `Your target · ${episodeNumbersLabel(selection.target)}`,
+              requiresWholeRelease(rel)
+                ? 'These episodes cannot be selected separately'
+                : selection.wanted.length && `Download · ${episodeNumbersLabel(selection.wanted)}`,
+            ]
+              .filter(Boolean)
+              .join('  /  '),
+          }
+        : {}),
       // The kind label already says BEST, so a SeaDex "Best" tag would repeat it.
       tags: [...new Set([...(rel.dual_audio ? ['Dual Audio'] : []), ...(rel.tags || [])])].filter(
         tag => !(isBest && tag.trim().toLowerCase() === 'best'),
@@ -1595,7 +1619,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       // A split season's own files may be refused Usenet while its whole release can still go there.
       return works(send.release(item, release, row)) || works(send.whole(item, release, row))
     }
-    // One leading release per season or cour, preferring one that can actually be sent.
+    // One leading release per target, preferring one that can actually be sent.
     const recommended = recommendedReleases(item, canSend)
     // An upgrade that only exists on a private tracker: the summary says so up front.
     const manualOnly = (releases: PartReleases, reading: Reading<PreciseKind>) => {

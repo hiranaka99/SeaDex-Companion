@@ -7,7 +7,7 @@ import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contract
 import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
 import { VIDEO_FILE, bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
-import { seasonParts, unavailableParts } from '../../shared/season-parts.js'
+import { groupKey, seasonParts, unavailableParts } from '../../shared/season-parts.js'
 import { listingViolations } from './listing-invariants.js'
 
 /**
@@ -115,14 +115,33 @@ function replayEpisodes(seasons: ReplaySeason[], saved?: JsonObject[]): ReplayLi
   return { episodes: seriesEpisodes(listed), assumed }
 }
 
-/** A Sonarr season of the library item that holds every one of its episodes. */
+/**
+ * A Sonarr season holding each named group's files. A bare group holds the season, while `Group:1-51` holds
+ * that stretch only. Multiple ranges for the same group contribute their union.
+ */
 function heldSeason(episodes: SonarrEpisode[], season: number, own: string[], files?: LocalFile[]): LocalSeason {
   const numbers = episodes.filter(episode => episode.season === season).map(episode => episode.episode)
+  const held = new Map<string, { group: string; episodes: Set<number> }>()
+  let ranged = false
+  for (const entry of own) {
+    const match = /^(.*):(\d+)-(\d+)$/.exec(entry)
+    const group = match ? match[1] : entry
+    const key = groupKey(group)
+    const holding = held.get(key) ?? { group, episodes: new Set<number>() }
+    if (match) ranged = true
+    for (const episode of numbers)
+      if (!match || (episode >= Number(match[2]) && episode <= Number(match[3]))) holding.episodes.add(episode)
+    held.set(key, holding)
+  }
+  const groups = [...held.values()]
   return {
-    groups: own,
+    groups: groups.map(({ group }) => group),
     size: own.length ? 1 : 0,
     episode_count: numbers.length,
     episode_numbers: numbers,
+    ...(ranged
+      ? { groups_by_episode: Object.fromEntries(groups.map(({ group, episodes }) => [group, [...episodes]])) }
+      : {}),
     ...(files?.length ? { files } : {}),
   }
 }
@@ -139,7 +158,7 @@ export interface ReplayOptions {
   sonarrEpisodes?: JsonObject[]
   /** The series' episode order as Sonarr v5 names it (`official`, `dvd`…); absent is Sonarr v3, which reports none. */
   episodeOrder?: string
-  /** Release groups the library holds for every episode of the season, known by name. */
+  /** Release groups the library holds for every episode of the season, known by name; `Group:1-51` holds that stretch. */
   own?: string[]
   /**
    * Release groups whose listed files the library holds byte for byte: the files the season lists of the group's first
@@ -226,7 +245,7 @@ export interface TitleReplayOptions {
   now?: string
   /** The series' episode order as Sonarr v5 names it; absent is Sonarr v3, which reports none. */
   episodeOrder?: string
-  /** Release groups the library holds for every episode of every season shown. */
+  /** Groups held in each season shown. A range uses that season's own episode numbers. */
   own?: string[]
   trackers?: TrackerMode
   title?: string
@@ -288,7 +307,7 @@ export interface SplitReplayOptions {
   alid: number
   /** Episode count of each split season, from season 1 on; together they make the entry's episode count. */
   seasons: number[]
-  /** Release groups the library holds in every split season. */
+  /** Groups held in each split season. A range uses that season's own episode numbers. */
   own?: string[]
   trackers?: TrackerMode
   title?: string

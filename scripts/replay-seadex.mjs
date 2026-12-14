@@ -37,7 +37,8 @@ const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [
   --split      Episode count of each Sonarr season one entry is split into (split seasons), from season 1 on;
                prints every split season with its whole-release scope instead of --episodes and --season
   --order      The series' episode order as Sonarr v5 names it: official, dvd… (default: none, as with Sonarr v3)
-  --own        Release groups the library holds for the whole season, comma separated
+  --own        Comma-separated groups held for the whole season. Group:1-51 holds episodes 1 through 51.
+               Repeat a group to combine ranges.
   --own-files  Release groups whose listed files the library holds byte for byte, comma separated
   --trackers   public, private or reachable (default: the app's default)
   --files      Also print every file of each release: + picked, - left out
@@ -133,7 +134,7 @@ if (values.help || !valid) {
 
 const { partListing, replayCatalog, replaySplitCatalog, replayTitle } =
   await import('../dist/tests/support/seadex-replay.js')
-const { bundledSpecialLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
+const { bundledSpecialLabel, episodeNumbersLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
 const { seasonStatus } = await import('../dist/shared/season-status.js')
 
@@ -386,6 +387,12 @@ function printSeason(result) {
         : 'whole torrent'
     const flags = [
       release.target && 'target',
+      release.episode_selection && `covers ${episodeNumbersLabel(release.episode_selection.covered) || 'unknown'}`,
+      release.episode_selection?.held.length && `held ${episodeNumbersLabel(release.episode_selection.held)}`,
+      release.episode_selection?.target.length && `leads ${episodeNumbersLabel(release.episode_selection.target)}`,
+      release.episode_selection?.scope === 'inseparable'
+        ? 'whole release only'
+        : release.episode_selection?.wanted.length && `wanted ${episodeNumbersLabel(release.episode_selection.wanted)}`,
       release.ownership && `ownership: ${release.ownership}`,
       !release.torrent_available && 'private',
       release.excluded_by && `excluded (${release.excluded_kind || 'preferences'}): ${release.excluded_by}`,

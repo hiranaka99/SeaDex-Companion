@@ -83,7 +83,7 @@ export interface BrowserUsenetSendRoute {
    */
   pending: boolean
   /**
-   * Why Usenet cannot take this send whatever its copies: a split season's own files, which an NZB cannot be narrowed
+   * Why Usenet cannot take this send whatever its copies: a split season or episode selection that an NZB cannot be narrowed
    * to. Absent when nothing but availability decides.
    */
   refused?: string
@@ -117,7 +117,7 @@ export interface BrowserSendRoutes {
   usenetSearchable(release: RoutedRelease): boolean
   /**
    * What one release's own files can be sent through, given its Usenet availability and any protocol the user chose.
-   * A split season's files of a release with a whole release go by torrent only.
+   * Partial episode and split-season downloads require torrents.
    */
   release(
     season: SendSeason,
@@ -125,7 +125,7 @@ export interface BrowserSendRoutes {
     row: UsenetAvailabilityResult | undefined,
     chosen?: DownloadProtocol,
   ): ReleaseSendRoute
-  /** What a split season's whole release can be sent through; null where the row offers none. */
+  /** What an explicit whole release can be sent through; null where the row offers none. */
   whole(
     season: SendSeason,
     release: RoutedRelease,

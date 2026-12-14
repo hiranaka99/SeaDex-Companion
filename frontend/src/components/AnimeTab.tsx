@@ -784,14 +784,18 @@ function AnimeTab({
                   to download
                 </span>
               )}
-              {totalDelta !== 0 && (
-                <span title="How much the library grows once the upgrades replace your current files">
-                  library {totalDelta > 0 ? 'grows' : 'shrinks'} by{' '}
-                  <strong>
-                    {totalDelta > 0 ? '+' : '−'}
-                    {formatBytes(Math.abs(totalDelta))}
-                  </strong>
-                </span>
+              {totalDelta === null ? (
+                <span>Library size change unknown</span>
+              ) : (
+                totalDelta !== 0 && (
+                  <span title="How much the library grows once the upgrades replace your current files">
+                    library {totalDelta > 0 ? 'grows' : 'shrinks'} by{' '}
+                    <strong>
+                      {totalDelta > 0 ? '+' : '−'}
+                      {formatBytes(Math.abs(totalDelta))}
+                    </strong>
+                  </span>
+                )
               )}
               {freeBytes !== null && (
                 <span

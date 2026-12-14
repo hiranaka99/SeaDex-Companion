@@ -18,8 +18,11 @@ import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, wantedParts } from '../shared/download-plan.js'
-import { releaseOwned } from '../shared/release-ownership.js'
-import { preferencesBlockAPart, privateOnly, seasonPart, unnamedPartName } from '../shared/season-parts.js'
+import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
+import { upgradeAvailable } from '../shared/season-status.js'
+import { preferencesBlockAPart, privateOnly, sameGroup, seasonPart, unnamedPartName } from '../shared/season-parts.js'
+import { libraryResult } from '../server/results-view.js'
+import { seasonGrowth } from '../frontend/src/utils.js'
 import { releaseIdentity } from '../shared/releases.js'
 import {
   DEFAULT_RELEASE_PREFERENCES,
@@ -94,11 +97,11 @@ const chain: ChainEntry[] = [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, e
 function assess(
   candidates: ReleaseCandidate[],
   preferences: ReleasePreferences,
-  groups?: string[],
+  groups?: string[] | LocalSeason,
   trackers: TrackerMode = 'public',
   coveredTrackers?: string[],
 ) {
-  const local = season(groups)
+  const local = !groups || Array.isArray(groups) ? season(groups) : groups
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
@@ -121,6 +124,87 @@ function assess(
   )
 }
 const targetOf = (result: ReturnType<typeof assess>) => result.releases.find(release => release.target)?.releaseGroup
+
+/** The best release covers the first six episodes, the alternative all twelve. */
+function mixedReleases(first = 'First', second = 'Whole') {
+  const short = candidate(first, 3)
+  short.source_files = short.source_files!.slice(0, 6)
+  short.file_count = 6
+  short.size = 18 * GB
+  const whole = candidate(second, 1, { is_best: false })
+  const local = season([first, second])
+  const numbers = local.episode_numbers!
+  local.groups_by_episode = sameGroup(first, second)
+    ? { [first]: numbers }
+    : { [first]: numbers.slice(0, 6), [second]: numbers.slice(6) }
+  local.files = numbers.map(episode => ({
+    episodes: [episode],
+    group: episode <= 6 ? first : second,
+    size: (episode <= 6 ? 3 : 1) * GB,
+  }))
+  return { short, whole, local }
+}
+
+test('ignoring the first six episodes’ only best release leaves the later upgrade available', () => {
+  const { short, whole, local } = mixedReleases()
+  const preferences = prefs({ ignored_groups: ['First'] })
+  const result = assess([short, whole], preferences)
+  assert.equal(upgradeAvailable(result), true)
+  assert.equal(targetOf(result), 'Whole')
+  assert.deepEqual(
+    wantedParts(result).map(part => part.options.map(option => option.release.releaseGroup)),
+    [['Whole']],
+  )
+  assert.equal(upgradeAvailable(assess([short, whole], preferences, local)), false)
+})
+
+test('each held episode must match its release when file sizes are known', () => {
+  const { short, whole, local } = mixedReleases()
+  const check = () => assess([short, whole], prefs({ strict: true }), local)
+  assert.equal(upgradeAvailable(check()), false)
+  local.files![7].size = 12345
+  assert.equal(upgradeAvailable(check()), true)
+  assert.equal(releaseOwnership(check().releases[1]), 'mismatched')
+  local.files!.splice(7, 1)
+  assert.equal(upgradeAvailable(check()), false, 'only a missing size falls back to the episode group')
+})
+
+test('two complete best releases can settle a part between them unless strict mode requires one', () => {
+  const { local } = mixedReleases()
+  const releases = [candidate('First', 3), candidate('Whole', 1)]
+  assert.equal(upgradeAvailable(assess(releases, prefs(), local)), false)
+  assert.equal(upgradeAvailable(assess(releases, prefs({ strict: true }), local)), true)
+})
+
+test('verifying a short release leaves the same group’s other release able to settle later episodes', () => {
+  const { short, whole, local } = mixedReleases('Same', 'Same')
+  const result = assess([short, whole], prefs(), local)
+  assert.equal(upgradeAvailable(result), false)
+  assert.deepEqual(result.releases.map(releaseOwnership), ['verified', 'partial'])
+})
+
+test('an accepted complete alternative leads an incomplete best release even in strict mode', () => {
+  const { short, whole } = mixedReleases()
+  const result = assess([short, whole], prefs({ strict: true, accept_alternatives: true }), ['Whole'])
+  assert.equal(targetOf(result), 'Whole')
+  assert.equal(upgradeAvailable(result), false)
+})
+
+test('public mode retains a private release held for all its covered episodes without targeting it', () => {
+  const { short, whole, local } = mixedReleases()
+  const vault = { ...short, tracker: 'AB', info_hashes: ['<redacted>'] }
+  const result = assess([vault, whole], prefs(), local, 'public')
+  assert.equal(targetOf(result), 'Whole')
+  assert.equal(upgradeAvailable(result), false)
+  assert.deepEqual(result.releases.map(releaseOwnership), ['partial', 'verified'])
+  assert.equal(assess([vault, whole], prefs(), ['Other'], 'public').releases.length, 1)
+})
+
+test('a later best release covering more episodes makes those episodes an upgrade', () => {
+  const { short, whole, local } = mixedReleases()
+  assert.equal(upgradeAvailable(assess([short, whole], prefs(), local)), false)
+  assert.equal(upgradeAvailable(assess([candidate('First', 3), whole], prefs(), local)), true)
+})
 
 /** A release on a private tracker: SeaDex lists its files but withholds the torrent hash. */
 function privateCandidate(
@@ -1078,4 +1162,146 @@ test('preferences are validated and normalized', () => {
   assert.throws(() => normalizeReleasePreferences({ strict: 'yes' }), /must be a boolean/)
   assert.throws(() => normalizeReleasePreferences({ ignored_groups: [1] }), /only text values/)
   assert.equal(preferencesAreDefault(prefs({ dual_audio: true })), false)
+})
+
+test('a gapped upgrade sizes only its replacement files and leaves catalog comparisons unchanged', () => {
+  const best = candidate('First', 3)
+  const other = candidate('Next', 2)
+  const local = season(['First', 'Old'])
+  local.groups_by_episode = { First: [1, 3, 4, 5, 7, 8, 9, 10, 11, 12], Old: [2, 6] }
+  local.sizes_by_episode = { 1: 3 * GB, 2: GB, 6: 2 * GB }
+  const result = assess([best, other], prefs(), local)
+  const [target] = wantedParts(result)
+  assert.deepEqual(
+    target.options.map(({ release }) => release.episode_selection?.wanted),
+    [
+      [2, 6],
+      [2, 6],
+    ],
+  )
+  assert.deepEqual(target.options[0].release.selected_files, ['Show - S01E02.mkv', 'Show - S01E06.mkv'])
+  assert.equal(seasonGrowth(libraryResult(result)), 3 * GB)
+  assert.deepEqual(describeReleaseChanges(assess([best, other], prefs()), result), [])
+  const saved = JSON.parse(JSON.stringify(result))
+  assert.deepEqual(wantedParts(normalizeResults([saved])[0]), wantedParts(result))
+  delete saved.releases[0].selected_files
+  assert.equal(normalizeResults([saved])[0].releases[0].episode_selection?.scope, 'inseparable')
+})
+
+test('a two-episode video may not silently overwrite an episode that is settled', () => {
+  const best = candidate('First', 3)
+  best.source_files!.splice(0, 2, { name: 'Show.S01E01E02.1080p.BluRay.mkv', length: 6 * GB })
+  best.file_count = 11
+  const local = season(['First', 'Old'])
+  local.groups_by_episode = { First: [1], Old: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }
+  const result = assess([best], prefs(), local)
+  assert.equal(upgradeAvailable(result), true)
+  assert.equal(result.releases[0].episode_selection?.scope, 'inseparable')
+  assert.deepEqual(wantedParts(result), [])
+})
+
+test('accepting alternatives assigns every episode to the complete release in one bulk row', () => {
+  const { short, whole } = mixedReleases()
+  const result = assess([short, whole], prefs({ accept_alternatives: true }))
+  const wanted = wantedParts(result)
+  assert.equal(wanted.length, 1)
+  assert.equal(wanted[0].options[0].release.releaseGroup, 'Whole')
+  assert.equal(wanted[0].options[0].release.episode_selection?.wanted.length, 12)
+  assert.equal(wanted[0].options[0].release.episode_selection?.scope, undefined)
+})
+
+test('a public replacement on one stretch keeps the private target where it is the only release', () => {
+  const { short } = mixedReleases()
+  const result = assess([privateBest, short], prefs(), ['Old'], 'reachable', [])
+  assert.deepEqual(
+    wantedParts(result).map(({ options }) => {
+      const { release } = options[0]
+      return [release.releaseGroup, release.episode_selection?.wanted]
+    }),
+    [
+      ['First', [1, 2, 3, 4, 5, 6]],
+      ['Vault', [7, 8, 9, 10, 11, 12]],
+    ],
+  )
+})
+
+test('a longer batch from the same group keeps its own files for the later episodes', () => {
+  const { short, whole } = mixedReleases('Same', 'Same')
+  whole.source_files!.splice(0, 6, ...short.source_files!)
+  whole.size = 24 * GB
+  for (const release of [short, whole])
+    release.torrent_files = [{ hash: release.info_hashes[0], files: release.source_files! }]
+  const local = season(['Same'])
+  local.groups_by_episode = { Same: [1, 2, 3, 4, 5, 6] }
+  const result = assess([short, whole], prefs(), local)
+  for (const listing of [result, normalizeResults([result])[0]]) {
+    const wanted = wantedParts(listing)
+    assert.equal(wanted.length, 1)
+    const { release } = wanted[0].options[0]
+    assert.deepEqual(release.info_hashes, whole.info_hashes)
+    assert.deepEqual(
+      release.selected_files,
+      whole.source_files!.slice(6).map(file => file.name),
+    )
+  }
+})
+
+test('the size of another episode in the same release cannot verify a local file', () => {
+  const { short, whole, local } = mixedReleases()
+  whole.source_files![7].length += 123
+  whole.size += 123
+  const result = assess([short, whole], prefs(), local)
+  assert.deepEqual(
+    wantedParts(result).map(part => part.options[0].release.episode_selection?.wanted),
+    [[8]],
+  )
+})
+
+test('public mode keeps the held episodes of a partial private best without offering the private release', () => {
+  const { short, whole, local } = mixedReleases()
+  const vault = { ...short, tracker: 'AB', info_hashes: ['<redacted>'] }
+  local.files!.splice(5, 1)
+  local.groups_by_episode!.First.pop()
+  const result = assess([vault, whole], prefs(), local)
+  assert.deepEqual(
+    wantedParts(result).map(part =>
+      part.options.map(({ release }) => [release.releaseGroup, release.episode_selection?.wanted]),
+    ),
+    [[['Whole', [6]]]],
+  )
+  local.groups_by_episode!.Whole.push(6)
+  assert.equal(upgradeAvailable(assess([vault, whole], prefs(), local)), false)
+})
+
+test('two best releases remain choices for the same missing episodes when one already settles its own stretch', () => {
+  const left = candidate('Left', 3)
+  const right = candidate('Right', 2)
+  left.source_files = left.source_files!.slice(0, 8)
+  right.source_files = right.source_files!.slice(4)
+  left.file_count = right.file_count = 8
+  left.size = 24 * GB
+  right.size = 16 * GB
+  const local = season(['Left', 'Right'])
+  local.groups_by_episode = { Left: [1, 2, 3, 4], Right: [9, 10, 11, 12] }
+  for (const size of ['largest', 'smallest'] as const) {
+    const result = assess([left, right], prefs({ size }), local)
+    const wanted = wantedParts(result)
+    assert.equal(wanted.length, 1)
+    assert.deepEqual(
+      wanted[0].options.map(({ release }) => release.releaseGroup),
+      size === 'largest' ? ['Left', 'Right'] : ['Right', 'Left'],
+    )
+    for (const { release } of wanted[0].options) assert.deepEqual(release.episode_selection?.wanted, [5, 6, 7, 8])
+  }
+})
+
+test('the replacement size stays unknown when a held episode has no reported size', () => {
+  const { short, whole, local } = mixedReleases()
+  local.sizes_by_episode = { 1: 3 * GB }
+  local.groups_by_episode!.First.splice(1, 1)
+  local.groups_by_episode!.Old = [2]
+  local.files!.splice(1, 1)
+  const result = assess([short, whole], prefs(), local)
+  assert.equal(wantedParts(result)[0].options[0].release.episode_selection?.local_size, undefined)
+  assert.equal(seasonGrowth(libraryResult(result)), null)
 })

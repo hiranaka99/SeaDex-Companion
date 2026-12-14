@@ -1,0 +1,1958 @@
+{
+  "items": [
+    {
+      "alID": 97940,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/LLrxL4GN,https://slow.pics/c/1FhNoxYy,https://slow.pics/c/ZeXvtQwA",
+      "created": "2024-05-06 04:32:25.997Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-05-06 04:32:25.616Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2940935443,
+                "name": "[CloverKnights] Black Clover 017 (BD 1080p HEVC Opus) [Dual Audio] [BC757F44].mkv"
+              },
+              {
+                "length": 2339374578,
+                "name": "[CloverKnights] Black Clover 002 (BD 1080p HEVC Opus) [Dual Audio] [1657406A].mkv"
+              },
+              {
+                "length": 2229855884,
+                "name": "[CloverKnights] Black Clover 003 (BD 1080p HEVC Opus) [Dual Audio] [49E0119E].mkv"
+              },
+              {
+                "length": 2012334381,
+                "name": "[CloverKnights] Black Clover 004 (BD 1080p HEVC Opus) [Dual Audio] [BA12EE8A].mkv"
+              },
+              {
+                "length": 2419699143,
+                "name": "[CloverKnights] Black Clover 005 (BD 1080p HEVC Opus) [Dual Audio] [CA405A3D].mkv"
+              },
+              {
+                "length": 2505182268,
+                "name": "[CloverKnights] Black Clover 006 (BD 1080p HEVC Opus) [Dual Audio] [A5DDBB65].mkv"
+              },
+              {
+                "length": 2227544711,
+                "name": "[CloverKnights] Black Clover 007 (BD 1080p HEVC Opus) [Dual Audio] [0B2C5C3E].mkv"
+              },
+              {
+                "length": 2200365050,
+                "name": "[CloverKnights] Black Clover 008 (BD 1080p HEVC Opus) [Dual Audio] [0C39B91D].mkv"
+              },
+              {
+                "length": 2163679376,
+                "name": "[CloverKnights] Black Clover 009 (BD 1080p HEVC Opus) [Dual Audio] [52205856].mkv"
+              },
+              {
+                "length": 2152278865,
+                "name": "[CloverKnights] Black Clover 010 (BD 1080p HEVC Opus) [Dual Audio] [C9866996].mkv"
+              },
+              {
+                "length": 2102092781,
+                "name": "[CloverKnights] Black Clover 011 (BD 1080p HEVC Opus) [Dual Audio] [8CA6A9C3].mkv"
+              },
+              {
+                "length": 2340342635,
+                "name": "[CloverKnights] Black Clover 012 (BD 1080p HEVC Opus) [Dual Audio] [ECE9BACC].mkv"
+              },
+              {
+                "length": 2177734003,
+                "name": "[CloverKnights] Black Clover 013 (BD 1080p HEVC Opus) [Dual Audio] [8046D0BE].mkv"
+              },
+              {
+                "length": 2451415705,
+                "name": "[CloverKnights] Black Clover 014 (BD 1080p HEVC Opus) [Dual Audio] [85224E54].mkv"
+              },
+              {
+                "length": 2498381231,
+                "name": "[CloverKnights] Black Clover 015 (BD 1080p HEVC Opus) [Dual Audio] [4F76E074].mkv"
+              },
+              {
+                "length": 2788272003,
+                "name": "[CloverKnights] Black Clover 016 (BD 1080p HEVC Opus) [Dual Audio] [451E10A0].mkv"
+              },
+              {
+                "length": 2128865224,
+                "name": "[CloverKnights] Black Clover 001 (BD 1080p HEVC Opus) [Dual Audio] [16FC8002].mkv"
+              },
+              {
+                "length": 2534503086,
+                "name": "[CloverKnights] Black Clover 018 (BD 1080p HEVC Opus) [Dual Audio] [D1ED2185].mkv"
+              },
+              {
+                "length": 2536189671,
+                "name": "[CloverKnights] Black Clover 019 (BD 1080p HEVC Opus) [Dual Audio] [BD8AFF48].mkv"
+              },
+              {
+                "length": 2088252677,
+                "name": "[CloverKnights] Black Clover 020 (BD 1080p HEVC Opus) [Dual Audio] [23BB4185].mkv"
+              },
+              {
+                "length": 2499170783,
+                "name": "[CloverKnights] Black Clover 021 (BD 1080p HEVC Opus) [Dual Audio] [667C5B9F].mkv"
+              },
+              {
+                "length": 2819571699,
+                "name": "[CloverKnights] Black Clover 022 (BD 1080p HEVC Opus) [Dual Audio] [CEC8A2DD].mkv"
+              },
+              {
+                "length": 2585241583,
+                "name": "[CloverKnights] Black Clover 023 (BD 1080p HEVC Opus) [Dual Audio] [411DE0AB].mkv"
+              },
+              {
+                "length": 2590645278,
+                "name": "[CloverKnights] Black Clover 024 (BD 1080p HEVC Opus) [Dual Audio] [D85C0358].mkv"
+              },
+              {
+                "length": 2328589908,
+                "name": "[CloverKnights] Black Clover 025 (BD 1080p HEVC Opus) [Dual Audio] [2BD42236].mkv"
+              },
+              {
+                "length": 2343528128,
+                "name": "[CloverKnights] Black Clover 026 (BD 1080p HEVC Opus) [Dual Audio] [3C553883].mkv"
+              },
+              {
+                "length": 2361631047,
+                "name": "[CloverKnights] Black Clover 027 (BD 1080p HEVC Opus) [Dual Audio] [C6483AF7].mkv"
+              },
+              {
+                "length": 2150212940,
+                "name": "[CloverKnights] Black Clover 028 (BD 1080p HEVC Opus) [Dual Audio] [3B40E3BB].mkv"
+              },
+              {
+                "length": 2229721330,
+                "name": "[CloverKnights] Black Clover 029 (BD 1080p HEVC Opus) [Dual Audio] [77FD9CBE].mkv"
+              },
+              {
+                "length": 2184280271,
+                "name": "[CloverKnights] Black Clover 030 (BD 1080p HEVC Opus) [Dual Audio] [632E0219].mkv"
+              },
+              {
+                "length": 2284134321,
+                "name": "[CloverKnights] Black Clover 031 (BD 1080p HEVC Opus) [Dual Audio] [289A04DA].mkv"
+              },
+              {
+                "length": 2507751106,
+                "name": "[CloverKnights] Black Clover 032 (BD 1080p HEVC Opus) [Dual Audio] [3FFDDBF1].mkv"
+              },
+              {
+                "length": 2446923156,
+                "name": "[CloverKnights] Black Clover 033 (BD 1080p HEVC Opus) [Dual Audio] [82900C48].mkv"
+              },
+              {
+                "length": 2547617795,
+                "name": "[CloverKnights] Black Clover 034 (BD 1080p HEVC Opus) [Dual Audio] [EEC279AC].mkv"
+              },
+              {
+                "length": 2544546666,
+                "name": "[CloverKnights] Black Clover 035 (BD 1080p HEVC Opus) [Dual Audio] [CF16BA1C].mkv"
+              },
+              {
+                "length": 2054925112,
+                "name": "[CloverKnights] Black Clover 036 (BD 1080p HEVC Opus) [Dual Audio] [12F60C25].mkv"
+              },
+              {
+                "length": 2060539143,
+                "name": "[CloverKnights] Black Clover 037 (BD 1080p HEVC Opus) [Dual Audio] [DC7966AF].mkv"
+              },
+              {
+                "length": 2109638623,
+                "name": "[CloverKnights] Black Clover 038 (BD 1080p HEVC Opus) [Dual Audio] [A622F9D0].mkv"
+              },
+              {
+                "length": 2337400893,
+                "name": "[CloverKnights] Black Clover 039 (BD 1080p HEVC Opus) [Dual Audio] [2B68847C].mkv"
+              },
+              {
+                "length": 2187039633,
+                "name": "[CloverKnights] Black Clover 040 (BD 1080p HEVC Opus) [Dual Audio] [7C851B53].mkv"
+              },
+              {
+                "length": 2325813578,
+                "name": "[CloverKnights] Black Clover 041 (BD 1080p HEVC Opus) [Dual Audio] [EB3D5AA4].mkv"
+              },
+              {
+                "length": 2500689905,
+                "name": "[CloverKnights] Black Clover 042 (BD 1080p HEVC Opus) [Dual Audio] [290C0FE0].mkv"
+              },
+              {
+                "length": 2470503352,
+                "name": "[CloverKnights] Black Clover 043 (BD 1080p HEVC Opus) [Dual Audio] [5ABE5C23].mkv"
+              },
+              {
+                "length": 2632833861,
+                "name": "[CloverKnights] Black Clover 044 (BD 1080p HEVC Opus) [Dual Audio] [4D9CB404].mkv"
+              },
+              {
+                "length": 2342195716,
+                "name": "[CloverKnights] Black Clover 045 (BD 1080p HEVC Opus) [Dual Audio] [72F8A2D4].mkv"
+              },
+              {
+                "length": 2797230180,
+                "name": "[CloverKnights] Black Clover 046 (BD 1080p HEVC Opus) [Dual Audio] [81EE91B4].mkv"
+              },
+              {
+                "length": 2624951226,
+                "name": "[CloverKnights] Black Clover 047 (BD 1080p HEVC Opus) [Dual Audio] [519981A1].mkv"
+              },
+              {
+                "length": 2577308076,
+                "name": "[CloverKnights] Black Clover 048 (BD 1080p HEVC Opus) [Dual Audio] [7234055C].mkv"
+              },
+              {
+                "length": 2832079877,
+                "name": "[CloverKnights] Black Clover 049 (BD 1080p HEVC Opus) [Dual Audio] [01D6134E].mkv"
+              },
+              {
+                "length": 2161311296,
+                "name": "[CloverKnights] Black Clover 050 (BD 1080p HEVC Opus) [Dual Audio] [5B5EDB69].mkv"
+              },
+              {
+                "length": 2041136051,
+                "name": "[CloverKnights] Black Clover 051 (BD 1080p HEVC Opus) [Dual Audio] [ABFDA029].mkv"
+              },
+              {
+                "length": 119546226,
+                "name": "[CloverKnights] Black Clover NCED_01 (BD 1080p HEVC Opus) [Dual Audio] [B3BADC0F].mkv"
+              },
+              {
+                "length": 245120635,
+                "name": "[CloverKnights] Black Clover NCED_02 (BD 1080p HEVC Opus) [Dual Audio] [A34A1B66].mkv"
+              },
+              {
+                "length": 144893587,
+                "name": "[CloverKnights] Black Clover NCED_03 (BD 1080p HEVC Opus) [Dual Audio] [B26F1621].mkv"
+              },
+              {
+                "length": 148268536,
+                "name": "[CloverKnights] Black Clover NCED_04a (BD 1080p HEVC Opus) [Dual Audio] [C7C0C235].mkv"
+              },
+              {
+                "length": 115890677,
+                "name": "[CloverKnights] Black Clover NCED_04b (BD 1080p HEVC Opus) [Dual Audio] [FE4F59B7].mkv"
+              },
+              {
+                "length": 329284948,
+                "name": "[CloverKnights] Black Clover NCOP_01 (BD 1080p HEVC Opus) [Dual Audio] [CBEC1623].mkv"
+              },
+              {
+                "length": 403037166,
+                "name": "[CloverKnights] Black Clover NCOP_02a (BD 1080p HEVC Opus) [Dual Audio] [D1E78E12].mkv"
+              },
+              {
+                "length": 404077263,
+                "name": "[CloverKnights] Black Clover NCOP_02b (BD 1080p HEVC Opus) [Dual Audio] [020BB536].mkv"
+              },
+              {
+                "length": 388418808,
+                "name": "[CloverKnights] Black Clover NCOP_02c (BD 1080p HEVC Opus) [Dual Audio] [35484F0F].mkv"
+              },
+              {
+                "length": 291234830,
+                "name": "[CloverKnights] Black Clover NCOP_03 (BD 1080p HEVC Opus) [Dual Audio] [5F7BD4FD].mkv"
+              },
+              {
+                "length": 416381474,
+                "name": "[CloverKnights] Black Clover NCOP_04 (BD 1080p HEVC Opus) [Dual Audio] [2A2A862F].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "vwvdb6p2okoysi2",
+            "infoHash": "a4d3aeeac84950576914207b8baddd33f93f7968",
+            "isBest": true,
+            "releaseGroup": "CloverKnights",
+            "tags": [
+              "Incomplete"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2026-04-05 02:24:26.953Z",
+            "url": "https://nyaa.si/view/1814151"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-09 22:18:23.798Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 119546226,
+                "name": "NC/[CloverKnights] Black Clover NCED_01 (BD 1080p HEVC Opus) [Dual Audio] [B3BADC0F].mkv"
+              },
+              {
+                "length": 245120635,
+                "name": "NC/[CloverKnights] Black Clover NCED_02 (BD 1080p HEVC Opus) [Dual Audio] [A34A1B66].mkv"
+              },
+              {
+                "length": 144893587,
+                "name": "NC/[CloverKnights] Black Clover NCED_03 (BD 1080p HEVC Opus) [Dual Audio] [B26F1621].mkv"
+              },
+              {
+                "length": 148268536,
+                "name": "NC/[CloverKnights] Black Clover NCED_04a (BD 1080p HEVC Opus) [Dual Audio] [C7C0C235].mkv"
+              },
+              {
+                "length": 115890677,
+                "name": "NC/[CloverKnights] Black Clover NCED_04b (BD 1080p HEVC Opus) [Dual Audio] [FE4F59B7].mkv"
+              },
+              {
+                "length": 329284948,
+                "name": "NC/[CloverKnights] Black Clover NCOP_01 (BD 1080p HEVC Opus) [Dual Audio] [CBEC1623].mkv"
+              },
+              {
+                "length": 403037166,
+                "name": "NC/[CloverKnights] Black Clover NCOP_02a (BD 1080p HEVC Opus) [Dual Audio] [D1E78E12].mkv"
+              },
+              {
+                "length": 404077263,
+                "name": "NC/[CloverKnights] Black Clover NCOP_02b (BD 1080p HEVC Opus) [Dual Audio] [020BB536].mkv"
+              },
+              {
+                "length": 388418808,
+                "name": "NC/[CloverKnights] Black Clover NCOP_02c (BD 1080p HEVC Opus) [Dual Audio] [35484F0F].mkv"
+              },
+              {
+                "length": 291234830,
+                "name": "NC/[CloverKnights] Black Clover NCOP_03 (BD 1080p HEVC Opus) [Dual Audio] [5F7BD4FD].mkv"
+              },
+              {
+                "length": 416381474,
+                "name": "NC/[CloverKnights] Black Clover NCOP_04 (BD 1080p HEVC Opus) [Dual Audio] [2A2A862F].mkv"
+              },
+              {
+                "length": 2128865224,
+                "name": "[CloverKnights] Black Clover 001 (BD 1080p HEVC Opus) [Dual Audio] [16FC8002].mkv"
+              },
+              {
+                "length": 2339374578,
+                "name": "[CloverKnights] Black Clover 002 (BD 1080p HEVC Opus) [Dual Audio] [1657406A].mkv"
+              },
+              {
+                "length": 2229855884,
+                "name": "[CloverKnights] Black Clover 003 (BD 1080p HEVC Opus) [Dual Audio] [49E0119E].mkv"
+              },
+              {
+                "length": 2012334381,
+                "name": "[CloverKnights] Black Clover 004 (BD 1080p HEVC Opus) [Dual Audio] [BA12EE8A].mkv"
+              },
+              {
+                "length": 2419699143,
+                "name": "[CloverKnights] Black Clover 005 (BD 1080p HEVC Opus) [Dual Audio] [CA405A3D].mkv"
+              },
+              {
+                "length": 2505182268,
+                "name": "[CloverKnights] Black Clover 006 (BD 1080p HEVC Opus) [Dual Audio] [A5DDBB65].mkv"
+              },
+              {
+                "length": 2227544711,
+                "name": "[CloverKnights] Black Clover 007 (BD 1080p HEVC Opus) [Dual Audio] [0B2C5C3E].mkv"
+              },
+              {
+                "length": 2200365050,
+                "name": "[CloverKnights] Black Clover 008 (BD 1080p HEVC Opus) [Dual Audio] [0C39B91D].mkv"
+              },
+              {
+                "length": 2163679376,
+                "name": "[CloverKnights] Black Clover 009 (BD 1080p HEVC Opus) [Dual Audio] [52205856].mkv"
+              },
+              {
+                "length": 2152278865,
+                "name": "[CloverKnights] Black Clover 010 (BD 1080p HEVC Opus) [Dual Audio] [C9866996].mkv"
+              },
+              {
+                "length": 2102092781,
+                "name": "[CloverKnights] Black Clover 011 (BD 1080p HEVC Opus) [Dual Audio] [8CA6A9C3].mkv"
+              },
+              {
+                "length": 2340342635,
+                "name": "[CloverKnights] Black Clover 012 (BD 1080p HEVC Opus) [Dual Audio] [ECE9BACC].mkv"
+              },
+              {
+                "length": 2177734003,
+                "name": "[CloverKnights] Black Clover 013 (BD 1080p HEVC Opus) [Dual Audio] [8046D0BE].mkv"
+              },
+              {
+                "length": 2451415705,
+                "name": "[CloverKnights] Black Clover 014 (BD 1080p HEVC Opus) [Dual Audio] [85224E54].mkv"
+              },
+              {
+                "length": 2498381231,
+                "name": "[CloverKnights] Black Clover 015 (BD 1080p HEVC Opus) [Dual Audio] [4F76E074].mkv"
+              },
+              {
+                "length": 2788272003,
+                "name": "[CloverKnights] Black Clover 016 (BD 1080p HEVC Opus) [Dual Audio] [451E10A0].mkv"
+              },
+              {
+                "length": 2940935443,
+                "name": "[CloverKnights] Black Clover 017 (BD 1080p HEVC Opus) [Dual Audio] [BC757F44].mkv"
+              },
+              {
+                "length": 2534503086,
+                "name": "[CloverKnights] Black Clover 018 (BD 1080p HEVC Opus) [Dual Audio] [D1ED2185].mkv"
+              },
+              {
+                "length": 2536189671,
+                "name": "[CloverKnights] Black Clover 019 (BD 1080p HEVC Opus) [Dual Audio] [BD8AFF48].mkv"
+              },
+              {
+                "length": 2088252677,
+                "name": "[CloverKnights] Black Clover 020 (BD 1080p HEVC Opus) [Dual Audio] [23BB4185].mkv"
+              },
+              {
+                "length": 2499170783,
+                "name": "[CloverKnights] Black Clover 021 (BD 1080p HEVC Opus) [Dual Audio] [667C5B9F].mkv"
+              },
+              {
+                "length": 2819571699,
+                "name": "[CloverKnights] Black Clover 022 (BD 1080p HEVC Opus) [Dual Audio] [CEC8A2DD].mkv"
+              },
+              {
+                "length": 2585241583,
+                "name": "[CloverKnights] Black Clover 023 (BD 1080p HEVC Opus) [Dual Audio] [411DE0AB].mkv"
+              },
+              {
+                "length": 2590645278,
+                "name": "[CloverKnights] Black Clover 024 (BD 1080p HEVC Opus) [Dual Audio] [D85C0358].mkv"
+              },
+              {
+                "length": 2328589908,
+                "name": "[CloverKnights] Black Clover 025 (BD 1080p HEVC Opus) [Dual Audio] [2BD42236].mkv"
+              },
+              {
+                "length": 2343528128,
+                "name": "[CloverKnights] Black Clover 026 (BD 1080p HEVC Opus) [Dual Audio] [3C553883].mkv"
+              },
+              {
+                "length": 2361631047,
+                "name": "[CloverKnights] Black Clover 027 (BD 1080p HEVC Opus) [Dual Audio] [C6483AF7].mkv"
+              },
+              {
+                "length": 2150212940,
+                "name": "[CloverKnights] Black Clover 028 (BD 1080p HEVC Opus) [Dual Audio] [3B40E3BB].mkv"
+              },
+              {
+                "length": 2229721330,
+                "name": "[CloverKnights] Black Clover 029 (BD 1080p HEVC Opus) [Dual Audio] [77FD9CBE].mkv"
+              },
+              {
+                "length": 2184280271,
+                "name": "[CloverKnights] Black Clover 030 (BD 1080p HEVC Opus) [Dual Audio] [632E0219].mkv"
+              },
+              {
+                "length": 2284134321,
+                "name": "[CloverKnights] Black Clover 031 (BD 1080p HEVC Opus) [Dual Audio] [289A04DA].mkv"
+              },
+              {
+                "length": 2507751106,
+                "name": "[CloverKnights] Black Clover 032 (BD 1080p HEVC Opus) [Dual Audio] [3FFDDBF1].mkv"
+              },
+              {
+                "length": 2446923156,
+                "name": "[CloverKnights] Black Clover 033 (BD 1080p HEVC Opus) [Dual Audio] [82900C48].mkv"
+              },
+              {
+                "length": 2547617795,
+                "name": "[CloverKnights] Black Clover 034 (BD 1080p HEVC Opus) [Dual Audio] [EEC279AC].mkv"
+              },
+              {
+                "length": 2544546666,
+                "name": "[CloverKnights] Black Clover 035 (BD 1080p HEVC Opus) [Dual Audio] [CF16BA1C].mkv"
+              },
+              {
+                "length": 2054925112,
+                "name": "[CloverKnights] Black Clover 036 (BD 1080p HEVC Opus) [Dual Audio] [12F60C25].mkv"
+              },
+              {
+                "length": 2060539143,
+                "name": "[CloverKnights] Black Clover 037 (BD 1080p HEVC Opus) [Dual Audio] [DC7966AF].mkv"
+              },
+              {
+                "length": 2109638623,
+                "name": "[CloverKnights] Black Clover 038 (BD 1080p HEVC Opus) [Dual Audio] [A622F9D0].mkv"
+              },
+              {
+                "length": 2337400893,
+                "name": "[CloverKnights] Black Clover 039 (BD 1080p HEVC Opus) [Dual Audio] [2B68847C].mkv"
+              },
+              {
+                "length": 2187039633,
+                "name": "[CloverKnights] Black Clover 040 (BD 1080p HEVC Opus) [Dual Audio] [7C851B53].mkv"
+              },
+              {
+                "length": 2325813578,
+                "name": "[CloverKnights] Black Clover 041 (BD 1080p HEVC Opus) [Dual Audio] [EB3D5AA4].mkv"
+              },
+              {
+                "length": 2500689905,
+                "name": "[CloverKnights] Black Clover 042 (BD 1080p HEVC Opus) [Dual Audio] [290C0FE0].mkv"
+              },
+              {
+                "length": 2470503352,
+                "name": "[CloverKnights] Black Clover 043 (BD 1080p HEVC Opus) [Dual Audio] [5ABE5C23].mkv"
+              },
+              {
+                "length": 2632833861,
+                "name": "[CloverKnights] Black Clover 044 (BD 1080p HEVC Opus) [Dual Audio] [4D9CB404].mkv"
+              },
+              {
+                "length": 2342195716,
+                "name": "[CloverKnights] Black Clover 045 (BD 1080p HEVC Opus) [Dual Audio] [72F8A2D4].mkv"
+              },
+              {
+                "length": 2797230180,
+                "name": "[CloverKnights] Black Clover 046 (BD 1080p HEVC Opus) [Dual Audio] [81EE91B4].mkv"
+              },
+              {
+                "length": 2624951226,
+                "name": "[CloverKnights] Black Clover 047 (BD 1080p HEVC Opus) [Dual Audio] [519981A1].mkv"
+              },
+              {
+                "length": 2577308076,
+                "name": "[CloverKnights] Black Clover 048 (BD 1080p HEVC Opus) [Dual Audio] [7234055C].mkv"
+              },
+              {
+                "length": 2832079877,
+                "name": "[CloverKnights] Black Clover 049 (BD 1080p HEVC Opus) [Dual Audio] [01D6134E].mkv"
+              },
+              {
+                "length": 2161311296,
+                "name": "[CloverKnights] Black Clover 050 (BD 1080p HEVC Opus) [Dual Audio] [5B5EDB69].mkv"
+              },
+              {
+                "length": 2041136051,
+                "name": "[CloverKnights] Black Clover 051 (BD 1080p HEVC Opus) [Dual Audio] [ABFDA029].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "jlona5r5x3itrw5",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "CloverKnights",
+            "tags": [
+              "Incomplete"
+            ],
+            "tracker": "AB",
+            "updated": "2026-04-05 02:24:27.033Z",
+            "url": "/torrents.php?id=58025&torrentid=1179140"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-04-05 02:24:27.213Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 1228431846,
+                "name": "Black.Clover.S01E01.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1252850041,
+                "name": "Black.Clover.S01E02.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1338530839,
+                "name": "Black.Clover.S01E03.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1528341622,
+                "name": "Black.Clover.S01E04.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1276770353,
+                "name": "Black.Clover.S01E05.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1352659714,
+                "name": "Black.Clover.S01E06.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1303190787,
+                "name": "Black.Clover.S01E07.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1273104915,
+                "name": "Black.Clover.S01E08.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1417266513,
+                "name": "Black.Clover.S01E09.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1389621641,
+                "name": "Black.Clover.S01E10.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1299850553,
+                "name": "Black.Clover.S01E11.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1318066050,
+                "name": "Black.Clover.S01E12.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1180133849,
+                "name": "Black.Clover.S01E13.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1586952358,
+                "name": "Black.Clover.S01E14.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1608271376,
+                "name": "Black.Clover.S01E15.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1568253026,
+                "name": "Black.Clover.S01E16.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1801230094,
+                "name": "Black.Clover.S01E17.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1723088927,
+                "name": "Black.Clover.S01E18.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1638687959,
+                "name": "Black.Clover.S01E19.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1443553666,
+                "name": "Black.Clover.S01E20.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1490423497,
+                "name": "Black.Clover.S01E21.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1730549089,
+                "name": "Black.Clover.S01E22.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1683076045,
+                "name": "Black.Clover.S01E23.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1723311068,
+                "name": "Black.Clover.S01E24.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1580850666,
+                "name": "Black.Clover.S01E25.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1573599541,
+                "name": "Black.Clover.S01E26.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1407292657,
+                "name": "Black.Clover.S01E27.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1193444865,
+                "name": "Black.Clover.S01E28.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1332211045,
+                "name": "Black.Clover.S01E29.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1318113109,
+                "name": "Black.Clover.S01E30.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1292634087,
+                "name": "Black.Clover.S01E31.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1247260574,
+                "name": "Black.Clover.S01E32.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1278120572,
+                "name": "Black.Clover.S01E33.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1365563801,
+                "name": "Black.Clover.S01E34.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1320761422,
+                "name": "Black.Clover.S01E35.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1254535925,
+                "name": "Black.Clover.S01E36.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1538342298,
+                "name": "Black.Clover.S01E37.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1200208647,
+                "name": "Black.Clover.S01E38.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1412517961,
+                "name": "Black.Clover.S01E39.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1435412474,
+                "name": "Black.Clover.S01E40.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1438129434,
+                "name": "Black.Clover.S01E41.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1474756632,
+                "name": "Black.Clover.S01E42.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1425016580,
+                "name": "Black.Clover.S01E43.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1549667649,
+                "name": "Black.Clover.S01E44.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1376075408,
+                "name": "Black.Clover.S01E45.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1733935768,
+                "name": "Black.Clover.S01E46.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1585761523,
+                "name": "Black.Clover.S01E47.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1495188700,
+                "name": "Black.Clover.S01E48.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1653060925,
+                "name": "Black.Clover.S01E49.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1455783136,
+                "name": "Black.Clover.S01E50.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1272002137,
+                "name": "Black.Clover.S01E51.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1403105423,
+                "name": "Black.Clover.S01E52.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1253546160,
+                "name": "Black.Clover.S01E53.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1379092962,
+                "name": "Black.Clover.S01E54.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1240795994,
+                "name": "Black.Clover.S01E55.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1487171874,
+                "name": "Black.Clover.S01E56.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1414313655,
+                "name": "Black.Clover.S01E57.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1395731560,
+                "name": "Black.Clover.S01E58.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1607028941,
+                "name": "Black.Clover.S01E59.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1392043164,
+                "name": "Black.Clover.S01E60.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1523910834,
+                "name": "Black.Clover.S01E61.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1382616869,
+                "name": "Black.Clover.S01E62.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1592118535,
+                "name": "Black.Clover.S01E63.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1334291320,
+                "name": "Black.Clover.S01E64.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1126488500,
+                "name": "Black.Clover.S01E65.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1358514383,
+                "name": "Black.Clover.S01E66.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1168050774,
+                "name": "Black.Clover.S01E67.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1156064203,
+                "name": "Black.Clover.S01E68.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1106988455,
+                "name": "Black.Clover.S01E69.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1205278203,
+                "name": "Black.Clover.S01E70.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1152669836,
+                "name": "Black.Clover.S01E71.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1368610968,
+                "name": "Black.Clover.S01E72.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1380474435,
+                "name": "Black.Clover.S01E73.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1751273932,
+                "name": "Black.Clover.S01E74.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1572337204,
+                "name": "Black.Clover.S01E75.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1616096026,
+                "name": "Black.Clover.S01E76.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1927391632,
+                "name": "Black.Clover.S01E77.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1614947025,
+                "name": "Black.Clover.S01E78.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1781327907,
+                "name": "Black.Clover.S01E79.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1656532643,
+                "name": "Black.Clover.S01E80.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1755752776,
+                "name": "Black.Clover.S01E81.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2032491955,
+                "name": "Black.Clover.S01E82.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1921678938,
+                "name": "Black.Clover.S01E83.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1722789284,
+                "name": "Black.Clover.S01E84.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1511419651,
+                "name": "Black.Clover.S01E85.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1553724738,
+                "name": "Black.Clover.S01E86.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1750120920,
+                "name": "Black.Clover.S01E87.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1634408184,
+                "name": "Black.Clover.S01E88.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1799550005,
+                "name": "Black.Clover.S01E89.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1727296264,
+                "name": "Black.Clover.S01E90.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1981794522,
+                "name": "Black.Clover.S01E91.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2426645064,
+                "name": "Black.Clover.S01E92.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1773611417,
+                "name": "Black.Clover.S01E93.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1587337398,
+                "name": "Black.Clover.S01E94.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1913868933,
+                "name": "Black.Clover.S01E95.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1677667198,
+                "name": "Black.Clover.S01E96.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1696787155,
+                "name": "Black.Clover.S01E97.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1746284419,
+                "name": "Black.Clover.S01E98.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1826137645,
+                "name": "Black.Clover.S01E99.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1876333840,
+                "name": "Black.Clover.S01E100.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1414078223,
+                "name": "Black.Clover.S01E101.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1518473325,
+                "name": "Black.Clover.S01E102.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1594999382,
+                "name": "Black.Clover.S01E103.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1863575760,
+                "name": "Black.Clover.S01E104.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1636809634,
+                "name": "Black.Clover.S01E105.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1537552033,
+                "name": "Black.Clover.S01E106.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1677878882,
+                "name": "Black.Clover.S01E107.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1861728104,
+                "name": "Black.Clover.S01E108.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1894727733,
+                "name": "Black.Clover.S01E109.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1519743050,
+                "name": "Black.Clover.S01E110.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1534117296,
+                "name": "Black.Clover.S01E111.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1634475254,
+                "name": "Black.Clover.S01E112.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3018522993,
+                "name": "Black.Clover.S01E113.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3166080801,
+                "name": "Black.Clover.S01E114.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3208646488,
+                "name": "Black.Clover.S01E115.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3121726610,
+                "name": "Black.Clover.S01E116.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3095864967,
+                "name": "Black.Clover.S01E117.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3162369590,
+                "name": "Black.Clover.S01E118.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3468119646,
+                "name": "Black.Clover.S01E119.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3061326429,
+                "name": "Black.Clover.S01E120.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2703742761,
+                "name": "Black.Clover.S01E121.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2701574435,
+                "name": "Black.Clover.S01E122.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2773262507,
+                "name": "Black.Clover.S01E123.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2929159602,
+                "name": "Black.Clover.S01E124.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2862543604,
+                "name": "Black.Clover.S01E125.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2775115877,
+                "name": "Black.Clover.S01E126.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2772575682,
+                "name": "Black.Clover.S01E127.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2913080027,
+                "name": "Black.Clover.S01E128.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2642467445,
+                "name": "Black.Clover.S01E129.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2407113158,
+                "name": "Black.Clover.S01E130.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2583700039,
+                "name": "Black.Clover.S01E131.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3003851587,
+                "name": "Black.Clover.S01E132.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2976236433,
+                "name": "Black.Clover.S01E133.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2491033537,
+                "name": "Black.Clover.S01E134.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2455946001,
+                "name": "Black.Clover.S01E135.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2798399537,
+                "name": "Black.Clover.S01E136.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2886415385,
+                "name": "Black.Clover.S01E137.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2643906899,
+                "name": "Black.Clover.S01E138.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2806204895,
+                "name": "Black.Clover.S01E139.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2560672511,
+                "name": "Black.Clover.S01E140.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2941722814,
+                "name": "Black.Clover.S01E141.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2764598910,
+                "name": "Black.Clover.S01E142.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2692785811,
+                "name": "Black.Clover.S01E143.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2589888411,
+                "name": "Black.Clover.S01E144.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2791174347,
+                "name": "Black.Clover.S01E145.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2633937648,
+                "name": "Black.Clover.S01E146.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2850232670,
+                "name": "Black.Clover.S01E147.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2964474645,
+                "name": "Black.Clover.S01E148.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2659404840,
+                "name": "Black.Clover.S01E149.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2685646077,
+                "name": "Black.Clover.S01E150.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3037500593,
+                "name": "Black.Clover.S01E151.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2856565301,
+                "name": "Black.Clover.S01E152.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2607489043,
+                "name": "Black.Clover.S01E153.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2765250211,
+                "name": "Black.Clover.S01E154.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1923704321,
+                "name": "Black.Clover.S01E155.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2030567506,
+                "name": "Black.Clover.S01E156.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1960831984,
+                "name": "Black.Clover.S01E157.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1696410536,
+                "name": "Black.Clover.S01E158.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1825278602,
+                "name": "Black.Clover.S01E159.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1698786388,
+                "name": "Black.Clover.S01E160.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1804026193,
+                "name": "Black.Clover.S01E161.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1934591072,
+                "name": "Black.Clover.S01E162.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2015969931,
+                "name": "Black.Clover.S01E163.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1965572343,
+                "name": "Black.Clover.S01E164.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2024516801,
+                "name": "Black.Clover.S01E165.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1885645807,
+                "name": "Black.Clover.S01E166.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2024934531,
+                "name": "Black.Clover.S01E167.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1659941855,
+                "name": "Black.Clover.S01E168.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1852262057,
+                "name": "Black.Clover.S01E169.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1786899641,
+                "name": "Black.Clover.S01E170.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "fnybjo1ijibahyt",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "iAHD",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-04-05 02:24:27.213Z",
+            "url": "/torrents.php?id=58025&torrentid=1004173"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-04-05 02:24:27.392Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 1228431846,
+                "name": "Black.Clover.S01E01.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1252850041,
+                "name": "Black.Clover.S01E02.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1338530839,
+                "name": "Black.Clover.S01E03.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1528341622,
+                "name": "Black.Clover.S01E04.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1276770353,
+                "name": "Black.Clover.S01E05.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1352659714,
+                "name": "Black.Clover.S01E06.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1303190787,
+                "name": "Black.Clover.S01E07.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1273104915,
+                "name": "Black.Clover.S01E08.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1417266513,
+                "name": "Black.Clover.S01E09.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1389621641,
+                "name": "Black.Clover.S01E10.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1299850553,
+                "name": "Black.Clover.S01E11.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1318066050,
+                "name": "Black.Clover.S01E12.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1180133849,
+                "name": "Black.Clover.S01E13.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1586952358,
+                "name": "Black.Clover.S01E14.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1608271376,
+                "name": "Black.Clover.S01E15.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1568253026,
+                "name": "Black.Clover.S01E16.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1801230094,
+                "name": "Black.Clover.S01E17.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1723088927,
+                "name": "Black.Clover.S01E18.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1638687959,
+                "name": "Black.Clover.S01E19.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1443553666,
+                "name": "Black.Clover.S01E20.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1490423497,
+                "name": "Black.Clover.S01E21.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1730549089,
+                "name": "Black.Clover.S01E22.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1683076045,
+                "name": "Black.Clover.S01E23.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1723311068,
+                "name": "Black.Clover.S01E24.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1580850666,
+                "name": "Black.Clover.S01E25.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1573599541,
+                "name": "Black.Clover.S01E26.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1407292657,
+                "name": "Black.Clover.S01E27.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1193444865,
+                "name": "Black.Clover.S01E28.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1332211045,
+                "name": "Black.Clover.S01E29.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1318113109,
+                "name": "Black.Clover.S01E30.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1292634087,
+                "name": "Black.Clover.S01E31.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1247260574,
+                "name": "Black.Clover.S01E32.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1278120572,
+                "name": "Black.Clover.S01E33.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1365563801,
+                "name": "Black.Clover.S01E34.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1320761422,
+                "name": "Black.Clover.S01E35.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1254535925,
+                "name": "Black.Clover.S01E36.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1538342298,
+                "name": "Black.Clover.S01E37.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1200208647,
+                "name": "Black.Clover.S01E38.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1412517961,
+                "name": "Black.Clover.S01E39.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1435412474,
+                "name": "Black.Clover.S01E40.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1438129434,
+                "name": "Black.Clover.S01E41.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1474756632,
+                "name": "Black.Clover.S01E42.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1425016580,
+                "name": "Black.Clover.S01E43.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1549667649,
+                "name": "Black.Clover.S01E44.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1376075408,
+                "name": "Black.Clover.S01E45.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1733935768,
+                "name": "Black.Clover.S01E46.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1585761523,
+                "name": "Black.Clover.S01E47.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1495188700,
+                "name": "Black.Clover.S01E48.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1653060925,
+                "name": "Black.Clover.S01E49.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1455783136,
+                "name": "Black.Clover.S01E50.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1272002137,
+                "name": "Black.Clover.S01E51.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1403105423,
+                "name": "Black.Clover.S01E52.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1253546160,
+                "name": "Black.Clover.S01E53.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1379092962,
+                "name": "Black.Clover.S01E54.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1240795994,
+                "name": "Black.Clover.S01E55.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1487171874,
+                "name": "Black.Clover.S01E56.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1414313655,
+                "name": "Black.Clover.S01E57.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1395731560,
+                "name": "Black.Clover.S01E58.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1607028941,
+                "name": "Black.Clover.S01E59.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1392043164,
+                "name": "Black.Clover.S01E60.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1523910834,
+                "name": "Black.Clover.S01E61.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1382616869,
+                "name": "Black.Clover.S01E62.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1592118535,
+                "name": "Black.Clover.S01E63.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1334291320,
+                "name": "Black.Clover.S01E64.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1126488500,
+                "name": "Black.Clover.S01E65.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1358514383,
+                "name": "Black.Clover.S01E66.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1168050774,
+                "name": "Black.Clover.S01E67.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1156064203,
+                "name": "Black.Clover.S01E68.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1106988455,
+                "name": "Black.Clover.S01E69.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1205278203,
+                "name": "Black.Clover.S01E70.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1152669836,
+                "name": "Black.Clover.S01E71.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1368610968,
+                "name": "Black.Clover.S01E72.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1380474435,
+                "name": "Black.Clover.S01E73.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1751273932,
+                "name": "Black.Clover.S01E74.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1572337204,
+                "name": "Black.Clover.S01E75.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1616096026,
+                "name": "Black.Clover.S01E76.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1927391632,
+                "name": "Black.Clover.S01E77.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1614947025,
+                "name": "Black.Clover.S01E78.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1781327907,
+                "name": "Black.Clover.S01E79.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1656532643,
+                "name": "Black.Clover.S01E80.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1755752776,
+                "name": "Black.Clover.S01E81.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2032491955,
+                "name": "Black.Clover.S01E82.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1921678938,
+                "name": "Black.Clover.S01E83.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1722789284,
+                "name": "Black.Clover.S01E84.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1511419651,
+                "name": "Black.Clover.S01E85.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1553724738,
+                "name": "Black.Clover.S01E86.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1750120920,
+                "name": "Black.Clover.S01E87.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1634408184,
+                "name": "Black.Clover.S01E88.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1799550005,
+                "name": "Black.Clover.S01E89.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1727296264,
+                "name": "Black.Clover.S01E90.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1981794522,
+                "name": "Black.Clover.S01E91.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2426645064,
+                "name": "Black.Clover.S01E92.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1773611417,
+                "name": "Black.Clover.S01E93.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1587337398,
+                "name": "Black.Clover.S01E94.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1913868933,
+                "name": "Black.Clover.S01E95.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1677667198,
+                "name": "Black.Clover.S01E96.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1696787155,
+                "name": "Black.Clover.S01E97.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1746284419,
+                "name": "Black.Clover.S01E98.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1826137645,
+                "name": "Black.Clover.S01E99.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1876333840,
+                "name": "Black.Clover.S01E100.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1414078223,
+                "name": "Black.Clover.S01E101.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1518473325,
+                "name": "Black.Clover.S01E102.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1594999382,
+                "name": "Black.Clover.S01E103.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1863575760,
+                "name": "Black.Clover.S01E104.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1636809634,
+                "name": "Black.Clover.S01E105.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1537552033,
+                "name": "Black.Clover.S01E106.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1677878882,
+                "name": "Black.Clover.S01E107.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1861728104,
+                "name": "Black.Clover.S01E108.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1894727733,
+                "name": "Black.Clover.S01E109.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1519743050,
+                "name": "Black.Clover.S01E110.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1534117296,
+                "name": "Black.Clover.S01E111.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1634475254,
+                "name": "Black.Clover.S01E112.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3018522993,
+                "name": "Black.Clover.S01E113.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3166080801,
+                "name": "Black.Clover.S01E114.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3208646488,
+                "name": "Black.Clover.S01E115.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3121726610,
+                "name": "Black.Clover.S01E116.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3095864967,
+                "name": "Black.Clover.S01E117.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3162369590,
+                "name": "Black.Clover.S01E118.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3468119646,
+                "name": "Black.Clover.S01E119.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3061326429,
+                "name": "Black.Clover.S01E120.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2703742761,
+                "name": "Black.Clover.S01E121.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2701574435,
+                "name": "Black.Clover.S01E122.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2773262507,
+                "name": "Black.Clover.S01E123.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2929159602,
+                "name": "Black.Clover.S01E124.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2862543604,
+                "name": "Black.Clover.S01E125.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2775115877,
+                "name": "Black.Clover.S01E126.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2772575682,
+                "name": "Black.Clover.S01E127.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2913080027,
+                "name": "Black.Clover.S01E128.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2642467445,
+                "name": "Black.Clover.S01E129.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2407113158,
+                "name": "Black.Clover.S01E130.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2583700039,
+                "name": "Black.Clover.S01E131.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3003851587,
+                "name": "Black.Clover.S01E132.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2976236433,
+                "name": "Black.Clover.S01E133.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2491033537,
+                "name": "Black.Clover.S01E134.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2455946001,
+                "name": "Black.Clover.S01E135.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2798399537,
+                "name": "Black.Clover.S01E136.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2886415385,
+                "name": "Black.Clover.S01E137.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2643906899,
+                "name": "Black.Clover.S01E138.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2806204895,
+                "name": "Black.Clover.S01E139.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2560672511,
+                "name": "Black.Clover.S01E140.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2941722814,
+                "name": "Black.Clover.S01E141.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2764598910,
+                "name": "Black.Clover.S01E142.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2692785811,
+                "name": "Black.Clover.S01E143.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2589888411,
+                "name": "Black.Clover.S01E144.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2791174347,
+                "name": "Black.Clover.S01E145.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2633937648,
+                "name": "Black.Clover.S01E146.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2850232670,
+                "name": "Black.Clover.S01E147.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2964474645,
+                "name": "Black.Clover.S01E148.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2659404840,
+                "name": "Black.Clover.S01E149.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2685646077,
+                "name": "Black.Clover.S01E150.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 3037500593,
+                "name": "Black.Clover.S01E151.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2856565301,
+                "name": "Black.Clover.S01E152.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2607489043,
+                "name": "Black.Clover.S01E153.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2765250211,
+                "name": "Black.Clover.S01E154.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1923704321,
+                "name": "Black.Clover.S01E155.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2030567506,
+                "name": "Black.Clover.S01E156.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1960831984,
+                "name": "Black.Clover.S01E157.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1696410536,
+                "name": "Black.Clover.S01E158.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1825278602,
+                "name": "Black.Clover.S01E159.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1698786388,
+                "name": "Black.Clover.S01E160.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1804026193,
+                "name": "Black.Clover.S01E161.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1934591072,
+                "name": "Black.Clover.S01E162.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2015969931,
+                "name": "Black.Clover.S01E163.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1965572343,
+                "name": "Black.Clover.S01E164.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2024516801,
+                "name": "Black.Clover.S01E165.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1885645807,
+                "name": "Black.Clover.S01E166.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 2024934531,
+                "name": "Black.Clover.S01E167.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1659941855,
+                "name": "Black.Clover.S01E168.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1852262057,
+                "name": "Black.Clover.S01E169.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1786899641,
+                "name": "Black.Clover.S01E170.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              },
+              {
+                "length": 1656488315,
+                "name": "Black.Clover.S00.E02.1080p.Blu-Ray.10-Bit.Dual-Audio.TrueHD.x265-iAHD.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "hxq1o9nagywntas",
+            "infoHash": "2234d066030fe3a0c1513412e2f0b23a87c777d9",
+            "isBest": false,
+            "releaseGroup": "iAHD",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-04-05 02:24:27.392Z",
+            "url": "https://nyaa.si/view/1571079"
+          }
+        ]
+      },
+      "id": "0cfir2tf3tq49g8",
+      "incomplete": false,
+      "notes": "CloverKnights is OZR JPN BD encode+retimed CR with TS and song styling, only contains the first 51 episodes\niAHD is USA BD Encode+PGS\nUQW would be a better alt, but the CR subs aren't shifted properly and episode 120 is missing subs entirely",
+      "theoreticalBest": "",
+      "trs": [
+        "vwvdb6p2okoysi2",
+        "jlona5r5x3itrw5",
+        "fnybjo1ijibahyt",
+        "hxq1o9nagywntas"
+      ],
+      "updated": "2026-04-05 02:24:27.515Z"
+    }
+  ]
+}

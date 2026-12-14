@@ -1,6 +1,8 @@
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
+import { wantedParts } from '../../shared/download-plan.js'
+import { seasonPart } from '../../shared/season-parts.js'
 import { titleStatus, upgradeAvailable } from '../../shared/season-status.js'
 import type { GroupedCard, ResultItem } from './types.js'
 
@@ -33,10 +35,31 @@ export function providerNames(providers: (string | undefined)[]): string[] {
     .map(provider => PROVIDER_LABEL[provider] || provider)
 }
 
-/** Potential library growth if every upgradable season used its target release. */
-export function cardSizeDelta(group: GroupedCard): number {
-  return group.seasons.reduce(
-    (total, season) => total + (upgradeAvailable(season) ? (season.best_size || 0) - (season.local_size || 0) : 0),
+/** An unknown replacement size makes the whole growth estimate unknown. */
+export function addGrowth(total: number | null, change: number | null): number | null {
+  return total === null || change === null ? null : total + change
+}
+
+/** Count only the local files the selected episodes replace. */
+export function seasonGrowth(season: ResultItem): number | null {
+  if (!season.releases.some(release => release.episode_selection))
+    return (season.best_size || 0) - (season.local_size || 0)
+  let growth = 0
+  for (const part of wantedParts(season)) {
+    const { release } = part.options[0]
+    const local = release.episode_selection
+      ? release.episode_selection.local_size
+      : seasonPart(season, part.part)?.localSize
+    if (!release.size || local === undefined) return null
+    growth += release.size - local
+  }
+  return growth
+}
+
+/** Potential library growth if every upgradable season used its targets. */
+export function cardSizeDelta(group: GroupedCard): number | null {
+  return group.seasons.reduce<number | null>(
+    (total, season) => (upgradeAvailable(season) ? addGrowth(total, seasonGrowth(season)) : total),
     0,
   )
 }

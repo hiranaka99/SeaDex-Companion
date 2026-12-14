@@ -30,7 +30,7 @@ export interface TitleSummary {
   /** Episodes the library lacks, across the title's seasons. */
   missingEpisodes: number
   /** How much the title's size on disk changes if its upgrades are taken. */
-  sizeDelta: number
+  sizeDelta: number | null
   /** Seasons with an upgrade available. */
   upgradableSeasons: number
   /** The summary's button; null where the title has nothing to walk, or its only season already opens below. */
@@ -83,7 +83,7 @@ export function titleSummary(group: GroupedCard): TitleSummary {
   const missingEpisodes = missingEpisodeCount(seasons)
   const sizeDelta = cardSizeDelta(group)
   const facts = [
-    sizeDelta > 0 && `+${formatBytes(sizeDelta)} if upgraded`,
+    sizeDelta === null ? 'Size change unknown' : sizeDelta > 0 && `+${formatBytes(sizeDelta)} if upgraded`,
     missingEpisodes > 0 && overview.kind !== 'incomplete' && `${missingEpisodes} episodes missing`,
     overview.kind === 'incomplete' && `${missingEpisodes} episode${missingEpisodes === 1 ? '' : 's'} missing`,
     overview.description,

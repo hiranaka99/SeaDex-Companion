@@ -1,0 +1,51 @@
+## holding no episodes
+Season 1: upgrade · best CloverKnights + iAHD · 367189403982 bytes
+  Season · best CloverKnights (Nyaa) · 51 files, Eps 1–51 · 121316461248 bytes · 1 torrent
+      target
+  Season · alt iAHD (Nyaa) · 119 files, Eps 52–170 · 245872942734 bytes · 1 torrent
+      target
+
+## holding CloverKnights through 40 and iAHD after 51
+Season 1: upgrade · best CloverKnights + iAHD · 273178995852 bytes
+  Season · best CloverKnights (Nyaa) · 11 files, Eps 41–51 · 27306053118 bytes · 1 torrent
+      target
+      ownership: partial
+  Season · alt iAHD (Nyaa) · 119 files, Eps 52–170 · 245872942734 bytes · 1 torrent
+      target
+      ownership: partial
+
+## holding CloverKnights for 1–51 and iAHD for 52–170
+Season 1: best · best CloverKnights + iAHD · 367189403982 bytes
+  Season: settled
+  Season · best CloverKnights (Nyaa) · 51 files, Eps 1–51 · 121316461248 bytes · 1 torrent
+      target
+      ownership: named
+  Season · alt iAHD (Nyaa) · 119 files, Eps 52–170 · 245872942734 bytes · 1 torrent
+      target
+      ownership: partial
+
+## holding iAHD for every episode
+Season 1: upgrade · best CloverKnights + iAHD · 367189403982 bytes
+  Season · best CloverKnights (Nyaa) · 51 files, Eps 1–51 · 121316461248 bytes · 1 torrent
+      target
+  Season · alt iAHD (Nyaa) · 119 files, Eps 52–170 · 245872942734 bytes · 1 torrent
+      target
+      ownership: named
+
+## holding CloverKnights for 1–51 and another group for 52–170
+Season 1: upgrade · best CloverKnights + iAHD · 367189403982 bytes
+  Season · best CloverKnights (Nyaa) · 51 files, Eps 1–51 · 121316461248 bytes · 1 torrent
+      target
+      ownership: named
+  Season · alt iAHD (Nyaa) · 119 files, Eps 52–170 · 245872942734 bytes · 1 torrent
+      target
+
+## holding iAHD in two ranges after CloverKnights
+Season 1: best · best CloverKnights + iAHD · 367189403982 bytes
+  Season: settled
+  Season · best CloverKnights (Nyaa) · 51 files, Eps 1–51 · 121316461248 bytes · 1 torrent
+      target
+      ownership: named
+  Season · alt iAHD (Nyaa) · 119 files, Eps 52–170 · 245872942734 bytes · 1 torrent
+      target
+      ownership: partial

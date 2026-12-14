@@ -103,7 +103,21 @@ function notesByPart(result: ResultItem): Map<string, string | null> {
 /** Compare catalog facts only: ownership, selected files, and download state are local. */
 export function describeReleaseChanges(previous: ResultItem, current: ResultItem): ReleaseChangeDetail[] {
   const changes: ReleaseChangeDetail[] = []
-  const { pairs, added, removed } = pairReleases(previous.releases || [], current.releases || [])
+  // An import changes the remaining files and their size, while the catalog listing stays the same.
+  const catalog = (release: Release): Release => {
+    const selection = release.episode_selection
+    return selection?.scope === 'narrowed'
+      ? {
+          ...release,
+          size: selection.listed_size ?? release.size,
+          info_hashes: selection.listed_hashes ?? release.info_hashes,
+        }
+      : release
+  }
+  const { pairs, added, removed } = pairReleases(
+    (previous.releases || []).map(catalog),
+    (current.releases || []).map(catalog),
+  )
   const changedBestParts = new Set<string>()
   const parts = new Set([...(previous.releases || []), ...(current.releases || [])].map(release => clean(release.part)))
   for (const part of parts) {

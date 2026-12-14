@@ -105,6 +105,8 @@ export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_f
    * its episodes it holds, and for one excluded for its episode order.
    */
   missing_episodes?: number[]
+  /** Files placed on this part, with their Sonarr numbers. Kept only until the target is picked. */
+  episode_files?: { file: ListedFile; episodes: number[] }[]
   /** The part's bundled specials of the release, outside `size` and `selected_files`. */
   bundled_specials?: BundledSpecialFile[]
 }

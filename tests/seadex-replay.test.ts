@@ -5,9 +5,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResultItem } from '../shared/contracts.js'
 import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
+import { discordMessageBody } from '../server/notifications.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { wantedParts } from '../shared/download-plan.js'
-import { upgradeAvailable } from '../shared/season-status.js'
+import { releaseOwnership } from '../shared/release-ownership.js'
+import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { WRONG_EPISODES_NOTE, wrongEpisodesNote } from '../shared/episode-order.js'
 import { listingViolations } from './support/listing-invariants.js'
 import { partListing, replayCase } from './support/seadex-replay.js'
@@ -366,4 +368,75 @@ test("a listing names each unavailable part's reason as results always listed it
     partListing(seasonResult({ season: 1, split_seasons: [1, 2], parts: [{ outcome: 'none_in_scope' }] })),
     ['  S01: No releases available on SeaDex'],
   )
+})
+
+test('replaying the real Black Clover catalog settles the season from CloverKnights for 1–51 and iAHD past them', async () => {
+  const { result, violations } = await replaySeason(
+    'black-clover.json',
+    'holding CloverKnights for 1–51 and iAHD for 52–170',
+  )
+  assert.deepEqual(violations, [])
+  assert.equal(seasonStatus(result).kind, 'best')
+  assert.equal(upgradeAvailable(result), false)
+  assert.deepEqual(wantedParts(result), [])
+  assert.equal(releaseOwnership(releaseRow(result, 'CloverKnights')), 'named')
+  assert.equal(releaseOwnership(releaseRow(result, 'iAHD')), 'partial')
+})
+
+test('replaying the real Black Clover catalog still wants CloverKnights over iAHD for the episodes it covers', async () => {
+  for (const name of [
+    'holding iAHD for every episode',
+    'holding CloverKnights for 1–51 and another group for 52–170',
+  ]) {
+    const { result, violations } = await replaySeason('black-clover.json', name)
+    assert.deepEqual(violations, [])
+    assert.equal(seasonStatus(result).kind, 'upgrade', name)
+    assert.equal(upgradeAvailable(result), true, name)
+  }
+})
+
+test('replaying several ranges for one group keeps every range', async () => {
+  const { result, violations } = await replaySeason(
+    'black-clover.json',
+    'holding iAHD in two ranges after CloverKnights',
+  )
+  assert.deepEqual(violations, [])
+  assert.equal(seasonStatus(result).kind, 'best')
+  assert.equal(upgradeAvailable(result), false)
+})
+
+test('Black Clover wants only the unsettled files of each target and announces the same ranges', async () => {
+  for (const [name, expected] of [
+    [
+      'holding no episodes',
+      [
+        ['CloverKnights', 'Eps 1–51', 51],
+        ['iAHD', 'Eps 52–170', 119],
+      ],
+    ],
+    ['holding iAHD for every episode', [['CloverKnights', 'Eps 1–51', 51]]],
+    ['holding CloverKnights for 1–51 and another group for 52–170', [['iAHD', 'Eps 52–170', 119]]],
+    ['holding CloverKnights through 40 and iAHD after 51', [['CloverKnights', 'Eps 41–51', 11]]],
+  ] as const) {
+    const { result, violations } = await replaySeason('black-clover.json', name)
+    assert.deepEqual(violations, [], name)
+    const groups = wantedParts(result).map(part =>
+      part.options.map(({ release }) => [
+        release.releaseGroup,
+        episodeRangeLabel(release.selected_files ?? []),
+        release.selected_files?.length,
+      ]),
+    )
+    assert.deepEqual(
+      groups,
+      expected.map(row => [row]),
+      name,
+    )
+    assert.ok(
+      String(discordMessageBody(result).content).endsWith(
+        expected.map(([group, range]) => [group, range].join(' ')).join(', '),
+      ),
+      name,
+    )
+  }
 })

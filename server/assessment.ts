@@ -199,6 +199,7 @@ function assessSeason(
       settled: pick.picked && pick.settled,
       holders: held.named,
       partial_holders: held.partial,
+      ...(pick.picked && pick.uncoveredEpisodes.length ? { uncovered_episodes: pick.uncoveredEpisodes } : {}),
       local_size: held.size,
       ...(notes ? { notes } : {}),
       ignored: false,
@@ -238,7 +239,8 @@ function assessSeason(
       releases: picked.flatMap(pick => pick.rows()),
     }
   }
-  const partiallyResolved = picks.some(pick => pick.outcome !== 'listed')
+  // A part SeaDex offers nothing, or whose releases cover only some of its episodes, leaves the season partly listed.
+  const partiallyResolved = picks.some(pick => pick.outcome !== 'listed' || pick.uncoveredEpisodes.length > 0)
   const bestGroups = [...new Set(active.map(pick => pick.target.releaseGroup))]
   let bestGroup = bestGroups.join(' + ')
   let bestSize = active.reduce((sum, pick) => sum + (pick.target.size || 0), 0)
@@ -261,6 +263,13 @@ function assessSeason(
   // The shared batch is listed in each part as that part's copy, scoped to the part's own files.
   const sharedBatch = !partiallyResolved && ownsAllBest && commonBest ? commonBest : undefined
   const releases = picked.flatMap(pick => pick.rows(pick.outcome === 'listed' ? sharedBatch : undefined))
+  if (!sharedBatch && releases.some(release => release.episode_selection)) {
+    const targets = releases.filter(release => release.target)
+    if (targets.length) {
+      bestGroup = [...new Set(targets.map(release => release.releaseGroup))].join(' + ')
+      bestSize = targets.reduce((sum, release) => sum + release.size, 0)
+    }
+  }
   const status = partiallyResolved ? 'partial' : ownsAllBest ? 'best' : 'upgrade'
   return {
     ...common,

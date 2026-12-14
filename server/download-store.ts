@@ -75,6 +75,8 @@ export interface LibraryTarget {
   season: number | null
   part: string
   group: string
+  /** Sonarr episodes this selection requested. Legacy entries are checked against the entire release. */
+  episodes?: number[]
   /** Library size of the part when the download was sent; absent on records that predate it. */
   local_size?: number
 }
@@ -232,6 +234,11 @@ function decodeLibrary(value: unknown): LibraryTarget[] {
               season: nullableInteger(target.season),
               part: safeText(target.part, 80),
               group: safeText(target.group, 120),
+              ...(Array.isArray(target.episodes) &&
+              target.episodes.length &&
+              target.episodes.every(n => Number.isSafeInteger(n) && n > 0)
+                ? { episodes: [...new Set<number>(target.episodes)] }
+                : {}),
               ...(typeof target.local_size === 'number' && Number.isFinite(target.local_size) && target.local_size >= 0
                 ? { local_size: target.local_size }
                 : {}),
@@ -653,12 +660,14 @@ export function widenDownloadRecord(
   if (change.scope?.length) record.scope = [...new Set([...(record.scope || []), ...change.scope])]
   else delete record.scope
   record.labels = [...new Set([...record.labels, ...change.labels])].slice(0, 16)
-  const library = new Map(
-    [...(record.library || []), ...structuredClone(change.library)].map(target => [
-      JSON.stringify([target.key, target.season, target.part, target.group]),
-      target,
-    ]),
-  )
+  const library = new Map<string, LibraryTarget>()
+  for (const target of [...(record.library || []), ...structuredClone(change.library)]) {
+    const key = JSON.stringify([target.key, target.season, target.part, target.group])
+    const previous = library.get(key)
+    if (previous?.episodes && target.episodes)
+      library.set(key, { ...target, episodes: [...new Set([...previous.episodes, ...target.episodes])] })
+    else library.set(key, target)
+  }
   if (library.size) {
     record.library = [...library.values()]
     record.import = { state: 'waiting', since: timestamp }

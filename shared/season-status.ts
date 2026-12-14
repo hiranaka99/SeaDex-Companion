@@ -119,7 +119,11 @@ function preciseReading(season: StatusSource, short: Reading, part?: SeasonPart<
   const confirmedOwnership = part
     ? season.precise_part_ownership
     : season.status === 'best' && (!parts.some(found => found.key) || season.precise_part_ownership)
-  if (ownsBest && confirmedOwnership) return { kind: 'best', label: STATUS_LABEL.best }
+  // Episodes no listed release covers leave a part held as well as SeaDex allows only partly on SeaDex.
+  if (ownsBest && confirmedOwnership)
+    return parts.some(found => found.uncoveredEpisodes.length > 0)
+      ? { kind: 'partial', label: STATUS_LABEL.partial }
+      : { kind: 'best', label: STATUS_LABEL.best }
   if (part && !part.releases.some(({ release }) => release.kind === 'best' || release.target))
     return { kind: 'partial', label: 'No release details' }
   if (upgradeAvailable(season) && !ownsBest) return { kind: 'upgrade', label: STATUS_LABEL.upgrade }

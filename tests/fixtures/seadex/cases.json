@@ -605,5 +605,48 @@
         "now": "2026-11-30"
       }
     ]
+  },
+  {
+    "fixture": "black-clover.json",
+    "fetched": "2026-12-14",
+    "about": "Black Clover (AniList 97940): one part of 170 episodes, CloverKnights's best release covering episodes 1–51 and iAHD's alternative covering all 170, on Nyaa (issue #318).",
+    "cases": [
+      {
+        "name": "holding no episodes",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
+        "own": []
+      },
+      {
+        "name": "holding CloverKnights through 40 and iAHD after 51",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
+        "own": ["CloverKnights:1-40", "iAHD:52-170"]
+      },
+      {
+        "name": "holding CloverKnights for 1–51 and iAHD for 52–170",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
+        "own": ["CloverKnights:1-51", "iAHD:52-170"]
+      },
+      {
+        "name": "holding iAHD for every episode",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
+        "own": ["iAHD:1-170"]
+      },
+      {
+        "name": "holding CloverKnights for 1–51 and another group for 52–170",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
+        "own": ["CloverKnights:1-51", "Other:52-170"]
+      },
+      {
+        "name": "holding iAHD in two ranges after CloverKnights",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
+        "own": ["CloverKnights:1-51", "iAHD:52-100", "iAHD:101-170"]
+      }
+    ]
   }
 ]

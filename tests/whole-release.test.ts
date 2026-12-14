@@ -2,6 +2,10 @@
 // acknowledgements, and the progress links a send leaves on every split season.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { replayCase } from './support/seadex-replay.js'
+import { linkSplitSeasons } from '../shared/split-season.js'
+import { settleImports } from '../server/import-follow.js'
+import { resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
 import { consumePlan } from '../server/download-plans.js'
@@ -336,6 +340,108 @@ test('a season-only Usenet send of a split season is refused and points to the w
       clients: downloadClients(config),
     })
     assert.deepEqual(single.review.blocked, [])
+  } finally {
+    cleanup()
+  }
+})
+
+test('bulk accepts two targets of one part, sizes each once and never widens the second selection', async () => {
+  const { results } = await replayCase('black-clover.json', 'holding no episodes')
+  const [{ key }] = results
+  const cleanup = installRouter({ calls: [] })
+  try {
+    const config = baseConfig({ download_mode: 'choose', sabnzbd_url: 'http://sab.test', sabnzbd_key: 'key' })
+    const options = { results, clients: downloadClients(config), kind: 'bulk' as const }
+    const first = { key, release: 0, protocol: 'torrent' as const }
+    const second = { ...first, release: 1 }
+    const { review } = await buildDownloadPlan(config, [first, second], options)
+    assert.deepEqual(review.blocked, [])
+    assert.deepEqual(review.units.map(unit => unit.size_bytes).sort(), [121316461248, 245872942734])
+    assert.equal(review.total_new_bytes, 367189403982)
+    await assert.rejects(buildDownloadPlan(config, [second, second], options), /one release for these episodes/)
+    const whole = { ...second, whole_release: true }
+    await assert.rejects(buildDownloadPlan(config, [whole], options), /Download whole release/)
+    const single = { ...options, kind: 'single' as const }
+    const refused = await buildDownloadPlan(config, [{ ...second, protocol: 'usenet' }], single)
+    assert.equal(refused.review.units.length, 0)
+    assert.equal(refused.review.blocked[0].code, 'episode_selection')
+    const explicit = await buildDownloadPlan(config, [whole], single)
+    assert.equal(explicit.review.units[0].whole_source, true)
+    // The whole torrent also includes extras outside the 170 regular episodes.
+    assert.equal(explicit.review.total_new_bytes, 320895894413)
+  } finally {
+    cleanup()
+  }
+})
+
+test('qBittorrent enables only the eleven missing CloverKnights files when the bulk send is accepted', async () => {
+  const { results } = await replayCase('black-clover.json', 'holding CloverKnights through 40 and iAHD after 51')
+  const [{ key, releases }] = results
+  const [torrent] = releases[0].torrent_files!
+  const qbFiles = torrent.files.map(({ name, length }, index) => ({ name, index, size: length, priority: 1 }))
+  const state: RouterState = { calls: [], qbFiles }
+  const cleanup = installRouter(state)
+  try {
+    const { result } = await send(baseConfig(), results, 'bulk', [{ key, release: 0, protocol: 'torrent' }])
+    assert.equal(result.count, 1)
+    const disabled = new Set(switched(state.qbFilePriorities, '0'))
+    const enabled = qbFiles.filter(file => !disabled.has(file.index)).map(file => file.name)
+    assert.equal(enabled.length, 11)
+    assert.deepEqual(enabled, releases[0].selected_files)
+    assert.deepEqual(findTorrentRecord(torrent.hash)?.scope, enabled)
+  } finally {
+    cleanup()
+  }
+})
+
+test('a rescan confirms a partial iAHD import only after every requested episode arrives, even after restart', async () => {
+  const { results } = await replayCase(
+    'black-clover.json',
+    'holding CloverKnights for 1–51 and another group for 52–170',
+  )
+  const [{ key, releases }] = results
+  const [torrent] = releases[1].torrent_files!
+  const qbFiles = torrent.files.map(({ name, length }, index) => ({ name, index, size: length, priority: 1 }))
+  const cleanup = installRouter({ calls: [], qbFiles })
+  try {
+    const { result } = await send(baseConfig(), results, 'bulk', [{ key, release: 1, protocol: 'torrent' }])
+    assert.equal(result.count, 1)
+    setDownloadPhase(findTorrentRecord(torrent.hash)!.id, 'complete')
+    resetOwnedRuntime()
+    const imported = await replayCase('black-clover.json', 'holding CloverKnights for 1–51 and iAHD for 52–170')
+    const partial = structuredClone(imported.results)
+    partial[0].releases[1].episode_selection!.held.pop()
+    assert.equal(settleImports(partial), 0)
+    assert.equal(settleImports(imported.results), 1)
+    assert.equal(findTorrentRecord(torrent.hash)?.import?.state, 'imported')
+  } finally {
+    cleanup()
+  }
+})
+
+test('preflight refuses a whole torrent when a sibling has incompatible episode numbering', async () => {
+  const results = splitResults()
+  results[0].releases[0].episode_selection = {
+    covered: [1, 2],
+    held: [1],
+    target: [1, 2],
+    wanted: [2],
+    scope: 'narrowed',
+  }
+  results[0].releases[0].selected_files = [FILES[1].name]
+  results[1].releases[0].excluded_kind = 'episode_order'
+  results[1].releases[0].excluded_by = 'Incompatible episode numbering'
+  const config = baseConfig()
+  const cleanup = installRouter({ calls: [] })
+  try {
+    await assert.rejects(
+      buildDownloadPlan(config, [{ key: results[0].key, release: 0, protocol: 'torrent', whole_release: true }], {
+        kind: 'single',
+        results: linkSplitSeasons(results),
+        clients: downloadClients(config),
+      }),
+      (error: unknown) => error instanceof HttpError && error.status === 409,
+    )
   } finally {
     cleanup()
   }

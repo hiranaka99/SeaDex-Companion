@@ -45,7 +45,7 @@ One of several Sonarr seasons that hold a single AniList entry between them, bec
 _Avoid_: mismatched season (a mismatch is a release whose files differ from the library's), part or cour (the opposite case: one Sonarr season holding several AniList entries), sub-season
 
 **Whole release**:
-A release listed on split seasons, taken without its season scope: every file of each of its torrents, covering each split season that lists it.
+Every file of a release, including files outside the selected episodes or split season. The user can choose this explicitly in release details.
 _Avoid_: full release, complete series, batch
 
 **Multi-series release**:
@@ -73,7 +73,7 @@ A special that a listed release labels as one of Sonarr's (`S00E01`), taken alon
 _Avoid_: extra (that is a file in an extras folder), leading episode (one AniList counts), bonus episode
 
 **Target**:
-The release a part's download goes for: the best release the release preferences, the tracker mode and the episode order allow, or a release on a reachable tracker in place of one Prowlarr cannot reach. A part whose releases are all excluded has no target; SeaDex's own pick is listed in its place. The target leads in release details and in the wanted parts, but bulk review chooses it for you only once the release preferences differ from the defaults; see `docs/adr/0002-lead-release-rules-differ-on-purpose.md`.
+The release chosen by the release preferences, tracker mode and episode order. Each stretch has its own target. Under default preferences, only marked best releases compete where one covers the episode. Where none does, the highest-ranked eligible release stands in. Black Clover's targets are CloverKnights for 1–51 and iAHD for 52–170. When alternatives are accepted, a complete alternative can lead a partial best release and iAHD leads for all 170. A stretch with every release excluded has no target. Bulk review shows one row per wanted target (see ADRs 0002 and 0003).
 _Avoid_: best release (SeaDex's mark, which the target need not carry), pick (alone)
 
 **Excluded release**:
@@ -84,24 +84,34 @@ _Avoid_: ignored release
 A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, although the library still shows that a better release exists, and a single review can still send one of its releases.
 _Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature)
 
+**Covered episodes**:
+The episodes of a part that a listed release has: those its season scope holds. A release of a long series often covers only a stretch of the part (Black Clover's CloverKnights release covers episodes 1–51 of 170), and its covered episodes grow when a newer release replaces it on SeaDex.
+_Avoid_: coverage (alone), release range, episode range (a release detail's reading of file names)
+
+**Stretch**:
+Consecutive episodes of a part covered by the same set of listed releases. The app can rank those releases once for the stretch while checking the library's files for each episode separately.
+
 **Ownership**:
-Whether the library holds a listed release, and why. Its files match the release byte for byte; they match the group's other release listed for the part instead; the group's files of the part differ in size from it; the group holds every episode of the part by name, which counts as holding it when no sizes say otherwise; the group holds only some of the part's episodes; or the group holds none of them. Only a byte-for-byte match or a hold by name settles a part.
+Whether the library holds a listed release, and why, judged on the release's covered episodes, not every episode of the part. Its files of those episodes match the release byte for byte; they match the group's other release listed for the part instead; the group's files of them differ in size from it; the group holds every covered episode by name, which counts as holding it when no sizes say otherwise; the group holds only some of the covered episodes; or the group holds none of them. Only a byte-for-byte match or a hold by name counts towards settling a part. Where Sonarr does not name a release group per episode, ownership is judged on the whole part, as each group then holds the season as a whole.
 _Avoid_: owned (alone, when the reason matters), verified (for the whole concept)
 
 **Settled part**:
-A part the library already holds a release for, by bytes or by name (see **Ownership**), that the release preferences accept: SeaDex's best release (or the release picked when SeaDex marks none), any listed release when alternatives are accepted, the release that took the place of one Prowlarr cannot reach, or in strict mode only the target. Settling is judged per release, never per group: holding a group's other release does not settle a part its target is wanted for. A settled part is never a wanted part.
+A part whose every episode the library holds from a release that settles it, by bytes or by name (see **Ownership**); episodes no listed release covers are not judged. An episode is settled by a release that covers it and that the release preferences accept: SeaDex's best release among those covering it (or, when none of those is marked best, the one the preferences rank first), any listed release when alternatives are accepted, the release that took the place of one Prowlarr cannot reach, or in strict mode only the episode's target. Episodes whose covering releases the preferences all rule out are not held against the part, as a part outside preferences is not. Several releases can settle one part between them (CloverKnights for Black Clover's episodes 1–51, iAHD, the only release past them, for 52–170). Settling is judged per release, never per group: holding a group's other release does not settle the episodes its target is wanted for. A settled part is never a wanted part.
 _Avoid_: owned part, satisfied part
 
 **Upgrade available**:
-SeaDex lists a better release for a season than the library holds. It is a fact about the catalog and the library, whatever the user has ignored.
+SeaDex lists a better release for some episode of a season than the library holds it from. It is a fact about the catalog and the library, whatever the user has ignored.
 _Avoid_: upgradable (when wanted parts are meant)
 
+**Episode selection**:
+The episodes a release covers, the ones held in the library, the ones it leads and the ones a download would fetch. A release that already settles its own stretch may still be a choice for other wanted episodes. A selection is inseparable when its files cannot be isolated without including other episodes.
+
 **Wanted part**:
-A part of a season with an upgrade available that is not ignored, not already settled by the library, and has a release that is not excluded. Wanted parts are what Bulk download fetches and what notifications and upgrade tags announce.
+A part of a season with an upgrade available where neither the season nor the part is ignored, the part is unsettled and at least one offered release is still unowned. Bulk download, notifications and upgrade tags use wanted parts. Each target contributes only its unsettled episodes. A partial selection requires a torrent with files that can be selected separately.
 _Avoid_: upgrade part, upgradable part
 
 **Season status**:
-How the library describes one season: Best owned, Upgrade available, Partially on SeaDex (SeaDex lists releases for only some of its parts), Not on SeaDex (none of its parts is listed; told apart as Outside your preferences or No public release where SeaDex does list releases the settings rule out), or Match needs review (its AniList match is not confirmed, so nothing else is said of it). Whether an upgrade is available is told beside it, as a season Partially on SeaDex can have one; scan history counts such a season as Upgrade available. A part has a status of its own in the same words, and can also read Alternative owned: the library holds one of its alternatives, which does not settle it. Release details read each one more precisely, as Ownership unconfirmed or Episodes missing where the short reading says less.
+How the library describes one season: Best owned, Upgrade available, Partially on SeaDex (SeaDex lists releases for only some of its parts, or its releases cover only some of a part's episodes), Not on SeaDex (none of its parts is listed; told apart as Outside your preferences or No public release where SeaDex does list releases the settings rule out), or Match needs review (its AniList match is not confirmed, so nothing else is said of it). Whether an upgrade is available is told beside it, as a season Partially on SeaDex can have one; scan history counts such a season as Upgrade available. A part has a status of its own in the same words, and can also read Alternative owned: the library holds one of its alternatives, which does not settle it. Release details read each one more precisely, as Ownership unconfirmed or Episodes missing where the short reading says less.
 _Avoid_: verdict, quality, standing, status (alone, when the scan's stored value is meant)
 
 **Title status**:
@@ -121,7 +131,7 @@ _Avoid_: route (alone, since it also names a server address), download path
 **Review**:
 The server's check of releases chosen for download before they are sent, which the user then confirms. It is one of two kinds, named by whoever asks for it and kept until the confirmation:
 - **Single review**: one release chosen in its release details. An explicit choice: an excluded release, one the library already holds, or one of an ignored season or part can still be sent, and its Usenet copy may be searched for and checked.
-- **Bulk review**: the wanted options Bulk download offers, one release per part, however many rows are checked. A release that is no longer a wanted option when it is checked or confirmed is blocked, and Usenet copies are only read as stored.
+- **Bulk review**: the wanted options Bulk download offers, one release per target, however many rows are checked. A release that is no longer a wanted option when it is checked or confirmed is blocked, and Usenet copies are only read as stored.
 
 _Avoid_: preflight (for the concept), batch
 

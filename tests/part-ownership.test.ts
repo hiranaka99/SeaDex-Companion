@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { groupKey } from '../shared/season-parts.js'
 import {
   partOwnership,
+  type Stretch,
   seasonHoldings,
   type PartHoldings,
   type PartListing,
@@ -261,6 +263,124 @@ test("a season's only part is the whole season, and takes the season's files and
     [{ episodeCount: 2, episodeNumbers: [1, 2] }],
   )
   assert.deepEqual(holdings, [
-    { files, episodeNumbers: [1, 2], wholeSeason: true, named: ['Best'], partial: ['Best'], size: 999 },
+    {
+      files,
+      episodeNumbers: [1, 2],
+      episodes: [1, 2],
+      episodesByGroup: new Map([['best', new Set([1, 2])]]),
+      sizesByEpisode: new Map([
+        [1, 100],
+        [2, 200],
+      ]),
+      wholeSeason: true,
+      named: ['Best'],
+      partial: ['Best'],
+      size: 999,
+    },
   ])
+})
+
+// Black Clover's shape, four episodes long: the best release covers episodes 1–2, the alternative all four.
+const FIRST = [gb(1), gb(1.1)]
+const WHOLE = [gb(0.5), gb(0.6), gb(0.7), gb(0.8)]
+const firstBest = release('Knights', FIRST)
+const wholeAlt = release('Whole', WHOLE, { is_best: false })
+const COVERED = new Map([
+  [firstBest, new Set([1, 2])],
+  [wholeAlt, new Set([1, 2, 3, 4])],
+])
+/** The stretches as the pick gives them: the best release leads 1–2, and the alternative stands in as best past them. */
+const STRETCHES: Stretch[] = [
+  { episodes: [1, 2], target: firstBest, replacedUnreachable: false, isBest: c => c === firstBest, dormant: false },
+  { episodes: [3, 4], target: wholeAlt, replacedUnreachable: false, isBest: c => c === wholeAlt, dormant: false },
+]
+
+function mixedOwnership(
+  byGroup: Record<string, number[]>,
+  {
+    files,
+    rule,
+    stretches = STRETCHES,
+  }: { files?: LocalFile[]; rule?: Partial<SettlementRule>; stretches?: Stretch[] } = {},
+) {
+  return partOwnership(
+    {
+      wholeSeason: true,
+      episodes: [1, 2, 3, 4],
+      episodesByGroup: new Map(Object.entries(byGroup).map(([group, held]) => [groupKey(group), new Set(held)])),
+      named: Object.keys(byGroup).filter(group => byGroup[group].length === 4),
+      partial: Object.keys(byGroup),
+      size: 0,
+      ...(files ? { files } : {}),
+    },
+    {
+      target: firstBest,
+      alternatives: [wholeAlt],
+      blocked: false,
+      replacedUnreachable: false,
+      isBest: candidate => Boolean(candidate.is_best),
+      covered: candidate => COVERED.get(candidate),
+      stretches,
+    },
+    { ...DEFAULT_RULE, ...rule },
+  )
+}
+
+test('a release covering a stretch of the part is held when the library holds every episode it covers', () => {
+  const owned = mixedOwnership({ Knights: [1, 2], Whole: [3, 4] })
+  assert.deepEqual([owned.ownership(firstBest), owned.ownership(wholeAlt)], ['named', 'partial'])
+  assert.equal(owned.settled, true)
+})
+
+test('the alternative held for the best release’s episodes leaves the part unsettled', () => {
+  assert.equal(mixedOwnership({ Whole: [1, 2, 3, 4] }).settled, false)
+  assert.equal(mixedOwnership({ Knights: [1, 2], Other: [3, 4] }).settled, false)
+  assert.equal(mixedOwnership({ Knights: [1], Whole: [2, 3, 4] }).settled, false)
+})
+
+test('the alternative settles the best release’s episodes too when alternatives are accepted', () => {
+  assert.equal(mixedOwnership({ Whole: [1, 2, 3, 4] }, { rule: { acceptAlternatives: true } }).settled, true)
+})
+
+test('in strict mode each episode is settled by its own stretch’s target only', () => {
+  const strictly = { rule: { strict: true } }
+  assert.equal(mixedOwnership({ Knights: [1, 2], Whole: [3, 4] }, strictly).settled, true)
+  const otherLead = STRETCHES.map(stretch => (stretch.episodes[0] === 3 ? { ...stretch, target: otherBest } : stretch))
+  assert.equal(mixedOwnership({ Knights: [1, 2], Whole: [3, 4] }, { ...strictly, stretches: otherLead }).settled, false)
+})
+
+test('episodes no allowed release covers are not held against the part, unless nothing else is settled', () => {
+  const dormant = STRETCHES.map(stretch =>
+    stretch.episodes[0] === 1 ? { ...stretch, target: undefined, dormant: true } : stretch,
+  )
+  assert.equal(mixedOwnership({ Whole: [3, 4] }, { stretches: dormant }).settled, true)
+  assert.equal(mixedOwnership({}, { stretches: dormant }).settled, false)
+})
+
+test('files matching a stretch release byte for byte verify it, though other files fill the rest of the part', () => {
+  const files: LocalFile[] = [
+    ...FIRST.map((size, index) => ({ size, episodes: [index + 1], group: 'Knights' })),
+    ...WHOLE.slice(2).map((size, index) => ({ size, episodes: [index + 3], group: 'Whole' })),
+  ]
+  const owned = mixedOwnership({ Knights: [1, 2], Whole: [3, 4] }, { files })
+  assert.equal(owned.ownership(firstBest), 'verified')
+  assert.equal(owned.settled, true)
+})
+
+test('without groups named per episode, each release is judged on the whole part as before', () => {
+  const owned = partOwnership(
+    { wholeSeason: true, episodes: [1, 2, 3, 4], named: ['Knights', 'Whole'], partial: ['Knights', 'Whole'], size: 0 },
+    {
+      target: firstBest,
+      alternatives: [wholeAlt],
+      blocked: false,
+      replacedUnreachable: false,
+      isBest: candidate => Boolean(candidate.is_best),
+      covered: candidate => COVERED.get(candidate),
+      stretches: STRETCHES,
+    },
+    DEFAULT_RULE,
+  )
+  assert.deepEqual([owned.ownership(firstBest), owned.ownership(wholeAlt)], ['named', 'named'])
+  assert.equal(owned.settled, true)
 })

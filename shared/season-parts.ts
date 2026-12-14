@@ -45,7 +45,7 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
   outcome: PartOutcome
   /** The part's SeaDex page; absent when SeaDex has no entry for it. */
   url?: string
-  /** The library holds a release that settles the part. */
+  /** The library holds releases that together settle the part. */
   settled: boolean
   /** The user ignored the part for bulk download, notifications and upgrade tags. */
   ignored: boolean
@@ -63,6 +63,8 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
    * names groups per episode, otherwise the season's groups.
    */
   partialHolders: string[]
+  /** The part's episodes none of its listed releases covers. */
+  uncoveredEpisodes: number[]
   /** Whether the library's files of the part are named after this group, as `holders` says. */
   holds(group: string): boolean
   /** The part's releases, each with its position in the season's list. */
@@ -96,6 +98,7 @@ function partView<R extends PartRelease>(
     notes: record.notes,
     holders,
     partialHolders: (perPart ? record.partial_holders : season.have) || [],
+    uncoveredEpisodes: record.uncovered_episodes || [],
     holds: group => holders.some(held => sameGroup(held, group)),
     releases,
   }

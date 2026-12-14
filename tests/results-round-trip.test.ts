@@ -13,7 +13,9 @@ import type {
 } from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
 import { RESULTS_FILE } from '../server/paths.js'
-import { assessTitle } from '../server/assessment.js'
+import { assessTitle } from './support/assessment.js'
+import { seasonParts } from '../shared/season-parts.js'
+import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { replayFixtureCase, seadexCases } from './support/seadex-replay.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
@@ -53,20 +55,26 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   torrent_files: 'scan',
   private_sources: 'scan',
   target: 'scan',
+  episode_selection: 'scan',
   ownership: 'scan',
   excluded_by: 'scan',
   whole_release: 'scan',
   excluded_kind: 'scan',
   episode_misfit: 'scan',
 }
-const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan'> = { url: 'scan', local_size: 'scan', notes: 'scan' }
+const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan'> = {
+  url: 'scan',
+  local_size: 'scan',
+  notes: 'scan',
+  uncovered_episodes: 'scan',
+}
 const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan' }
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
 const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }
 
 /**
- * A title of a second Sonarr instance with scene titles, a missing episode in season 1, and season 2 matched by hand to
- * an AniList entry AniList does not know, which leaves it unmatched.
+ * A second Sonarr instance with scene titles, a release short of two episodes in season 1, and season 2
+ * matched by hand to an unknown AniList entry, which leaves it unmatched.
  */
 function instanceTitle(): ResultItem[] {
   const season = (count: number) => ({
@@ -76,6 +84,7 @@ function instanceTitle(): ResultItem[] {
     episode_numbers: Array.from({ length: count }, (_, index) => index + 1),
     missing_episode_count: 1,
   })
+  const covered = season(10).episode_numbers
   return assessTitle({
     item: {
       arr: 'Sonarr',
@@ -84,15 +93,47 @@ function instanceTitle(): ResultItem[] {
       id: 7,
       title: 'Show',
       alternate_titles: [{ title: 'Show Scene', season: null }],
-      seasons: { 1: season(12), 2: season(12) },
+      seasons: {
+        1: { ...season(12), groups: ['Short'], groups_by_episode: { Short: covered } },
+        2: season(12),
+      },
     },
     chain: [{ season: 1, id: 100, ids: [100], episodeCount: 12, parts: [{ id: 100, episodeCount: 12 }] }],
     matches: new Map([[2, { entry: null, ids: [999] }]]),
-    catalog: new Map([[100, seadexEntry([])]]),
+    catalog: new Map([
+      [
+        100,
+        seadexEntry([
+          {
+            releaseGroup: 'Short',
+            tracker: 'Nyaa',
+            quality: '1080p',
+            tags: [],
+            size: 1000,
+            file_count: 10,
+            info_hashes: ['a'.repeat(40)],
+            is_best: true,
+            source_files: covered.map(number => ({
+              name: `Show.S01E${String(number).padStart(2, '0')}.mkv`,
+              length: 100,
+            })),
+          },
+        ]),
+      ],
+    ]),
     libraryKey: 'Sonarr-sonarr-4k:item7',
     arrUrl: null,
   })
 }
+
+test('episodes past every release leave a settled season partially on SeaDex without an upgrade', () => {
+  const [result] = instanceTitle()
+  const [part] = seasonParts(result)
+  assert.deepEqual(part.uncoveredEpisodes, [11, 12])
+  assert.equal(part.settled, true)
+  assert.equal(seasonStatus(result).kind, 'partial')
+  assert.equal(upgradeAvailable(result), false)
+})
 
 /** Each scanned title's results, as a scan adds them: every case of every saved SeaDex fixture, and `instanceTitle`. */
 async function scannedTitles(): Promise<ResultItem[][]> {
