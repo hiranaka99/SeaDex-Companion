@@ -24,6 +24,7 @@ export const AUTOMATION_FIELDS = [
   'arr_tag_upgrade',
   'arr_tag_unlisted',
   'arr_tag_review',
+  'arr_unmonitor_best_owned',
   'arr_instances',
 ] as const satisfies readonly (keyof ConfigDraft)[]
 
@@ -76,7 +77,7 @@ function RemoveTags({ removing, onRemove }: { removing: boolean; onRemove: () =>
   )
 }
 
-/** Scheduled scans, status tags in Sonarr and Radarr, and the webhooks that start scans. */
+/** Scheduled scans, what a scan writes to Sonarr and Radarr afterwards, and the webhooks that start scans. */
 function AutomationPanel({
   base,
   active,
@@ -134,6 +135,15 @@ function AutomationPanel({
           </div>
         )}
         <RemoveTags removing={removingTags} onRemove={onRemoveTags} />
+      </div>
+      <div className="border-t border-line pt-6">
+        <ToggleRow
+          id="arr-unmonitor-best"
+          label="Unmonitor Best owned seasons in Sonarr"
+          hint="Starting with the next scan, each Sonarr season that is Best owned and has a file for every episode is unmonitored, so Sonarr stops replacing its release. Seasons you mark Ignored and specials stay monitored; a season you monitor again is unmonitored at the next scan. Turning this off monitors nothing again."
+          checked={!!draft.arr_unmonitor_best_owned}
+          onChange={checked => set('arr_unmonitor_best_owned', checked)}
+        />
       </div>
       <div className="border-t border-line pt-6">
         <h3 className={subheading}>Incoming webhooks</h3>

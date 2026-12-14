@@ -21,6 +21,7 @@ SeaDex Companion compares your **Sonarr** and **Radarr** anime libraries with th
 - Follow downloads until Sonarr or Radarr imports them, and see why when they don't.
 - Scan several Sonarr and Radarr instances on a schedule or through webhooks, limited to your anime.
 - Get optional Discord notifications and Sonarr/Radarr status tags.
+- Optionally unmonitor Best owned seasons in Sonarr, so Sonarr stops replacing your best releases.
 
 The [user guide](docs/user-guide.md) explains every feature in detail.
 
@@ -83,6 +84,17 @@ To scan titles as soon as they are added or imported, add a webhook connection i
 
 Enable **On Series Add** / **On Movie Added**, **On File Import**, and **On File Upgrade**. Additional instances have their own addresses under **Configuration → Automation**. Keep a scheduled scan as well, so changed SeaDex recommendations are picked up.
 
+### Keep Sonarr from replacing your best releases
+
+Sonarr keeps a season monitored after you have its best release, and its RSS sync can replace it with a release your quality profile scores higher. Turn on **Unmonitor Best owned seasons in Sonarr** under **Configuration → Automation** (off by default) to stop this. From the next scan on, every scan unmonitors each season it scanned, and its episodes, when:
+
+- the season reads **Best owned** in its release details;
+- you have not ignored it;
+- it is not the season of specials;
+- every episode Sonarr lists for it has a file, including unaired ones.
+
+The series stays monitored, so new seasons are still picked up. Every change is named in the Server log. If you monitor such a season again in Sonarr, the next scan unmonitors it again; to keep a Best owned season monitored, ignore it in SeaDex Companion instead. SeaDex Companion never monitors anything again, including when you turn the setting off, and releases you send from it still import into unmonitored seasons.
+
 ## Updating and backups
 
 Back up the whole `seadex-data` volume before upgrading or moving hosts. Its encryption key and data belong together, or your saved credentials become unusable.
@@ -106,7 +118,7 @@ With `docker run`, pull the new image, remove the old container, and run the ins
 - Use a unique administrator password and keep the container and host patched.
 - Do not give untrusted users administrator access: integration URLs can reach private services on the application's network.
 - Keep the `seadex-data` volume and its backups private. They hold your credentials and Usenet indexer data.
-- SeaDex Companion only changes Sonarr and Radarr when you enable status tags, and then only those tags.
+- SeaDex Companion only changes Sonarr and Radarr when you enable status tags or unmonitoring Best owned seasons, and then only those tags and the monitoring of those seasons and their episodes.
 
 ## Support and license
 

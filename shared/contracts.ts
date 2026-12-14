@@ -367,6 +367,11 @@ export interface Config {
   arr_tag_upgrade: string
   arr_tag_unlisted: string
   arr_tag_review: string
+  /**
+   * Unmonitor in Sonarr each season a scan finds Best owned, not Ignored and with a file for every episode, so Sonarr
+   * stops searching for a release to replace it. Never monitors anything again.
+   */
+  arr_unmonitor_best_owned: boolean
   qbittorrent_url: string
   qbittorrent_user: string
   qbittorrent_pass: string

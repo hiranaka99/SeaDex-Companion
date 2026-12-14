@@ -100,7 +100,7 @@ Season corrections affect only that season. Choose **Use automatic match** to re
 
 ### Exclude seasons from upgrades
 
-You can ignore individual seasons or cours for bulk downloads. Ignored seasons are left out of bulk review, are not announced on Discord, and get no upgrade tag in Sonarr or Radarr. The library still shows them as upgradable, and you can still download one of their releases from its release details.
+You can ignore individual seasons or cours for bulk downloads. Ignored seasons are left out of bulk review, are not announced on Discord, get no upgrade tag in Sonarr or Radarr, and are never unmonitored in Sonarr. The library still shows them as upgradable, and you can still download one of their releases from its release details.
 
 ### Releases that don't fit your episode order
 
@@ -304,6 +304,19 @@ Add a Discord webhook under **Configuration** to receive upgrade notifications. 
 A title carries at most one of these tags, and titles in any other state carry none. You can rename each tag, or leave a name empty to skip that status. Only these tags are ever added or removed; your own tags and everything else in Sonarr and Radarr stay untouched. Seasons you excluded from upgrades do not make a title upgradable.
 
 Turning the setting off leaves existing tags in place. Use **Remove these tags from all titles** to clear them.
+
+### Unmonitor Best owned seasons in Sonarr
+
+Sonarr keeps a season monitored after you have its best release, and its RSS sync can grab a release its own quality profile scores higher and replace yours. **Unmonitor Best owned seasons in Sonarr** under **Configuration → Automation** is off by default. When you enable it, every scan from then on unmonitors each Sonarr season it scanned that meets all of these:
+
+- the release details read the season **Best owned** (not **Ownership unconfirmed** or **Episodes missing**, and its match is confirmed);
+- you have not ignored it;
+- it is not Sonarr's season of specials;
+- every episode Sonarr lists for it has a file, including episodes that have not aired yet, so a season still airing stays monitored.
+
+Unmonitoring a season in Sonarr also unmonitors its episodes, so Sonarr stops grabbing releases for them. The series itself stays monitored, so new seasons are still picked up. Seasons that are already unmonitored are left alone. Each season unmonitored is named in the Server log with its instance, so you can monitor it again by hand.
+
+A season you monitor again in Sonarr is unmonitored again at the next scan while it still qualifies. To keep a Best owned season monitored, ignore it in SeaDex Companion. SeaDex Companion never monitors anything again: not when SeaDex lists a newer best release, and not when you turn the setting off. Releases you send from SeaDex Companion still import into unmonitored seasons.
 
 ## Reviewing release changes
 

@@ -60,7 +60,11 @@ for (const version of [4, 5]) {
             seasonType: 'dvd',
             seasons: [
               { seasonNumber: 0, statistics: { sizeOnDisk: 0 } },
-              { seasonNumber: 1, statistics: { sizeOnDisk: 300 } },
+              {
+                seasonNumber: 1,
+                monitored: true,
+                statistics: { sizeOnDisk: 300, episodeFileCount: 1, totalEpisodeCount: 2 },
+              },
               { seasonNumber: 2, statistics: { sizeOnDisk: 0 } },
             ],
           },
@@ -142,6 +146,8 @@ for (const version of [4, 5]) {
               groups_by_episode: { IK: [1] },
               sizes_by_episode: { 1: 300 },
               files: [{ size: 300, episodes: [1], group: 'IK' }],
+              monitored: true,
+              every_episode_has_file: false,
             },
           },
         },
@@ -360,6 +366,8 @@ test('episode files come inline with the episodes, and only a series with some l
       { size: 600, episodes: [1, 2], group: 'IK' },
       { size: 250, episodes: [3], group: 'Yameii' },
     ],
+    monitored: false,
+    every_episode_has_file: false,
   })
   for (const omitted of [(episode: { episodeNumber: number }) => episode.episodeNumber !== 3, () => false]) {
     const fallback = await load(omitted)

@@ -16,6 +16,7 @@ import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from '.
 import { autoNotifyNew } from './notifications.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { syncArrTags } from './arr-tags.js'
+import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
 import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf } from '../shared/arr-instances.js'
@@ -242,6 +243,8 @@ export interface ScanDependencies {
   onScanFinished?: (config: Config, results: ResultItem[]) => void
   /** Writes status tags back to Sonarr and Radarr when that is enabled; the first of the Sonarr and Radarr writers. */
   syncArrTags?: typeof syncArrTags
+  /** Unmonitors Best owned Sonarr seasons when that is enabled; written after the status tags. */
+  unmonitorBestOwned?: typeof unmonitorBestOwned
   /** Lets finished downloads learn from the new results whether they were imported. */
   settleImports?: typeof settleImports
   recordScanHistory?: typeof recordScanHistory
@@ -267,6 +270,7 @@ export function createScanService(overrides: ScanDependencies = {}) {
     onScanFinished: (config: Config, results: ResultItem[]) =>
       usenetRuntime().resultsChanged(config, results, readLedger(), 'scan finished'),
     syncArrTags,
+    unmonitorBestOwned,
     settleImports,
     ...overrides,
     loadLibrary: overrides.localItems
@@ -480,7 +484,10 @@ async function performScan(
     // The Sonarr and Radarr writes and the notifications run together and go on after the scan unlocks. Each writer
     // logs its own failure. The writers run one after the other, in this order, so no two writes overlap.
     const arrWritten = runArrWriters(
-      [{ name: 'Status tags', write: dependencies.syncArrTags }],
+      [
+        { name: 'Status tags', write: dependencies.syncArrTags },
+        { name: 'Monitoring changes', write: dependencies.unmonitorBestOwned },
+      ],
       config,
       { items, outOfScope: loaded.outOfScope, results: committed, sourceErrors, tags: loaded.tags },
       signal,

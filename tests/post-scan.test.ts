@@ -29,6 +29,7 @@ function scanFixture(overrides: ScanDependencies) {
     onScanFinished: () => {},
     settleImports: () => 0,
     syncArrTags: async () => {},
+    unmonitorBestOwned: async () => {},
     autoNotifyNew: async () => 0,
     recordScanHistory: async (comparison, at, _file, trigger, metadata) =>
       buildScanHistoryEntry(comparison, at, trigger, metadata),
@@ -234,6 +235,91 @@ test('a scan cancelled while the last one writes its status tags writes and send
     firstTags.resolve()
     await scanCoordinator().postScanSettled()
     assert.deepEqual(calls, ['tags', 'notifications'], 'Only the first scan wrote tags and sent notifications')
+  }))
+
+test('monitoring changes are written after the status tags, and the next scan waits for them', () =>
+  withScanState(async () => {
+    const tags = deferred()
+    const firstMonitoring = deferred()
+    const events: string[] = []
+    let scans = 0
+    const service = scanFixture({
+      syncArrTags: async (_config, input) => {
+        const scan = ++scans
+        events.push(`tags ${scan}`)
+        if (scan === 1) await tags.promise
+        events.push(`tags ${scan} done`)
+        assert.deepEqual(input.items, items)
+      },
+      unmonitorBestOwned: async (_config, input) => {
+        events.push(`monitoring ${scans}`)
+        assert.deepEqual(input.items, items, 'The writer is handed what the scan loaded')
+        assert.equal(input.results.length, 1, 'and its committed results')
+        if (scans === 1) await firstMonitoring.promise
+        events.push(`monitoring ${scans} done`)
+      },
+    })
+    await service.run(DEFAULT_CONFIG)
+    await idle()
+    assert.deepEqual(events, ['tags 1'], 'Nothing is unmonitored while the status tags are written')
+    tags.resolve()
+    await idle()
+    assert.deepEqual(events, ['tags 1', 'tags 1 done', 'monitoring 1'])
+    const second = service.run(DEFAULT_CONFIG)
+    await idle()
+    assert.deepEqual(events.slice(3), [], 'The next scan writes nothing before the last one is done unmonitoring')
+    firstMonitoring.resolve()
+    await second
+    await scanCoordinator().postScanSettled()
+    assert.deepEqual(events.slice(3), [
+      'monitoring 1 done',
+      'tags 2',
+      'tags 2 done',
+      'monitoring 2',
+      'monitoring 2 done',
+    ])
+  }))
+
+test('a failed monitoring change leaves the status tags and notifications done, and a cancelled scan writes none', () =>
+  withScanState(async () => {
+    const done: string[] = []
+    await scanFixture({
+      syncArrTags: async () => {
+        done.push('tags')
+      },
+      unmonitorBestOwned: async () => {
+        throw new Error('Sonarr rejected it')
+      },
+      autoNotifyNew: async () => {
+        done.push('notifications')
+        return 0
+      },
+    }).run(DEFAULT_CONFIG)
+    await scanCoordinator().postScanSettled()
+    assert.deepEqual(done.sort(), ['notifications', 'tags'])
+    assert.ok(
+      recentLog().lines.some(line => line.includes('Monitoring changes could not be written: Sonarr rejected it')),
+    )
+
+    const tags = deferred()
+    const unmonitored: number[] = []
+    let scans = 0
+    const service = scanFixture({
+      syncArrTags: async () => {
+        if (++scans === 1) await tags.promise
+      },
+      unmonitorBestOwned: async () => {
+        unmonitored.push(scans)
+      },
+    })
+    await service.run(DEFAULT_CONFIG)
+    const second = service.run(DEFAULT_CONFIG)
+    await idle()
+    assert.equal(scanCoordinator().cancel(), true)
+    await second
+    tags.resolve()
+    await scanCoordinator().postScanSettled()
+    assert.deepEqual(unmonitored, [1], 'Only the scan that was not cancelled unmonitored anything')
   }))
 
 test('Discord messages are spaced out, with no pause after the last one', async () => {
