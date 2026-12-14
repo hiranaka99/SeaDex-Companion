@@ -35,14 +35,17 @@ export function buildScanHistoryEntry(
     season: result.season || 0,
     best_group: result.best_group || null,
   })
-  for (const { current: result, previous: old, releaseChanges, regression } of comparison.seasons) {
+  for (const { current: result, previous: old, releaseChanges, regression, endedIgnores } of comparison.seasons) {
     const to = seasonHistoryStatus(result)
     if (!old) {
-      changes.push({ type: 'new', ...describe(result), details: describeResultChange(null, result), from: null, to })
+      const details = [...endedIgnores, ...describeResultChange(null, result)]
+      changes.push({ type: 'new', ...describe(result), details, from: null, to })
       continue
     }
     const from = seasonHistoryStatus(old)
-    if (from === to && (old.best_group || '') === (result.best_group || '') && !releaseChanges.length) continue
+    const unchanged = from === to && (old.best_group || '') === (result.best_group || '') && !releaseChanges.length
+    // An ignore that ended is recorded although nothing else about the season changed.
+    if (unchanged && !endedIgnores.length) continue
     const type = regression
       ? 'regression'
       : from !== 'upgrade' && to === 'upgrade'
@@ -51,11 +54,14 @@ export function buildScanHistoryEntry(
           ? 'resolved'
           : 'changed'
     const listed = regression ? [regression] : releaseChanges
-    const details = listed.length
-      ? listed.map(change => change.description)
-      : type === 'resolved'
-        ? []
-        : describeResultChange(old, result)
+    const details = [
+      ...endedIgnores,
+      ...(listed.length
+        ? listed.map(change => change.description)
+        : type === 'resolved' || unchanged
+          ? []
+          : describeResultChange(old, result)),
+    ]
     changes.push({
       type,
       ...describe(result),

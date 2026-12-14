@@ -5,7 +5,7 @@ import { stampedFile } from './file-version.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import type { LocalItem, ResultItem } from './types.js'
 import type { IgnoreKind } from '../shared/contracts.js'
-import { parseIgnoreTargets, type IgnoredTarget } from '../shared/ignore-targets.js'
+import { parseIgnoreTargets, sameIgnoreTargets, type IgnoredTarget } from '../shared/ignore-targets.js'
 
 export interface UserRules {
   mappings: Record<string, number>
@@ -96,11 +96,19 @@ export function saveUserRules(rules: UserRules, file = USER_RULES_FILE): Promise
  * read returns. A failed write rejects and leaves the previous rules.
  */
 function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RULES_FILE): Promise<void> {
+  return changeUserRulesFor(rules => ({ rules: change(rules), result: undefined }), file)
+}
+
+/** `changeUserRules` for a change that also answers a result, which the returned promise resolves with. */
+function changeUserRulesFor<Result>(
+  change: (rules: UserRules) => { rules: UserRules; result: Result },
+  file = USER_RULES_FILE,
+): Promise<Result> {
   return changeStampedFile(
     rulesFiles,
     file,
     current => {
-      const rules = change(current)
+      const { rules, result } = change(current)
       const exclusions = [...new Set(rules.exclusions)].sort()
       const ignoreTargets = keptIgnoreTargets(exclusions, rules.ignore_targets)
       const value: UserRules = {
@@ -109,7 +117,7 @@ function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RU
         exclusions,
         ...(ignoreTargets ? { ignore_targets: ignoreTargets } : {}),
       }
-      return { value, result: undefined }
+      return { value, result }
     },
     { pretty: true, mode: 0o600 },
   )
@@ -170,6 +178,62 @@ export function ignoreRuleOf(
   const kind = ruleKind(rules, key)
   if (!kind) return null
   return kind === 'always' ? { kind } : { kind, targets: rules.ignore_targets![key] }
+}
+
+/** An ignore that lasts until its targets change, on a season (`part` is `''`) or one of its parts. */
+export interface TargetIgnore {
+  ruleKey: string
+  part: string
+  /** The targets it was set against. */
+  targets: IgnoredTarget[]
+}
+
+/**
+ * The ignores on a season and its parts that last until their targets change, also those on parts the season no
+ * longer has, in rule-key order.
+ */
+export function targetIgnoresOf(rules: UserRules, libraryKey: string, season: number | null): TargetIgnore[] {
+  const seasonKey = exclusionRuleKey(libraryKey, season, '')
+  const prefix = seasonKey.slice(0, -1)
+  return Object.entries(rules.ignore_targets ?? {})
+    .filter(([key]) => key.startsWith(prefix) && ignoreRuleSet(rules).has(key))
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([ruleKey, targets]) => ({
+      ruleKey,
+      part: ruleKey === seasonKey ? '' : ruleKey.slice(prefix.length),
+      targets,
+    }))
+}
+
+/**
+ * Ends the ignores that a scan found other targets for: each rule that still lasts until its targets change and whose
+ * stored targets still differ from the targets given for it, so a rule switched or set again meanwhile is kept.
+ * Resolves with the keys of the rules it ended; a failed write rejects and keeps every rule.
+ */
+export function endTargetIgnores(
+  lapsed: readonly { ruleKey: string; targets: readonly IgnoredTarget[] }[],
+  file = USER_RULES_FILE,
+): Promise<string[]> {
+  if (!lapsed.length) return Promise.resolve([])
+  return changeUserRulesFor(rules => {
+    const ended = lapsed
+      .filter(({ ruleKey, targets }) => {
+        const stored = ruleKind(rules, ruleKey) === 'until_targets_change' ? rules.ignore_targets![ruleKey] : null
+        return stored !== null && !sameIgnoreTargets(stored, targets)
+      })
+      .map(({ ruleKey }) => ruleKey)
+    const endedKeys = new Set(ended)
+    const ignoreTargets = { ...rules.ignore_targets }
+    for (const key of ended) delete ignoreTargets[key]
+    return {
+      rules: {
+        ...rules,
+        exclusions: rules.exclusions.filter(key => !endedKeys.has(key)),
+        ignore_targets: ignoreTargets,
+      },
+      result: ended,
+    }
+  }, file)
 }
 
 /**
