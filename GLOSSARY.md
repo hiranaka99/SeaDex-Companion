@@ -81,8 +81,8 @@ A listed release that the release preferences, a private tracker Prowlarr cannot
 _Avoid_: ignored release
 
 **Ignored**:
-A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, although the library still shows that a better release exists, and a single review can still send one of its releases.
-_Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature)
+A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, and it no longer puts its title among the upgrades, although release details still show that a better release exists, and a single review can still send one of its releases. It is ignored either until the user restores it, or until its targets change: a scan that finds a different target for it than when it was ignored (a new best release, a replaced torrent, or release preferences that now pick another release) ends the ignore, and the season or part comes back as an upgrade and is announced again.
+_Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature), dismissed, snoozed
 
 **Covered episodes**:
 The episodes of a part that a listed release has: those its season scope holds. A release of a long series often covers only a stretch of the part (Black Clover's CloverKnights release covers episodes 1–51 of 170), and its covered episodes grow when a newer release replaces it on SeaDex.
@@ -111,11 +111,11 @@ A part of a season with an upgrade available where neither the season nor the pa
 _Avoid_: upgrade part, upgradable part
 
 **Season status**:
-How the library describes one season: Best owned, Upgrade available, Partially on SeaDex (SeaDex lists releases for only some of its parts, or its releases cover only some of a part's episodes), Not on SeaDex (none of its parts is listed; told apart as Outside your preferences or No public release where SeaDex does list releases the settings rule out), or Match needs review (its AniList match is not confirmed, so nothing else is said of it). Whether an upgrade is available is told beside it, as a season Partially on SeaDex can have one; scan history counts such a season as Upgrade available. A part has a status of its own in the same words, and can also read Alternative owned: the library holds one of its alternatives, which does not settle it. Release details read each one more precisely, as Ownership unconfirmed or Episodes missing where the short reading says less.
+How the library describes one season: Best owned, Upgrade available, Partially on SeaDex (SeaDex lists releases for only some of its parts, or its releases cover only some of a part's episodes), Not on SeaDex (none of its parts is listed; told apart as Outside your preferences or No public release where SeaDex does list releases the settings rule out), Match needs review (its AniList match is not confirmed, so nothing else is said of it), or Ignored (it would read Upgrade available, but the user ignored it; an ignored season without an upgrade reads as it otherwise would; a season whose only upgrades are in ignored parts reads as its other parts do, and Ignored when it has no other parts). Whether an upgrade is available is told beside it, as a season Partially on SeaDex can have one; scan history counts such a season as Upgrade available. A part has a status of its own in the same words, and can also read Alternative owned: the library holds one of its alternatives, which does not settle it. Release details read each one more precisely, as Ownership unconfirmed or Episodes missing where the short reading says less.
 _Avoid_: verdict, quality, standing, status (alone, when the scan's stored value is meant)
 
 **Title status**:
-How the library describes a title, from the statuses of its seasons: Match needs review when any season's match is unconfirmed, Partially on SeaDex when any season is, or when some seasons are on SeaDex and others are not, otherwise the status its seasons share, with Upgrade available when any of them has one.
+How the library describes a title, from the statuses of its seasons: Match needs review when any season's match is unconfirmed, Partially on SeaDex when any season is, or when some seasons are on SeaDex and others are not, otherwise the status its seasons share, with Upgrade available when any of them has one. Ignored seasons do not count: a title reads as its other seasons do, and Ignored when every season is.
 _Avoid_: card status, title state
 
 **Baseline scan**:
