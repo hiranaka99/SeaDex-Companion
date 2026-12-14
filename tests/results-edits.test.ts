@@ -83,13 +83,13 @@ test('ignoring a season shows at once, is busy until the server answers, and the
   const done = edits.send({ type: 'ignore', season: shown, part: '', ignored: true })
   assert.equal(results()[0].excluded, true, 'The rule shows before the server answers')
   assert.deepEqual(edits.getSnapshot().ignoring, { season: 'show', part: '' })
-  assert.deepEqual([last().name, last().args], ['setExclusion', ['Sonarr:show', 1, '', true]])
+  assert.deepEqual([last().name, last().args], ['setExclusion', ['Sonarr:show', 1, '', true, 'always']])
   assert.deepEqual(notices, [])
 
   last().answer({ ...ANSWERED, excluded: true })
   await done
   assert.equal(edits.getSnapshot().ignoring, null)
-  assert.deepEqual(notices, [{ message: 'S01 ignored for bulk downloads and notifications', tone: 'success' }])
+  assert.deepEqual(notices, [{ message: 'S01 ignored', tone: 'success' }])
 })
 
 test('an ignore rule the server refuses is taken back, and the notice says why', async () => {
@@ -109,7 +109,7 @@ test('an ignore rule the server refuses is taken back, and the notice says why',
   await done
   assert.equal(results()[0], shown, 'The results go back to what they were')
   assert.equal(edits.getSnapshot().ignoring, null)
-  assert.deepEqual(notices, [{ message: 'Could not update the exclusion: Rules could not be saved', tone: 'error' }])
+  assert.deepEqual(notices, [{ message: 'Could not update the ignore: Rules could not be saved', tone: 'error' }])
 })
 
 test('one ignore rule is on its way at a time; once it has answered, the next can be set', async () => {
@@ -129,15 +129,53 @@ test('one ignore rule is on its way at a time; once it has answered, the next ca
   assert.deepEqual(
     sent.map(request => request.args),
     [
-      ['Sonarr:show', 1, 'Cour 1', true],
+      ['Sonarr:show', 1, 'Cour 1', true, 'always'],
       ['Sonarr:show', 1, 'Cour 1', false],
     ],
   )
   assert.deepEqual(seen, [{ season: 'show', part: 'Cour 1' }, null, { season: 'show', part: 'Cour 1' }, null])
   assert.deepEqual(
     notices.map(notice => notice.message),
-    ['Cour 1 ignored for bulk downloads and notifications', 'Cour 1 restored for bulk downloads and notifications'],
+    ['Cour 1 ignored', 'Cour 1 restored'],
   )
+})
+
+test('an ignore until SeaDex changes shows its kind at once, and says so once the server answers', async () => {
+  const shown = season({ parts: [{ key: 'Cour 1' }, { key: 'Cour 2' }] })
+  const { edits, shown: results, last, notices } = library([shown])
+
+  const done = edits.send({
+    type: 'ignore',
+    season: shown,
+    part: 'Cour 1',
+    ignored: true,
+    kind: 'until_targets_change',
+  })
+  const part = results()[0].parts?.find(record => record.label === 'Cour 1')
+  assert.deepEqual([part?.ignored, part?.ignore_kind], [true, 'until_targets_change'], 'The kind shows at once')
+  assert.deepEqual(last().args, ['Sonarr:show', 1, 'Cour 1', true, 'until_targets_change'])
+  last().answer({ ...ANSWERED, excluded: true })
+  await done
+  assert.deepEqual(notices, [{ message: 'Cour 1 ignored until SeaDex changes', tone: 'success' }])
+})
+
+test('switching the kind of an ignore the server refuses takes the switch back', async () => {
+  const shown = season({ parts: [{ key: '' }] })
+  const ignored = { ...shown, excluded: true, ignore_kind: 'always' as const }
+  const { edits, shown: results, last, notices } = library([ignored])
+
+  const done = edits.send({ type: 'ignore', season: ignored, part: '', ignored: true, kind: 'until_targets_change' })
+  assert.equal(results()[0].ignore_kind, 'until_targets_change', 'The switch shows at once')
+  last().refuse(new Error('SeaDex lists no target for this to change, so it can only be ignored always'))
+  await done
+  assert.equal(results()[0], ignored, 'The ignore goes back to always')
+  assert.deepEqual(notices, [
+    {
+      message:
+        'Could not update the ignore: SeaDex lists no target for this to change, so it can only be ignored always',
+      tone: 'error',
+    },
+  ])
 })
 
 test('a season saved before results named their library item cannot be ignored, and sends nothing', async () => {

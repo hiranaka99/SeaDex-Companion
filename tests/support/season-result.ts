@@ -1,6 +1,6 @@
 // Season results for tests, built from the parts as the season-parts reader (shared/season-parts.ts) sees them.
 // Types only: the browser smoke test can import this module under Node's type stripping.
-import type { PartOutcome, PartRecord, ResultItem } from '../../shared/contracts.js'
+import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from '../../shared/contracts.js'
 
 /** A complete scan result for tests that only care about a few fields. */
 export function resultItem(fields: Partial<ResultItem>): ResultItem {
@@ -35,6 +35,8 @@ export interface PartFixture {
   url?: string
   settled?: boolean
   ignored?: boolean
+  /** The kind of ignore covering the part; read only with `ignored`. */
+  ignoreKind?: IgnoreKind
   /** Left out, the size is unknown; the unnamed part is sized as the season. */
   localSize?: number
   notes?: string
@@ -66,6 +68,7 @@ export function partRecord(part: PartFixture = {}, seasonSize?: number): PartRec
     ...(size === undefined ? {} : { local_size: size }),
     ...(part.notes ? { notes: part.notes } : {}),
     ignored: part.ignored ?? false,
+    ...(part.ignored && part.ignoreKind ? { ignore_kind: part.ignoreKind } : {}),
   }
 }
 
