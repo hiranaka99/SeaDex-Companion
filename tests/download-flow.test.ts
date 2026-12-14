@@ -21,7 +21,7 @@ import { resetQbRuntime } from '../server/qbittorrent.js'
 import { type ResultItem } from '../server/types.js'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { Readable } from 'node:stream'
+import { PassThrough, Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { downloadRoutes } from '../server/download-routes.js'
 
@@ -609,6 +609,57 @@ test('a rejected download-job route releases operation ownership for the next re
       )
     }
   } finally {
+    cleanup()
+  }
+})
+
+test('a send refused because another operation took the slot keeps its review usable', async () => {
+  const cleanup = installRouter({ calls: [] })
+  const gate = Promise.withResolvers<void>()
+  try {
+    const config = baseConfig()
+    const waiting = putPlan({
+      kind: 'single',
+      config_generation: currentGeneration(),
+      selections: [{ key: 'show-1', release: 0, protocol: 'torrent' }],
+      requires_whole_ack: false,
+      requires_space_ack: false,
+    })
+    // The send passes the first busy check, then waits for its body while a bulk job takes the operation slot.
+    const body = new PassThrough()
+    const request = body as unknown as IncomingMessage
+    request.method = 'POST'
+    const url = new URL('http://companion.test/api/download')
+    const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
+    const sent = Promise.resolve(route.handle({ request, response: {} as ServerResponse, url, params: [] }))
+    const results = [resultFixture([releaseFixture()], { key: 'show-2' })] as unknown as ResultItem[]
+    const bulk = putPlan({
+      kind: 'bulk',
+      config_generation: currentGeneration(),
+      selections: [{ key: 'show-2', release: 0, protocol: 'torrent' }],
+      requires_whole_ack: false,
+      requires_space_ack: false,
+    })
+    const real = downloadClients(config)
+    const held = {
+      ...real,
+      torrent: {
+        ...real.torrent,
+        submit: async () => {
+          await gate.promise
+          throw new Error('released')
+        },
+      },
+    }
+    const { completion } = await acceptDownloadPlan(config, consumePlan(bulk.id)!, undefined, results, held)
+    assert.equal(downloadJobs.active(), true)
+    body.end(JSON.stringify({ plan_id: waiting.id }))
+    await assert.rejects(sent, (error: HttpError) => error.status === 409)
+    assert.ok(consumePlan(waiting.id), 'the refused send did not burn its review')
+    gate.resolve()
+    await completion.catch(() => undefined)
+  } finally {
+    gate.resolve()
     cleanup()
   }
 })

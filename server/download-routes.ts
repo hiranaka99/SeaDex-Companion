@@ -138,9 +138,10 @@ export const downloadRoutes: Route[] = [
     const busy = 'Another download operation is already running'
     requireIdle(busy)
     const body = await readJson(request)
-    const plan = readPlan(body, 'single')
+    // The slot is claimed before the plan is burned, so a send refused as busy leaves its review usable.
     const release = claimOperation(busy)
     try {
+      const plan = readPlan(body, 'single')
       const config = readOnlyConfig()
       const { job, completion } = await acceptDownloadPlan(
         config,
@@ -166,9 +167,9 @@ export const downloadRoutes: Route[] = [
     const busy = 'Another bulk operation is already running'
     requireIdle(busy)
     const body = await readJson(request)
-    const plan = readPlan(body, 'bulk')
     const release = claimOperation(busy)
     try {
+      const plan = readPlan(body, 'bulk')
       const config = readOnlyConfig()
       const { job, completion } = await acceptDownloadPlan(
         config,
