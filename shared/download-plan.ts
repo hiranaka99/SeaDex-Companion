@@ -42,6 +42,7 @@ export interface RecommendationRelease extends EstimatableRelease {
   part?: string
   releaseGroup: string
   torrent_available: boolean
+  dual_audio?: boolean
   /** The download target the saved preferences pick for the part. */
   target?: boolean
   episode_selection?: EpisodeSelection
@@ -156,6 +157,8 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
  * The wanted parts of a season, each with the releases that may fetch it: what Bulk download fetches and what
  * notifications and upgrade tags announce. One eligibility policy for review, preflight validation, and
  * submission. A part stays wanted when nothing can fetch it yet; `torrent_available` says whether a torrent can.
+ * Options with a public torrent leave out those without one, but for a target that is the only one with dual audio:
+ * dropping it would offer only what a person who prefers dual audio did not ask for (ADR 0002).
  */
 export function wantedParts<R extends RecommendationRelease>(
   season: RecommendationSeason<R>,
@@ -178,7 +181,11 @@ export function wantedParts<R extends RecommendationRelease>(
         (left, right) => Number(leadsSelection(right.release)) - Number(leadsSelection(left.release)),
       )
       const available = options.filter(({ release }) => release.torrent_available && torrentHashes(release).length > 0)
-      return { part, options: available.length ? available : options, torrent_available: available.length > 0 }
+      const [lead] = options
+      const onlyDual =
+        leadsSelection(lead.release) && lead.release.dual_audio && !available.some(option => option.release.dual_audio)
+      const kept = available.length && onlyDual ? [lead, ...available] : available
+      return { part, options: kept.length ? kept : options, torrent_available: available.length > 0 }
     })
     .sort((a, b) =>
       a.part === b.part

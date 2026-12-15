@@ -2,7 +2,7 @@
 
 Three places decide which release leads a part, and they are meant to differ:
 
-- **The wanted parts** (`wantedParts` in `shared/download-plan.ts`: bulk download's options, the library's size estimate, notifications and upgrade tags) put the **target** first, and keep only the options a public torrent can fetch when any can.
+- **The wanted parts** (`wantedParts` in `shared/download-plan.ts`: bulk download's options, the library's size estimate, notifications and upgrade tags) put the **target** first, and keep only the options a public torrent can fetch when any can, beside a target that is the only one with dual audio.
 - **Release details** (`recommendedReleases` in `frontend/src/release-actions.ts`) leads with the target, or SeaDex's best release where the part has no target, and prefers one that can be sent.
 - **Bulk review's preselect** (`seed` in `frontend/src/bulk-review.ts`) chooses a lone option, or the target only when the release preferences differ from the defaults. Otherwise a row with several options waits for the person to choose, and the batch cannot start until they do.
 
@@ -14,7 +14,7 @@ All three agree that the target leads. They differ in what they are allowed to d
 
 **The size estimate and the wanted parts count the target** because they need one number per wanted target before any choice is made. Under default preferences the target is the largest best release, so the estimate is an upper bound on what bulk download would fetch.
 
-**Bulk download prefers a public torrent.** The wanted parts drop a target that has no public torrent when another offered release has one: "Bulk download offers these releases where a season has no public release" (`docs/user-guide.md`). Release details still leads with the target, which a single click can fetch through Prowlarr or Usenet.
+**Bulk download prefers a public torrent, except to the only release with dual audio.** The wanted parts drop a target that has no public torrent when another offered release has one: "Bulk download offers these releases where a season has no public release" (`docs/user-guide.md`). A target that is the only offered release with dual audio stays, leading the public releases: a person who prefers dual audio would otherwise be given the very release that preference passes over, and holding that best release would then settle the part. Release details still leads with the target, which a single click can fetch through Prowlarr or Usenet.
 
 ## Considered options
 

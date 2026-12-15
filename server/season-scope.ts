@@ -35,7 +35,7 @@ import {
  * and the next full scan is a baseline.
  * - Version 9 targets an accepted alternative smaller than the best release when the smallest release is preferred, a
  *   dual-audio alternative when dual audio is preferred and no best release has it, and an alternative in place of an
- *   unreachable target when the preferences rule out every best release that can be fetched; version 8 kept the best.
+ *   unreachable target when no best release that can be fetched is eligible; version 8 kept the best.
  * - Version 8 judges a release's ownership on its covered episodes and settles a part episode by episode, so several
  *   releases can settle it between them, and a part whose releases cover only some of its episodes is partly listed;
  *   version 7 judged every release on all of the part's episodes.

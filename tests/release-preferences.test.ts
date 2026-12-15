@@ -316,6 +316,21 @@ test('a dual-audio release becomes the target whenever one is listed', () => {
   )
 })
 
+test('bulk download offers a private dual-audio target beside a public best release without dual audio', () => {
+  const options = (preferences: ReleasePreferences, dub: Partial<ReleaseCandidate>) =>
+    wantedParts(assess([remux, { ...dualAlt, ...dub }], preferences, undefined, 'private')).map(part =>
+      part.options.map(option => option.release.releaseGroup),
+    )
+  const hidden = { tracker: 'AB', info_hashes: ['<redacted>'] }
+  assert.deepEqual(options(prefs({ dual_audio: true }), hidden), [['Dub', 'Remux']], 'The target leads')
+  assert.deepEqual(options(prefs(), hidden), [['Remux']])
+  // Without dual audio to tell them apart, a release anyone can fetch is offered instead of a private target.
+  const partial = candidate('Partial', 2, { file_count: 10, source_files: remux.source_files!.slice(0, 10) })
+  assert.ok(
+    wantedParts(assess([privateBest, partial], prefs(), undefined, 'private')).every(part => part.options.length === 1),
+  )
+})
+
 test('a size limit excludes larger releases from the target and from bulk download', () => {
   const result = assess([remux, encode], prefs({ max_episode_gb: 4 }))
   assert.equal(result.status, 'upgrade')
