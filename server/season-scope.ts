@@ -33,6 +33,9 @@ import {
  * takes, and which of them is a part's target. Raise it with every change to those rules: the scan signs its results
  * with it, and results judged under an earlier version listed, selected or picked others, so they are not comparable
  * and the next full scan is a baseline.
+ * - Version 9 targets an accepted alternative smaller than the best release when the smallest release is preferred, a
+ *   dual-audio alternative when dual audio is preferred and no best release has it, and an alternative in place of an
+ *   unreachable target when the preferences rule out every best release that can be fetched; version 8 kept the best.
  * - Version 8 judges a release's ownership on its covered episodes and settles a part episode by episode, so several
  *   releases can settle it between them, and a part whose releases cover only some of its episodes is partly listed;
  *   version 7 judged every release on all of the part's episodes.
@@ -50,7 +53,7 @@ import {
  * - Version 2 looks each file up among Sonarr's episodes, where the results signed without a version counted
  *   episodes.
  */
-export const SEASON_SCOPE_VERSION = 8
+export const SEASON_SCOPE_VERSION = 9
 
 /**
  * The regular episodes a release numbers a season with: a release labelled by season is read in the target season,

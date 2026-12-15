@@ -305,8 +305,8 @@ test('a dual-audio release becomes the target whenever one is listed', () => {
     'Remux',
     'Without a dual-audio release the preference changes nothing',
   )
-  // An alternative is only reachable when alternatives are accepted.
-  assert.equal(targetOf(assess([remux, dualAlt], prefs({ dual_audio: true }))), 'Remux')
+  // An alternative is one too, whether or not alternatives are accepted.
+  assert.equal(targetOf(assess([remux, dualAlt], prefs({ dual_audio: true }))), 'Dub')
   const withAlternative = assess([remux, dualAlt], prefs({ dual_audio: true, accept_alternatives: true }))
   assert.equal(targetOf(withAlternative), 'Dub')
   assert.equal(

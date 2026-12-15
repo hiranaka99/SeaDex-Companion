@@ -73,6 +73,105 @@ test('the smallest release can be targeted instead, and an unknown size never wi
   assert.equal(target.releaseGroup, 'Encode')
 })
 
+test('an accepted alternative leads a larger best release when the smallest release is preferred', () => {
+  const remux = release('CRUCiBLE', 6)
+  const encode = release('YURASUKA', 1.2, { is_best: false })
+  const rows = (preferences: Partial<ReleasePreferences>) =>
+    marked([remux, encode], { settings: settings('private', preferences) })
+  assert.deepEqual(rows({ size: 'smallest', accept_alternatives: true }), [
+    ['alt', 'YURASUKA', true, undefined],
+    ['best', 'CRUCiBLE', false, undefined],
+  ])
+  assert.deepEqual(rows({ size: 'smallest' })[0], ['best', 'CRUCiBLE', true, undefined])
+})
+
+test('an accepted alternative leads a best release on size only as the smaller one', () => {
+  const target = (releases: ReleaseCandidate[], size: ReleasePreferences['size']) =>
+    pickedPart(pickWhole(releases, 12, { settings: settings('private', { size, accept_alternatives: true }) })).target
+      .releaseGroup
+  const alternative = (episodeGb: number) => release('Alt', episodeGb, { is_best: false })
+  assert.equal(target([release('Best', 2), alternative(6)], 'largest'), 'Best')
+  assert.equal(target([release('Best', 2), alternative(6)], 'smallest'), 'Best')
+  assert.equal(target([release('Best', 2), alternative(0)], 'smallest'), 'Best', 'An unknown size is not smaller')
+  // A public torrent comes before a smaller release without one, but being public makes no alternative smaller.
+  assert.equal(target([privateRelease('Best', 2), alternative(3)], 'smallest'), 'Best')
+  assert.equal(target([privateRelease('Best', 6), alternative(3)], 'smallest'), 'Alt')
+  assert.equal(target([release('Best', 6), privateRelease('Alt', 3, 'AB', { is_best: false })], 'smallest'), 'Best')
+})
+
+test('an alternative that is smaller for holding fewer episodes does not lead the best release', () => {
+  const target = (bestEpisodes: number, alternativeEpisodes: number) =>
+    pickedPart(
+      pickWhole(
+        [
+          release('Best', 6, { file_count: bestEpisodes }),
+          release('Alt', 1, { is_best: false, file_count: alternativeEpisodes }),
+        ],
+        12,
+        { settings: settings('private', { size: 'smallest', accept_alternatives: true }) },
+      ),
+    ).target.releaseGroup
+  assert.equal(target(12, 11), 'Best')
+  assert.equal(target(11, 4), 'Best')
+  assert.equal(target(11, 11), 'Alt', 'Neither holds the whole part, and the alternative holds as much of it')
+})
+
+test('holding the larger best release still settles the part a smaller alternative leads, except in strict mode', () => {
+  const releases = [release('Remux', 6), release('Encode', 1, { is_best: false })]
+  const settled = (strict: boolean) =>
+    pickedPart(
+      pickWhole(releases, 12, {
+        settings: settings('private', { size: 'smallest', accept_alternatives: true, strict }),
+        owned: ['Remux'],
+      }),
+    ).settled
+  assert.equal(settled(false), true)
+  assert.equal(settled(true), false)
+})
+
+test('preferring dual audio targets a dual-audio alternative where no best release has it, and holding it settles the part', () => {
+  const remux = release('Remux', 6)
+  const dub = release('Dub', 2, { is_best: false, dual_audio: true })
+  const rows = (releases: ReleaseCandidate[], preferences: Partial<ReleasePreferences> = {}) =>
+    marked(releases, { settings: settings('private', { dual_audio: true, ...preferences }) })
+  assert.deepEqual(rows([remux, dub]), [
+    ['alt', 'Dub', true, undefined],
+    ['best', 'Remux', false, undefined],
+  ])
+  const dualBest = release('DualBest', 1, { dual_audio: true })
+  assert.equal(rows([remux, dub, dualBest])[0][1], 'DualBest', 'A best release with dual audio comes first')
+  assert.equal(rows([remux, dub], { ignored_groups: ['Dub'] })[0][1], 'Remux', 'An ignored release is never targeted')
+  const settled = (owned: string, preferences: Partial<ReleasePreferences> = {}) =>
+    pickedPart(
+      pickWhole([remux, dub, release('Other', 1, { is_best: false })], 12, {
+        settings: settings('private', { dual_audio: true, ...preferences }),
+        owned: [owned],
+      }),
+    ).settled
+  assert.equal(settled('Dub'), true)
+  assert.equal(settled('Remux'), true, 'Any best release still counts')
+  assert.equal(settled('Other'), false, 'Another alternative does not')
+  assert.equal(settled('Remux', { strict: true }), false)
+})
+
+test('an alternative replaces an unreachable target when the preferences rule out every best release that can be fetched', () => {
+  const vault = privateRelease('Vault', 3, 'BeyondHD')
+  const remux = release('Remux', 6)
+  const mini = release('Mini', 1, { is_best: false })
+  for (const preferences of [{ max_episode_gb: 4 }, { ignored_groups: ['Remux'] }]) {
+    const options = { settings: settings('reachable', preferences, ['ab']) }
+    const rows = marked([vault, remux, mini], options)
+    assert.deepEqual(rows[0], ['alt', 'Mini', true, undefined])
+    assert.equal(rows.find(row => row[1] === 'Vault')?.[3], unreachableTrackerReason('BeyondHD'))
+    assert.equal(pickedPart(pickWhole([vault, remux, mini], 12, { ...options, owned: ['Mini'] })).settled, true)
+  }
+  assert.equal(
+    marked([vault, remux, mini], { settings: settings('reachable', {}, ['ab']) })[0][1],
+    'Remux',
+    'A best release that can be fetched comes before any alternative',
+  )
+})
+
 test('a size limit excludes the releases over it, and a movie has no per-episode limit', () => {
   const remux = release('Remux', 6)
   const encode = release('Encode', 1.5)

@@ -114,8 +114,6 @@ export interface Stretch {
   episodes: readonly number[]
   /** Their target among the releases covering them; absent when the preferences or the episode order exclude every one. */
   target?: ReleaseCandidate
-  /** The target took the place of a release on a tracker Prowlarr cannot reach. */
-  replacedUnreachable: boolean
   /** The release counts as best for these episodes: SeaDex marks it so, or none covering them is marked and it is the pick. */
   isBest(release: ReleaseCandidate): boolean
   /**
@@ -132,8 +130,6 @@ export interface PartListing {
   alternatives: ReleaseCandidate[]
   /** The release preferences or the episode order exclude every release of the part. */
   blocked: boolean
-  /** The target took the place of a release on a tracker Prowlarr cannot reach. */
-  replacedUnreachable: boolean
   /** The release is listed as one of SeaDex's best releases of the part. */
   isBest(release: ReleaseCandidate): boolean
   /** The release's covered episodes, where its season scope says which of the part's episodes it holds. */
@@ -230,13 +226,11 @@ export function partOwnership(holdings: PartHoldings, listing: PartListing, rule
   const candidates = [listing.target, ...listing.alternatives]
   const compare = releaseComparison()
   const same = listing.sameListing ?? ((left, right) => compare(left, right, true))
-  const settles = (release: ReleaseCandidate, lead: Pick<Stretch, 'target' | 'replacedUnreachable' | 'isBest'>) => {
-    if (rule.strict && lead.target) return same(release, lead.target)
-    return (
-      rule.acceptAlternatives ||
-      (lead.replacedUnreachable && !!lead.target && same(release, lead.target)) ||
-      candidates.some(listed => lead.isBest(listed) && same(listed, release))
-    )
+  const settles = (release: ReleaseCandidate, lead: Pick<Stretch, 'target' | 'isBest'>) => {
+    // The target settles its episodes whatever its kind, as an alternative can be the target without being accepted.
+    if (lead.target && same(release, lead.target)) return true
+    if (rule.strict && lead.target) return false
+    return rule.acceptAlternatives || candidates.some(listed => lead.isBest(listed) && same(listed, release))
   }
   const lead = { ...listing, target: listing.blocked ? undefined : listing.target }
   if (!holdings.episodesByGroup || !holdings.episodes?.length) {

@@ -87,7 +87,8 @@ export default function ReleasePreferencesEditor({
           Download target
         </h3>
         <p className="mt-1 mb-3 text-xs text-muted">
-          SeaDex often lists more than one best release for a season. Choose which one is offered for download.
+          SeaDex often lists more than one best release for a season. Choose which one is offered for download. A
+          release with a public torrent comes before a private one, whatever their sizes.
         </p>
         <div role="radiogroup" aria-labelledby={targetId} className="grid gap-2 md:grid-cols-2">
           {TARGETS.map(([value, label, hint]) => (
@@ -109,7 +110,7 @@ export default function ReleasePreferencesEditor({
       </div>
       <ToggleRow
         label="Prefer dual audio"
-        hint="Whenever SeaDex lists a dual-audio release for a season, that release becomes the target."
+        hint="Whenever SeaDex lists a dual-audio release for a season, that release becomes the target, even when it is an alternative."
         checked={preferences.dual_audio}
         onChange={checked => set('dual_audio', checked)}
       />
@@ -159,13 +160,13 @@ export default function ReleasePreferencesEditor({
       <div className="space-y-5 border-t border-line pt-6">
         <ToggleRow
           label="Alternatives are good enough"
-          hint="An alternative can count for the episodes you own. A complete alternative can become the target ahead of a best release that covers only some episodes."
+          hint="An alternative can count for the episodes you own. It becomes the target when your limit or ignored lists rule out every best release, when it is complete and the best releases cover only some episodes, or when you target the smallest release and it is smaller than the best one. Being larger never makes it the target."
           checked={preferences.accept_alternatives}
           onChange={checked => set('accept_alternatives', checked)}
         />
         <ToggleRow
           label="Only my target counts as best"
-          hint="When enabled, each episode must come from the release your preferences pick for it. Otherwise, any best release covering that episode counts."
+          hint="When enabled, each episode must come from the release your preferences pick for it. Otherwise, any best release covering that episode counts too."
           checked={preferences.strict}
           onChange={checked => set('strict', checked)}
         />
