@@ -298,13 +298,27 @@ test('a dual-audio release becomes the target whenever one is listed', () => {
     'Remux',
     'Without a dual-audio release the preference changes nothing',
   )
-  assert.equal(targetOf(assess([remux, dualAlt], prefs({ dual_audio: true }))), 'Remux')
+  assert.equal(targetOf(assess([remux, dualAlt], prefs({ dual_audio: true }))), 'Dub')
   const withAlternative = assess([remux, dualAlt], prefs({ dual_audio: true, accept_alternatives: true }))
   assert.equal(targetOf(withAlternative), 'Dub')
   assert.equal(
     withAlternative.releases.find(release => release.releaseGroup === 'Dub')?.kind,
     'alt',
     "SeaDex's own label is kept",
+  )
+})
+
+test('bulk download offers a private dual-audio target beside a public best release without dual audio', () => {
+  const options = (preferences: ReleasePreferences, dub: Partial<ReleaseCandidate>) =>
+    wantedParts(assess([remux, { ...dualAlt, ...dub }], preferences, undefined, 'private')).map(part =>
+      part.options.map(option => option.release.releaseGroup),
+    )
+  const hidden = { tracker: 'AB', info_hashes: ['<redacted>'] }
+  assert.deepEqual(options(prefs({ dual_audio: true }), hidden), [['Dub', 'Remux']], 'The target leads')
+  assert.deepEqual(options(prefs(), hidden), [['Remux']])
+  const partial = candidate('Partial', 2, { file_count: 10, source_files: remux.source_files!.slice(0, 10) })
+  assert.ok(
+    wantedParts(assess([privateBest, partial], prefs(), undefined, 'private')).every(part => part.options.length === 1),
   )
 })
 

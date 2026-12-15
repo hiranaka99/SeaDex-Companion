@@ -232,6 +232,26 @@ test('a regression becomes an unseen change, unless the results are a new baseli
   }
 })
 
+test('a notification describes the target, and lists it once, when it is an alternative', () => {
+  const rows = [
+    release('Encode', { kind: 'alt', target: true, quality: '1080p Encode', tags: ['HEVC'] }),
+    release('Remux', { quality: '1080p Remux', tags: ['Remux'] }),
+    release('Other', { kind: 'alt', quality: '720p' }),
+  ]
+  const fields = (releases: Release[]): Record<string, string> =>
+    Object.fromEntries(
+      discordMessageBody(
+        season({ status: 'upgrade', best_group: releases[0].releaseGroup, releases }),
+      ).embeds[0].fields.map((field: JsonObject) => [field.name, field.value]),
+    )
+  const announced = fields(rows)
+  assert.match(announced['Best release'], /^Encode · 1080p Encode/)
+  assert.equal(announced.Tags, 'HEVC')
+  assert.equal(announced.Alternatives, 'Other (720p)')
+  const saved = fields([rows[1], { ...rows[0], target: undefined }])
+  assert.match(saved['Best release'], /^Remux · 1080p Remux/, 'Results saved without a target name the best release')
+})
+
 test('the notification for a regression says what happened instead of announcing a new release', async () => {
   const regression = discordMessageBody({ ...replaced(), regression: 'Your files changed: Best → Weekly' })
   assert.equal(regression.content, 'Show (S01) — no longer on its best release')

@@ -125,11 +125,10 @@ const cases: Case[] = [
     settled: false,
   },
   {
-    name: 'the target that took the place of an unreachable release settles the part, whatever its kind',
+    name: 'the target settles the part, whatever its kind',
     holdings: { named: ['Other'], partial: ['Other'] },
     target: other,
     alternatives: [bd],
-    listing: { replacedUnreachable: true },
     ownership: ['named', 'none'],
     settled: true,
   },
@@ -179,7 +178,6 @@ for (const { name, holdings, target, alternatives = [], listing, rule, ownership
         target,
         alternatives,
         blocked: false,
-        replacedUnreachable: false,
         isBest: candidate => Boolean(candidate.is_best),
         ...listing,
       },
@@ -195,13 +193,13 @@ for (const { name, holdings, target, alternatives = [], listing, rule, ownership
 test('the groups a part is held by leave out a group whose files are its other release, and add a verified one', () => {
   const owned = partOwnership(
     { files: filesOf('Best', WEB), wholeSeason: true, named: ['Best', 'Other'], partial: ['Best', 'Other'], size: 0 },
-    { target: bd, alternatives: [web], blocked: false, replacedUnreachable: false, isBest: c => Boolean(c.is_best) },
+    { target: bd, alternatives: [web], blocked: false, isBest: c => Boolean(c.is_best) },
     DEFAULT_RULE,
   )
   assert.deepEqual([...owned.heldGroups], ['other'])
   const verified = partOwnership(
     { files: filesOf('', BD), wholeSeason: true, named: [], partial: [], size: 0 },
-    { target: bd, alternatives: [], blocked: false, replacedUnreachable: false, isBest: c => Boolean(c.is_best) },
+    { target: bd, alternatives: [], blocked: false, isBest: c => Boolean(c.is_best) },
     DEFAULT_RULE,
   )
   assert.deepEqual([...verified.heldGroups], ['best'])
@@ -288,8 +286,8 @@ const COVERED = new Map([
   [wholeAlt, new Set([1, 2, 3, 4])],
 ])
 const STRETCHES: Stretch[] = [
-  { episodes: [1, 2], target: firstBest, replacedUnreachable: false, isBest: c => c === firstBest, dormant: false },
-  { episodes: [3, 4], target: wholeAlt, replacedUnreachable: false, isBest: c => c === wholeAlt, dormant: false },
+  { episodes: [1, 2], target: firstBest, isBest: c => c === firstBest, dormant: false },
+  { episodes: [3, 4], target: wholeAlt, isBest: c => c === wholeAlt, dormant: false },
 ]
 
 function mixedOwnership(
@@ -314,7 +312,6 @@ function mixedOwnership(
       target: firstBest,
       alternatives: [wholeAlt],
       blocked: false,
-      replacedUnreachable: false,
       isBest: candidate => Boolean(candidate.is_best),
       covered: candidate => COVERED.get(candidate),
       stretches,
@@ -371,7 +368,6 @@ test('without groups named per episode, each release is judged on the whole part
       target: firstBest,
       alternatives: [wholeAlt],
       blocked: false,
-      replacedUnreachable: false,
       isBest: candidate => Boolean(candidate.is_best),
       covered: candidate => COVERED.get(candidate),
       stretches: STRETCHES,

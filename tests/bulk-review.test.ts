@@ -446,6 +446,18 @@ test('a lone release is picked; a choice waits for the person unless preferences
   assert.equal(preferred.view().footer?.pendingChoices, 0)
 })
 
+test('a private dual-audio target is picked, and the public best release beside it can be chosen instead', () => {
+  const dub: Release = { ...privateRelease, kind: 'alt', releaseGroup: 'Dub', dual_audio: true, target: true }
+  const results = [season('dub', [dub, release({ releaseGroup: 'Remux' })])]
+  for (const config of [REACHABLE, { ...USENET, download_mode: 'torrent_only' as const }]) {
+    const w = world(results, config, { preferTarget: true })
+    w.sync()
+    assert.equal(w.row('dub::all').release?.releaseGroup, 'Dub', 'Never the other release without asking')
+    w.review.dispatch({ type: 'choose', row: 'dub::all', option: 1 })
+    assert.equal(w.row('dub::all').release?.releaseGroup, 'Remux')
+  }
+})
+
 test('the review is reviewed by the server once the selection settles, with what it asks acknowledged', async () => {
   const w = world([season('one', [release()]), season('two', [release()])], {
     ...USENET,

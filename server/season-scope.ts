@@ -29,7 +29,7 @@ import {
  * Raise with every change to the rules that decide which releases a season lists, which files it takes or which one is
  * the target: results judged under an earlier version are not comparable, so the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 8
+export const SEASON_SCOPE_VERSION = 9
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))

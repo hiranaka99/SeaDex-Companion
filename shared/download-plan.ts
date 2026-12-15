@@ -37,6 +37,7 @@ export interface RecommendationRelease extends EstimatableRelease {
   part?: string
   releaseGroup: string
   torrent_available: boolean
+  dual_audio?: boolean
   target?: boolean
   episode_selection?: EpisodeSelection
   ownership?: Ownership
@@ -116,6 +117,10 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
   return undefined
 }
 
+/**
+ * Options with a public torrent leave out those without one, but for a target that is the only one with dual audio (ADR
+ * 0002).
+ */
 export function wantedParts<R extends RecommendationRelease>(
   season: RecommendationSeason<R>,
 ): { part: string; options: { index: number; release: R }[]; torrent_available: boolean }[] {
@@ -136,7 +141,11 @@ export function wantedParts<R extends RecommendationRelease>(
         (left, right) => Number(leadsSelection(right.release)) - Number(leadsSelection(left.release)),
       )
       const available = options.filter(({ release }) => release.torrent_available && torrentHashes(release).length > 0)
-      return { part, options: available.length ? available : options, torrent_available: available.length > 0 }
+      const [lead] = options
+      const onlyDual =
+        leadsSelection(lead.release) && lead.release.dual_audio && !available.some(option => option.release.dual_audio)
+      const kept = available.length && onlyDual ? [lead, ...available] : available
+      return { part, options: kept.length ? kept : options, torrent_available: available.length > 0 }
     })
     .sort((a, b) =>
       a.part === b.part

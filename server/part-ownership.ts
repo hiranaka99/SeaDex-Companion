@@ -90,7 +90,6 @@ export function seasonHoldings(
 export interface Stretch {
   episodes: readonly number[]
   target?: ReleaseCandidate
-  replacedUnreachable: boolean
   isBest(release: ReleaseCandidate): boolean
   dormant: boolean
 }
@@ -99,7 +98,6 @@ export interface PartListing {
   target: ReleaseCandidate
   alternatives: ReleaseCandidate[]
   blocked: boolean
-  replacedUnreachable: boolean
   isBest(release: ReleaseCandidate): boolean
   covered?(release: ReleaseCandidate): ReadonlySet<number> | undefined
   episodeFiles?(release: ReleaseCandidate): SeasonScope['episode_files']
@@ -175,13 +173,10 @@ export function partOwnership(holdings: PartHoldings, listing: PartListing, rule
   const candidates = [listing.target, ...listing.alternatives]
   const compare = releaseComparison()
   const same = listing.sameListing ?? ((left, right) => compare(left, right, true))
-  const settles = (release: ReleaseCandidate, lead: Pick<Stretch, 'target' | 'replacedUnreachable' | 'isBest'>) => {
-    if (rule.strict && lead.target) return same(release, lead.target)
-    return (
-      rule.acceptAlternatives ||
-      (lead.replacedUnreachable && !!lead.target && same(release, lead.target)) ||
-      candidates.some(listed => lead.isBest(listed) && same(listed, release))
-    )
+  const settles = (release: ReleaseCandidate, lead: Pick<Stretch, 'target' | 'isBest'>) => {
+    if (lead.target && same(release, lead.target)) return true
+    if (rule.strict && lead.target) return false
+    return rule.acceptAlternatives || candidates.some(listed => lead.isBest(listed) && same(listed, release))
   }
   const lead = { ...listing, target: listing.blocked ? undefined : listing.target }
   if (!holdings.episodesByGroup || !holdings.episodes?.length) {
