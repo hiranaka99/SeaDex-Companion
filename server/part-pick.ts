@@ -124,16 +124,17 @@ export function pickPart(
     const selectable = publicOnly ? pool.filter(candidate => isDownloadable(candidate.release)) : pool
     const eligible = selectable.length ? selectable : pool
     const preferred = pickBest(eligible, preferences, { excludes })
-    const replacement =
-      preferred && unreachable(preferred)
-        ? pickBest(
-            eligible.filter(candidate => !unreachable(candidate)),
-            preferences,
-            { excludes },
-          )
-        : null
+    const fetchable = preferred && unreachable(preferred) ? eligible.filter(candidate => !unreachable(candidate)) : []
+    const replacement = pickBest(fetchable, preferences, { excludes, standIn: true })
+    // The target gives way, and with it every best release out of reach, which bulk download would offer otherwise.
     const displaced =
-      replacement && preferred && !same(replacement.release, preferred.release, true) ? preferred : undefined
+      replacement && preferred && !same(replacement.release, preferred.release, true)
+        ? eligible.filter(
+            candidate =>
+              candidate === preferred ||
+              (candidate.release.is_best && !candidate.release.excluded_by && unreachable(candidate)),
+          )
+        : []
     const selected = replacement ?? preferred ?? pickBest(eligible, DEFAULT_RELEASE_PREFERENCES, { seadexPick: true })!
     return { selected, displaced, blocked: !preferred }
   }
@@ -165,7 +166,7 @@ export function pickPart(
   const { selected, blocked } = choice
   // A tracker can be unreachable for one stretch and the only option for another.
   const picks = stretches.length ? stretches.map(stretch => stretch.choice) : [whole]
-  const displacedOnly = new Set(picks.map(pick => pick.displaced))
+  const displacedOnly = new Set(picks.flatMap(pick => pick.displaced))
   for (const pick of picks) if (!pick.blocked) displacedOnly.delete(pick.selected)
   const releases = new Map(
     scoped.map(candidate => {
@@ -180,7 +181,6 @@ export function pickPart(
   )
   const releaseOf = (candidate: ScopedCandidate) => releases.get(candidate)!
   const target = releaseOf(selected)
-  const displaced = choice.displaced && releaseOf(choice.displaced)
   const alts = scoped.filter(candidate => candidate !== selected).map(releaseOf)
   const candidatesOfPart = [target, ...alts]
   const coveredBy = new Map(scoped.map(candidate => [releaseOf(candidate), episodesByCandidate.get(candidate)]))
@@ -197,9 +197,7 @@ export function pickPart(
   // Where no release is marked best, the pick stands in, as does the release it replaced in reachable mode.
   function bestOf(pool: ScopedCandidate[], pick: ReturnType<typeof choose>) {
     const marked = pool.filter(candidate => candidate.release.is_best)
-    const best = new Set(
-      (marked.length ? marked : pick.displaced ? [pick.selected, pick.displaced] : [pick.selected]).map(releaseOf),
-    )
+    const best = new Set((marked.length ? marked : [pick.selected, ...pick.displaced]).map(releaseOf))
     // A held private best can settle its episodes alongside the public pick when no public best exists.
     if (
       publicOnly &&
@@ -213,7 +211,6 @@ export function pickPart(
   const choices = stretches.map(({ episodes, pool, choice: pick }): Stretch => ({
     episodes,
     target: pick.blocked ? undefined : releaseOf(pick.selected),
-    replacedUnreachable: Boolean(pick.displaced),
     isBest: bestOf(pool, pick),
     dormant: pick.blocked && !releaseForbidden(pick.selected.release),
   }))
@@ -224,7 +221,6 @@ export function pickPart(
       target,
       alternatives: alts,
       blocked,
-      replacedUnreachable: Boolean(displaced),
       isBest: isBestKind,
       covered: release => coveredBy.get(release),
       episodeFiles: release => scopes.get(release)?.episode_files,
@@ -256,7 +252,6 @@ export function pickPart(
         {
           episodes,
           target: blocked ? undefined : target,
-          replacedUnreachable: Boolean(displaced),
           isBest: isBestKind,
           dormant,
         },
@@ -351,36 +346,44 @@ function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusi
 }
 
 /**
- * Chooses a target for a part or stretch. Only eligible releases compete. After any dual-audio preference,
- * prefer a complete release, then a best flag, a public torrent and finally the preferred size for the part.
+ * Chooses a target for a part or stretch. Only eligible releases compete: alternatives only when they are accepted,
+ * or where dual audio is preferred and no eligible best release has it. After any dual-audio preference, prefer a
+ * complete release, then a best flag, a public torrent and finally the preferred size for the part. When the smallest
+ * release is preferred, an accepted alternative that is smaller than the best release and holds as many episodes
+ * competes with it, as if it were marked best too.
  * Returns no target when the preferences or the episode order exclude them all.
- * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all. `excludes` is the
- * preferences' exclusion, where the caller has it already.
+ * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all. `standIn` lets an alternative
+ * stand in where no best release is eligible, as for a target that cannot be fetched. `excludes` is the preferences'
+ * exclusion, where the caller has it already.
  */
 function pickBest(
   candidates: ScopedCandidate[],
   preferences: ReleasePreferences,
-  { seadexPick = false, excludes }: { seadexPick?: boolean; excludes?: PreferenceExclusion } = {},
+  {
+    seadexPick = false,
+    standIn = false,
+    excludes,
+  }: { seadexPick?: boolean; standIn?: boolean; excludes?: PreferenceExclusion } = {},
 ): ScopedCandidate | null {
   if (!candidates.length) return null
   // Excluded releases still decide whether SeaDex flags any release as best, so an alternative never stands in
-  // for an excluded best release unless alternatives are accepted.
+  // for an excluded best release unless alternatives are accepted, dual audio asks for it or the caller does.
   const anyFlagged = candidates.some(candidate => candidate.release.is_best)
   const countsAsBest = (candidate: ScopedCandidate) => candidate.release.is_best || !anyFlagged
   const exclusion = seadexPick ? null : (excludes ?? preferenceExclusion(preferences))
-  let pool = candidates.filter(
-    candidate =>
-      (!exclusion || (!releaseForbidden(candidate.release) && !exclusion(candidate))) &&
-      (countsAsBest(candidate) || preferences.accept_alternatives),
+  const allowed = candidates.filter(
+    candidate => !exclusion || (!releaseForbidden(candidate.release) && !exclusion(candidate)),
   )
+  let pool = allowed.filter(candidate => countsAsBest(candidate) || preferences.accept_alternatives)
+  if (preferences.dual_audio) {
+    const dual = (from: ScopedCandidate[]) => from.filter(candidate => candidate.release.dual_audio)
+    const preferred = dual(pool).length ? dual(pool) : dual(allowed)
+    if (preferred.length) pool = preferred
+  }
+  if (!pool.length && standIn) pool = allowed
   if (!pool.length) return null
-  if (preferences.dual_audio && pool.some(candidate => candidate.release.dual_audio))
-    pool = pool.filter(candidate => candidate.release.dual_audio)
   const complete = pool.filter(candidate => candidate.facts.complete)
   if (complete.length) pool = complete
-  if (pool.some(countsAsBest)) pool = pool.filter(countsAsBest)
-  const downloadable = pool.filter(candidate => isDownloadable(candidate.release))
-  const selectedPool = downloadable.length ? downloadable : pool
   const pickedSize = (candidate: ScopedCandidate) => candidate.facts.size
   // An unknown size never wins as the smallest release.
   const beats =
@@ -388,7 +391,20 @@ function pickBest(
       ? (candidate: ScopedCandidate, best: ScopedCandidate) =>
           (pickedSize(candidate) || Infinity) < (pickedSize(best) || Infinity)
       : (candidate: ScopedCandidate, best: ScopedCandidate) => (pickedSize(candidate) || 0) > (pickedSize(best) || 0)
-  return selectedPool.reduce((best, candidate) => (beats(candidate, best) ? candidate : best))
+  const lead = (from: ScopedCandidate[]) => {
+    const downloadable = from.filter(candidate => isDownloadable(candidate.release))
+    return (downloadable.length ? downloadable : from).reduce((best, candidate) =>
+      beats(candidate, best) ? candidate : best,
+    )
+  }
+  const flagged = pool.filter(countsAsBest)
+  if (!flagged.length) return lead(pool)
+  const best = lead(flagged)
+  if (preferences.size !== 'smallest') return best
+  // Only a release that really is smaller may lead the best one: not a larger one for its public torrent, nor one
+  // that is smaller for holding fewer episodes.
+  const holdsAsMuch = ({ facts }: ScopedCandidate) => facts.complete || facts.file_count >= best.facts.file_count
+  return lead(pool.filter(candidate => countsAsBest(candidate) || (holdsAsMuch(candidate) && beats(candidate, best))))
 }
 
 /**

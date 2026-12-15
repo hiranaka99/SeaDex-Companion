@@ -53,7 +53,11 @@ function bestReleaseInfo(result: ResultItem): { group: string; quality: string; 
     const [only] = targets.length === 1 ? targets : []
     return { group, quality: only?.quality ?? '', tracker: only?.tracker ?? '', tags: only?.tags ?? [] }
   }
-  const release = result.releases.find(candidate => candidate.kind === 'best') || result.releases[0]
+  // The target can be an alternative. Results saved without one name SeaDex's best release.
+  const release =
+    result.releases.find(candidate => candidate.target) ||
+    result.releases.find(candidate => candidate.kind === 'best') ||
+    result.releases[0]
   return {
     group: (result.best_group || '').trim(),
     quality: (release?.quality || '').trim(),
@@ -66,7 +70,7 @@ function alternativeSummary(result: ResultItem): string {
   const seen = new Set<string>()
   const parts: string[] = []
   for (const release of result.releases) {
-    if (release.kind !== 'alt' || release.episode_selection) continue
+    if (release.kind !== 'alt' || release.target || release.episode_selection) continue
     const group = release.releaseGroup.trim()
     if (!group || seen.has(groupKey(group))) continue
     seen.add(groupKey(group))
