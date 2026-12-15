@@ -1,10 +1,3 @@
-// Ending the ignores that last until their targets change (see **Ignored** in `GLOSSARY.md` and ADR 0005). Once a
-// scan has assessed its titles, each such ignore on a season of an assessed title is compared with the targets that
-// season or part has now. Any difference ends it: a target added, removed or with another torrent, or no target left,
-// as on a season the results no longer have. The scan works out which end in memory (`ignoresToEnd`) and ends them in
-// the user rules once its results are committed (`endIgnores`); the comparison then carries why each ended, for scan
-// history and notifications.
-
 import { errorMessage } from '../shared/errors.js'
 import { ignoreTargets, sameIgnoreTargets } from '../shared/ignore-targets.js'
 import { seasonPart, unnamedPartName } from '../shared/season-parts.js'
@@ -12,24 +5,13 @@ import { log } from './logging.js'
 import { endTargetIgnores, libraryItemKey, targetIgnoresOf, type TargetIgnore, type UserRules } from './user-rules.js'
 import type { LocalItem, ResultItem } from './types.js'
 
-/** An ignore until its targets change that a scan ends. */
 export interface EndedIgnore {
-  /** The rule as the scan read it. */
   ignore: TargetIgnore
-  /** The title the rule is on, as the log names it. */
   title: string
-  /** The season the rule is on, as the scan assessed it; absent when the scan's results no longer have it. */
   season?: ResultItem
-  /** Scan history's line for it, which names the season or part and why the ignore ended. */
   description: string
 }
 
-/**
- * The ignores until their targets change on the seasons of the titles a scan assessed that the scan ends: each whose
- * stored targets differ from those its season or part has now, and each on a season the scan's results no longer
- * have, which has no target left. A scan whose assessment settings changed says the release preferences picked
- * another release; any other says SeaDex's target changed.
- */
 export function ignoresToEnd(
   results: readonly ResultItem[],
   rules: UserRules,
@@ -62,11 +44,6 @@ export function ignoresToEnd(
   })
 }
 
-/**
- * Ends these ignores in the user rules, in one write, and resolves with those it ended; a rule switched or set again
- * since the scan read it is kept (`endTargetIgnores`). A failed write is logged and ends none: every rule is kept, and
- * the next scan finds the same differences.
- */
 export async function endIgnores(ending: readonly EndedIgnore[]): Promise<EndedIgnore[]> {
   if (!ending.length) return []
   try {

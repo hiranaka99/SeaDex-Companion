@@ -15,7 +15,6 @@ import { displayDateTimeMinutes } from '../datetime'
 interface Props {
   result: ResultItem
   release: Release
-  /** Everything the row shows, from the card's release actions. */
   row: RowView
   dispatch: Dispatch
 }
@@ -26,7 +25,6 @@ const LEAD_REASON = {
   order: ', listed first on SeaDex',
 }
 
-/** One release row. Memoized: a row whose view, release and season are the ones it had does not render again. */
 export default memo(function ReleaseDetails({ result: r, release: rel, row, dispatch }: Props) {
   const { ref, transfers, overall, inClient, complete, send: verdict, whole, prompt, failure, locked: sendLocked } = row
   const isBest = rel.kind === 'best'
@@ -34,7 +32,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const disabled = !verdict.enabled
   const verified = row.yourFiles === 'verified'
   const tracker = rel.tracker.trim()
-  /** No public magnet means the release sits on a private tracker. */
   const privateTracker = !rel.torrent_available
   const usenet = row.usenet
   const candidates = usenet?.candidates
@@ -49,10 +46,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const retryRef = useRef<HTMLButtonElement>(null)
   const torrentRadioRef = useRef<HTMLButtonElement>(null)
   const usenetRadioRef = useRef<HTMLButtonElement>(null)
-  /**
-   * Set when this row's own controls start a send or close an inline alert. Disabling or removing the button that had
-   * focus would otherwise drop keyboard focus to the page body, in the middle of a modal.
-   */
   const keepFocus = useRef(false)
   /**
    * The browser can still report a button it just removed as focused until its next frame: that focus has not moved on
@@ -63,7 +56,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     const current = document.activeElement
     return focusIsLost(current) || Boolean(rowRef.current?.contains(current))
   }
-  // Each inline alert takes focus on its safe or next action, the way the re-download confirm always has.
   useEffect(() => {
     if (prompt?.kind === 'redownload') confirmRef.current?.focus()
     else if (prompt?.kind === 'whole') confirmWholeRef.current?.focus()
@@ -76,7 +68,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   useEffect(() => {
     if (!keepFocus.current) return
     const current = document.activeElement
-    // Focus already moved on: an alert took it, or the person went elsewhere.
     if (!focusIsLost(current) && current !== rowRef.current) {
       keepFocus.current = false
       return
@@ -91,7 +82,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     keepFocus.current = true
     action()
   }
-  /** A send that asks first keeps focus where it is: its prompt takes it. */
   const startSend = (payload: SendPayload, asksFirst: boolean) => () => {
     if (!asksFirst) keepFocus.current = true
     void dispatch({ type: 'send', ref, payload })
@@ -105,7 +95,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const buttonLabel = verdict.label
   const recommended = row.recommended
   const leader = row.leader
-  // While an inline alert asks for a decision, the button it holds back steps aside so the alert leads.
   const held = prompt !== null
   const buttonTone = complete
     ? 'border-good/40 bg-good/12 text-good'
@@ -121,7 +110,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const sending = row.sending === 'season'
   const sendingWhole = row.sending === 'whole'
 
-  /** The button or tracker link that ends the row's decision. */
   const rowAction =
     row.action?.kind === 'link' ? (
       <a
@@ -235,7 +223,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
       tabIndex={-1}
       className={cx(
         'release-row min-w-0 rounded-xl border p-4 max-[600px]:p-3.5',
-        // Green means "you have this": SeaDex's pick that is still missing stays neutral, and its button leads.
         inClient
           ? 'border-accent bg-accent/5'
           : row.owned
@@ -247,12 +234,10 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
       data-owned={row.owned || undefined}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {/* On a phone the season and cour headings scroll away, so the row names its own scope. */}
         <span className="release-scope shrink-0 text-xs font-semibold text-muted">
           {seasonLabel(r)}
           {rel.part ? ` · ${rel.part}` : ''}
         </span>
-        {/* SeaDex's ranking is plain lettering, so it never reads as one of the release's tags. */}
         <span
           className={cx(
             'release-kind shrink-0 text-xs',
@@ -278,7 +263,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               Owned
             </span>
           )}
-          {/* Your own preference, not a SeaDex tag: plain accent text with a glyph rather than another chip. */}
           {row.targeted && (
             <span
               className="release-target inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-accent-bright"
@@ -367,7 +351,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             <Icon name="ban" size={14} className="mt-0.5 shrink-0" />
             <span className="min-w-0">
               <span className="font-semibold text-ink">{row.exclusion.title}</span>
-              {/* A private-tracker release nothing can send says so below, where its download would be. */}
               <span className="mt-0.5 block">
                 {row.exclusion.detail}
                 {row.manualOnly ? '' : ' You can still download it here.'}
@@ -534,7 +517,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 <p className="release-send-facts mt-1.5 mb-0 text-xs text-muted wrap-anywhere">{verdict.facts}</p>
               ) : (
                 disabled && (
-                  // A disabled button cannot be hovered on touch or focused, so its reason is spelled out here.
                   <p className="release-blocked-reason mt-1.5 mb-0 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
                     <Icon name="info" size={13} className="mt-0.5 shrink-0" />
                     <span className="min-w-0">{verdict.reason}</span>
@@ -704,7 +686,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           </div>
         </div>
       )}
-      {/* Provider bookkeeping sits under the decision it informs, not between the release and its button. */}
       {usenet && (
         <div className="release-usenet mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
           <span
@@ -843,7 +824,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
         </div>
       )}
-      {/* Only the file inspection waits for the title's manifest; the rest of the row is in from the results. */}
       {files?.state === 'loading' && (
         <p className="release-files-loading mt-3 mb-0 flex min-h-8 items-center text-xs text-muted" role="status">
           Loading files…
@@ -888,7 +868,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               </li>
             ))}
           </ul>
-          {/* The release as SeaDex lists it, kept here because only the selected files download. */}
           {files.fullRelease && (
             <p className="mt-2 mb-0 text-xs text-muted">
               Full release · <span className="tabular-nums">{formatBytes(rel.size)}</span>. Only the selected files

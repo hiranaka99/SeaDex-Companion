@@ -332,7 +332,6 @@ test('the upgrade count counts every season with an upgrade available, partial o
 })
 
 test('history leaves ignored upgrades out of its upgrade list and count, as the library does', () => {
-  // To LOVE-Ru: S01 ignored with an upgrade, S02 upgradable.
   const ignored = libraryItem({ key: 'to-love-ru:1', status: 'upgrade', excluded: true, anilist_id: 1 })
   const wanted = libraryItem({ key: 'to-love-ru:2', season: 2, status: 'upgrade', anilist_id: 2 })
   const scans: ScanHistoryEntry[] = [

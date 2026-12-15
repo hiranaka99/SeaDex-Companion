@@ -3,25 +3,19 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
- * Everything an app bundle needs from the Docker image it runs in. An in-app update
- * replaces the compiled server and frontend only; when any of these differ between
- * the running image and a release, that release needs a new image instead.
+ * What an app bundle needs from the Docker image it runs in. The Dockerfile, the entrypoint and server/launcher.ts are
+ * hashed as text: any edit to them, even to a comment, makes a release that needs a new image.
  */
 export interface RuntimeIdentity {
   format: 1
-  /** Node.js major version of the base image, for messages; `image` covers the exact setup. */
   node: string
-  /** Dockerfile and entrypoint: base image, system packages, users, and startup. */
   image: string
-  /** The supervisor that runs installed bundles; it lives in the image. */
   launcher: string
-  /** Production packages installed into the image's node_modules, by name. */
   dependencies: Record<string, string>
 }
 
 export const RUNTIME_IDENTITY_FILE = 'runtime.json'
 
-/** Release assets published by the release workflow (scripts/release-bundle.mjs). */
 export const UPDATE_MANIFEST_ASSET = 'seadex-companion-update.json'
 export const bundleAssetName = (version: string) => `seadex-companion-app-${version}.tar.gz`
 
@@ -31,7 +25,6 @@ const sha256 = (...parts: string[]) => {
   return hash.digest('hex')
 }
 
-/** Reads the identity from a source checkout (or a build stage holding the same files). */
 export function computeRuntimeIdentity(root: string): RuntimeIdentity {
   const read = (path: string) => readFileSync(join(root, path), 'utf8')
   const dockerfile = read('Dockerfile')
@@ -64,7 +57,6 @@ export function isRuntimeIdentity(value: unknown): value is RuntimeIdentity {
   )
 }
 
-/** Explains, in user terms, why `required` cannot run on `installed`. Empty when compatible. */
 export function runtimeDifferences(installed: RuntimeIdentity, required: unknown): string[] {
   if (!isRuntimeIdentity(required)) return ['This release describes its container requirements in a newer format.']
   const reasons: string[] = []
@@ -79,7 +71,6 @@ export function runtimeDifferences(installed: RuntimeIdentity, required: unknown
     const before = installed.dependencies[name]
     const after = required.dependencies[name]
     if (before === after) continue
-    // Platform binaries of a native package move with their parent package; don't list each one.
     if (/-(linux|darwin|win32|android|freebsd|wasm32)(-|$)/.test(name)) {
       nativeChanged = true
       continue

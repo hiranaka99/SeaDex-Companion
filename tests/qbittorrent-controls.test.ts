@@ -140,7 +140,6 @@ describe('qBittorrent torrent controls', () => {
           { index: 0, name: 'Root/Show.S01E01.mkv' },
           { index: 1, name: 'Root/Show.S01E02.mkv' },
         ])
-      // qBittorrent v4 knows only /pause and /resume.
       const status = /\/torrents\/(stop|start)$/.test(url.pathname) ? 404 : 200
       if (init?.method === 'POST') posts.push({ path: url.pathname.replace('/api/v2/torrents/', ''), status })
       return new Response(status === 404 ? 'Not Found' : 'Ok.', { status })
@@ -183,7 +182,6 @@ describe('qBittorrent torrent controls', () => {
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/auth/login')) return new Response('Ok.')
-      // Before the upgrade the server knows only /pause and /resume, after it only /stop and /start.
       const legacy = /\/torrents\/(pause|resume)$/.test(url.pathname)
       const modern = /\/torrents\/(stop|start)$/.test(url.pathname)
       const status = (upgraded ? legacy : modern) ? 404 : 200
@@ -222,7 +220,6 @@ describe('qBittorrent torrent controls', () => {
       if (url.pathname.endsWith('/torrents/info')) return Response.json([])
       if (url.pathname.endsWith('/torrents/files')) {
         polls.push(Date.now())
-        // The metadata arrives on the ninth look.
         return Response.json(polls.length < 9 ? [] : [{ index: 0, name: 'Root/Show.S01E01.mkv' }])
       }
       return new Response('Ok.')
@@ -359,7 +356,6 @@ describe('qBittorrent torrent controls', () => {
       if (url.includes('/api/v2/torrents/info')) return new Response('[]', { status: 200 })
       if (url.includes('/api/v2/torrents/files?')) {
         const hash = new URL(url).searchParams.get('hash')
-        // The first torrent never exchanges magnet metadata; the second one does.
         if (hash === 'a'.repeat(40)) return new Response('[]', { status: 200 })
         return new Response(JSON.stringify([{ index: 0, name: 'Root/Show.S01E01.mkv' }]), { status: 200 })
       }

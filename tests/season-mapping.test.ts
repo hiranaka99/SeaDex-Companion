@@ -244,7 +244,6 @@ describe('release selection and combined cours', () => {
         { name: 'Extras/01. soundtrack.flac', length: 27_915_587_330 },
       ],
     }
-    // Swordsmith Village is Sonarr's season 3, numbered absolutely after the 26 and 18 episodes before it.
     const season = listedScope(candidate, { seasons: { 1: 26, 2: 18, 3: 11 }, season: 3 })
 
     assert.equal(season?.size, 33_000_000_000)
@@ -549,7 +548,6 @@ describe('release selection and combined cours', () => {
         }),
         1,
       )
-    // One batch the library holds is the season's best release once, not once per cour.
     assert.equal(assessCours([shared, 'b'.repeat(40)]).best_size, 200)
     assert.equal(assessCours([shared, 'c'.repeat(40)]).best_size, 400)
   })
@@ -764,7 +762,6 @@ describe('update checking', () => {
 })
 
 describe('split seasons', () => {
-  /** Bleach-style: one AniList entry of 63 episodes that TVDB splits into seasons of 20, 21 and 22 episodes. */
   const splitChain = [
     { season: 1, id: 269, ids: [269], episodeCount: 63, parts: [{ id: 269, episodeCount: 63 }] },
     { season: 2, id: 116674, ids: [116674], episodeCount: 13, parts: [{ id: 116674, episodeCount: 13 }] },
@@ -776,7 +773,6 @@ describe('split seasons', () => {
     episode_count: count,
     episode_numbers: episodes(count),
   })
-  /** A release of episodes 1 to `count` of the continuous entry, numbered absolutely. */
   const absolute = (group: string, count: number, hashCharacter: string, best = false): ReleaseCandidate => {
     const files = episodes(count).map(number => ({
       name: `[${group}] Bleach - ${String(number).padStart(3, '0')}.mkv`,
@@ -822,12 +818,9 @@ describe('split seasons', () => {
     const [s1, s2, s3] = currentResults().results
     assert.deepEqual(wholeOf(s1, 'Complete'), { seasons: [1, 2, 3], held: [] })
     assert.deepEqual(wholeOf(s3, 'Complete'), { seasons: [1, 2, 3], held: [] })
-    // ASC stops at episode 41, so it covers the first two split seasons only.
     assert.deepEqual(wholeOf(s1, 'ASC'), { seasons: [1, 2], held: [] })
     assert.deepEqual(wholeOf(s2, 'ASC'), { seasons: [1, 2], held: [] })
-    // A release of the first season's episodes alone is that season's download and nothing more.
     assert.equal(wholeOf(s1, 'FirstOnly'), undefined)
-    // The season files stay as they are: the whole release is the same release without that narrowing.
     const complete = (s2.releases as JsonObject[]).find(item => item.releaseGroup === 'Complete')!
     assert.equal((complete.selected_files as string[]).length, 21)
     assert.equal((complete.selected_files as string[])[0], '[Complete] Bleach - 021.mkv')

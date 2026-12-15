@@ -5,13 +5,11 @@ import { ListField, ToggleRow, subheading } from './config/parts'
 
 interface Props {
   preferences: ReleasePreferences
-  /** Whether owned releases are checked against the listed file sizes. */
   verify: boolean
   trackerMode: TrackerMode
   onChange: (preferences: ReleasePreferences) => void
   onVerifyChange: (verify: boolean) => void
   onTrackerModeChange: (mode: TrackerMode) => void
-  /** Trackers that appear in the current library results, offered as one-click choices. */
   knownTrackers: string[]
 }
 
@@ -34,11 +32,6 @@ const TARGETS: [ReleasePreferences['size'], string, string][] = [
   ['smallest', 'Smallest release', 'Usually the encode, when SeaDex lists it beside a remux.'],
 ]
 
-/**
- * Chooses the download target among the releases SeaDex lists, and what counts as already
- * having the best release. Flat rows, in the order a person decides them: which trackers count,
- * what to aim for, what to leave out, then how strictly the library is judged.
- */
 export default function ReleasePreferencesEditor({
   preferences,
   verify,

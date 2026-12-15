@@ -10,10 +10,8 @@ import {
 } from '../../shared/season-status.js'
 import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
-/** Change types in the order a reader cares about them: actionable first, bookkeeping last. */
 export const changeTypeOrder = ['regression', 'upgrade', 'resolved', 'changed', 'new', 'removed'] as const
 type ChangeType = (typeof changeTypeOrder)[number]
-/** One name per change type, used by the filter, the section headings and (lowercased) the scan summaries. */
 const CHANGE_TYPE_NAMES: Record<ChangeType, string> = {
   regression: 'No longer best',
   upgrade: 'Upgrade available',
@@ -26,11 +24,9 @@ export const changeTypeLabel: Record<string, string> = Object.fromEntries(
   changeTypeOrder.map(type => [type, CHANGE_TYPE_NAMES[type]]),
 )
 
-/** Each change type's place in the reading order, looked up once per change. */
 const CHANGE_TYPE_RANK = new Map<string, number>(changeTypeOrder.map((type, index) => [type, index]))
 const changeRank = (type: string) => CHANGE_TYPE_RANK.get(type) ?? changeTypeOrder.length
 
-/** How many changes of each known type there are, in the reading order, counted in one pass over the changes. */
 export function summarizeChanges(changes: ScanHistoryChange[]): Array<{ type: string; count: number; label: string }> {
   const counts = changeTypeOrder.map(() => 0)
   for (const change of changes) {
@@ -57,11 +53,6 @@ const isBareLibraryChange = (change: ScanHistoryChange) =>
   !change.release_changes?.length &&
   !change.details?.some(detail => detail.trim())
 
-/**
- * Orders a scan's changes by importance and folds long runs of identical
- * "added to / removed from your library" entries into one expandable group so
- * a first scan or a library reset does not bury the changes that matter.
- */
 export function groupChanges(changes: ScanHistoryChange[], threshold = 5): HistoryRow[] {
   const ordered = changes
     .map((change, index) => ({ change, index, rank: changeRank(change.type) }))
@@ -91,7 +82,6 @@ export function groupChanges(changes: ScanHistoryChange[], threshold = 5): Histo
   return rows
 }
 
-/** Consecutive rows of one change type, each run introduced by a heading inside an expanded scan. */
 export function sectionRows(rows: HistoryRow[]): Array<{ type: string; rows: HistoryRow[] }> {
   const sections: Array<{ type: string; rows: HistoryRow[] }> = []
   for (const row of rows) {
@@ -103,23 +93,14 @@ export function sectionRows(rows: HistoryRow[]): Array<{ type: string; rows: His
   return sections
 }
 
-/** How many rows of an expanded scan show at first, and how many more each "Show more" adds. */
 export const HISTORY_ROW_PAGE = 40
 
-/**
- * The row limit that shows a summary count's section: the rows before it and one page of its own, or the current
- * limit when that already reaches the section. Never more rows than there are.
- */
 export function summaryJumpLimit(rows: HistoryRow[], type: string, limit: number, page = HISTORY_ROW_PAGE): number {
   const start = rows.findIndex(row => historyRowType(row) === type)
   if (start < 0 || start < limit) return limit
   return Math.max(limit, Math.min(rows.length, start + page))
 }
 
-/**
- * A search read once into a test of each change: the title, or a season token such as "S02" or "season 2". A blank
- * search filters nothing and gives null.
- */
 export function historyQueryMatcher(query: string): ((change: ScanHistoryChange) => boolean) | null {
   const text = query.trim().toLowerCase()
   if (!text) return null
@@ -131,13 +112,8 @@ export function historyQueryMatcher(query: string): ((change: ScanHistoryChange)
   return change => change.title.toLowerCase().includes(text)
 }
 
-/** Lookup keys joined by a character no title, source or key contains. */
 const lookupKey = (...parts: Array<string | number | null | undefined>) => parts.map(String).join('\u0000')
 
-/**
- * A history change's current library result: the season with the change's key, else the same library item's season,
- * else the season of that source with the same title. The first result of each wins.
- */
 export function currentResultLookup(results: ResultItem[]): (change: ScanHistoryChange) => ResultItem | undefined {
   const byKey = new Map<string, ResultItem>()
   const byTitle = new Map<string, ResultItem>()
@@ -174,7 +150,6 @@ export function scanTimes(
             ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
           })
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000)
-  // Only today's scans carry an age; earlier days are named by their heading, so every scan under one heading reads alike.
   const age =
     days !== 0 || minutes < 0
       ? null
@@ -191,17 +166,11 @@ export function scanTimes(
   }
 }
 
-/**
- * A status saved in history as the library reads and names it ("uncovered", saved by older scans, reads as Not on
- * SeaDex), so history and the library never describe one state two ways; a string history does not know is shown as
- * saved.
- */
 function savedStatus(saved: string): { kind: string; label: string } {
   const kind = savedHistoryStatus(saved)
   return kind ? { kind, label: STATUS_LABEL[kind] } : { kind: saved, label: saved }
 }
 
-/** A scan's counts of seasons by status, as the library names them, in the scan's order and each kind once. */
 export function scanStatusTotals(
   counts: Record<string, number>,
 ): Array<{ kind: string; count: number; label: string }> {
@@ -217,7 +186,6 @@ export function scanStatusTotals(
 }
 
 export interface HistoryStatus {
-  /** The status before this scan, or null when the title is new or the status did not change. */
   from: string | null
   fromLabel: string | null
   to: string
@@ -240,7 +208,6 @@ export function historyStatus(change: ScanHistoryChange): HistoryStatus | null {
   }
 }
 
-/** Plain text for a status, e.g. "Upgrade available → Best owned" or "Upgrade available · unchanged". */
 export function historyStatusText(change: ScanHistoryChange): string | null {
   const status = historyStatus(change)
   if (!status) return null
@@ -248,10 +215,6 @@ export function historyStatusText(change: ScanHistoryChange): string | null {
   return status.changed ? status.toLabel : `${status.toLabel} · unchanged`
 }
 
-/**
- * Release-level detail for a row. The status line and the section heading already say what happened to the
- * title, so a change without release detail adds a line only when it names a release or a recommendation edit.
- */
 export function historyDetails(change: ScanHistoryChange): ChangePresentation[] {
   if (change.release_changes?.length) return change.release_changes.map(presentReleaseChange)
   const details = change.details?.filter(detail => detail.trim()) || []
@@ -264,16 +227,11 @@ export function historyDetails(change: ScanHistoryChange): ChangePresentation[] 
 }
 
 export interface VisitDigest {
-  /** "since-visit" covers every scan newer than the last one seen here; "latest" covers only the newest scan. */
   scope: 'since-visit' | 'latest'
   scans: ScanHistoryEntry[]
-  /** Titles a scan in the window made upgradable and whose latest change still leaves them upgradable. */
   upgrades: ScanHistoryChange[]
-  /** Titles a scan in the window brought to the best release and still best. */
   resolved: ScanHistoryChange[]
-  /** Scans in the window that failed, were cancelled, or could not reach a source. */
   attention: ScanHistoryEntry[]
-  /** Everything else, counted once per title by its latest change. */
   other: Array<{ type: string; count: number; label: string }>
 }
 
@@ -283,12 +241,6 @@ const scanNeedsAttention = (scan: ScanHistoryEntry) =>
   scan.outcome === 'partial' ||
   Object.keys(scan.source_errors || {}).length > 0
 
-/**
- * What changed since the reader last opened history, netted per title so a title upgraded and then
- * resolved within the window counts once, as resolved. Scans are newest first. Given the library's current result
- * for a change, upgrades and resolved seasons are kept only while the library still reads them so: an upgrade the
- * user has since ignored is left out, as the library leaves it out.
- */
 export function visitDigest(
   scans: ScanHistoryEntry[],
   seenId: string | null,
@@ -314,7 +266,6 @@ export function visitDigest(
     else if (latest.to === 'best' && types.has('resolved')) resolved.push(latest)
     else rest.push(latest)
   }
-  // Given the library, keep only what is still true of it: the season is still in it, with the status recorded.
   const stillTrue = (change: ScanHistoryChange) => {
     if (!currentResult) return true
     const result = currentResult(change)
@@ -334,6 +285,5 @@ export function visitDigest(
   }
 }
 
-/** The library's seasons with an upgrade available that the user has not ignored, as the library counts them. */
 export const upgradeSeasonCount = (results: ResultItem[]): number =>
   results.filter(result => upgradeWanted(seasonStatus(result))).length

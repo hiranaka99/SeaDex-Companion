@@ -227,10 +227,8 @@ describe('titles whose upgrades are ignored', () => {
   const library = libraryTitles(
     groupResults([
       titled('Akira'),
-      // To LOVE-Ru: S01 ignored, S02 best owned.
       titled('To LOVE-Ru', ignoredUpgrade),
       titled('To LOVE-Ru', { key: 'Sonarr:To LOVE-Ru:2', season: 2, ...owned }),
-      // Horimiya: The Missing Pieces: its only season ignored.
       titled('Horimiya: The Missing Pieces', ignoredUpgrade),
       titled('Berserk', owned),
     ]),

@@ -1,4 +1,3 @@
-// How download progress is read: every client at once, one read for concurrent callers, and a short-lived snapshot.
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { DownloadClients, LiveJob } from '../server/download-client-types.js'
@@ -44,7 +43,6 @@ async function withLedger(run: () => Promise<void>): Promise<void> {
   }
 }
 
-/** A torrent and a Usenet download, each held by its in-memory client. */
 function twoDownloads() {
   const memory = memoryDownloadClients({
     torrent: { jobs: new Map([[HASH, downloading]]) },
@@ -71,10 +69,6 @@ function twoDownloads() {
   return { memory, torrent, usenet }
 }
 
-/**
- * Wraps each client's read so it answers only once `open` reads are waiting at the same time, the Usenet client
- * first. Counts every read the clients are asked for.
- */
 function heldReads(clients: DownloadClients, open: number): { clients: DownloadClients; reads: () => number } {
   let count = 0
   let held: (() => void)[] = []
@@ -103,7 +97,6 @@ test('progress asks every client at once and reports torrents before Usenet, as 
   await withLedger(async () => {
     const config = baseConfig()
     const { memory, torrent, usenet } = twoDownloads()
-    // The first read saves each download's phase; the reads compared below change nothing.
     await collectDownloadProgress(config, memory.clients)
     const expected = await collectDownloadProgress(config, memory.clients)
     assert.deepEqual(Object.keys(expected.downloads), [torrent.id, usenet.id])
@@ -226,7 +219,6 @@ test('removal and cancellation act on a fresh client read, never on the snapshot
     const { memory, torrent, usenet } = twoDownloads()
     const snapshot = await progressSnapshot(config, memory.clients)
     assert.ok(snapshot.downloads[torrent.id].capabilities.remove && snapshot.downloads[usenet.id].capabilities.remove)
-    // Both downloads leave their clients after the snapshot was taken.
     memory.torrent.jobs.clear()
     memory.usenet.jobs.clear()
 

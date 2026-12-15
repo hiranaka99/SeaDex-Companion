@@ -16,7 +16,6 @@ const unit = (index: number) => {
   }
 }
 
-/** A jobs file kept in memory: what the last write left on disk, and every write in order. */
 function memoryFile() {
   let saved: unknown = []
   const writes: DownloadJob[][] = []
@@ -39,7 +38,6 @@ test('a 30-unit job writes the jobs file when it begins and when it finishes, no
   const units = Array.from({ length: 30 }, (_, index) => unit(index + 1))
   const job = store.begin(targets, units)
   for (const [index, entry] of units.entries()) {
-    // Each unit waits on its download client before it settles.
     await nextTurn()
     if (index % 5 === 4)
       store.failure(job.id, { ...entry, code: 'client', error: 'refused', selections: entry.selections })
@@ -125,7 +123,6 @@ test('a restart mid-job marks its unwritten units interrupted and keeps the unit
   store.added(job.id, units[0].unit_id, { native_id: units[0].source_hash, record_id: 'record-1' })
   store.flush()
   store.added(job.id, units[1].unit_id, { native_id: units[1].source_hash, record_id: 'record-2' })
-  // The process stops here: the second unit's tick was never written.
   const restarted = createDownloadJobStore(file.storage)
   restarted.restore()
   const recovered = restarted.get(job.id)!

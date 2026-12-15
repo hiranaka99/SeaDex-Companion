@@ -1,7 +1,6 @@
 import { planTorrents, torrentPathNormalizer, type PlannedTorrent } from './download-plan.js'
 import { fileSummary, namedFiles, type AnyTorrent } from './file-summaries.js'
 
-/** What an estimate reads of a release: its torrents as the server's results list them, or as the library results do. */
 export interface EstimatableRelease {
   info_hashes: string[]
   size?: number
@@ -32,11 +31,6 @@ export interface DownloadEstimate {
 const validBytes = (size: unknown): size is number =>
   typeof size === 'number' && Number.isSafeInteger(size) && size >= 0
 
-/**
- * Mirrors bulk add: a hash is added once, file scopes are united, and any whole-torrent request wins. Planning and
- * sizing meet the same file names again, so each is normalized once; pass `normalizePath` to share that work with
- * other estimates over the same files.
- */
 export function estimateDownloads(
   selections: readonly { release: EstimatableRelease; category: string }[],
   existingHashes: string[] = [],
@@ -45,10 +39,6 @@ export function estimateDownloads(
   return estimatePlannedDownloads(planTorrents(selections, normalizePath), existingHashes, normalizePath)
 }
 
-/**
- * The estimate of torrents already planned by `planTorrents`, for a caller that needs the plan itself too. Pass the
- * `normalizePath` the plan was made with, so each file name is normalized once.
- */
 export function estimatePlannedDownloads(
   planned: readonly PlannedTorrent[],
   existingHashes: string[] = [],
@@ -59,8 +49,6 @@ export function estimatePlannedDownloads(
     const { hash, category } = entry
     const whole = !entry.selectedFiles
     const wanted = new Set((entry.selectedFiles || []).map(normalizePath))
-    // The whole torrent's size comes from its summary; a file scope's from the files it names, which a library
-    // release lists even though it leaves out the files of other seasons.
     const files = new Map<string, number>()
     let wholeBytes: number | null = null
     let invalidMetadata = false

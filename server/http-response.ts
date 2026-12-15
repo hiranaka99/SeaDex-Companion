@@ -12,14 +12,8 @@ export function clientAddress(request: IncomingMessage): string {
   return request.socket.remoteAddress || 'unknown'
 }
 
-/** Responses whose JSON is being compressed: their headers are not written yet, but they are answered. */
 const compressing = new WeakSet<ServerResponse>()
 
-/**
- * JSON responses are never cached unless a header says otherwise. Larger bodies are compressed for browsers
- * that accept it: scan results run to megabytes of repetitive text. The headers are written once the body
- * is ready, so every response carries its exact `Content-Length`.
- */
 export function sendJson(
   response: ServerResponse,
   status: number,
@@ -35,11 +29,6 @@ export function sendJson(
   })
 }
 
-/**
- * Sends JSON already serialized, compressed by `encode` when it is 1 KiB or more and the browser accepts an
- * encoding, with the same once-only answer and exact `Content-Length` as `sendJson`. `encode` lets a caller hand
- * out a compressed copy it already holds instead of compressing the body again.
- */
 export function sendJsonBody(
   response: ServerResponse,
   status: number,
@@ -74,29 +63,22 @@ export function sendJsonBody(
   )
 }
 
-/**
- * Whether an `If-None-Match` header names `tag`, compared weakly as revalidation allows: any tag in the list, or
- * `*`, matches.
- */
 export function tagMatches(header: string | undefined, tag: string): boolean {
   if (!header) return false
   const bare = (value: string) => value.trim().replace(/^W\//, '')
   return header.split(',').some(candidate => candidate.trim() === '*' || bare(candidate) === bare(tag))
 }
 
-/** A cached copy is still current: no body, only the headers that keep it fresh. */
 export function sendNotModified(response: ServerResponse, headers: Record<string, string>): void {
   response.writeHead(304, { ...SECURITY_HEADERS, ...headers })
   response.end()
 }
 
-/** A bodiless success or redirect-free acknowledgement. */
 export function sendEmpty(response: ServerResponse, status: number): void {
   response.writeHead(status, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' })
   response.end()
 }
 
-/** The request body as a JSON object; an absent body reads as an empty object. */
 export async function readJson(request: IncomingMessage): Promise<JsonObject> {
   const chunks: Buffer[] = []
   let size = 0

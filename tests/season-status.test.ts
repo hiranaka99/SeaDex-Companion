@@ -5,12 +5,6 @@ import { seasonParts } from '../shared/season-parts.js'
 import { partStatus, savedHistoryStatus, seasonStatus, titleStatus } from '../shared/season-status.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
-/**
- * What the library says of a season, a part and a title (see "Season status" and "Title status" in `GLOSSARY.md`):
- * the short reading on the chip and card, the precise reading in Details, whether an upgrade is available, and what
- * scan history records.
- */
-
 const release = (fields: Partial<Release> = {}): Release => ({
   kind: 'best',
   releaseGroup: 'Group A',
@@ -26,7 +20,6 @@ const release = (fields: Partial<Release> = {}): Release => ({
 const season = (fields: SeasonFields = {}): ResultItem =>
   seasonResult({ key: 'Sonarr:1:2:Show', arr: 'Sonarr', title: 'Show', season: 2, releases: [release()], ...fields })
 
-/** A season SeaDex offers nothing for, for this reason. */
 const unavailable = (outcome: 'not_listed' | 'no_releases' | 'private_only' | 'outside_preferences') =>
   season({
     status: outcome === 'no_releases' ? 'uncovered' : 'missing',
@@ -535,7 +528,6 @@ describe('the status of a title', () => {
 })
 
 describe('why SeaDex offers a season nothing', () => {
-  /** A season saved before part records gave a reason: its part reads as listed, with nothing listed. */
   const saved = (status: 'missing' | 'uncovered') => season({ status, releases: [], parts: [{}] })
   const cases: { name: string; season: ResultItem; unavailable: string | undefined }[] = [
     { name: 'a season SeaDex does not list', season: unavailable('not_listed'), unavailable: 'not_listed' },
@@ -599,7 +591,6 @@ describe('a status saved in scan history', () => {
 
 describe('ignored seasons and parts', () => {
   const best = season({ status: 'best', parts: [{ settled: true }] })
-  /** A season whose upgrade the user ignored, as the results give it with the ignore rules applied. */
   const ignoredUpgrade = season({ status: 'upgrade', excluded: true, parts: [{ ignored: true }] })
   const titleReading = (seasons: ResultItem[]) => {
     const status = titleStatus(seasons)
@@ -647,7 +638,6 @@ describe('ignored seasons and parts', () => {
     assert.deepEqual(seasonReading(ignoredMissing), seasonReading(unavailable('not_listed')))
   })
 
-  /** A split season whose upgrade is in Cour 2, the cours ignored as given. */
   const cours = (cour1: { settled?: boolean; ignored?: boolean }, cour2: { ignored?: boolean }) =>
     season({
       status: 'upgrade',
@@ -687,7 +677,6 @@ describe('ignored seasons and parts', () => {
     })
   })
 
-  /** A season SeaDex lists only Cour 1 of, with an upgrade there; Cour 2 is outside the release preferences. */
   const partlyListed = (fields: SeasonFields, cour1: { ignored?: boolean } = {}) =>
     season({
       status: 'partial',

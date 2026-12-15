@@ -9,7 +9,6 @@ import { seasonStatus } from '../shared/season-status.js'
 import type { Config, JsonObject, LocalItem, LocalSeason, Release, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 
-/** Puts the configuration files back as the test found them. */
 function keepConfigFiles(t: TestContext): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE]
   const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
@@ -31,7 +30,6 @@ test('unmonitoring Best owned seasons is off until the person turns it on, and i
   saveConfig(enabled)
   const stored = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as Record<string, unknown>
   assert.equal(stored.arr_unmonitor_best_owned, true, 'The setting is saved')
-  // The file as another process would leave it is read again, setting included.
   writeFileSync(CONFIG_FILE, JSON.stringify({ ...stored, sonarr_url: 'http://sonarr-reread' }))
   assert.deepEqual(
     [readOnlyConfig().sonarr_url, readOnlyConfig().arr_unmonitor_best_owned],
@@ -58,7 +56,6 @@ const bestRelease: Release = {
   torrent_available: true,
 }
 
-/** A season result of library title `id` that reads Best owned unless `fields` say otherwise. */
 function season(number: number, fields: SeasonFields = {}, id = 10, instance?: string): ResultItem {
   const library = instance ? `Sonarr@${instance}` : 'Sonarr'
   return seasonResult({
@@ -79,7 +76,6 @@ function season(number: number, fields: SeasonFields = {}, id = 10, instance?: s
   })
 }
 
-/** Library title `id` with these seasons, each monitored and with a file for every episode unless said otherwise. */
 function show(id: number, seasons: Record<number, Partial<LocalSeason>>, instance?: string): LocalItem {
   return {
     arr: 'Sonarr',
@@ -95,7 +91,6 @@ function show(id: number, seasons: Record<number, Partial<LocalSeason>>, instanc
   }
 }
 
-/** The series as Sonarr answers `GET /series/{id}`, with every season monitored unless said otherwise. */
 function sonarrSeries(id: number, seasons: number[], unmonitored: number[] = []): JsonObject {
   return {
     id,
@@ -117,10 +112,6 @@ interface Call {
   body?: JsonObject
 }
 
-/**
- * A fake Sonarr or Radarr per host, answering series reads from `series` (by `host/id`) and accepting series and
- * movie editor writes.
- */
 function fakeSonarr(series: Record<string, JsonObject>, calls: Call[]) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -213,7 +204,6 @@ test('Best owned seasons are unmonitored in one series write that changes nothin
 
 test('a season is left monitored unless it is Best owned, not Ignored, a regular season, complete and monitored', async () => {
   const unlisted: SeasonFields = { status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] }
-  // Each season reads as named, by the precise reading the release details give.
   const cases: [string, ResultItem, Partial<LocalSeason>][] = [
     ['Upgrade available', season(1, { status: 'upgrade', upgrade_available: true, parts: [{}] }), {}],
     ['Partially on SeaDex', season(2, { parts: [{ settled: true, holders: ['Best'], uncoveredEpisodes: [3] }] }), {}],
@@ -420,7 +410,6 @@ test('a cancelled scan is passed on once every instance has settled', async () =
   })
 })
 
-/** The result of Radarr movie `id`, which reads Best owned unless `fields` say otherwise. */
 function movieResult(id: number, fields: SeasonFields = {}, instance?: string): ResultItem {
   const library = instance ? `Radarr@${instance}` : 'Radarr'
   return season(0, {
@@ -433,7 +422,6 @@ function movieResult(id: number, fields: SeasonFields = {}, instance?: string): 
   })
 }
 
-/** Radarr movie `id` as a scan loads it, monitored unless said otherwise. */
 function movie(id: number, monitored = true, instance?: string): LocalItem {
   return {
     arr: 'Radarr',

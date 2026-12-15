@@ -5,12 +5,6 @@ import type { Config } from './types.js'
 
 export type { DownloadSpaceLocation }
 
-/**
- * Free space for every destination the library can download to: qBittorrent's save path for each
- * configured category, and SABnzbd's completed folder. Nothing is read for a client the download
- * mode does not use. The clients are read at once and listed torrent client first. Failures are
- * reported per destination rather than thrown.
- */
 export async function downloadSpace(config: Config, clients: DownloadClients): Promise<DownloadSpaceLocation[]> {
   const instances = configuredArrInstances(config)
   const locations = await Promise.all(

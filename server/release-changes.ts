@@ -7,12 +7,10 @@ import { releaseResultIdentity } from '../shared/release-changes.js'
 import type { ScanComparison } from './scan-comparison.js'
 import type { ReleaseChange, ResultItem } from '../shared/contracts.js'
 
-/** The unseen release changes, by each season's `releaseResultIdentity`. */
 export type ChangeStore = Record<string, ReleaseChange[]>
 
 const CHANGE_KINDS: ReleaseChange['kind'][] = ['best', 'alternative', 'updated', 'removed', 'regression']
 
-/** A stored or submitted release change with the fields every reader relies on. */
 export function isReleaseChange(change: unknown): change is ReleaseChange {
   if (!change || typeof change !== 'object') return false
   const candidate = change as ReleaseChange
@@ -28,24 +26,13 @@ export function isReleaseChange(change: unknown): change is ReleaseChange {
   )
 }
 
-/** The parsed release-changes files, kept until a file changes. */
 const changeFiles = stampedFile(parseReleaseChanges)
 
-/**
- * The unseen release changes as the file holds them. The file is parsed again only after it changed, so the store
- * is shared between callers, who must not modify it. A change written by the app keeps the list of every season it
- * leaves alone, so a reader can tell which seasons' changes moved by comparing their lists.
- */
+/** The store is shared between callers, who must not modify it. */
 export function loadReleaseChanges(file = RELEASE_CHANGES_FILE): ChangeStore {
   return changeFiles.read(file)
 }
 
-/**
- * Changes the store as the writes before this one left it, off the event loop (`changeStampedFile`): `change`
- * answers the new store, or none to leave the file alone, and a result. Two changes made at once never lose either,
- * and a written store is the store the next read returns. Resolves with `change`'s result; a failed write rejects and
- * leaves the previous store.
- */
 function changeReleaseChanges<Result>(
   file: string,
   change: (stored: ChangeStore) => { value?: ChangeStore; result: Result },
@@ -63,12 +50,7 @@ function parseReleaseChanges(file: string): ChangeStore {
   )
 }
 
-/**
- * Adds each season's release changes and regression to the changes waiting for review. A baseline scan adds
- * nothing: results computed under different preferences are not comparable, so their differences are neither
- * SeaDex changes nor regressions. Earlier unseen changes are kept, and move with a title re-added under a new
- * item ID. A season new to the library starts with none, and the changes of seasons that are gone are dropped.
- */
+/** A baseline scan adds nothing: results computed under different preferences are not comparable. */
 export function recordReleaseChanges(
   comparison: ScanComparison,
   file = RELEASE_CHANGES_FILE,
@@ -86,7 +68,6 @@ export function recordReleaseChanges(
             detected_at: detectedAt,
           }))
       const earlier = stored[releaseResultIdentity(season.previous)] || []
-      // A season with nothing new keeps its stored list, so readers can tell it was left alone.
       const changes = additions.length ? [...earlier, ...additions] : earlier
       if (changes.length) next[releaseResultIdentity(season.current)] = changes
     }
@@ -94,12 +75,10 @@ export function recordReleaseChanges(
   })
 }
 
-/** A season's unseen changes in the store; none when it has none. */
 export function unseenReleaseChanges(store: ChangeStore, result: ResultItem): ReleaseChange[] | undefined {
   return store[releaseResultIdentity(result)]
 }
 
-/** Acknowledge explicit event IDs so a concurrent scan cannot clear a newer event. */
 export function reviewReleaseChanges(ids: string[], file = RELEASE_CHANGES_FILE): Promise<number> {
   const reviewed = new Set(ids)
   return changeReleaseChanges(file, stored => {
@@ -114,10 +93,6 @@ export function reviewReleaseChanges(ids: string[], file = RELEASE_CHANGES_FILE)
   })
 }
 
-/**
- * Undoes a review: puts the given changes back as unseen under the result they belonged to.
- * Changes that are still unseen are left alone, so a repeated undo adds nothing twice.
- */
 export function restoreReleaseChanges(
   entries: { key: string; change: ReleaseChange }[],
   file = RELEASE_CHANGES_FILE,

@@ -47,7 +47,6 @@ const UPDATE_CHECK_RETRY_TTL = 5 * 60 * 1000
 const MAX_MANIFEST_BYTES = 256 * 1024
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
-/** Release asset that describes the in-app update package and the image it needs. */
 export interface UpdateManifest {
   format: 1
   version: string
@@ -70,13 +69,11 @@ interface ReleaseCheck {
   assets: ReleaseAsset[]
 }
 
-/** Started by the image's launcher, so this copy runs from the SeaDex Companion Docker image. */
 export const managed = () => process.env[LAUNCHER_ENV] === '1'
 const imageRoot = () => process.env[IMAGE_ROOT_ENV] || BASE_DIR
 
 let imageVersionRead: { root: string; version: string } | null = null
 
-/** The Docker image's own version. The image never changes while it runs, so its package file is read once. */
 export function imageVersion(): string {
   const root = imageRoot()
   if (imageVersionRead?.root !== root) imageVersionRead = { root, version: packageVersion(root) }
@@ -104,7 +101,6 @@ export function isUpdateManifest(value: unknown): value is UpdateManifest {
   )
 }
 
-/** Decides how a newer release can be installed here. Pure, so the rules are testable. */
 export function installPlan(input: {
   latest: string
   managed: boolean
@@ -159,7 +155,6 @@ async function checkRelease(): Promise<{ check: ReleaseCheck; ttl: number }> {
   try {
     release = (await api(GITHUB_RELEASES_URL)) as JsonObject | null
   } catch {
-    /* GitHub unreachable or rate limited; keep reporting up to date. */
     return { check: none, ttl: UPDATE_CHECK_RETRY_TTL }
   }
   const tag = String(release?.tag_name || '').replace(/^v/, '')
@@ -190,7 +185,6 @@ async function checkRelease(): Promise<{ check: ReleaseCheck; ttl: number }> {
       manifest: install.mode === 'in_app' ? (manifest as UpdateManifest) : null,
       assets,
     },
-    // Recheck soon when the package is missing or unreadable: release assets upload after publication.
     ttl: install.mode === 'in_app' || !managed() ? UPDATE_CHECK_TTL : UPDATE_CHECK_RETRY_TTL,
   }
 }
@@ -218,10 +212,6 @@ async function cachedRelease(fresh = false): Promise<ReleaseCheck> {
   return updateCheckInFlight
 }
 
-/**
- * The last failed install, while it still explains why the app is older than the release. The file is parsed again
- * only when the launcher replaces or removes it.
- */
 const failureRecord = stampedFile((file): BundleFailure | null => {
   const value = readJsonFile(file) as Partial<BundleFailure> | null
   if (!value || typeof value.version !== 'string' || compareVersions(value.version, APP_VERSION) <= 0) return null
@@ -242,18 +232,11 @@ export function updateStatus(): UpdateStatus {
   }
 }
 
-/**
- * Checks the GitHub releases API for a newer version and how it can be installed.
- * Results are cached for an hour (five minutes after a failure) so the endpoint stays
- * cheap under UI polling; a GitHub outage never surfaces as an error, it just reports
- * no update.
- */
 export async function checkForUpdates(): Promise<UpdateInfo> {
   const check = await cachedRelease()
   return { ...updateStatus(), latest: check.latest, url: check.url, install: check.install }
 }
 
-/** Lays out a verified bundle beside the active one; the launcher switches on restart. */
 async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<void> {
   const entries = await unpackTarGz(archive)
   const files = new Map(entries.map(entry => [entry.path, entry.data]))
@@ -285,10 +268,6 @@ async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<v
 
 let installing = false
 
-/**
- * Downloads, verifies, and stages the latest release, then points the launcher at it.
- * The caller restarts the server once the response is sent.
- */
 export async function installUpdate(): Promise<{ version: string }> {
   if (!managed())
     throw new HttpError(409, 'In-app updates are available only when SeaDex Companion runs from its Docker image')
@@ -340,7 +319,6 @@ export async function installUpdate(): Promise<{ version: string }> {
   }
 }
 
-/** Logs which copy is running and any rollback, so the Server log explains a version change. */
 export function reportUpdateState(): void {
   if (!managed()) return
   const status = updateStatus()

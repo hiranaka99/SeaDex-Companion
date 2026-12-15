@@ -32,45 +32,25 @@ import {
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-/** A usable source rarely disappears, and submission fetches and validates the real NZB anyway. */
 const POSITIVE_TTL_MS = 7 * DAY
-/** Consecutive absences back off: a source missing for weeks is unlikely to appear within the hour. */
 const NEGATIVE_TTL_STEPS_MS = [HOUR, 6 * HOUR, DAY, 7 * DAY]
-/** Recent AnimeTosho entries gain their NZB within hours; older ones are classified as absent. */
 const PROCESSING_TTL_MS = 10 * MINUTE
 const FAILURE_TTL_MS = MINUTE
 const LOOKUP_GUARD_MS = LOOKUP_TIMEOUT_MS + 5_000
-/** The most file names a public availability row lists. */
 export const FILE_NAME_LIMIT = 200
-/** Background lookups wait out a pause and retry instead of recording a failure. */
 const BACKGROUND_ATTEMPTS = 3
-/**
- * How the hash indexers are paced: the scheduler's default pacing. Someone waiting on Release details or a Usenet
- * check gets its lookups 250 ms apart on a healthy indexer; sweeps keep 2 seconds, and rate limiting holds both to
- * the widened spacing.
- */
 export const HASH_LOOKUP_PACING: Readonly<LookupPacing> = DEFAULT_PACING
 
-/**
- * What the hash-indexer lookups run on: their scheduler, cache, clock and fetch, and the lookups under way. A
- * Usenet runtime (`usenet-runtime.ts`) builds it, owns it and drives its lifecycle.
- */
 export class HashLookupParts {
-  /** Paces and prioritizes every hash-indexer request, one channel per provider. */
   readonly scheduler: LookupScheduler
   readonly cache: PersistentUsenetCache
   readonly now: () => number
   readonly fetch: typeof fetch
-  /** Provider failure warnings repeat at most once per minute per provider; sweeps must not spam the log. */
   readonly warnings = new WarningThrottle({ now: () => this.now() })
-  /** Invalidated when provider configuration changes; results of older work are discarded. */
   readonly epoch = new LookupEpoch()
-  /** One provider lookup of one hash, across the attempts it takes, by cache key. */
   readonly lookups = new FlightTable<LookupResult>(this.epoch)
-  /** The background refresh of one hash across its providers, by `refreshKey`. */
   readonly refreshes = new FlightTable<UsenetHashAvailability>(this.epoch)
 
-  /** The parts with this clock, fetch, cache file and pacing over the defaults. */
   constructor(options: { now: () => number; fetch: typeof fetch; cacheFile?: string; pacing?: Partial<LookupPacing> }) {
     this.now = options.now
     this.fetch = options.fetch
@@ -80,7 +60,6 @@ export class HashLookupParts {
       this.scheduler.describe(provider, { label: USENET_PROVIDERS[provider].label })
   }
 
-  /** Changed hash-indexer settings: running lookups are cancelled and observations of other settings dropped. */
   invalidate(config: Config): void {
     this.epoch.invalidate()
     this.cache.retainCompatible(
@@ -93,30 +72,22 @@ export class HashLookupParts {
     )
   }
 
-  /** Writes pending observations now. False when the write failed. */
   flush(): boolean {
     return this.cache.flush()
   }
 
-  /** Forgets observations for source hashes that are not in `hashes`. */
   retain(hashes: ReadonlySet<string>): number {
     return this.cache.retainHashes(hashes)
   }
 
-  /**
-   * Replaced by another runtime: running lookups are cancelled and what they learn is discarded, and the cache
-   * writes nothing it had pending, as a process that exits.
-   */
   discard(): void {
     this.epoch.invalidate()
     this.cache.reset()
   }
 }
 
-/** The hash-indexer parts of the runtime in use. */
 const parts = (): HashLookupParts => usenetParts().hash
 
-/** Active pauses of the hash indexers and of the Usenet indexers in Prowlarr, for status reporting. */
 export function usenetProviderPauses(): ChannelPause[] {
   return [...parts().scheduler.pauses(), ...usenetSearchPauses()]
 }
@@ -125,13 +96,11 @@ function logProviderFailure(provider: UsenetProvider, message: string): void {
   parts().warnings.warn(provider, `Usenet provider lookup failed (${provider}): ${message}`)
 }
 
-/** An error no provider client classified: logged in bounded form and reported as a network failure. */
 function unexpectedFailure(provider: UsenetProvider, error: unknown): ProviderLookup {
   logProviderFailure(provider, error instanceof Error ? error.message.slice(0, 160) : 'unknown error')
   return { kind: 'failed', code: 'network', message: 'Provider lookup failed' }
 }
 
-/** What one provider lookup came to: an answer worth caching, or nothing because the work was superseded. */
 type LookupResult = { kind: 'settled'; lookup: ProviderLookup; checkedAt: number } | typeof CANCELLED
 const CANCELLED = { kind: 'cancelled' } as const
 
@@ -145,10 +114,8 @@ function ttlFor(lookup: ProviderLookup, negativeStreak = 1): number {
   return FAILURE_TTL_MS
 }
 
-/** What an error no provider client classified tells the channel: the provider is not answering. */
 const UNEXPECTED: LookupOutcome = { kind: 'failed', code: 'network' }
 
-/** Schedules attempts until the provider answers. Background work waits out a pause rather than recording a transient failure. */
 async function runLookup(
   flight: Flight<LookupResult>,
   provider: UsenetProvider,
@@ -184,7 +151,6 @@ async function runLookup(
   }
 }
 
-/** One provider's answer for one hash: a fresh cached observation, the lookup already running, or a new request. */
 async function providerLookup(
   config: Config,
   provider: UsenetProvider,
@@ -201,7 +167,6 @@ async function providerLookup(
     }
   const fingerprint = providerFingerprint(provider, connection)
   const key = usenetCacheKey(provider, fingerprint, hash)
-  // A refresh starts a lookup of its own, which cancels the one running.
   if (!refresh) {
     const running = parts().lookups.join(key, background)
     if (running) return running.promise
@@ -216,7 +181,6 @@ async function providerLookup(
       const at = parts().now()
       const previous = parts().cache.get(key)
       if (lookup.kind === 'failed') {
-        // A failed refresh keeps the previous observation next to the retry state.
         logProviderFailure(provider, lookup.message)
         const retryAt =
           at + Math.max(FAILURE_TTL_MS, lookup.retry_after_ms || 0, parts().scheduler.pausedUntil(provider) - at)
@@ -258,7 +222,6 @@ async function providerLookup(
   ).promise
 }
 
-/** One provider's lookup as the availability state of a source hash. The caller fills in the hash. */
 function hashState(provider: UsenetProvider, lookup: ProviderLookup): UsenetHashAvailability {
   switch (lookup.kind) {
     case 'match':
@@ -316,10 +279,6 @@ export function availabilityMetadata(
   }
 }
 
-/**
- * The state of one hash once no provider had a usable match: a failure outranks "still processing",
- * which outranks absence. `absent` is what absence means to the caller.
- */
 function withoutMatch(
   hash: string,
   queried: UsenetHashAvailability[],
@@ -344,10 +303,6 @@ function withoutMatch(
 
 const isoTime = (time: number | undefined): string => (time ? new Date(time).toISOString() : '')
 
-/**
- * AnimeTosho first, then AmeNZB; a usable match from either is sufficient. Authoritative checks
- * await fresh provider facts and never turn a failed refresh into stale success.
- */
 export async function resolveUsenetHash(
   config: Config,
   hash: string,
@@ -389,7 +344,6 @@ function configuredProviderKeys(config: Config, hash: string): { provider: Usene
   })
 }
 
-/** Identity of the background refresh of one hash under the current provider configuration. */
 const refreshKey = (config: Config, hash: string): string =>
   configuredProviderKeys(config, hash)
     .map(entry => entry.key)
@@ -400,11 +354,9 @@ function scheduleHashRefresh(config: Config, hash: string, refresh: boolean, bac
   if (!INFO_HASH_PATTERN.test(hash) || !keys.length) return
   const key = refreshKey(config, hash)
   if (parts().refreshes.has(key) && !refresh) {
-    // Someone is now waiting on work that started in the background.
     if (!background) for (const entry of keys) parts().lookups.join(entry.key, false)
     return
   }
-  // A refresh cancels the refresh it replaces, and the lookups that one waits on.
   if (refresh) for (const entry of keys) parts().lookups.get(entry.key)?.abort()
   const chain = parts().refreshes.start(key, { background }, flight =>
     resolveUsenetHash(config, hash, refresh, background, () => flight.current),
@@ -414,7 +366,6 @@ function scheduleHashRefresh(config: Config, hash: string, refresh: boolean, bac
   )
 }
 
-/** What the cache knows about one hash right now, and whether that is worth refreshing. Never waits on a provider. */
 function hashSnapshot(config: Config, hash: string): { result: UsenetHashAvailability; needsRefresh: boolean } {
   if (!INFO_HASH_PATTERN.test(hash))
     return { result: { hash, state: 'unsupported_hash', stale: false, refreshing: false }, needsRefresh: false }
@@ -444,10 +395,6 @@ function hashSnapshot(config: Config, hash: string): { result: UsenetHashAvailab
   return { result: withoutMatch(hash, queried, unknown ? 'not_checked' : 'no_match'), needsRefresh }
 }
 
-/**
- * What the cache knows about one hash right now, without waiting on a provider. A missing or stale observation,
- * or any with `refresh`, is refreshed in the background, at most once per hash in `refreshed`.
- */
 export function observeUsenetHash(
   config: Config,
   hash: string,
@@ -465,12 +412,10 @@ export function observeUsenetHash(
   }
 }
 
-/** What the hash indexers answered for one hash as far as the cache knows, without any request or refresh. */
 export function cachedHashState(config: Config, hash: string): UsenetUnitState {
   return hashSnapshot(config, hash).result.state
 }
 
-/** A release is 'available' only when every required source hash matched. Mixed coverage is 'incomplete'. */
 export function aggregateHashStates(states: UsenetUnitState[]): UsenetUnitState {
   if (!states.length) return 'unsupported_hash'
   if (states.every(state => state === 'available')) return 'available'
@@ -496,19 +441,13 @@ export async function resolveUsenetRelease(
   return { hashes: results, aggregate: aggregateHashStates(results.map(result => result.state)) }
 }
 
-/** A selection that no longer points at the release the browser saw. */
 export class UsenetSelectionError extends HttpError {
   constructor(status: 400 | 409, message: string) {
     super(status, message, { ok: false })
   }
 }
 
-/**
- * Server-side NZB retrieval for an accepted submission. Never trusts browser-supplied URLs.
- *
- * An NZB found through Prowlarr is the stored one that was checked, so sending it costs no request. `files`
- * is the file list of its source, for the case that the stored bytes are gone and a new fetch has to be graded.
- */
+/** Never trusts browser-supplied URLs. */
 export async function fetchUsenetNzb(
   config: Config,
   provider: UsenetSource,

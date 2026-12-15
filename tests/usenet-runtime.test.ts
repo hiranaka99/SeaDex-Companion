@@ -80,7 +80,6 @@ test('a fresh runtime measures freshness on its own clock', async t => {
   assert.equal(calls, 2, 'an observation older than a week is asked again')
 })
 
-/** A fetch whose AnimeTosho answers wait until released, and a count of the requests that reached it. */
 function heldTosho() {
   const held: (() => void)[] = []
   const state = {
@@ -227,7 +226,6 @@ test('new results keep what they and active downloads name, and drop the rest', 
     ledgerRecord({ source_hash: OTHER, last_phase: 'complete' }),
     ledgerRecord({ source_hash: 'b'.repeat(40), source_alias: settled, removed_at: '2026-01-01T00:00:00Z' }),
   ]
-  // Without SABnzbd no sweep runs; the stores are pruned all the same.
   usenet.resultsChanged(config(), [result([release(HASH, PRIVATE)])], ledger, 'test')
   assert.equal(cachedHashState(config(), HASH), 'available')
   assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'a hash no result names is forgotten')
@@ -308,7 +306,6 @@ test('a season restored after the last scan is swept again without a rescan', as
       else fs.rmSync(file as string, { force: true })
     }
   })
-  // Saved while the season was ignored, by a version that stored the flag with the results.
   const ignored = { ...result([release(HASH)]), library_key: 'Sonarr:item1', season: 1, excluded: true }
   fs.writeFileSync(RESULTS_FILE, JSON.stringify({ results: [ignored], last_run: '2026-11-27T00:00:00Z' }))
   await setExclusion('Sonarr:item1', 1, '', true)

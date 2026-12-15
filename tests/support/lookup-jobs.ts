@@ -1,21 +1,15 @@
 import type { LookupHandle, LookupOutcome, LookupScheduler } from '../../server/usenet-scheduler.js'
 
-/** A scheduled job whose work runs until the test ends it. */
 export interface HeldJob {
   handle: LookupHandle<LookupOutcome | undefined>
   controller: AbortController
-  /** Resolves when the work starts, that is once the job holds a slot. */
   started: Promise<void>
-  /** Epoch ms at which the work started; 0 while it has not. */
   startedAt: () => number
-  /** Ends the work; the job records `outcome` for its channel, or nothing without one. */
   finish: (outcome?: LookupOutcome) => Promise<void>
 }
 
-/** What a job whose work threw records: the provider did not answer. */
 export const NOT_ANSWERED: LookupOutcome = { kind: 'failed', code: 'network' }
 
-/** Schedules a job whose work holds its slot until `finish`. */
 export function holdJob(
   scheduler: LookupScheduler,
   channel: string,
@@ -51,7 +45,6 @@ export function holdJob(
   }
 }
 
-/** Runs one foreground job whose work answers at once. */
 export function runJob<T>(scheduler: LookupScheduler, channel: string, value: T): Promise<T> {
   return scheduler.schedule({
     channel,

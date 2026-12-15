@@ -18,7 +18,6 @@ const PROOFS: Record<UsenetProof, true> = {
   size_only: true,
   unverified: true,
 }
-/** A stored proof level; a value this version does not know is left out. */
 const decodeProof = (value: unknown): UsenetProof | undefined =>
   typeof value === 'string' && Object.hasOwn(PROOFS, value) ? (value as UsenetProof) : undefined
 
@@ -32,41 +31,28 @@ const nullableInteger = (value: unknown): number | null =>
 const nonNegativeNumber = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 
-/**
- * The authoritative app-owned acquisition ledger. One protocol-neutral record per
- * accepted client job; `t:<hash>` records double as legacy torrent ledger entries.
- * Records retain ownership until explicit removal records an audit tombstone.
- */
 export interface OwnedDownloadRecord {
   id: string
   protocol: DownloadProtocol
   client: DownloadClient
-  /** Normalized client endpoint identity used at submission, without credentials. Empty means unbound. */
   endpoint: string
-  /** qBittorrent info hash or SABnzbd nzo_id. Empty only while acceptance is unknown. */
   native_id: string
   state: 'accepted' | 'acceptance_unknown'
   source_hash: string
-  /** The `files:` identity of the private-tracker release a torrent was found for, which has no hash of its own. */
   source_alias?: string
   category: string
-  /** Effective torrent file scope. Undefined means the whole torrent. */
   scope?: string[]
   provider?: UsenetSource
-  /** How the NZB of a download found through Prowlarr was shown to be the listed release; absent otherwise. */
   proof?: UsenetProof
   entry_id?: string
   nzb_name?: string
   added_at: string
   updated_at: string
-  /** Successful explicit removal audit; the record leaves active views but is retained. */
   removed_at?: string
   last_phase?: DownloadPhase
   card?: { title: string; season: number | null; part: string; release_group: string; tracker: string; size: number }
   labels: string[]
-  /** Library seasons this download is meant for, kept so its import can be confirmed after rescans. */
   library?: LibraryTarget[]
-  /** Import follow-through; absent on records that predate it. */
   import?: ImportTracking
 }
 
@@ -75,22 +61,17 @@ export interface LibraryTarget {
   season: number | null
   part: string
   group: string
-  /** Sonarr episodes this selection requested. Legacy entries are checked against the entire release. */
   episodes?: number[]
-  /** Library size of the part when the download was sent; absent on records that predate it. */
   local_size?: number
 }
 
 export interface ImportTracking {
   state: ImportState
-  /** When the current state was entered. */
   since: string
   completed_at?: string
-  /** Library rescans requested to look for the imported files. */
   rescans?: number
   rescan_at?: string
   message?: string
-  /** A problem notification was sent for this download. */
   notified?: boolean
 }
 
@@ -122,22 +103,14 @@ interface RecordFile {
   rows: Readonly<Record<string, readonly AssociationRow[]>>
 }
 
-/**
- * The published ledger: the file as last written, with every record and association row frozen, and the
- * records indexed by ID. A change never edits it in place; it builds the next file from copies of the records
- * it changes, writes it, and only then publishes it, so a failed write leaves this one as it was.
- */
 interface Ledger {
   file: RecordFile
   byId: ReadonlyMap<string, OwnedDownloadRecord>
-  /** The records without a removal audit, built on first read. */
   active?: readonly OwnedDownloadRecord[]
 }
 
 let ledger: Ledger | null = null
-/** Moves with every ledger publication: it names one ledger state of this server run. */
 const publications = runRevision()
-/** Moves when a download completes or is removed, the changes that can free or fill its destination's disk. */
 const finishes = runRevision()
 
 const now = () => new Date().toISOString()
@@ -163,8 +136,6 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
   if (raw.protocol !== 'torrent' && raw.protocol !== 'usenet') return null
   if (raw.client !== 'qbittorrent' && raw.client !== 'sabnzbd') return null
   if (raw.state !== 'accepted' && raw.state !== 'acceptance_unknown') return null
-  // A torrent is always held under its real info hash; only a Usenet copy of a private-tracker
-  // release is identified by its file list.
   const sourceHash =
     raw.protocol === 'torrent' ? normalizeInfoHash(raw.source_hash) : normalizeSourceId(raw.source_hash)
   if (!sourceHash) return null
@@ -391,10 +362,8 @@ function legacyFile(): { cards: Map<string, LegacyTorrentCard>; hashes: string[]
 }
 
 /**
- * One-time migration from the legacy torrent ledger and detail records into the
- * versioned protocol-neutral file. Idempotent; the durable new record is written
- * before anything is considered migrated, and the legacy files are left in place
- * so a failed cutover can be re-derived.
+ * Idempotent. The new record is durable before anything counts as migrated, and the legacy files stay, so a failed
+ * cutover can be re-derived.
  */
 export function migrateOwnedDownloads(qbEndpoint: string): void {
   if (ledger) return
@@ -457,7 +426,6 @@ function current(): Ledger {
   return ledger
 }
 
-/** Freezes a value and everything it holds. A frozen object is the ledger's own and was frozen whole. */
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value)
@@ -472,16 +440,11 @@ function publish(file: RecordFile): Ledger {
   return { file, byId: new Map(file.records.map(record => [record.id, record])) }
 }
 
-/** Writes the next ledger file, compact, in one atomic write, and publishes it only once the write succeeded. */
 function commit(next: RecordFile): void {
   writeJsonAtomic(OWNED_DOWNLOADS_FILE, next, false, 0o600)
   ledger = publish(next)
 }
 
-/**
- * Commits records that replace the ones with their IDs, or join the ledger after the records it holds, with
- * the association rows given (the current ones when left out). Records it does not name are kept as they are.
- */
 function save(changed: readonly OwnedDownloadRecord[], rows?: RecordFile['rows']): void {
   const { file, byId } = current()
   const replacing = new Map(changed.map(record => [record.id, record]))
@@ -490,16 +453,13 @@ function save(changed: readonly OwnedDownloadRecord[], rows?: RecordFile['rows']
   commit({ version: 2, records, rows: rows ?? file.rows })
 }
 
-/** A mutable copy of a ledger record, for building its replacement. */
 const draft = (record: OwnedDownloadRecord): OwnedDownloadRecord => structuredClone(record)
 
-/** The fields a staged change gives a record, or null when the record already reads that way. */
 type RecordChange = (record: OwnedDownloadRecord, at: string) => Partial<OwnedDownloadRecord> | null
 
 const phaseChange =
   (phase: DownloadPhase): RecordChange =>
   (record, at) => {
-    // The first sight of a finished download starts the wait for Sonarr or Radarr to import it.
     const finished = record.import?.state === 'waiting' && (phase === 'complete' || phase === 'seeding')
     if (record.last_phase === phase && !finished) return null
     return { last_phase: phase, ...(finished ? { import: { state: 'pending', since: at, completed_at: at } } : {}) }
@@ -507,10 +467,8 @@ const phaseChange =
 
 const removalChange: RecordChange = (record, at) => (record.removed_at ? null : { removed_at: at })
 
-/** Whether a phase is one a download reaches once it has all its data: it then holds its full size on disk. */
 const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'complete' || phase === 'seeding'
 
-/** Whether a change to a record completes or removes its download. */
 const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecord): boolean =>
   (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))
 
@@ -526,23 +484,13 @@ const importChange =
   }
 
 /**
- * Changes to any number of ledger records, staged as a pass goes and committed together in one atomic write of
- * the ledger. Each change is applied at commit to the record as the ledger then holds it, so a batch can stay
- * open across client reads while other writes land; a change for a record the ledger does not hold, or one that
- * leaves its record as it is, is dropped.
+ * Each change is applied at commit to the record as the ledger then holds it, so a batch can stay open while other
+ * writes land.
  */
 export interface LedgerBatch {
-  /** Records the phase a client read reported; a finished download that was waiting starts awaiting its import. */
   setPhase(id: string, phase: DownloadPhase): void
-  /** Records an explicit removal: the record leaves active views and is kept as an audit entry. */
   markRemoved(id: string): void
-  /** Applies a change to a record's import tracking; the state's `since` follows state changes. */
   updateImport(id: string, change: Partial<ImportTracking>): void
-  /**
-   * Applies every staged change and writes the ledger once, or not at all when nothing changed, then empties the
-   * batch. Returns the records it changed, as now published. When the write fails it throws, the ledger on disk
-   * and in memory stays as it was, and the batch keeps none of its changes.
-   */
   commit(): readonly OwnedDownloadRecord[]
 }
 
@@ -571,7 +519,6 @@ export function beginLedgerBatch(): LedgerBatch {
   }
 }
 
-/** Commits one change to one record; null when the ledger does not hold it. */
 function changeRecord(id: string, change: (batch: LedgerBatch) => void): OwnedDownloadRecord | null {
   if (!current().byId.has(id)) return null
   const batch = beginLedgerBatch()
@@ -604,7 +551,6 @@ const uniqueRows = (rows: readonly AssociationRow[]): AssociationRow[] => [
   ...new Map(rows.map(({ key, release }) => [rowKey({ key, release }), { key, release }])).values(),
 ]
 
-/** Creates the durable record. Torrent records reuse `t:<hash>`; Usenet gets `u:<hash>:<uuid>`. */
 export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord {
   const sourceHash =
     input.protocol === 'torrent' ? normalizeInfoHash(input.source_hash) : normalizeSourceId(input.source_hash)
@@ -633,7 +579,6 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
     updated_at: timestamp,
     ...(input.card ? { card: structuredClone(input.card) } : {}),
     labels: [...new Set(input.labels || [])].slice(0, 16),
-    // Import is only followed for downloads whose library seasons are known.
     ...(input.library?.length
       ? { library: structuredClone(input.library), import: { state: 'waiting' as const, since: timestamp } }
       : {}),
@@ -643,11 +588,6 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
   return current().byId.get(id)!
 }
 
-/**
- * Grows an accepted torrent record by a send that switched on more of its files: its scope becomes `scope` (the
- * whole torrent when undefined), and the send's rows, library seasons and labels join the ones it had. Its import is
- * followed again, since the new files still have to reach the library.
- */
 export function widenDownloadRecord(
   id: string,
   change: { scope?: string[]; rows: AssociationRow[]; library: LibraryTarget[]; labels: string[] },
@@ -677,31 +617,26 @@ export function widenDownloadRecord(
   return current().byId.get(id)!
 }
 
-/** The record with this ID, removed or not, as the ledger holds it: frozen, so it cannot be changed by accident. */
 export function findDownloadRecord(id: string): OwnedDownloadRecord | null {
   return current().byId.get(id) ?? null
 }
 
-/** Changes when a download completes or is removed, and with nothing else the ledger records. */
 export function finishedRevision(): string {
   current()
   return finishes.current()
 }
 
-/** Changes whenever the ledger does: a download sent, its phase or import changed, or its record removed. */
 export function ledgerRevision(): string {
   current()
   return publications.current()
 }
 
-/** The records without a removal audit, as the ledger holds them: frozen, so they cannot be changed by accident. */
 export function downloadRecords(): readonly OwnedDownloadRecord[] {
   const state = current()
   state.active ??= Object.freeze(state.file.records.filter(record => !record.removed_at))
   return state.active
 }
 
-/** Every record, removal audits included, as the ledger holds them: frozen, so they cannot be changed by accident. */
 export function allDownloadRecords(): readonly OwnedDownloadRecord[] {
   return current().file.records
 }
@@ -718,7 +653,6 @@ export function setDownloadNative(id: string, nativeIds: string[]): OwnedDownloa
   parent.updated_at = now()
   const changed = [parent]
   const rows = { ...file.rows }
-  // One accepted NZB submission can create several native jobs with the same associations.
   if (parent.protocol === 'usenet')
     for (const nativeId of accepted.slice(1)) {
       if (
@@ -752,7 +686,6 @@ export function setDownloadPhase(id: string, phase: DownloadPhase): void {
   changeRecord(id, batch => batch.setPhase(id, phase))
 }
 
-/** Applies a change to a record's import tracking and persists it; the state's `since` follows state changes. */
 export function updateDownloadImport(id: string, change: Partial<ImportTracking>): OwnedDownloadRecord | null {
   if (!current().byId.get(id)?.import) return null
   return changeRecord(id, batch => batch.updateImport(id, change))
@@ -760,7 +693,6 @@ export function updateDownloadImport(id: string, change: Partial<ImportTracking>
 
 const NO_ROWS: readonly AssociationRow[] = Object.freeze([])
 
-/** The release associations of a record, as the ledger holds them: frozen, so they cannot be changed by accident. */
 export function downloadRows(id: string): readonly AssociationRow[] {
   return current().file.rows[id] || NO_ROWS
 }

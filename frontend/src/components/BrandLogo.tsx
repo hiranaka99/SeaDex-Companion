@@ -8,7 +8,6 @@ import radarr from '../assets/brands/radarr.svg'
 import sabnzbd from '../assets/brands/sabnzbd.svg'
 import sonarr from '../assets/brands/sonarr.svg'
 
-// The bundler gives each file a content-hashed name, so browsers keep it until the artwork changes.
 const sources = { sonarr, radarr, prowlarr, qbittorrent, sabnzbd, animetosho, amenzb, discord }
 
 export type BrandName = keyof typeof sources
@@ -16,11 +15,9 @@ export type BrandName = keyof typeof sources
 interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height'> {
   name: BrandName
   size?: number
-  /** Seat the mark on a light tile so dark artwork (Radarr, AnimeTosho) stays legible on dark surfaces. */
   tile?: boolean
 }
 
-// Service names and link labels carry the accessible text; brand artwork is decorative.
 export default function BrandLogo({ name, size = 20, tile = false, ...props }: Props) {
   const image = (
     <img

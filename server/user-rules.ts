@@ -10,27 +10,17 @@ import { parseIgnoreTargets, sameIgnoreTargets, type IgnoredTarget } from '../sh
 export interface UserRules {
   mappings: Record<string, number>
   season_mappings?: Record<string, number[]>
-  /** The rule keys (`exclusionRuleKey`) of every ignored season and part, whichever kind of ignore it is. */
   exclusions: string[]
-  /**
-   * The targets each ignore that lasts until its targets change was set against, by rule key; every other ignore
-   * lasts until it is restored. Left out when there is none, as in rules saved before ignores had a kind.
-   */
   ignore_targets?: Record<string, IgnoredTarget[]>
 }
 
-/** An ignore rule as stored: its kind, and for an ignore until the targets change, the targets it was set against. */
 export type StoredIgnore = { kind: 'always' } | { kind: 'until_targets_change'; targets: IgnoredTarget[] }
 
 const EMPTY_USER_RULES: UserRules = { mappings: {}, exclusions: [] }
 
-/** The parsed rules files, kept until a file changes. */
 const rulesFiles = stampedFile(parseUserRules)
 
-/**
- * The user's rules as the file holds them. The file is parsed again only after it changed, so the rules are shared
- * between callers, who must not modify them: a change is saved with `saveUserRules`.
- */
+/** The rules are shared between callers, who must not modify them: a change is saved with `saveUserRules`. */
 export function loadUserRules(file = USER_RULES_FILE): UserRules {
   return rulesFiles.read(file)
 }
@@ -74,7 +64,6 @@ function parseUserRules(file: string): UserRules {
   }
 }
 
-/** The stored targets of the rules that still exist; undefined when none is left. */
 function keptIgnoreTargets(
   exclusions: readonly string[],
   targets: Record<string, IgnoredTarget[]> | undefined,
@@ -85,21 +74,14 @@ function keptIgnoreTargets(
   return kept.length ? Object.fromEntries(kept) : undefined
 }
 
-/** Writes the rules, and keeps what was written as the rules the next read returns. */
 export function saveUserRules(rules: UserRules, file = USER_RULES_FILE): Promise<void> {
   return changeUserRules(() => rules, file)
 }
 
-/**
- * Changes the rules as the writes before this one left them, and writes them off the event loop
- * (`changeStampedFile`): two changes made at once never lose either, and the written rules are the rules the next
- * read returns. A failed write rejects and leaves the previous rules.
- */
 function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RULES_FILE): Promise<void> {
   return changeUserRulesFor(rules => ({ rules: change(rules), result: undefined }), file)
 }
 
-/** `changeUserRules` for a change that also answers a result, which the returned promise resolves with. */
 function changeUserRulesFor<Result>(
   change: (rules: UserRules) => { rules: UserRules; result: Result },
   file = USER_RULES_FILE,
@@ -145,10 +127,8 @@ export function exclusionRuleKey(libraryKey: string, season: number | null, part
   return `${libraryKey}:${season ?? 0}:${part || '*'}`
 }
 
-/** The fields exclusion rules read; callers keep whatever richer result type they pass in. */
 type RuleScopedResult = Pick<ResultItem, 'library_key' | 'season' | 'parts'>
 
-/** Each rules object's ignore rules as a set of rule keys, built once for every result read under those rules. */
 const ignoreRuleSets = new WeakMap<UserRules, Set<string>>()
 
 function ignoreRuleSet(rules: UserRules): Set<string> {
@@ -157,17 +137,11 @@ function ignoreRuleSet(rules: UserRules): Set<string> {
   return ruleKeys
 }
 
-/** The kind of the ignore rule with this key, or null when there is no such rule. */
 function ruleKind(rules: UserRules, ruleKey: string): IgnoreKind | null {
   if (!ignoreRuleSet(rules).has(ruleKey)) return null
   return rules.ignore_targets?.[ruleKey] ? 'until_targets_change' : 'always'
 }
 
-/**
- * The ignore rule on a season (`part` is `''`) or one of its parts, as stored; null when there is none. A rule that
- * lasts until its targets change gives the targets it was set against, which `ignoreTargets` in
- * `shared/ignore-targets.ts` reads from a result in the same shape, for `sameIgnoreTargets` to compare.
- */
 export function ignoreRuleOf(
   rules: UserRules,
   libraryKey: string,
@@ -180,39 +154,25 @@ export function ignoreRuleOf(
   return kind === 'always' ? { kind } : { kind, targets: rules.ignore_targets![key] }
 }
 
-/** An ignore that lasts until its targets change, as stored: its rule, the season and part it is on, and its targets. */
 export interface TargetIgnore {
   ruleKey: string
-  /** The season's number, `0` for a movie. */
   season: number
-  /** The part's label, `''` for a rule on the whole season. */
   part: string
-  /** The targets it was set against. */
   targets: IgnoredTarget[]
 }
 
-/**
- * The ignores on a title's seasons and parts that last until their targets change, also those on seasons and parts
- * its results no longer have, in rule-key order.
- */
 export function targetIgnoresOf(rules: UserRules, libraryKey: string): TargetIgnore[] {
   const prefix = `${libraryKey}:`
   return Object.entries(rules.ignore_targets ?? {})
     .filter(([key]) => key.startsWith(prefix) && ignoreRuleSet(rules).has(key))
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .flatMap(([ruleKey, targets]) => {
-      // The rest of an `exclusionRuleKey`: the season's number, then the part's label or `*` for the whole season.
       const scope = /^(\d+):(.+)$/.exec(ruleKey.slice(prefix.length))
       if (!scope) return []
       return [{ ruleKey, season: Number(scope[1]), part: scope[2] === '*' ? '' : scope[2], targets }]
     })
 }
 
-/**
- * Ends these ignores, in one write: each rule that still lasts until its targets change and is still set against the
- * targets given for it, as the scan that ends it read it, so a rule switched or set again meanwhile is kept. Resolves
- * with the keys of the rules it ended; a failed write rejects and keeps every rule.
- */
 export function endTargetIgnores(
   ignores: readonly Pick<TargetIgnore, 'ruleKey' | 'targets'>[],
   file = USER_RULES_FILE,
@@ -239,25 +199,14 @@ export function endTargetIgnores(
   }, file)
 }
 
-/**
- * What the rules ignore of one result: the kind of ignore on its season, then on each of its part records, in
- * order, null where none is; null for a result of no library title, which no rule covers. Results with the same
- * reading under two sets of rules are given the same flags by `applyUserRulesToResults`.
- */
 export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): (IgnoreKind | null)[] | null {
   if (!result.library_key) return null
   const kind = (label: string) => ignoreRuleOf(rules, result.library_key!, result.season, label)?.kind ?? null
   return [kind(''), ...(result.parts || []).map(part => kind(part.label))]
 }
 
-/** `ignore_kind` as a read sets it: the kind, or nothing when not ignored. */
 const kindField = (kind: IgnoreKind | null) => (kind ? { ignore_kind: kind } : {})
 
-/**
- * The results with the user's ignore rules applied as they stand: `excluded` on a season the user ignored, and
- * `ignored` on every part a rule covers, each with the kind of ignore (`ignore_kind`). A rule on the unnamed part is
- * a rule on the whole season.
- */
 export function applyUserRulesToResults<Result extends RuleScopedResult>(
   results: Result[],
   rules = loadUserRules(),
@@ -282,7 +231,6 @@ export function applyUserRulesToResults<Result extends RuleScopedResult>(
   })
 }
 
-/** Pins a library title to an AniList entry, or restores automatic matching with null. */
 export function setTitleMapping(libraryKey: string, anilistId: number | null): Promise<void> {
   return changeUserRules(rules => {
     const mappings = { ...rules.mappings }
@@ -292,7 +240,6 @@ export function setTitleMapping(libraryKey: string, anilistId: number | null): P
   })
 }
 
-/** Pins one season to AniList entries in episode order, or restores automatic matching with null. */
 export function setSeasonMapping(libraryKey: string, season: number, anilistIds: number[] | null): Promise<void> {
   return changeUserRules(rules => {
     const mappings = { ...rules.season_mappings }
@@ -302,11 +249,6 @@ export function setSeasonMapping(libraryKey: string, season: number, anilistIds:
   })
 }
 
-/**
- * Ignores a season (`part` is `''`) or one of its parts, or restores it with `excluded` false. Given the targets it
- * has now, the ignore lasts until its targets change; otherwise it lasts until it is restored. Setting either kind
- * on an ignored season or part switches it, and the targets given replace any stored before.
- */
 export function setExclusion(
   libraryKey: string,
   season: number,

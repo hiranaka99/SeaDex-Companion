@@ -12,40 +12,22 @@ const titleKey = (title: string): string =>
     .replace(/’/g, "'")
     .replace(/[^a-z0-9]+/g, '')
 
-/** One season of the current results next to the same season in the previous results. */
 export interface SeasonComparison {
   current: ResultItem
-  /** The same season in the previous results, or null for a season new to the library. */
   previous: ResultItem | null
-  /** What SeaDex changed about the season's releases since the previous scan. Empty for a new season. */
   releaseChanges: ReleaseChangeDetail[]
-  /** How the season lost its best release through a library change. Always null in a baseline scan. */
   regression: ReleaseChangeDetail | null
-  /** Why each ignore on the season or one of its parts ended in this scan, one line each (`withEndedIgnores`). */
   endedIgnores: string[]
 }
 
-/**
- * How one scan's results compare with the previous ones. The scan computes it once, and release changes,
- * scan history and notifications all read it, so they agree on which earlier season each season is.
- */
 export interface ScanComparison {
-  /**
-   * The scan is a baseline scan (see the glossary): the first one, one after the results were cleared, or one
-   * whose results were judged under other assessment settings. It records no release changes or regressions.
-   */
   baseline: boolean
-  /** There were no previous results to compare with: the first scan, or the first after clearing them. */
   firstScan: boolean
-  /** One entry per current season, in the order of the current results. */
   seasons: SeasonComparison[]
-  /** Previous seasons that no current season matched, in the order of the previous results. */
   removed: ResultItem[]
-  /** The entry of a current season, also when given a copy of it, such as one with user rules applied again. */
   seasonOf(current: ResultItem): SeasonComparison | undefined
 }
 
-/** The season's identity in scan history: its library item, or its source and title, and its season number. */
 export function resultIdentity(result: ResultItem): string {
   const base = result.library_key || `${sourceKeyOf(result)}:${result.group_id ?? result.anilist_id ?? result.title}`
   return `${base}:${result.season || 0}`
@@ -56,14 +38,8 @@ function titleIdentity(result: ResultItem): string {
 }
 
 /**
- * Compares each season of a scan with the previous results. A season is the previous season with the same
- * identity, or else the previous season with the same source, title and season number whose own item is gone,
- * which is a title re-added to Sonarr or Radarr under a new item ID. Each previous season is matched once, and
- * seasons that share an identity are matched in order.
- *
- * `settingsChanged` says the results were judged under other assessment settings than the previous ones. Such
- * a baseline scan still lists each season's release changes, which history shows next to the status moves, but
- * finds no regressions: results judged under other settings say nothing about the library.
+ * A previous season whose own item is gone also matches by source, title and season: a title re-added to Sonarr or
+ * Radarr gets a new item ID. A baseline scan (`settingsChanged`) finds no regressions.
  */
 export function compareScans(
   previous: ResultItem[],
@@ -113,10 +89,6 @@ function comparisonOf(
   return { baseline, firstScan, seasons, removed, seasonOf: result => byCurrent.get(resultIdentity(result)) }
 }
 
-/**
- * The comparison with the ignores the scan ended (`endIgnores` in `server/ended-ignores.ts`): each current season
- * lists the lines of those on it or its parts. An ignore on a season the results no longer have is on none.
- */
 export function withEndedIgnores(
   comparison: ScanComparison,
   ended: readonly Pick<EndedIgnore, 'season' | 'description'>[],
@@ -143,12 +115,10 @@ function bestQualitySummary(result: ResultItem): string {
   return [...new Set(qualities)].join(' / ')
 }
 
-/** The parts SeaDex offers nothing for, named as history shows them. */
 function unavailableNames(result: ResultItem): Set<string> {
   return new Set(unavailableParts(result).map(part => part.name))
 }
 
-/** Human-readable specifics of what changed on seadex.moe between two scans of the same title. */
 export function describeResultChange(previous: ResultItem | null, current: ResultItem): string[] {
   if (!previous) return ['Newly added to your library']
   const details: string[] = []

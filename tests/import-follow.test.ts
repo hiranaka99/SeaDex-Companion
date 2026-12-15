@@ -78,7 +78,6 @@ function record(changes: Partial<NewDownloadRecord> = {}) {
 }
 const tracking = (id: string) => findDownloadRecord(id)!.import!
 
-/** The season of the download, a single part; changes replace the season's own fields. */
 function result(changes: SeasonFields = {}): ResultItem {
   return seasonResult({
     key: 'Sonarr:42:1:Best',
@@ -110,11 +109,9 @@ function result(changes: SeasonFields = {}): ResultItem {
   })
 }
 
-/** The season after a scan that finds the library holding Best's listed release by name. */
 const holdingBest = (changes: Partial<ResultItem> = {}): ResultItem =>
   result({ status: 'best', have: ['Best'], releases: [{ ...result().releases[0], ownership: 'named' }], ...changes })
 
-/** Follow-up dependencies driven by a clock and a queue the test controls. */
 function harness(startedAt: number) {
   const state = {
     now: startedAt,
@@ -197,7 +194,6 @@ test('a file-size mismatch after import keeps the download unconfirmed', () => {
     0,
   )
   assert.equal(tracking(download.id).state, 'pending')
-  // The recommendation moved on, but the files of the downloaded group are in the library.
   assert.equal(
     settleImports([
       result({
@@ -277,7 +273,6 @@ test('the queue of Sonarr explains a stuck import in its own words', async () =>
   ])
   await tick()
   assert.equal(state.problems.length, 1, 'One notification per download')
-  // Once Sonarr stops complaining, the wait continues.
   state.queue = [{ downloadId: hash, state: 'importing', status: 'ok', messages: [] }]
   await tick()
   assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['pending', undefined])
@@ -383,7 +378,6 @@ test('a download that left the queue is checked against the library, then report
     state.problems.map(problem => [problem.state, problem.app]),
     [['not_imported', 'Sonarr']],
   )
-  // A later scan can still find the files, for example after a manual import.
   assert.equal(settleImports([holdingBest(), holdingBest({ key: 'Sonarr:43:2:Best', season: 2 })], state.now), 1)
   assert.equal(tracking(download.id).state, 'imported')
   assert.equal(importsToFollow(state.now), false)
@@ -539,8 +533,6 @@ test('download progress reports the import state with the name of the instance',
   }
 })
 
-// --- Outcome feedback: an NZB whose files are not the listed release -------------------
-
 const PROWLARR = 'http://prowlarr-feedback.test:9696'
 const PROWLARR_KEY = 'prowlarr-key-71ab'
 const prowlarrConfig = {
@@ -560,7 +552,6 @@ const TOTAL = EPISODE_SIZES.reduce((sum, size) => sum + size, 0)
 const pageOf = (link: string) => `https://indexer2.test/details/${link}`
 const entryOf = (link: string) => candidateEntryId(2, pageOf(link))
 
-/** An NZB of the release: with the file sizes in the subjects it is exact, with the names only near-exact. */
 function nzbOf(withSizes: boolean) {
   const files = EPISODES.map((file, index) => {
     const total = Math.round(file.length * 1.031)
@@ -576,7 +567,6 @@ function nzbOf(withSizes: boolean) {
   )
 }
 
-/** Two posts of the release on one indexer: `first` is near-exact, `second` exact. */
 function feed(): Response {
   const items = [
     { title: '[Vault] Show (BD 1080p)', link: 'first', size: 1.08 },
@@ -595,7 +585,6 @@ function feed(): Response {
   )
 }
 
-/** A fresh Usenet runtime that asks a fake Prowlarr; the default runtime is put back when the test ends. */
 function finder(t: TestContext): { fetched: string[] } {
   const fetched: string[] = []
   const send = async (input: RequestInfo | URL) => {
@@ -619,7 +608,6 @@ const rejectFor = (config_: Config = prowlarrConfig) => ({
   rejectCandidate: (sourceId: string, entryId: string) => rejectSearchCandidate(config_, sourceId, entryId),
 })
 
-/** A finished Usenet download of the Vault release, sent while the library held 900 bytes of the season. */
 function nzbRecord(changes: Partial<NewDownloadRecord> = {}) {
   const download = addDownloadRecord({
     protocol: 'usenet',
@@ -642,7 +630,6 @@ function nzbRecord(changes: Partial<NewDownloadRecord> = {}) {
   return download
 }
 
-/** The season after a scan: Vault's name on files of `localSize` bytes that are not the listed release. */
 const mismatched = (localSize = TOTAL + 4096) =>
   result({
     key: 'Sonarr:42:1:Vault',
@@ -701,7 +688,6 @@ test('a near-exact download whose import shows a size mismatch rejects its candi
   ])
   assert.equal(importsToFollow(), false)
 
-  // Final: neither a later mismatch nor files that now match change or report it again.
   const rejections: string[] = []
   const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
   settleImports([mismatched(TOTAL + 8192)], Date.now(), counting)
@@ -779,11 +765,9 @@ test('a confirmed import and files that did not change since sending leave the s
   const rejections: string[] = []
   const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
 
-  // A record that predates the size snapshot cannot tell new files from old ones, so it is not judged.
   const old = nzbRecord({ library: [{ key: 'Sonarr:item10', season: 1, part: '', group: 'Vault' }] })
   assert.equal(settleImports([mismatched()], Date.now(), counting), 0)
   assert.equal(tracking(old.id).state, 'pending')
-  // The library held another release of Vault before; a scan of other titles keeps this season's result.
   const stale = nzbRecord()
   assert.equal(settleImports([mismatched(900)], Date.now(), counting), 0)
   assert.equal(tracking(stale.id).state, 'pending')

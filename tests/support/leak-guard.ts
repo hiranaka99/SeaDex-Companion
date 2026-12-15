@@ -7,9 +7,6 @@ import { liveChangeListenerCount } from '../../server/live-changes.js'
 beforeEach(t => {
   if (!('after' in t)) return
   const before = liveChangeListenerCount()
-  // The check has to come after the test's own cleanup (`t.after`), which runs after every `afterEach` hook. A test's
-  // `after` hooks run in the order they were added, including ones added while they run, so the first one, added
-  // here, adds the check behind every hook the test adds.
   t.after(() =>
     t.after(() => {
       const left = liveChangeListenerCount() - before

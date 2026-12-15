@@ -17,19 +17,15 @@ import {
 
 const EXTRA_FILE_LIMIT = 10
 
-/** The candidate a row names is not one that was fetched and checked; it keeps the `not_searched` code. */
 const CHOSEN_NZB_COPY = 'The chosen NZB is no longer known or could not be fetched; search Prowlarr again.'
 
-/** Usenet outcomes that have their own wording; every other non-available outcome is a failed lookup. */
 const USENET_BLOCK: Partial<Record<UsenetUnitState, PreflightBlocked['code']>> = {
-  // Only a Prowlarr search still running elsewhere leaves a hash unchecked once the hash indexers answered.
   not_checked: 'not_searched',
   no_match: 'no_match',
   processing: 'processing',
   incomplete: 'incomplete',
 }
 
-/** What a source found through Prowlarr blocks its row with while it has no proven copy; anything else is no match. */
 const FILE_LIST_BLOCK: Partial<Record<UsenetUnitState, PreflightBlocked['code']>> = {
   not_checked: 'not_searched',
   unverified: 'not_verified',
@@ -38,22 +34,17 @@ const FILE_LIST_BLOCK: Partial<Record<UsenetUnitState, PreflightBlocked['code']>
 
 interface UsenetRowPlan {
   available: UsenetHashAvailability[]
-  /** The file lists a copy found through Prowlarr was checked against, by source. */
   listed: PrivateSource[]
-  /** `detail` as `RowBlocks.add` takes it: appended to the code's copy, or replacing it. */
   blocked?: { code: PreflightBlocked['code']; detail?: string | { reason: string } }
 }
 
-/** What an unconfigured lookup is missing: a hash indexer for a hash, Prowlarr with a Usenet indexer for a file list. */
 const UNCONFIGURED_WORDING: Record<UsenetCopies['by'], { reason: string }> = {
   hash: { reason: sendRouteSentence('hash_indexer_missing') },
   file_list: { reason: sendRouteSentence('prowlarr_usenet_missing') },
 }
 
-/** The hint for a hash the hash indexers lack while nothing is known from Prowlarr about it. */
 const SEARCH_PROWLARR_HINT = 'Search Prowlarr for this release in its details to look beyond the hash indexers.'
 
-/** What the Usenet copies of one row's missing sources allow: units to plan, or why the row is blocked. */
 function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
   const { hashes, fileListSources: listed } = copies
   const blocked = (code: PreflightBlocked['code'], detail?: string | { reason: string }): UsenetRowPlan => ({
@@ -61,15 +52,12 @@ function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
     listed,
     blocked: { code, detail },
   })
-  // The candidate a row names must be one of the copies: fetched, graded and not rejected.
   if (listed.length && row.nzb && !hashes.some(copy => copy.state === 'available' && copy.entry_id === row.nzb))
     return blocked('not_searched', { reason: CHOSEN_NZB_COPY })
   if (copies.by === 'file_list') {
-    // Every source of a private-tracker release needs a proven or chosen NZB.
     const miss = hashes.find(copy => copy.state !== 'available')
     if (!miss) return { available: hashes, listed }
     if (miss.state === 'not_configured') return blocked('usenet_unconfigured', UNCONFIGURED_WORDING.file_list)
-    // The detail is what the search or the check last said: no candidate, a daily limit, an indexer that failed.
     return blocked(FILE_LIST_BLOCK[miss.state] ?? 'no_match', miss.error)
   }
   const { aggregate } = copies
@@ -94,10 +82,6 @@ function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
   )
 }
 
-/**
- * Usenet units: one per source and category, from the Usenet copies of the sources no acquisition covers yet.
- * An NZB always carries its whole source, so a row scoped to some files may need the user's acknowledgement.
- */
 export function planUsenetUnits(
   config: Config,
   client: Pick<DownloadClientAdapter, 'protocol' | 'client' | 'endpointId'>,
@@ -128,7 +112,6 @@ export function planUsenetUnits(
         if (missing.length) lookups.push({ row, missing })
         else plans.set(rowKey(row), { available: [], listed: [] })
       }
-      // Only the sources no acquisition covers yet are looked up; caching and pacing live in the resolver.
       const copies = await resolveUsenetCopies(
         config,
         lookups.map(({ row, missing }) => ({
@@ -187,7 +170,6 @@ export function planUsenetUnits(
             : []
           const scopeExpanded = requested.length > 0 && (!filesKnown || extraFiles.length > 0)
           const scopeUnknown = requested.length > 0 && !filesKnown
-          // The file list a copy found through Prowlarr was checked against.
           const listed =
             availability.provider === 'prowlarr'
               ? plan.listed.find(source => source.id === availability.hash)

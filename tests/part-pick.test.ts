@@ -10,10 +10,8 @@ import { seadexEntry } from './support/seadex-entry.js'
 
 const GB = 1024 ** 3
 let created = 0
-/** Every release gets its own valid torrent hash. */
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
 
-/** A twelve-episode release SeaDex marks as best, whose episodes all have the given size. */
 function release(group: string, episodeGb: number, extra: Partial<ReleaseCandidate> = {}): ReleaseCandidate {
   return {
     releaseGroup: group,
@@ -27,7 +25,6 @@ function release(group: string, episodeGb: number, extra: Partial<ReleaseCandida
     ...extra,
   }
 }
-/** A release on a private tracker: SeaDex withholds its torrent hash. */
 const privateRelease = (group: string, episodeGb: number, tracker = 'AB', extra: Partial<ReleaseCandidate> = {}) =>
   release(group, episodeGb, { tracker, info_hashes: ['<redacted>'], ...extra })
 
@@ -41,7 +38,6 @@ const settings = (
   ...(coveredTrackers ? { coveredTrackers } : {}),
 })
 
-/** Each release row's kind, group, whether it is the target and why it is excluded. */
 const marked = (releases: ReleaseCandidate[], options: Parameters<typeof pickWhole>[2]) =>
   pickedPart(pickWhole(releases, 12, options))
     .rows()
@@ -180,7 +176,6 @@ test('reachable mode gives an unreachable target way to a release that can be fe
       ['alt', 'Mini', false, undefined],
     ],
   )
-  // Prowlarr reaching the tracker keeps the target, and with nothing else to fetch the target stays too.
   assert.equal(
     pickedPart(pickWhole([vault, mini, bigger], 12, { settings: settings('reachable', {}, ['AB']) })).target,
     vault,

@@ -69,7 +69,6 @@ test('the same title in two library instances is matched within its own instance
     comparison.seasons.map(entry => entry.previous),
     [uhd, main],
   )
-  // A title added to one instance is new there, although the other instance holds the same title.
   const added = compareScans([main], [main, uhd])
   assert.equal(added.seasons[1].previous, null)
 })
@@ -101,11 +100,9 @@ test('results without a library item are matched by source, AniList group and se
   const other = compareScans([legacy], [season({ library_key: undefined, group_id: 7, title: 'Other' })])
   assert.equal(other.seasons[0].previous, null)
   assert.deepEqual(other.removed, [legacy])
-  // Results saved before items had keys find their season once the item has one.
   assert.equal(compareScans([legacy], [season()]).seasons[0].previous, legacy)
 })
 
-/** The library replaced the best release's files while SeaDex still recommends it. */
 const replaced = () => season({ status: 'upgrade', have: ['Weekly'], local_size: 700 })
 
 test('a season that lost its best release through a library change carries its regression', () => {
@@ -170,7 +167,6 @@ test('a large library is compared in one pass', () => {
   const comparison = compareScans(results, results)
   assert.equal(comparison.seasons.filter(entry => entry.previous === entry.current).length, results.length)
   assert.equal(comparison.seasonOf(resultItem({ arr: 'Radarr', title: 'Unknown', season: 0 })), undefined)
-  // Rebuilding the index for each result took seconds at this size.
   assert.ok(performance.now() - started < 1000, 'Matching a large library must not be quadratic')
 })
 
@@ -201,7 +197,6 @@ test('a scan hands one comparison to release changes, history and notifications'
         return 0
       },
     }).run(DEFAULT_CONFIG)
-    // Notifications are sent after the scan unlocks.
     await scanCoordinator().postScanSettled()
     assert.equal(received.length, 3)
     assert.ok(received.every(comparison => comparison === received[0]))
@@ -244,7 +239,6 @@ test('scan history names the parts that became unavailable or covered, the unnam
         { key: 'Cour 3', outcome: outcomes[2] },
       ],
     })
-  // The parts outside the preferences come after the other unavailable parts, as results list them.
   assert.deepEqual(
     describeResultChange(
       split(['listed', 'listed', 'listed']),

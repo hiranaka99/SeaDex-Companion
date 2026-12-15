@@ -1,5 +1,3 @@
-// Duplicate protection asks qBittorrent only about the torrents a review or acceptance is about.
-// Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { downloadClients } from '../server/download-clients.js'
@@ -26,7 +24,6 @@ const SEEDING = [
 
 const FULL_LIST = `GET ${QB}/api/v2/torrents/info`
 const fullListReads = (state: RouterState) => state.calls.filter(call => call === FULL_LIST)
-/** The hashes each targeted torrent-list read asked for, sorted. */
 const targetedReads = (state: RouterState) =>
   state.calls
     .filter(call => call.startsWith(`${FULL_LIST}?hashes=`))
@@ -111,7 +108,6 @@ test('accepting a review re-checks only its own torrents before sending them', a
       0,
       state.calls.findIndex(call => call.includes('/torrents/add')),
     )
-    // The acceptance's presence check and the add's own existence check both ask about this torrent alone.
     assert.deepEqual(targetedReads({ calls: beforeAdd }), [[HASH], [HASH]])
     assert.deepEqual(fullListReads(state), [])
   } finally {
@@ -126,7 +122,6 @@ test('presence reads the whole torrent list only for more than 100 unique hashes
     const adapter = qbittorrentAdapter(baseConfig())
     const hashes = (count: number) => Array.from({ length: count }, (_, index) => index.toString(16).padStart(40, '0'))
 
-    // Upper- and lower-case spellings of one hash are one hash.
     const hundred = await adapter.presence([], [...hashes(100), ...hashes(100).map(hash => hash.toUpperCase())])
     assert.equal(hundred.complete, true)
     assert.deepEqual(

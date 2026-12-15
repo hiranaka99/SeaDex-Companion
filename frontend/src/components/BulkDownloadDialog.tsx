@@ -13,14 +13,8 @@ import BulkScopeSelector from './BulkScopeSelector'
 
 interface Props {
   open: boolean
-  /** The bulk download session: what the review covers, its scope, and the batch it starts. */
   session: BulkSession
-  /** Gives the send routes and whether release preferences name a target. */
   config: Config | null
-  /**
-   * Closes the review (the session's `close`); a batch being sent goes on in the background. A prop rather than a call
-   * on `session`, as `deferredDialog` closes the review with it when the dialog's own script cannot be fetched.
-   */
   onClose: () => void
 }
 
@@ -119,9 +113,6 @@ function Notes({ notes }: { notes: string[] }) {
   ))
 }
 
-// Each row re-renders only when the store gives it a new row object, which it does only for a row whose data changed.
-
-/** A row with one release on offer. */
 const SingleRow = memo(function SingleRow({
   row,
   locked,
@@ -182,7 +173,6 @@ const SingleRow = memo(function SingleRow({
   )
 })
 
-/** A row offering several releases, one of which the person picks. */
 const ChoiceRow = memo(function ChoiceRow({
   row,
   locked,
@@ -370,10 +360,8 @@ export default function BulkDownloadDialog({ open, session, config, onClose }: P
   const bulk = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const { results } = bulk
   const busy = bulk.busy === 'start'
-  // The review reads the batch the session started itself; a closed review re-renders nothing as it runs.
   const { view, dispatch } = useBulkReview(open, results, config, session.submission)
   const cancelRef = useRef<HTMLButtonElement>(null)
-  // The store opens the review a layout effect after `open` turns true, so focus follows what it shows.
   const shown = open && view.open
   useEffect(() => {
     if (shown) cancelRef.current?.focus()

@@ -6,9 +6,7 @@ export interface LibraryFilters {
   source: string
   statusFilter: LibraryStatusFilter
   sort: LibrarySort
-  /** Only titles with episodes missing from the library. */
   episodes: boolean
-  /** Only titles with release changes nobody has reviewed yet. */
   unseen: boolean
 }
 
@@ -25,7 +23,6 @@ const STATUSES: LibraryStatusFilter[] = ['', 'review', 'upgrade', 'partial', 'mi
 const SORTS: LibrarySort[] = ['recommended', 'title', 'size', 'changed']
 const TAB = 'anime'
 
-/** Filters saved in `#anime?…`; anything unrecognised falls back to the default. */
 export function parseLibraryFilters(hash: string): LibraryFilters {
   const [tab, query = ''] = hash.replace(/^#/, '').split('?')
   if (tab !== TAB || !query) return DEFAULT_LIBRARY_FILTERS

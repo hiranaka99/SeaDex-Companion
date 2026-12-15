@@ -1,5 +1,3 @@
-// Download progress over the live event stream, against an event hub served over HTTP in this process: the downloads
-// are held by in-memory clients and the ledger is real, so a test changes a download and watches the events follow.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, type Server } from 'node:http'
@@ -27,10 +25,6 @@ const downloading = (progress: number): LiveJob => ({
   active: true,
 })
 
-/**
- * An event hub serving download progress, and status when asked, with one torrent client and an empty ledger. Its
- * progress reads go through the shared progress reader and are counted; the clock that paces them is the test's.
- */
 async function serveDownloads(t: TestContext, { status = false } = {}) {
   invalidateProgressSnapshot()
   resetOwnedRuntime()
@@ -55,12 +49,10 @@ async function serveDownloads(t: TestContext, { status = false } = {}) {
   const closed = new Set<Promise<unknown>>()
   server.on('request', (_request, response) => closed.add(once(response, 'close')))
   t.after(async () => {
-    // The hub stops hearing signals, so a later test's signal reads nothing for it.
     hub.close()
     for (const stream of streams) stream.close()
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
-    // The hub clears its timers as each stream closes; done here, it cannot clear the next test's timers instead.
     await Promise.all(closed)
     invalidateProgressSnapshot()
     resetOwnedRuntime()
@@ -70,17 +62,12 @@ async function serveDownloads(t: TestContext, { status = false } = {}) {
   return {
     memory,
     reads: () => reads,
-    /**
-     * Resolves once the server has seen every stream opened so far close. A client that drops its stream sees it end
-     * at once, while the hub hears of it only when the server does, which may be a turn of the event loop later.
-     */
     closedOnServer: () => Promise.all(closed),
     async open() {
       const stream = await openEventStream(url)
       streams.push(stream)
       return stream
     },
-    /** Sends a torrent to the in-memory client and records it in the ledger, as an accepted download is. */
     send(job: LiveJob = downloading(0.25)) {
       memory.torrent.jobs.set(HASH, job)
       return addDownloadRecord({
@@ -93,7 +80,6 @@ async function serveDownloads(t: TestContext, { status = false } = {}) {
         category: 'sonarr-anime',
       })
     },
-    /** Lets one progress tick pass, longer than a progress read is shared, and the read it starts finish. */
     async tick() {
       invalidateProgressSnapshot()
       t.mock.timers.tick(DOWNLOADS_TICK_MS)
@@ -102,7 +88,6 @@ async function serveDownloads(t: TestContext, { status = false } = {}) {
   }
 }
 
-/** The next event, which must be a `downloads` event, as the progress it carries. */
 async function nextDownloads(stream: OpenEventStream): Promise<AllDownloadProgress> {
   const event = await stream.next(500)
   assert.equal(event.event, 'downloads')
@@ -214,7 +199,6 @@ test('a new stream is not sent progress the ledger has moved on from since it wa
   await hub.tick()
   assert.ok((await nextDownloads(stream)).downloads[record.id])
 
-  // Removed from another browser: nothing is on its way, so no tick reads the progress again.
   markDownloadRemoved(record.id)
   const late = await hub.open()
   await assert.rejects(late.next(200), /No event arrived/, 'the progress naming the removed download is not sent')

@@ -1,5 +1,3 @@
-// The library a replay assesses: the title's Sonarr seasons, given as episode counts with their specials or as a saved
-// Sonarr episode list, become the library item's episodes as the library reader builds them.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -43,8 +41,6 @@ test("a replay numbers the episodes of each Sonarr season's count in order, with
 })
 
 test('a replay given a saved Sonarr episode list builds its episodes as the library reader does', async () => {
-  // TVDB's Babylonia: its 21 episodes are absolute 5–25, and "Episode 0 Initium Iter" is the special S00E05, absolute
-  // 4, directly before them.
   const { item, assumed } = await replayCatalog([], {
     season: 1,
     seasons: [{ season: 1, parts: [{ alid: 103275, episodes: 21 }] }],
@@ -99,7 +95,6 @@ test('a split replay gives the library item the episodes of every split season',
   ])
 })
 
-/** The command-line replay's output for the options, run on saved SeaDex entries. */
 async function replayCommand(...options: string[]): Promise<string> {
   const { stdout } = await run(process.execPath, ['scripts/replay-seadex.mjs', ...options], { windowsHide: true })
   return stdout
@@ -120,15 +115,12 @@ test('the command-line replay takes the Sonarr seasons as episode counts or a sa
   )
   assert.doesNotMatch(counted, /assumed/)
   assert.match(counted, /FFF \(Nyaa\) · Eps 13–24/)
-  // Babylonia as if AniList counted Initium Iter, one episode more than Sonarr's season of 21.
   const babylonia = ['--from', 'tests/fixtures/seadex/fate-grand-order-babylonia.json', '--alid', '103275']
   const saved = await replayCommand(
     ...[...babylonia, '--episodes', '22'],
     ...['--sonarr-episodes', 'tests/fixtures/sonarr/fate-grand-order-babylonia-episodes.json'],
   )
   assert.doesNotMatch(saved, /assumed/)
-  // Only the saved list numbers Initium Iter directly before the season, so the season takes hchcsen's S01E00 with
-  // it, its every file; counted, the season has no special before it and leaves that file out.
   assert.match(saved, /hchcsen \(Nyaa\) · whole torrent/)
   const countedBabylonia = await replayCommand(...[...babylonia, '--episodes', '22', '--sonarr', '21'])
   assert.match(countedBabylonia, /hchcsen \(Nyaa\) · Eps 1–21 · 21 files/)

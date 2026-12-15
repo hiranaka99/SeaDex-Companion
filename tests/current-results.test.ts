@@ -1,7 +1,3 @@
-// How the current results follow the user's ignore rules and the unseen release changes: a rule or review changed
-// through the library routes re-reads only the season it touches, every other title keeps the object readers
-// already hold, and what readers receive is what a full read of the same files gives. The routes are called in
-// process, as the browser calls them, so the objects readers receive can be compared before and after.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
@@ -31,7 +27,6 @@ const release = (part: string, hash: string): Release => ({
   part,
 })
 
-/** A library of three titles: a split season and a whole one of the first, and one season each of two others. */
 const library = (): ResultItem[] => [
   seasonResult({
     key: 'Sonarr:10:1',
@@ -53,7 +48,6 @@ const change = (id: string, detectedAt = '2026-11-04T12:00:00.000Z'): ReleaseCha
   detected_at: detectedAt,
 })
 
-/** Calls a library route as the browser does, and returns its status and JSON answer. */
 async function post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
   const answer = { status: 0, text: '' }
   const response = {
@@ -72,13 +66,11 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
   return { status: answer.status, body: JSON.parse(answer.text) }
 }
 
-/** What a reader receives when every result is read afresh: the same results committed again, as new objects. */
 async function readAfresh(): Promise<ResultItem[]> {
   await seedResults(library())
   return currentResults().results
 }
 
-/** Starts each test from the library with no ignore rules and no unseen changes. */
 async function start(changes: Record<string, ReleaseChange[]> = {}): Promise<void> {
   writeFileSync(USER_RULES_FILE, JSON.stringify({ mappings: {}, season_mappings: {}, exclusions: [] }))
   writeFileSync(RELEASE_CHANGES_FILE, JSON.stringify(changes))
@@ -152,7 +144,6 @@ test('the library ignores and restores a season or part as the server does, keep
     ['Radarr:item12', null, '', true, 3],
     ['Radarr:item12', null, '', false, 3],
   ] as const) {
-    // The browser patches the library results it shows.
     const shown = libraryResults(currentResults().results)
     const patched = withIgnoreRule(shown, { libraryKey, season, part, ignored })
     await post('/api/exclusions', { library_key: libraryKey, season, part, excluded: ignored })
@@ -249,17 +240,12 @@ test('the rules are not read again while their file is unchanged, even when the 
   assert.equal(results[2], before[2], 'A title the move does not touch keeps its view')
 })
 
-/** A target release of a part: the one the saved preferences pick. */
 const target = (part: string, hash: string, group = 'Group A'): Release => ({
   ...release(part, hash),
   releaseGroup: group,
   target: true,
 })
 
-/**
- * A library for the kinds of ignore: a split season whose first cour has a target and whose second has only an
- * alternative the preferences don't pick, the same title in a second Sonarr instance, and a movie with a target.
- */
 const targetedLibrary = (): ResultItem[] => [
   seasonResult({
     key: 'Sonarr:20:1',
@@ -317,7 +303,6 @@ test('a part ignored until SeaDex changes stores the targets it has now, and the
   assert.equal(seasonPart(other, 'Cour 1')?.ignored, false, 'The same title in another instance is left alone')
 })
 
-/** Sets or restores an ignore through the route; a refusal answers with its status, as the server would. */
 const ignore = (library_key: string, season: number | null, part: string, kind?: string, excluded = true) =>
   post('/api/exclusions', { library_key, season, part, excluded, ...(kind ? { kind } : {}) }).catch(
     (error: unknown) => {
@@ -342,7 +327,6 @@ test('switching an ignore between the kinds stores the targets afresh, and resto
   assert.equal(currentResults().results[0].excluded, true)
   assert.equal(currentResults().results[0].ignore_kind, 'always')
 
-  // SeaDex replaces the first cour's torrent and targets the second cour before the person switches back.
   const [season, ...rest] = targetedLibrary()
   season.releases = [target('Cour 1', '1'), release('Cour 1', 'd'), target('Cour 2', '2', 'Group B')]
   await seedResults([season, ...rest])

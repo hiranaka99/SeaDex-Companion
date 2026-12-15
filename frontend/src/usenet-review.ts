@@ -1,7 +1,3 @@
-// What the Usenet finder says and decides in the interface, kept free of components so it can be tested
-// without a browser: the text of each availability state, which candidates can be chosen, what a bulk review
-// says about its checks, and the Prowlarr settings summaries.
-
 import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../../shared/contracts.js'
 import type { DownloadPreflight } from '../../shared/download-contracts.js'
 import type {
@@ -15,30 +11,22 @@ import { formatBytes, providerNames } from './utils.js'
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`
 
-/** "45s", "12 min" or "3 h": a wait short enough to read at a glance. */
 function aboutWait(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))}s`
   if (seconds < 90 * 60) return `${Math.ceil(seconds / 60)} min`
   return `${Math.round(seconds / 3600)} h`
 }
 
-// ---------------------------------------------------------------------------
-// Availability states
-// ---------------------------------------------------------------------------
-
-/** Search results found for a release, checked or not. */
 export function candidateCount(row: UsenetAvailabilityResult): number {
   return row.hashes.reduce((total, hash) => total + (hash.candidate_count ?? hash.candidates?.length ?? 0), 0)
 }
 
-/** How a copy found through Prowlarr was proven; the weaker level when a release has several sources. */
 export function rowProof(row: UsenetAvailabilityResult | undefined): UsenetProof | undefined {
   const proofs = (row?.hashes || []).filter(hash => hash.provider === 'prowlarr').map(hash => hash.proof)
   if (proofs.includes('near_exact')) return 'near_exact'
   return proofs.length && proofs.every(proof => proof === 'exact') ? 'exact' : undefined
 }
 
-/** Why no NZB could be checked, as the server words it: a daily limit that was reached, or a paused indexer. */
 export function checkBlockedReason(row: UsenetAvailabilityResult | undefined): string | null {
   if (row?.aggregate !== 'unverified') return null
   return row.hashes.find(hash => hash.state === 'unverified' && hash.error)?.error || null
@@ -60,18 +48,15 @@ export interface UsenetInfo {
   usable: boolean
   label: string
   detail: string
-  /** Search results wait to be checked, so the row offers Check now. */
   action?: 'check'
 }
 
 const WHOLE_UPLOAD = 'It is the whole upload; files beyond the selected episodes will also download.'
 
-/** Human Usenet state for one release; the server re-validates everything. */
 export function describeUsenet(
   row: UsenetAvailabilityResult | undefined,
   sabnzbdConfigured: boolean | undefined,
   privateRelease = false,
-  /** Prowlarr is set up. */
   prowlarr = false,
 ): UsenetInfo | null {
   if (!row) return null
@@ -156,7 +141,6 @@ export function describeUsenet(
       detail: 'Providers returned partial results for this release.',
     }
   if (row.aggregate === 'no_match') {
-    // Name what was actually asked: the hash providers, never Prowlarr, for a public release.
     const checked = providerNames(row.hashes.flatMap(item => item.providers_checked || []))
     const who = checked.length ? checked.join(' and ') : 'The enabled hash indexers'
     return {
@@ -200,7 +184,6 @@ export function describeUsenet(
   }
 }
 
-/** The availability line of one review row. */
 export function reviewStatusLabel(row: UsenetAvailabilityResult, planned?: UsenetProof): string {
   switch (row.aggregate) {
     case 'available': {
@@ -230,18 +213,12 @@ export function reviewStatusLabel(row: UsenetAvailabilityResult, planned?: Usene
   }
 }
 
-// ---------------------------------------------------------------------------
-// Search candidates
-// ---------------------------------------------------------------------------
-
-/** Only an NZB that was fetched and read can be sent: not an unopened search result, and not one known to be wrong. */
 export function candidateChoosable(candidate: UsenetCandidate): boolean {
   return candidate.checked === true && !candidate.rejected && !candidate.unavailable
 }
 
 export interface CandidateFinding {
   text: string
-  /** `warn` when the finding speaks against the candidate; `quiet` when nothing was found out yet. */
   tone: 'plain' | 'quiet' | 'warn'
 }
 
@@ -251,7 +228,6 @@ function namesMatched(candidate: UsenetCandidate): string {
     : ''
 }
 
-/** What is known about one search result, in the words of its proof level. */
 export function candidateFinding(candidate: UsenetCandidate): CandidateFinding {
   if (candidate.rejected)
     return { text: 'Not this release: the files downloaded from this post did not match it', tone: 'warn' }
@@ -273,7 +249,6 @@ export function candidateFinding(candidate: UsenetCandidate): CandidateFinding {
     case undefined:
       break
   }
-  // A checked candidate without a proof level: say what was counted.
   return {
     text: candidate.sizes_known
       ? `${candidate.files_matched} of ${count(candidate.files_expected, 'episode file')} match by name and size`
@@ -282,7 +257,6 @@ export function candidateFinding(candidate: UsenetCandidate): CandidateFinding {
   }
 }
 
-/** Where the post is from and how large it is: the facts an indexer reports before anything is fetched. */
 export function candidateFacts(candidate: UsenetCandidate): string {
   return [
     candidate.indexer,
@@ -295,7 +269,6 @@ export function candidateFacts(candidate: UsenetCandidate): string {
     .join(' · ')
 }
 
-/** The sentence above a list of search results that are no proven copy. */
 export function candidatesIntro(candidates: UsenetCandidate[]): string {
   const one = candidates.length === 1
   if (candidates.some(candidateChoosable))
@@ -305,7 +278,6 @@ export function candidatesIntro(candidates: UsenetCandidate[]): string {
   return `Found but not proven. ${one ? 'It cannot' : 'None can'} be downloaded from here.`
 }
 
-/** What the person confirms before an unproven NZB is sent, in the words of its proof level. */
 export function candidateConfirmText(candidate: UsenetCandidate, group: string): string {
   switch (candidate.proof) {
     case 'probable':
@@ -316,7 +288,6 @@ export function candidateConfirmText(candidate: UsenetCandidate, group: string):
       const names = namesMatched(candidate)
       return `Its sizes differ from the files SeaDex lists for ${group}${names ? `; ${names}` : ''}.`
     }
-    // A proven copy is sent without asking, so it has no confirmation text.
     case 'exact':
     case 'near_exact':
     case undefined:
@@ -327,15 +298,10 @@ export function candidateConfirmText(candidate: UsenetCandidate, group: string):
     : `The post does not list file sizes, so only names could be compared: ${candidate.names_matched} of ${candidate.files_expected} episode file names match what SeaDex lists.`
 }
 
-// ---------------------------------------------------------------------------
-// Bulk review
-// ---------------------------------------------------------------------------
-
 export function verifyProgressText(checks: number): string {
   return `Checking ${count(checks, 'release')} on Usenet. One NZB is fetched for each, and the review continues when ${checks === 1 ? 'the check is' : 'the checks are'} done.`
 }
 
-/** What Companion may still fetch from one indexer today. */
 export function fetchesLeftText(usage: ProwlarrIndexerUsage): string {
   if (usage.paused_seconds) return `${usage.indexer}: paused for about ${aboutWait(usage.paused_seconds)}`
   if (usage.fetches_left === null) return `${usage.indexer}: no limit`
@@ -347,26 +313,19 @@ export function usageText(usage: readonly ProwlarrIndexerUsage[] | undefined): s
   return usage?.length ? `NZB checks left today: ${usage.map(fetchesLeftText).join(' · ')}` : null
 }
 
-/** The note under a plan that sends near-exact NZBs. */
 export function nearExactNote(preflight: DownloadPreflight | null): string | null {
   const units = (preflight?.units || []).filter(unit => unit.status === 'new' && unit.proof === 'near_exact').length
   if (!units) return null
   return `${units === 1 ? '1 NZB is a near-exact match' : `${units} NZBs are near-exact matches`}: every file name matches and the sizes fit, but the post does not state exact sizes.`
 }
 
-// ---------------------------------------------------------------------------
-// Background sweep and Prowlarr settings
-// ---------------------------------------------------------------------------
-
 export interface SweepProgress {
   label: string
   checked: number
   total: number
-  /** Shown when no indexer is paused. */
   detail: string
 }
 
-/** The stage of the background Usenet sweep to show: the hash lookups, then the Prowlarr search that follows. */
 export function sweepProgress(usenet: UsenetPrefetchProgress): SweepProgress {
   const search = usenet.search
   if (search && (usenet.total === 0 || usenet.checked >= usenet.total))
@@ -387,13 +346,11 @@ export function sweepProgress(usenet: UsenetPrefetchProgress): SweepProgress {
 export const PROWLARR_SEARCH_LIMIT = { max: 10_000, fallback: 100 }
 export const PROWLARR_FETCH_LIMIT = { max: 1_000, fallback: 20 }
 
-/** A typed limit as the whole number the server accepts: nothing or nonsense is 0, which means no limit. */
 export function limitValue(text: string, max: number): number {
   const value = Math.floor(Number(text))
   return Number.isFinite(value) && value > 0 ? Math.min(value, max) : 0
 }
 
-/** What turning on the background search would cost for the current library. */
 export function expectedSearchesText(status: ProwlarrSearchStatus): string {
   if (!status.usenet_indexers) return 'Prowlarr reports no Usenet indexer, so there is nothing to search.'
   if (!status.eligible_sources) return 'No release in the current library needs a Prowlarr search.'
@@ -407,7 +364,6 @@ export function expectedSearchesText(status: ProwlarrSearchStatus): string {
   return `For the current library: about ${searches} ${where}. ${count(status.pending_sources, 'release')} of ${status.eligible_sources} still ${status.pending_sources === 1 ? 'needs' : 'need'} a search.`
 }
 
-/** The latest background sweep, one fact per line. */
 export function sweepSummaryLines(summary: UsenetSearchSummary): string[] {
   const lines = [
     `${count(summary.searched, 'release')} searched: ${summary.with_candidates} with results, ${summary.without_candidates} without.`,

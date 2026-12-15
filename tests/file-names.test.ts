@@ -1,7 +1,4 @@
-// How file names read, over one real name of each way SeaDex's catalog names its files (tests/fixtures/file-names.txt).
-// Each line records a name's episode as `episodeFromFilename` reads it and its series title as `episodeTitle` reads
-// it. A change to how file names are read that alters a line fails here; after checking the change is meant,
-// `UPDATE_LISTINGS=1 npm test -- file-names` rewrites the file, and its diff shows every name that reads differently.
+// After checking a change is meant, `UPDATE_LISTINGS=1 npm test -- file-names` rewrites tests/fixtures/file-names.txt.
 // To add a name, append a line `?<tab><tab><name>` and rewrite the file.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -10,7 +7,6 @@ import { FILE_NAME_MEMO_LIMIT, episodeFromFilename, episodeTitle } from '../shar
 
 const FILE = new URL('../../tests/fixtures/file-names.txt', import.meta.url)
 
-/** An episode as one line records it: `S1:5`, `S1:14-15`, `-:5?` for an unlabelled number, `∅` for none. */
 function reading(name: string): string {
   const episode = episodeFromFilename(name)
   if (!episode) return '∅'
@@ -41,7 +37,6 @@ test('a file name is read once while it is remembered, and the memory never outg
   assert.equal(episodeTitle(name), 'Memo Show')
   assert.ok(Object.isFrozen(first), 'a remembered reading is shared, so no caller can change it')
 
-  // Reading more distinct names than the bound forgets the one read longest ago, and keeps the latest.
   const latest = `Memo Show ${FILE_NAME_MEMO_LIMIT} - 01 [1080p].mkv`
   for (let index = 1; index <= FILE_NAME_MEMO_LIMIT; index++) episodeFromFilename(`Memo Show ${index} - 01 [1080p].mkv`)
   const remembered = episodeFromFilename(latest)

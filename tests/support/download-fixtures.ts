@@ -1,7 +1,3 @@
-// Plan-acceptance flow regressions: modes, dedup, conflicts, intent-before-mutation,
-// ambiguous SABnzbd handling, progress phases, and ownership-only cancellation.
-// Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
-// static imports continue below
 import { DEFAULT_CONFIG } from '../../server/config.js'
 import { downloadJobs } from '../../server/download-jobs.js'
 import { resetOwnedRuntime } from '../../server/download-store.js'
@@ -15,8 +11,6 @@ import { seasonResult } from './season-result.js'
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DATA_DIR } from '../../server/paths.js'
-
-// Fixtures shared by the download review, acceptance and tracking suites: fake clients, providers and results.
 
 export const HASH = 'a'.repeat(40)
 export const QB = 'http://qb.test:8080'
@@ -51,7 +45,6 @@ export function releaseFixture(overrides: Record<string, unknown> = {}) {
   }
 }
 
-/** A season result with these releases and a part record for each part they are tagged with. */
 export function resultFixture(releases: unknown[], overrides: Record<string, unknown> = {}) {
   return {
     key: 'show-1',
@@ -80,7 +73,6 @@ export interface RouterState {
   animetosho?: () => Response
   animetoshoNzb?: () => Response
   qbFiles?: Record<string, unknown>[]
-  /** Bodies of the file-priority requests qBittorrent received, in order. */
   qbFilePriorities?: string[]
   qbDeleteStatus?: number
   qbFreeBytes?: string
@@ -88,7 +80,6 @@ export interface RouterState {
   sabCategories?: string[]
 }
 
-/** A fake AnimeTosho, which a fresh Usenet runtime asks through its own fetch. */
 export function fakeAnimeTosho(state: RouterState): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -107,10 +98,6 @@ export function fakeAnimeTosho(state: RouterState): typeof fetch {
 
 export type InstalledRouter = (() => void) & { usenet: TestUsenetRuntime }
 
-/**
- * Routes `fetch` to fake download clients, and builds a fresh Usenet runtime whose hash indexer is a fake
- * AnimeTosho unless `usenet` gives it another fetch. Calling the result puts everything back.
- */
 export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions = {}): InstalledRouter {
   const original = globalThis.fetch
   resetQbRuntime()

@@ -1,6 +1,3 @@
-// The Newznab search step that AmeNZB and Prowlarr's indexers share: one request, its status, a capped
-// read, the XML, an error document and the feed items, with one failure vocabulary. Every test passes its
-// own fake fetch, so nothing here touches a network. Hosts and keys are fake.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { searchNewznab } from '../server/usenet-provider-types.js'
@@ -83,7 +80,6 @@ test('Rate limiting is read once: HTTP 429 with its Retry-After, and Newznab cod
     retryAfterMs: 120_000,
     scope: 'indexer',
   })
-  // Prowlarr answers 429 itself while the indexer is at its query limit there or disabled after failures.
   const held = await failureOf(
     VIA_PROWLARR,
     answering(errorXml(429), { status: 429, headers: { 'retry-after': '1800' } }),
@@ -102,7 +98,6 @@ test('Rate limiting is read once: HTTP 429 with its Retry-After, and Newznab cod
       assert.ok(failure.message.startsWith(`${request.indexer} `), failure.message)
       assert.ok(failure.message.includes(`(code ${code})`), failure.message)
     }
-    // An error document inside a feed is no empty answer either.
     const inFeed = await failureOf(request, answering(rss('<error code="500" description="limit" />')))
     assert.equal(inFeed.code, 'rate_limited')
   }
@@ -155,7 +150,6 @@ test("A refused key is the indexer's own on a direct search, and Prowlarr's when
     assert.deepEqual([prowlarr.code, prowlarr.scope], ['unauthorized', 'prowlarr'])
     assert.match(prowlarr.message, /Prowlarr API key/)
   }
-  // Newznab code 100: the indexer refused its own key, also when Prowlarr passed the answer on.
   const direct = await failureOf(DIRECT, answering(errorXml(100)))
   assert.deepEqual([direct.code, direct.scope], ['unauthorized', 'indexer'])
   assert.match(direct.message, /Invalid API key or IP mismatch/)

@@ -4,7 +4,6 @@ interface Watch {
   overflows: boolean | null
 }
 
-// Every watched box and its children share one observer, so a page of cards resizing together is read in one pass.
 const watches = new Map<Element, Watch>()
 let observer: ResizeObserver | null = null
 
@@ -29,10 +28,6 @@ function sharedObserver(): ResizeObserver {
   return observer
 }
 
-/**
- * Reports whether the element's content is taller than the element, now and whenever the element or one of its
- * children changes size. Returns the function that stops watching.
- */
 export function watchOverflow(element: HTMLElement, onChange: (overflows: boolean) => void): () => void {
   const watch: Watch = { element, onChange, overflows: null }
   const targets = [element, ...element.children]

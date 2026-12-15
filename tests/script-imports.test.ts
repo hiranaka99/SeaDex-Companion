@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 
 const scriptsDir = new URL('../../scripts/', import.meta.url)
 
-/** Every .mjs file under scripts/, by its URL. */
 function scripts(dir: URL): URL[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory()
@@ -19,7 +18,6 @@ function scripts(dir: URL): URL[] {
   )
 }
 
-/** The named imports of dist/ modules a script makes, statically or with a destructured `await import`. */
 function distImports(source: string): { specifier: string; names: string[] }[] {
   const shapes = [
     /\bimport\s*\{([^}]*)\}\s*from\s*'([^']*\/dist\/[^']+)'/g,
@@ -41,7 +39,6 @@ test('every name a script imports from dist/ is exported there', async () => {
   for (const script of scripts(scriptsDir)) {
     const source = readFileSync(script, 'utf8')
     const imports = distImports(source)
-    // Any other way of importing a dist/ module would go unchecked: name it here first.
     const references = source.match(/(?:\bfrom\s*|\bimport\(\s*)'[^']*\/dist\/[^']+'/g) || []
     assert.equal(
       imports.length,

@@ -25,7 +25,6 @@ export function sabEndpoint(config: Config): { apiUrl: string; endpointId: strin
   }
 }
 
-/** Everything a SABnzbd call needs, or null while the URL or API key is missing. */
 export function sabSettings(config: Config): SabnzbdSettings | null {
   const { apiUrl } = sabEndpoint(config)
   return apiUrl && config.sabnzbd_key ? { apiUrl, apiKey: config.sabnzbd_key } : null

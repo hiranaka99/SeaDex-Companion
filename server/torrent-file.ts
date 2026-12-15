@@ -1,10 +1,6 @@
-// Minimal bencode reader for .torrent files fetched through Prowlarr. It reads only what the
-// private-tracker match needs: the v1 info hash (SHA-1 of the raw info dictionary) and the file list.
-
 import { createHash } from 'node:crypto'
 
 export interface TorrentFileEntry {
-  /** Path inside the torrent, joined with `/`, including the torrent's top-level folder for multi-file torrents. */
   name: string
   length: number
 }
@@ -13,11 +9,9 @@ export interface ParsedTorrent {
   info_hash: string
   name: string
   files: TorrentFileEntry[]
-  /** The torrent carries the private flag, so only its own tracker serves peers. */
   private: boolean
 }
 
-/** A .torrent file is never larger than this; private trackers cap them well below. */
 export const TORRENT_FILE_MAX_BYTES = 4 * 1024 * 1024
 const MAX_DEPTH = 64
 
@@ -25,7 +19,6 @@ type Value = number | Uint8Array | Value[] | Map<string, Value>
 
 class Reader {
   offset = 0
-  /** Byte range of the top-level `info` value, for the info hash. */
   info: [number, number] | null = null
   private readonly decoder = new TextDecoder('utf-8')
 
@@ -49,7 +42,6 @@ class Reader {
     const byte = this.bytes[this.offset]
     if (byte === undefined) this.fail('unexpected end')
     if (byte === 0x69) {
-      // i<number>e
       this.offset++
       const text = this.digits(0x65)
       if (!/^-?\d+$/.test(text)) this.fail('invalid integer')
@@ -104,7 +96,6 @@ class Reader {
 const lengthOf = (value: Value | undefined): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 
-/** Reads a .torrent file. Throws when it is not a well-formed v1 (or hybrid) torrent. */
 export function parseTorrentFile(bytes: Uint8Array): ParsedTorrent {
   if (bytes.length > TORRENT_FILE_MAX_BYTES) throw new Error('Not a valid torrent file: too large')
   const reader = new Reader(bytes)

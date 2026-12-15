@@ -185,16 +185,13 @@ test('catalog loads the first page, then the others at most four at a time witho
       requested.push(`${page}${params.get('skipTotal') === '1' ? ' skipTotal' : ''}`)
       inFlight++
       mostInFlight = Math.max(mostInFlight, inFlight)
-      // Pages answer once every lane is busy, the latest first; a page waits at most 50ms for the others.
       await new Promise<void>(resolve => {
         waiting.push(resolve)
         setTimeout(resolve, 50)
         if (page === 1 || waiting.length === 4 || page === 7) while (waiting.length) waiting.pop()!()
       })
       inFlight--
-      // PocketBase answers -1 for the total when asked to skip counting it.
       const totalPages = params.get('skipTotal') === '1' ? -1 : 7
-      // Entry 30 is listed on pages 2 and 6 alike; the first listing's notes stand.
       const items = [
         {
           alID: page * 10,
@@ -273,19 +270,12 @@ test('catalog cancellation interrupts an in-flight request without retrying', as
   }
 })
 
-/** What the fixture SeaDex holds: the update time of each entry and of each torrent, which live apart. */
 interface SeaDexState {
   updated: string[]
   torrents?: string[]
-  /** An answer to the freshness query of a collection, instead of the one the state gives. */
   freshness?: (collection: string) => Response | undefined
 }
 
-/**
- * SeaDex as its API answers: catalog pages of two entries each, and the freshness query of the entries or the
- * torrents collection, which sorts its records by their latest update and gives their count. Each request is counted
- * as a page or as the freshness check of its collection.
- */
 function seadexApi(state: SeaDexState) {
   const requests: string[] = []
   const fetch: typeof fetchWithTimeout = async url => {
@@ -299,7 +289,6 @@ function seadexApi(state: SeaDexState) {
       assert.equal(params.get('fields'), 'updated')
       const records = collection === 'torrents' ? (state.torrents ?? state.updated) : state.updated
       assert.ok(collection === 'entries' || collection === 'torrents', collection)
-      // As PocketBase answers (checked against seadex.moe): the latest record's update and the collection's count.
       return Response.json({
         items: [{ updated: [...records].sort().at(-1) }],
         page: 1,
@@ -367,7 +356,6 @@ test('a catalog is downloaded again once SeaDex changed an entry or a torrent, o
       state.updated.map((_, index) => index + 1),
       change,
     )
-    // The downloaded catalog is checked against SeaDex as it is now, so nothing more is downloaded next time.
     seadex.requests.length = 0
     assert.equal(await seadexBest({ ...seadex.options, previous: reloaded }), reloaded, change)
     assert.deepEqual(seadex.requests, ['entries freshness', 'torrents freshness'], change)
@@ -498,7 +486,6 @@ test('a full scan right after another asks SeaDex whether its catalog changed in
   }
 })
 
-/** A library that loads until the scan stops it, and whether it was stopped. */
 function libraryUntilStopped() {
   const library = {
     stopped: false,
@@ -667,7 +654,6 @@ test('catalog releases read a torrent tracker, tags and file sizes of the wrong 
   assert.deepEqual({ tracker: bare.tracker, tags: bare.tags, size: bare.size }, { tracker: '', tags: [], size: 0 })
 })
 
-/** One torrent as SeaDex's API lists it, with every file it holds. */
 const listedTorrent = (
   infoHash: string,
   names: string[],
@@ -681,7 +667,6 @@ const listedTorrent = (
   files: names.map(name => ({ name, length: 100 })),
 })
 
-/** The catalog as read from one page of SeaDex entries, each an AniList ID with its torrents. */
 const readCatalog = async (entries: Record<number, ReturnType<typeof listedTorrent>[]>) =>
   seadexBest({
     loadPage: async () => ({
@@ -785,7 +770,6 @@ test('a private-tracker release is identified by every file of its torrent', asy
   const [hidden, visible] = catalog.get(1)!.releases
   assert.deepEqual(hidden.private_sources, [
     {
-      // The same files in another folder and order: the source does not depend on how the torrent is laid out.
       id: filesSourceId(
         ['Show S02E01.mkv', 'Show S01E02.mkv', 'Other/Show S01E01.mkv'].map(name => ({ name, length: 100 })),
       ),
@@ -796,10 +780,6 @@ test('a private-tracker release is identified by every file of its torrent', asy
   assert.equal(visible.private_sources, undefined, 'A torrent with its info hash is no private source')
 })
 
-/**
- * The catalog of `readCatalog`, with every reading of an upload's file names recorded by the first letter of its info
- * hash, and the episodes read as file names give them.
- */
 async function readCatalogCounting(entries: Record<number, ReturnType<typeof listedTorrent>[]>) {
   const read: string[] = []
   const catalog = await seadexBest({
@@ -838,13 +818,11 @@ test('an entry merges its complementary uploads when a title first reads it, rea
 
 test("the catalog's private trackers are those its merged releases name, read without merging where uploads tell", async () => {
   const { catalog, read } = await readCatalogCounting({
-    // Two private uploads of AB merge into one private release.
     1: [
       listedTorrent('<redacted>', ['Show S01E01 a.mkv'], { tracker: 'AB' }),
       listedTorrent('<redacted>', ['Show S01E02 b.mkv'], { tracker: 'AB' }),
       listedTorrent('c'.repeat(40), ['Show S01E01 c.mkv'], { tracker: 'Nyaa' }),
     ],
-    // A private upload complementing a public one makes one public release; overlapping ones stay apart.
     2: [
       listedTorrent('<redacted>', ['Show S01E01 d.mkv'], { tracker: 'Mixed' }),
       listedTorrent('e'.repeat(40), ['Show S01E02 e.mkv'], { tracker: 'Mixed' }),

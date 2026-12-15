@@ -1,9 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
-// `npm test` and `npm run test:browser` both rebuild `dist/` and then run from it. Two of them at once in one checkout
-// rebuild it under each other, and the run being overwritten fails with hundreds of timeouts and missing modules that
-// say nothing about the code. So each holds this lock from its build until it ends, and a second one refuses to start.
 const lockFile = 'dist/.test-run.lock'
 
 function alive(pid) {
@@ -23,7 +20,6 @@ function holder() {
   }
 }
 
-/** Holds the checkout's test-run lock until this process exits, or exits with code 2 when a live run holds it. */
 export function holdCheckoutLock(run) {
   mkdirSync('dist', { recursive: true })
   for (;;) {
@@ -42,7 +38,6 @@ export function holdCheckoutLock(run) {
         )
         process.exit(2)
       }
-      // A run that was killed leaves its lock behind; it holds nothing any more.
       rmSync(lockFile, { force: true })
     }
   }
@@ -52,9 +47,7 @@ export function holdCheckoutLock(run) {
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
 }
 
-/** Runs `npm <args>` in the foreground and exits with its code when it fails. */
 export function npm(...args) {
-  // `npm_execpath` is npm's own script when this runs under an npm script; spawning it with node needs no shell.
   const result = process.env.npm_execpath
     ? spawnSync(process.execPath, [process.env.npm_execpath, ...args], { stdio: 'inherit', windowsHide: true })
     : spawnSync('npm', args, { stdio: 'inherit', shell: true, windowsHide: true })

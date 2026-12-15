@@ -51,7 +51,6 @@ export function bulkOperationSummary(bulk: BulkOperationState): string {
   return bulk.phase === 'error' ? 'Review the error details before retrying.' : bulk.message
 }
 
-/** Mobile operations banner (below 900px), mounted only there by the app shell; on desktop all operation notices render in SidebarStatus. */
 function OperationCenter({
   status,
   scanCompleted,
@@ -71,7 +70,6 @@ function OperationCenter({
   if (!scanVisible && !bulk && !usenet?.running) return null
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
   const bulkProgress = bulk?.total ? Math.min(100, Math.round((bulk.settled / bulk.total) * 100)) : 0
-  /** The hash lookups, then the Prowlarr search that follows them. */
   const sweep = usenet?.running ? sweepProgress(usenet) : null
 
   return (
@@ -315,5 +313,4 @@ function OperationCenter({
   )
 }
 
-/** Re-renders only when its props change, not whenever the app shell around it does. */
 export default memo(OperationCenter)

@@ -3,30 +3,20 @@ import { sameValues } from './utils.js'
 export type LogFilter = 'all' | 'warn' | 'error'
 
 export interface LogEntry {
-  /** Stable across polls even while older entries roll off the top. */
   key: string
   timestamp: string
-  /** Upper-case level such as INFO, WARNING or ERROR; empty when the line has none. */
   level: string
   message: string
-  /** Lines that belong to the entry, such as stack frames. */
   continuation: string[]
-  /** The entry exactly as the server wrote it. */
   raw: string[]
-  /** Every line of the entry in lower case, worked out once so a search never lowercases the log again. */
   searchText: string
 }
 
 const TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*(?:\[([A-Za-z]+)\])?\s?(.*)$/
 
-/**
- * Groups raw server lines into entries. Lines without a timestamp continue the previous entry.
- * Entries that match one in `previous` line for line come back as that same object, so a refresh only re-renders new or grown entries.
- */
 export function parseLogEntries(lines: string[], previous: LogEntry[] = []): LogEntry[] {
   const entries: LogEntry[] = []
   const seen = new Map<string, number>()
-  // A stored line may carry its own line breaks (stack traces, CRLF); each one becomes a line of its own.
   for (const line of lines.flatMap(text => text.split(/\r?\n/))) {
     const match = TIMESTAMP.exec(line)
     const previous = entries[entries.length - 1]
@@ -36,7 +26,6 @@ export function parseLogEntries(lines: string[], previous: LogEntry[] = []): Log
         previous.raw.push(line)
         continue
       }
-      // The window can start mid-entry; keep the orphaned lines readable.
       entries.push({
         key: 'orphan',
         timestamp: '',
@@ -64,7 +53,6 @@ export function parseLogEntries(lines: string[], previous: LogEntry[] = []): Log
   return entries.map(entry => {
     const kept = known.get(entry.key)
     if (kept && sameValues(kept.raw, entry.raw)) return kept
-    // Continuation lines join an entry after it is created, so its search text waits until every line is in.
     entry.searchText = entry.raw.join('\n').toLowerCase()
     return entry
   })
@@ -74,7 +62,6 @@ export const isWarning = (entry: LogEntry) => entry.level === 'WARNING' || entry
 export const isError = (entry: LogEntry) =>
   entry.level === 'ERROR' || entry.level === 'CRITICAL' || entry.level === 'FATAL'
 
-/** The entries the level filter and search leave on screen. Search is case-insensitive and reaches every line of an entry. */
 export function filterEntries(entries: LogEntry[], filter: LogFilter, search: string): LogEntry[] {
   const needle = search.trim().toLowerCase()
   if (filter === 'all' && !needle) return entries
@@ -95,10 +82,8 @@ export function countLevels(entries: LogEntry[]) {
   return { all: entries.length, errors, warn: warnings + errors }
 }
 
-/** How many entries arrived after the one the reader last saw; null when that entry rolled out of the window. */
 export function entriesSince(entries: LogEntry[], seenKey: string | null): number | null {
   if (seenKey === null) return 0
-  // The reader is usually a few entries behind, so look back from the newest.
   for (let index = entries.length - 1; index >= 0; index--)
     if (entries[index].key === seenKey) return entries.length - 1 - index
   return null

@@ -19,28 +19,20 @@ import { readJson, writeJsonAtomic } from './persistence.js'
 import type { Config } from './types.js'
 import { APP_VERSION, imageVersion, managed } from './updates.js'
 
-/**
- * Where reports go: the usage Worker, in the usage-stats repository (see "Usage statistics" in
- * `docs/development.md`). Released installs keep sending here, so the address must never change. No report is sent
- * while it is empty.
- */
+/** Released installs keep sending here, so the address must never change. No report is sent while it is empty. */
 export const USAGE_REPORT_URL = 'https://usage.hiranet.de/v1/reports'
-/** This install's random ID and when its last report was accepted. Removed when reports are turned off. */
 export const USAGE_REPORT_FILE = join(DATA_DIR, 'usage_report.json')
 
 const REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000
-/** A server that restarts in a loop, or is started only to try it, sends nothing in its first minutes. */
 const FIRST_CHECK_DELAY_MS = 10 * 60 * 1000
 const CHECK_INTERVAL_MS = 60 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 15_000
 
 interface UsageState {
   install_id: string
-  /** When the Worker last accepted a report, in milliseconds since the epoch. */
   last_report: number | null
 }
 
-/** What the running process knows about itself; everything else in a report comes from the configuration. */
 export interface RunningFacts {
   version: string
   image_version: string
@@ -48,7 +40,6 @@ export interface RunningFacts {
   arch: string
   platform: string
   node_major: number
-  /** Titles the last finished scan found, one per library card rather than one per season. */
   titles: number
 }
 
@@ -64,7 +55,6 @@ function runningFacts(): RunningFacts {
   }
 }
 
-/** `DO_NOT_TRACK` set to anything but `0` or `false` turns reports off, whatever the setting says. */
 function doNotTrack(env: NodeJS.ProcessEnv): boolean {
   const value = String(env.DO_NOT_TRACK ?? '')
     .trim()
@@ -72,7 +62,6 @@ function doNotTrack(env: NodeJS.ProcessEnv): boolean {
   return value !== '' && value !== '0' && value !== 'false'
 }
 
-/** Why no report may be sent, or null when one may. */
 export function usageReportsOff(
   config: Pick<Config, 'send_usage_data'>,
   env: NodeJS.ProcessEnv = process.env,
@@ -84,7 +73,6 @@ export function usageReportsOff(
   return null
 }
 
-/** The report for this install. It names which features are in use, never an address, name, key or title. */
 export function buildUsageReport(
   config: Readonly<Config>,
   installId: string,
@@ -124,7 +112,6 @@ function readState(): UsageState | null {
 
 const writeState = (state: UsageState): void => writeJsonAtomic(USAGE_REPORT_FILE, state, true, 0o600)
 
-/** Forgets this install's ID, so reports turned on again later come from a new one. */
 function forgetInstall(reason: string): void {
   if (!existsSync(USAGE_REPORT_FILE)) return
   rmSync(USAGE_REPORT_FILE, { force: true })
@@ -142,14 +129,8 @@ export interface UsageReportOptions {
   facts?: RunningFacts
 }
 
-/** A failure is logged once until a report gets through, so an install that cannot reach the Worker stays quiet. */
 let failureLogged = false
 
-/**
- * Sends this install's report when reports are on and none was accepted in the last 24 hours. Makes the install's
- * ID on first use and deletes it when reports are off. Never throws: a report that fails is tried again on the next
- * check.
- */
 export async function reportUsage(options: UsageReportOptions = {}): Promise<UsageReportOutcome> {
   const endpoint = options.endpoint ?? USAGE_REPORT_URL
   const now = options.now ?? Date.now()
@@ -187,7 +168,6 @@ export async function reportUsage(options: UsageReportOptions = {}): Promise<Usa
   }
 }
 
-/** Checks hourly, from 10 minutes after startup, whether a report is due. Stopped at shutdown. */
 export function startUsageReports(): { stop(): void } {
   let running = false
   const check = () => {

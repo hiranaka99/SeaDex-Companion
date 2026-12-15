@@ -1,8 +1,4 @@
-// Plan-acceptance flow regressions: modes, dedup, conflicts, intent-before-mutation,
-// ambiguous SABnzbd handling, progress phases, and ownership-only cancellation.
-// Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
 import assert from 'node:assert/strict'
-// static imports continue below
 import { test, type TestContext } from 'node:test'
 import { downloadCategory } from '../shared/arr-instances.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -30,7 +26,6 @@ import {
   animetoshoMatch,
 } from './support/download-fixtures.js'
 
-/** Moves the clock on whenever called, so the storage reading a review took has expired, as it does seconds later. */
 function storageClock(t: TestContext): () => void {
   const now = Date.now.bind(Date)
   let offset = 0
@@ -580,7 +575,6 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
         assert.equal(finished.failures.length, 1)
         assert.match(finished.failures[0].error, /accepted job persistence failed/)
       } else {
-        // The unit's outcome waits for the finish, whose failed write stops the job with the unit still added.
         assert.deepEqual(
           finished.added.map(unit => unit.native_id),
           ['accepted-nzo'],

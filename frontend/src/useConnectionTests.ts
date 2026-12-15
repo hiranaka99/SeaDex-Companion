@@ -17,22 +17,14 @@ import { errorMessage } from '../../shared/errors.js'
 
 const IDLE: ConnectionState = { phase: 'idle' }
 
-/** The last connection test of each integration; a service never tested is absent and reads as idle. */
 export type ConnectionStates = Partial<Record<IntegrationService, ConnectionState>>
 
-/** Where the connection of one integration stands. */
 export const connectionOf = (connections: ConnectionStates, service: IntegrationService): ConnectionState =>
   connections[service] || IDLE
 
-/**
- * Connection tests of the draft settings, one result per integration, including additional instances. `connections`
- * keeps its identity while no result changes, and `invalidate`, `test` and `testAll` keep theirs for good, so
- * settings panels given them re-render only when a result does.
- */
 export function useConnectionTests(form: ConfigDraft, clearedSecrets: Set<SecretConfigKey>) {
   const [connections, setConnections] = useState<ConnectionStates>({})
   const [testingAll, setTestingAll] = useState(false)
-  // A result only counts while it is the latest test of settings that have not changed since.
   const generation = useRef<Partial<Record<IntegrationService, number>>>({})
   const toast = useToast()
 
@@ -42,7 +34,6 @@ export function useConnectionTests(form: ConfigDraft, clearedSecrets: Set<Secret
   const nextGeneration = (service: IntegrationService) =>
     (generation.current[service] = (generation.current[service] || 0) + 1)
 
-  /** A changed setting voids the last result for its service, including one still on its way. */
   const invalidate = useStableCallback((service: IntegrationService) => {
     nextGeneration(service)
     show(service, IDLE)
@@ -81,7 +72,6 @@ export function useConnectionTests(form: ConfigDraft, clearedSecrets: Set<Secret
     setTestingAll(false)
   })
 
-  /** One word for where an integration stands: the last test if there is one, otherwise how far it is set up. */
   const describe = (service: IntegrationService): ServiceStatus => {
     const { phase } = connection(service)
     if (phase === 'success') return { word: 'Connected', tone: 'good' }

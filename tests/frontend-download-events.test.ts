@@ -1,6 +1,3 @@
-// The browser's download store over the live event stream, without React or a browser: the tab runs on a page of its
-// own whose clock the test runs, its event client opens a stand-in for the browser's EventSource that the test feeds
-// and drops, and the store's progress reads are counted. The tab shares its stream with no other.
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
@@ -8,7 +5,6 @@ import type { AllDownloadProgress, DownloadProgress } from '../frontend/src/api.
 import { createDownloadStore } from '../frontend/src/download-store.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
 
-/** How long the event client lets a connected stream stay silent before it counts as down. */
 const WATCH_MS = 30_000
 
 const row = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
@@ -43,10 +39,6 @@ const progress = (revision: string, ...rows: DownloadProgress[]): AllDownloadPro
   revision,
 })
 
-/**
- * A tab for the store: a page whose timers wait until the test runs them, progress reads that answer `answer` (or
- * what `read` answers, once a test replaces it) and are counted, and the stand-in event stream.
- */
 function fakeTab(t: TestContext) {
   const { page, events, opened, stream } = fakeLiveEvents()
   const feed = fakeStatusFeed()
@@ -61,7 +53,6 @@ function fakeTab(t: TestContext) {
     subscribe: () => void
     store: ReturnType<typeof createDownloadStore>
   } = {
-    /** The status the store follows, which the test reports by hand. */
     feed,
     answer: progress('r1', row('one')),
     reads: 0,
@@ -69,7 +60,6 @@ function fakeTab(t: TestContext) {
     page,
     opened,
     stream,
-    /** Gives the store a reader until the test ends. */
     subscribe() {
       t.after(tab.store.subscribeDownloads(() => {}))
     },
@@ -133,7 +123,6 @@ test('progress older than what the store holds is ignored, wherever it comes fro
   await settle()
   const stream = tab.stream()
   stream.open()
-  // Read before a download was removed in another browser, and arriving after the read that saw it go.
   stream.send('downloads', progress('boot:4', row('one'), row('gone')))
   assert.equal(tab.store.getDownloadSnapshot().gone, undefined)
 
@@ -145,7 +134,6 @@ test('progress older than what the store holds is ignored, wherever it comes fro
 
 test('invalidating progress drops the reads on their way and reads again while the store has readers', async t => {
   const tab = fakeTab(t)
-  // Each read waits until the test answers it.
   const answers: ((answer: AllDownloadProgress) => void)[] = []
   tab.read = () => new Promise<AllDownloadProgress>(resolve => answers.push(resolve))
   const stop = tab.store.subscribeDownloads(() => {})

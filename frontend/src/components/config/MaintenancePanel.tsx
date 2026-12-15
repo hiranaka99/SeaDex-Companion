@@ -10,13 +10,11 @@ interface Props {
   base: string
   active: boolean
   scannedData: ScannedDataInfo | null
-  /** The saved results or the AniList cache could not be read. */
   cacheInvalid: boolean
   clearingData: boolean
   onClearData: () => void
 }
 
-/** What scans have saved, and clearing it. */
 function MaintenancePanel({ base, active, scannedData, cacheInvalid, clearingData, onClearData }: Props) {
   return (
     <SettingsPanel base={base} tab="maintenance" active={active}>
@@ -72,5 +70,4 @@ function MaintenancePanel({ base, active, scannedData, cacheInvalid, clearingDat
   )
 }
 
-/** Hidden, it stays mounted, and skips rendering while its props are unchanged. */
 export default memo(MaintenancePanel)

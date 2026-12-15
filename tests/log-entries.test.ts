@@ -104,7 +104,6 @@ test('counting new entries looks back from the newest and never reads the older 
     Array.from({ length: 500 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`),
   )
   const seen = entries[497].key
-  // The reader saw entry 497; touching anything before it means the count scanned from the front.
   for (let index = 0; index < 497; index++)
     Object.defineProperty(entries, index, {
       get() {

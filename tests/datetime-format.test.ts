@@ -14,7 +14,7 @@ import { scanTimes } from '../frontend/src/history.js'
 import { nextScanTime } from '../shared/scan-schedule.js'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 
-const sample = new Date(2026, 10, 21, 18, 40, 29) // 2026-11-21 18:40:29 local
+const sample = new Date(2026, 10, 21, 18, 40, 29)
 
 test('the default format keeps the established timestamp rendering', () => {
   assert.equal(formatDateTime(sample, DEFAULT_DATETIME_FORMAT), '2026-11-21 18:40:29')
@@ -63,11 +63,6 @@ test('configuration accepts, resets, and rejects date-time formats', () => {
   assert.throws(() => applyConfigUpdate(DEFAULT_CONFIG, { datetime_format: 'next week maybe' }), /datetime_format/)
 })
 
-/**
- * Runs `run` while counting every date formatter the code under test builds: each `Intl.DateTimeFormat` it
- * constructs, and each `toLocaleString`, `toLocaleDateString` or `toLocaleTimeString` call, which builds one
- * internally every time.
- */
 function countFormatters(run: () => void): number {
   const original = Intl.DateTimeFormat
   const localeMethods = ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'] as const
@@ -195,7 +190,6 @@ test('the next scheduled scan time reuses one formatter per time zone', () => {
     timezone: 'Asia/Kolkata',
   }
   const after = Date.UTC(2026, 10, 21, 12, 0, 0)
-  // 03:30 in Kolkata (UTC+05:30) is 22:00 UTC the day before; the next one after noon UTC is that evening.
   assert.equal(nextScanTime(schedule, after), Date.UTC(2026, 10, 21, 22, 0, 0))
   assert.equal(
     countFormatters(() => {

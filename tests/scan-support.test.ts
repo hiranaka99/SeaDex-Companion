@@ -153,7 +153,6 @@ describe('scanned data maintenance', () => {
 })
 
 describe('scanned data info', () => {
-  /** What `action` returns, and how many JSON texts it parsed on the way. */
   const parsing = <Value>(action: () => Value): { value: Value; parses: number } => {
     const parse = mock.method(JSON, 'parse')
     try {
@@ -233,7 +232,6 @@ describe('scanned data info', () => {
 })
 
 describe('manual rules and scan history', () => {
-  /** A season split in two cours, each with its own best release. */
   const splitSeason = () =>
     seasonResult({
       key: 'series:1',
@@ -874,8 +872,6 @@ describe('background JSON writes', () => {
     await assert.rejects(writeJsonAtomicAsync(file, { unwritable: 1n }), TypeError)
     assert.deepEqual(readdirSync(dirname(file)), ['store.json'])
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { kept: true })
-    // The write queued behind a failed one starts as soon as the failure settles, so its own temporary file can be
-    // on disk then; the directory is checked again once it has landed.
     const failed = writeJsonAtomicAsync(file, { unwritable: 1n })
     const next = writeJsonAtomicAsync(file, { kept: 'next' })
     await assert.rejects(failed, TypeError)
@@ -916,7 +912,6 @@ describe('background JSON writes', () => {
 
   test('settling waits for the writes asked for before it, not for those that keep coming after', async () => {
     const file = join(scratch(), 'store.json')
-    // Each write asks for the next as it lands, as a running scan or AniList saves can while a shutdown waits.
     let writing = true
     let landed = 0
     const next = (): void => {
@@ -932,7 +927,6 @@ describe('background JSON writes', () => {
       assert.ok(landed >= 1, 'The write asked for before settling landed')
     } finally {
       writing = false
-      // The last write the chain asked for lands before the scratch directory is removed.
       await new Promise(resolve => setImmediate(resolve))
       await settleJsonWrites()
     }

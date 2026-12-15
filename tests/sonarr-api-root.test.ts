@@ -8,7 +8,6 @@ import { scanRequests } from '../server/http.js'
 import { localItems } from '../server/library.js'
 import { testIntegration } from '../server/integration-tests.js'
 
-/** A Sonarr with one series, counting how often its API root is asked for the version it advertises. */
 async function sonarr(version = 'v5') {
   const fixture = { version, rootReads: 0, rootAnswered: Promise.resolve() }
   const server = createServer((request, response) => {
@@ -87,7 +86,6 @@ test('Sonarr instances on different addresses are remembered separately', async 
   await localItems(first.config)
   await localItems(second.config)
   assert.deepEqual([first.rootReads, second.rootReads], [1, 1])
-  // Only the instance that answered HTTP 404 is asked again.
   first.version = 'v5'
   await assert.rejects(() => localItems(first.config), /HTTP 404/)
   await localItems(first.config)
@@ -106,7 +104,6 @@ test('an unsupported Sonarr API version is an error every time it is asked for',
 test('a title Sonarr no longer has, read by its ID, leaves the remembered API root as it is', async () => {
   await using fixture = await sonarr()
   await localItems(fixture.config, { sonarrIds: [10] })
-  // A webhook scan for a series deleted from Sonarr reads it by its ID and finds it missing.
   assert.deepEqual(await localItems(fixture.config, { sonarrIds: [99] }), [])
   await localItems(fixture.config, { sonarrIds: [10] })
   assert.equal(fixture.rootReads, 1)

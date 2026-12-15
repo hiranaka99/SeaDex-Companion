@@ -1,6 +1,5 @@
 import { buttonBase } from '../styles'
 
-// Both bulk reviews share structure; action and outcome colors retain their meaning.
 export const bulkDialog = {
   shell:
     'flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-line-strong bg-panel-raised shadow-[0_24px_70px_rgba(0,0,0,.55)]',
@@ -13,7 +12,6 @@ export const bulkDialog = {
   closeButton:
     'grid touch-target size-9 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel hover:text-ink',
   row: 'flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-xs transition-colors',
-  /** A review row off screen is not laid out; once it was, it keeps the height it last had. */
   offscreenRow: '[content-visibility:auto] [contain-intrinsic-size:auto_3rem]',
   rowSelected: 'border-line bg-panel hover:border-line-strong',
   rowUnchecked: 'border-line/60 bg-canvas-soft text-muted',

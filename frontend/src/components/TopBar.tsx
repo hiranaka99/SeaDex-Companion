@@ -24,7 +24,6 @@ const NAV: { id: TabId; icon: IconName; label: string }[] = [
 interface Props {
   tab: TabId
   onTabChange: (tab: TabId) => void
-  /** The pointer or focus reached the button of a page, which is likely to open next. */
   onTabIntent: (tab: TabId) => void
   username: string
   onLogout: () => void
@@ -68,8 +67,6 @@ function Brand({ compact = false }: { compact?: boolean }) {
 function positionSelection(nav: HTMLElement | null, marker: HTMLElement | null) {
   const active = nav?.querySelector<HTMLButtonElement>('[aria-current="page"]')
   if (!active || !marker || !active.offsetHeight) return
-  // Read geometry together, then write only changed values. Marker movement
-  // doesn't need a React render or another root commit.
   const height = `${active.offsetHeight}px`
   const transform = `translateY(${active.offsetTop}px)`
   if (marker.style.height !== height) marker.style.height = height
@@ -105,7 +102,6 @@ function TopBar({
   const mobileNavRef = useRef<HTMLElement>(null)
   const desktopNavRef = useRef<HTMLElement>(null)
   const selectionRef = useRef<HTMLSpanElement>(null)
-  // Only the chrome for the current viewport is mounted; the other one would keep observers and timers alive unseen.
   const mobile = useMobileLayout()
 
   useLayoutEffect(() => {
@@ -129,7 +125,6 @@ function TopBar({
 
   useEffect(() => {
     if (!mobile) return
-    // Reserve the rendered chrome height, including user text size and safe areas.
     const updateInsets = () => {
       const header = mobileHeaderRef.current?.getBoundingClientRect()
       const nav = mobileNavRef.current?.getBoundingClientRect()
@@ -140,8 +135,6 @@ function TopBar({
       const clearance = Math.ceil(nav.height + Math.max(0, window.innerHeight - nav.bottom) + 12)
       document.documentElement.style.setProperty('--mobile-header-height', `${Math.ceil(header.height)}px`)
       document.documentElement.style.setProperty('--mobile-navigation-space', `${clearance}px`)
-      // A tall toolbar should scroll away when enlarged text or a keyboard
-      // leaves little space between the fixed navigation surfaces.
       document.documentElement.toggleAttribute(
         'data-mobile-space-limited',
         header.height + clearance > window.innerHeight * 0.3,

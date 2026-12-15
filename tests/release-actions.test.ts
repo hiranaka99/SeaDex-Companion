@@ -20,8 +20,6 @@ import { titleFiles } from '../server/title-files.js'
 import type { TitleFilesState } from '../frontend/src/title-files.js'
 import { libraryResults } from '../server/results-view.js'
 
-// Every test drives one card's release actions through their interface, with an in-memory world behind the ports.
-
 const SAB = { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' }
 
 const config = (mode: DownloadMode, changes: Partial<typeof DEFAULT_CONFIG> = {}): Config =>
@@ -70,10 +68,8 @@ const season = (releases: Release[], changes: Partial<ResultItem> = {}): ResultI
   ...changes,
 })
 
-/** The card of these scanned seasons, as the browser reads them from the library results. */
 const cardOf = (seasons: ResultItem[]): GroupedCard => cardShowing(libraryResults(seasons))
 
-/** A card showing these seasons as they are given. */
 const cardShowing = (seasons: LibraryResult[]): GroupedCard => ({
   key: 'card',
   title: 'Show',
@@ -104,7 +100,6 @@ const usenetRow = (
   ...changes,
 })
 
-/** Availability that answers every release with `answer`, about that very release. */
 const everyRelease =
   (answer: UsenetAvailabilityResult | ((selection: SelectionInput) => UsenetAvailabilityResult | undefined)) =>
   (selection: SelectionInput) => {
@@ -124,7 +119,6 @@ const candidate = (entry_id: string, changes: Partial<UsenetCandidate> = {}): Us
   ...changes,
 })
 
-/** A Prowlarr search result for a private-tracker release, with the NZBs it found. */
 const searched = (...candidates: UsenetCandidate[]) =>
   usenetRow('unverified', {
     search: 'prowlarr',
@@ -148,7 +142,6 @@ const preflight = (changes: Partial<DownloadPreflight> = {}): DownloadPreflight 
   expires_in: 600,
   mode: 'torrent_only',
   selection_count: 1,
-  // A send only asks whether anything is left to send; the units themselves are the server's business.
   units: [{ unit_id: 'torrent:a' } as unknown as DownloadPreflight['units'][number]],
   new_torrents: 1,
   new_nzbs: 0,
@@ -194,13 +187,11 @@ interface WorldOptions {
   outcome?: () => SendOutcome
   availability?: (selection: SelectionInput) => UsenetAvailabilityResult | undefined
   downloads?: DownloadProgress[]
-  /** How the title manifests answer: at once (the default), only when `answerFiles` is called, or with a failure. */
   files?: FilesMode
 }
 
 type FilesMode = 'answer' | 'hold' | 'fail'
 
-/** The in-memory adapter of the ports: scripted answers, and a record of everything the card asked for. */
 function memoryWorld(options: WorldOptions = {}) {
   let review = options.review ?? (() => preflight())
   let outcome = options.outcome ?? ((): SendOutcome => ({ kind: 'sent', client: 'qbittorrent' }))
@@ -209,20 +200,17 @@ function memoryWorld(options: WorldOptions = {}) {
   let index: DownloadsBySeason = new Map()
   let reloads = 0
   let failControl: string | null = null
-  /** Observations stay open until aborted, as a refresh that keeps polling does. */
   let holdObservations = false
   const revisionListeners = new Set<() => void>()
   const downloadListeners = new Set<() => void>()
   const fileListeners = new Set<() => void>()
   let filesMode: FilesMode = options.files ?? 'answer'
-  /** The results the title manifests are read from, as the server would read them; the card's seasons by default. */
   let served: ResultItem[] = []
   const fileStates = new Map<string, TitleFilesState>()
   const setFiles = (libraryKey: string, state: TitleFilesState) => {
     fileStates.set(libraryKey, state)
     for (const listener of [...fileListeners]) listener()
   }
-  /** Answers a title's manifest as the files mode says. */
   const answerFiles = (libraryKey: string) => {
     if (filesMode === 'hold') return setFiles(libraryKey, { state: 'loading' })
     if (filesMode === 'fail') return setFiles(libraryKey, { state: 'failed', error: 'Manifest unavailable' })
@@ -240,7 +228,6 @@ function memoryWorld(options: WorldOptions = {}) {
       verify?: unknown
     }[],
     controls: [] as unknown[][],
-    /** Title manifests asked for, by library key, and those asked for again after a failure. */
     filesLoaded: [] as string[],
     filesRetried: [] as string[],
   }
@@ -336,16 +323,13 @@ function memoryWorld(options: WorldOptions = {}) {
     setAvailability: (next: WorldOptions['availability'] & {}) => void (answer = next),
     failControls: (message: string | null) => void (failControl = message),
     holdObservations: () => void (holdObservations = true),
-    /** The results the manifests are read from; set before a card opens. */
     serve: (results: ResultItem[]) => void (served = results),
     serving: () => served.length > 0,
     setFilesMode: (mode: FilesMode) => void (filesMode = mode),
-    /** Answers every manifest still on its way, and every later one at once. */
     answerHeldFiles() {
       filesMode = 'answer'
       for (const [libraryKey, state] of fileStates) if (state.state === 'loading') answerFiles(libraryKey)
     },
-    /** Delivers a manifest of the caller's own making. */
     deliverFiles: (files: TitleFiles) => setFiles(files.library_key, { state: 'ready', files }),
     bumpRevision() {
       revision++
@@ -354,7 +338,6 @@ function memoryWorld(options: WorldOptions = {}) {
   }
 }
 
-/** A card with Details open and every season expanded. */
 async function openCard(settings: Config, seasons: ResultItem[], world = memoryWorld(), group = cardOf(seasons)) {
   if (!world.serving()) world.serve(seasons)
   const card = createReleaseActions(world.ports, { group, config: settings })
@@ -366,11 +349,9 @@ async function openCard(settings: Config, seasons: ResultItem[], world = memoryW
   return { card, world, row: rowAt, close, reopen }
 }
 
-/** The row's send verdict for the first release of `result`, as its download button shows it. */
 const verdictFor = async (settings: Config, result: ResultItem, world?: ReturnType<typeof memoryWorld>, index = 0) =>
   (await openCard(settings, [result], world)).row(index).send
 
-/** The whole-release verdict, without what only the row adds to it. */
 const wholeOf = (view: RowView) => {
   if (!view.whole) return null
   const { complete: _complete, everyHeld: _everyHeld, ...verdict } = view.whole
@@ -514,7 +495,6 @@ test('a send right after a fresh Usenet answer reviews without refreshing it; a 
 })
 
 test('availability answers only for the release it was asked about', async () => {
-  // SeaDex replaced the release at this index since the answer arrived.
   const stale = memoryWorld({
     availability: () => usenetRow('available', { identity: releaseIdentity(publicRelease) }),
   })
@@ -553,7 +533,6 @@ test('a row with several torrents sums their progress and names each one', async
   })
   const { row } = await openCard(config('torrent_only'), [season([publicRelease])], world)
   assert.deepEqual(row().overall, {
-    // The second torrent's size comes from SeaDex's file list until the client knows it.
     downloaded: 250,
     total: 2000,
     speed: 10,
@@ -934,7 +913,6 @@ test('a closed card shows its downloads and asks nothing about Usenet until Deta
   const settings = config('choose')
   const card = createReleaseActions(world.ports, { group, config: settings })
   await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: false })
-  // A season reported open before Details opened is observed once they do.
   await card.dispatch({ type: 'season', key: 'show', open: true })
   assert.deepEqual(
     card.getSnapshot().downloads.active.map(entry => entry.record_id),
@@ -1084,7 +1062,6 @@ test("a download's progress reaches only the card it belongs to; every other car
 })
 
 const GiB = 1024 ** 3
-/** Six episodes of one continuous entry, two per split season. */
 const splitFiles = [1, 2, 3, 4, 5, 6].map(number => ({
   name: `Bleach - ${String(number).padStart(3, '0')}.mkv`,
   length: GiB,
@@ -1105,13 +1082,10 @@ test('a split season offers the whole release beside its own files', async () =>
     label: 'Download whole release',
     enabled: true,
     reason: 'Send the whole release, Seasons 1–3, to qBittorrent (category: anime)',
-    // The season's own download stays the card's next step; the whole release is the bigger, deliberate choice.
     recommended: false,
     facts: 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
   })
-  // The season-only download keeps its own file count.
   assert.equal(row().send.label, 'Download 2 files')
-  // An ordinary season, or a release of this season alone, has no whole-release action.
   assert.equal((await openCard(config('torrent_only'), [season([splitRelease()])])).row().whole, null)
   const alone = splitSeason({ ...splitRelease(), whole_release: undefined })
   assert.equal((await openCard(config('torrent_only'), [alone])).row().whole, null)
@@ -1142,7 +1116,6 @@ test('the whole release shows its own download state, not a season-only one', as
   const { row } = await openCard(config('torrent_only'), [splitSeason(splitRelease())], world)
   assert.equal(row().whole?.label, 'Downloading')
   assert.equal(row().whole?.enabled, false)
-  // A send of this season's files alone leaves the whole release to download; it widens that torrent.
   world.setDownloads([progress({ title: 'Bleach', season: 2, scope: [splitFiles[2].name, splitFiles[3].name] })])
   assert.equal(row().whole?.label, 'Download whole release')
   assert.equal(row().whole?.enabled, true)
@@ -1170,7 +1143,6 @@ test('the whole release goes to Usenet as one NZB, which a season alone cannot',
   assert.equal(split().send.enabled, false)
   assert.equal(split().send.label, 'Season alone not on Usenet', 'The label names the constraint, not a dead end')
   assert.equal(split().send.reason, sendRouteWording('split_season'))
-  // An ordinary season keeps its Usenet download.
   const ordinary = await openCard(config('usenet_only'), [season([splitRelease()])], memoryWorld({ availability }))
   assert.equal(ordinary.row().send.label, 'Download on Usenet')
 })
@@ -1257,15 +1229,12 @@ test('a release the preferences exclude still offers its single download, but is
     detail: 'Bulk download skips it.',
     downloadable: true,
   })
-  // Saved before exclusions had a kind: still a preference reason.
   const older: Release = { ...publicRelease, excluded_by: 'Ignored tracker' }
   assert.equal(
     (await openCard(config('torrent_only'), [season([older])])).row().exclusion?.title,
     'Excluded by your release preferences: Ignored tracker.',
   )
 })
-
-// ── The title's file manifest ──
 
 const withSpecial: Release = {
   ...publicRelease,
@@ -1314,7 +1283,6 @@ test('a manifest that failed shows the error in the file inspection only, and Re
 
 test('Release details take the file list, episodes, specials and transfer names from the manifest', async () => {
   const shown = season([withSpecial])
-  // The manifest is the one source of the lists Details inspect: here it lists other files than the results hold.
   const manifestRelease: Release = {
     ...withSpecial,
     bundled_specials: [{ episode: 2, title: 'Picture Drama', file: 'Show - 02.mkv' }],
@@ -1342,10 +1310,8 @@ test('Release details take the file list, episodes, specials and transfer names 
   world.serve([season([singleFile])])
   const { row } = await openCard(config('torrent_only'), [shown], world)
   assert.equal(row().transfers[0].name, null, 'A transfer is not named from the library results')
-  // Until the manifest is in, the library results' summary sizes each whole torrent.
   assert.deepEqual([row().overall?.total, row().overall?.unknown], [2000, 0])
   world.answerHeldFiles()
-  // The row is in a client, so it lists no files to inspect, but its transfers are named from the manifest.
   assert.equal(row().files, null)
   assert.equal(row().transfers[0].name?.label, 'Show - 02.mkv')
   assert.equal(row().overall?.total, 1400, "The transfers' sizes come from the manifest's file list")
@@ -1382,7 +1348,6 @@ test("a transfer's name waits for the manifest with the other file details, rath
   world.answerHeldFiles()
   assert.deepEqual(row().transfers[0].name, { label: 'Show - 01.mkv', path: 'Show - 01.mkv' })
 
-  // A transfer of one selected file is named by it at once, as no manifest could name it otherwise.
   const selected: Release = {
     ...publicRelease,
     selected_files: ['Show - 01.mkv'],
@@ -1459,9 +1424,7 @@ test('a result saved before results named their library title inspects every fil
     fullRelease: false,
   })
   assert.equal(row().send.facts, '2 selected files · Eps 3–4 · to qBittorrent')
-  // Its whole release names its every file, so its episodes show as they did before the results were slimmed.
   assert.equal(wholeOf(row())?.facts, 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent')
-  // A release taken whole lists its files for inspection, with their episodes.
   const batch: Release = {
     ...publicRelease,
     size: 2 * GiB,
@@ -1475,13 +1438,6 @@ test('a result saved before results named their library title inspects every fil
   )
 })
 
-// ── The library results (`libraryResults`): each release reduced to its summaries and its season scope's files ──
-
-/**
- * The row of the first release of `result`: on a card holding every file list in its results, as the browser held
- * them before the library results were slimmed, with its title's manifest in; and on a card reading the library
- * results, whose manifest `world` answers. `row` reads that row again, as its manifest may arrive later.
- */
 async function fullAndReduced(result: ResultItem, world: () => ReturnType<typeof memoryWorld> = memoryWorld) {
   const settings = config('torrent_only')
   const complete = await openCard(settings, [result], world(), cardShowing([result as unknown as LibraryResult]))
@@ -1495,11 +1451,9 @@ test("a season's own send and its whole release read the same sizes and counts f
   const { full, reduced, row, world } = await fullAndReduced(splitSeason(splitRelease()), () =>
     memoryWorld({ files: 'hold' }),
   )
-  // Until the manifest names the season's files, their episodes are not said.
   assert.deepEqual(reduced.send, { ...full.send, facts: '2 selected files · to qBittorrent' })
   assert.equal(reduced.send.label, 'Download 2 files')
   assert.deepEqual(reduced.files, { state: 'loading' })
-  // The whole release's episodes are named only once the manifest lists its every file; its count and size already are.
   assert.deepEqual(wholeOf(reduced), {
     ...wholeOf(full)!,
     facts: '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
@@ -1512,7 +1466,6 @@ test("a season's own send and its whole release read the same sizes and counts f
 })
 
 test('files listed under one path count once, as they always have', async () => {
-  // SeaDex lists the torrent twice, so every path of it is listed twice.
   const twice: Release = {
     ...splitRelease(),
     torrent_files: [
@@ -1549,7 +1502,6 @@ test("a download of several transfers expects each torrent's size from its summa
   const world = () =>
     memoryWorld({
       downloads: [
-        // The whole torrent, and this season's one file of it, both before the client has the torrent's metadata.
         progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '' }),
         progress({ record_id: 'r2', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
       ],
@@ -1569,7 +1521,6 @@ test("a transfer that also fetches other seasons' files is unknown, not undercou
       files: 'hold',
       downloads: [
         progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
-        // Bulk download fetched this season's file and the next season's in one transfer.
         progress({
           record_id: 'r2',
           downloaded: 0,
@@ -1584,14 +1535,10 @@ test("a transfer that also fetches other seasons' files is unknown, not undercou
   assert.equal(full.overall?.total, 3 * GiB)
   assert.equal(reduced.overall?.total, GiB)
   assert.equal(reduced.overall?.unknown, 1)
-  // The title's manifest lists the other season's file too.
   opened.answerHeldFiles()
   assert.deepEqual(row().overall, full.overall)
 })
 
-// ── Season summaries: what the season badge and a season of Release details say of a season ──
-
-/** A season split into two parts, Cour 1 and Cour 2, each with a release of its own; the first is held by Group A. */
 const twoParts = (fields: SeasonFields = {}, parts?: SeasonFields['parts']) =>
   seasonResult({
     ...season([
@@ -1607,7 +1554,6 @@ const twoParts = (fields: SeasonFields = {}, parts?: SeasonFields['parts']) =>
     ...fields,
   })
 
-/** A closed card's season summaries, by result key, which its season badges show. */
 const summariesOf = (seasons: ResultItem[]) =>
   createReleaseActions(memoryWorld().ports, { group: cardOf(seasons), config: config('torrent_only') }).getSnapshot()
     .seasons
@@ -1738,15 +1684,12 @@ describe('a season or part SeaDex offers nothing says why', () => {
     {
       outcome: 'none_in_scope',
       part: 'This cour has no releases on SeaDex.',
-      // A season of one part reads as one SeaDex lists no releases for, as it always has.
       season: 'This season has no releases on SeaDex.',
-      // A split season's part with no releases for it keeps the words of a part SeaDex lists none for.
       splitPart: 'No releases available on SeaDex',
     },
     { outcome: 'private_only', part: 'No release on a public tracker', season: PRIVATE_SEASON },
     { outcome: 'outside_preferences', part: PREFERENCES_PART, season: PREFERENCES_SEASON },
   ]
-  /** A season whose second part SeaDex offers nothing for, the way `outcome` says. */
   const unlistedPart = (outcome: PartOutcome, fields: SeasonFields = {}) =>
     seasonResult({
       ...season([{ ...publicRelease, part: 'Cour 1' }]),
@@ -1792,12 +1735,10 @@ test("a season names its ignored parts, and each ignore rule says whether it is 
     twoParts({}, [
       { key: 'Cour 1', settled: true, holders: ['Group A'] },
       { key: 'Cour 2', ignored: true },
-      // A part without releases has nothing for bulk downloads to leave out.
       { key: 'Cour 3', outcome: 'not_listed', ignored: true },
     ]),
   ]).show
   assert.deepEqual(partIgnored.ignoredParts, ['Cour 2'])
-  // Nothing is targeted in these seasons, so they can only be ignored always.
   const rule = (kind: string | null, blocked: string | null = null) => ({
     ignored: !!kind,
     kind,
@@ -1978,9 +1919,6 @@ test("a card's update rebuilds only the summaries of the seasons it changed; eve
   assert.equal(after.details!.seasons.other.summary, after.seasons.other)
 })
 
-// ── Title summaries ──
-
-/** Season `n` of the card, upgradable unless `fields` say otherwise. */
 const seasonNo = (n: number, fields: SeasonFields = {}) =>
   seasonResult({ ...season([publicRelease], { key: `s${n}`, season: n }), ...fields })
 const bestOwned = (n: number, fields: SeasonFields = {}) =>
@@ -2076,7 +2014,6 @@ test('Review upgrade walks only the seasons whose upgrade is not ignored', () =>
 test('the headline leaves ignored upgrades out, as the card does', () => {
   const ignored = (n: number, fields: SeasonFields = {}) =>
     seasonNo(n, { excluded: true, parts: [{ ignored: true }], ...fields })
-  // To LOVE-Ru: S01 ignored, S02–S04 best owned.
   const toLoveRu = titleOf([ignored(1), bestOwned(2), bestOwned(3), bestOwned(4)])
   assert.deepEqual(toLoveRu.overview, { kind: 'best', title: 'Best releases owned for 3 seasons' })
   assert.equal(toLoveRu.facts, '1 ignored', 'No size change is promised for an upgrade the user declined')
@@ -2085,7 +2022,6 @@ test('the headline leaves ignored upgrades out, as the card does', () => {
   assert.deepEqual(mixed.overview, { kind: 'upgrade', title: '1 season can be upgraded' })
   assert.equal(mixed.facts, '+1000 B if upgraded · 1 best owned · 1 ignored')
 
-  // Horimiya: The Missing Pieces: its only season ignored.
   assert.deepEqual(titleOf([ignored(1)]).overview, { kind: 'ignored', title: 'Upgrade ignored' })
   assert.deepEqual(titleOf([ignored(1), ignored(2)]).overview, {
     kind: 'ignored',

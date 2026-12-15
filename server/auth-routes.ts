@@ -19,7 +19,6 @@ import { route, type Route, type RouteContext } from './router.js'
 
 const authArtwork = createAuthArtworkCache(resolve(DATA_DIR, 'auth-artwork.json'))
 
-/** Webhook senders authenticate with the administrator's credentials over HTTP Basic. */
 export async function authenticateBasic(request: IncomingMessage): Promise<void> {
   const authorization = String(request.headers.authorization || '')
   const decoded = authorization.startsWith('Basic ')
@@ -30,7 +29,6 @@ export async function authenticateBasic(request: IncomingMessage): Promise<void>
   await verifyBasicCredentials(request, decoded.slice(0, separator), decoded.slice(separator + 1))
 }
 
-/** Answers with the signed-in state and the session cookie that goes with it. */
 function sendSession(
   { request, response }: RouteContext,
   status: number,
@@ -51,7 +49,6 @@ export const authRoutes: Route[] = [
     '/api/auth/artwork',
     async ({ request, response }) => {
       const covers = await authArtwork.get()
-      // An empty answer means AniList was unavailable: let the next page load ask again.
       if (!covers.length) return sendJson(response, 200, { covers })
       const headers = { 'Cache-Control': 'public, max-age=3600', ETag: `W/"${authArtwork.updatedAt().toString(36)}"` }
       if (tagMatches(request.headers['if-none-match'], headers.ETag)) return sendNotModified(response, headers)

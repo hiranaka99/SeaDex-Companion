@@ -11,7 +11,6 @@ import type { Config, ScanScope, ScanTrigger } from '../server/types.js'
 
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 
-/** A promise and the function that resolves it. */
 function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>(done => {
@@ -20,7 +19,6 @@ function deferred() {
   return { promise, resolve }
 }
 
-/** Counts the status events `coordinator` signals while `act` runs. */
 async function statusEvents(act: () => unknown): Promise<number> {
   let events = 0
   const stop = onLiveChange('status', () => {
@@ -34,7 +32,6 @@ async function statusEvents(act: () => unknown): Promise<number> {
   return events
 }
 
-/** Admits a scan that runs until the returned `finish` is called. */
 function holdScan(coordinator: ScanCoordinator) {
   const gate = deferred()
   const finished = coordinator.admit(async () => gate.promise)
@@ -188,7 +185,6 @@ test('a whole scan run during the wait is waited for in turn', async () => {
   const answer = coordinator.idle().then(value => {
     idle = value
   })
-  // A scan runs and finishes while the first one's status tags are written.
   await coordinator.admit(async scan => scan.afterScan({ arrWrites: second.promise, notifications: Promise.resolve() }))
   first.resolve()
   await new Promise(resolve => setImmediate(resolve))
@@ -198,18 +194,13 @@ test('a whole scan run during the wait is waited for in turn', async () => {
   assert.equal(idle, true)
 })
 
-// --- The queue ---------------------------------------------------------------------------------------------------
-
-/** A fresh coordinator with no saved schedule, as on a first start. */
 function freshCoordinator(): ScanCoordinator {
   rmSync(SCHEDULE_FILE, { force: true })
   return createScanCoordinator()
 }
 
-/** The schedule state saved on disk. */
 const savedSchedule = () => JSON.parse(readFileSync(SCHEDULE_FILE, 'utf8'))
 
-/** A scan starter that records every scan it is asked to start. */
 function recordStarts() {
   const calls: Array<{ trigger: ScanTrigger; scope: ScanScope }> = []
   return {
@@ -332,7 +323,6 @@ test('a webhook that comes due during a scheduled scan starts as soon as that sc
   const start = async (_config: Config, trigger: ScanTrigger, scope: ScanScope) => {
     calls.push({ trigger, scope })
     if (trigger !== 'scheduled') return
-    // A webhook arrives a minute into the scheduled scan, which ends ten minutes in.
     coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
     t.mock.timers.setTime(3_400_000)
   }
@@ -390,8 +380,6 @@ test('queue and schedule changes each send a status event', async () => {
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 0)
 })
-
-// --- The schedule ------------------------------------------------------------------------------------------------
 
 test('a queued scheduled scan survives a restart', async () => {
   const coordinator = freshCoordinator()

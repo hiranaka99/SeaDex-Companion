@@ -14,11 +14,9 @@ import type { CardSnapshot, Dispatch } from '../release-actions'
 import type { TitleSummary, TitleWalk } from '../title-summary'
 import { useResultsEdits } from '../useResultsEdits'
 
-/** AniList's `large` cover size; the attributes reserve the 2:3 poster frame before the image arrives. */
 export const POSTER_WIDTH = 230
 export const POSTER_HEIGHT = 345
 
-/** The icon of the summary's button, by what the seasons it walks wait on. */
 const WALK_ICONS: Record<TitleWalk['kind'], IconName> = {
   review: 'refresh',
   upgrade: 'arrow-up',
@@ -26,10 +24,8 @@ const WALK_ICONS: Record<TitleWalk['kind'], IconName> = {
   incomplete: PRECISE_ICONS.incomplete,
 }
 
-/** The id of a season's section in a title's Release details. */
 const detailsSectionId = (titleId: string, index: number) => `${titleId}-season-${index}`
 
-/** Opens and scrolls to a season; `landing` narrows the landing to the release row it matches inside that season. */
 function jumpToDetails(id: string, landing?: string) {
   const section = document.getElementById(id)
   const body = section?.closest<HTMLElement>('.anime-details-body')
@@ -42,7 +38,6 @@ function jumpToDetails(id: string, landing?: string) {
   }
   const disclosure = section.querySelector<HTMLDetailsElement>(':scope > .details-season-disclosure')
   if (disclosure) disclosure.open = true
-  // The cours that need a decision open too, so the jump lands on releases instead of more summaries.
   for (const cour of section.querySelectorAll<HTMLDetailsElement>('.details-cour[data-needs-action]')) cour.open = true
   const row = landing ? section.querySelector(landing)?.closest<HTMLElement>('.release-row') : null
   if (row) {
@@ -55,14 +50,11 @@ function jumpToDetails(id: string, landing?: string) {
   )
 }
 
-/** Scrolls Details' body to `target` and moves focus there, marking where it landed. */
 function landOn(body: HTMLElement, target: HTMLElement, behavior: ScrollBehavior) {
   const top = body.scrollTop + target.getBoundingClientRect().top - body.getBoundingClientRect().top
   body.scrollTo({ top, behavior })
   target.focus({ preventScroll: true })
-  // A short tint marks where the jump landed, then fades instead of leaving a focus ring around the section.
   target.classList.remove('details-landing')
-  // Reading offsetWidth forces a reflow so the animation restarts when the class is added again.
   // oxlint-disable-next-line typescript/no-meaningless-void-operator -- the read is the side effect.
   void target.offsetWidth
   target.classList.add('details-landing')
@@ -71,27 +63,17 @@ function landOn(body: HTMLElement, target: HTMLElement, behavior: ScrollBehavior
 
 interface Props {
   group: GroupedCard
-  /** The card's id for the title heading, which season section ids start from. */
   titleId: string
-  /** False while the details fade in or out. */
   visible: boolean
   closeRef: RefObject<HTMLButtonElement | null>
   onClose: () => void
-  /** What the library says of the title: its headline, facts, the seasons its button walks and those that open. */
   summary: TitleSummary
   unseenChanges: ReturnType<typeof groupReleaseChanges>
   details: CardSnapshot['details']
-  /** The season a season badge opened Details on: it mounts expanded and is in view from the first frame. */
   initialSeasonIndex: number | null
   dispatch: Dispatch
 }
 
-/**
- * A title's Release details: the dialog a card opens, with the release overview, the facts behind it, the seasons
- * waiting on a decision and the title's links. It lays out the title's summary and its seasons' views from the card's
- * store and derives none of them; a card mounts it only while open. Its edits that change results (marking changes
- * reviewed, correcting the match) are commands to the library's results edits.
- */
 export default function TitleDetails({
   group,
   titleId,
@@ -111,7 +93,6 @@ export default function TitleDetails({
   const manualMatch = group.seasons.some(season => season.mapping_override)
   const changeIds = unseenChanges.map(({ change }) => change.id)
   const bodyRef = useRef<HTMLDivElement>(null)
-  // Before the first paint, with the dialog already shown by its own layout effect, so there is no jump to watch.
   useLayoutEffect(() => {
     const section = initialSeasonIndex === null ? null : document.getElementById(sectionId(initialSeasonIndex))
     if (section && bodyRef.current) landOn(bodyRef.current, section, 'auto')

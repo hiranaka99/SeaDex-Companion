@@ -20,7 +20,6 @@ import { useMobileLayout } from './useMediaQuery'
 import { whenIdle } from './deferred'
 import { AuthPage, ConfigTab, DEFERRED_PAGES, HistoryTab, LogTab, preloadLikelyParts } from './deferred-parts'
 
-/** Fetches the page a navigation button leads to as soon as the pointer or focus reaches the button. */
 const preloadPage = (tab: TabId) => DEFERRED_PAGES[tab]?.preload()
 
 const pageLoading = (
@@ -29,7 +28,6 @@ const pageLoading = (
   </p>
 )
 
-/** The mobile "Updated …" line, the only part of the shell that re-renders on every status poll. */
 function StatusUpdatedAt() {
   const updatedAt = useSyncExternalStore(subscribeStatusUpdatedAt, getStatusUpdatedAt)
   return updatedAt && <span>Updated {formatLocaleTime(updatedAt)}</span>
@@ -41,7 +39,6 @@ interface AuthenticatedAppProps {
   onAccountUpdated: (username: string) => void
 }
 
-/** The signed-in shell: sidebar, operation banners and the four pages over one shared copy of the server state. */
 function AuthenticatedApp({ username, onLogout, onAccountUpdated }: AuthenticatedAppProps) {
   const { tab, changeTab, visited } = useHashTab()
   const sidebar = useSidebar()
@@ -53,16 +50,12 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
   const [libraryFilter, setLibraryFilter] = useState<(LibraryFilterRequest & { id: number }) | null>(null)
   const [configFooterTarget, setConfigFooterTarget] = useState<HTMLDivElement | null>(null)
   const { status, config, scanCompleted, scanCancelledDismissed } = library
-  // The library also needs what Prowlarr's indexers cover; settings keep the plain saved configuration.
   const libraryConfig = useProwlarrCoverage(config, library.results, !library.resultsLoading)
   const busy = status.running || bulkRunning
 
-  // Reviewing the current batch, from either operation banner, opens the library where the review lives.
   useBulkReviewRequest(() => changeTab('anime'))
 
-  // Fetch the other pages and the dialogs once the results are in and the browser is idle, so they never compete
-  // with the boot requests for connections, and opening one later neither waits for the network nor shows a placeholder.
-  // Each part is fetched once, so a later reload of the results fetches nothing again.
+  // Fetched once the browser is idle, so they never compete with the boot requests for connections.
   const { resultsLoading } = library
   useEffect(() => (resultsLoading ? undefined : whenIdle(preloadLikelyParts)), [resultsLoading])
 
@@ -74,8 +67,6 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     },
     [changeTab],
   )
-  // Every callback handed to the top bar, the pages and the cards keeps its identity across renders, so a poll or
-  // progress tick that re-renders this shell does not re-render them.
   const openConfig = useCallback(() => changeTab('config'), [changeTab])
   const openLibrary = useCallback(() => changeTab('anime'), [changeTab])
   const openLog = useCallback(() => changeTab('log'), [changeTab])
@@ -87,13 +78,11 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     [changeTab],
   )
 
-  // Read when a scan is asked for, so the scan callback need not change whenever an operation starts or ends.
   const busyNow = useRef(busy)
   useEffect(() => {
     busyNow.current = busy
   }, [busy])
   const { startScan } = library
-  /** Scans the whole library, or only the title a library key names, as after a manual match fix. */
   const scanLibrary = useCallback(
     (libraryKey?: string) => {
       if (busyNow.current) return

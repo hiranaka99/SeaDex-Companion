@@ -17,19 +17,12 @@ import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
 import { addToList } from '../shared/maps.js'
 
-/** Time Sonarr or Radarr gets to notice a finished download before its absence from the queue means anything. */
 const GRACE_MS = 2 * 60_000
-/** Without a queue entry or a library change after this long, the download is reported as not imported. */
 const GIVE_UP_MS = 20 * 60_000
-/** A requested library rescan gets this long to finish before its outcome is relied on. */
 const RESCAN_SETTLE_MS = 3 * 60_000
-/** The queue of Sonarr or Radarr is watched this long after a download finishes. */
 const QUEUE_WINDOW_MS = 24 * 60 * 60_000
-/** Later scans can still confirm an import this long after a download finished. */
 const RECHECK_WINDOW_MS = 14 * 24 * 60 * 60_000
-/** A download that never finishes is not polled forever. */
 const WAITING_WINDOW_MS = 30 * 24 * 60 * 60_000
-/** Sonarr and Radarr show passing warnings while they unpack and copy; only a lasting one is worth a notification. */
 const BLOCKED_NOTIFY_MS = 5 * 60_000
 const QUEUE_RETRY_MS = 5 * 60_000
 const FOLLOW_SLACK_MS = 10 * 60_000
@@ -38,7 +31,6 @@ const elapsed = (now: number, since: string | undefined) => {
   const at = Date.parse(since || '')
   return Number.isFinite(at) ? now - at : Infinity
 }
-/** Scan results by library title and season; the first result of a season is the one that counts. */
 type SeasonResults = Map<string, ResultItem>
 const seasonKey = (libraryKey: string, season: number | null | undefined) => `${libraryKey}|${Number(season || 0)}`
 function seasonResults(results: ResultItem[]): SeasonResults {
@@ -54,34 +46,23 @@ const resultOf = (results: SeasonResults, target: LibraryTarget) => results.get(
 
 export const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
 
-/** Whether the library now holds the release a download was sent for; null when the season is not in the results. */
 function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | null {
   const result = resultOf(results, target)
   if (!result) return null
-  // A group can list several releases for one part; holding any of them is an import of the group's files.
   const releases = groupReleases(result, target)
   if (releases.length) return requestedEpisodesOwned(releases, target.episodes)
   if (target.episodes?.length && result.precise_part_ownership) return false
-  // The recommendation changed since the download was sent; the files themselves still tell. A season without the
-  // part, such as one whose match needs review, tells by the season's groups, unless they are named per part.
   const part = seasonPart(result, target.part)
   if (part) return part.holds(target.group)
   if (target.part && result.precise_part_ownership) return false
   return result.have.some(group => sameGroup(group, target.group))
 }
 
-/** The releases the target's group lists for the target's part. */
 const groupReleases = (result: ResultItem, target: LibraryTarget) =>
   (seasonPart(result, target.part)?.releases || [])
     .map(({ release }) => release)
     .filter(release => sameGroup(release.releaseGroup, target.group))
 
-/**
- * Whether the library now holds files under the target's group whose sizes differ from the listed release,
- * and those files arrived after the download was sent. A scan of other titles keeps this season's earlier
- * result, and the library may have held another release of the group before: an unchanged size is neither.
- * Without both sizes of the part, new files cannot be told from old ones.
- */
 function targetMismatched(results: SeasonResults, target: LibraryTarget): boolean {
   const result = resultOf(results, target)
   const size = result && seasonPart(result, target.part)?.localSize
@@ -90,12 +71,10 @@ function targetMismatched(results: SeasonResults, target: LibraryTarget): boolea
   return mismatched && targetOwned(results, target) !== true
 }
 
-/** An NZB a Prowlarr search found and could not prove byte for byte; only such a candidate is learned from. */
 const unprovenNzb = (record: OwnedDownloadRecord) =>
   record.provider === 'prowlarr' && record.proof !== undefined && record.proof !== 'exact'
 
 export interface SettleDependencies {
-  /** Marks the NZB a download was sent with as not the listed release; false when the finder does not know it. */
   rejectCandidate: (sourceId: string, entryId: string) => boolean
 }
 
@@ -104,15 +83,8 @@ const settleDefaults: SettleDependencies = {
 }
 
 /**
- * Called with every new set of scan results. A finished download counts as imported once the
- * library holds its release for every season it was sent for. This is the only way an import is
- * confirmed: the queue of Sonarr or Radarr can explain a delay, but only the files prove the outcome.
- *
- * An unproven NZB whose files arrive with other sizes than the listed release is a mismatch: its
- * candidate is rejected so the finder tries another one, and the download is reported once. A
- * mismatch is final; later scans leave it as it is.
- *
- * The import states a call settles are written to the ledger together, once.
+ * Counts as imported only once the library holds the release for every season it was sent for: the queue of Sonarr or
+ * Radarr explains delays, but only the files prove the outcome. A mismatch is final.
  */
 export function settleImports(
   results: ResultItem[],
@@ -129,11 +101,9 @@ export function settleImports(
     if (elapsed(now, tracking.completed_at || tracking.since) > RECHECK_WINDOW_MS) continue
     if (unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
       try {
-        // A record without an entry ID names no candidate; the download is still reported.
         if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
           log('INFO', 'The search result of a mismatched download is no longer known; nothing to reject')
       } catch (error) {
-        // Left as it is, so the next scan tries again rather than settling without the rejection.
         log('WARNING', `Could not reject the search result of a mismatched download: ${errorMessage(error)}`)
         continue
       }
@@ -172,7 +142,6 @@ export interface ArrQueueItem {
   messages: string[]
 }
 
-/** The download queue of one Sonarr or Radarr instance, including downloads it could not match to a title. */
 export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[]> {
   const unknown = instance.kind === 'sonarr' ? 'includeUnknownSeriesItems' : 'includeUnknownMovieItems'
   const data = (await withArrApi(instance, base =>
@@ -197,7 +166,6 @@ export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[
   })
 }
 
-/** The reason a queued download is not being imported, in the app's own words; null while it is still on its way. */
 export function queueProblem(item: ArrQueueItem, appName: string): string | null {
   const state = item.state.toLowerCase()
   const stuck =
@@ -221,10 +189,8 @@ export interface ImportProblem {
 }
 
 export interface FollowDependencies {
-  /** Reads the download clients, which records the moment a download finishes. */
   readProgress: (config: Config) => Promise<unknown>
   readQueue: (instance: ArrInstance) => Promise<ArrQueueItem[]>
-  /** Asks for a rescan of one library title so its new files are seen. */
   requestScan: (instance: ArrInstance, itemId: number) => void
   notify: (config: Config, problem: ImportProblem) => Promise<boolean>
   scanRunning: () => boolean
@@ -236,7 +202,6 @@ export function resetImportFollowRuntime(): void {
   queueRetryAt.clear()
 }
 
-/** A queue by lowercase download ID; the first entry of an ID is the one that counts. */
 function queueByDownload(queue: ArrQueueItem[]): Map<string, ArrQueueItem> {
   const byDownload = new Map<string, ArrQueueItem>()
   for (const item of queue) {
@@ -251,13 +216,11 @@ function instanceOfRecord(instances: ArrInstance[], record: OwnedDownloadRecord)
   return target ? instances.find(instance => instance.id === target.instanceId) : undefined
 }
 
-/** Whether any download still needs the periodic check. */
 export function importsToFollow(now = Date.now()): boolean {
   return downloadRecords().some(record => {
     const tracking = record.import
     if (!tracking || record.state !== 'accepted') return false
     if (tracking.state === 'waiting') return elapsed(now, record.added_at) < WAITING_WINDOW_MS
-    // The slack lets an overdue wait be closed and a fresh problem be reported once.
     if (tracking.state === 'pending' || tracking.state === 'blocked')
       return elapsed(now, tracking.completed_at || tracking.since) < QUEUE_WINDOW_MS + FOLLOW_SLACK_MS
     return (
@@ -268,14 +231,7 @@ export function importsToFollow(now = Date.now()): boolean {
   })
 }
 
-/**
- * One periodic check. It never changes anything in Sonarr, Radarr, or a download client:
- * it reads their state, asks for a library rescan when a finished download has left the queue,
- * and records why an import is stuck.
- *
- * What the pass learns is written to the ledger once, and the rescans it decided on are requested
- * only after that write: a pass whose write fails requests none, and the next pass decides again.
- */
+/** Rescans are requested only after the ledger write, so a failed write never repeats them. */
 export async function followImports(config: Config, dependencies: FollowDependencies): Promise<void> {
   const now = (dependencies.now || Date.now)()
   if (!importsToFollow(now)) return
@@ -292,9 +248,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
       record.library?.length &&
       (record.import.state === 'pending' || record.import.state === 'blocked'),
   )
-  // What the queue pass learns is written to the ledger together, once, before any problem is notified.
   const batch = beginLedgerBatch()
-  // Requested once the ledger records them, so a failed write never repeats a rescan on the next pass.
   const scans: [ArrInstance, number][] = []
   const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const record of open) {
@@ -302,7 +256,6 @@ export async function followImports(config: Config, dependencies: FollowDependen
     if (!instance) continue
     addToList(byInstance, instance, record)
   }
-  // The downloads each instance still has in its queue window; the instances with any are read together.
   const watchedBy = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const [instance, records] of byInstance) {
     const watched: OwnedDownloadRecord[] = []
@@ -366,7 +319,6 @@ export async function followImports(config: Config, dependencies: FollowDependen
           scans.push([instance, itemId])
         batch.updateImport(record.id, { rescans: count, rescan_at: new Date(now).toISOString() })
       }
-      // The download left the queue: either it was imported or the app gave up on it. The library tells which.
       if (!tracking.rescans) rescan(1)
       else if (age > GIVE_UP_MS && tracking.rescans < 2) rescan(2)
       else if (age > GIVE_UP_MS && elapsed(now, tracking.rescan_at) > RESCAN_SETTLE_MS && !dependencies.scanRunning()) {

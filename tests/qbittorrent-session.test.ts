@@ -56,7 +56,7 @@ describe('qBittorrent session cookies', () => {
     }
 
     await qbGetTorrents(config)
-    sessions.delete('SID=companion-1') // Expired or evicted while SeaDex kept its cookie.
+    sessions.delete('SID=companion-1')
     for (let poll = 0; poll < 40; poll++) {
       assert.deepEqual(await qbGetTorrents(config, undefined, true), [{ hash }])
     }

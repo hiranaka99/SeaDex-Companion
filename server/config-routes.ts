@@ -16,9 +16,7 @@ import { asRecord } from '../shared/guards.js'
 
 const DEFAULT_LOG_LINES = 500
 
-/** The public configuration, kept serialized and compressed per configuration revision. */
 const publicSettings = cachedJson()
-/** The log tail, kept in memory, serialized and compressed per log revision and number of lines. */
 const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
@@ -48,7 +46,6 @@ export const configRoutes: Route[] = [
     sendJson(response, 200, { ok: true, ...options })
   }),
   route('POST', '/api/arr-tags/remove', async ({ response }) => {
-    // The last scan may still be writing its status tags, and a scan may start while they finish.
     if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
     const result = await removeArrTags(readOnlyConfig())
@@ -70,7 +67,6 @@ export const configRoutes: Route[] = [
     if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before updating')
     const { version } = await installUpdate()
-    // Restart only after the browser has the answer; it then waits for the new version.
     response.once('finish', () => setTimeout(requestRestart, 250))
     sendJson(response, 202, { ok: true, version, restarting: true })
   }),

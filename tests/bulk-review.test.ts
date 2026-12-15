@@ -23,8 +23,6 @@ import { librarySeason, seasonResult, type SeasonFields } from './support/result
 import type { Config } from '../frontend/src/types.js'
 import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
 
-// Every test drives one bulk review through its interface, with an in-memory world behind the ports.
-
 const LIMIT = 'Daily NZB check limit reached for Geek. Next check at 2026-11-27 14:00.'
 
 const release = (changes: Partial<Release> = {}): Release => ({
@@ -44,7 +42,6 @@ const privateRelease = release({
   torrent_available: false,
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 })
-/** A season as the scan saves it. */
 const scannedSeason = (key: string, releases: Release[], changes: SeasonFields = {}): ResultItem =>
   seasonResult({
     key,
@@ -67,7 +64,6 @@ const scannedSeason = (key: string, releases: Release[], changes: SeasonFields =
     arr_url: null,
     ...changes,
   })
-/** The season as the library results carry it, which bulk review reads. */
 const season = (key: string, releases: Release[], changes: SeasonFields = {}): LibraryResult =>
   libraryResult(scannedSeason(key, releases, changes))
 
@@ -77,7 +73,6 @@ const USENET: Config = publicConfig({
   sabnzbd_url: 'http://sab.test',
   sabnzbd_key: 'key',
 })
-/** Prowlarr has a Usenet indexer, so private-tracker releases are searched there. */
 const PROWLARR: Config = {
   ...USENET,
   prowlarr_enabled: true,
@@ -85,7 +80,6 @@ const PROWLARR: Config = {
   prowlarr_key_configured: true,
   prowlarr_coverage: { trackers: [], usenet: true },
 }
-/** Prowlarr also reaches the private tracker, so a private-tracker release can go either way. */
 const REACHABLE: Config = { ...PROWLARR, prowlarr_coverage: { trackers: ['AB'], usenet: true } }
 
 const usenetRow =
@@ -119,7 +113,6 @@ const unit = (selection: DownloadSelection, changes: Partial<PlannedUnit> = {}):
   ...changes,
 })
 
-/** The server's review of these selections: every row is a new unit. */
 const reviewOf = (selections: DownloadSelection[], changes: Partial<DownloadPreflight> = {}): DownloadPreflight => ({
   ok: true,
   plan_id: `plan:${selections.map(selection => `${selection.key}/${selection.protocol}`).join(',')}`,
@@ -162,7 +155,6 @@ interface PreflightCall {
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
-/** A review over `results` with an in-memory server: `answers` say each result's Usenet availability. */
 function world(results: LibraryResult[], config: Config, changes: Partial<ReviewInputs> = {}) {
   const answers: Record<string, Answer> = {}
   const observations: Observation[] = []
@@ -171,7 +163,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
   const cancelled: AvailabilityRow[][] = []
   const revisionListeners = new Set<() => void>()
   let revision = 0
-  /** The batch the review started, as the bulk download session tells it. */
   let submitted: Submission = { job: null, busy: false }
   const submissionListeners = new Set<() => void>()
   const rowsFor = (selections: DownloadSelection[]) =>
@@ -255,12 +246,10 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       inputs = { ...inputs, ...rest }
       review.dispatch({ type: 'sync', open, ...inputs })
     },
-    /** The session starts the batch, or it progresses. */
     submit(next: Partial<Submission>) {
       submitted = { ...submitted, ...next }
       for (const listener of [...submissionListeners]) listener()
     },
-    /** The server answers the running observation with the current availability. */
     async observe(usage?: AvailabilitySnapshot['usage']) {
       const observation = live()
       assert.ok(observation, 'Usenet availability is observed')
@@ -279,7 +268,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       if (!Object.values(rows).some(row => row.refreshing)) observation.finish()
       await settle()
     },
-    /** The debounce ends and the server reviews the selection. */
     async preflight(answer: (selections: DownloadSelection[]) => DownloadPreflight = reviewOf) {
       for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
       const call = preflights.findLast(entry => !entry.signal.aborted)
@@ -288,7 +276,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       await settle()
       return call
     },
-    /** The debounce ends and the server's review fails. */
     async failPreflight(message: string) {
       for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
       const call = preflights.findLast(entry => !entry.signal.aborted)
@@ -298,7 +285,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       return call
     },
     pendingTimers: () => timers.filter(timer => !timer.cancelled).length,
-    /** How long each review still waiting waits, in milliseconds. */
     delays: () => timers.filter(timer => !timer.cancelled).map(timer => timer.ms),
     bumpRevision() {
       revision++
@@ -508,7 +494,6 @@ test('a row is verified once per review, and the review waits for the checks', a
   w.answers.two = usenetRow('unverified', { search: 'prowlarr' })
   w.sync()
   await w.observe()
-  // Both rows default to Usenet, and still need a search or a check: the next observation asks for them.
   const asking = w.observations.at(-1)
   assert.deepEqual(
     asking?.verify.map(row => row.key),
@@ -522,7 +507,6 @@ test('a row is verified once per review, and the review waits for the checks', a
   await w.observe([{ indexer: 'Geek', fetches_left: 17 }])
   assert.equal(w.view().notices.usage, 'NZB checks left today: Geek: 17 left')
 
-  // "one" found nothing to prove, and "two" ran into the daily limit: neither is asked for again.
   w.answers.one = usenetRow('no_match', { search: 'prowlarr' })
   w.answers.two = (row: AvailabilityRow) => ({
     ...usenetRow('unverified', { search: 'prowlarr' })(row),
@@ -569,7 +553,6 @@ test('a check for a row switched to Torrent is cancelled, and closing cancels th
     ['two'],
   )
   await w.observe()
-  // Choosing Usenet again asks once more, since the first check was dropped.
   w.review.dispatch({ type: 'pick', row: 'two::all', protocol: 'usenet' })
   assert.deepEqual(
     w.observations.at(-1)?.verify.map(row => row.key),
@@ -780,7 +763,6 @@ test('only rows chosen for Usenet that still need a search or a check are verifi
   w.answers.torrent = usenetRow('not_checked', { search: 'prowlarr' })
   w.sync()
   await w.observe()
-  // Every row but "torrent" is chosen for Usenet, whether its source can still go there or not.
   for (const key of keys.slice(0, -1)) w.review.dispatch({ type: 'pick', row: `${key}::all`, protocol: 'usenet' })
   assert.deepEqual(
     w.observations.flatMap(observation => observation.verify.map(row => row.key)),
@@ -855,7 +837,6 @@ test('the first review goes out at once on open, a scope switch and a refresh; e
   assert.deepEqual(w.delays(), [0], 'and a reopened review')
 })
 
-/** The send routes, counting every question asked of them. */
 function counted(routes: BrowserSendRoutes) {
   const calls = { count: 0 }
   const wrapped = Object.fromEntries(
@@ -938,7 +919,6 @@ test('rows read by title, season and part, while the batch keeps the order of th
   assert.deepEqual(ids(w.view().ready), ['alpha-1::all', 'alpha-2::all', 'zeta::all'], 'and keep reading so')
 })
 
-/** The rows of `after` that are the very objects of `before`, by id. */
 const keptRows = (before: { id: string }[], after: { id: string }[]) => {
   const previous = new Map(before.map(row => [row.id, row]))
   return after.filter(row => previous.get(row.id) === row).map(row => row.id)

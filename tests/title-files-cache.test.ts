@@ -3,9 +3,6 @@ import { test } from 'node:test'
 import type { TitleFiles } from '../shared/contracts.js'
 import { createTitleFilesCache } from '../frontend/src/title-files.js'
 
-// The browser's title manifests, kept per results revision and library key, against a scripted server.
-
-/** A server whose answers wait until the test settles them, recording every request. */
 function scriptedServer() {
   const asked: { libraryKey: string; signal: AbortSignal; settle: (answer: TitleFiles | Error) => void }[] = []
   const fetchFiles = (libraryKey: string, signal: AbortSignal) =>
@@ -25,7 +22,6 @@ const manifest = (libraryKey: string, revision: string): TitleFiles => ({
   seasons: [],
 })
 
-/** Lets settled requests reach the cache. */
 const turn = () => new Promise(resolve => setImmediate(resolve))
 
 test('a title is asked for once while its request is on its way, and its answer is reused while the revision holds', async () => {

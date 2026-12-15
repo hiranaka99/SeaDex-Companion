@@ -13,25 +13,13 @@ import {
 } from '../../server/usenet-runtime.js'
 
 export interface TestUsenetRuntime {
-  /** The runtime in use: the one created first, or the one the last `restart` created. */
   readonly runtime: UsenetRuntime
-  /** Where this runtime keeps the hash-indexer cache, the search store and the stored NZBs. */
   readonly paths: { cache: string; search: string; nzbs: string }
-  /**
-   * A new process on the same data paths: what was not written to disk is lost, and what was is read again.
-   * `overrides` replace options of the first runtime, such as its fetch or pacing.
-   */
   restart(overrides?: UsenetRuntimeOptions): UsenetRuntime
-  /** A new process on empty data paths: nothing looked up, searched or stored before is known. */
   fresh(overrides?: UsenetRuntimeOptions): UsenetRuntime
-  /** Puts the default runtime back and removes the data paths. Called after the test when given one. */
   close(): void
 }
 
-/**
- * A fresh Usenet runtime on its own data paths with unpaced schedulers, unless `options` says otherwise. The
- * default runtime is put back when `t` ends, or when `close` is called.
- */
 export function testUsenetRuntime(
   t: { after(fn: () => void): void } | undefined,
   options: UsenetRuntimeOptions = {},
@@ -95,7 +83,6 @@ export function testUsenetRuntime(
   return handle
 }
 
-/** New results, as after a scan: the runtime in use prunes its stores by the ledger and sweeps `results`. */
 export function sweepResults(config: Config, results: ResultItem[], reason: string): void {
   usenetRuntime().resultsChanged(config, results, readLedger(), reason)
 }

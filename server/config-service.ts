@@ -13,7 +13,6 @@ import { errorMessage } from '../shared/errors.js'
 import { asRecord } from '../shared/guards.js'
 import type { Config, JsonObject } from './types.js'
 
-/** A rejected settings change is the caller's mistake, not a server failure. */
 function validated<Result>(build: () => Result): Result {
   try {
     return build()
@@ -41,7 +40,6 @@ function describeSave(config: Config, data: JsonObject): string {
   return `${integrations}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'}; notifications: ${config.notify_enabled ? 'enabled' : 'disabled'}${credentials.length ? `; credentials: ${credentials.join(', ')}` : ''}`
 }
 
-/** Applies a settings change and brings everything derived from the old settings up to date. */
 export function saveSettings(data: JsonObject): Config {
   const previous = loadConfig()
   const config = validated(() => applyConfigUpdate(previous, data))
@@ -56,7 +54,6 @@ export function saveSettings(data: JsonObject): Config {
   return config
 }
 
-/** Tests one integration with the submitted, not yet saved, settings. Rejects with the failure text. */
 export async function testSubmittedIntegration(service: string, submitted: unknown): Promise<string> {
   const config = validated(() => integrationConfig(loadConfig(), service, asRecord(submitted)))
   const started = Date.now()

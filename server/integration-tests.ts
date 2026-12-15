@@ -13,7 +13,6 @@ import { testProwlarr } from './prowlarr.js'
 import { usenetParts } from './usenet-runtime.js'
 import { settleAll } from './concurrency.js'
 
-/** `sonarr`, `radarr`, or `arr:<id>` for an additional instance. */
 export function isArrService(service: string): boolean {
   return service === 'sonarr' || service === 'radarr' || service.startsWith('arr:')
 }
@@ -25,7 +24,6 @@ function arrInstanceFor(config: Config, service: string): ArrInstance {
   return instance
 }
 
-/** Tags and root folders an instance offers, for choosing a library scope. Read-only. */
 export async function arrScopeOptions(config: Config, service: string): Promise<ArrScopeOptions> {
   const instance = arrInstanceFor(config, service)
   const followRedirects = instance.kind === 'sonarr'
@@ -46,7 +44,6 @@ export async function arrScopeOptions(config: Config, service: string): Promise<
   }
 }
 
-/** Connection previews for configured integrations. Every check is read-only or a declared single test message; nothing is ever enqueued. */
 export async function testIntegration(config: Config, service: string): Promise<string> {
   if (isArrService(service)) {
     const instance = arrInstanceFor(config, service)
@@ -68,9 +65,8 @@ export async function testIntegration(config: Config, service: string): Promise<
   if (service === 'sabnzbd') {
     const settings = sabSettings(config)
     if (!settings) throw new Error('SABnzbd URL and full API key are required')
-    // SABnzbd silently files NZBs with an unknown category under its default one, where Sonarr/Radarr never import them.
-    // The category list is read alongside the connection checks; each failure reads as when they ran one after the
-    // other: a failed connection is what is reported, then a failed category read.
+    // SABnzbd silently files NZBs with an unknown category under its default one, where Sonarr and Radarr never import
+    // them.
     const [connection, categoryRead] = await settleAll([
       sabTestConnection(settings),
       sabMissingCategories(settings, sabnzbdCategories(config)),

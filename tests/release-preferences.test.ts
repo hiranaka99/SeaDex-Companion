@@ -48,14 +48,12 @@ import type {
 
 const GB = 1024 ** 3
 let created = 0
-/** Every candidate gets its own valid torrent hash. */
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
 const prefs = (changes: Partial<ReleasePreferences> = {}): ReleasePreferences => ({
   ...DEFAULT_RELEASE_PREFERENCES,
   ...changes,
 })
 
-/** A twelve-episode release whose episodes all have the given size. */
 function candidate(group: string, episodeGb: number, extra: Partial<ReleaseCandidate> = {}): ReleaseCandidate {
   const length = Math.round(episodeGb * GB)
   return {
@@ -125,7 +123,6 @@ function assess(
 }
 const targetOf = (result: ReturnType<typeof assess>) => result.releases.find(release => release.target)?.releaseGroup
 
-/** The best release covers the first six episodes, the alternative all twelve. */
 function mixedReleases(first = 'First', second = 'Whole') {
   const short = candidate(first, 3)
   short.source_files = short.source_files!.slice(0, 6)
@@ -206,7 +203,6 @@ test('a later best release covering more episodes makes those episodes an upgrad
   assert.equal(upgradeAvailable(assess([candidate('First', 3), whole], prefs(), local)), true)
 })
 
-/** A release on a private tracker: SeaDex lists its files but withholds the torrent hash. */
 function privateCandidate(
   group: string,
   episodeGb: number,
@@ -217,15 +213,12 @@ function privateCandidate(
   return { ...release, private_sources: [{ id: filesSourceId(release.source_files!), files: release.source_files! }] }
 }
 const publicAlternatives = () => [candidate('Mini', 1, { is_best: false }), candidate('Bigger', 3, { is_best: false })]
-/** The note a release carries when reachable-tracker mode passes it over. */
 const UNREACHABLE_AB = 'On AB, which Prowlarr cannot reach'
-/** What reachable-tracker mode decides and says about each listed release. */
 const marked = (result: ReturnType<typeof assess>, part?: string) =>
   result.releases
     .filter(release => part === undefined || release.part === part)
     .map(release => [release.kind, release.releaseGroup, release.target === true, release.excluded_by])
 
-/** A season SeaDex lists as two parts, each with its own releases. `owned` maps release groups to episodes. */
 function assessTwoParts(
   parts: [ReleaseCandidate[], ReleaseCandidate[]],
   trackers: TrackerMode,
@@ -305,7 +298,6 @@ test('a dual-audio release becomes the target whenever one is listed', () => {
     'Remux',
     'Without a dual-audio release the preference changes nothing',
   )
-  // An alternative is only reachable when alternatives are accepted.
   assert.equal(targetOf(assess([remux, dualAlt], prefs({ dual_audio: true }))), 'Remux')
   const withAlternative = assess([remux, dualAlt], prefs({ dual_audio: true, accept_alternatives: true }))
   assert.equal(targetOf(withAlternative), 'Dub')
@@ -325,12 +317,10 @@ test('a size limit excludes larger releases from the target and from bulk downlo
     wantedParts(result).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Encode']],
   )
-  // Owning the excluded release is still owning a best release.
   assert.equal(assess([remux, encode], prefs({ max_episode_gb: 4 }), ['Remux']).status, 'best')
 })
 
 test('the per-episode limit is measured on episodes, not on the batch a cour is cut from', () => {
-  // A 24-episode batch that covers two cours: 1.5 GB per episode, 36 GB in total.
   const batch = candidate('Encode', 1.5, {
     file_count: 24,
     size: 36 * GB,
@@ -396,7 +386,6 @@ test('when the preferences exclude every release the season offers nothing, but 
     [],
     'Even a forced upgrade status offers no excluded release',
   )
-  // The same library already holding one of them is simply on its best release.
   const owned = assess([remux, privateBest], prefs({ max_episode_gb: 2 }), ['Remux'], 'private')
   assert.equal(owned.status, 'best')
   assert.deepEqual(
@@ -482,7 +471,6 @@ test('a season SeaDex lists only on private trackers has no public release in pu
 })
 
 test('public-tracker mode keeps a private release the library owns, marked but never targeted', () => {
-  // SeaDex lists a private best, a public alternative, and a private alternative you already own.
   const vaultBest = candidate('Vault', 7, { tracker: 'AB', info_hashes: ['<redacted>'] })
   const raws = candidate('Raws', 1.4, { is_best: false })
   const ownedPrivate = candidate('-ZR-', 1.5, { is_best: false, tracker: 'AB', info_hashes: ['<redacted>'] })
@@ -496,11 +484,9 @@ test('public-tracker mode keeps a private release the library owns, marked but n
     'The unowned private best stays out; the owned private release is listed without a magnet',
   )
   assert.ok(releaseOwned(result.releases[1]))
-  // Owning SeaDex's private best release still settles the season, though the public release stays the target.
   const ownsBest = assess([vaultBest, raws], prefs(), ['Vault'])
   assert.equal(ownsBest.status, 'best')
   assert.equal(targetOf(ownsBest), 'Raws')
-  // With nothing public listed, the owned private release is what the season resolves to, still without a target.
   const onlyPrivate = assess([vaultBest], prefs(), ['Vault'])
   assert.equal(onlyPrivate.status, 'best')
   assert.equal(privateOnly(onlyPrivate), false)
@@ -537,12 +523,10 @@ test("reachable-tracker mode targets the public release when Prowlarr has no ind
     wantedParts(result).map(part => part.options.map(option => option.release.releaseGroup)),
     [['Bigger']],
   )
-  // The season is judged against the public pick: owning it is owning the best release.
   assert.equal(target.target, true)
   assert.equal(assess(listing, prefs(), ['Bigger'], 'reachable', []).status, 'best')
   assert.equal(assess(listing, prefs(), ['Mini'], 'reachable', []).status, 'upgrade')
 
-  // A best-flagged public release is taken before any alternative.
   const flagged = [privateCandidate('Vault', 7, 'AB', { dual_audio: true }), remux, ...publicAlternatives()]
   const preferDual = prefs({ dual_audio: true })
   assert.equal(targetOf(assess(flagged, preferDual, undefined, 'private')), 'Vault')
@@ -585,11 +569,8 @@ test('a season with nothing else to download keeps its private target in reachab
   const mini = candidate('Mini', 1, { is_best: false })
   const unchanged: [ReleaseCandidate[], ReleasePreferences][] = [
     [[vault], prefs()],
-    // Another release Prowlarr cannot reach is no better target.
     [[vault, privateCandidate('Crypt', 5, 'BeyondHD')], prefs()],
-    // Nor is a public release the preferences exclude.
     [[vault, mini], prefs({ ignored_groups: ['Mini'] })],
-    // Preferences that exclude every release leave nothing to target in either mode.
     [[vault, mini], prefs({ max_episode_gb: 0.5 })],
   ]
   for (const [listing, preferences] of unchanged)
@@ -611,7 +592,6 @@ test('a release on a tracker Prowlarr covers is targeted before a public alterna
     ['alt', 'Mini', false, undefined],
   ])
   assert.equal(result.best_group, 'Crypt')
-  // The same release on a covered tracker is the listing that stays, so there is nothing to explain.
   const mirrored = assess([vault, { ...vault, tracker: 'BeyondHD' }, mini], prefs(), undefined, 'reachable', [
     'beyondhd',
   ])
@@ -637,7 +617,6 @@ test("a release's tracker name is matched without regard to case or spaces, and 
     ['alt', 'Mini', false, undefined],
   ])
 
-  // A listing can lack its tracker name. Such a release is on no tracker Prowlarr covers, so the target gives way.
   for (const tracker of ['', undefined])
     assert.deepEqual(
       marked(
@@ -681,7 +660,6 @@ test('a season with two parts changes only the part whose target Prowlarr cannot
       ['Cour 2', ['Crypt']],
     ],
   )
-  // Each part is settled by its own target.
   const firstPart = Array.from({ length: 12 }, (_, index) => index + 1)
   const secondPart = firstPart.map(episode => episode + 12)
   const owning = (groups: Record<string, number[]>) =>
@@ -848,13 +826,11 @@ test('results saved under an earlier season scope make the next scan a baseline'
     await service.run(DEFAULT_CONFIG)
     const { results } = currentResults()
     assert.ok(results.length)
-    // The private-mode signature results were saved with before the season scope had a version.
     await commitResults(results, new Date().toISOString(), { assessment: `[${preferences},true]` })
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
     resetRuntimeForTests()
     await service.run(DEFAULT_CONFIG)
-    // The version before the current one listed, selected or picked other releases.
     await commitResults(currentResults().results, new Date().toISOString(), {
       assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]`,
     })
@@ -870,7 +846,6 @@ test('results saved under an earlier season scope make the next scan a baseline'
   }
 })
 
-/** A saved season result as versions before part records saved it: its parts in per-part fields keyed by label. */
 function savedBeforePartRecords({ parts = [], ...result }: Record<string, unknown> & { parts?: PartRecord[] }) {
   const byLabel = <Value>(value: (part: PartRecord) => Value) =>
     Object.fromEntries(parts.map(part => [part.label, value(part)]))
@@ -922,7 +897,6 @@ test('results saved before seasons carried part records work without a scan, and
     await service.run(DEFAULT_CONFIG)
     const scanned = currentResults().results
     assert.ok(scanned[0].parts?.length)
-    // The file as an earlier version saved it, under the same assessment settings: no part records.
     const saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: Record<string, unknown>[] }
     saved.results = saved.results.map(savedBeforePartRecords)
     writeFileSync(RESULTS_FILE, JSON.stringify(saved))
@@ -965,7 +939,6 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     tvSearchParams: [],
     movieSearchParams: [],
   }
-  /** Prowlarr's indexers; null while Prowlarr does not answer. */
   let indexers: ProwlarrIndexer[] | null = [animeBytes]
   const reads: unknown[] = []
   const saves: { baseline: boolean | undefined; assessment: string | undefined }[] = []
@@ -986,7 +959,6 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
       return indexers
     },
     recordReleaseChanges: async comparison => {
-      // A baseline because the settings changed; a first scan is one anyway.
       baseline = comparison.baseline && !comparison.firstScan
     },
   })
@@ -1018,16 +990,13 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     )
     assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
 
-    // The AnimeBytes indexer is removed from Prowlarr: the same catalog is now judged differently.
     indexers = []
     assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
     assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
     assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
-    // A scan of single titles accepts a recent list.
     assert.deepEqual(await scan({}, { sonarrIds: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
     assert.equal(reads.pop(), false)
 
-    // An unreadable Prowlarr says nothing about coverage, so the scan judges as the saved results were judged.
     indexers = null
     assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
     indexers = [animeBytes]
@@ -1036,11 +1005,9 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
     assert.equal(reads.length, 7)
 
-    // The other modes never ask Prowlarr, and a change of mode is a baseline as it always was.
     const listed = assessmentSignature({ ...config, tracker_mode: 'private' })
     assert.deepEqual(await scan({ tracker_mode: 'private' }), { baseline: true, assessment: listed, target: 'Vault' })
     assert.equal(reads.length, 7)
-    // With no saved coverage to fall back on, or with Prowlarr turned off, no tracker counts as covered.
     assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
     assert.equal(reads.length, 8)
     assert.deepEqual(await scan({ prowlarr_enabled: false }), {

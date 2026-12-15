@@ -3,7 +3,6 @@ import { cachedDateTimeFormat } from './datetime-format.js'
 
 type Schedule = Omit<ScanSchedule, 'missed_run'>
 
-/** Return the first occurrence of a local time; skip nonexistent DST times. */
 export function nextScanTime(schedule: Schedule, after: number): number | null {
   if (!schedule.enabled) return null
   if (schedule.mode === 'interval') return after + Math.max(1, schedule.interval_minutes) * 60_000

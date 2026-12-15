@@ -9,10 +9,8 @@ function readTab(): TabId {
   return TABS.find(tab => tab === value) ?? 'anime'
 }
 
-/** The open page, kept in the URL hash so reloads and the back button return to it. */
 export function useHashTab() {
   const [tab, setTab] = useState<TabId>(readTab)
-  // Pages mount on their first visit and then stay mounted, so drafts survive navigation.
   const visited = useRef(new Set<TabId>())
   visited.current.add(tab)
 
@@ -22,7 +20,6 @@ export function useHashTab() {
     return () => window.removeEventListener('hashchange', navigate)
   }, [])
 
-  // Stable across tab changes, so the memoized pages and top bar it is handed to do not re-render for it.
   const changeTab = useCallback((next: TabId) => {
     if (next !== readTab()) window.location.hash = next
     setTab(next)

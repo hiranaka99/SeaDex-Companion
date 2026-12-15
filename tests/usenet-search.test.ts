@@ -1,6 +1,3 @@
-// The Prowlarr file-list search: the query ladder and candidate ranking, the search stage, the verify stage, and
-// what availability, review and submission read from the store. Prowlarr and its indexers are a fake `fetch`
-// that records every request; each test's runtime keeps records and NZBs on its own temp paths.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -57,11 +54,9 @@ const SLUG = { id: 5, name: 'Slug', protocol: 'usenet', privacy: 'private', enab
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-/** The overhead measured on AnimeTosho's own posts. */
 const OVERHEAD = 1.031
 const SIZES = [1_512_345_678, 1_398_765_432, 1_287_654_321]
 
-/** A three-episode release of the group Vault; the tag is its title. */
 function release(tag: string, group = '[Vault] '): PrivateSource {
   const files = SIZES.map((length, index) => ({ name: `${group}${tag} - 0${index + 1} (BD 1080p).mkv`, length }))
   return { id: filesSourceId(files), files }
@@ -84,8 +79,6 @@ function config(overrides: Partial<Config> = {}): Config {
   }
 }
 
-// --- NZB fixtures -------------------------------------------------------------------
-
 interface Posted {
   subject: string
   segments: number[]
@@ -104,21 +97,17 @@ function nzb(files: Posted[]) {
   return new TextEncoder().encode(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">${body}</nzb>`)
 }
 
-/** Three segments that add up to what a file of this size takes on Usenet. */
 function segments(length: number, ratio = OVERHEAD): number[] {
   const total = Math.round(length * ratio)
   const part = Math.floor(total / 3)
   return [part, part, total - 2 * part]
 }
 
-/** The name and the decoded size, as Nyuu writes subjects. */
 const stated = (file: SourceFile): Posted => ({
   subject: `"${file.name}" yEnc (1/3) ${file.length}`,
   segments: segments(file.length),
 })
-/** The name without a size. */
 const named = (file: SourceFile): Posted => ({ subject: `"${file.name}" yEnc (1/3)`, segments: segments(file.length) })
-/** A random name, with the size of the file. */
 const obfuscated = (file: SourceFile, index: number): Posted => ({
   subject: `"${((index + 1) * 0x9e3779b1).toString(16)}" yEnc (1/3)`,
   segments: segments(file.length),
@@ -127,14 +116,12 @@ const obfuscated = (file: SourceFile, index: number): Posted => ({
 const EXACT_NZB = nzb(EPISODES.map(stated))
 const NEAR_EXACT_NZB = nzb(EPISODES.map(named))
 const PROBABLE_NZB = nzb(EPISODES.map(obfuscated))
-/** One archive in three equal parts: only the total can be compared. */
 const SIZE_ONLY_NZB = nzb(
   [1, 2, 3].map(part => ({
     subject: `"8f1c2e7a.part0${part}.rar" yEnc (1/3)`,
     segments: segments(Math.ceil(TOTAL / 3)),
   })),
 )
-/** Another release of the show, at about half the size. */
 const OTHER_NZB = nzb(
   EPISODES.map((file, index) => stated({ name: `[Other] Show - 0${index + 1} (720p).mkv`, length: file.length >> 1 })),
 )
@@ -142,13 +129,9 @@ const OTHER_NZB = nzb(
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const NZB_DOCTYPE = '<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">'
 
-// --- Fake Prowlarr ------------------------------------------------------------------
-
 interface Post {
   title: string
-  /** Stands for Prowlarr's encrypted download link, and names the post. */
   link: string
-  /** Size the indexer reports, as a multiple of the listed total; left out when it reports none. */
   size?: number
   files?: number
   grabs?: number
@@ -157,7 +140,6 @@ interface Post {
 const escapeXml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** A Newznab answer of one indexer, as Prowlarr writes it. Prowlarr names its own host as it sees itself. */
 function feed(indexerId: number, posts: Post[] = []): Response {
   const attr = (name: string, value: number | undefined) =>
     value === undefined ? '' : `<newznab:attr name="${name}" value="${value}" />`
@@ -186,22 +168,15 @@ const newznabError = (code: number, init: ResponseInit = {}) =>
   new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<error code="${code}" description="Limit reached" />`, init)
 
 interface Fake {
-  /** Every request, in order. */
   calls: { url: URL; headers: Headers }[]
   indexers: unknown[]
   search: (indexerId: number, query: URLSearchParams) => Response | Promise<Response>
   download: (indexerId: number, link: string) => Response | Promise<Response>
-  /** Anything that is not Prowlarr: an indexer after a redirect, or a hash indexer. */
   elsewhere: (url: URL) => Response | Promise<Response>
 }
 
-/** The runtime of the running test. */
 let usenet: TestUsenetRuntime
 
-/**
- * A fresh runtime on its own store paths, unpaced unless `pacing` says otherwise, that sends every request to a
- * fake Prowlarr. The default runtime is put back when the test ends.
- */
 function setup(
   t: TestContext,
   overrides: Partial<Fake> = {},
@@ -233,17 +208,14 @@ function setup(
   return fake
 }
 
-/** Prowlarr's indexer list is read again, as it is once the one read last expires. */
 async function relist(): Promise<void> {
   await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, undefined, true)
 }
 
-/** Search requests so far, optionally of one indexer. */
 const searches = (fake: Fake, indexerId?: number) =>
   fake.calls
     .filter(call => (indexerId ? call.url.pathname === `/${indexerId}/api` : /^\/\d+\/api$/.test(call.url.pathname)))
     .map(call => call.url.searchParams)
-/** Links of the NZBs fetched through Prowlarr so far. */
 const downloads = (fake: Fake) =>
   fake.calls.filter(call => /^\/\d+\/download$/.test(call.url.pathname)).map(call => call.url.searchParams.get('link'))
 
@@ -261,8 +233,6 @@ function gate() {
   return { opened: promise, open: () => resolve() }
 }
 
-// --- Query ladder -------------------------------------------------------------------
-
 test('file names give the common tokens: lower case, no diacritics, no episode numbers, no extras', () => {
   assert.deepEqual(searchTokens("[Vault] Hero's Café & Re:Zero – 01_v2.mkv"), [
     'vault',
@@ -276,7 +246,6 @@ test('file names give the common tokens: lower case, no diacritics, no episode n
     'mkv',
   ])
   assert.deepEqual(commonTokens(EPISODES), ['vault', 'show', 'bd', '1080p'])
-  // Files in folders named like extras, and files that are no video, say nothing about the release's name.
   const withExtras = [
     ...EPISODES.map(file => ({ ...file, name: `[Vault] Show (BD 1080p)/${file.name}` })),
     { name: '[Vault] Show (BD 1080p)/Extras/Clean Opening.mkv', length: 90_000_000 },
@@ -285,7 +254,6 @@ test('file names give the common tokens: lower case, no diacritics, no episode n
     { name: '[Vault] Show (BD 1080p)/cover.jpg', length: 400_000 },
   ]
   assert.deepEqual(commonTokens(withExtras), ['vault', 'show', 'bd', '1080p'])
-  // A release that is itself a folder of specials is described by its own files.
   assert.deepEqual(
     commonTokens([
       { name: 'Specials/[Vault] Show - SP1.mkv', length: 1 },
@@ -306,9 +274,7 @@ test('titles the file names spell out come first, whichever place they had', () 
     ),
     ['Show', 'BD Show', 'Banished From the Heros Party', 'Shin no Nakama', 'Third', 'Fourth', 'Fifth'],
   )
-  // Nothing fits: the order stays.
   assert.deepEqual(orderTitles(['One', 'Two'], common), ['One', 'Two'])
-  // A title with an apostrophe or an ampersand fits file names that spell it either way.
   const files = [1, 2].map(episode => ({ name: `[Vault] Hero's Party & Friends - 0${episode}.mkv`, length: 1 }))
   assert.deepEqual(orderTitles(['Other', "Hero's Party and Friends"], commonTokens(files)), [
     'Heros Party and Friends',
@@ -325,7 +291,6 @@ test('the ladder asks by group first when the file names carry it, and by title 
     { q: 'Vault Other Name' },
     { q: 'Vault Third' },
   ])
-  // The file names do not name the group: a post of them is found by its title and size only.
   const anonymous = release('Show', '').files
   assert.deepEqual(queryLadder(anonymous, { titles, releaseGroup: 'Vault' }), [
     { q: 'Show', ...window },
@@ -333,7 +298,6 @@ test('the ladder asks by group first when the file names carry it, and by title 
     { q: 'Vault Other Name' },
     { q: 'Vault Third' },
   ])
-  // Without a group every query is a title within the size window; without a title the group is.
   assert.deepEqual(queryLadder(EPISODES, { titles, releaseGroup: '' }), [
     { q: 'Show', ...window },
     { q: 'Other Name', ...window },
@@ -341,14 +305,11 @@ test('the ladder asks by group first when the file names carry it, and by title 
   ])
   assert.deepEqual(queryLadder(EPISODES, { titles: [], releaseGroup: 'Vault' }), [{ q: 'Vault', ...window }])
   assert.deepEqual(queryLadder(EPISODES, { titles: [], releaseGroup: '' }), [])
-  // One title gives two queries, and the same query is never sent twice.
   assert.deepEqual(queryLadder(EPISODES, { titles: ['Show', 'show'], releaseGroup: 'Vault' }), [
     { q: 'Vault Show' },
     { q: 'Show', ...window },
   ])
 })
-
-// --- Candidates ---------------------------------------------------------------------
 
 test('a release group matches whole tokens only', () => {
   assert.equal(groupMatches('-ZR-', '[ZR] Show'), true)
@@ -356,7 +317,6 @@ test('a release group matches whole tokens only', () => {
   assert.equal(groupMatches('ZR', 'Dragon Ball Z Remastered'), false)
   assert.equal(groupMatches('sam', 'Samurai Champloo'), false)
   assert.equal(groupMatches('sam', '[sam] Samurai Champloo'), true)
-  // A group of several words, as consecutive tokens or written as one.
   assert.equal(groupMatches('Kawaiika-Raws', '[Kawaiika-Raws] Show'), true)
   assert.equal(groupMatches('Kawaiika-Raws', 'Show.1080p.KawaiikaRaws'), true)
   assert.equal(groupMatches('Kawaiika-Raws', '[Kawaiika] Show Raws'), false)
@@ -419,7 +379,6 @@ test('candidates rank by group, then name coverage, then size, and file and grab
       ['[Vault] Show', size(1.07) / TOTAL, undefined, undefined],
       ['[Vault] Show', size(1.1) / TOTAL, 40, 1],
       ['[Vault] Show', size(1.1) / TOTAL, 40, undefined],
-      // A file count below the number of listed files ranks last among equals, and is never left out.
       ['[Vault] Show', size(1.1) / TOTAL, 2, 9],
       ['[Vault] Show', size(1.2) / TOTAL, undefined, undefined],
       ['[Vault] Show', null, undefined, undefined],
@@ -431,8 +390,6 @@ test('candidates rank by group, then name coverage, then size, and file and grab
     `7-${createHash('sha1').update('https://indexer.test/details/abc').digest('hex').slice(0, 20)}`,
   )
 })
-
-// --- Record states ------------------------------------------------------------------
 
 const AT = Date.UTC(2026, 10, 26, 12)
 
@@ -477,7 +434,6 @@ test('a record gives the state and freshness of its source', () => {
   const state = (entry: SearchRecord | undefined, after = 0) => searchRecordState(entry, AT + after, [GEEK])
   assert.deepEqual(state(undefined), { state: 'not_checked', fresh_until: 0, stale: true, ask: [2] })
 
-  // A proven candidate: available for 30 days, whatever else was found.
   const exact = stored(2, 'a', { check: graded('exact') })
   const proven = searched([stored(2, 'b', { check: graded('unverified') }), exact, stored(2, 'c')])
   assert.deepEqual(state(proven), {
@@ -494,17 +450,14 @@ test('a record gives the state and freshness of its source', () => {
   assert.deepEqual(state(proven, 30 * DAY).ask, [2])
   assert.equal(state(proven, 30 * DAY).state, 'available', 'an aged result is still what is known')
 
-  // Candidates nobody opened: unverified for 7 days.
   const unverified = state(searched([stored(2, 'a'), stored(2, 'b')]))
   assert.deepEqual(unverified, { state: 'unverified', fresh_until: AT + 7 * DAY, stale: false, ask: [] })
 
-  // One graded without a proof: no match, also while others are unchecked.
   for (const proof of ['probable', 'size_only', 'unverified'] as const)
     assert.equal(state(searched([stored(2, 'a', { check: graded(proof) }), stored(2, 'b')])).state, 'no_match', proof)
   const checkedLater = searched([stored(2, 'a', { check: graded('probable', AT + DAY) })])
   assert.equal(state(checkedLater).fresh_until, AT + 8 * DAY, 'a check renews the 7 days')
 
-  // A rejected candidate is no match, whatever its NZB showed.
   const rejected = stored(2, 'd', { check: graded('near_exact'), rejected: { at: AT, reason: 'import_mismatch' } })
   assert.equal(state(searched([rejected, stored(2, 'b')])).state, 'no_match')
   assert.equal(state(searched([rejected, stored(2, 'b')])).entry_id, undefined)
@@ -527,14 +480,12 @@ test('a failed fetch or a silent indexer is a failed lookup until its retry time
     unavailable: { code, retry_at },
   })
 
-  // The indexer refused the fetch: failed until the retry time, then unchecked again.
   const refused = searched([stored(2, 'a', { check: unavailable('rate_limited', AT + HOUR) }), stored(5, 'b')], {
     indexers: both,
   })
   assert.deepEqual(state(refused).failed, { indexer_id: 2, indexer: 'Geek', code: 'rate_limited', retry_at: AT + HOUR })
   assert.equal(state(refused).state, 'lookup_failed')
   assert.equal(state(refused, HOUR).state, 'unverified')
-  // Another candidate that is proven outranks it; one that is merely graded does not.
   const beside = (proof: StoredCheck['proof']) =>
     searched(
       [stored(2, 'a', { check: unavailable('rate_limited', AT + HOUR) }), stored(5, 'b', { check: graded(proof) })],
@@ -544,13 +495,11 @@ test('a failed fetch or a silent indexer is a failed lookup until its retry time
     )
   assert.equal(state(beside('exact')).state, 'available')
   assert.equal(state(beside('probable')).state, 'lookup_failed')
-  // A body that is no NZB is the post's fault: it counts as checked.
   assert.equal(
     state(searched([stored(2, 'a', { check: unavailable('invalid_response', AT + DAY) })])).state,
     'no_match',
   )
 
-  // No candidate and an indexer that did not answer: failed, naming it, until the retry time.
   const silent = searched([], {
     retry_at: AT + HOUR,
     indexers: [both[0], { id: 5, name: 'Slug', answered: false, at: AT }],
@@ -564,20 +513,16 @@ test('a failed fetch or a silent indexer is a failed lookup until its retry time
   })
   assert.deepEqual(state(silent, HOUR).ask, [5], 'only the silent indexer is asked again')
   assert.equal(state(silent, HOUR).stale, true)
-  // A retry is never due sooner than a minute after the attempt.
   const soon = { ...silent, retry_at: 0 }
   assert.equal(state(soon, MINUTE - 1).stale, false)
   assert.equal(state(soon, MINUTE).stale, true)
-  // With candidates from the other indexer the source is not failed, but the silent indexer is still owed.
   const partial = { ...silent, candidates: [stored(2, 'a')] }
   assert.equal(state(partial).state, 'unverified')
   assert.deepEqual([state(partial, HOUR).stale, state(partial, HOUR).ask], [true, [5]])
 
-  // An indexer that is new in Prowlarr makes the record stale at once, and only it is asked.
   const before = searched([stored(2, 'a')])
   assert.deepEqual([state(before).stale, state(before).ask], [true, [5]])
   assert.deepEqual([state(before, 0, [GEEK]).stale, state(before, 0, [GEEK]).ask], [false, []])
-  // An indexer that left Prowlarr is no longer waited for.
   assert.equal(state(silent, 0, [GEEK]).state, 'no_match')
 })
 
@@ -587,11 +532,8 @@ test('an absence stays fresh for 1, 3, 7 and then 30 days as it repeats', () => 
   assert.deepEqual([undefined, 1, 2, 3, 4, 5, 40].map(fresh), [1, 1, 3, 7, 30, 30, 30])
   const absent = searchRecordState(searched([], { negative_streak: 2 }), AT + 3 * DAY, [GEEK])
   assert.deepEqual(absent, { state: 'no_match', fresh_until: AT + 3 * DAY, stale: true, ask: [2] })
-  // Nothing was ever asked: that is no absence.
   assert.equal(searchRecordState(searched([], { indexers: [] }), AT, [GEEK]).state, 'not_checked')
 })
-
-// --- Search stage -------------------------------------------------------------------
 
 test('the first query that finds a strong candidate ends the search, with one query per indexer and no category', async t => {
   const fake = setup(t, {
@@ -616,7 +558,6 @@ test('the first query that finds a strong candidate ends the search, with one qu
   assert.equal(searches(fake).length, 2)
   assert.deepEqual(downloads(fake), [], 'a search never fetches an NZB')
 
-  // Without a strong candidate every rung is sent, and still no request names a category.
   fake.search = indexerId => feed(indexerId, [{ title: '[Vault] Show (BD 1080p)', link: 'post' }])
   fake.calls.length = 0
   await searchSource(
@@ -689,7 +630,6 @@ test('search results become ranked candidates that never show their download ref
       },
       {
         entry_id: entryOf('second'),
-        // Markup in a title is cleaned before it is stored.
         title: '[Vault] Show b v2 /b',
         indexer: 'Geek',
         size: Math.round(TOTAL * 1.2),
@@ -712,7 +652,6 @@ test('search results become ranked candidates that never show their download ref
     const text = JSON.stringify(shown)
     assert.ok(!text.includes(KEY) && !text.includes('download') && !text.includes('"link"'), text)
   }
-  // A fresh record is not searched again; "Search again" is.
   fake.calls.length = 0
   await searchSource(config(), SOURCE, TERMS)
   assert.equal(searches(fake).length, 0)
@@ -741,7 +680,6 @@ test('one indexer failing and one answering gives the candidates of the second, 
       ['Slug', true],
     ],
   )
-  // The failed indexer is not asked again in this search; the other one gets every rung.
   assert.equal(searches(fake, 2).length, 1)
   assert.equal(searches(fake, 5).length, 3)
   assert.ok((record()?.retry_at ?? 0) >= Date.now() + MINUTE - 1000)
@@ -764,7 +702,6 @@ test('no candidates and a failed indexer is a failed lookup; every indexer answe
   assert.equal(failed.checkedAt, 0)
   assert.equal(record()?.negative_streak, undefined, 'a failure is not stored as an absence')
 
-  // Within the minute nothing is asked again; after it only the indexer that failed is.
   fake.calls.length = 0
   now += MINUTE - 1
   await searchSource(config(), SOURCE, TERMS)
@@ -777,7 +714,6 @@ test('no candidates and a failed indexer is a failed lookup; every indexer answe
   assert.deepEqual([searches(fake, 2).length, searches(fake, 5).length], [2, 0])
   assert.equal(record()?.negative_streak, 1)
 
-  // Consecutive absences stay fresh for 1, 3, 7 and 30 days.
   for (const [days, streak] of [
     [1, 2],
     [3, 3],
@@ -817,13 +753,11 @@ test('a Prowlarr 429 with Retry-After: 3600 is not retried within the hour', asy
   now = AT + HOUR - 1
   assert.equal(searchSnapshot(config(), SOURCE.id).stale, false)
   await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
-  // Not even when asked to search again: the indexer is paused, and a paused indexer is not asked.
   const again = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
   assert.equal(again.availability.state, 'lookup_failed')
   assert.match(again.availability.error ?? '', /^Geek is rate limiting requests/)
   assert.equal(searches(fake).length, 1)
 
-  // The attempt that was not sent counts as one: the next is due a minute after it, and the pause is over.
   now = AT + HOUR + MINUTE - 2
   await searchSource(config(), SOURCE, TERMS)
   assert.equal(searches(fake).length, 1)
@@ -882,7 +816,6 @@ test('an indexer Prowlarr disabled is not searched, and its channel is paused un
     'a pause Prowlarr reports does not widen the spacing',
   )
 
-  // Prowlarr asks the indexer again sooner than it said: the pause ends with the next indexer list.
   fake.indexers = [GEEK, SLUG]
   await relist()
   const again = await searchSource(config(), SOURCE, TERMS, { refresh: true })
@@ -939,7 +872,6 @@ test('the background search limit holds background searches back and never a sea
     'a search someone waits for is not counted',
   )
 
-  // Prowlarr's own query limit leaves half to everything else that uses the indexer.
   fake.indexers = [{ ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 2 }] }]
   await relist()
   const third = await searchSource(config({ prowlarr_search_limit: 0 }), release('Third'), terms('Third'), {
@@ -947,7 +879,6 @@ test('the background search limit holds background searches back and never a sea
   })
   assert.equal(third.deferred, true)
   assert.equal(searches(fake).length, 2)
-  // No limit at all: 0 from Companion, none in Prowlarr.
   fake.indexers = [GEEK]
   await relist()
   await searchSource(config({ prowlarr_search_limit: 0 }), release('Third'), terms('Third'), { background: true })
@@ -1006,8 +937,6 @@ test('a hash lookup still gets a slot while every indexer search hangs', async t
   for (const outcome of await Promise.all(pending)) assert.equal(outcome.availability.state, 'no_match')
 })
 
-// --- Sharing ------------------------------------------------------------------------
-
 test('two callers at once share one search and one check', async t => {
   const hang = gate()
   const fake = setup(t, {
@@ -1050,7 +979,6 @@ test('a caller that starts waiting promotes a background search of the same sour
     searchSource(config(), release(tag), terms(tag), { background: true }),
   )
   await until(() => searches(fake).length === 4)
-  // Background work never takes the two reserved slots, so this one waits behind the four that hang.
   const background = searchSource(config(), SOURCE, TERMS, { background: true })
   for (let turn = 0; turn < 20; turn++) await nextTurn()
   assert.equal(searches(fake).length, 4)
@@ -1062,16 +990,12 @@ test('a caller that starts waiting promotes a background search of the same sour
     ['Vault Alpha', 'Vault Beta', 'Vault Gamma', 'Vault Delta', 'Vault Show'],
   )
   assert.deepEqual((await background).availability, waited.availability)
-  // The promoted search is one someone waits for: it is paced, not counted.
   assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches, 4)
   hang.open()
   await Promise.all(queued)
   assert.equal(searches(fake).length, 5, 'one set of requests for the shared source')
 })
 
-// --- Verify stage -------------------------------------------------------------------
-
-/** Two strong candidates of the release, `first` ranked ahead of `second`. */
 const TWO_POSTS: Post[] = [
   { title: '[Vault] Show (BD 1080p)', link: 'first', size: 1.08, files: 14 },
   { title: '[Vault] Show (BD 1080p) repost', link: 'second', size: 1.12, files: 14 },
@@ -1123,7 +1047,6 @@ for (const [name, refusal, retryAfter] of refusals)
     assert.deepEqual([usage.indexer, usage.fetches_left], ['Geek', 19])
     assert.ok(usage.paused_seconds! > 0 && usage.paused_seconds! <= Math.max(30, retryAfter / 1000))
 
-    // Nothing is fetched again before the retry time: not by a review, a check or "Search again".
     await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
     const waiting = await verifySource(config(), SOURCE, { limit: 3 })
     assert.match(waiting.reason ?? '', /^Geek is rate limiting lookups; retrying in about /)
@@ -1146,7 +1069,6 @@ test('a body that is no NZB marks its candidate only, and the next candidate is 
   assert.equal(record()?.candidates[0].check?.unavailable?.code, 'invalid_response')
   assert.equal(usenet.runtime.searchScheduler.isPaused('prowlarr:2'), false)
 
-  // Alone, such a candidate is a checked one that proves nothing: no match, and it cannot be chosen.
   fake.search = indexerId => feed(indexerId, TWO_POSTS.slice(0, 1))
   const other = release('Solo')
   const alone = await resolveSource(config(), other, terms('Solo'), { limit: 3 })
@@ -1211,7 +1133,6 @@ test('a near-exact NZB makes the source available, labelled near-exact', async t
 })
 
 test('a fetched NZB is decoded, validated and parsed once on its way to its grade', async t => {
-  // Posted with the standard DTD and compressed, as indexers send large NZBs.
   const text = new TextDecoder().decode(EXACT_NZB).replace('?>', `?>${NZB_DOCTYPE}`)
   const posted = new TextEncoder().encode(text)
   setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(gzipSync(posted)) })
@@ -1270,7 +1191,6 @@ test('probable, size-only and unverified NZBs leave the source without a match, 
   }
   assert.equal(chosenSearchCandidate(config(), SOURCE.id, entryOf('unknown')), undefined)
   assert.equal(chosenSearchCandidate(config({ prowlarr_enabled: false }), SOURCE.id, entryOf('probable')), undefined)
-  // A review that opens again spends no fetch on a source that was checked; "Search again" would.
   await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(downloads(fake).length, 3)
 })
@@ -1294,7 +1214,6 @@ test('checking three candidates journals each grab and check without rewriting t
   assert.equal(outcome.fetched, 3)
   assert.equal(fs.existsSync(usenet.paths.search), false, 'the request path rewrites no snapshot')
 
-  // The process is killed here, without a flush.
   usenet.restart()
   fake.calls.length = 0
   assert.deepEqual(
@@ -1305,7 +1224,6 @@ test('checking three candidates journals each grab and check without rewriting t
   assert.deepEqual(downloads(fake), [])
   assert.deepEqual(prowlarrIndexerUsage(config()), [{ indexer: 'Geek', fetches_left: 17 }], 'every grab is counted')
 
-  // Graceful shutdown writes the snapshot, and a failed write is reported.
   assert.equal(usenet.runtime.flush(), true)
   assert.equal(fs.existsSync(usenet.paths.search), true)
   const blocked = `${usenet.paths.search}.blocked`
@@ -1332,7 +1250,6 @@ test('a bulk check fetches one NZB, and a source checked without a proof is not 
   )
   await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
   assert.deepEqual(downloads(fake), ['first'])
-  // "Search again" goes on with the candidates nobody opened.
   const again = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
   assert.equal(again.availability.state, 'available')
   assert.deepEqual(downloads(fake), ['first', 'second'])
@@ -1364,7 +1281,6 @@ test('the fetch limit refuses a fetch without an error and says when the next on
   const [usage] = prowlarrIndexerUsage(limited)
   assert.deepEqual([usage.indexer, usage.fetches_left], ['Geek', 0])
   assert.ok(usage.next_fetch_seconds! > 23 * 3600 && usage.next_fetch_seconds! <= 25 * 3600)
-  // The setting takes effect at once.
   const allowed = await resolveSource(config({ prowlarr_fetch_limit: 2 }), other, terms('Other'), { limit: 1 })
   assert.equal(allowed.fetched, 1)
   assert.equal(downloads(fake).length, 2)
@@ -1380,7 +1296,6 @@ test('a rejected candidate is skipped by the next check and never reported as av
   assert.equal(rejectSearchCandidate(config(), SOURCE.id, entryOf('unknown')), false)
   assert.equal(rejectSearchCandidate(config(), SOURCE.id, entryOf('first')), true)
 
-  // Written at once: the rejection survives a restart.
   usenet.restart()
   const rejected = searchSnapshot(config(), SOURCE.id).availability
   assert.equal(rejected.state, 'no_match')
@@ -1394,7 +1309,6 @@ test('a rejected candidate is skipped by the next check and never reported as av
   assert.equal(chosenSearchCandidate(config(), SOURCE.id, entryOf('first')), undefined)
   await assert.rejects(searchNzbBytes(config(), SOURCE.id, entryOf('first')), /no longer known/)
 
-  // The next search tries another candidate, and ranks the rejected one last.
   const next = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
   assert.deepEqual(downloads(fake), ['first', 'second'])
   assert.deepEqual([next.availability.state, next.availability.entry_id], ['available', entryOf('second')])
@@ -1416,7 +1330,6 @@ test('Prowlarr failing a fetch ends the check without blaming the indexer or the
   assert.deepEqual(downloads(fake), ['first'])
   assert.equal(record()?.candidates[0].check, undefined)
   assert.deepEqual(usenetSearchPauses(), [])
-  // A review that follows within the minute does not try again.
   await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(downloads(fake).length, 1)
 })
@@ -1470,7 +1383,6 @@ test('a cancelled check is dropped while it waits, finishes once it fetches, and
     },
     { concurrency: 1 },
   )
-  // One request at a time (above), so everything behind the first fetch waits for its slot.
   const state = (source: PrivateSource) => searchSnapshot(config(), source.id).availability.state
   const check = (source: PrivateSource, tag: string) =>
     resolveSource(config(), source, terms(tag), { limit: 1, cancellable: true })
@@ -1479,7 +1391,6 @@ test('a cancelled check is dropped while it waits, finishes once it fetches, and
   const fetching = check(alpha, 'Alpha')
   await until(() => downloads(fake).length === 1)
   const waiting = check(beta, 'Beta')
-  // Someone who cannot be cancelled waits for the same check, and for the same search.
   const shared = [check(gamma, 'Gamma'), verifySource(config(), gamma, { limit: 1 })]
   const unsearched = check(delta, 'Delta')
   const searched = [check(epsilon, 'Epsilon'), searchSource(config(), epsilon, terms('Epsilon'))]
@@ -1504,10 +1415,8 @@ test('a cancelled check is dropped while it waits, finishes once it fetches, and
   assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).fetches, 2)
   for (const source of sources) assert.equal(searchSnapshot(config(), source.id).running, false)
 
-  // A cancelled check is no verdict: asking again checks the candidate.
   assert.equal((await check(beta, 'Beta')).availability.proof, 'exact')
   assert.deepEqual(downloads(fake), ['Alpha', 'Gamma', 'Beta'])
-  // Cancelling does not touch a check an explicit search asked for.
   const explicit = resolveSource(config(), delta, terms('Delta'), { limit: 3, refresh: true })
   cancelSourceCheck(config(), delta.id)
   assert.equal((await explicit).availability.proof, 'exact')
@@ -1556,14 +1465,11 @@ test('the twenty best candidates are kept, and a background call never fetches o
   assert.equal(found.availability.candidate_count, 20)
   assert.equal(found.fetched, 0)
   assert.deepEqual(downloads(fake), [])
-  // Closest to the usual size of a post first; the outliers were left out.
   const sizes = record()!.candidates.map(candidate => Math.round((candidate.size! / TOTAL) * 100))
   assert.equal(sizes[0], 108)
   assert.deepEqual(sizes.slice(1, 3).sort(), [107, 109])
   assert.deepEqual([Math.min(...sizes), Math.max(...sizes)], [101, 120])
 })
-
-// --- Persistence and submission -----------------------------------------------------
 
 test('a proven match survives a restart and is reported and sent without a request', async t => {
   const fake = setup(t, {
@@ -1573,7 +1479,6 @@ test('a proven match survives a restart and is reported and sent without a reque
   const found = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
   assert.equal(found.availability.state, 'available')
 
-  // The process is killed here: the check was written when it was made, nothing is flushed by hand.
   usenet.restart()
   fake.calls.length = 0
   const copies = countRecordCopies(t)
@@ -1582,18 +1487,15 @@ test('a proven match survives a restart and is reported and sent without a reque
   assert.deepEqual([snapshot.stale, snapshot.running, snapshot.checkedAt], [false, false, found.checkedAt])
   assert.equal(chosenSearchCandidate(config(), SOURCE.id, entryOf('first'))?.proof, 'exact')
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entryOf('first')), EXACT_NZB)
-  // A record graded by the current grader has nothing to grade again.
   regradeSource(config(), SOURCE)
   assert.equal(copies(), 0, 'reporting, choosing, sending and the grader check read the record in place')
   assert.equal(fake.calls.length, 0, 'neither the report nor the submission asked Prowlarr anything')
 
-  // A review reads the indexer list at most; it neither searches nor fetches.
   const reviewed = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(reviewed.availability.state, 'available')
   assert.equal(reviewed.fetched, 0)
   assert.deepEqual([searches(fake).length, downloads(fake).length], [0, 0])
 
-  // With Prowlarr turned off the store is not consulted, and nothing can be sent.
   const off = config({ prowlarr_enabled: false })
   assert.deepEqual(searchSnapshot(off, SOURCE.id).availability, {
     hash: SOURCE.id,
@@ -1603,13 +1505,11 @@ test('a proven match survives a restart and is reported and sent without a reque
   })
   assert.equal((await resolveSource(off, SOURCE, TERMS, { limit: 3 })).availability.state, 'not_configured')
   await assert.rejects(searchNzbBytes(off, SOURCE.id, entryOf('first')), /Prowlarr is no longer configured/)
-  // A private-tracker release is not searched in public-tracker mode; a public torrent still is.
   assert.equal(searchSnapshot(config({ tracker_mode: 'public' }), SOURCE.id).availability.state, 'not_configured')
   assert.equal(searchSnapshot(config({ tracker_mode: 'public' }), 'c'.repeat(40)).availability.state, 'not_checked')
 })
 
 test('a check an older grader made is graded again from its kept NZB, without a request', async t => {
-  // Treasure Maps writes subjects without the yEnc marker; the first grader read no name from them.
   const bare = nzb(EPISODES.map(file => ({ subject: `${file.name} (1/0)`, segments: segments(file.length) })))
   const fake = setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(bare) })
   const found = await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
@@ -1617,7 +1517,6 @@ test('a check an older grader made is graded again from its kept NZB, without a 
   const fresh = record()!.candidates[0].check!
   assert.equal(fresh.grader, 2)
 
-  // What grader 1 stored for this post: sizes only, and no version. The second candidate's NZB was evicted.
   const stored = record()!
   const old: StoredCheck = { ...fresh, proof: 'probable', names_matched: 0 }
   delete old.grader
@@ -1635,7 +1534,6 @@ test('a check an older grader made is graded again from its kept NZB, without a 
   assert.deepEqual(record()!.candidates[1].check, { ...old, nzb_sha256: 'f'.repeat(64) }, 'nothing to grade again')
   assert.equal(fake.calls.length, 0)
 
-  // It is written: a restart reads the new grade.
   usenet.restart()
   assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'near_exact')
 })
@@ -1650,7 +1548,6 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   const entry = entryOf('first')
   const evict = () => fs.rmSync(usenet.paths.nzbs, { recursive: true, force: true })
 
-  // The same bytes pass, cost one fetch, and are kept again.
   evict()
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry), EXACT_NZB)
   assert.deepEqual(downloads(fake), ['first', 'first'])
@@ -1658,13 +1555,11 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry), EXACT_NZB)
   assert.equal(downloads(fake).length, 2)
 
-  // Other bytes that prove as much pass too: an indexer may add a comment to the file it serves.
   evict()
   body = new TextEncoder().encode(`${new TextDecoder().decode(EXACT_NZB)}<!-- served by Geek -->`)
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry), body)
   assert.equal(record()?.candidates[0].check?.nzb_sha256, sha256(body))
 
-  // Without the daily limit's leave nothing is fetched, and the error says when it can be.
   evict()
   await assert.rejects(
     searchNzbBytes(config({ prowlarr_fetch_limit: 3 }), SOURCE.id, entry),
@@ -1672,7 +1567,6 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   )
   assert.equal(downloads(fake).length, 3)
 
-  // A different post under the same entry is not sent, and the source loses its match.
   body = OTHER_NZB
   await assert.rejects(
     searchNzbBytes(config(), SOURCE.id, entry),
@@ -1681,7 +1575,6 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   assert.equal(record()?.candidates[0].check?.proof, 'unverified')
   assert.equal(searchSnapshot(config(), SOURCE.id).availability.state, 'no_match')
 
-  // After a restart the file list is not known here: a changed file is fetched and graded by the next review.
   const other = release('Other')
   const otherNzb = nzb(other.files.map(stated))
   const commented = new TextEncoder().encode(`${new TextDecoder().decode(otherNzb)}<!-- changed -->`)
@@ -1692,7 +1585,6 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   body = commented
   await assert.rejects(searchNzbBytes(config(), other.id, entry), /The NZB changed since it was checked/)
   assert.equal(searchSnapshot(config(), other.id).availability.state, 'unverified')
-  // Given the file list, the same case is graded on the spot.
   assert.equal((await resolveSource(config(), other, terms('Other'), { limit: 3 })).availability.proof, 'exact')
   usenet.restart()
   evict()
@@ -1728,7 +1620,6 @@ test('a changed Prowlarr connection leaves no record, no stored NZB and no runni
   await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(fs.readdirSync(usenet.paths.nzbs).length, 1)
 
-  // A search of the old connection is still running when the key changes.
   hanging = true
   const other = release('Other')
   const running = searchSource(config(), other, terms('Other'))
@@ -1748,7 +1639,6 @@ test('a changed Prowlarr connection leaves no record, no stored NZB and no runni
   await assert.rejects(searchNzbBytes(changed, SOURCE.id, entryOf('first')), /no longer known/)
 })
 
-/** Has the runtime in use replaced by a new one, on the same paths, while it stores its next NZB. */
 function restartWhileStoring(): void {
   const store = usenet.runtime.searchStore
   const storeNzb = store.storeNzb.bind(store)
@@ -1781,7 +1671,6 @@ test('an NZB fetched again for a submission is not graded into a runtime that re
   assert.equal(checked?.proof, 'exact')
   assert.equal(usenet.runtime.flush(), true)
   fs.rmSync(usenet.paths.nzbs, { recursive: true, force: true })
-  // Other bytes that grade the same: stored under another hash, they would replace the check.
   body = new TextEncoder().encode(`${new TextDecoder().decode(EXACT_NZB)}<!-- served by Geek -->`)
   restartWhileStoring()
   await assert.rejects(searchNzbBytes(config(), SOURCE.id, entryOf('first'), SOURCE.files), /no longer known/)
@@ -1809,8 +1698,6 @@ test('records of sources that left the results are pruned with their NZBs', asyn
   assert.notEqual(record(other), undefined)
   assert.deepEqual(fs.readdirSync(usenet.paths.nzbs), [])
 })
-
-// --- Scheduler ----------------------------------------------------------------------
 
 test('the finder runs six indexer requests at once and keeps two of them for foreground work', async t => {
   setup(t, {}, SEARCH_PACING)
@@ -1859,7 +1746,6 @@ test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200
     },
     SEARCH_PACING,
   )
-  // Storing an NZB takes real time, not fake time: the clock waits for it.
   const store = usenet.runtime.searchStore
   const storeNzb = store.storeNzb.bind(store)
   let storing = 0
@@ -1890,18 +1776,15 @@ test('a pause set from outside holds a channel back without widening its spacing
   scheduler.pause('prowlarr:7', until, 'server')
   assert.deepEqual(scheduler.pauses(), [{ channel: 'prowlarr:7', label: 'Indexer Seven', until, reason: 'server' }])
   assert.equal(scheduler.interval('prowlarr:7'), 2_000)
-  // A shorter pause, or one that is already over, changes nothing.
   scheduler.pause('prowlarr:7', until - 1_000, 'rate_limited')
   scheduler.pause('prowlarr:8', Date.now() - 1, 'server')
   assert.equal(scheduler.pausedUntil('prowlarr:7'), until)
   assert.equal(scheduler.pauses()[0].reason, 'server')
   assert.equal(scheduler.isPaused('prowlarr:8'), false)
   await assert.rejects(runJob(scheduler, 'prowlarr:7', 'paused'), ProviderPausedError)
-  // The pause can be ended once its cause is over.
   scheduler.resume('prowlarr:7')
   assert.deepEqual(scheduler.pauses(), [])
   assert.equal(await runJob(scheduler, 'prowlarr:7', 'resumed'), 'resumed')
-  // The first real rate limit afterwards starts the backoff at its base.
   scheduler.reset()
   scheduler.pause('prowlarr:7', Date.now() + 10, 'server')
   await new Promise(resolve => setTimeout(resolve, 20))

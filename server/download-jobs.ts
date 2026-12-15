@@ -67,7 +67,6 @@ const validTargets = (value: unknown): value is DownloadSelection[] =>
     )
   })
 
-/** One legacy v1 hash entry into a protocol-neutral unit; selections fall back to the job's rows. */
 function legacyUnit(
   value: unknown,
   label: string,
@@ -85,7 +84,6 @@ function legacyUnit(
   }
 }
 
-/** Loads the current v2 envelope or migrates a legacy v1 hash-array file without losing outcomes. */
 function decodeJobs(value: unknown): DownloadJob[] {
   const container = object(value)
   const rawJobs: unknown[] = Array.isArray(value)
@@ -148,20 +146,11 @@ function decodeJobs(value: unknown): DownloadJob[] {
   })
 }
 
-/** How long settled units may wait in memory before the jobs file is written again. */
 const UNIT_FLUSH_DELAY_MS = 1000
 
 /**
- * Keeps the last 20 download jobs and their file. A job's beginning, its finish, a storage failure that stops it,
- * and the restart recovery are written before memory changes, so a failed write leaves the job as it was. A unit
- * settling within a running job changes memory at once and is written with the units that settle after it, at
- * most once per `flushDelayMs`; the finish writes whatever is still waiting. The ledger already holds each sent
- * unit's ownership intent and native ID, so a restart that loses those unit ticks only marks the units
- * interrupted. A job's units may settle in any order, since its sends run side by side; its finish lists them in
- * the order the job began with, so a job reads as it would had its units been sent one at a time. Readers get copies.
- *
- * `changed` is called after each change to a job (its beginning, each unit it settles, its finish), once a read sees
- * it, so the event stream can send every step; restoring the jobs at startup changes nothing anyone follows yet.
+ * A job's begin and finish are written before memory changes. A settled unit changes memory first and is written in
+ * batches: the ledger already holds its ownership intent, so a crash only marks those units interrupted.
  */
 export function createDownloadJobStore(
   storage: { read: () => unknown; write: (jobs: DownloadJob[]) => void },
@@ -173,9 +162,7 @@ export function createDownloadJobStore(
   let jobs: DownloadJob[] = []
   let restored = false
   let pending: NodeJS.Timeout | null = null
-  /** Where each unit of a running job stood when the job began, by job ID, then unit ID. */
   const unitOrder = new Map<string, Map<string, number>>()
-  /** Entries in the order their units began with; entries of no unit (blocked rows) keep their place before them. */
   const inBeginOrder = <Entry extends { unit_id?: string }>(id: string, entries: Entry[]): Entry[] => {
     const order = unitOrder.get(id)
     if (!order) return entries
@@ -186,7 +173,6 @@ export function createDownloadJobStore(
     if (pending) clearTimeout(pending)
     pending = null
   }
-  /** Writes `next` and only then publishes it. */
   const save = (next: DownloadJob[]) => {
     storage.write(next)
     cancelFlush()
@@ -197,7 +183,6 @@ export function createDownloadJobStore(
     try {
       storage.write(jobs)
     } catch (error) {
-      // Memory stays authoritative; the next unit or the finish writes again.
       log('WARNING', `Download job progress could not be saved: ${errorMessage(error)}`)
     }
   }
@@ -211,12 +196,10 @@ export function createDownloadJobStore(
     if (index < 0) throw new Error('Download job not found')
     return index
   }
-  /** Replaces one job in a new list, leaving the stored list and job untouched. */
   const replaced = (id: string, change: (job: DownloadJob) => DownloadJob): DownloadJob[] => {
     const index = indexOf(id)
     return jobs.with(index, change(jobs[index]))
   }
-  /** Settles one pending unit in memory and leaves its write to the next flush. */
   const settle = (id: string, unitId: string, change: (job: DownloadJob, unit: DownloadUnitEntry) => DownloadJob) => {
     jobs = replaced(id, job => {
       const unit = job.pending.find(candidate => candidate.unit_id === unitId)
@@ -248,7 +231,6 @@ export function createDownloadJobStore(
     active(): boolean {
       return jobs.some(job => !job.finished)
     },
-    /** The ID of the job still running, or null when none runs. */
     activeId(): string | null {
       return jobs.find(job => !job.finished)?.id ?? null
     },
@@ -276,7 +258,6 @@ export function createDownloadJobStore(
     added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }): void {
       settle(id, unitId, (job, unit) => ({ ...job, added: [...job.added, { ...unit, ...extra }] }))
     },
-    /** Records a unit that was not sent. A storage failure stops the job, so it is written at once. */
     failure(id: string, failure: DownloadUnitFailure): void {
       const change = (job: DownloadJob): DownloadJob => ({
         ...job,
@@ -306,7 +287,6 @@ export function createDownloadJobStore(
       changed()
       return structuredClone(next[indexOf(id)])
     },
-    /** Writes the unit ticks still waiting, as at shutdown. */
     flush(): void {
       if (pending) {
         cancelFlush()

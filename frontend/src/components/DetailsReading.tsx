@@ -12,7 +12,6 @@ export const PRECISE_ICONS: Record<PreciseKind, IconName> = {
   ignored: 'eye-off',
 }
 
-/** The same tones as the library card: green owned, blue upgrade, amber attention, muted absence. */
 export const PRECISE_TONES: Record<PreciseKind, string> = {
   best: 'text-good',
   upgrade: 'text-accent-bright',
@@ -23,7 +22,6 @@ export const PRECISE_TONES: Record<PreciseKind, string> = {
   ignored: 'text-muted',
 }
 
-/** A season's or a part's precise reading, as the release details show it. */
 export default function DetailsReading({ reading }: { reading: Reading<PreciseKind> }) {
   return (
     <span className={cx('details-quality', PRECISE_TONES[reading.kind])} data-quality={reading.kind}>

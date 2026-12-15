@@ -15,11 +15,6 @@ function writeAddress(filters: LibraryFilters) {
   if (window.location.hash !== next) window.history.replaceState(window.history.state, '', next)
 }
 
-/**
- * Library search, filters and sort, kept in the URL hash while the Library page is open so a reload, a bookmark or
- * the back button returns to the same view. A filter or sort choice reaches the address at once; typed search
- * reaches it once typing pauses.
- */
 export function useLibraryFilters(active: boolean) {
   const [filters, setFilters] = useState<LibraryFilters>(() => parseLibraryFilters(window.location.hash))
   useAddressFilters(active, filters, 'search', writeAddress)

@@ -591,7 +591,6 @@ test('periodic compaction writes the snapshot asynchronously, keeps observations
   })
   try {
     cache.set(record(HASH, 100), settings)
-    // The periodic compaction must not block the server with a synchronous snapshot write.
     fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
       if (String(path).startsWith(file)) throw new Error('synchronous snapshot write')
       return Reflect.apply(writeFileSync, fs, [path, ...args])
@@ -599,7 +598,6 @@ test('periodic compaction writes the snapshot asynchronously, keeps observations
     syncBuiltinESMExports()
     const compaction = cache.compact()
     assert.ok(compaction instanceof Promise)
-    // An observation made while the snapshot is being written is journaled and outlives the compaction.
     cache.set(record(OTHER, 200), settings)
     assert.equal(await compaction, true)
     fs.writeFileSync = writeFileSync
@@ -614,7 +612,6 @@ test('periodic compaction writes the snapshot asynchronously, keeps observations
     assert.equal(cache.get(key(HASH))?.lookup?.kind, 'no_match')
     assert.equal(cache.get(key(OTHER))?.lookup?.kind, 'no_match', 'replayed from the journal after a crash')
 
-    // Graceful shutdown flushes synchronously, and a compaction still in flight never overwrites it.
     cache.set(record(THIRD, 300), settings)
     const stale = cache.compact()
     cache.set({ ...record(HASH, 400), retryAt: 500 }, settings)
@@ -647,7 +644,6 @@ test('a compaction interrupted after the journal was set aside loses nothing on 
   })
   try {
     cache.set(record(HASH, 100), settings)
-    // The process dies after `compact` set the journal aside and before its snapshot landed.
     const interrupted = cache.compact()
     cache.reset()
     await interrupted

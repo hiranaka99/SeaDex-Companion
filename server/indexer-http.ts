@@ -1,6 +1,4 @@
-// Bounded HTTP to a configured origin, a Usenet indexer's or Prowlarr's: the request, what a failed request
-// and an unsuccessful status mean, a capped read, `Retry-After` and safe failure text. Credential-bearing
-// requests never leave the configured origin, and nothing here logs or returns credentials.
+// Credential-bearing requests never leave the configured origin, and nothing here logs or returns credentials.
 
 import { isRecord } from '../shared/guards.js'
 import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
@@ -11,26 +9,21 @@ export const LOOKUP_MAX_BYTES = 512 * 1024
 const SAFE_MESSAGE_LIMIT = 200
 const decoder = new TextDecoder('utf-8')
 
-/** Base URL is unusable: report invalid_config rather than touching the network. */
 export class OriginConfigError extends Error {}
-/** A response body crossed its byte cap while being read. */
 export class ResponseTooLargeError extends Error {
   constructor() {
     super('provider response exceeded the byte limit')
   }
 }
 
-/** A failed request or an unsuccessful status: typed code plus safe text. */
 export interface RequestFailure {
   code: UsenetFailureCode
   message: string
   retryAfterMs?: number
 }
 
-/** Upper bound for a requested pause; a hostile or broken header cannot park lookups for days. */
 const RETRY_AFTER_LIMIT_MS = 60 * 60_000
 
-/** `Retry-After` as delta-seconds or an HTTP date, bounded; undefined when absent or unusable. */
 export function retryAfterMs(response: Response, now = Date.now()): number | undefined {
   const value = response.headers.get('retry-after')?.trim()
   if (!value) return undefined
@@ -39,7 +32,6 @@ export function retryAfterMs(response: Response, now = Date.now()): number | und
   return Math.min(delay, RETRY_AFTER_LIMIT_MS)
 }
 
-/** Collapse markup/control characters and bound the length of any failure text. */
 export function safeText(value: string, limit = SAFE_MESSAGE_LIMIT): string {
   const collapsed = value
     // oxlint-disable-next-line no-control-regex -- control characters are what this strips
@@ -54,7 +46,6 @@ export function decodeText(bytes: Uint8Array): string {
   return decoder.decode(bytes)
 }
 
-/** Build a request URL that is guaranteed to stay on the configured origin. */
 export function originEndpoint(baseUrl: string, path: string): string {
   const trimmed = baseUrl.replace(/\/+$/, '')
   let base: URL
@@ -77,25 +68,17 @@ export function originEndpoint(baseUrl: string, path: string): string {
   return url.toString()
 }
 
-/** One GET on a configured origin. */
 export interface OriginRequest {
-  /** The configured origin. The path is appended to it and can never leave it. */
   baseUrl: string
-  /** Path and query under the base URL. */
   path: string
   accept: string
-  /** Extra request headers, such as Prowlarr's key. */
   headers?: Record<string, string>
   timeoutMs: number
   signal?: AbortSignal
-  /** `error` unless the caller follows redirects itself. */
   redirect?: 'error' | 'manual'
 }
 
-/**
- * Bounded GET against the configured origin. Redirects are refused unless the caller follows them itself, so
- * an API key can never follow a cross-origin hop, and a caller-supplied signal is combined with the timeout.
- */
+/** Redirects are refused unless the caller follows them itself, so an API key can never follow a cross-origin hop. */
 export async function originRequest(request: OriginRequest, fetchImpl: typeof fetch): Promise<Response> {
   const url = originEndpoint(request.baseUrl, request.path)
   const signals: AbortSignal[] = [AbortSignal.timeout(request.timeoutMs)]
@@ -108,19 +91,13 @@ export async function originRequest(request: OriginRequest, fetchImpl: typeof fe
   })
 }
 
-/** How a request that never got a usable answer is described; the configuration error says its own words. */
 export interface TransportWords {
-  /** The body crossed its cap. Without it, the cap's own message. */
   tooLarge?: string
   timedOut: string
   cancelled: string
   unreachable: string
 }
 
-/**
- * What a request that never got a usable answer means: an unusable configured address, a body over its cap, a
- * timeout, a cancellation (also any failure once `signal` aborted) or an unreachable origin.
- */
 export function transportFailure(error: unknown, words: TransportWords, signal?: AbortSignal): RequestFailure {
   if (error instanceof OriginConfigError) return { code: 'invalid_config', message: safeText(error.message) }
   if (error instanceof ResponseTooLargeError)
@@ -131,10 +108,8 @@ export function transportFailure(error: unknown, words: TransportWords, signal?:
   return { code: 'network', message: words.unreachable }
 }
 
-/** The failure codes an unsuccessful HTTP status maps to. */
 export type StatusFailureCode = 'unauthorized' | 'rate_limited' | 'server' | 'invalid_response'
 
-/** What an unsuccessful HTTP status means, for every indexer and Prowlarr alike. */
 export function statusFailureCode(status: number): StatusFailureCode {
   if (status === 401 || status === 403) return 'unauthorized'
   if (status === 429) return 'rate_limited'
@@ -142,10 +117,6 @@ export function statusFailureCode(status: number): StatusFailureCode {
   return 'invalid_response'
 }
 
-/**
- * An unsuccessful status as a failure: its code, the caller's message for that code or `detail`, and
- * `Retry-After` when a rate limit or a server failure names one.
- */
 export function statusFailure(
   response: Response,
   detail: string,
@@ -156,7 +127,6 @@ export function statusFailure(
   return { code, message: messages[code] ?? detail, ...(retryAfter ? { retryAfterMs: retryAfter } : {}) }
 }
 
-/** An unsuccessful status of an indexer asked directly. Never reports a transport failure as absence. */
 export function httpStatusFailure(response: Response, indexer: string): RequestFailure | null {
   if (response.ok) return null
   const detail = `${indexer} returned HTTP ${response.status}`

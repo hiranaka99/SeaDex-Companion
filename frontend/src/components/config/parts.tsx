@@ -39,7 +39,6 @@ export interface FieldProps<Name extends StringField> {
   required?: boolean
   configured?: boolean
   onClear?: () => void
-  /** The draft, or the slice of it a settings panel holds, which must include this field. */
   form: Pick<ConfigDraft, Name>
   set: (name: StringField, value: string) => void
 }
@@ -121,7 +120,6 @@ interface InputFieldProps {
   hint?: string
   placeholder?: string
   required?: boolean
-  /** A stored secret exists; the input stays empty and keeps it unless a new value is typed. */
   configured?: boolean
   onClear?: () => void
   clearLabel?: string
@@ -129,7 +127,6 @@ interface InputFieldProps {
   className?: string
 }
 
-/** A labelled text input with its hint, shared by every settings field. */
 export function InputField({
   label,
   value,
@@ -190,7 +187,6 @@ export function InputField({
   )
 }
 
-/** A whole-number limit from 0 to `max`, where 0 means no limit. An emptied field counts as 0. */
 export function LimitField({
   label,
   value,
@@ -244,15 +240,10 @@ interface ListFieldProps {
   onChange: (values: string[]) => void
   hint?: string
   placeholder?: string
-  /** Known values offered as one-click choices. */
   suggestions?: string[]
   suggestionsLabel?: string
 }
 
-/**
- * A list of names typed with commas between them. Known names appear as toggles below,
- * so a list can be filled without typing and a name cannot be misspelled.
- */
 export function ListField({
   label,
   values,
@@ -327,7 +318,6 @@ export function ListField({
   )
 }
 
-/** A flat labelled switch. The whole row is the click target, not only the 48x28 track. */
 export function ToggleRow({
   id,
   label,
@@ -403,7 +393,6 @@ export function IntegrationCard({
   connection: ConnectionState
   onTest: () => void
   testLabel?: string
-  /** A secondary action shown beside the connection test, such as removing the service. */
   footerAction?: ReactNode
   children: ReactNode
 }) {

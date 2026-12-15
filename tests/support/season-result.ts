@@ -1,8 +1,5 @@
-// Season results for tests, built from the parts as the season-parts reader (shared/season-parts.ts) sees them.
-// Types only: the browser smoke test can import this module under Node's type stripping.
 import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from '../../shared/contracts.js'
 
-/** A complete scan result for tests that only care about a few fields. */
 export function resultItem(fields: Partial<ResultItem>): ResultItem {
   return {
     key: '',
@@ -26,34 +23,23 @@ export function resultItem(fields: Partial<ResultItem>): ResultItem {
   }
 }
 
-/** One part of a season as the reader gives it; everything left out reads as the reader's default. */
 export interface PartFixture {
-  /** The part's label, `''` (the default) for the unnamed part. */
   key?: string
-  /** `listed` when left out. */
   outcome?: PartOutcome
   url?: string
   settled?: boolean
   ignored?: boolean
-  /** The kind of ignore covering the part; read only with `ignored`. */
   ignoreKind?: IgnoreKind
-  /** Left out, the size is unknown; the unnamed part is sized as the season. */
   localSize?: number
   notes?: string
-  /** Groups holding every episode of the part. */
   holders?: string[]
-  /** Groups holding some of its episodes; the holders when left out. */
   partialHolders?: string[]
-  /** Episodes no release covers. */
   uncoveredEpisodes?: number[]
-  /** The part's AniList entry. */
   anilistId?: number
 }
 
-/** A season result's own fields, and its parts as fixtures. */
 export type SeasonFields = Omit<Partial<ResultItem>, 'parts'> & { parts?: PartFixture[] }
 
-/** The record a season result carries of this part. The unnamed part is sized as the season, when its size is given. */
 export function partRecord(part: PartFixture = {}, seasonSize?: number): PartRecord {
   const size = part.localSize ?? (part.key ? undefined : seasonSize)
   return {
@@ -72,11 +58,6 @@ export function partRecord(part: PartFixture = {}, seasonSize?: number): PartRec
   }
 }
 
-/**
- * A season result with these parts, in layout order. Left out, the season has a part for each part its releases are
- * tagged with, or the unnamed part when none is. The other fields are the season's own; the releases stay one flat
- * list, each tagged with its part.
- */
 export function seasonResult({ parts, ...fields }: SeasonFields): ResultItem {
   const result = resultItem({ anilist_id: 1, status: 'upgrade', ...fields })
   const tagged = [...new Set(result.releases.map(release => release.part || ''))].sort((left, right) =>

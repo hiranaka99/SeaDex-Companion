@@ -10,10 +10,6 @@ export const scanRequests = new AsyncLocalStorage<AbortSignal>()
 export const sleep = (milliseconds: number) =>
   timers.setTimeout(milliseconds, undefined, { signal: scanRequests.getStore() })
 
-/**
- * Settles with `work`, or rejects with the signal's reason once `signal` (by default the scan's requests') aborts.
- * The work itself goes on.
- */
 export function untilCancelled<T>(work: Promise<T>, signal = scanRequests.getStore()): Promise<T> {
   if (!signal) return work
   return new Promise((resolve, reject) => {
@@ -24,12 +20,9 @@ export function untilCancelled<T>(work: Promise<T>, signal = scanRequests.getSto
   })
 }
 
-/** An HTTP response's status, as errors name it: `HTTP 404`. */
 export const httpStatus = (response: Response): string => `HTTP ${response.status}`
 
-/** An API request the API answered with an error status; its message names the status, as in `HTTP 404`. */
 export class ApiStatusError extends Error {
-  /** Whether the API answered HTTP 404. */
   readonly notFound: boolean
   constructor(response: Response, message = httpStatus(response)) {
     super(message)
@@ -46,22 +39,12 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
   return fetch(url, { ...init, redirect: 'manual', signal })
 }
 
-/** What an API read takes: its URL, the API key, the request, and whether redirects to the same origin are followed. */
 type ApiRequest = [url: string, key?: string, init?: RequestInit, followSameOriginRedirects?: boolean]
 
-/**
- * Reads one API resource as JSON. Any other answer than a success fails with its status (`HTTP 500`), its unread
- * body cancelled so the connection goes back to the pool; callers that need an error body read it through
- * `fetchWithTimeout`.
- */
 export function api(...request: ApiRequest) {
   return apiRequest(request, false)
 }
 
-/**
- * Reads one API resource as `api` does, but answers `null` when the API says it does not exist (HTTP 404) rather
- * than failing, as a title deleted from Sonarr or Radarr does.
- */
 export function apiResource(...request: ApiRequest) {
   return apiRequest(request, true)
 }

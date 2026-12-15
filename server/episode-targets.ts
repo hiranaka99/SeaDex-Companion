@@ -5,7 +5,6 @@ import type { PartHoldings, PartOwnership, Stretch } from './part-ownership.js'
 import { scopeHashes } from './season-scope.js'
 import type { ReleaseCandidate, SeasonScope } from './types.js'
 
-/** One option for a target. Tracker copies share the target, but use their own file names. */
 export interface EpisodeOption {
   candidate: ReleaseCandidate
   row: Release
@@ -14,10 +13,6 @@ export interface EpisodeOption {
   publicOnly: boolean
 }
 
-/**
- * Assign each episode to its preferred release and retain other best options that can fetch the same episodes.
- * A release has one listing and one send, even when settled episodes leave gaps in its selection.
- */
 export function applyEpisodeTargets(
   options: EpisodeOption[],
   stretches: readonly Stretch[],
@@ -43,8 +38,6 @@ export function applyEpisodeTargets(
     if (!needed.length) continue
     wanted.set(option, needed)
   }
-  // Reserve each target's own unsettled episodes first. A settled target can still be another
-  // best option for an overlapping stretch, with its own file selection.
   for (const option of targets.keys()) {
     const needed = wanted.get(option)
     if (!needed) continue
@@ -75,7 +68,6 @@ export function applyEpisodeTargets(
   }
 }
 
-/** Missing files contribute zero. A held file whose size Sonarr omitted makes the estimate unknown. */
 function replacedBytes(holdings: PartHoldings, episodes: number[]): number | undefined {
   if (!holdings.episodesByGroup && holdings.size > 0) return undefined
   const byGroup = [...(holdings.episodesByGroup?.values() ?? [])]

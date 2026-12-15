@@ -20,7 +20,6 @@ function DiskStatus({ check }: { check: DiskSpaceCheck }) {
       </span>
     )
   if (free === null) return <span className="font-semibold text-warn">free space unknown</span>
-  // Free space is known but the payload is an estimate, so a fit cannot be confirmed.
   return (
     <span className="font-semibold text-warn" title="The download size is an estimate, so a fit cannot be confirmed">
       {free} free · not confirmed
@@ -53,7 +52,6 @@ export function DiskLine({
   )
 }
 
-/** Explains, in the situation's own terms, what continuing without confirmed space risks. */
 export function spaceAckDetail(preflight: DownloadPreflight | null | undefined): string {
   const checks = preflight?.disk_space || []
   if (checks.some(check => check.sufficient === false))

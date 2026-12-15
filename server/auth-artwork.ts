@@ -31,8 +31,6 @@ function validCovers(value: unknown): string[] {
   ].slice(0, 18)
 }
 
-/** Fixed public query independent of library data; concurrent page loads share
- * one refresh, and upstream failure has a cooldown. */
 export function createAuthArtworkCache(cacheFile: string, options: { fetch?: typeof fetch; now?: () => number } = {}) {
   const request = options.fetch ?? fetch
   const now = options.now ?? Date.now
@@ -92,7 +90,6 @@ export function createAuthArtworkCache(cacheFile: string, options: { fetch?: typ
         })
       return pending
     },
-    /** When the covers last came from AniList; changes exactly when the covers do. */
     updatedAt(): number {
       return updatedAt
     },

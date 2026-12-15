@@ -46,17 +46,13 @@ interface Props {
   scanStatus: Status
   lastRun: string | null
   onScan: () => void
-  /** Rescans the one title a library key names, as after its AniList match is saved or restored. */
   onRescanTitle: (libraryKey: string) => void
   loading: boolean
   loadError: string
   onReloadResults: () => void
   onOpenConfig: () => void
-  /** A scan notice shows above the library, so the toolbar does not stick to the top. */
   scanNoticeVisible: boolean
-  /** Shows a change to the results at once and makes it on the server; see the library data hook. */
   onChangeResults: ChangeResults
-  /** Opens the library with one status filter, e.g. from a scan history total. */
   filterRequest?: (LibraryFilterRequest & { id: number }) | null
 }
 
@@ -103,7 +99,6 @@ function SkeletonCards() {
   )
 }
 
-/** A panel anchored under its trigger that closes on Escape, on an outside click, and when focus leaves it. */
 function Popover({
   label,
   icon,
@@ -188,14 +183,12 @@ function Popover({
           panelClassName,
         )}
       >
-        {/* A closed panel renders nothing inside it, so the library's other updates skip what it holds. */}
         {open && children}
       </div>
     </div>
   )
 }
 
-/** What each status and filter means, with the same glyph it carries everywhere else. */
 function StatusGuideList() {
   const rows: { key: string; icon: IconName; tone: string; label: string; meaning: string }[] = [
     ...STATUS_ORDER.map(status => ({
@@ -246,7 +239,6 @@ function AnimeTab({
 }: Props) {
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
   const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
-  // The box echoes each keystroke at once; the cards, counts and summary follow the search a render later.
   const shownSearch = useDeferredValue(search)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
   const [page, setPage] = useState(0)
@@ -254,7 +246,6 @@ function AnimeTab({
   const gridRef = useRef<HTMLDivElement>(null)
   const { session: bulkSession, view: bulk } = useBulkSession(active)
   const toast = useToast()
-  // The library's edits that change results; its cards and their details send them commands.
   const edits = useLibraryResultsEdits({
     changeResults: onChangeResults,
     toast,
@@ -288,18 +279,14 @@ function AnimeTab({
     onResultOpened()
   }, [openResultKey])
 
-  // One Sonarr and one Radarr keep the familiar two choices; additional instances are listed by name.
   const sources = useMemo(() => {
     const named = [...new Set(allGroups.map(group => group.source))].sort((left, right) => left.localeCompare(right))
     return named.some(name => name !== 'Sonarr' && name !== 'Radarr') ? named : ['Sonarr', 'Radarr']
   }, [allGroups])
   useEffect(() => {
-    // A source restored from the URL waits for the results that name it.
     if (arr && allGroups.length && !sources.includes(arr)) update('source', '')
   }, [arr, sources, allGroups.length])
-  // Each title's metadata is worked out once per results change, not per filter, search or sort change.
   const titles = useMemo(() => libraryTitles(allGroups), [allGroups])
-  // Filtering preserves this order, so typing never sorts the collection again.
   const orderedTitles = useMemo(() => sortLibraryTitles(titles, sort, showUnseen), [titles, sort, showUnseen])
   const {
     titles: shownTitles,
@@ -336,7 +323,6 @@ function AnimeTab({
       }, {}),
     [groups],
   )
-  // The summary line says what Bulk download would do, so it counts wanted parts, as bulk review does.
   const {
     titles: shownUpgrades,
     download: downloadEstimate,
@@ -346,7 +332,6 @@ function AnimeTab({
   const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(cardKey)), [visibleGroups])
   useLibraryMotion(gridRef, motionRevision, active && !loading)
-  // Persist a history destination's page before Card clears the open request.
   useLayoutEffect(() => {
     if (requestedIndex >= 0) setPage(Math.floor(requestedIndex / PAGE_SIZE))
   }, [requestedIndex])
@@ -361,15 +346,9 @@ function AnimeTab({
     })
   }
 
-  // The same rule bulk review applies, so the button is offered exactly when the review has something to show.
   const hasUpgrades = useMemo(() => titles.some(title => title.wantedPartCount > 0), [titles])
-  // Offer cancellation only while a client reports something the review would list. A primitive, so progress-only
-  // updates leave the library page as it is.
   const hasCancelable = useSyncExternalStore(subscribeDownloads, hasCancelableDownload)
   const [space, setSpace] = useState<api.DownloadSpaceLocation[]>([])
-  // Free space is read when the library shows upgrades and again after each scan, not on every change to the
-  // results: marking a change reviewed or ignoring a part frees no disk space. Coming back to the library reuses the
-  // answer read within the last minute, unless a scan, a saved configuration or a download changed it since.
   useEffect(() => {
     if (!active || loading || !hasUpgrades) return
     let current = true
@@ -407,7 +386,6 @@ function AnimeTab({
       counts: { filtered: groups.length, all: allGroups.length },
       description: activeFilters.join(' · ') || 'Current library results',
     })
-  /** Scanning and every bulk action wait while a scan runs or a bulk action is being sent or runs. */
   const bulkLocked = scanStatus.running || bulk.locked
   const dialogFailed = (what: string) => () => {
     bulkSession.close()
@@ -984,5 +962,4 @@ function AnimeTab({
   return <ResultsEditsContext.Provider value={edits}>{content}</ResultsEditsContext.Provider>
 }
 
-/** Re-renders only when its props change, not whenever the app shell around it does. */
 export default memo(AnimeTab)

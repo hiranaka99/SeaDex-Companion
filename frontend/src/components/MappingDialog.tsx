@@ -33,7 +33,6 @@ export default function MappingDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
-  /** The search in flight; a newer search, an edit of the query or closing the dialog aborts it. */
   const pendingSearch = useRef<AbortController | null>(null)
 
   const abandonSearch = () => {
@@ -85,9 +84,7 @@ export default function MappingDialog({
     setError('')
     window.setTimeout(() => inputRef.current?.focus(), 0)
     void search(initialQuery)
-    // Closing the dialog abandons its search.
     return abandonSearch
-    // Search only when a fresh dialog opens; the query and selection are the dialog's own from then on.
   }, [open, title, season])
 
   if (!open) return null

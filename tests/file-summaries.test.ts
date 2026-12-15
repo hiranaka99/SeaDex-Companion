@@ -99,18 +99,14 @@ test('a file without a name leaves the torrent sized but unestimated, as with ev
   }
   const [torrent] = libraryRelease(unnamed).torrent_files!
   assert.deepEqual([torrent.total_bytes, torrent.file_count], [40, 2])
-  // The whole release is sized from its files' sizes alone; the download estimate still needs each file named.
   assert.equal(wholeRelease(unnamed).size, 40)
   assert.equal(estimateDownloads([{ release: unnamed, category: '' }]).approximate_torrents, 1)
   assertParity([unnamed])
 })
 
-// ── Parity: a release reduced to its summaries and its season scope's files estimates as the full release does ──
-
 const b = 'b'.repeat(40)
 const GiB = 1024 ** 3
 
-/** A three-season batch: each season's two episodes, and an extra no season scope takes. */
 const batchFiles = [1, 2, 3].flatMap(season => [
   { name: `Batch/Show S0${season}E01.mkv`, length: season * GiB },
   { name: `Batch/Show S0${season}E02.mkv`, length: season * GiB + 1 },
@@ -125,14 +121,11 @@ const batch = (season: number, changes: Partial<Release> = {}): Release => ({
   ...changes,
 })
 
-/** What the browser is given (`libraryRelease`): the release's summaries, and only the files of its season scope. */
 const reduced = (release: Release): LibraryRelease => libraryRelease(release)
 
-/** The plan without the release objects it points back to, which differ between a full and a reduced release. */
 const planOf = (selections: { release: Release | LibraryRelease; category: string; label?: string }[]) =>
   planTorrents(selections).map(({ releases: _releases, ...torrent }) => torrent)
 
-/** Every estimator the browser runs gives the reduced releases exactly what it gives the full ones. */
 function assertParity(releases: Release[]): void {
   const slim = releases.map(reduced)
   const selections = (list: (Release | LibraryRelease)[]) =>
@@ -289,7 +282,6 @@ test('the library upgrade summary unites the scopes of titles and split seasons 
       ...changes,
     })
   const results = [
-    // One title's split seasons fetch two seasons' files of the batch; another title fetches the third.
     title('One', 1, batch(1), { split_seasons: [1, 2] }),
     title('One', 2, batch(2), { split_seasons: [1, 2] }),
     title('Two', 1, batch(3)),
@@ -297,7 +289,6 @@ test('the library upgrade summary unites the scopes of titles and split seasons 
   ]
   const summary = (list: LibraryResult[]) => libraryUpgradeSummary(libraryTitles(groupResults(list)))
   const slim = results.map(result => ({ ...result, releases: result.releases.map(reduced) }))
-  // The browser held every file list before the library results were slimmed; it summed the same.
   assert.deepEqual(summary(slim), summary(results as unknown as LibraryResult[]))
   assert.deepEqual(summary(slim).download, { bytes: 12 * GiB + 3 + (2 * GiB + 1), unknown: 0 })
 })
@@ -344,9 +335,6 @@ test('a release whose file lists share a path names every file, so the path is c
   assertParity([twice, { ...twice, selected_files: undefined }])
 })
 
-// ── The results the browser reads ──
-
-/** Reads `/api/results` as the browser does, uncompressed. */
 async function readResults(): Promise<{ results: LibraryResult[] }> {
   let text = ''
   const response = {
@@ -394,7 +382,6 @@ test('the results the browser reads carry each file summary, while the results f
       [{ id: privateSource.id, total_bytes: 900, file_count: 1 }],
     ],
   )
-  // The browser is given the season scope's files alone; nothing of the summaries reached the results file.
   assert.equal(result.releases[0].torrent_files![0].scope_files?.length, 2)
   assert.equal(readFileSync(RESULTS_FILE, 'utf8'), saved)
   assert.doesNotMatch(saved, /total_bytes|file_count/)

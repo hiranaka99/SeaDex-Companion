@@ -1,7 +1,3 @@
-// The background search sweep: the Prowlarr search stage that follows the hash lookups, its progress, its
-// summary, the search-status route, pruning of the search store and the setting that switches it. Prowlarr and
-// AnimeTosho are a fake `fetch` that records every request; each test's runtime keeps its stores on its own temp
-// paths, and everything else lives in the shared temp DATA_DIR.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import type { ServerResponse } from 'node:http'
@@ -65,7 +61,6 @@ function show(tag: string): PrivateSource {
 let hashCounter = 0
 const nextHash = () => (0x5eed00 + hashCounter++).toString(16).padStart(40, '0')
 
-/** A library row whose release is on a private tracker: SeaDex lists its files and no info hash. */
 function privateRow(tag: string, status = 'missing'): ResultItem {
   return {
     key: tag.toLowerCase(),
@@ -86,7 +81,6 @@ function privateRow(tag: string, status = 'missing'): ResultItem {
   } as unknown as ResultItem
 }
 
-/** A library row whose release is a public torrent with its file list. */
 function publicRow(tag: string, status = 'missing', hash = nextHash()): { row: ResultItem; hash: string } {
   const row = {
     key: tag.toLowerCase(),
@@ -111,7 +105,6 @@ function publicRow(tag: string, status = 'missing', hash = nextHash()): { row: R
 const escapeXml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** A Newznab answer listing one strong post for each tag in `found` that the query names. */
 function feed(indexerId: number, query: string, found: ReadonlySet<string>): Response {
   const items = [...found]
     .filter(tag => query.toLowerCase().includes(tag.toLowerCase()))
@@ -135,25 +128,15 @@ function feed(indexerId: number, query: string, found: ReadonlySet<string>): Res
 interface Fake {
   calls: URL[]
   indexers: unknown[]
-  /** Tags whose search lists a strong post. */
   found: Set<string>
-  /** Held until opened, when set: every search waits for it. */
   hold?: Promise<void>
-  /** AnimeTosho's answer for one hash; no NZB by default. */
   tosho: (hash: string) => Response
-  /** How long an indexer takes to answer a search, on the clock in use; at once by default. */
   latencyMs?: (indexerId: number) => number
-  /** Each search request, with the indexer asked and when. */
   asked: { indexer: number; at: number }[]
 }
 
-/** The runtime of the running test. */
 let usenet: TestUsenetRuntime
 
-/**
- * A fresh runtime that sweeps, unpaced and on its own store paths, that sends every request to a fake Prowlarr
- * and AnimeTosho. The default runtime is put back when the test ends.
- */
 function setup(t: TestContext, overrides: Partial<Fake> = {}, options: UsenetRuntimeOptions = {}): Fake {
   const fake: Fake = {
     calls: [],
@@ -184,32 +167,26 @@ function setup(t: TestContext, overrides: Partial<Fake> = {}, options: UsenetRun
   return fake
 }
 
-/** The query of each search request so far, in order. */
 const searches = (fake: Fake) =>
   fake.calls.filter(url => /^\/\d+\/api$/.test(url.pathname)).map(url => url.searchParams.get('q') ?? '')
-/** Tags searched so far, in order of their first search. */
 const searchedTags = (fake: Fake, tags: string[]) => [
   ...new Set(searches(fake).map(query => tags.find(tag => query.includes(tag)) ?? query)),
 ]
 const downloads = (fake: Fake) => fake.calls.filter(url => url.pathname.endsWith('/download'))
 const hashLookups = (fake: Fake) => fake.calls.filter(url => url.origin === 'https://feed.animetosho.net')
 
-/** Polls with real timers, so it also ends while `Date.now` is mocked. */
 async function until(condition: () => boolean, rounds = 500): Promise<void> {
   for (let round = 0; round < rounds && !condition(); round++) await new Promise(resolve => setTimeout(resolve, 5))
   assert.ok(condition(), 'the awaited condition never held')
 }
 
-/** Lets a sweep that should do nothing get as far as it would. */
 async function idle(): Promise<void> {
   for (let round = 0; round < 20; round++) await new Promise(resolve => setTimeout(resolve, 5))
 }
 
-/** More sources than the search stage starts at once, and the ones it starts first. */
 const TAGS = ['Alpha', 'Beta', 'Gamma', 'Delta']
 const STARTED = TAGS.slice(0, SWEEP_CONCURRENCY.sources)
 
-/** Settles once the sweep has stored its summary; read on the fake clock with `settleOnFakeClock`. */
 async function summaryStored(): Promise<void> {
   for (let turn = 0; usenet.runtime.searchStore.summary() === undefined; turn++) {
     if (turn > 200_000) throw new Error('the sweep stored no summary')
@@ -222,7 +199,6 @@ function gate() {
   return { opened: promise, open: () => resolve() }
 }
 
-/** Makes `settings` the saved configuration for one test, and puts back what was saved before. */
 function storeConfig(t: TestContext, settings: Config): void {
   const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE, RESULTS_FILE]
   const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
@@ -244,7 +220,6 @@ test('the sweep searches eligible sources in priority order after the hash looku
   const upgrade = privateRow('Upgrade', 'upgrade')
   const missing = privateRow('Missing', 'missing')
   const fallback = publicRow('Fallback', 'partial')
-  // The same private release listed twice is searched once.
   const duplicate = { ...privateRow('Upgrade', 'upgrade'), key: 'upgrade-again' }
   const tags = ['Owned', 'Upgrade', 'Missing', 'Fallback']
   sweepResults(config({ animetosho_enabled: true }), [owned, upgrade, missing, fallback.row, duplicate], 'test')
@@ -277,7 +252,6 @@ test('the sweep searches eligible sources in priority order after the hash looku
   assert.ok(Date.parse(summary.finished_at) > 0)
   assert.equal(usenetPrefetchProgress().running, false)
 
-  // A second sweep finds every source fresh: nothing is searched, and the summary stays.
   fake.calls.length = 0
   sweepResults(config({ animetosho_enabled: true }), [owned, upgrade, missing, fallback.row], 'again')
   await idle()
@@ -311,7 +285,6 @@ test('the sweep does not search with the setting off, with Torrent only, without
   assert.equal(usenet.runtime.searchStore.summary(), undefined)
   assert.equal(usenetPrefetchProgress().running, false)
 
-  // An indexer list that cannot be read skips the stage as well. A new process has none read yet.
   usenet.restart()
   fake.calls.length = 0
   fake.indexers = 'broken' as unknown as unknown[]
@@ -360,7 +333,6 @@ test('the search stage follows the hash stage in the progress and keeps it compl
 test('the search stage overlaps sources across indexers while each indexer is searched 2 seconds apart', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2026, 10, 27, 12) })
   const slow = { ...GEEK, id: 4, name: 'Slow' }
-  // Slow takes 3 s to answer, so a source searched on its own takes 3 s, and four of them 12 s one after the other.
   const fake = setup(
     t,
     { found: new Set(TAGS), indexers: [GEEK, slow], latencyMs: id => (id === slow.id ? 3_000 : 500) },
@@ -422,7 +394,6 @@ test('a failed or still-processing hash lookup never starts a search', async t =
 test('the sweep stops at the search limit, counts the rest as deferred, and goes on once usage ages out', async t => {
   let now = Date.UTC(2026, 10, 27, 12)
   t.mock.method(Date, 'now', () => now)
-  // More sources than are searched at once, and more than the limit allows: those searched together share it.
   const tags = ['Alpha', 'Beta', 'Gamma', 'Delta']
   const fake = setup(t, { found: new Set(tags) })
   const results = tags.map(tag => privateRow(tag))
@@ -445,7 +416,6 @@ test('the sweep stops at the search limit, counts the rest as deferred, and goes
     },
   )
 
-  // Still within the 24 hours: the remaining sources stay deferred and nothing is asked.
   now += HOUR
   sweepResults(limited, results, 'test')
   await until(() => usenet.runtime.searchStore.summary()?.finished_at !== first.finished_at)
@@ -540,7 +510,6 @@ test('clearing the scanned data stops the running sweep', async t => {
   assert.equal(usenet.runtime.searchStore.summary(), undefined)
 })
 
-/** Calls the search-status route as the browser does, and returns what it answered. */
 async function searchStatusRoute(): Promise<{ status: number; text: string }> {
   const answer = { status: 0, text: '' }
   const response = {
@@ -568,7 +537,6 @@ test('the search status reports eligible and pending sources and the latest summ
   await until(() => usenet.runtime.searchStore.summary() !== undefined)
   const summary = usenet.runtime.searchStore.summary()!
 
-  // Gamma was never searched; the fallback's hash lookup answered "no NZB"; the other hash was never looked up.
   sweepResults(
     config({ animetosho_enabled: true, prowlarr_background_search: false }),
     [...searched, fallback.row],
@@ -593,7 +561,6 @@ test('the search status reports eligible and pending sources and the latest summ
   for (const secret of [KEY, 'apikey', 'http', 'download', 'link'])
     assert.ok(!answer.text.includes(secret), `the response carries no ${secret}`)
 
-  // The setting is not required for the counts; Prowlarr switched off reports nothing.
   assert.equal(
     usenetSearchStatus(config({ prowlarr_background_search: false, animetosho_enabled: true }), results)
       .eligible_sources,
@@ -604,7 +571,6 @@ test('the search status reports eligible and pending sources and the latest summ
     pending_sources: 0,
     usenet_indexers: 0,
   })
-  // An indexer list that is not known counts no indexer and is not waited for. A new process has none read yet.
   usenet.restart()
   assert.equal(usenetSearchStatus(config(), results).usenet_indexers, 0)
 })
@@ -639,7 +605,6 @@ test('pruning drops search records no result references and keeps those an activ
   setDownloadPhase(sent(imported).id, 'complete')
 
   const results = [privateRow('Kept'), publicRow('Fallback', 'missing', hash).row]
-  // Pruning runs even when the sweep itself is not eligible, and never with empty results.
   sweepResults(config({ download_mode: 'torrent_only' }), [], 'empty')
   assert.ok(record(gone), 'empty results prune nothing')
   sweepResults(config({ download_mode: 'torrent_only' }), results, 'prune')

@@ -38,7 +38,6 @@ const splitParts: PartFixture[] = [
   { key: 'Cour 1', settled: true, holders: ['sam'] },
   { key: 'Cour 2', holders: ['Other'] },
 ]
-/** A two-cour season whose first cour the library settles; the fields given replace the season's own. */
 const splitSeason = (overrides: Partial<ResultItem> = {}, parts = splitParts) =>
   seasonResult({
     ...fields,

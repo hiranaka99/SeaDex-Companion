@@ -1,5 +1,3 @@
-// The download review decides each row's send by its send route: the blocks a row check can still give, with their
-// copy, and the background Usenet lookups each download mode allows.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { downloadClients } from '../server/download-clients.js'
@@ -18,7 +16,6 @@ import {
 
 const NZB = '7-0123456789abcdef0123'
 
-/** A season split across several, whose release has a whole release. */
 const splitSeason = () =>
   resultFixture(
     [
@@ -31,7 +28,6 @@ const splitSeason = () =>
     { split_seasons: [1, 2] },
   )
 
-/** What the review blocks the selection with, as code and copy. */
 async function blocked(
   config: Config,
   selection: Omit<DownloadSelection, 'key' | 'release'>,
@@ -111,7 +107,6 @@ test('background Usenet lookups run only in a mode that sends over Usenet, with 
   assert.deepEqual(gates(everything('usenet_only')), [true, true])
   assert.deepEqual(gates(everything('choose')), [true, true])
   assert.deepEqual(gates(everything('choose', { sabnzbd_url: '' })), [false, false])
-  // The hash lookups need a hash indexer; the search sweep needs Prowlarr instead.
   assert.deepEqual(gates(everything('choose', { animetosho_enabled: false })), [false, true])
   assert.deepEqual(gates(everything('choose', { prowlarr_enabled: false })), [true, false])
   assert.deepEqual(gates(everything('choose', { prowlarr_background_search: false })), [true, false])

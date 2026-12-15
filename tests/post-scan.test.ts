@@ -37,7 +37,6 @@ function scanFixture(overrides: ScanDependencies) {
   })
 }
 
-/** A promise the test settles by hand. */
 function deferred<T = void>() {
   let resolve!: (value: T) => void
   let reject!: (error: unknown) => void
@@ -48,10 +47,6 @@ function deferred<T = void>() {
   return { promise, resolve, reject }
 }
 
-/**
- * Lets every pending callback run, so whatever a scan can do without the test's help is done. A scan commits its
- * results off the event loop, so the background writes it asks for are waited for too.
- */
 async function idle(): Promise<void> {
   for (let round = 0; round < 3; round++) {
     for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve))
@@ -168,7 +163,6 @@ test('a partial scan writes status tags but sends no notifications, and the earl
     const earlierNotifications = deferred<number>()
     await scanFixture({ autoNotifyNew: () => earlierNotifications.promise }).run(DEFAULT_CONFIG)
     const original = globalThis.fetch
-    // Sonarr answers with an empty library; Radarr is down.
     const sonarr: Record<string, unknown> = { '/api': { current: 'v3' }, '/api/v3/series': [], '/api/v3/tag': [] }
     globalThis.fetch = async (input: RequestInfo | URL) => {
       const url = new URL(String(input))
@@ -343,7 +337,6 @@ test('Discord messages are spaced out, with no pause after the last one', async 
 
 test('cancelling after a scan unlocks stops its status tags and notifications', () =>
   withScanState(async () => {
-    /** Post-scan work that runs until the scan's requests are cancelled, as a request through the HTTP client does. */
     const untilCancelled = () =>
       new Promise<never>((_resolve, reject) => {
         const signal = scanRequests.getStore()
@@ -375,7 +368,6 @@ test('removing status tags waits for the last scan, and refuses when a scan star
       return true
     })
     await idle()
-    // A scan starts while the route waits for the last scan's status tags.
     const next = deferred()
     const running = scanCoordinator().admit(() => next.promise)
     tags.resolve()

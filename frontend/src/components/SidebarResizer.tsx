@@ -1,7 +1,6 @@
 import { useMobileLayout } from '../useMediaQuery'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type useSidebar } from '../useSidebar'
 
-/** The draggable, keyboard-operable edge between the sidebar and the page. CSS keeps it on the `--sidebar` edge. */
 export default function SidebarResizer({ sidebar }: { sidebar: ReturnType<typeof useSidebar> }) {
   const mobile = useMobileLayout()
   if (sidebar.collapsed || mobile) return null

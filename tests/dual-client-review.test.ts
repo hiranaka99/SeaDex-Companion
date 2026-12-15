@@ -1,5 +1,3 @@
-// Setups running qBittorrent and SABnzbd together: review, free space and connection tests ask both at once, and
-// what they answer comes out in the same torrent-before-Usenet order as when they were asked one after the other.
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
@@ -33,15 +31,8 @@ import {
 } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
-/** How long a client waits at a stage for the other one before the stage fails: only a review that never asks both. */
 const MEETING_TIMEOUT_MS = 10_000
 
-/**
- * Holds a client's call of a stage until the other client calls the same stage. A client left waiting
- * `MEETING_TIMEOUT_MS` fails the stage, since the other client was only going to be asked after it answered. `met`
- * names the stages both clients were inside at once. Once met, the torrent client answers last, so a review that
- * listed answers as they arrive would put Usenet first.
- */
 function meetingPoint() {
   const waiting = new Map<string, () => void>()
   const met = new Set<string>()
@@ -70,7 +61,6 @@ function meetingPoint() {
   }
 }
 
-/** The clients, each stage of which waits at `meeting` before it runs. */
 function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof meetingPoint>): DownloadClients {
   const wrap = (client: DownloadClientAdapter): DownloadClientAdapter => {
     const arrive = (stage: string) => meeting.arrive(stage, client.protocol)
@@ -108,7 +98,6 @@ function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof mee
   return { torrent: wrap(clients.torrent), usenet: wrap(clients.usenet) }
 }
 
-/** A test client planning one unit per row, except that it blocks every row of a title ending in `-held`. */
 function planner(protocol: DownloadProtocol) {
   return (rows: UnitRow[], review: UnitReview): UnitPlan => ({
     sources: row => [`${protocol}:${row.key}`],
@@ -143,7 +132,6 @@ function planner(protocol: DownloadProtocol) {
 const reviewResults = ['t-1', 't-held', 'u-1', 'u-held'].map(key =>
   resultFixture([releaseFixture()], { key, title: key }),
 ) as unknown as ResultItem[]
-// Usenet rows come first, so the order of the review cannot come from the selections.
 const reviewSelections = [
   { key: 'u-1', release: 0, protocol: 'usenet' as const },
   { key: 'u-held', release: 0, protocol: 'usenet' as const },
@@ -164,7 +152,6 @@ async function dualReview(meeting?: ReturnType<typeof meetingPoint>) {
     results: reviewResults,
     clients,
   })
-  // Every review stores a plan of its own, and its whole seconds left depend on when it is built.
   const { plan_id: _planId, expires_in: _expiresIn, ...shown } = review
   return shown
 }
@@ -198,7 +185,6 @@ test('a dual-client review asks both clients at once at every stage and lists to
       ],
     )
 
-    // Asked one after the other, the clients give the very same review.
     assert.deepEqual(review, await dualReview())
   } finally {
     restore()
@@ -261,7 +247,6 @@ test('a SABnzbd review sizes against the free space its queue read reported, wit
   const restore = installRouter(state)
   try {
     const config = baseConfig()
-    // An earlier acquisition whose job SABnzbd no longer holds: review reads the queue for it, and sends again.
     addDownloadRecord({
       protocol: 'usenet',
       client: 'sabnzbd',
@@ -306,14 +291,12 @@ test('SABnzbd categories are read once for a while, again for a category not see
     assert.deepEqual(await sabnzbdAdapter(config).unknownCategories?.(['sonarr-anime']), [])
     assert.equal(categoryReads(), 1, 'a second review soon after reuses the category list')
 
-    // A category missing from the list read earlier is looked up again: the user may just have created it.
     state.sabCategories = ['*', 'sonarr-anime', 'radarr-anime']
     assert.deepEqual(await adapter.unknownCategories?.(['radarr-anime']), [])
     assert.equal(categoryReads(), 2)
     assert.deepEqual(await adapter.unknownCategories?.(['missing']), ['missing'])
     assert.equal(categoryReads(), 3, 'a missing category is always confirmed by a fresh read')
 
-    // Changing settings forgets the list, even for a category it held.
     state.sabCategories = ['*']
     saveSettings({})
     assert.deepEqual(await adapter.unknownCategories?.(['sonarr-anime']), ['sonarr-anime'])
@@ -323,10 +306,6 @@ test('SABnzbd categories are read once for a while, again for a category not see
   }
 })
 
-/**
- * A fetch holding every request until `expected` are in flight together, or 250 ms pass, then answering with
- * `answer`. `peak` is the most requests that were in flight at once.
- */
 function gatheringFetch(expected: number, answer: (url: URL) => Response) {
   let inFlight = 0
   let release!: () => void
@@ -367,7 +346,6 @@ test('the SABnzbd connection test sends its version, key and category reads at o
     globalThis.fetch = original
   }
 
-  // A rejected key is still the failure reported, though the category read found a category missing.
   const rejected = gatheringFetch(3, url => {
     const mode = url.searchParams.get('mode')
     if (mode === 'version') return Response.json({ version: '4.3.0' })
@@ -466,7 +444,6 @@ test('the Prowlarr connection test reads its status and indexers at once and rep
   )
   assert.equal(prowlarr.peak, 2, 'status and indexer reads are in flight together')
 
-  // A URL that does not answer like Prowlarr is still the failure reported.
   const wrong = gatheringFetch(2, url =>
     url.pathname === '/api/v1/system/status' ? Response.json({ hello: 'world' }) : Response.json([]),
   )

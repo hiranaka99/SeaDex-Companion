@@ -15,7 +15,6 @@ import { listingViolations } from './support/listing-invariants.js'
 import { partListing, replayCase } from './support/seadex-replay.js'
 import { seasonResult } from './support/results.js'
 
-/** The one season a case replays, and the listing rules it breaks. */
 async function replaySeason(file: string, name: string): Promise<{ result: ResultItem; violations: string[] }> {
   const {
     results: [result],
@@ -66,7 +65,6 @@ test('replaying the real Mushoku Tensei catalog cuts Thighs per part, and its se
     ['Cour 1', 'Thighs (Nyaa)', 'Eps 1–11'],
     ['Cour 2', 'Thighs (Nyaa)', 'Eps 12–23'],
   ])
-  // Sonarr numbers Eris, `S00E01`, absolute 17, inside the second part's stretch of 12–24.
   assert.deepEqual(
     result.releases.map(release => release.bundled_specials?.map(special => special.title)),
     [undefined, ['Eris the Goblin Slayer']],
@@ -129,8 +127,6 @@ test('replaying Panty & Stocking Season 2 in DVD order lists NAN0 as not fitting
   assert.deepEqual(nan0.episode_misfit, { release_episodes: 30, series_episodes: 13, episode_order: 'dvd' })
   assert.equal(nan0.target, undefined)
   assert.equal(nan0.selected_files, undefined)
-  // GetItTwisted fits, but as an alternative it is no target while alternatives are not accepted, as when the
-  // preferences exclude SeaDex's best release.
   const twisted = releaseRow(result, 'GetItTwisted')
   assert.equal(twisted.excluded_by, undefined)
   assert.equal(twisted.target, undefined)
@@ -169,7 +165,6 @@ test('replaying Panty & Stocking Season 1 in aired order, holding Underwater, sa
   assert.deepEqual(violations, [])
   const underwater = releaseRow(result, 'Underwater')
   assert.equal(underwater.excluded_kind, 'episode_order')
-  // Sonarr v3 reports no episode order, so none is named.
   assert.deepEqual(underwater.episode_misfit, { release_episodes: 13, series_episodes: 26 })
   assert.equal(underwater.target, undefined)
   assert.equal(wrongEpisodesNote(underwater), WRONG_EPISODES_NOTE)
@@ -190,7 +185,6 @@ test('the listing rules catch a release excluded for its episode order that is t
   ])
 })
 
-// Darkness 2nd holds 14 episodes to AniList's 12, and its files say "Darkness 2nd" where AniList says "Darkness 2".
 test('replaying the real To LOVE-Ru catalog selects only the files of the season’s own series from a multi-series release', async () => {
   const holomux = (result: ResultItem) => result.releases.find(release => release.tracker === 'Nyaa')!
   const seasons = [
@@ -218,7 +212,6 @@ test('replaying the real Bleach catalog gives each split season its own episodes
   let first = 1
   for (const [index, count] of seasons.entries()) {
     const result = results[index]
-    // The AB copy of the same encode is listed once with the Nyaa torrent, which can be fetched.
     assert.deepEqual(
       result.releases.map(release => `${release.releaseGroup} (${release.tracker})`),
       ['ASC (Nyaa)'],
@@ -230,7 +223,6 @@ test('replaying the real Bleach catalog gives each split season its own episodes
     assert.deepEqual(asc.whole_release, { seasons: [1, 2, 3, 4, 5, 6, 7, 8], held: [] })
     first += count
   }
-  // The later seasons hold episodes 168–366, which no release of the fixture has.
   assert.equal(results.length, 16)
   for (const result of results.slice(8)) assert.equal(result.status, 'uncovered')
 })
@@ -258,9 +250,6 @@ test('replaying the real Mob Psycho 100 catalog reads the episode after the numb
 test('replaying the real Mob Psycho 100 II catalog lists the public batch whose only season label is an S00 special', async () => {
   const { result, violations } = await replaySeason('mob-psycho-100.json', 'season 2')
   assert.deepEqual(violations, [])
-  // The Nyaa torrent holds episodes 01–13 without season labels and one special labelled S00E08. It is the season's
-  // release, which can be fetched, and the AB copy of the same encode is listed once with it. Sonarr lists the special
-  // without an absolute number, so it goes with the season as a bundled special, and the whole torrent is taken.
   const mtbb = releaseRow(result, 'MTBB')
   assert.equal(mtbb.tracker, 'Nyaa')
   assert.equal(mtbb.torrent_available, true)
@@ -275,19 +264,16 @@ test('replaying the real Mob Psycho 100 II catalog lists the public batch whose 
 })
 
 test('replaying the real Valvrave catalog gives each season its own stretch of a batch numbered 01–24', async () => {
-  // FFF's one torrent holds both seasons in one run, and both seasons' entries list it.
   const fff = (result: ResultItem) => listedReleases(result).filter(([, group]) => group?.startsWith('FFF'))
   const first = await replaySeason('valvrave.json', 'season 1')
   assert.deepEqual(first.violations, [])
   assert.deepEqual(fff(first.result), [[undefined, 'FFF (Nyaa)', 'Eps 1–12']])
-  // The second season takes the episodes its AB copy holds, so both are listed as the one release they are.
   const second = await replaySeason('valvrave.json', 'season 2')
   assert.deepEqual(second.violations, [])
   assert.deepEqual(fff(second.result), [[undefined, 'FFF (Nyaa)', 'Eps 13–24']])
 })
 
 test("replaying the real Fairy gone catalog cuts a batch labelled S01E01–S01E24 per cour of TVDB's one season", async () => {
-  // Both AniList entries list hchcsen's batch, and TVDB keeps them as one season of 24.
   const { result, violations } = await replaySeason('fairy-gone.json', 'season 1')
   assert.deepEqual(violations, [])
   assert.deepEqual(listedReleases(result), [
@@ -306,28 +292,24 @@ test('replaying a whole title aligns each of its TVDB seasons with its own AniLi
     assert.deepEqual(violations, [], file)
     return results.map(result => [result.season, isUnmatched(result) ? [] : seasonAnilistIds(result)])
   }
-  // The four-episode "Signs of a Holy War" takes no season, as TVDB files it among the specials.
   assert.deepEqual(await seasons('seven-deadly-sins.json'), [
     [1, [20789]],
     [2, [99539]],
     [3, [108928]],
     [4, [116752]],
   ])
-  // "Season 2 Part 2" is a season of its own on TVDB, though the chain groups it with season 2.
   assert.deepEqual(await seasons('tokyo-revengers.json'), [
     [1, [120120]],
     [2, [142853]],
     [3, [163329]],
     [4, [178083]],
   ])
-  // Fumoffu, TVDB's season 2, is outside the chain: it asks for a match, and the seasons after it keep theirs.
   assert.deepEqual(await seasons('full-metal-panic.json'), [
     [1, [71]],
     [2, []],
     [3, [73]],
     [4, [21451]],
   ])
-  // 13 + 13 episodes for a season of 25 with the prologue directly before it: both entries share the season.
   assert.deepEqual(await seasons('tales-of-zestiria.json'), [[1, [21221, 97645]]])
 })
 
@@ -355,7 +337,6 @@ test("a listing names each unavailable part's reason as results always listed it
     '  Cour 3: settled',
     '  Cour 7: settled',
   ])
-  // The unnamed part is listed by its season tag, or as a movie, when unavailable, and as the season when settled.
   assert.deepEqual(partListing(seasonResult({ season: 2, parts: [{ outcome: 'not_listed' }] })), [
     '  S02: Not listed on SeaDex',
   ])
@@ -363,7 +344,6 @@ test("a listing names each unavailable part's reason as results always listed it
     '  Movie: No releases available on SeaDex',
   ])
   assert.deepEqual(partListing(seasonResult({ season: 1, parts: [{ settled: true }] })), ['  Season: settled'])
-  // A split season's part with no releases in its scope reads as one SeaDex lists none for.
   assert.deepEqual(
     partListing(seasonResult({ season: 1, split_seasons: [1, 2], parts: [{ outcome: 'none_in_scope' }] })),
     ['  S01: No releases available on SeaDex'],

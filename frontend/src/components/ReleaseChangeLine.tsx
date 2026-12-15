@@ -3,7 +3,6 @@ import type { ChangePresentation } from '../release-changes'
 import Icon from './Icons'
 import { cx } from '../styles'
 
-/** One release edit. `quiet` sets it below a status line, as secondary text, instead of leading the row. */
 function ReleaseChangeLine({
   detail,
   context,
@@ -52,5 +51,4 @@ function ReleaseChangeLine({
   )
 }
 
-/** Renders again only when its release edit changes, not whenever the row or card around it does. */
 export default memo(ReleaseChangeLine)

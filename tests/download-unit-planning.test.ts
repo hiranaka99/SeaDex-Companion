@@ -1,4 +1,3 @@
-// Each download client adapter turns the releases a review selected into its own units; review walks the adapters.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildDownloadPlan } from '../server/download-preflight.js'
@@ -76,7 +75,6 @@ test('the qBittorrent adapter plans one torrent unit per hash with its files to 
       assert.ok(!(field in unit), `a torrent unit carries no ${field}`)
     assert.deepEqual(blocks.entries, [{ key: 'other', release: 0, code: 'no_torrent' }])
 
-    // A torrent qBittorrent already holds is an existing unit, not a new one.
     const held = await adapter.planUnits([scoped], { blocks: new Blocks(), intent: 'single_review' })
     const [existing] = await held.units({ presence: { ids: new Set([HASH]), complete: true }, ownership: nobody })
     assert.equal(existing.status, 'existing')
@@ -138,7 +136,6 @@ test('the SABnzbd adapter plans a source an acquisition already covers as existi
   }
 })
 
-/** A test client that plans one unit of `size` bytes for every row, acquired as `source`. */
 function fixedPlanner(source: string, size: number, extra: Partial<SubmissionUnit> = {}) {
   return (rows: UnitRow[]): UnitPlan => ({
     sources: () => [source],

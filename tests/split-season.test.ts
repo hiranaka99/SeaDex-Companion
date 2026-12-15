@@ -1,5 +1,3 @@
-// The split-season module: which split seasons list the same release, when a row offers its whole release, and
-// what a season's own files may be sent by.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Release, ResultItem } from '../shared/contracts.js'
@@ -17,7 +15,6 @@ import { replaySplitCatalog } from './support/seadex-replay.js'
 const HASH = 'a'.repeat(40)
 const FILES = [1, 2, 3, 4, 5, 6].map(number => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1 }))
 
-/** The release on one split season, narrowed to that season's two files. */
 const listing = (season: number, changes: Partial<Release> = {}): Release => ({
   kind: 'best',
   releaseGroup: 'Group',
@@ -62,12 +59,10 @@ test('only the same release on the same title in the same instance is linked', (
   const otherInstance = splitSeason(3, { key: 'other-3', library_key: 'Sonarr@uhd:item30' })
   const otherRelease = splitSeason(2, {}, { releaseGroup: 'Other' })
   const linked = linkSplitSeasons([splitSeason(1), otherRelease, otherInstance])
-  // Season 1 is the only season of its title that lists Group's release, so it has no whole release.
   assert.equal(wholeOf(linked, 1), undefined)
   assert.deepEqual(splitSiblings([splitSeason(1), splitSeason(2), otherInstance])(splitSeason(1), listing(1)), [
     { key: 'bleach-2', release: 0 },
   ])
-  // A season outside the title's split seasons is not a sibling either.
   const unsplit = splitSeason(4, { split_seasons: undefined })
   assert.deepEqual(splitSiblings([splitSeason(1), unsplit])(splitSeason(1), listing(1)), [])
 })
@@ -76,15 +71,12 @@ test('a release that misfits the episode order on any split season offers no who
   const misfit = { excluded_by: 'Does not fit', excluded_kind: 'episode_order' as const }
   const linked = linkSplitSeasons([splitSeason(1), splitSeason(2, {}, misfit), splitSeason(3)])
   for (const season of [1, 2, 3]) assert.equal(wholeOf(linked, season), undefined)
-  // A preference exclusion still allows a single download, so the whole release stays.
   const preferred = { excluded_by: 'Not your quality', excluded_kind: 'preferences' as const }
   const kept = linkSplitSeasons([splitSeason(1), splitSeason(2, {}, preferred), splitSeason(3)])
   assert.deepEqual(wholeOf(kept, 1)?.seasons, [1, 2, 3])
 })
 
 test("a large library's split seasons are linked promptly, each to its own title's seasons", () => {
-  // 2,000 titles of four split seasons, each season listing six releases: linking reads each title's seasons once
-  // rather than the whole library for every release.
   const titles = 2000
   const results = Array.from({ length: titles }, (_, title) =>
     [1, 2, 3, 4].map(season =>
@@ -107,7 +99,6 @@ test("a large library's split seasons are linked promptly, each to its own title
 })
 
 test('linking again replaces what was saved, so saved results offer only what the current rules allow', () => {
-  // Saved under 3.1.0: every season names the whole release, though season 2's listing misfits its episode order.
   const stale = { whole_release: { seasons: [1, 2, 3], held: [3] } }
   const saved = [
     splitSeason(1, {}, stale),
@@ -116,7 +107,6 @@ test('linking again replaces what was saved, so saved results offer only what th
   ]
   const loaded = normalizeResults(JSON.parse(JSON.stringify(saved)))
   for (const season of [1, 2, 3]) assert.equal(wholeOf(loaded, season), undefined)
-  // Without the misfit, ownership is read again from the library rather than from the saved list.
   const fitting = normalizeResults(
     JSON.parse(JSON.stringify([saved[0], splitSeason(2, { have: ['Group'] }), saved[2]])),
   )
@@ -144,8 +134,6 @@ test('a transfer without a file scope is the whole release', () => {
 })
 
 test('a release of one torrent per stretch of episodes is one whole release of all its torrents', async () => {
-  // Two complementary uploads, episodes 1–3 and 4–6, which the catalog lists as one release of two torrents. Each
-  // split season's own episodes are in one torrent, so each season's scope takes only that one.
   const upload = (hash: string, from: number) => ({
     infoHash: hash,
     releaseGroup: 'Group',

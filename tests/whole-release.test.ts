@@ -1,5 +1,3 @@
-// Downloading a whole release from a split season: planning, widening torrents the app added, Usenet
-// acknowledgements, and the progress links a send leaves on every split season.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { replayCase } from './support/seadex-replay.js'
@@ -21,11 +19,9 @@ import { partRecord } from './support/results.js'
 import { libraryResults } from '../server/results-view.js'
 
 const episode = (number: number) => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1_000 })
-/** Six episodes, two per split season. */
 const FILES = [1, 2, 3, 4, 5, 6].map(episode)
 const seasonFiles = (season: number) => FILES.slice((season - 1) * 2, season * 2).map(file => file.name)
 
-/** The same release listed on one split season, narrowed to that season's files. */
 const splitRelease = (season: number) => ({
   kind: 'best',
   releaseGroup: 'Group',
@@ -85,7 +81,6 @@ test('a whole-release request for a row that offers none asks for the review to 
     const changed = (error: unknown) =>
       error instanceof HttpError && error.status === 409 && error.message.includes('Reopen the review')
     const whole: DownloadSelection = { key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true }
-    // A season that is not split, and a split season whose release a rescan narrowed to that season alone.
     const ordinary = [splitSeason(1, { split_seasons: undefined })] as unknown as ResultItem[]
     const narrowed = [
       splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
@@ -95,7 +90,6 @@ test('a whole-release request for a row that offers none asks for the review to 
         buildDownloadPlan(config, [whole], { kind: 'single', results, clients: downloadClients(config) }),
         changed,
       )
-    // A malformed flag is still a bad request.
     assert.throws(
       () => parseSelections([{ key: 'bleach-1', release: 0, whole_release: 'yes' }]),
       (error: unknown) => error instanceof HttpError && error.status === 400,
@@ -105,10 +99,8 @@ test('a whole-release request for a row that offers none asks for the review to 
   }
 })
 
-/** qBittorrent's view of the torrent's files, as the fake client reports them. */
 const qbFiles = () => FILES.map((file, index) => ({ name: file.name, index, size: file.length, priority: 0 }))
 
-/** Reviews and accepts one send, acknowledging whatever the review asks. */
 async function send(
   config: ReturnType<typeof baseConfig>,
   results: ResultItem[],
@@ -127,7 +119,6 @@ async function send(
   return { review, result: await completion }
 }
 
-/** The split seasons whose cards show this download, as the library cards decide it. */
 async function seasonsShowing(config: ReturnType<typeof baseConfig>, results: ResultItem[]) {
   const progress = await collectDownloadProgress(config, downloadClients(config))
   const [view] = Object.values(progress.downloads)
@@ -175,7 +166,6 @@ test('a whole release and a season of it in one review are one whole torrent tha
     assert.equal(review.units.length, 1)
     assert.equal(review.units[0].whole_source, true)
     assert.equal(review.units[0].size_bytes, 6_000)
-    // Both selections were sent, by the one torrent.
     assert.equal(result.count, 2)
     assert.equal(findTorrentRecord(HASH)?.scope, undefined)
     assert.deepEqual(await seasonsShowing(config, results), [1, 2, 3])
@@ -184,7 +174,6 @@ test('a whole release and a season of it in one review are one whole torrent tha
   }
 })
 
-/** The file indexes a file-priority request switched to `priority`. */
 const switched = (bodies: string[] | undefined, priority: string) =>
   (bodies || [])
     .map(body => new URLSearchParams(body))
@@ -208,12 +197,10 @@ test('a torrent the app added for one split season is widened by a whole-release
     assert.equal(unit.status, 'new')
     assert.equal(unit.widens, true)
     assert.equal(unit.existing_record_id, findTorrentRecord(HASH)!.id)
-    // Only the four files still to download count against free space.
     assert.equal(unit.size_bytes, 4_000)
     assert.equal(review.disk_space[0].required_bytes, 4_000)
     assert.equal(result.count, 1)
     assert.equal(state.calls.filter(call => call.includes('/torrents/add')).length, 0)
-    // Files 0, 1, 4 and 5 are switched on; files 2 and 3 were already selected and are left alone.
     assert.deepEqual(switched(state.qbFilePriorities, '1'), [0, 1, 4, 5])
     assert.deepEqual(switched(state.qbFilePriorities, '0'), [])
     assert.equal(findTorrentRecord(HASH)!.scope, undefined)
@@ -268,7 +255,6 @@ test('a recorded torrent that is gone from qBittorrent is added again with the r
     const config = baseConfig()
     const results = splitResults()
     await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
-    // Sonarr imported the files and the torrent was removed from qBittorrent.
     state.qbTorrents = []
     state.calls = []
     const { review, result } = await send(config, results, 'single', [
@@ -300,7 +286,6 @@ test('a whole-release Usenet send needs no acknowledgement of extra or unknown f
     assert.equal(unit.scope_expanded, false)
     assert.equal(unit.scope_unknown, false)
     assert.equal(review.requires_whole_ack, false)
-    // The indexer's total, marked approximate.
     assert.equal(unit.size_bytes, 500_000_000)
     assert.equal(unit.approximate, true)
   } finally {
@@ -330,7 +315,6 @@ test('a season-only Usenet send of a split season is refused and points to the w
     )
     assert.match(review.blocked[0].reason, /whole release/)
     assert.equal(review.units.length, 0)
-    // A release of this season alone is still sent over Usenet: its NZB is the season.
     const alone = [
       splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
     ] as unknown as ResultItem[]
@@ -367,7 +351,6 @@ test('bulk accepts two targets of one part, sizes each once and never widens the
     assert.equal(refused.review.blocked[0].code, 'episode_selection')
     const explicit = await buildDownloadPlan(config, [whole], single)
     assert.equal(explicit.review.units[0].whole_source, true)
-    // The whole torrent also includes extras outside the 170 regular episodes.
     assert.equal(explicit.review.total_new_bytes, 320895894413)
   } finally {
     cleanup()

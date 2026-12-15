@@ -9,11 +9,9 @@ import { elementText, newznabAttributes, safeByteSize, text } from './newznab-xm
 import { failedLookup, fetchProviderNzb, searchNewznab } from './usenet-provider-types.js'
 import type { ProviderLookup, ProviderSettings, UsenetMatch } from './usenet-provider-types.js'
 
-/** AmeNZB (Newznab) guid / t=get ids. */
 export const AMENZB_ENTRY_PATTERN = /^[0-9A-Za-z_-]+$/
 
 const PROVIDER: UsenetProvider = 'amenzb'
-/** Cannot exist, so it validates the key/IP without depending on catalogue contents. */
 const PROBE_HASH = '0'.repeat(40)
 
 interface AmeNZBItem {
@@ -53,10 +51,6 @@ function parseItem(value: unknown, apiKey: string): AmeNZBItem | undefined {
   }
 }
 
-/**
- * Run one hash search through the shared Newznab search step, which classifies everything the indexer
- * can answer with, including `<error>` documents that arrive with HTTP 200.
- */
 async function search(settings: ProviderSettings, requested: string, fetchImpl: typeof fetch): Promise<ProviderLookup> {
   if (!settings.apiKey) return failedLookup('invalid_config', 'AmeNZB API key is not configured')
   const answer = await searchNewznab(
@@ -107,12 +101,10 @@ function toMatch(item: AmeNZBItem, requested: string): UsenetMatch {
     title: item.title,
     nzb_name: item.nzb_name,
     total_bytes: item.total_bytes,
-    // Hash search does not carry a per-file manifest.
     files_complete: false,
   }
 }
 
-/** Look up one source hash; hash agreement is required whenever the indexer supplies one. */
 export async function lookupAmeNZB(
   settings: ProviderSettings,
   hash: string,
@@ -124,16 +116,11 @@ export async function lookupAmeNZB(
   return await search(settings, requested, fetchImpl)
 }
 
-/**
- * Authenticated read-only search. Capabilities cannot validate a key/IP binding,
- * so this probes the hash endpoint instead and succeeds on any valid RSS answer.
- */
 export async function testAmeNZB(settings: ProviderSettings, fetchImpl: typeof fetch): Promise<void> {
   const result = await search(settings, PROBE_HASH, fetchImpl)
   if (result.kind === 'failed') throw new Error(result.message)
 }
 
-/** Fetch and validate `t=get` for a matched entry from the configured origin. */
 export async function fetchAmeNZBNzb(
   settings: ProviderSettings,
   match: UsenetMatch,

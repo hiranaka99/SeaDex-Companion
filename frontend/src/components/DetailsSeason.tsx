@@ -52,17 +52,10 @@ function SummaryLinkAnchor({ link }: { link: SummaryLink }) {
   )
 }
 
-/** What an ignore of this kind reads as, in the season's and part's notes. */
 const ignoredNote = (kind: IgnoreKind | null) => IGNORE_KIND_LABELS[ignoreKindOf(kind)].note
 
-/** The two kinds of ignore, in the order the control offers them. */
 const IGNORE_CHOICES: readonly IgnoreKind[] = ['until_targets_change', 'always']
 
-/**
- * The ignore control of a season or a part: a button naming the ignore that is set, or offering one, which opens its
- * choices: either kind of ignore (the kind set already shown as chosen) and, once ignored, Restore. Choosing one closes
- * the choices and gives focus back to the button.
- */
 function IgnoreControl({
   name,
   rule,
@@ -148,33 +141,18 @@ function IgnoreControl({
 interface Props {
   sectionId: string
   r: ResultItem
-  /** The season's summary, availability state and each release row, from the card's release actions. */
   view: SeasonView
-  /** Stable, so a season whose view did not change skips the render. */
   dispatch: Dispatch
-  /**
-   * Starts expanded, its contents mounted on the first frame: the only season of a title, or one that needs a decision.
-   * Later changes never collapse it. A collapsed season mounts its contents only once it opens.
-   */
   defaultOpen: boolean
 }
 
-/**
- * One season of a title's Release details. Memoized: the card's release actions keep a season's view while nothing it
- * shows changed, so a Torrent/Usenet pick or a live update of another season does not render this one again. Its
- * ignore rules and match corrections are commands to the library's results edits, which it renders again for only
- * when an ignore rule starts or stops being on its way.
- */
 export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defaultOpen }: Props) {
-  // Every rule and match control waits while an ignore rule is on its way.
   const [ruleBusy, sendEdit] = useResultsEdits(edits => edits.ignoring !== null)
   const [initiallyOpen] = useState(defaultOpen)
   const { summary } = view
   const { split, name: seasonName, reading: precise, match } = summary
-  // Download activity opens the season and the parts holding its releases, mounting them if they never were.
   const activeReleases = view.activeReleases.join(',')
   const active = new Set(view.activeReleases)
-  // An open season's Usenet availability is observed; one that starts open may never fire a toggle event.
   useEffect(() => {
     if (initiallyOpen) void dispatch({ type: 'season', key: r.key, open: true })
   }, [])
@@ -186,7 +164,6 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
         className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2"
         data-ignore-control={part || 'season'}
       >
-        {/* The visible label names its scope, since a split season shows one of these for the season and every cour. */}
         <IgnoreControl
           name={part || seasonName}
           rule={rule}
@@ -215,8 +192,6 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
     </div>
   )
 
-  // An upgrade that only exists on a private tracker: nothing here can send it, so the status says so up front instead
-  // of promising a download the release row cannot start.
   const manualNote = <span className="details-summary-note text-muted">Manual download only · no public magnet</span>
   const ownershipId = `${sectionId}-ownership`
 
@@ -233,14 +208,12 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
         open={initiallyOpen || undefined}
         reveal={activeReleases}
         onToggle={event => {
-          // A cour's or a release's own disclosure is not the season's.
           if (event.target !== event.currentTarget) return
           void dispatch({ type: 'season', key: r.key, open: event.currentTarget.open })
         }}
         summary={
           <summary
             className="details-summary cursor-pointer"
-            // A short name for the control; the ownership lines are its description.
             aria-label={`${seasonName}: ${precise.label}`}
             aria-describedby={ownershipId}
           >
@@ -346,7 +319,6 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
             </p>
           )}
           {view.sendable && (
-            // Said once for the season instead of on every release row: every send checks the disk first.
             <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted">
               <Icon name="hard-drive" size={14} className="mt-0.5 shrink-0" />
               <span className="min-w-0">Free space is checked before anything here is sent.</span>
@@ -366,7 +338,6 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                 id={`${sectionId}-cour-${partIndex}`}
                 key={part.key}
                 className="details-cour"
-                // A season that opens for a decision opens the cours holding it too, the same as "Review upgrade".
                 open={(initiallyOpen && needsAction) || undefined}
                 reveal={part.releases.some(({ index }) => active.has(index)) ? activeReleases : ''}
                 aria-label={`${seasonName} · ${part.name}`}
@@ -377,7 +348,6 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                       <span className="details-season-name">{part.name}</span>
                       <DetailsReading reading={partStatus} />
                     </span>
-                    {/* The season summary above already names the files of every part. */}
                     {(part.ignored || partManual) && (
                       <span className="details-summary-body">
                         {partManual && manualNote}

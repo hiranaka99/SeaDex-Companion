@@ -28,10 +28,6 @@ const slot = (release: Release) =>
 const name = (release: Release) =>
   `${clean(release.releaseGroup) || 'Unknown group'}${release.tracker ? ` (${clean(release.tracker)})` : ''}`
 
-/**
- * Matches each listed release with its previous listing. A group can list several releases on one
- * tracker, so a shared torrent pairs them first; the rest pair in order, which reports a replaced torrent.
- */
 function pairReleases(
   previous: Release[],
   current: Release[],
@@ -88,19 +84,13 @@ function releaseReplacement(previous: Release[], next: Release[]): ReleaseChange
   }
 }
 
-/**
- * SeaDex's notes by part key. A season whose parts carry no notes compares its own: an unmatched season's match note,
- * or the notes of a result saved before notes were kept per part.
- */
 function notesByPart(result: ResultItem): Map<string, string | null> {
   const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
   const noted = seasonParts(result).filter(part => noteText(part.notes))
-  // The season's own notes say `-` when SeaDex gives none.
   if (!noted.length) return new Map([['', result.notes?.trim() === '-' ? null : noteText(result.notes)]])
   return new Map(noted.map(part => [part.key, noteText(part.notes)]))
 }
 
-/** Compare catalog facts only: ownership, selected files, and download state are local. */
 export function describeReleaseChanges(previous: ResultItem, current: ResultItem): ReleaseChangeDetail[] {
   const changes: ReleaseChangeDetail[] = []
   // An import changes the remaining files and their size, while the catalog listing stays the same.
@@ -185,7 +175,6 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
       note_change: { previous: oldNote, next: newNote },
     })
   }
-  // Named as history shows them: the unnamed part after its season (S02) or as Movie.
   const unavailable = (result: ResultItem) => new Set(unavailableParts(result).map(part => part.name))
   const oldUnavailable = unavailable(previous),
     newUnavailable = unavailable(current)
@@ -197,13 +186,8 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
   return changes
 }
 
-/**
- * A season that held its best release and no longer does, although SeaDex still recommends
- * the same releases. The cause is in the library: Sonarr or Radarr replaced the files, or
- * they stopped matching the listed release. A changed recommendation is never a regression.
- */
+/** A changed recommendation is never a regression: the cause is in the library. */
 export function describeRegression(previous: ResultItem, current: ResultItem): ReleaseChangeDetail | null {
-  // Whether the season held its best release is a fact about the catalog and the library, whatever the user ignored.
   if (seasonStatusWithoutIgnores(previous).kind !== 'best' || !upgradeAvailable(current)) return null
   if (describeReleaseChanges(previous, current).some(change => !change.note_change)) return null
   const groups = (result: ResultItem) =>

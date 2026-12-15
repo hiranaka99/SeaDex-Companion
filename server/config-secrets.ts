@@ -8,9 +8,6 @@ import { log } from './logging.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
 import type { JsonObject } from './types.js'
 
-// Credentials are stored AES-256-GCM encrypted under a key file kept next to the data.
-
-/** Everything kept in the encrypted payload: the named credentials plus the API keys of additional instances. */
 export type SecretValues = Partial<Record<SecretConfigKey, string>> & { arr_instance_keys?: Record<string, string> }
 
 export interface EncryptedSecretsPayload {
@@ -23,7 +20,6 @@ export interface EncryptedSecretsPayload {
 
 const SECRETS_AAD = Buffer.from('seadex-companion:secrets:v1', 'utf8')
 
-/** The key the key file holds, kept until the file changes, so credentials are decrypted without reading it again. */
 const secretKeys = stampedFile(parseSecretKey)
 
 export function loadSecretKey(createIfMissing = false): Buffer {
@@ -102,7 +98,6 @@ export function decryptSecretValues(payload: EncryptedSecretsPayload, key: Buffe
   }
 }
 
-/** Credentials from the separate file older versions wrote; read only until the configuration is migrated. */
 export function loadEncryptedSecrets(): SecretValues {
   if (!existsSync(ENCRYPTED_SECRETS_FILE)) return {}
   const payload = readJson<EncryptedSecretsPayload | null>(ENCRYPTED_SECRETS_FILE, null)

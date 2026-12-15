@@ -23,10 +23,8 @@ import { replacesCopy } from './part-pick.js'
 const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 const ids = (value: unknown[]): number[] => value.filter((id): id is number => typeof id === 'number')
-/** Only absolute web addresses become links; anything else would resolve against this app. */
 const trackerUrl = (value: unknown): string | undefined =>
   typeof value === 'string' && /^https?:\/\//i.test(value) ? value : undefined
-/** Private-tracker sources survive only whole: an ID of the right shape and files with exact sizes. */
 function privateSources(value: unknown): Release['private_sources'] {
   if (!Array.isArray(value)) return undefined
   const sources = value.flatMap(raw => {
@@ -45,7 +43,6 @@ function privateSources(value: unknown): Release['private_sources'] {
   })
   return sources.length ? sources : undefined
 }
-/** Bundled specials survive only whole: a special's episode number and its file, and its title when it has one. */
 function bundledSpecials(value: unknown): Pick<Release, 'bundled_specials'> {
   if (!Array.isArray(value)) return {}
   const specials = value.flatMap(raw => {
@@ -57,7 +54,6 @@ function bundledSpecials(value: unknown): Pick<Release, 'bundled_specials'> {
   })
   return specials.length ? { bundled_specials: specials } : {}
 }
-/** Season numbers, distinct and in order; anything else is dropped. */
 const seasonList = (value: unknown): number[] =>
   Array.isArray(value)
     ? [...new Set(value.filter((season): season is number => Number.isSafeInteger(season) && season > 0))].sort(
@@ -65,7 +61,6 @@ const seasonList = (value: unknown): number[] =>
       )
     : []
 
-/** Missing episode data is a legacy whole-part choice. Never widen a saved partial choice with missing files. */
 function savedSelection(value: unknown, release: Release): EpisodeSelection | undefined {
   if (!isRecord(value)) return undefined
   const covered = seasonList(value.covered)
@@ -94,10 +89,6 @@ const EXCLUSION_KINDS: readonly ExclusionKind[] = ['preferences', 'unreachable_t
 const positiveCount = (value: unknown): number | null =>
   Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : null
 
-/**
- * An exclusion's kind, and an episode-order exclusion's counts, only beside a reason. Results saved before kinds
- * existed, or with a kind this version does not know, keep the reason alone, as preference reasons are.
- */
 function exclusionDetails(source: Record<string, unknown>): Pick<Release, 'excluded_kind' | 'episode_misfit'> {
   const kind = EXCLUSION_KINDS.find(known => known === source.excluded_kind)
   if (!text(source.excluded_by) || !kind) return {}
@@ -105,7 +96,6 @@ function exclusionDetails(source: Record<string, unknown>): Pick<Release, 'exclu
   const misfit = asRecord(source.episode_misfit)
   const releaseEpisodes = positiveCount(misfit.release_episodes)
   const seriesEpisodes = positiveCount(misfit.series_episodes)
-  // Without its counts, nothing could say why the release does not fit: it stays excluded, by an unnamed reason.
   if (releaseEpisodes === null || seriesEpisodes === null) return { excluded_kind: kind }
   return {
     excluded_kind: kind,
@@ -119,26 +109,16 @@ function exclusionDetails(source: Record<string, unknown>): Pick<Release, 'exclu
 const dictionary = <T>(value: unknown, parse: (value: unknown) => T): Record<string, T> =>
   Object.fromEntries(Object.entries(asRecord(value)).map(([key, entry]) => [key, parse(entry)]))
 
-/** A listed release's ownership as saved; `none` is saved by leaving it out. */
 const ownershipOf = (value: unknown): Pick<Release, 'ownership'> => {
   const ownership = OWNERSHIPS.find(known => known === value)
   return ownership && ownership !== 'none' ? { ownership } : {}
 }
 
-/** What results saved before the assessment decided ownership recorded of a listed release. */
 interface LegacyRelease {
-  /** The library's files are this release's files, byte for byte. */
   files_match: boolean
-  /** Holding this release settles its part; absent means its kind decides. */
   satisfies?: boolean
 }
 
-/**
- * Results saved before the assessment decided ownership carry the facts it was read from in the browser: release
- * groups verified, mismatched and named by part, and per release whether its files match and whether it settles its
- * part. Each listed release is given its ownership from them, by the rule they were read by then, and the settled
- * parts are returned. A scan replaces them with the assessment's own.
- */
 function legacyOwnership(
   item: Record<string, unknown>,
   releases: Release[],
@@ -174,14 +154,11 @@ function legacyOwnership(
   ]
 }
 
-/** A part's local size as saved; anything but a size of zero or more is unknown. */
 const partSize = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 
-/** A part outcome as saved; anything this version does not know reads as an entry listing no releases. */
 const partOutcome = (value: unknown): PartOutcome => PART_OUTCOMES.find(known => known === value) ?? 'no_releases'
 
-/** Part records as saved, each kept only with a label. Whether a part is ignored is applied on read. */
 function savedParts(value: unknown[]): PartRecord[] {
   return value.flatMap(raw => {
     if (!isRecord(raw) || typeof raw.label !== 'string') return []
@@ -209,7 +186,6 @@ function savedParts(value: unknown[]): PartRecord[] {
   })
 }
 
-/** Why SeaDex offered a part nothing, in the reason text versions before part records saved for each outcome. */
 export const LEGACY_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
   not_listed: 'Not listed on SeaDex',
   no_releases: 'No releases available on SeaDex',
@@ -218,12 +194,10 @@ export const LEGACY_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
   outside_preferences: PREFERENCE_BLOCKED_REASON,
 }
 
-/** The outcome each saved reason text stands for; any other text reads as an entry listing no releases. */
 const LEGACY_OUTCOMES = new Map(
   Object.entries(LEGACY_REASONS).map(([outcome, reason]) => [reason, outcome as Exclude<PartOutcome, 'listed'>]),
 )
 
-/** The per-part fields of a result saved before seasons carried part records, keyed by part label. */
 interface LegacyPartFields {
   have_by_part: Record<string, string[]>
   owned_by_part: Record<string, string[]>
@@ -235,10 +209,8 @@ interface LegacyPartFields {
   anilist_ids?: number[]
 }
 
-/** The per-part fields as saved, with the settled parts worked out where the save predates them. */
 function legacyPartFields(item: Record<string, unknown>, settledParts: string[]): LegacyPartFields {
   return {
-    // Results saved before groups were read per episode name the owners of each part alone.
     have_by_part: dictionary(
       Object.keys(asRecord(item.have_by_part)).length ? item.have_by_part : item.owned_by_part,
       strings,
@@ -259,12 +231,6 @@ function legacyPartFields(item: Record<string, unknown>, settledParts: string[])
   }
 }
 
-/**
- * The part records of a result saved before seasons carried them, from its per-part fields keyed by label. Those
- * spell the unnamed part `''`, except among the SeaDex links (`seadex.moe`) and the unavailable parts (its season tag,
- * such as `S02`, or `Movie`). Parts are ordered by label as numbers, which is their layout order. The unnamed part is
- * the whole season, so it is sized as the season; a named part without a saved size stays unknown.
- */
 function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] {
   const unnamed = unnamedPartName(result)
   const keyOf = (label: string) => (label === 'seadex.moe' || label === 'Movie' || label === unnamed ? '' : label)
@@ -280,7 +246,6 @@ function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] 
   ])
   if (!keys.size) keys.add('')
   const labels = [...keys].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
-  // Every layout part's entry was saved in layout order, so they go with the parts in order.
   const entries = saved.anilist_ids?.length === labels.length ? saved.anilist_ids : undefined
   return labels.map((label, index) => {
     const reason = saved.unavailable_parts.find(unavailable => keyOf(unavailable.label) === label)?.reason
@@ -303,27 +268,18 @@ function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] 
 }
 
 /**
- * Decodes saved results and finishes them (`finishResults`). Legacy compatibility is confined to decoding, before either
- * API or commands see them: every field is read as this version saves it, and older shapes are read into it. A split
- * season's whole releases are linked again from the seasons read, never taken from what was saved, so results saved
- * under older rules offer only what the current ones allow. The ignore flags and unseen release changes a read adds are
- * not kept, not even from a file saved when they were: the current results apply them as they stand on every read.
+ * Older shapes are read into this version's here and nowhere else. A split season's whole releases are linked again
+ * rather than taken from what was saved, so old results offer only what the current rules allow.
  */
 export function normalizeResults(value: unknown): ResultItem[] {
   if (!Array.isArray(value)) return []
   return finishResults(decodeResults(value))
 }
 
-/**
- * Finishes results of the current shape, as a scan gives them or decoding reads them: links each split season's whole
- * releases from the seasons given. A scan's results go through this alone, since the assessment already gives every
- * field in the shape the results file saves; decoding would only repeat its work.
- */
 export function finishResults(results: readonly ResultItem[]): ResultItem[] {
   return linkSplitSeasons(results)
 }
 
-/** Each saved result read into the current shape, field by field, older shapes included. */
 function decodeResults(value: unknown[]): ResultItem[] {
   return value
     .filter(item => isRecord(item))
@@ -379,13 +335,10 @@ function decodeResults(value: unknown[]): ResultItem[] {
           files_match: source.files_match === true,
           ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
         })
-        // Episode selections are already deduplicated before narrowing. Two different encodes can
-        // share the remaining files even though their original listings differ.
         if (selection) {
           releases.push(release)
           continue
         }
-        // Older results could list one release once per tracker; a group's other releases stay listed.
         const index = releases.findIndex(
           previous => (previous.part || '') === (release.part || '') && same(previous, release, true),
         )
@@ -442,13 +395,10 @@ function decodeResults(value: unknown[]): ResultItem[] {
           ? { search_titles: strings(item.search_titles).filter(Boolean).slice(0, 10) }
           : {}),
       } satisfies ResultItem
-      // An unmatched season says nothing about its parts, only which entries a manual season match named, saved as
-      // `anilist_ids` before they had a field of their own.
       if (isUnmatched(result)) {
         const mapping = Array.isArray(item.season_mapping_ids) ? item.season_mapping_ids : item.anilist_ids
         return Array.isArray(mapping) ? { ...result, season_mapping_ids: ids(mapping) } : result
       }
-      // Results saved before seasons carried part records have theirs worked out from the per-part fields, once, here.
       if (Array.isArray(item.parts)) return { ...result, parts: savedParts(item.parts) }
       const settledParts = Array.isArray(item.settled_parts)
         ? [...new Set(strings(item.settled_parts))]

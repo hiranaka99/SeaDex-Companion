@@ -24,7 +24,6 @@ import type { DiskSpaceCheck, DownloadClient, DownloadProtocol } from '../../sha
 
 export interface MemoryClientOptions {
   endpointId?: string
-  /** Plans the client's units in place of its protocol's real planning. */
   planUnits?: (rows: UnitRow[], review: UnitReview) => Promise<UnitPlan> | UnitPlan
   jobs?: Map<string, LiveJob>
   presenceComplete?: boolean
@@ -124,7 +123,6 @@ function createMemoryClient(
     },
     async planUnits(rows, review) {
       if (options.planUnits) return await options.planUnits(rows, review)
-      // The protocol's real planning, as the real client of this protocol does it.
       return protocol === 'torrent'
         ? await planTorrentUnits(config, state.adapter, rows, review.blocks)
         : planUsenetUnits(config, state.adapter, rows, review)
@@ -219,10 +217,6 @@ function createMemoryClient(
   return state
 }
 
-/**
- * Builds in-memory download client adapters and spy state so tests can exercise flows without HTTP. Unless a client
- * is given its own `planUnits`, it plans with its protocol's real planning under `config`.
- */
 export function memoryDownloadClients(
   options: { config?: Config; torrent?: MemoryClientOptions; usenet?: MemoryClientOptions } = {},
 ): {

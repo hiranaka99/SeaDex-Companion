@@ -1,5 +1,3 @@
-// Sign-in and session checks over HTTP, against the composed server in this process, so the test can watch which
-// files a request touches and which password derivations run at once.
 import assert from 'node:assert/strict'
 import crypto, { scryptSync } from 'node:crypto'
 import { once } from 'node:events'
@@ -12,7 +10,6 @@ import { closeServer, makeServer } from '../server/index.js'
 
 const PASSWORD = 'correct horse battery staple'
 
-/** A server for one test; it stops, and the account it made is removed, when the test ends. */
 async function serve(t: TestContext): Promise<string> {
   rmSync(AUTH_FILE, { force: true })
   const server = makeServer()
@@ -40,7 +37,6 @@ function cookie(response: Response): string {
   return value.split(';', 1)[0]
 }
 
-/** Runs `body` while recording every call of the named `fs` functions, by the path it names. */
 async function watchingFiles<T>(
   names: Array<'existsSync' | 'statSync' | 'renameSync'>,
   body: (calls: (name: string, file: string) => number) => Promise<T>,
@@ -102,10 +98,6 @@ test('removing the auth file by hand returns the app to account setup', async t 
   assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: session } })).status, 401)
 })
 
-/**
- * Runs `body` while each scrypt derivation holds its answer until `width` derivations have started (or a moment has
- * passed), and reports how many ran at once.
- */
 async function overlappingScrypt<T>(width: number, body: (mostAtOnce: () => number) => Promise<T>): Promise<T> {
   const original = crypto.scrypt
   let running = 0
@@ -186,10 +178,6 @@ const argon2: {
   verify: (hashed: string, password: string) => Promise<boolean>
 } = createRequire(import.meta.url)('@node-rs/argon2')
 
-/**
- * Runs `body` while each Argon2id verification holds its answer until `width` verifications have started (or a
- * moment has passed), and reports how many ran in all and how many at once.
- */
 async function watchingArgon2<T>(
   width: number,
   body: (runs: { total: () => number; mostAtOnce: () => number }) => Promise<T>,
@@ -242,7 +230,6 @@ test('a webhook burst verifies the password once, beside a sign-in that does not
   })
 })
 
-/** Creates the administrator account and has one webhook verify its credentials, so they are trusted. */
 async function setupWithTrustedWebhook(baseUrl: string): Promise<string> {
   const setup = await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })
   assert.equal(setup.status, 201)
@@ -303,7 +290,6 @@ test('wrong webhook passwords are verified every time and count against the sign
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 429, 'Trusted credentials wait too')
     assert.equal(runs.total(), 5, 'A refused address verifies nothing')
   })
-  // Once the window has passed, the address may sign in again, which also clears it for the tests that follow.
   t.mock.method(Date, 'now', () => now + 16 * 60 * 1000)
   assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
 })

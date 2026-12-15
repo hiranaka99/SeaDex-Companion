@@ -1,6 +1,3 @@
-// How a graceful shutdown ends the process: the server closes, the background writes asked for before it land, then
-// the synchronous flushes run and the process exits. The shutdown is driven directly, with the real background
-// writer, so it runs on every platform; only the server, the flushes and the exit are stand-ins.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,13 +7,11 @@ import { RESTART_EXIT_CODE } from '../server/launcher.js'
 import { writeJsonAtomicAsync } from '../server/persistence.js'
 import { shutDown, type ShutdownSteps } from '../server/shutdown.js'
 
-/** Runs a shutdown with `steps`, its server closing at once, and resolves with the code it exits with. */
 async function shutdownOutcome(
   steps: Partial<ShutdownSteps> & Pick<ShutdownSteps, 'flush'>,
   restart = false,
 ): Promise<number> {
   const exited = Promise.withResolvers<number>()
-  // The shutdown's own deadline does not hold the process open; this does, until the shutdown exits.
   const alive = setInterval(() => undefined, 1_000)
   try {
     shutDown({ close: done => done(), exit: code => exited.resolve(code), ...steps }, restart)

@@ -1,98 +1,54 @@
-// The season layout (see the glossary's "Season layout"): how each Sonarr season of a title divides into parts, laid
-// out for every season at once from the library item, its AniList chain, the user's season matches and Sonarr's
-// episodes. It reads no SeaDex data; the assessment lists and scopes releases against it.
-
 import type { ChainEntry, ChainPart, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
 import { regularEpisodes, type EpisodeAnchor, type EpisodeRef } from './episode-map.js'
 import { seriesEpisodes } from './library.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
 
-/** The user's manual match of one Sonarr season: the AniList IDs chosen, and their entry once AniList has it. */
 export interface SeasonMatch {
-  /** Null when AniList gave no entry for the IDs, which leaves the season unmatched. */
   entry: ChainEntry | null
   ids: number[]
 }
 
-/** A stretch of Sonarr's absolute numbering, from its first number to its last. */
 export interface AbsoluteStretch {
   first: number
   last: number
 }
 
-/** One part of a Sonarr season: its SeaDex entry and the Sonarr episodes it holds. */
 export interface LayoutPart {
-  /** "Cour n" when the season has several parts, none otherwise. */
   label: string | null
-  /** The part's AniList ID, which keys its SeaDex entry. */
   id: number
-  /** AniList's episode count of the part's entry; of a split season, that of the whole entry. */
   anilistEpisodes: number
-  /** The Sonarr episodes the part holds, or AniList's count for it when Sonarr's episodes of the season are unknown. */
   episodeCount: number
-  /** The part's Sonarr episode numbers in the season, when Sonarr's episodes of the season are known. */
   episodeNumbers?: number[]
-  /**
-   * The stretch of Sonarr's absolute numbering the part holds, its leading episodes included, when it is known: the
-   * bundled specials it takes are those inside it.
-   */
   absoluteStretch?: AbsoluteStretch
-  /**
-   * Where the part stands in Sonarr, the episode map's anchor. The first part's carries the season's leading episodes,
-   * as the specials Sonarr files them as.
-   */
   anchor: EpisodeAnchor
-  /**
-   * The titles the part's files of a multi-series release are matched by: the part's AniList titles, English and
-   * romaji, and Sonarr's titles for this season alone, as a title for every season names the whole series.
-   */
   titles: string[]
 }
 
-/**
- * How a split season shares its entry: the title's split seasons, and the Sonarr episodes of all of them,
- * the entry's span.
- */
 export interface SeasonSplit {
   seasons: number[]
   spanEpisodes: number
 }
 
-/** One Sonarr season of a title, laid out. */
 export interface SeasonLayout {
   season: number
-  /** The user's manual match of the season, when there is one. */
   match?: SeasonMatch
-  /** The season's AniList entry; null when the season has no match, which is assessed as unmatched. */
   entry: ChainEntry | null
-  /** The season's parts in order; none without an entry. */
   parts: LayoutPart[]
-  /** Set on a split season. */
   split?: SeasonSplit
-  /**
-   * The title's other Sonarr seasons with an entry, each with the AniList IDs of its parts, leaving out this season's
-   * own: the SeaDex entries a multi-season batch's other seasons list it in.
-   */
   otherSeasons: { season: number; ids: number[] }[]
 }
 
-/** Every season of a title laid out, and the Sonarr episodes they were laid out against. */
 export interface TitleLayout {
-  /** Every episode Sonarr lists for the series, specials included. */
   episodes: SonarrEpisode[]
-  /** Each season the library shows, in season order. */
   seasons: SeasonLayout[]
 }
 
 export interface TitleLayoutInput {
   item: LocalItem
-  /** The title's AniList entries in season order; empty when every season is matched manually. */
   chain: ChainEntry[]
-  /** The user's manual season matches, by Sonarr season. */
   matches?: ReadonlyMap<number, SeasonMatch>
 }
 
-/** How the automatic chain resolves one Sonarr season. */
 interface ResolvedSeason {
   entry: ChainEntry | undefined
   split?: SeasonSplit
@@ -108,10 +64,6 @@ const episodeCountOf = (local: LocalSeason): number => {
   return new Set((local.episode_numbers || []).filter(number => Number.isSafeInteger(number) && number > 0)).size
 }
 
-/**
- * Every episode Sonarr lists for the series. An item read without its episode list has those of the regular seasons
- * it shows, read as Sonarr's episodes without absolute numbers are, so numbered absolutely in order.
- */
 function sonarrEpisodes(item: LocalItem): SonarrEpisode[] {
   if (item.episodes) return item.episodes
   return seriesEpisodes(
@@ -125,47 +77,26 @@ function sonarrEpisodes(item: LocalItem): SonarrEpisode[] {
   )
 }
 
-/** One AniList entry of the chain as the alignment reads it. */
 interface ChainStep {
   part: ChainPart
-  /** The chain entry that holds the part. */
   entry: ChainEntry
-  /** AniList's episode count; null while AniList gives none. */
   count: number | null
-  /** Whether the chain groups the part with the one before it, as its title names it a later part of one season. */
   continues: boolean
 }
 
-/** What the alignment gives one Sonarr season: entries of the chain in order, or its share of one entry. */
 type AlignedSeason = { steps: ChainStep[] } | { split: ChainStep; seasons: number[] }
 
-/** A season explained exactly; one whose count is within `NEAR_EPISODES` of AniList's; and any other pairing. */
 const EXACT = 100
 const NEAR = 30
 const FAR = 10
-/** A season explained by its entries' count less its leading episodes, a little below an exact count. */
 const WITH_LEADING = 95
-/** Episodes a season may differ from AniList's count by and still read as the same season: a recap, a special. */
 const NEAR_EPISODES = 2
-/** The episodes of the longest entry TVDB may file wholly as specials, so it holds no season. */
 const SPECIALS_EPISODES = 6
 
 /**
- * Aligns the Sonarr seasons 1 to n, given their episode counts, with the chain's entries in order, and gives each
- * season what it is aligned with. Of all alignments that keep both in order, the one that explains most is kept:
- * - a season of exactly an entry's episodes, of the episodes of several entries in a row added up, or one of several
- *   seasons whose episodes add up to one entry's (a split season), each explained exactly;
- * - several entries in a row whose count is more than the season's by its leading episodes (`leading` gives how many
- *   Sonarr's absolute numbers show for a season and a count);
- * - a season within `NEAR_EPISODES` of an entry, or of the entries the chain groups as one season's parts, or whose
- *   count is unknown; and failing all of these, a season and an entry in turn.
- * An entry of at most `SPECIALS_EPISODES` episodes and under half the season's is skipped when that explains more:
- * TVDB files it as specials. A season is left without an entry when that explains more and the seasons after it use
- * up the chain, as when the chain has none for it; with entries to spare, the seasons take them in turn. The first
- * season always takes the first entry, which the title was looked up by.
- *
- * An entry longer than its season and the next together, yet no exact sum of seasons, is a continuous entry whose
- * split TVDB's seasons do not show: its season keeps it, and no later season is aligned.
+ * Of all alignments that keep seasons and entries in order, the one that explains most episode counts is kept: exact
+ * matches first (one entry, several added up, or one split across seasons), then counts within `NEAR_EPISODES`, then
+ * any pairing. Short entries TVDB files as specials may be skipped. The first season always takes the first entry.
  */
 function alignSeasons(
   counts: number[],
@@ -178,12 +109,10 @@ function alignSeasons(
   interface Plan {
     score: number
     season?: AlignedSeason
-    /** How many seasons the step takes, and the plan for what follows; absent at the end. */
     seasons?: number
     next?: Plan
   }
   const done: Plan = { score: 0 }
-  // An alignment that leaves a season without an entry and entries of the chain unused explains nothing.
   const refused: Plan = { score: Number.NEGATIVE_INFINITY }
   const memo = new Map<string, Plan>()
   const closeness = (season: number, anilist: number | null) =>
@@ -203,11 +132,9 @@ function alignSeasons(
     const options: Plan[] = []
     const offer = (score: number, taken: AlignedSeason | undefined, seasons: number, next: Plan) =>
       options.push({ score: score + next.score, ...(taken ? { season: taken } : {}), seasons, next })
-    // Between alignments that explain as much, the one that keeps the parts the chain groups together is kept.
     const keepsGroup = (after: number) => (steps[after]?.continues ? 0 : 1)
     const current = steps[step]
     if (current) {
-      // One entry for the season.
       const fit = closeness(count, current.count)
       const continuous =
         fit === FAR &&
@@ -220,7 +147,6 @@ function alignSeasons(
         1,
         continuous ? done : plan(season + 1, step + 1, skipped),
       )
-      // Several entries in a row for the season, their episodes added up as they are taken.
       let total = current.count
       let grouped = true
       for (let length = 2; step + length <= steps.length; length++) {
@@ -244,7 +170,6 @@ function alignSeasons(
             plan(season + 1, step + length, skipped),
           )
       }
-      // One entry split across several seasons, whose episodes add up to it exactly.
       if (current.count !== null) {
         let total = count
         for (let length = 2; count > 0 && season + length <= counts.length; length++) {
@@ -256,11 +181,9 @@ function alignSeasons(
           }
         }
       }
-      // An entry TVDB files as specials.
       if (season > 0 && current.count !== null && current.count <= SPECIALS_EPISODES && current.count * 2 < count)
         offer(0, undefined, 0, plan(season, step + 1, skipped))
     }
-    // A season the chain has no entry for.
     if (season > 0) offer(0, undefined, 1, plan(season + 1, step, true))
     const best = options.reduce((chosen, option) => (option.score > chosen.score ? option : chosen), options[0] ?? done)
     memo.set(key, best)
@@ -278,14 +201,6 @@ function alignSeasons(
   return aligned
 }
 
-/**
- * Which entry of the automatic chain a Sonarr season is, by aligning the seasons the library shows with the chain's
- * entries by episode count (`alignSeasons`): one entry split across several seasons (a split season), several
- * entries in one season, one entry per season, an entry TVDB files as specials left out, or no entry at all.
- * The seasons aligned are those the library shows from season 1 on without a gap (`unbroken`); a season after a gap
- * has none. A title that does not show season 1 is matched season by season. `count` gives a shown season's Sonarr
- * episodes, and `alignment` the unbroken seasons aligned with a chain.
- */
 function resolveSeason(
   shown: number[],
   unbroken: number[],
@@ -307,12 +222,10 @@ function resolveSeason(
     }
   }
   const [first] = aligned.steps
-  // A season of one whole chain entry is that entry as the chain gives it.
   const whole = entryParts(first.entry).length === aligned.steps.length && !first.continues
   return { entry: whole ? first.entry : partsEntry(season, aligned.steps) }
 }
 
-/** The entry of a season aligned with some of the chain's parts: those parts as one entry of the season. */
 function partsEntry(season: number, steps: ChainStep[]): ChainEntry {
   const [first] = steps
   const counts = steps.map(step => step.count)
@@ -329,11 +242,6 @@ function partsEntry(season: number, steps: ChainStep[]): ChainEntry {
   }
 }
 
-/**
- * The chain a title whose every season the user matched is laid out by: the matched entries in season order, when
- * resolving each season against them gives back its own match, so continuous entries keep their split seasons'
- * episode offsets. Unrelated manual entries never form a split, and give no chain.
- */
 function matchedChain(
   seasons: number[],
   resolve: (season: number, chain: ChainEntry[]) => ResolvedSeason,
@@ -352,12 +260,8 @@ function matchedChain(
 }
 
 /**
- * The leading episodes (see `GLOSSARY.md`) of a Sonarr season, as the specials Sonarr files them as, in Sonarr's
- * absolute order: AniList counts `anilistEpisodes` for the season, k more than the season's regular episodes `own`,
- * and Sonarr's absolute numbering puts k specials directly before the season's first episode. None when either does
- * not hold. A special without an absolute number is never a leading episode, and the library reader gives a special
- * none when the series' regular episodes do not carry Sonarr's own absolute numbers (`seriesEpisodes`).
- * `byAbsolute` gives the series' specials by their absolute numbers.
+ * The k specials Sonarr's absolute numbering puts directly before a season whose AniList count is k more than its
+ * regular episodes.
  */
 function leadingSpecials(
   byAbsolute: ReadonlyMap<number, SonarrEpisode>,
@@ -373,12 +277,7 @@ function leadingSpecials(
     : []
 }
 
-/**
- * The Sonarr episode numbers each part holds: each part takes its AniList count of the season's episodes, the first
- * without its `leading` episodes, which Sonarr files as specials, and the last part takes what is left, correcting
- * stale AniList totals. Without leading episodes, the episodes the Sonarr season is short of fall on the last part.
- * Unknown when Sonarr lists no episode of the season.
- */
+/** The last part takes what is left, correcting stale AniList totals. */
 function partEpisodes(own: number[], parts: ChainPart[], leading: number): (number[] | undefined)[] {
   if (!own.length) return parts.map(() => undefined)
   if (parts.length === 1) return [own]
@@ -391,20 +290,9 @@ function partEpisodes(own: number[], parts: ChainPart[], leading: number): (numb
   })
 }
 
-/**
- * Lays out every season the library shows of a title. Sonarr's episodes are read once, from the item's episode list
- * (`sonarrEpisodes`); the seasons the chain is aligned with are those the library shows.
- *
- * A season's entry is its chain entry (`resolveSeason`), or the user's manual match, which keeps a split season's
- * offset when it names the same single entry the chain splits. When every season is matched manually the chain is
- * built from the matches (`matchedChain`). A season with no entry is laid out with no parts.
- *
- * A split season's entry counts the episodes of every split season, so it has no leading episodes of its own.
- */
 export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutInput): TitleLayout {
   const episodes = sonarrEpisodes(item)
   const regular = regularEpisodes(episodes)
-  // Each season's own episodes in episode order: of Sonarr's season of specials, its specials.
   const bySeason = new Map<number, SonarrEpisode[]>()
   for (const episode of episodes) {
     if (episode.episode > 0) addToList(bySeason, episode.season, episode)
@@ -423,10 +311,8 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const shown = shownSeasons.filter(season => Number.isInteger(season) && season > 0)
   const unbroken = shown.filter((number, index) => number === index + 1)
   const count = (season: number) => ownEpisodes(season).length
-  // The leading episodes Sonarr's absolute numbers show for a regular season of an AniList count.
   const leadingOf = (season: number, anilistEpisodes: number) =>
     item.arr === 'Sonarr' ? leadingSpecials(specialsByAbsolute, ownEpisodes(season), anilistEpisodes).length : 0
-  // The unbroken seasons are aligned once with each chain they are resolved against, however many seasons are.
   const alignments = new Map<ChainEntry[], Map<number, AlignedSeason>>()
   const alignment = (entries: ChainEntry[]) =>
     getOrCreate(alignments, entries, () => alignSeasons(unbroken.map(count), entries, leadingOf))
@@ -455,7 +341,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
 
     const anilistParts = entryParts(entry)
     const seasonEpisodes = ownEpisodes(season)
-    // Only a regular Sonarr season has leading episodes: a movie or the specials of season 0 have no regular episodes.
     const own = item.arr === 'Sonarr' && season > 0 ? seasonEpisodes : []
     const leading = split
       ? []
@@ -477,7 +362,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const seasonTitles = (item.alternate_titles || [])
       .filter(alternate => alternate.season === season)
       .map(alternate => alternate.title)
-    // A share of a split season is anchored where its entry starts, at the first split season's first episode.
     const entryStart = split ? regular.findIndex(episode => episode.season === split.seasons[0]) + 1 : 0
     const parts = anilistParts.map((part, index): LayoutPart => {
       const partLeading = index === 0 ? leading : []

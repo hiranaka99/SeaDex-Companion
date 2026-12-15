@@ -1,5 +1,3 @@
-// Bulk cancellation against fake qBittorrent and SABnzbd HTTP clients: batched removal requests, bounded SABnzbd
-// concurrency with one confirming read, one ledger write, and per-download outcomes.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { qbEndpointId, sabEndpoint } from '../server/client-identity.js'
@@ -12,19 +10,13 @@ import { baseConfig, purgeTestDataDir, QB, SAB } from './support/download-fixtur
 import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
 
 interface FakeClients {
-  /** Torrents qBittorrent holds, by hash. */
   torrents: Map<string, { hash: string; state: string; progress: number; size: number }>
-  /** SABnzbd jobs, by nzo_id. */
   queue: Map<string, Record<string, unknown>>
   history: Map<string, Record<string, unknown>>
-  /** Every request after login, as `METHOD path?query` plus the form body when there is one. */
   requests: { method: string; url: URL; body: URLSearchParams }[]
-  /** SABnzbd delete requests running at once, and the most ever seen. */
   sabRunning: number
   sabPeak: number
-  /** nzo_ids SABnzbd accepts the delete for but keeps anyway. */
   sabKeeps: Set<string>
-  /** Hashes qBittorrent answers the delete for but keeps anyway. */
   qbFails?: boolean
 }
 
@@ -199,7 +191,6 @@ test('a bulk cancellation across both clients writes the ledger once and reports
   const torrents = Array.from({ length: 3 }, (_, index) => addTorrent(config, fake, index + 1))
   const [kept, ...nzbs] = Array.from({ length: 3 }, (_, index) => addNzb(config, fake, index + 1))
   fake.sabKeeps.add(kept.native_id)
-  // The first read records each download's phase; the cancellation's own write is what is counted.
   await collectDownloadProgress(config, downloadClients(config))
 
   const { result, writes } = await countLedgerWrites(() =>
@@ -272,7 +263,6 @@ test('a cancellation whose ledger write fails reports every removal as failed an
   const torrents = Array.from({ length: 2 }, (_, index) => addTorrent(config, fake, index + 1))
   const kept = addNzb(config, fake, 1)
   fake.sabKeeps.add(kept.native_id)
-  // The first read records each download's phase, so the cancellation's read has nothing to write.
   await collectDownloadProgress(config, downloadClients(config))
 
   const result = await withFailingLedgerWrites(() =>

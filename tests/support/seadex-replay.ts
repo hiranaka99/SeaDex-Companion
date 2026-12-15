@@ -10,47 +10,26 @@ import { releaseForbidden } from '../../shared/download-plan.js'
 import { groupKey, seasonParts, unavailableParts } from '../../shared/season-parts.js'
 import { listingViolations } from './listing-invariants.js'
 
-/**
- * One SeaDex entry of a season: its AniList ID, AniList's episode count and, for a multi-series release, its title, or
- * every title AniList gives it (English and romaji) as a scan reads them.
- */
 export interface ReplayPart {
   alid: number
-  /** Null while AniList gives no count, as for an entry still airing. */
   episodes: number | null
   title?: string
   titles?: string[]
 }
 
-/** A special of the title, which Sonarr files under season 0. */
 export interface ReplaySpecial {
-  /** Its episode number in season 0; by default the one after the special given before it. */
   episode?: number
   title?: string
-  /** `YYYY-MM-DD`, as Sonarr reports it. */
   air_date?: string
 }
 
-/** One of the title's Sonarr seasons, as TVDB cuts the title under the series' episode order. */
 export interface ReplaySeason {
   season: number
-  /**
-   * The regular episodes Sonarr has in the season. They are numbered from 1, and absolutely through the series in
-   * season order. With a saved Sonarr episode list, the season's episodes are read from it instead. Left out, the
-   * count is assumed from AniList's: the season has its parts' episodes.
-   */
   episodes?: number
-  /** Specials Sonarr files under season 0 for the season, in order. */
   specials?: ReplaySpecial[]
-  /**
-   * The season's SeaDex entries in order, by AniList ID, as the title's AniList chain has them. The replayed season
-   * needs them. On another season they let a multi-season batch be read against it, as a scan reads a release against
-   * the title's whole chain.
-   */
   parts?: ReplayPart[]
 }
 
-/** A season of the title's chain, as AniList's entries make it. */
 function chainSeason(season: number, parts: ReplayPart[]): ChainEntry {
   return {
     season,
@@ -68,16 +47,11 @@ function chainSeason(season: number, parts: ReplayPart[]): ChainEntry {
   }
 }
 
-/** The episodes of a library item, and the seasons whose episode count was assumed from AniList's. */
 interface ReplayLibrary {
   episodes: SonarrEpisode[]
   assumed: number[]
 }
 
-/**
- * The series' Sonarr episodes, built as the library reader builds them from Sonarr's episode list: from a saved list,
- * or else from each season's episode count and specials.
- */
 function replayEpisodes(seasons: ReplaySeason[], saved?: JsonObject[]): ReplayLibrary {
   if (saved) {
     const episodes = seriesEpisodes(saved)
@@ -111,14 +85,9 @@ function replayEpisodes(seasons: ReplaySeason[], saved?: JsonObject[]): ReplayLi
       })
     }
   }
-  // Without absolute numbers, the reader numbers the regular episodes absolutely in season and episode order.
   return { episodes: seriesEpisodes(listed), assumed }
 }
 
-/**
- * A Sonarr season holding each named group's files. A bare group holds the season, while `Group:1-51` holds
- * that stretch only. Multiple ranges for the same group contribute their union.
- */
 function heldSeason(episodes: SonarrEpisode[], season: number, own: string[], files?: LocalFile[]): LocalSeason {
   const numbers = episodes.filter(episode => episode.season === season).map(episode => episode.episode)
   const held = new Map<string, { group: string; episodes: Set<number> }>()
@@ -147,36 +116,16 @@ function heldSeason(episodes: SonarrEpisode[], season: number, own: string[], fi
 }
 
 export interface ReplayOptions {
-  /** The Sonarr season replayed; one of `seasons`, with its parts. */
   season: number
-  /** The title's Sonarr seasons: the replayed one and any others the series has. */
   seasons: ReplaySeason[]
-  /**
-   * A saved Sonarr episode list, the episode resources of its `/episode` answer for the series, in place of the
-   * seasons' episode counts and specials.
-   */
   sonarrEpisodes?: JsonObject[]
-  /** The series' episode order as Sonarr v5 names it (`official`, `dvd`…); absent is Sonarr v3, which reports none. */
   episodeOrder?: string
-  /** Release groups the library holds for every episode of the season, known by name; `Group:1-51` holds that stretch. */
   own?: string[]
-  /**
-   * Release groups whose listed files the library holds byte for byte: the files the season lists of the group's first
-   * listed release (its selected files, or its every video file when it is taken whole), on the season's episodes in
-   * file-name order, one file per episode.
-   */
   ownFiles?: string[]
   trackers?: TrackerMode
   title?: string
 }
 
-/**
- * Runs SeaDex catalog entries, as its API returns them (`items` with `expand.trs`), through the scan's catalog
- * reading and title assessment, for a one-title Sonarr library whose season holds every episode. The library item
- * has the series' Sonarr episodes, of every season given, and shows the replayed season.
- * Returns the season's result as a scan adds it, the listing rules it breaks, the library item, and the
- * seasons whose episode count was assumed from AniList's.
- */
 export async function replayCatalog(
   items: JsonObject[],
   options: ReplayOptions,
@@ -214,7 +163,6 @@ export async function replayCatalog(
     )
     return { result, item }
   }
-  // The files the season lists of each group's release are read from the season's listing, held by name alone.
   const listed = ownFiles.length ? assess([]).result.releases : []
   const releases = parts.flatMap(part => best.get(part.alid)?.releases || [])
   const files: LocalFile[] = ownFiles.flatMap(group => {
@@ -232,32 +180,16 @@ export async function replayCatalog(
 }
 
 export interface TitleReplayOptions {
-  /**
-   * AniList's chain for the title, as a scan fetches it: its seasons in order, each with its parts. Neither is tied to a
-   * Sonarr season; the season layout aligns them with the library's seasons, as a scan does.
-   */
   chain: ReplayPart[][]
-  /** The series' Sonarr episode list: the episode resources of Sonarr's `/episode` answer, or TVDB's through Sonarr. */
   sonarrEpisodes: JsonObject[]
-  /** The Sonarr seasons the library shows; by default every regular season with an episode aired by `now`. */
   shown?: number[]
-  /** The day the library is read on, which decides the seasons shown by default (`YYYY-MM-DD`; default today). */
   now?: string
-  /** The series' episode order as Sonarr v5 names it; absent is Sonarr v3, which reports none. */
   episodeOrder?: string
-  /** Groups held in each season shown. A range uses that season's own episode numbers. */
   own?: string[]
   trackers?: TrackerMode
   title?: string
 }
 
-/**
- * Runs SeaDex catalog entries through the scan's title assessment for a Sonarr title as the library reads it: every
- * season it shows, from its Sonarr episode list, against AniList's chain as a scan fetches it. Which AniList entries
- * each season takes is the season layout's to decide, so a replay of the whole title checks the alignment too.
- * Returns every season's result as a scan adds them, the listing rules they break, the library item and the
- * chain.
- */
 export async function replayTitle(
   items: JsonObject[],
   options: TitleReplayOptions,
@@ -303,21 +235,13 @@ export async function replayTitle(
 }
 
 export interface SplitReplayOptions {
-  /** The one SeaDex entry TVDB splits into several Sonarr seasons. */
   alid: number
-  /** Episode count of each split season, from season 1 on; together they make the entry's episode count. */
   seasons: number[]
-  /** Groups held in each split season. A range uses that season's own episode numbers. */
   own?: string[]
   trackers?: TrackerMode
   title?: string
 }
 
-/**
- * Runs one SeaDex entry through the scan's assessment as a title whose Sonarr seasons split it, and finishes the
- * results, linking the split seasons, as a scan does. The split seasons are the title's Sonarr seasons, their
- * episodes numbered in order. Returns every split season's result, the listing rules each breaks, and the library item.
- */
 export async function replaySplitCatalog(
   items: JsonObject[],
   options: SplitReplayOptions,
@@ -358,40 +282,27 @@ export async function replaySplitCatalog(
   }
 }
 
-/**
- * One way to replay a fixture: a season and the title's Sonarr seasons, the seasons TVDB splits one entry into, or a
- * whole title, AniList's chain against a saved Sonarr episode list. `sonarrEpisodes` names a saved Sonarr episode list
- * under `tests/fixtures/sonarr/`.
- */
 export type ReplayCase = { name: string } & (
   | (Omit<ReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes?: string })
   | { split: Pick<SplitReplayOptions, 'alid' | 'seasons'>; own?: string[]; trackers?: TrackerMode; title?: string }
   | (Omit<TitleReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes: string })
 )
 
-/** A saved SeaDex fixture under `tests/fixtures/seadex/`, what it holds, and the cases it is replayed in. */
 export interface FixtureCases {
-  /** The fixture's file name. */
   fixture: string
-  /** The day SeaDex's API returned the entries. */
   fetched: string
   about: string
-  /** Entries replayed under another AniList ID, as copies of a fixture entry. */
   copies?: { alid: number; from: number }[]
   cases: ReplayCase[]
 }
 
-/** `tests/fixtures/seadex/`, from this module in `dist/tests/support/`. */
 export const SEADEX_FIXTURES = new URL('../../../tests/fixtures/seadex/', import.meta.url)
-/** `tests/fixtures/sonarr/`, where saved Sonarr episode lists live. */
 export const SONARR_FIXTURES = new URL('../../../tests/fixtures/sonarr/', import.meta.url)
 
-/** Every saved SeaDex fixture and its replay cases, from `tests/fixtures/seadex/cases.json`. */
 export function seadexCases(): FixtureCases[] {
   return JSON.parse(readFileSync(new URL('cases.json', SEADEX_FIXTURES), 'utf8')) as FixtureCases[]
 }
 
-/** A fixture's SeaDex entries, with its copies under their own AniList IDs. */
 export function fixtureItems(fixture: FixtureCases): JsonObject[] {
   const items = JSON.parse(readFileSync(new URL(fixture.fixture, SEADEX_FIXTURES), 'utf8')).items as JsonObject[]
   const copies = (fixture.copies || []).map(copy => ({
@@ -401,17 +312,12 @@ export function fixtureItems(fixture: FixtureCases): JsonObject[] {
   return [...items, ...copies]
 }
 
-/** A saved Sonarr episode list under `tests/fixtures/sonarr/`: the episode resources of Sonarr's `/episode` answer. */
 export function sonarrEpisodeList(file: string): JsonObject[] {
   const saved: unknown = JSON.parse(readFileSync(new URL(file, SONARR_FIXTURES), 'utf8'))
   if (!Array.isArray(saved)) throw new Error(`${file} holds no list of Sonarr episodes`)
   return saved as JsonObject[]
 }
 
-/**
- * Replays one case of a fixture. Returns every season's result, the listing rules they break, and the Sonarr seasons
- * whose episode count the case leaves to AniList's.
- */
 export async function replayFixtureCase(
   fixture: FixtureCases,
   replay: ReplayCase,
@@ -442,7 +348,6 @@ export async function replayFixtureCase(
   return { results: [result], violations, assumed }
 }
 
-/** Replays the case `name` of the fixture `file` in `cases.json`. */
 export async function replayCase(
   file: string,
   name: string,
@@ -453,13 +358,7 @@ export async function replayCase(
   return replayFixtureCase(fixture, replay)
 }
 
-/**
- * The lines a listing gives a season's parts: each unavailable part with its reason, the parts outside the release
- * preferences last, then each settled part, the unnamed one as `Season`. A split season's part with no releases in its
- * scope reads as one SeaDex lists none for.
- */
 export function partListing(result: ResultItem): string[] {
-  // The release details say it the same way (`partUnavailable` in frontend/src/season-summary.ts).
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
     LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
   return [
@@ -470,11 +369,6 @@ export function partListing(result: ResultItem): string[] {
   ]
 }
 
-/**
- * The listing of replayed results, one line per season and per release, as `<fixture>.listing.txt` records it:
- * status and best group, unavailable and settled parts, and each release's kind, files, size, torrents, target,
- * ownership, exclusion, whole release and bundled specials.
- */
 export function listingText(results: ResultItem[]): string {
   const lines: string[] = []
   for (const result of results) {
@@ -508,7 +402,6 @@ export function listingText(results: ResultItem[]): string {
   return lines.join('\n')
 }
 
-/** Every case of a fixture replayed, with the listing rules any case breaks. */
 export async function fixtureListing(fixture: FixtureCases): Promise<string> {
   const sections: string[] = []
   for (const replay of fixture.cases) {

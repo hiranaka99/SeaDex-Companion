@@ -9,7 +9,6 @@ const input: ArrWriteInput = { items: [], outOfScope: [], results: [], sourceErr
 
 const sonarr = { id: 'sonarr', kind: 'sonarr', arr: 'Sonarr', name: 'Sonarr 4K', key: 'secret' } as ArrInstance
 
-/** A promise the test settles by hand. */
 function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>(done => {

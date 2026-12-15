@@ -11,7 +11,6 @@ const KEYBOARD_STEP = 16
 
 const clamp = (width: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))
 
-/** Sidebar preferences are a convenience: a browser that blocks storage simply starts from the defaults. */
 function readPreference(key: string): string | null {
   try {
     return localStorage.getItem(key)
@@ -33,11 +32,6 @@ function readWidth(): number {
   return Number.isFinite(value) && value >= SIDEBAR_MIN && value <= SIDEBAR_MAX ? value : SIDEBAR_DEFAULT
 }
 
-/**
- * Collapsed state and width of the sidebar, with the pointer and keyboard handlers of its resize handle.
- * `shellRef` goes on the element whose `--sidebar` variable sizes the sidebar: a drag moves that variable directly
- * and updates the state only on release, so the app does not re-render on every pointer move.
- */
 export function useSidebar() {
   const [collapsed, setCollapsed] = useState(() => readPreference(COLLAPSED_KEY) === '1')
   const [expandedWidth, setExpandedWidth] = useState(readWidth)
@@ -73,7 +67,6 @@ export function useSidebar() {
       /* capture may already be gone */
     }
     document.documentElement.classList.remove('sidebar-resizing')
-    // The width is saved once the drag ends, not on every pointer move.
     savePreference(WIDTH_KEY, String(current.width))
     setExpandedWidth(current.width)
     setSidebarDragging(false)

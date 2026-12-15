@@ -1,39 +1,24 @@
-// The title file manifests the browser holds: each library title's complete file lists, which Release details inspect,
-// fetched on demand and kept for the results revision the library shows. A new revision forgets them all, so a
-// manifest is never shown with results it was not read with; the server's ETag then answers a title asked for again.
-
 import type { Release as FullRelease, ReleaseFiles, SeasonFiles, TitleFiles } from '../../shared/contracts.js'
 import { errorMessage } from '../../shared/errors.js'
 import { getTitleFiles } from './api.js'
 import type { Release, ResultItem } from './types.js'
 
-/** What waits on a title manifest: on its way, failed, or in with what was read from it. */
 export type Loadable<T> = { state: 'loading' } | { state: 'failed'; error: string } | ({ state: 'ready' } & T)
 
-/** The one loading state, so a view still waiting is the very object it was. */
 export const LOADING: { state: 'loading' } = Object.freeze({ state: 'loading' })
 
-/** A title's manifest for the results shown: on its way, held, or failed. */
 export type TitleFilesState = Loadable<{ files: TitleFiles }>
 
 export interface TitleFilesCache {
-  /** The results revision the library shows. A different one forgets every manifest and stops every request. */
   setRevision(revision: string | undefined): void
-  /** The title's manifest for the results shown; undefined until it is asked for. The same object until it changes. */
   get(libraryKey: string): TitleFilesState | undefined
-  /** Asks for the title's manifest, unless it is held, on its way, or failed. */
   load(libraryKey: string): void
-  /** Asks again for a manifest whose request failed. */
   retry(libraryKey: string): void
   subscribe(listener: () => void): () => void
 }
 
 type Fetch = (libraryKey: string, signal: AbortSignal) => Promise<TitleFiles>
 
-/**
- * A manifest cache over `fetchFiles`. Each title is asked for at most once at a time per revision, and an answer that
- * arrives after the revision moved on is dropped.
- */
 export function createTitleFilesCache(fetchFiles: Fetch): TitleFilesCache {
   let revision: string | undefined
   let states = new Map<string, TitleFilesState>()
@@ -85,34 +70,22 @@ export function createTitleFilesCache(fetchFiles: Fetch): TitleFilesCache {
   }
 }
 
-/** The browser's manifests, kept for the results revision `useLibraryData` shows. */
 export const titleFiles = createTitleFilesCache((libraryKey, signal) => getTitleFiles(libraryKey, signal))
 
-/**
- * The library titles of these seasons, each once, whose manifests their Release details read. A result saved before
- * results named their library title has none: the library results name every file of its releases.
- */
 export const titleKeysOf = (seasons: readonly Pick<ResultItem, 'library_key'>[]): string[] => [
   ...new Set(seasons.flatMap(season => season.library_key ?? [])),
 ]
 
-/** A title manifest's seasons by result key, worked out once per manifest. */
 const manifestSeasons = new WeakMap<TitleFiles, Map<string, SeasonFiles>>()
 
-/** The manifest's file lists of a season result, by its key. */
 export function seasonFilesOf(files: TitleFiles, key: string): SeasonFiles | undefined {
   let seasons = manifestSeasons.get(files)
   if (!seasons) manifestSeasons.set(files, (seasons = new Map(files.seasons.map(season => [season.key, season]))))
   return seasons.get(key)
 }
 
-/** Each release with the file lists of each manifest entry it was given, so it is the same object every time. */
 const inspected = new WeakMap<Release, WeakMap<ReleaseFiles, FullRelease>>()
 
-/**
- * The release as Release details inspect it: with the complete file lists its title manifest gives it, in place of
- * the summaries the library results carry.
- */
 export function inspectedRelease(rel: Release, entry: ReleaseFiles): FullRelease {
   let byEntry = inspected.get(rel)
   if (!byEntry) inspected.set(rel, (byEntry = new WeakMap()))

@@ -79,7 +79,6 @@ test('continuous mappings accept a verified season-specific torrent without requ
     2,
   )
   assert.equal(result.status, 'upgrade')
-  // Its files are the split season's 21 episodes and nothing else, so the season takes the torrent whole.
   assert.equal(result.releases[0].selected_files, undefined)
   assert.equal(result.releases[0].target, true)
 })

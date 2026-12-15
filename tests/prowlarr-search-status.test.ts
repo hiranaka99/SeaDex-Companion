@@ -12,7 +12,6 @@ const PROWLARR: Config = {
 }
 const STATUS = { eligible_sources: 12, pending_sources: 4, usenet_indexers: 2 }
 
-/** Answers every search-status request with `STATUS` and counts them. */
 async function withSearchStatusRoute(run: (requests: () => number) => Promise<void>) {
   const originalFetch = globalThis.fetch
   let requests = 0

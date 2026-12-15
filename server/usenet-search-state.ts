@@ -1,9 +1,3 @@
-// What a stored search record says about its source: its state and freshness, and the availability row built
-// from it. Everything here is pure. Whatever only the running process knows (pauses, usage limits, why an
-// indexer was silent) is handed in by `server/usenet-search.ts`.
-//
-// A row names candidates by their entry IDs and never carries a download reference.
-
 import type {
   UsenetCandidate,
   UsenetFailureCode,
@@ -14,15 +8,11 @@ import type { PeekedCandidate, PeekedRecord } from './usenet-search-store.js'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
-/** How long a stored result stands before the source is searched again. */
 const PROVEN_FRESH_MS = 30 * DAY
 const CANDIDATES_FRESH_MS = 7 * DAY
-/** Consecutive absences back off: a release missing for weeks is unlikely to be posted within the day. */
 const ABSENT_FRESH_STEPS_MS = [DAY, 3 * DAY, 7 * DAY, 30 * DAY]
-/** An indexer that failed is not asked again sooner than this, whatever its pause. */
 export const RETRY_MIN_MS = MINUTE
 
-/** What a failed NZB fetch says about its indexer, after the indexer's name. */
 const FETCH_FAILURE: Record<UsenetFailureCode, string> = {
   rate_limited: 'is limiting NZB downloads for now',
   unauthorized: 'refused the NZB download; check the indexer in Prowlarr',
@@ -35,19 +25,13 @@ const FETCH_FAILURE: Record<UsenetFailureCode, string> = {
 
 export type SearchState = 'available' | 'unverified' | 'no_match' | 'lookup_failed' | 'not_checked'
 
-/** What a stored record says about its source at one moment. It names candidates and never carries their references. */
 export interface SearchRecordState {
   state: SearchState
-  /** The proven candidate of an available source, and how its NZB proved it. */
   entry_id?: string
   proof?: UsenetProof
-  /** Whom a failed lookup waits for. `code` is known when it was an NZB fetch that failed. */
   failed?: { indexer_id: number; indexer: string; code?: UsenetFailureCode; retry_at: number }
-  /** Epoch ms until which the stored result stands; 0 without a record. */
   fresh_until: number
-  /** A search is due: the result aged out, or an enabled indexer has still to answer and may be asked. */
   stale: boolean
-  /** IDs of the enabled indexers a search has to ask: all once the result aged out, otherwise those due. */
   ask: number[]
 }
 
@@ -55,10 +39,6 @@ export type Standing = 'proven' | 'graded' | 'blocked' | 'unchecked' | 'rejected
 
 const SENT_AUTOMATICALLY: ReadonlySet<UsenetProof> = new Set<UsenetProof>(['exact', 'near_exact'])
 
-/**
- * How a stored candidate counts right now. `graded`: its NZB was read and is no proof, or cannot be read at
- * all, which is the post's fault. `blocked`: its indexer could not send it, and may be asked again later.
- */
 export function standing(candidate: PeekedCandidate, now: number): Standing {
   if (candidate.rejected) return 'rejected'
   const check = candidate.check
@@ -68,11 +48,9 @@ export function standing(candidate: PeekedCandidate, now: number): Standing {
   return check.unavailable.code === 'invalid_response' ? 'graded' : 'blocked'
 }
 
-/** When a candidate's NZB was graded; 0 when it never was. */
 const gradedAt = (candidate: PeekedCandidate): number =>
   candidate.check && !candidate.check.unavailable ? candidate.check.at : 0
 
-/** When a record's source was last searched or one of its NZBs graded, whichever is later. */
 export const lastCheckedAt = (record: PeekedRecord): number =>
   Math.max(record.searched_at, ...record.candidates.map(gradedAt))
 
@@ -140,7 +118,6 @@ export function searchRecordState(
     ...everyone.filter(id => !asked.has(id)),
     ...(now >= retryAt ? unanswered.map(indexer => indexer.id) : []),
   ]
-  // A failed lookup without candidates ages by its retry time, and then only the silent indexers are asked.
   const old = now >= aged && !(state === 'lookup_failed' && !record.candidates.length)
   return {
     state,
@@ -159,7 +136,6 @@ function isoTime(time: number): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
-/** A stored candidate for the browser: what was learned about it, and never its download reference. */
 function publicCandidate(candidate: PeekedCandidate, now: number): UsenetCandidate {
   const check = candidate.check
   const graded = check && !check.unavailable ? check : undefined
@@ -184,7 +160,6 @@ function publicCandidate(candidate: PeekedCandidate, now: number): UsenetCandida
   }
 }
 
-/** A checked candidate as the row the planner sends. */
 export function matchAvailability(sourceId: string, candidate: PeekedCandidate): UsenetHashAvailability {
   return {
     hash: sourceId,
@@ -193,7 +168,6 @@ export function matchAvailability(sourceId: string, candidate: PeekedCandidate):
     entry_id: candidate.entry_id,
     title: candidate.title,
     ...(candidate.size !== null ? { total_bytes: candidate.size } : {}),
-    // An NZB names the posted files, PAR2 sets included; that is no complete source manifest.
     files_known: false,
     ...(candidate.files !== undefined ? { file_count: candidate.files } : {}),
     ...(candidate.check ? { proof: candidate.check.proof } : {}),
@@ -228,7 +202,6 @@ function noMatchText(record: PeekedRecord, now: number): string {
     : `Prowlarr found ${found}, but none could be shown to be this release.`
 }
 
-/** Whom a failed lookup waits for, and why as far as the running process remembers. */
 function failedText(
   failed: NonNullable<SearchRecordState['failed']>,
   remembered: { code: UsenetFailureCode; message: string } | undefined,
@@ -239,18 +212,11 @@ function failedText(
   return { code: remembered.code, message: named ? remembered.message : `${failed.indexer}: ${remembered.message}` }
 }
 
-/** What the running process knows beside a record, for the row built from it. */
 export interface RecordRowContext {
-  /** Why none of the unchecked candidates of an `unverified` source can be fetched right now. */
   waiting?: string
-  /** Why the indexer a failed lookup waits for did not answer its latest search. */
   silent?: { code: UsenetFailureCode; message: string }
 }
 
-/**
- * A record whose state is not `not_checked`, as an availability row: the proven candidate of an available
- * source, otherwise the state with every candidate for the user to judge.
- */
 export function recordAvailability(
   record: PeekedRecord,
   derived: SearchRecordState,

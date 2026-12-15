@@ -1,8 +1,4 @@
-// Plan-acceptance flow regressions: modes, dedup, conflicts, intent-before-mutation,
-// ambiguous SABnzbd handling, progress phases, and ownership-only cancellation.
-// Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
 import assert from 'node:assert/strict'
-// static imports continue below
 import { test } from 'node:test'
 import { bumpGeneration, currentGeneration } from '../server/config-generation.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -628,7 +624,6 @@ for (const [kind, path] of [
     try {
       const config = baseConfig()
       const waiting = putTorrentPlan(kind, 'show-1')
-      // The send passes the first busy check, then waits for its body while a bulk job takes the operation slot.
       const body = new PassThrough()
       const request = body as unknown as IncomingMessage
       request.method = 'POST'

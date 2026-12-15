@@ -20,23 +20,12 @@ import type { OriginRequest, RequestFailure } from './indexer-http.js'
 import { failedLookup, fetchProviderNzb } from './usenet-provider-types.js'
 import type { ProviderLookup, ProviderSettings, UsenetMatch, UsenetSourceFile } from './usenet-provider-types.js'
 
-/**
- * AnimeTosho hash lookups carry per-file hashes and media info (observed up to
- * ~45 KB per file), so complete batches routinely exceed the generic cap.
- */
 export const ANIMETOSHO_LOOKUP_MAX_BYTES = 16 * 1024 * 1024
-/** AnimeTosho entry ids are numeric and never interpolated raw into a URL. */
 export const ANIMETOSHO_ENTRY_PATTERN = /^[0-9]+$/
 
 const PROVIDER: UsenetProvider = 'animetosho'
-/** How long an entry without an NZB is still expected to gain one. */
 export const ANIMETOSHO_PROCESSING_WINDOW_MS = 48 * 60 * 60_000
 
-/**
- * An entry without an NZB is pending only while AnimeTosho says so or while it
- * is recent. An entry without a usable timestamp keeps the conservative
- * "processing" reading.
- */
 function isStillProcessing(entry: Record<string, unknown>): boolean {
   if (entry.status === 'processing') return true
   const seconds = typeof entry.timestamp === 'number' ? entry.timestamp : Number.NaN
@@ -55,12 +44,10 @@ function sourceFile(value: unknown): UsenetSourceFile {
   return { name, size: size ?? Number.NaN }
 }
 
-/** A lookup-bounded GET on AnimeTosho's configured origin. */
 function lookupRequest(settings: ProviderSettings, path: string, accept: string): OriginRequest {
   return { baseUrl: settings.baseUrl, path, accept, timeoutMs: LOOKUP_TIMEOUT_MS, signal: settings.signal }
 }
 
-/** A lookup or probe that never got a usable answer. */
 function lookupFailure(error: unknown, settings: ProviderSettings): RequestFailure {
   return transportFailure(
     error,
@@ -140,8 +127,6 @@ export async function lookupAnimeTosho(
   const files = Array.isArray(entry.files) ? entry.files.map(sourceFile) : undefined
   const fileCount = safeByteSize(entry.num_files)
   const filesComplete = files !== undefined && fileCount === files.length && files.length > 0 && files.every(usableFile)
-  // A usable NZB reference is what makes an entry downloadable; unrelated DDL
-  // processing (`status`) is not required to be complete.
   const match: UsenetMatch = {
     provider: PROVIDER,
     entry_id: id,
@@ -156,11 +141,6 @@ export async function lookupAnimeTosho(
   return { kind: 'match', match }
 }
 
-/**
- * Fetch the validated NZB of a matched entry. The URL is derived from the
- * entry id on the configured origin, so a provider-supplied absolute URL is
- * structurally impossible to fetch.
- */
 export async function fetchAnimeToshoNzb(
   settings: ProviderSettings,
   match: UsenetMatch,
@@ -170,7 +150,6 @@ export async function fetchAnimeToshoNzb(
   return await fetchProviderNzb(settings, `/nzb/${encodeURIComponent(match.entry_id)}`, 'AnimeTosho', fetchImpl)
 }
 
-/** Unauthenticated capabilities probe: proves the endpoint answers with Newznab-style XML. */
 export async function testAnimeTosho(settings: ProviderSettings, fetchImpl: typeof fetch): Promise<void> {
   let response: Response
   try {

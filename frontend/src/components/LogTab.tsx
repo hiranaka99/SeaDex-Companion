@@ -45,7 +45,6 @@ function Highlight({ text, search }: { text: string; search: string }) {
   )
 }
 
-/** Entries keep their object across refreshes, so a row re-renders only when it is new, grows, or the search changes. */
 const LogRow = memo(function LogRow({ entry, search }: { entry: LogEntry; search: string }) {
   if (!entry.timestamp)
     return (
@@ -112,8 +111,6 @@ function LogTab({ active }: Props) {
 
   useEffect(() => {
     if (!active) return
-    // New lines arrive over the event stream while it is connected; otherwise the log is polled. After the first read,
-    // a background tab polls nothing and leaves no timer waiting; showing it reads at once.
     const polling = logPoll(LOG_LIMIT, {
       streaming: setStreaming,
       lines: next => {
@@ -130,25 +127,20 @@ function LogTab({ active }: Props) {
   }, [active, retry])
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
-  // Entries the last refresh already had come back as the same objects, so their memoized rows skip re-rendering.
   const parsed = useRef<LogEntry[]>([])
   const entries = useMemo(() => (parsed.current = parseLogEntries(lines, parsed.current)), [lines])
   const counts = useMemo(() => countLevels(entries), [entries])
   const levelCount: Record<LogFilter, number> = { all: counts.all, warn: counts.warn, error: counts.errors }
-  // The field echoes each keystroke at once; filtering and highlighting the rows follow in an interruptible render.
   const shownSearch = useDeferredValue(search)
   const visible = useMemo(() => filterEntries(entries, filter, shownSearch), [entries, filter, shownSearch])
   const unseen = following ? 0 : entriesSince(entries, seenKey.current)
   const searching = search.trim().length > 0
 
-  // The source may roll over at 500 lines without changing its length.
   useLayoutEffect(() => {
     if (!following) return
     seenKey.current = entries.length ? entries[entries.length - 1].key : null
     autoScroll()
   }, [entries, filter, shownSearch, following])
-  // Reflow (rotation, a collapsing sidebar) changes the height without the reader scrolling, and rows can settle
-  // their height after the pin (older rows skip rendering off screen); watching the output re-pins in both cases.
   const observer = useRef<ResizeObserver | null>(null)
   const output = useRef<HTMLPreElement | null>(null)
   useEffect(() => {
@@ -170,7 +162,6 @@ function LogTab({ active }: Props) {
     output.current = node
     if (node) observer.current?.observe(node)
   }, [])
-  // Pausing or resuming the follow re-renders this page; the rows stay the same elements, so React skips them.
   const rows = useMemo(
     () =>
       visible.map((entry, index) => {
@@ -450,5 +441,4 @@ function LogTab({ active }: Props) {
   )
 }
 
-/** Re-renders only when its props change, not whenever the app shell around it does. */
 export default memo(LogTab)

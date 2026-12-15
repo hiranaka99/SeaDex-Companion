@@ -4,14 +4,12 @@ export interface RouteContext {
   request: IncomingMessage
   response: ServerResponse
   url: URL
-  /** Capture groups of a pattern route. */
   params: string[]
 }
 
 export interface Route {
   method: string
   path: string | RegExp
-  /** Public routes answer without a session; every other route requires one. */
   access: 'public' | 'session'
   handle(context: RouteContext): Promise<void> | void
 }
@@ -27,19 +25,13 @@ export function route(
 
 export interface RouteMatch {
   route: Route
-  /** Capture groups of a pattern route. */
   params: string[]
 }
 
 export interface RouteTable {
-  /** The first route registered for the method and path, with any pattern captures. */
   match(method: string, path: string): RouteMatch | null
 }
 
-/**
- * Indexes fixed paths by method and path, so only pattern routes are tried one by one. Where a fixed path and
- * a pattern both answer a request, the one registered first wins.
- */
 export function routeTable(routes: Route[]): RouteTable {
   const fixed = new Map<string, { route: Route; order: number }>()
   const patterns: { route: Route; path: RegExp; order: number }[] = []
@@ -65,7 +57,6 @@ export function routeTable(routes: Route[]): RouteTable {
   }
 }
 
-/** The key a fixed-path route is indexed under. */
 function routeKey(method: string, path: string): string {
   return `${method} ${path}`
 }

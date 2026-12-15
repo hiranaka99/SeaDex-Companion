@@ -5,13 +5,7 @@ import {
   parseTimestamp,
 } from '../../shared/datetime-format.js'
 
-/**
- * App-wide display format for timestamps. Seeded from the saved configuration
- * when it loads and refreshed on every save; components call displayDateTime()
- * instead of formatting raw server strings.
- */
 let activeFormat = DEFAULT_DATETIME_FORMAT
-/** The active format without seconds, worked out once whenever the format is set. */
 let activeMinuteFormat = minuteFormat(DEFAULT_DATETIME_FORMAT)
 
 function minuteFormat(format: string): string {
@@ -27,19 +21,16 @@ export function currentDateTimeFormat(): string {
   return activeFormat
 }
 
-/** Renders stored timestamps in the configured format; non-timestamp text passes through. */
 export function displayDateTime(value: string | null | undefined): string {
   const date = parseTimestamp(value)
   return date ? formatDateTime(date, activeFormat) : (value ?? '')
 }
 
-/** The configured format without seconds, for timestamps where minute precision is all a person needs. */
 export function displayDateTimeMinutes(value: string | null | undefined): string {
   const date = parseTimestamp(value)
   return date ? formatDateTime(date, activeMinuteFormat) : (value ?? '')
 }
 
-/** "5 min ago", "3 h ago", "2 days ago"; falls back to the configured format beyond a week. */
 export function displayTimeAgo(value: string | null | undefined, now = Date.now()): string {
   const date = parseTimestamp(value)
   if (!date) return value ?? ''

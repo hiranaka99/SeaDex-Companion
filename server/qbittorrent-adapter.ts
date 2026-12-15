@@ -34,7 +34,6 @@ const DOWNLOADING_STATES: Record<string, true> = {
 const PAUSED_DOWNLOAD_STATES: Record<string, true> = { pausedDL: true, stoppedDL: true }
 const VERIFYING_STATES: Record<string, true> = { checkingDL: true, checkingUP: true, checking: true }
 const ERROR_STATES: Record<string, true> = { error: true, missingFiles: true }
-/** A finished torrent still sharing: forced seeding counts as seeding too. */
 const SEEDING_STATES: Record<string, true> = { uploading: true, stalledUP: true, forcedUP: true }
 
 function qbCapabilities(state: string, progress: number): DownloadCapabilities {
@@ -72,15 +71,10 @@ function liveTorrent(torrent: JsonObject): LiveJob {
     total_size: size,
     speed: Number(torrent.dlspeed || 0),
     capabilities: qbCapabilities(state, progress),
-    // qBittorrent pauses and resumes a torrent in any state it holds it in.
     active: true,
   }
 }
 
-/**
- * Deletes torrents with one request per file-deletion flag, both at once. Every torrent of a request shares its
- * outcome; a native ID that is not an info hash fails on its own without being sent.
- */
 async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<RemovalOutcome[]> {
   const outcomes: RemovalOutcome[] = []
   const groups = new Map<boolean, { hashes: string[]; indexes: number[] }>()
@@ -108,7 +102,6 @@ async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<R
   return outcomes
 }
 
-/** Free space per qBittorrent save path; categories sharing a path share one check. */
 async function torrentDiskChecks(config: Config, units: TorrentUnit[]): Promise<DiskSpaceCheck[]> {
   const categories = [...new Set(units.map(unit => unit.category))]
   const grouped = new Map<string, { check: DiskSpaceCheck; unsized: number }>()
@@ -142,7 +135,6 @@ async function torrentDiskChecks(config: Config, units: TorrentUnit[]): Promise<
   }))
 }
 
-/** Free space per configured qBittorrent destination, deduplicated across categories sharing one path. */
 async function torrentFreeSpace(
   config: Config,
   endpointId: string,
@@ -195,7 +187,6 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       return { jobs: new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)])), complete: true }
     },
     async presence(records, sources) {
-      // Only the wanted torrents are asked about, so a client seeding thousands does not send its whole list.
       const wanted = [
         ...sources,
         ...records.filter(record => record.protocol === 'torrent' && record.native_id).map(record => record.native_id),
@@ -210,7 +201,6 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
     planUnits: (rows, review) => planTorrentUnits(config, identity, rows, review.blocks),
     recordFields: unit => (unit.whole_source ? {} : { scope: unit.send.requestedPaths }),
     async submit(unit, ownership) {
-      // A torrent the app already added for other files gets the rest switched on, never added twice.
       if (unit.send.widen) {
         await qbEnableTorrentFiles(config, unit.source_hash, unit.send.widen.addPaths)
         ownership.accepted([unit.source_hash])
@@ -218,7 +208,6 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       }
       await qbAddTorrent(
         config,
-        // A private tracker's torrent is added from the .torrent file found through Prowlarr.
         unit.send.torrentFile
           ? { hash: unit.source_hash, file: unit.send.torrentFile }
           : `magnet:?xt=urn:btih:${unit.source_hash}`,

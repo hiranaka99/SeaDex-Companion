@@ -35,7 +35,6 @@ import { seasonPart } from '../shared/season-parts.js'
 import { selectedEpisodes } from '../shared/download-plan.js'
 import { wholeRelease } from '../shared/split-season.js'
 
-/** A plan failed acceptance validation; the status is the HTTP status the route reports. */
 export class PlanRejected extends HttpError {
   constructor(status: number, message: string) {
     super(status, message, { ok: false })
@@ -70,13 +69,11 @@ export interface AcknowledgeFlags {
 const unitLabel = (unit: { labels: string[]; source_hash: string }): string =>
   unit.labels.join(' / ') || unit.source_hash
 
-/** The library card a unit belongs to, saved with its record so progress stays readable after rescans. */
 function cardFor(unit: SubmissionUnit, resultsByKey: Map<string, ResultItem>) {
   const first = unit.selections[0]
   const result = first && resultsByKey.get(first.key)
   const listed = result?.releases[first.release]
   if (!result || !listed) return undefined
-  // A whole-release send downloads the release on every split season, not the card's season files.
   const release = unit.whole_release ? wholeRelease(listed) : listed
   return {
     title: result.title || result.key,
@@ -88,7 +85,6 @@ function cardFor(unit: SubmissionUnit, resultsByKey: Map<string, ResultItem>) {
   }
 }
 
-/** The library seasons a source is downloaded for, so its import can be confirmed against later scans. */
 function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
   const selections = [...unit.selections, ...(unit.links ?? [])]
   const targets = new Map<string, LibraryTarget>()
@@ -96,7 +92,6 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
     const result = resultsById.get(selection.key)
     const release = result?.releases?.[selection.release]
     if (!result?.library_key || !release) continue
-    // Kept so a later size mismatch can be told apart from files the library already held; left out when unknown.
     const localSize = seasonPart(result, release.part)?.localSize
     const choice = release.episode_selection
     const episodes = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))
@@ -113,12 +108,6 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
   return [...targets.values()]
 }
 
-/**
- * Accepts an expiring review plan: re-runs the full preflight against live state,
- * re-validates generation and acknowledgements, then submits each surviving unit with
- * an intent record written before any client mutation. Blocked review rows become
- * per-row failures; the rest still submit.
- */
 export async function acceptDownloadPlan(
   config: Config,
   plan: StoredPlan,
@@ -129,16 +118,13 @@ export async function acceptDownloadPlan(
   if (plan.config_generation !== currentGeneration()) {
     throw new PlanRejected(409, 'Settings changed after this review. Re-run the review before submitting.')
   }
-  // Plans pin only the selections the review could resolve; a fully blocked review has nothing to send.
   if (!plan.selections.length)
     throw new PlanRejected(
       409,
       'Nothing in this review can be sent. Re-run the review after resolving the blocked releases.',
     )
 
-  // A plan the live state no longer supports is rejected the same way as any other stale review. Its review's kind
-  // applies, however many of its rows remain. Accepting reads stored Prowlarr results only, also for a single
-  // release: it never costs a search or an NZB fetch.
+  // Accepting reads stored Prowlarr results only: it never costs a search or an NZB fetch.
   const { review, units } = await planDownloads(config, plan.selections, {
     results,
     clients,
@@ -163,7 +149,6 @@ export async function acceptDownloadPlan(
     )
   }
 
-  // Every requested row remains a job target, including rows blocked by the live review.
   const targets = plan.selections
   const targetByRow = new Map(targets.map(target => [rowKey(target), target]))
   const blockedRows = new Set(review.blocked.map(rowKey))
@@ -239,17 +224,10 @@ export async function acceptDownloadPlan(
   return { job, completion }
 }
 
-/**
- * Sends the units of one job: the torrent and Usenet units as two streams side by side, each holding at most its
- * client's `SUBMISSION_LIMITS` sends at once, in the order given. A unit that throws means ownership could not be
- * persisted: no further unit of either stream is started, the sends already running settle and report, and then the
- * first such error is thrown. The units never started stay pending, for the finish to report as unsettled.
- */
 async function sendConcurrently(
   units: readonly SubmissionUnit[],
   send: (unit: SubmissionUnit) => Promise<void>,
 ): Promise<void> {
-  // Set by the first unit that throws; read by every worker before it starts another unit.
   const stop: { error?: unknown; stopped: boolean } = { stopped: false }
   const stream = (queue: SubmissionUnit[], limit: number) =>
     forEachBounded(
@@ -276,10 +254,8 @@ async function sendConcurrently(
 }
 
 /**
- * Sends one unit. The intent record is durable before the client is asked, so a crash or an
- * unanswered request leaves an unconfirmed record rather than an untracked download. A failed
- * ledger write after acceptance stops the whole job: nothing further may be sent blind. The job
- * records the accepted unit in memory and writes it with the next flush or the finish.
+ * The intent record is durable before the client is asked, so a crash leaves an unconfirmed record rather than an
+ * untracked download. A failed ledger write after acceptance stops the whole job: nothing further may be sent blind.
  */
 async function submitUnit(
   client: DownloadClientAdapter,
@@ -348,10 +324,6 @@ async function submitUnit(
   }
 }
 
-/**
- * Switches on more files of a torrent the app already added. Its record grows once the client took the change; a
- * refused change leaves the record as it was.
- */
 async function widenUnit(
   client: DownloadClientAdapter,
   jobId: string,
@@ -395,7 +367,6 @@ async function widenUnit(
   }
 }
 
-/** Builds a single-release receipt from every required source in its job. */
 export function receiptFromJob(job: DownloadJob): DownloadReceipt | { error: string } {
   const failures: DownloadUnitFailure[] = [
     ...job.failures,

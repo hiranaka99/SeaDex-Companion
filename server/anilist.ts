@@ -9,17 +9,12 @@ import type { SeasonMatch } from './season-layout.js'
 import type { ChainEntry, ChainPart, JsonObject } from './types.js'
 
 export const ANILIST_CACHE_TTL = 24 * 60 * 60 * 1000
-/** AniList returns at most 50 entries per page; a full page halves the paced requests of a metadata refresh. */
 const METADATA_BATCH_SIZE = 50
-/** How long new AniList metadata may wait in memory before it is written. */
 const CACHE_FLUSH_DELAY_MS = 30_000
-/** Requests of AniList's quota an interactive search leaves to batches before it waits its turn like one. */
 const INTERACTIVE_QUOTA_RESERVE = 10
 /** Batch requests start at least this far apart, which keeps them inside AniList's 30 requests a minute. */
 const BATCH_PACING_MS = 2100
-/** How long a manual-match search answer is reused before AniList is asked again. */
 const SEARCH_CACHE_TTL_MS = 5 * 60_000
-/** How many manual-match searches are remembered; the least recently used is forgotten first. */
 const SEARCH_CACHE_SIZE = 100
 
 const MEDIA_FIELDS =
@@ -45,18 +40,10 @@ export interface AniListCacheInfo {
   valid: boolean
 }
 
-/**
- * What one library title asks of AniList. A scan builds one per title and gives the same requests to `warm` and
- * then, one at a time, to `resolveTitle`, so what warming loads is what resolving looks for.
- */
 export interface AniListTitleRequest {
-  /** The library's title: looked up when no `mappingId` overrides it. */
   title: string
-  /** A manual title override: the AniList entry that starts the title's sequel chain. */
   mappingId?: number
-  /** Seasons matched by hand to AniList entries in episode order: their metadata is loaded, sequels not followed. */
   manualSeasons?: ReadonlyMap<number, number[]>
-  /** The seasons matched automatically, which the title's chain must reach. No chain is resolved without them. */
   requiredSeasons?: number[]
 }
 
@@ -67,85 +54,40 @@ export interface AniListTitleResolution {
 }
 
 export interface AniListOptions {
-  /** Cache JSON file path, or `null` for pure in-memory operation. */
   cacheFile?: string | null
-  /** Pre-downloaded raw media map for offline execution (implies `cacheFile: null` unless specified). */
   offlineMedia?: Readonly<Record<string, JsonObject>>
-  /** HTTP transport adapter for AniList GraphQL queries. */
   fetch?: typeof fetchWithTimeout
-  /** Clock returning epoch milliseconds for TTL and request pacing. */
   now?: () => number
-  /** Delay adapter for request pacing and rate-limit backoff. */
   sleep?: (milliseconds: number) => Promise<void>
 }
 
 export interface AniList {
-  /**
-   * Loads a scan's AniList metadata before its titles are resolved, so that resolving the same requests needs no
-   * paced request: manual IDs and cached lookup and chain IDs first, then each title's lookup, then the sequels of
-   * every chain that needs traversing, level by level across all titles, in 50-entry pages. A recent chain that
-   * misses a newly required season has its relations refreshed in those pages too, as `resolveTitle` would.
-   * `onLookup` hears of each title about to be searched, with how many of the searches are done and how many
-   * there are.
-   */
   warm(
     requests: readonly AniListTitleRequest[],
     onLookup?: (title: string, done: number, total: number) => void,
   ): Promise<void>
-  /** Resolves one title's automatic chain, manual season matches, and canonical groupId fallback. */
   resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
-  /** Resolves one title's automatic sequel chain. */
   resolveChain(title: string, options?: { overrideId?: number; requiredSeasons?: number[] }): Promise<ChainEntry[]>
-  /**
-   * Interactive title search for the manual-match dialog. A repeat within 5 minutes is answered from the
-   * search cache; otherwise it starts at once while AniList's reported quota has room, and otherwise, or
-   * after a 429, waits its turn in the 2.1-second serialized queue.
-   */
   search(query: string): Promise<AniListSearchResult[]>
-  /** Synchronous in-memory romaji and English titles for the requested IDs. */
   cachedTitles(ids: readonly number[]): string[]
-  /** Entry count and validity of the cache (detects corrupt disk JSON before first read). */
   cacheInfo(): AniListCacheInfo
-  /**
-   * Cancels pending flush timer and atomically writes dirty metadata before returning, as a graceful shutdown
-   * needs; returns whether anything was written.
-   */
   flush(): boolean
-  /**
-   * Cancels pending flush timer and atomically writes dirty metadata off the event loop, as the debounce and a
-   * scan's end do; resolves with whether anything was written. A failed write rejects and keeps the metadata dirty.
-   */
   save(): Promise<boolean>
-  /** Cancels pending timer, clears in-memory cache, writes `{}` when disk-backed; returns cleared count. */
   clear(): number
-  /** Cancels pending timer without writing (used when a runtime is replaced). */
   discard(): void
 }
 
-/** Narrow scan-facing interface accepted by `ScanDependencies.anilist`. */
 export type AniListScanner = Pick<AniList, 'warm' | 'resolveTitle' | 'save'>
 
-// ---------------------------------------------------------------------------
-// Internal source adapters (GraphQL over fetch vs offline snapshot map)
-// ---------------------------------------------------------------------------
-
-/**
- * Which lane a request takes: `interactive` searches from the manual-match dialog start at once while
- * AniList's quota allows; `paced` requests (scan title lookups, metadata and relation fetches) stay paced and
- * serialized.
- */
 type RequestLane = 'interactive' | 'paced'
 
-/** One GraphQL request on its way: what it asks, how its answer reads, its lane, and the attempts it has made. */
 interface PendingRequest {
   payload: JsonObject
-  /** A `search` answers a not-found with no entries; a `batch` must answer with a page of media. */
   kind: 'search' | 'batch'
   lane: RequestLane
   attempt: number
 }
 
-/** What a request that skipped the queue answers when it must wait its turn after all. */
 const REJOIN_QUEUE = Symbol('rejoin queue')
 
 interface SourceAdapter {
@@ -173,17 +115,12 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
   const transport = dependencies.fetch || fetchWithTimeout
   const pause = dependencies.sleep || httpSleep
   const now = dependencies.now || Date.now
-  /** When the last request started: pacing counts from there, not from when it finished. */
   let lastStarted: number | null = null
-  /** AniList's last reported `X-RateLimit-Remaining`, less the requests started since; `null` when unknown. */
   let remaining: number | null = null
-  /** When AniList's quota refills, from `X-RateLimit-Reset`; `null` when unknown. */
   let resetAt: number | null = null
-  /** No request starts before this time, after AniList rate-limited one. */
   let blockedUntil = 0
   let tail = Promise.resolve()
 
-  /** Whether an interactive search may skip the batch pacing now. */
   function hasHeadroom(): boolean {
     return remaining !== null && remaining > INTERACTIVE_QUOTA_RESERVE && now() >= blockedUntil
   }
@@ -195,11 +132,9 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     if (Number.isFinite(reset)) resetAt = reset * 1000
   }
 
-  /** How long the next request waits: out a rate limit or an exhausted quota, then out the pacing unless it may skip it. */
   function delayBeforeStart(lane: RequestLane): number {
     const current = now()
     if (resetAt !== null && current >= resetAt) {
-      // The quota has refilled since AniList last reported it.
       remaining = null
       resetAt = null
     }
@@ -210,7 +145,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     return Math.max(blocked, paced)
   }
 
-  /** How long to back off after a 429: AniList's `Retry-After`, else its reset time, else exponentially. */
   function rateLimitBackoff(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get('Retry-After') || 0)
     if (retryAfter > 0) return (retryAfter + 1) * 1000
@@ -219,11 +153,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     return Math.min(3000 * 2 ** attempt, 60_000)
   }
 
-  /**
-   * Sends one request, retrying it up to six attempts in all. A request that skipped the queue (`queued` false)
-   * keeps skipping it only while the quota has room: once it would have to wait, as after a 429, it answers
-   * `REJOIN_QUEUE` so its next attempt waits its turn behind the paced queue instead of beside its head.
-   */
   async function perform(pending: PendingRequest, queued: boolean): Promise<JsonObject[] | typeof REJOIN_QUEUE> {
     const { payload, kind, lane } = pending
     const label = `${kind} `
@@ -235,7 +164,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
       for (let wait = delayBeforeStart(lane); wait > 0;) {
         const heldUntil = blockedUntil
         await pause(wait)
-        // A 429 another request met during the wait holds this one back too.
         wait = blockedUntil > heldUntil ? delayBeforeStart(lane) : 0
       }
       lastStarted = now()
@@ -262,7 +190,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
       if (response.status === 429) {
         lastError = 'HTTP 429 (rate limited)'
         const backoff = rateLimitBackoff(response, attempt)
-        // Every request, in either lane, waits the backoff out.
         blockedUntil = Math.max(blockedUntil, now() + backoff)
         log('WARNING', `AniList ${label}rate limit (HTTP 429), backing off ${Math.round(backoff / 1000)}s`)
         continue
@@ -309,7 +236,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
 
   async function request(payload: JsonObject, kind: PendingRequest['kind'], lane: RequestLane): Promise<JsonObject[]> {
     const pending: PendingRequest = { payload, kind, lane, attempt: 0 }
-    // An interactive search with quota to spare skips the queue; everything else waits its turn.
     if (lane === 'interactive' && hasHeadroom()) {
       const answer = await perform(pending, false)
       if (answer !== REJOIN_QUEUE) return answer
@@ -317,7 +243,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     return inTurn(pending)
   }
 
-  /** Performs the request once every request queued before it is done. */
   function inTurn(pending: PendingRequest): Promise<JsonObject[]> {
     const previous = tail
     let unlock!: () => void
@@ -353,10 +278,6 @@ function createOfflineSource(mediaMap: Readonly<Record<string, JsonObject>>): So
       }),
   }
 }
-
-// ---------------------------------------------------------------------------
-// Internal cache stores (lazy JSON file with debounced flush vs memory-only)
-// ---------------------------------------------------------------------------
 
 interface CacheStore {
   data(): JsonObject
@@ -474,10 +395,6 @@ function createMemoryStore(): CacheStore {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Title normalization, scoring, and chain assembly
-// ---------------------------------------------------------------------------
-
 const TITLE_YEAR_RE = /\s*\((19\d\d|20\d\d)\)\s*$/
 const SEASON_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA'])
 const SEASON_ORDER: Record<string, number> = { WINTER: 0, SPRING: 1, SUMMER: 2, FALL: 3 }
@@ -537,8 +454,6 @@ function titleKey(title?: string | null): string {
     .replace(/[^a-z0-9]+/g, '')
 }
 
-// AniList often disambiguates a TV series from its same-named OVA with "(TV)",
-// and writes the title's "x" as a multiplication sign.
 function candidateTitleKey(title?: string | null): string {
   return titleKey(
     String(title || '')
@@ -620,18 +535,12 @@ function chainEntry(parts: ChainPart[], season = 1): ChainEntry {
   }
 }
 
-/** The most AniList entries one chain traversal visits. */
 const CHAIN_NODE_LIMIT = 50
 
-/** One chain's breadth-first walk along `SEQUEL` relations from its first entry. */
 interface SequelWalk {
-  /** The entries found so far, in discovery order. */
   nodes: Map<number, JsonObject>
-  /** Every ID queued so far, found or not. */
   seen: Set<number>
-  /** The IDs to load next, or none once the walk is done. */
   next(): number[]
-  /** Records the loaded entries of the IDs `next` gave and queues their sequels. */
   visit(ids: number[], records: ReadonlyMap<number, JsonObject>): void
 }
 
@@ -664,7 +573,6 @@ function sequelWalk(baseId: number): SequelWalk {
   }
 }
 
-/** Whether a cached chain was checked through the latest Sonarr season a title needs. */
 function chainCovers(cached: JsonObject, requiredSeason: number): boolean {
   return (
     Array.isArray(cached.chain) && requiredSeason <= Math.max(cached.checked_through_season || 0, cached.chain.length)
@@ -680,25 +588,12 @@ function metadataFetchedAt(ids: number[], cache: JsonObject, now: number): numbe
   return Math.min(now, ...ids.map(id => Number(cache[`media:v1:${id}`]?.fetched_at ?? now)))
 }
 
-/**
- * Lookups cached before the format was recorded may have picked a same-named OVA,
- * special, or movie over its TV series. Search those once more; series matches stay cached.
- */
 function needsLookupRecheck(entry: JsonObject, cache: JsonObject): boolean {
   if (entry.format !== undefined) return false
   const format = cache[`media:v1:${entry.id}`]?.media?.format
   return typeof format === 'string' && !SEASON_FORMATS.has(format)
 }
 
-// ---------------------------------------------------------------------------
-// AniList module construction and active runtime management
-// ---------------------------------------------------------------------------
-
-/**
- * What warming loads for a scan's title requests: every manual season's IDs, each overriding entry and each title to
- * look up (both start a chain), and the seasons each chain must reach, keyed by its override or title as
- * `resolveTitle` keys the same request.
- */
 function warmTargets(requests: readonly AniListTitleRequest[]) {
   const ids: number[] = []
   const overrideIds: number[] = []
@@ -719,7 +614,6 @@ function warmTargets(requests: readonly AniListTitleRequest[]) {
   return { ids, overrideIds, titleList: [...new Set(titles)], overrideSeasons, titleSeasons }
 }
 
-/** Creates an isolated AniList instance (memory-only unless `cacheFile` is provided). */
 export function createAniList(options: AniListOptions = {}): AniList {
   const now = options.now ?? Date.now
   const cacheFile = options.cacheFile !== undefined ? options.cacheFile : null
@@ -728,9 +622,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
     ? createOfflineSource(options.offlineMedia)
     : createGraphQLSource({ fetch: options.fetch, now, sleep: options.sleep })
   const searches = new Map<string, { results: AniListSearchResult[]; at: number }>()
-  /** Title lookups the last `warm` made, each kept until the title's resolution takes it. */
   const warmedLookups = new Map<string, JsonObject | null>()
-  /** Media the last `warm` refreshed for a newly required season, each kept until a chain's resolution takes it. */
   const warmedRefreshes = new Set<number>()
 
   async function loadMedia(ids: number[], refreshIds: number[] = []): Promise<Map<number, JsonObject>> {
@@ -762,7 +654,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
     )
   }
 
-  /** A title's saved lookup, unless it must be searched again. */
   function settledLookup(title: string): JsonObject | undefined {
     const cache = store.data()
     const cached = cache[`lookup:v3:${title}`]
@@ -770,7 +661,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
   }
 
   async function lookupTitle(title: string): Promise<JsonObject | null> {
-    // The answer warming just found is used once, so a title it found no match for is not searched twice.
     if (warmedLookups.has(title)) {
       const warmed = warmedLookups.get(title)!
       warmedLookups.delete(title)
@@ -786,7 +676,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
       try {
         results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'paced')
       } catch (error) {
-        // A failed recheck keeps the earlier match rather than failing the title.
         if (cached && !scanRequests.getStore()?.aborted) return cached
         throw error
       }
@@ -843,7 +732,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
     const knownIds: number[] = (Array.isArray(cached?.chain) ? cached.chain : []).flatMap(
       (entry: ChainEntry) => entry.ids || [entry.id],
     )
-    // Newly observed seasons must recheck relations even if raw metadata is fresh, unless warming just did.
     const refreshIds = freshCache(cached, currentNow)
       ? [...new Set([base.id, ...knownIds])].filter(id => !warmedRefreshes.delete(id))
       : []
@@ -911,10 +799,8 @@ export function createAniList(options: AniListOptions = {}): AniList {
       }
       for (const id of [...ids, ...overrideIds]) addChainIds(id)
       for (const title of titleList) addChainIds(cache[`lookup:v3:${title}`]?.id)
-      // Saved matches load first, so a lookup sees the format that decides whether it is searched again.
       if (collected.length) await loadMedia(collected)
 
-      /** Each chain's root with the latest Sonarr season its titles need it to reach. */
       const roots = new Map<number, number>()
       const addRoot = (id: number, required: readonly number[] = []) =>
         roots.set(id, Math.max(roots.get(id) ?? 0, ...required))
@@ -928,8 +814,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
         if (validId(found?.id)) addRoot(found.id, titleSeasons.get(title))
       }
 
-      // A fresh chain is reused as it is unless it misses a required season: then its relations are refreshed here,
-      // together with every other such chain's, and `resolveChain` finds them refreshed.
       const currentNow = now()
       const refreshIds: number[] = []
       const walked = [...roots].filter(([id, requiredSeason]) => {
@@ -944,7 +828,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
         for (const id of refreshIds) warmedRefreshes.add(id)
       }
       const walks = walked.map(([id]) => sequelWalk(id))
-      // Each level's new sequels, from every title at once, share the 50-entry pages.
       for (;;) {
         const levels = walks.map(walk => walk.next())
         const wanted = levels.flat()
@@ -1021,13 +904,11 @@ export function createAniList(options: AniListOptions = {}): AniList {
 
 let currentRuntime: AniList | undefined
 
-/** The AniList runtime in use: the default disk-backed runtime, or the one created last. */
 export function anilistRuntime(): AniList {
   currentRuntime ??= createAniList({ cacheFile: CACHE_FILE })
   return currentRuntime
 }
 
-/** Replaces the active AniList runtime, discarding any pending flush timer on the old one. */
 export function createAniListRuntime(options: AniListOptions = {}): AniList {
   currentRuntime?.discard()
   const cacheFile = options.cacheFile !== undefined ? options.cacheFile : options.offlineMedia ? null : CACHE_FILE

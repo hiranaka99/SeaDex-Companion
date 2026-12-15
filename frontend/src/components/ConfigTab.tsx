@@ -42,7 +42,6 @@ import {
   type Service,
 } from '../config-services'
 
-/** The settings a scan judges the library under. When they change, the saved results describe the earlier settings. */
 const scanSettings = (config: Config) =>
   JSON.stringify([
     config.release_preferences,
@@ -62,7 +61,6 @@ const tagProblem = (label: string | undefined) => {
     : ''
 }
 
-/** The part of the draft one settings panel shows, kept as the same object while none of those settings change. */
 const useDraftSlice = <K extends keyof ConfigDraft>(form: ConfigDraft, keys: readonly K[]) =>
   useShallowStable(pickDraft(form, keys))
 
@@ -75,7 +73,6 @@ interface Props {
   config: Config | null
   status: Status
   username: string
-  /** The current library results, whose trackers the release preferences offer as choices. */
   results: readonly ResultItem[]
   onRunScan: () => void
   onAccountUpdated: (username: string) => void
@@ -83,10 +80,6 @@ interface Props {
   onScannedDataCleared: () => void
 }
 
-/**
- * The settings form. Each of its seven panels is a memoized component given only its own settings and stable
- * handlers, so typing in one re-renders that panel alone; hidden panels stay mounted for the browser's validation.
- */
 function ConfigTab({
   active,
   scanDisabled,
@@ -102,7 +95,6 @@ function ConfigTab({
   onSaved,
   onScannedDataCleared,
 }: Props) {
-  // Trackers named by the current results, offered as one-click choices in the release preferences.
   const knownTrackers = useMemo(
     () =>
       [
@@ -112,7 +104,6 @@ function ConfigTab({
   )
   const formId = useId()
   const [form, setForm] = useState<ConfigDraft>({})
-  /** The settings as last loaded or saved, to tell whether the draft holds unsaved changes. */
   const savedForm = useRef<ConfigDraft | null>(null)
   const [saving, setSaving] = useState(false)
   const [guidedSetup, setGuidedSetup] = useState(false)
@@ -123,7 +114,6 @@ function ConfigTab({
   const [tabsStuck, setTabsStuck] = useState(false)
   const invalidSeen = useRef(false)
   const [clearedSecrets, setClearedSecrets] = useState<Set<SecretConfigKey>>(new Set())
-  // Field by field: settings left untouched keep their objects, so a keystroke compares only what was edited.
   const dirty = Boolean(
     config &&
     Object.keys(form).length &&
@@ -138,8 +128,6 @@ function ConfigTab({
   const toast = useToast()
   const tests = useConnectionTests(form, clearedSecrets)
   const { connections, connection, testingAll, test, failed } = tests
-  // Read again when the results change and after a background search, which both change what is left to search, and
-  // when asked. A running scan changes the results after every title, so it counts as one change, read once it ends.
   const [searchStatusRefreshes, setSearchStatusRefreshes] = useState(0)
   const refreshSearchStatus = useCallback(() => setSearchStatusRefreshes(count => count + 1), [])
   const searchStatus = useProwlarrSearchStatus(
@@ -174,10 +162,7 @@ function ConfigTab({
     setClearedSecrets(new Set())
   }, [config])
 
-  // Scanned-data info only moves with the results, so it is read once and again when their revision changes or
-  // after a clear; switching back to Configuration with the same results reads nothing.
   const scannedDataRequest = useRef(0)
-  /** The results revision the shown info was read at; null before a read, or after one failed. */
   const scannedDataRevision = useRef<string | null>(null)
   const loadScannedData = useCallback((revision: string) => {
     const request = ++scannedDataRequest.current
@@ -201,7 +186,6 @@ function ConfigTab({
     loadScannedData(resultsRevision ?? '')
   }, [active, resultsRevision, loadScannedData])
 
-  // The tab strip gains a backdrop only once content scrolls beneath it; at rest it sits on the page itself.
   const configLoaded = config !== null
   useEffect(() => {
     const anchor = tabsAnchor.current
@@ -231,13 +215,11 @@ function ConfigTab({
     }
   }, [active])
 
-  // The handlers the panels are given keep their identity, so a memoized panel skips the renders of the others.
   const set: DraftSetter = useStableCallback((name, value) => {
     setForm(current => ({ ...current, [name]: value }))
     const key = String(name)
     const service = serviceOfField(key)
     if (service) tests.invalidate(service)
-    // Typing a secret again takes back an earlier request to clear it.
     if (value && isSecretKey(key))
       setClearedSecrets(current => {
         const next = new Set(current)
@@ -314,7 +296,6 @@ function ConfigTab({
   const libraryConfigured = useShallowStable({ sonarr: configured.sonarr, radarr: configured.radarr })
 
   const schedule = form.scan_schedule ?? config?.scan_schedule
-  // Worked out once per change of the schedule, for its editor, its tab's alert, and the check on save.
   const scheduleProblems = useMemo(() => (schedule ? scheduleErrors(schedule) : []), [schedule])
   const tagDraft = useDraftSlice(form, ARR_TAG_KEYS)
   const tagProblems = useMemo(
@@ -333,19 +314,16 @@ function ConfigTab({
   const downloadMode = form.download_mode ?? 'torrent_only'
   const torrentShown = downloadMode !== 'usenet_only'
   const usenetShown = downloadMode !== 'torrent_only'
-  // Services the selected download method does not use are left out, so "Test all" matches what the page shows.
   const isRelevant = (service: Service) => {
     const { protocol } = SERVICES[service]
     return protocol === 'torrent' ? torrentShown : protocol === 'usenet' ? usenetShown : true
   }
-  // Prowlarr serves both download methods, so it is summarized here once it is switched on.
   const shownDownloadServices = SERVICE_IDS.filter(
     service => (SERVICES[service].protocol || (service === 'prowlarr' && form.prowlarr_enabled)) && isRelevant(service),
   )
 
   const selectTab = (tab: SettingsTabId) => {
     setSettingsTab(tab)
-    // A section scrolled far down must not leave the next one starting off-screen: return to the top of the strip.
     const anchor = tabsAnchor.current
     const pane = anchor?.closest('.app-scroll-pane')
     if (!anchor || !pane) return
@@ -370,9 +348,7 @@ function ConfigTab({
     const data: ConfigUpdate = { ...withoutSavedFlags(form), clear_secrets: [...clearedSecrets] }
     try {
       const saved = await api.saveConfig(data)
-      // Download progress shows what the clients now hold once a client's address or sign-in changed.
       if (api.downloadClientsChanged(config, saved, data)) invalidateDownloadProgress()
-      // Results are judged under the settings of their scan; say so when those settings changed.
       const rescan = config !== null && scanSettings(config) !== scanSettings(saved)
       setClearedSecrets(new Set())
       onSaved(saved)
@@ -703,7 +679,6 @@ function ConfigTab({
         </fieldset>
       </form>
       {active && (footerTarget ? createPortal(saveControls, footerTarget) : saveControls)}
-      {/* Each confirmation is mounted only while it is open. */}
       {pendingClear !== null && (
         <ConfirmDialog
           open
@@ -745,5 +720,4 @@ function ConfigTab({
   )
 }
 
-/** Re-renders only when its props change, not whenever the app shell around it does. */
 export default memo(ConfigTab)

@@ -39,7 +39,6 @@ import { HttpError } from './http-error.js'
 import { searchContext } from './private-sources.js'
 import { settleAll } from './concurrency.js'
 
-/** What a review resolves to before it is shown or sent: the public summary, the units behind it, and the rows that survive. */
 export interface PlannedDownloads {
   review: Omit<DownloadPreflight, 'plan_id' | 'expires_in'>
   units: SubmissionUnit[]
@@ -48,26 +47,18 @@ export interface PlannedDownloads {
 
 export type { PlanIntent } from './download-client-types.js'
 
-/**
- * What a plan is run for: the review, which shows it and stores the plan, or the acceptance that confirms it. A
- * review spends on Usenet what its kind allows; an acceptance reads stored results only, whatever its kind.
- */
 export interface PlanPass {
   kind: ReviewKind
   stage: 'review' | 'acceptance'
 }
 
-/** What a Usenet copy may cost in this pass (see `CopyIntent`). */
 const intentOf = ({ kind, stage }: PlanPass): PlanIntent =>
   stage === 'acceptance' ? 'acceptance' : kind === 'single' ? 'single_review' : 'bulk_review'
 
-/** Why a single review is refused when it does not name exactly one release. */
 const SINGLE_REVIEW_SIZE = 'A single review takes exactly one release'
 
-/** Why a selection that no longer matches the current results is refused. */
 const RELEASE_CHANGED = 'A selected release changed. Reopen the review to see the latest recommendations.'
 
-/** Why a release the user's preferences exclude is blocked; it keeps the `invalid` code. */
 const EXCLUDED_RELEASE_COPY = 'Your release preferences exclude this release.'
 
 const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
@@ -82,7 +73,6 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   private_lookup_failed: 'Could not search Prowlarr for this private-tracker release.',
   not_searched: 'This release has not been searched on Usenet yet. Open the review again, or search it in its details.',
   not_verified: 'Usenet results for this release have not been checked yet.',
-  // A row check gives it only without SABnzbd; a Usenet copy lookup gives it with its own copy.
   usenet_unconfigured: sendRouteSentence('sabnzbd_missing'),
   no_match: 'Not found on Usenet indexers.',
   processing: 'Not found on Usenet indexers yet; the indexer has not finished converting this source.',
@@ -99,12 +89,10 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
 
-/** Rows that cannot be sent, in the order they were ruled out. A row keeps the first reason found for it. */
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
   private readonly rows = new Set<string>()
 
-  /** `detail` is appended to the code's standard copy; `{ reason }` replaces that copy outright. */
   add(row: DownloadSelectionRef, code: PreflightBlocked['code'], detail?: string | { reason: string }): void {
     if (this.has(row)) return
     this.rows.add(rowKey(row))
@@ -121,11 +109,6 @@ class BlockedRows implements RowBlocks {
   }
 }
 
-/**
- * The blocks one client adds while every client works on the same review stage at once. They reach the review's
- * blocks when `flush` runs after the stage, client by client, so the order of `blocked` never depends on which
- * client answered first.
- */
 class ClientBlocks implements RowBlocks {
   private pending: Parameters<RowBlocks['add']>[] = []
   private readonly rows = new Set<string>()
@@ -149,10 +132,6 @@ class ClientBlocks implements RowBlocks {
   }
 }
 
-/**
- * Runs one stage on every client at once and resolves with their answers in client order, torrents first. When
- * clients fail, the first client's failure in that order is thrown, as if they had been asked one after the other.
- */
 async function everyClient<Client, Answer>(
   clients: Client[],
   ask: (client: Client, index: number) => Promise<Answer>,
@@ -160,16 +139,13 @@ async function everyClient<Client, Answer>(
   return (await settleAll(clients.map((client, index) => ask(client, index)))).map(answer => answer())
 }
 
-/** A selection that passed validation: the release it points at and how it will be sent. */
 interface ResolvedRow extends UnitRow {
   identity: string
   protocol: DownloadProtocol
   whole_release?: true
-  /** A whole-release send: the same release on the title's other split seasons, which it downloads too. */
   links?: DownloadSelectionRef[]
 }
 
-/** Units by ID. Rows that need the same source through the same client share one unit. */
 class PlannedUnits {
   private readonly units = new Map<string, SubmissionUnit>()
 
@@ -186,7 +162,6 @@ class PlannedUnits {
     existing.requiresAck ||= unit.requiresAck
   }
 
-  /** Drops the matching units and returns them. */
   remove(matches: (unit: SubmissionUnit) => boolean): SubmissionUnit[] {
     const removed = [...this.units.values()].filter(matches)
     for (const unit of removed) this.units.delete(unit.unit_id)
@@ -203,10 +178,8 @@ function selectionLabel(result: ResultItem, release: Release): string {
   return `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}${release.part ? ` · ${release.part}` : ''}${episodes ? ` · ${episodes}` : ''} [${release.releaseGroup}]`
 }
 
-/** Entry IDs of NZBs found through Prowlarr: indexer ID and a GUID digest. */
 const NZB_CHOICE = /^\d+-[0-9a-f]{20}$/
 
-/** Validates the request body's selections. The saved mode, not the browser, decides which protocols are allowed. */
 export function parseSelections(raw: unknown): DownloadSelection[] {
   if (!Array.isArray(raw) || !raw.length) throw new HttpError(400, 'No download selections provided')
   return raw.map(item => {
@@ -235,7 +208,6 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
   })
 }
 
-/** Blocks a bulk review's row that is not a wanted option, with the code and copy of its reason. */
 function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: Release, reason: UnwantedReason): void {
   switch (reason) {
     case 'no_upgrade':
@@ -256,10 +228,6 @@ function blockUnwanted(blocks: BlockedRows, row: DownloadSelectionRef, release: 
   }
 }
 
-/**
- * Checks every selection against the current results, the user's exclusions, and its send route under the saved
- * settings. Whether a Usenet copy exists is left to the Usenet copy lookup, which blocks a row the same way.
- */
 function resolveRows(
   config: Config,
   selections: DownloadSelection[],
@@ -267,8 +235,6 @@ function resolveRows(
   blocks: BlockedRows,
   kind: ReviewKind,
 ): ResolvedRow[] {
-  // A single review is an explicit choice; a bulk review only takes best releases the library still needs, however
-  // many rows it names.
   const bulk = kind === 'bulk'
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const seenParts = new Set<string>()
@@ -289,7 +255,6 @@ function resolveRows(
       blocks.add(selection, 'invalid', { reason: release.excluded_by || EPISODE_MISFIT_TITLE })
       continue
     }
-    // The row offered a whole release when it was shown; a rescan since then can take it away.
     if (selection.whole_release && !wholeReleaseOf(result, release)) throw new HttpError(409, RELEASE_CHANGED)
     if (selection.whole_release && bulk && release.episode_selection?.scope)
       throw new HttpError(400, 'Choose Download whole release in release details.')
@@ -297,8 +262,6 @@ function resolveRows(
       blocks.add(selection, 'invalid', { reason: sendRouteSentence('inseparable') })
       continue
     }
-    // A single review is an explicit choice: an ignored season or part, an owned or an excluded release can still be
-    // sent. A bulk review takes only the wanted options it offers; the reason picks the copy the review shows.
     if (bulk) {
       const unwanted = unwantedReason(result, selection.release)
       if (unwanted) {
@@ -351,10 +314,6 @@ function resolveRows(
   return rows
 }
 
-/**
- * Marks the units that send a whole release and gives them its other split seasons. A unit is whole when one of the
- * selections it still carries asked for the whole release, since a whole source overrides narrower requests for it.
- */
 function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   const byRow = new Map(rows.map(row => [rowKey(row), row]))
   for (const unit of units) {
@@ -372,7 +331,6 @@ function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   }
 }
 
-/** A source asked for through both protocols in one review is sent through neither: the user has to choose. */
 function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
   const protocolsByHash = new Map<string, Set<DownloadProtocol>>()
   const sourceOf = (unit: SubmissionUnit) => unit.sourceAlias ?? unit.source_hash
@@ -400,16 +358,6 @@ async function collectDiskChecks(
   return checks.flat()
 }
 
-/**
- * Validates selections against the live results and saved mode, has each client plan the units of its rows, and
- * settles ownership, contested sources and disk space across them. Nothing is stored or sent: a review and an
- * acceptance both start here.
- *
- * `kind` decides which rules a selection must meet: a single review is an explicit choice of one release, a bulk
- * review takes only the wanted options, one per wanted target. With `stage`, it decides what a Usenet copy may
- * cost: a bulk review and any acceptance only read stored Prowlarr results, with no search and no NZB fetch; a
- * single review searches a source without a fresh result and checks its candidates.
- */
 export async function planDownloads(
   config: Config,
   selections: DownloadSelection[],
@@ -419,9 +367,6 @@ export async function planDownloads(
   const blocks = new BlockedRows()
   const rows = resolveRows(config, selections, options.results, blocks, options.kind)
   const { clients } = options
-  // Every stage asks all clients at once. Each client plans its own rows and blocks through its own `ClientBlocks`,
-  // flushed after each stage in client order: torrents come first, so their units and blocks are listed before
-  // Usenet ones whichever client answers first.
   const adapters = Object.values(clients)
   const clientBlocks = adapters.map(() => new ClientBlocks(blocks))
   const flushBlocks = () => clientBlocks.forEach(staged => staged.flush())
@@ -531,11 +476,6 @@ export async function planDownloads(
   }
 }
 
-/**
- * Plans a review and pins its resolved selections into an expiring server-side plan the browser confirms by ID.
- * A single review may search Prowlarr and check NZBs for its release; a bulk review reads what is stored. The plan
- * keeps the kind, so its acceptance applies the same rules.
- */
 export async function buildDownloadPlan(
   config: Config,
   selections: DownloadSelection[],

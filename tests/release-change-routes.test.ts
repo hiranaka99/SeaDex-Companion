@@ -25,7 +25,6 @@ const change = (id: string, detected_at: string): ReleaseChange => ({
   detected_at,
 })
 
-/** Saved results for two Sonarr titles, and the unseen changes of the first, as a finished scan leaves them. */
 function saveLibrary(changes: ReleaseChange[]): void {
   const titles = ['Sonarr:item1', 'Sonarr:item2'].map((library_key, index) => ({
     key: `Sonarr:${index + 1}:1`,

@@ -1,6 +1,3 @@
-// Connection fingerprints: the credential-free identities that key the hash-indexer cache and the Usenet search
-// store. A search-status request or an availability check asks for them once per source, so each is computed once
-// per address and key and remembered in a small bounded memo.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import crypto from 'node:crypto'
@@ -9,7 +6,6 @@ import { FINGERPRINT_MEMO_LIMIT } from '../server/fingerprint-memo.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { providerFingerprint } from '../server/usenet-cache.js'
 
-/** Runs `body` while counting the SHA-256 hashes started whose input names `marker`. */
 function countingHashes(marker: string, body: (count: () => number) => void): void {
   const original = crypto.createHash
   let started = 0
@@ -32,7 +28,6 @@ function countingHashes(marker: string, body: (count: () => number) => void): vo
 }
 
 test('fingerprints keep the values stored records were written under', () => {
-  // Literals the fingerprints had before they were memoized: cache and search-store records on disk carry them.
   const provider = { baseUrl: 'https://fingerprint-provider.test', apiKey: 'provider-key' }
   const expected = '143934118dd2aa4916b574058bc1ba887bf9860d28ad935d3feb50ac13fb60d0'
   assert.equal(providerFingerprint('animetosho', provider), expected)
@@ -68,7 +63,6 @@ test('the memo holds only the latest connections, so an old one is computed agai
     const oldest = prowlarrFingerprint(connection(0))
     for (let index = 1; index < FINGERPRINT_MEMO_LIMIT; index++) prowlarrFingerprint(connection(index))
     assert.equal(computed(), FINGERPRINT_MEMO_LIMIT)
-    // Asking again keeps a connection among the latest.
     prowlarrFingerprint(connection(0))
     assert.equal(computed(), FINGERPRINT_MEMO_LIMIT, 'every connection so far is still remembered')
 
@@ -79,7 +73,6 @@ test('the memo holds only the latest connections, so an old one is computed agai
     prowlarrFingerprint(connection(1))
     assert.equal(computed(), FINGERPRINT_MEMO_LIMIT + 2, 'the least recent connection was forgotten')
 
-    // However many connections pass through, only the latest are remembered.
     for (let index = 0; index < 10 * FINGERPRINT_MEMO_LIMIT; index++) prowlarrFingerprint(connection(1000 + index))
     const before = computed()
     assert.equal(prowlarrFingerprint(connection(0)), oldest)

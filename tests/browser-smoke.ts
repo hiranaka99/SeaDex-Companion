@@ -61,28 +61,17 @@ import { SECURITY_HEADERS } from '../server/security-headers.ts'
 import type * as TitleFilesModule from '../server/title-files.ts'
 import { partRecord, seasonResult } from './support/season-result.ts'
 
-// The fixtures below are typed with the API contracts, so a contract change the fixtures no longer match fails
-// `npm run typecheck` instead of leaving these checks exercising a shape the server no longer sends.
-
-/** A listed release, plus the Usenet state the fixture availability route reports for it. */
 type FixtureRelease = Release & {
-  /** What the availability route reports in `mixed` mode. */
   usenet_state?: UsenetUnitState
-  /** A private-tracker release that a Prowlarr check finds: the state the check settles in. */
   usenet_verified?: UsenetUnitState
 }
 type FixtureItem = ResultItem & { releases: FixtureRelease[] }
-/**
- * Results as the server sends them, where every season carries its part records. A fixture written without them has
- * a part for each part its releases are tagged with, or the unnamed part, as the fixture builder gives them.
- */
 const served = (items: FixtureItem[]): FixtureItem[] =>
   items.map(item => {
     if (item.parts) return item
     const { parts: _parts, ...fields } = item
     return { ...item, parts: seasonResult(fields).parts }
   })
-/** The fixture serves only the settings these checks need. The fixture routes and the checks read the picked ones. */
 type FixtureConfig = Partial<PublicConfig> &
   Pick<
     PublicConfig,
@@ -101,7 +90,6 @@ interface PreflightPlan {
   selections: DownloadSelection[]
   preflight: DownloadPreflight
 }
-/** A title match or a season match; the browser sends one or the other. */
 interface MappingOverrideRequest {
   library_key: string
   anilist_id?: number | null
@@ -113,7 +101,6 @@ interface ControlRequest {
   action: DownloadAction
   delete_files?: boolean
 }
-/** What `Runtime.evaluate` answers over the DevTools protocol. */
 interface EvaluateResult {
   result: { value?: unknown }
   exceptionDetails?: { text: string; exception?: { description?: string } }
@@ -148,12 +135,7 @@ const release = (group: string, hash: string): FixtureRelease => ({
     },
   ],
 })
-/**
- * A module of the built server (`npm run build:server`). Node's type stripping cannot run the server's sources, whose
- * imports name the `.js` files they compile to, so the fixture answers with the server's own compiled code.
- */
 const builtServer = <T>(path: string): Promise<T> => import(pathToFileURL(resolve('dist/server', path)).href)
-/** The library results as `GET /api/results` sends them, and a title's file manifest as its endpoint does. */
 const { libraryResults } = await builtServer<typeof ResultsView>('results-view.js')
 const { titleFiles } = await builtServer<typeof TitleFilesModule>('title-files.js')
 const canonicalIdentity = (release: Partial<Release>) =>
@@ -231,9 +213,7 @@ let config: FixtureConfig = {
 let revision = 1
 let resultRequests = 0
 let statusRequests = 0
-/** Every API request in the order it reached the fixture, and whether it has been answered yet. */
 const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[] = []
-/** While set, the status or the results route waits for it before answering. */
 let statusHeld: Promise<void> | null = null
 let resultsHeld: Promise<void> | null = null
 const prowlarrCoverageRequests: string[][] = []
@@ -242,30 +222,21 @@ let configFailure = false
 let logFailure = false
 let saveDelay = 0
 let progressMode: ProgressMode = 'downloading'
-/** While set, download controls wait for it before they are applied, to show what the page does before the answer. */
 let controlGate: Promise<void> | null = null
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
-/** Paths of bundled fallback sign-in art the browser downloaded. */
 const signInArtRequests: string[] = []
 let liveArtworkRequests = 0
 /** While set, the live sign-in artwork answer waits for it; AniList then has nothing to offer. */
 let liveArtworkHeld: Promise<void> | null = null
 let fixtureResults: FixtureItem[] | null = null
-/** The library keys of the title manifests the browser asked for, in order. */
 const titleFilesRequests: string[] = []
-/** While set, the title manifest route waits for it before answering. */
 let titleFilesHeld: Promise<void> | null = null
-/** How many of the next title manifest requests fail. */
 let titleFilesFailures = 0
 let failChangeReview = false
-/** The scripts and library results the fixture served, in order: a script by its file name, the results as 'results'. */
 const loadOrder: string[] = []
-/** A script whose name starts with this waits for `release` before it is served. */
 let heldScript: { name: string; release: Promise<void> } | null = null
-/** A script whose name starts with this is not found, as one from a replaced version would be. */
 let missingScript = ''
 const changeReviewRequests: string[][] = []
-/** While set, the review route waits for it before answering. */
 let changeReviewHeld: Promise<void> | null = null
 const changeRestoreRequests: string[][] = []
 const exclusionRequests: {
@@ -275,13 +246,10 @@ const exclusionRequests: {
   excluded: boolean
   kind?: IgnoreKind
 }[] = []
-/** While set, the exclusions route waits for it before answering. */
 let exclusionHeld: Promise<void> | null = null
 let failExclusion = false
-/** A result or part record without its ignore kind, which the fixture rules route sets again. */
 const withoutKind = <R extends { ignore_kind?: IgnoreKind }>({ ignore_kind: _kind, ...rest }: R) => rest
 let fixtureHistory: ScanHistoryEntry[] | null = null
-/** While set, the history route waits for it before answering. */
 let historyHeld: Promise<void> | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
@@ -403,18 +371,15 @@ const itemFor = (selection: DownloadSelectionRef) => {
   assert.ok(item, `Fixture title ${selection.key}`)
   return item
 }
-/** The last entry of a request log; fails when the browser sent nothing. */
 const last = <T>(list: T[]): T => {
   const entry = list.at(-1)
   assert.ok(entry !== undefined, 'The browser sent the request')
   return entry
 }
-/** The selection names a release the fixture no longer lists, or one whose identity changed since the review. */
 const isStale = (selection: DownloadSelection) => {
   const listed = findItem(selection)?.releases[selection.release]
   return !listed || selection.identity !== canonicalIdentity(listed)
 }
-// Client progress retains every original association; the browser resolves current recommendations.
 const progressRelease = () => example.releases[1]
 const progressRecord = () => `record-${progressRelease().info_hashes[0]}`
 const progressFor = (): DownloadProgress => {
@@ -454,7 +419,6 @@ const progressFor = (): DownloadProgress => {
     updated_at: '2026-11-20T10:00:00.000Z',
   }
 }
-/** A title, or only the parts of one a cancellation row shows. */
 interface CancelableSource {
   title: string
   season?: number | null
@@ -478,7 +442,6 @@ const cancelableFor = (item: CancelableSource, index: number): CancelableDownloa
   size: 200,
   capabilities,
 })
-// A cancelable row as the progress feed reports it; no associations, so it never attaches to a card.
 const progressForCancelable = (item: CancelableDownload): DownloadProgress => ({
   ...item,
   source_hash: item.native_id,
@@ -500,32 +463,21 @@ let availabilityGeneration = 1
 let availabilityRefreshing = false
 let availabilityStale = false
 let availabilityCheckedAt = '2026-11-20T10:00:00.000Z'
-/** Answers Usenet availability for every selection, in place of the hash-based fixture answers. */
 let availabilityOverride: ((selection: DownloadSelection) => UsenetAvailabilityResult) | null = null
 let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
 const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
-/** Holds the next cancellation list until `releaseCancelable` lets it go out. */
 let holdNextCancelable = false
 let releaseCancelable: (() => void) | null = null
-/** How many cancellation lists the fixture server has answered. */
 let cancelableAnswers = 0
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
-/** What the fixture's download clients hold now, as a progress read reports it. */
 const fixtureDownloads = (): Record<string, DownloadProgress> => ({
   ...(progressOverrides || (progressMode === 'absent' ? {} : { [progressRecord()]: progressFor() })),
-  // The server derives its cancellation list from this same progress read.
   ...Object.fromEntries(cancelableDownloads.map(item => [item.record_id, progressForCancelable(item)])),
 })
-/** The phases `movingPhase` counts active; the shared module itself does not load in this script. */
 const MOVING_PHASES = new Set(['queued', 'downloading', 'verifying', 'repairing', 'unpacking', 'post_processing'])
-/**
- * The status's download indicators, as the server derives them from its ledger: its revision follows every phase, and
- * its finished revision the downloads that completed.
- */
-/** The status the fixture reports, by a poll or as a status event. */
 const fixtureStatus = (): Status =>
   ({
     results_revision: String(revision),
@@ -545,59 +497,39 @@ const fixtureStatus = (): Status =>
     ...statusOverrides,
   }) satisfies Status
 
-/** Whether the fixture serves the event stream; otherwise `/api/events` is not found and the page polls. */
 let eventStreamServed = false
-/**
- * Whether the fixture's event stream behaves as behind a proxy that buffers it: the stream opens, but what it is sent
- * is held back until `releaseBufferedEvents()`.
- */
 let eventStreamBuffered = false
-/** What each buffered stream was sent and not yet delivered. */
 const bufferedEvents = new Map<ServerResponse, string>()
-/** The event streams the fixture holds open. */
 const eventStreams = new Set<ServerResponse>()
-/** Sends `frame` on `stream`, or holds it back while the stream is buffered. */
 const sendOnStream = (stream: ServerResponse, frame: string) => {
   const held = bufferedEvents.get(stream)
   if (held === undefined) stream.write(frame)
   else bufferedEvents.set(stream, held + frame)
 }
-/** Delivers everything the buffered streams held back, and sends on them unbuffered from now on. */
 const releaseBufferedEvents = () => {
   for (const [stream, held] of bufferedEvents) stream.write(held)
   bufferedEvents.clear()
 }
-/** The fixture's status as one event of the stream. */
 const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus())}\n\n`
-/** Sends the fixture's status to every open event stream, as the server does when the status changes. */
 const sendStatusEvent = () => {
   for (const stream of eventStreams) sendOnStream(stream, statusEvent())
 }
-/** The open event streams that asked for log lines (`?opt_in=log`). */
 const logEventStreams = new Set<ServerResponse>()
-/** The sequence number of the fixture's newest log line, which `writeLogLine` numbers; ids read `fixture.<number>`. */
 let logSequence = 0
 const logLineId = () => `fixture.${logSequence}`
-/** Writes `line` to the fixture's log and sends it to every stream that asked for log lines, as the server does. */
 const writeLogLine = (line: string) => {
   fixtureLogs.push(line)
   logSequence++
   const event = `id: ${logLineId()}\nevent: log\ndata: ${JSON.stringify({ id: logLineId(), line })}\n\n`
   for (const stream of logEventStreams) sendOnStream(stream, event)
 }
-/** The fixture's latest bulk job as one event of the stream. */
 const downloadJobEvent = () => `event: download_job
 data: ${JSON.stringify(bulkState)}
 
 `
-/** Sends the fixture's latest bulk job to every open event stream, as the server does at each change to the job. */
 const sendDownloadJobEvent = () => {
   for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
 }
-/**
- * Sends the fixture's download progress to every open event stream, as the server does when a read finds it changed,
- * with the ledger revision the status names so the status does not send the page to read it again.
- */
 const sendDownloadsEvent = () => {
   const progress = { ok: true, downloads: fixtureDownloads(), revision: activeFixtureDownloads().revision }
   for (const stream of eventStreams)
@@ -609,7 +541,6 @@ data: ${JSON.stringify(progress satisfies AllDownloadProgress)}
 `,
     )
 }
-/** Ends every open event stream, as a dropped connection does. */
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
   eventStreams.clear()
@@ -628,13 +559,11 @@ const activeFixtureDownloads = (): ActiveDownloads => {
 }
 let holdNextAvailability = false
 let releaseAvailability: (() => void) | null = null
-/** Lets the held availability response go out. */
 const releaseHeldAvailability = () => {
   assert.ok(releaseAvailability, 'An availability response is held')
   releaseAvailability()
   releaseAvailability = null
 }
-/** Lets the held bulk job finish. */
 const finishHeldBulk = ({ required = true } = {}) => {
   if (required) assert.ok(finishBulk, 'A bulk job is held')
   finishBulk?.()
@@ -748,9 +677,7 @@ const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
 })
 const saved: ConfigUpdate[] = []
 const errors: string[] = []
-/** Paths of stand-in AniList title artwork the browser downloaded. */
 const titleArtRequests: string[] = []
-/** The library results the fixture serves, which its title manifests are read from too. */
 const servedResults = () =>
   served(
     fixtureResults ||
@@ -783,7 +710,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('Cache-Control', 'no-store')
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(chunk as Buffer)
-    // Each route reads the body as the request its API contract describes.
     const body: unknown = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
     let response: unknown
     if (path === '/api/auth/status')
@@ -811,7 +737,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
             config.arr_instances = instances.map(instance => ({
               ...instance,
               key: '',
-              // A saved instance the browser sends back keeps its key on the server without repeating it.
               key_configured: Boolean(instance.key || (instance as Partial<PublicArrInstance>).key_configured),
             }))
           const secrets: SecretConfigKey[] = [
@@ -849,14 +774,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         eventStreams.delete(res)
         bufferedEvents.delete(res)
       })
-      // Like the server, a new stream is sent a heartbeat naming its interval, the status and the latest bulk job at once.
       sendOnStream(res, 'event: heartbeat\ndata: {"interval_ms":20000}\n\n')
       sendOnStream(res, statusEvent())
       sendOnStream(res, downloadJobEvent())
       if ((url.searchParams.get('opt_in') ?? '').split(',').includes('log')) {
         logEventStreams.add(res)
         res.once('close', () => logEventStreams.delete(res))
-        // Lines the stream missed are not replayed: it is told to read the log once, unless it is up to date.
         const since = req.headers['last-event-id'] || url.searchParams.get('last_event_id')
         if (since !== logLineId())
           sendOnStream(res, `id: ${logLineId()}\nevent: log_reset\ndata: ${JSON.stringify({ id: logLineId() })}\n\n`)
@@ -911,7 +834,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       changeRestoreRequests.push(changes.map(entry => entry.change.id))
       assert.ok(fixtureResults, 'Changes are restored on fixture results')
       fixtureResults = fixtureResults.map(result => {
-        // The release identity of a result with a library key, as the library sends it.
         const key = JSON.stringify([result.library_key, result.season || 0])
         const back = changes.filter(entry => entry.key === key).map(entry => entry.change)
         return back.length
@@ -939,8 +861,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { error: 'Fixture rules unavailable' }
       } else {
         assert.ok(fixtureResults, 'Rules are set on fixture results')
-        // A rule on the whole season marks the season, and a rule on a part every part record of that label, each
-        // with the rule's kind.
         const kind = rule.excluded ? { ignore_kind: rule.kind ?? 'always' } : {}
         fixtureResults = served(fixtureResults).map(result =>
           result.library_key === rule.library_key && (result.season || 0) === (rule.season || 0)
@@ -971,7 +891,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/download_bulk/preflight') {
       const request = body as { selections: DownloadSelection[]; review?: ReviewKind }
       preflightRequests.push(request)
-      // As the server does: the page names the kind of review, and a single review takes one release.
       if (
         (request.review !== 'single' && request.review !== 'bulk') ||
         (request.review === 'single' && request.selections.length !== 1)
@@ -992,7 +911,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else {
-        // A check the review asks for settles at once: the fixture release names the state it ends in.
         for (const row of request.verify || []) {
           const release = itemFor(row).releases[row.release]
           if (release.usenet_verified) release.usenet_state = release.usenet_verified
@@ -1094,7 +1012,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: false, error: 'Fixture client temporarily unavailable' }
       } else {
         const selection = plan.selections[0]
-        // A private release has no torrent hash; its NZB names the job instead.
         const sourceHash =
           itemFor(selection).releases[selection.release].info_hashes[0] ?? (selection.nzb ?? 'private').padEnd(40, '0')
         const usenet = selection.protocol === 'usenet'
@@ -1206,7 +1123,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         if (progressOverrides) delete progressOverrides[control.record_id]
         else progressMode = 'absent'
       }
-      // The server answers with the download as the client reports it after the control.
       const download =
         control.action === 'remove'
           ? undefined
@@ -1231,7 +1147,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       scanRequests.push(body)
       response = { ok: true }
     } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
-    // No destination reports its free space, so the library summary shows none; the reads are what is counted.
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
     else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
@@ -1277,7 +1192,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     return
   }
   if (path.startsWith('/auth-art/')) signInArtRequests.push(path)
-  // Stand-ins for AniList artwork; each request is recorded so checks can tell which images the page fetched.
   if (path.startsWith('/fixture-art/')) {
     titleArtRequests.push(path)
     res.setHeader('Content-Type', 'image/svg+xml')
@@ -1314,7 +1228,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       '.woff2': 'font/woff2',
     }[extname(file)] || 'application/octet-stream',
   )
-  // The app's own policy: a script, style, font or image it blocks fails the run as a page exception.
   res.setHeader('Content-Security-Policy', SECURITY_HEADERS['Content-Security-Policy'])
   res.end(readFileSync(file))
 }
@@ -1351,7 +1264,6 @@ let ws: WebSocket | undefined
 let sequence = 0
 const pending = new Map<number, PendingCommand>()
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-/** Sends a DevTools protocol command; T is the shape of the result the command answers with. */
 const send = <T = unknown>(method: string, params: object = {}) =>
   new Promise<T>((resolve, reject) => {
     const id = ++sequence
@@ -1369,7 +1281,6 @@ const send = <T = unknown>(method: string, params: object = {}) =>
     assert.ok(ws, 'Connected to the browser')
     ws.send(JSON.stringify({ id, method, params }))
   })
-/** Runs the expression in the page. T is the shape of the value it returns; nothing checks the page against it. */
 const evaluate = async <T = unknown>(expression: string) => {
   const response = await send<EvaluateResult>('Runtime.evaluate', {
     expression,
@@ -1381,7 +1292,6 @@ const evaluate = async <T = unknown>(expression: string) => {
   return response.result.value as T
 }
 const wait = async (expression: string) => {
-  // Reloads can briefly expose a document without a body before parsing finishes.
   for (let attempt = 0; attempt < 100; attempt++) {
     if (await evaluate(`document.readyState !== 'loading' && Boolean(${expression})`)) return
     await pause(50)
@@ -1402,8 +1312,6 @@ const click = async (text: string) => {
   await pause(100)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
-// An idle app polls the status every 10 seconds; a tab that becomes visible polls at once (`followLiveTopic`'s
-// catch-up). Waits until the fixture server answered that poll and the page had a moment to act on it.
 const pollStatusNow = async () => {
   const before = statusRequests
   await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
@@ -1411,15 +1319,12 @@ const pollStatusNow = async () => {
   assert.ok(statusRequests > before, 'Showing the tab polls the status')
   await pause(250)
 }
-// Hides or shows the page as a background browser tab does: `document.hidden` changes and the page is told. Showing it
-// puts the browser's own answer back.
 const setPageHidden = (hidden: boolean) =>
   evaluate(
     `(() => { ${hidden ? "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })" : 'delete document.hidden; delete document.visibilityState'}; document.dispatchEvent(new Event('visibilitychange')) })()`,
   )
-// React reports every commit to a DevTools hook, in production builds too. This one, installed before the app loads,
-// lists the components that rendered while a recording runs, each by where it sits on the page: `timestamp` for the
-// mobile "Updated …" line, otherwise the element it renders (or, rendering nothing, the element it sits in).
+// React reports every commit to a DevTools hook, in production builds too; this one lists the components that rendered
+// while a recording runs.
 const renderRecorder = `(() => {
   const PERFORMED_WORK = 1
   const COMPOSITE = new Set([0, 1, 11, 14, 15])
@@ -1475,7 +1380,6 @@ const renderRecorder = `(() => {
     },
   }
 })()`
-/** The components that rendered while `during` ran, as `renderRecorder` names them. */
 const recordRenders = async (during: () => Promise<void>) => {
   await evaluate(`window.__seadexRenders = []`)
   await during()
@@ -1483,9 +1387,8 @@ const recordRenders = async (during: () => Promise<void>) => {
     `(() => { const renders = window.__seadexRenders; window.__seadexRenders = null; return renders })()`,
   )
 }
-// Fixture download state changed server-side: re-read progress now instead of waiting for the next poll. A visibility
-// change that finds the tab shown runs every waiting poll at once (`followLiveTopic`'s catch-up); a read already on its
-// way may have been answered before the change, so the tab is told again until a read asked after it is answered.
+// A read already on its way may have been answered before the change, so the tab is told again until a later read is
+// answered.
 const refreshDownloadProgress = async () => {
   const before = apiRequests.length
   const answered = () =>
@@ -1512,7 +1415,6 @@ const select = (selector: string, value: string) =>
   evaluate(
     `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   )
-// The library's source and sort options render only while their popover is open: open it, choose, and close it again.
 const chooseViewOption = async (selector: string, value: string) => {
   const trigger = `document.querySelector('.toolbar-view > button')`
   await wait(trigger)
@@ -1584,11 +1486,6 @@ try {
     } else if (message.method === 'Runtime.exceptionThrown' && message.params)
       errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
-  /**
-   * Opens another tab on `url` with a DevTools connection of its own, for checks that span tabs: `wait(expression)`
-   * waits until the expression holds in that tab, and `close()` closes the tab as a person does. The tab opens in a
-   * window of its own, so both tabs are shown: a tab opened beside this one in its window would hide it.
-   */
   const openTab = async (url: string) => {
     const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
       webSocketDebuggerUrl: string
@@ -1703,8 +1600,6 @@ try {
     )
     console.log('PASS compact favicon, one preloaded WOFF2 font, content-hashed brand icons, and the app CSP')
 
-    // Startup asks for the results alongside the status, never after it, and the status poll does not ask for them
-    // again. It reads the download progress once, and Prowlarr's coverage once, for the trackers the results name.
     const configBeforeStartup = config
     config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
     fixtureResults = [
@@ -1741,7 +1636,6 @@ try {
       } else {
         for (let attempt = 0; attempt < 150 && !asked('/api/status')[0]?.answered; attempt++) await pause(20)
         assert.ok(asked('/api/status')[0]?.answered, 'The status answers while the results are held')
-        // Give the page time to act on the status before the results arrive.
         await pause(300)
       }
       answer()
@@ -1764,8 +1658,6 @@ try {
     await wait(`document.body.textContent.includes('Unmatched anime')`)
     console.log('PASS startup reads results alongside the status, and progress and coverage once each')
 
-    // The library's script leaves out the sign-in screen, the other pages and the dialogs. Each loads when the user
-    // points at what opens it, or in idle time once the results are in, never alongside the boot requests.
     const deferredChunks = [
       'AuthPage',
       'HistoryTab',
@@ -1794,11 +1686,9 @@ try {
       )
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
     }
-    // Idle time comes only when the test says so.
     const { identifier: idleControl } = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.idleCallbacks = []; window.requestIdleCallback = callback => window.idleCallbacks.push(callback); window.cancelIdleCallback = id => { window.idleCallbacks[id - 1] = null }; window.runIdleCallbacks = () => { for (const callback of window.idleCallbacks.splice(0)) callback?.({ didTimeout: false, timeRemaining: () => 50 }) }`,
     })
-    // Settle on a page that preloads nothing, so no earlier page's idle preloading lands in what is counted.
     await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
@@ -1836,7 +1726,6 @@ try {
     assert.ok(!requestedChunks().includes('AuthPage'), 'A signed-in visit never loads the sign-in screen')
     console.log('PASS deferred pages and dialogs load on intent or in idle time after the results')
 
-    // A deep-linked page does not hold back the app: the shell shows at once and the page follows its chunk.
     let releaseHistory = () => {}
     heldScript = {
       name: 'HistoryTab',
@@ -1856,7 +1745,6 @@ try {
     )
     console.log('PASS a deep-linked page loads alongside the shell')
 
-    // A chunk from a replaced version cannot be fetched: the dialog says how to recover instead of opening.
     missingScript = 'BulkDownloadDialog'
     await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
@@ -1878,17 +1766,14 @@ try {
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
     console.log('PASS a page or dialog that cannot be loaded says how to recover')
 
-    // Each viewport mounts only its own chrome; the other one is not kept alive behind `display: none`.
     const chrome = () =>
       evaluate<{ sidebar: boolean; resizer: boolean; header: boolean; navigation: boolean; connection: boolean }>(
         `({ sidebar: Boolean(document.querySelector('aside.sidebar')), resizer: Boolean(document.querySelector('[aria-label="Resize sidebar"]')), header: Boolean(document.querySelector('header.mobile-header')), navigation: Boolean(document.querySelector('nav.mobile-navigation')), connection: Boolean(document.querySelector('.connection-status')) })`,
       )
-    // Near-opaque surfaces stay legible without paying for a background blur.
     const surface = (selector: string) =>
       evaluate<{ blur: string; alpha: number } | null>(
         `(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return null; const style = getComputedStyle(element); const alpha = style.backgroundColor.match(/[\\/,]\\s*([\\d.]+)\\)$/); return { blur: style.backdropFilter, alpha: alpha ? Number(alpha[1]) : 1 } })()`,
       )
-    // The download row in a card: the fill covers the share of the track the bar announces.
     const progressBar = async () => {
       await pause(600)
       return evaluate<{ now: number; ratio: number; width: string; transition: string } | null>(
@@ -1925,7 +1810,6 @@ try {
     assert.ok(desktopToast.alpha >= 0.9, 'Desktop toasts stay near-opaque')
     await assertProgressBar('desktop')
 
-    // Crossing the breakpoint swaps the chrome live, without a reload, while the toast stays up.
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await wait(`document.querySelector('header.mobile-header') && !document.querySelector('aside.sidebar')`)
     assert.deepEqual(
@@ -1964,10 +1848,8 @@ try {
       'Desktop reserves no mobile chrome space',
     )
 
-    // Release details is built from the shared button styles.
     await click('Details')
     await wait(`document.querySelector('dialog[open] button')`)
-    // Each button's animated properties; the initial `all` with no duration animates nothing.
     const buttonTransitions = await evaluate<string[]>(
       `[...document.querySelectorAll('dialog[open] button')].filter(button => button.getClientRects().length).map(button => { const style = getComputedStyle(button); const durations = style.transitionDuration.split(', '); return style.transitionProperty.split(', ').filter((property, index) => parseFloat(durations[index % durations.length]) > 0).join(', ') })`,
     )
@@ -1994,9 +1876,6 @@ try {
       'PASS viewport-specific chrome switches live, blur-free mobile chrome and toasts, compositor progress bars, and explicit button transitions',
     )
 
-    // Observe real browser animation calls while exercising title continuity.
-    // Leave enough vertical room that a late download row cannot change the
-    // scrollbar width during this test of card reordering.
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1500, deviceScaleFactor: 1, mobile: false })
     await wait(`document.querySelector('[aria-label="Active downloads"]')`)
     await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`)
@@ -2015,7 +1894,6 @@ try {
       ),
       'Sorting animates existing titles from their old positions',
     )
-    // Both choices in one opening of the popover, so the second interrupts the first reorder.
     await evaluate(`document.querySelector('.toolbar-view > button').click()`)
     await wait(`document.querySelector('[aria-label="Sort library"]')`)
     await select('[aria-label="Sort library"]', 'recommended')
@@ -2099,9 +1977,6 @@ try {
       'PASS library reorder continuity, rapid interruption, mobile motion, and live reduced-motion preference',
     )
 
-    // Sidebar drag, keyboard resize and collapse with cards on screen. `renderRecorder` lists the components that
-    // render; the page also records the observers watching card titles, the animations cards play, and how often the
-    // grid and its cards are measured.
     const sidebarProbe = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
       source: `(() => {
         window.titleObservers = new Set()
@@ -2147,7 +2022,6 @@ try {
     await evaluate(`document.querySelector('.library-grid article h3').textContent = window.originalCardTitle`)
     await wait(`!document.querySelector('.library-grid article .library-card-copy').hasAttribute('role')`)
 
-    // Dragging: the sidebar follows the pointer without React commits or card measurements until release.
     await pollStatusNow()
     const handle = await evaluate<{ x: number; y: number }>(
       `(() => { const box = document.querySelector('[aria-label="Resize sidebar"]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`,
@@ -2195,7 +2069,6 @@ try {
     assert.equal(await evaluate(`localStorage.getItem('seadex-sidebar-width')`), '328', 'The dragged width is saved')
     assert.ok(await evaluate(`window.libraryGeometryReads > 0`), 'Card positions are refreshed once the drag ends')
 
-    // Keyboard: a nudge saves the width at once and moves the sidebar.
     await evaluate(`document.querySelector('[aria-label="Resize sidebar"]').focus()`)
     await key('ArrowLeft')
     assert.equal(await resizerValue(), '312', 'The arrow keys resize the sidebar')
@@ -2207,7 +2080,6 @@ try {
     assert.equal(await sidebarWidth(), 312, 'The sidebar width persists across reloads')
     assert.equal(await resizerValue(), '312', 'The resize handle reports the saved width after a reload')
 
-    // Collapse and expand: cards wait for the sidebar to settle before they are measured again.
     await pause(400)
     await evaluate(
       `(() => { window.libraryGeometryReads = 0; document.querySelector('[aria-label="Collapse sidebar"]').click() })()`,
@@ -2324,7 +2196,6 @@ try {
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
 
-    // The search box echoes a keystroke before the cards follow it, and the address waits for a pause in typing.
     assert.deepEqual(
       await evaluate(
         `(async () => { const input = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Q'); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => queueMicrotask(resolve)); return [input.value, document.querySelectorAll('.library-grid article').length] })()`,
@@ -2333,8 +2204,6 @@ try {
       'The typed character shows before the cards are filtered',
     )
     await wait(`${shownTitles} === 'Quiet anime'`)
-    // The keystrokes are typed in the page, 40 ms apart: typed from here, a slow runner's round trips can leave more than
-    // the address delay between two of them, which is a pause in typing. The 'Q' may have reached the address already.
     const typedAddresses = await evaluate<{ before: string; after: string[] }>(
       `(async () => { const input = document.querySelector('input[type=search]'); input.focus(); const before = location.hash; const after = []; for (const character of 'uiet') { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, input.value + character); input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 40)); after.push(location.hash) } return { before, after } })()`,
     )
@@ -2449,7 +2318,6 @@ try {
     await capture('unseen-details-desktop')
     await evaluate(`document.querySelector('[aria-label="Close details"]').click()`)
     await wait(`!document.querySelector('dialog[open]')`)
-    /** How many times each path was asked for since the given point in the request log. */
     const askedSince = (start: number, path: string) =>
       apiRequests.slice(start).filter(request => request.path === path).length
     const markRecentReviewed = `document.querySelector('[aria-label="Mark changes for Recent anime reviewed"]').click()`
@@ -2469,7 +2337,6 @@ try {
     failChangeReview = false
     await evaluate(dismissNotifications)
 
-    // Marking reviewed shows at once, sends one request, and the next status poll does not read the results again.
     let answerReview!: () => void
     changeReviewHeld = new Promise<void>(resolve => {
       answerReview = resolve
@@ -2495,7 +2362,6 @@ try {
       'One review request, and no results or free-space read, across the next status poll',
     )
 
-    // Undo puts the changes back at once, the same way.
     requestsBefore = apiRequests.length
     await click('Undo')
     await wait(
@@ -2513,7 +2379,6 @@ try {
     )
     await evaluate(dismissNotifications)
 
-    // While a scan runs, other titles change under the review, so the results are read again after it.
     statusOverrides = { running: true, message: 'Scanning library' }
     await pollStatusNow()
     requestsBefore = apiRequests.length
@@ -2586,7 +2451,6 @@ try {
     progressMode = 'downloading'
     revision++
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    // Start the next checks from an unfiltered library; filters otherwise survive the reload.
     await reload(`history.replaceState(null, '', '#anime')`)
     await wait(
       `document.body.textContent.includes('Unmatched anime') && document.querySelectorAll('.library-grid article').length === 2`,
@@ -2606,7 +2470,6 @@ try {
     )
     await capture('scan-cancelled-desktop')
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-    // The mobile operations banner mounts once the viewport crosses the breakpoint.
     await wait(`document.querySelector('.operation-center [aria-label="Dismiss scan cancellation"]')`)
     assert.ok(
       await evaluate(
@@ -2649,13 +2512,11 @@ try {
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
 
     {
-      // Without downloads in flight, only status polls reach the page.
       const progressBefore = progressMode
       progressMode = 'absent'
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       await pause(500)
-      // The "Updated" time shows only on a phone, so on desktop a poll that reports no change re-renders nothing.
       assert.deepEqual(
         await recordRenders(pollStatusNow),
         [],
@@ -2702,13 +2563,11 @@ try {
     }
 
     {
-      // With the event stream served, scan progress arrives over it and the library polls no status meanwhile.
       eventStreamServed = true
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
       assert.equal(eventStreams.size, 1, 'The library opens one event stream')
-      // A status read asked on load, before the stream opened, may still be on its way.
       await pause(300)
       const polledBefore = statusRequests
       statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime', trigger: 'manual' }
@@ -2717,12 +2576,10 @@ try {
       statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Next streamed anime' }
       sendStatusEvent()
       await wait(`document.body.textContent.includes('Scanning Next streamed anime')`)
-      // Showing the tab would poll at once, and a running scan is polled every 1.5 seconds.
       await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
       await pause(2000)
       assert.equal(statusRequests, polledBefore, 'While the event stream is connected the library polls no status')
 
-      // The stream drops and cannot come back: the library polls the status again at once.
       eventStreamServed = false
       statusOverrides = { ...statusOverrides, message: 'Scanning Polled anime' }
       endEventStreams()
@@ -2732,7 +2589,6 @@ try {
         'PASS scan progress arrives over the event stream with no status polls, and polling resumes when it drops',
       )
 
-      // With the events endpoint blocked, the library shows scan progress by polling.
       eventStreamServed = true
       await send('Network.enable')
       await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
@@ -2754,7 +2610,6 @@ try {
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS with the event stream blocked the library still shows scan progress by polling')
 
-      // Behind a proxy that buffers the stream, it opens but delivers nothing: the library keeps polling the status.
       eventStreamServed = true
       eventStreamBuffered = true
       statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime', trigger: 'manual' }
@@ -2767,13 +2622,11 @@ try {
       await wait(`document.body.textContent.includes('Scanning Polled past the buffer')`)
       assert.ok(statusRequests > polledWhileBuffered, 'An open stream that delivers nothing leaves the status polled')
 
-      // The proxy lets the stream through: its events are taken and the library stops polling.
       eventStreamBuffered = false
       statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Delivered at last' }
       sendStatusEvent()
       releaseBufferedEvents()
       await wait(`document.body.textContent.includes('Scanning Delivered at last')`)
-      // A status read asked before the stream delivered may still be on its way.
       await pause(300)
       const polledOnceDelivered = statusRequests
       await pause(2000)
@@ -2785,8 +2638,6 @@ try {
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS behind a buffering proxy the library polls the status until the event stream delivers')
 
-      // Two tabs share one event stream, and closing the tab that holds it hands it to the other. This tab leaves the
-      // app first, so the second tab opened is the one that takes the stream.
       eventStreamServed = true
       await send('Page.navigate', { url: 'about:blank' })
       for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
@@ -2797,7 +2648,6 @@ try {
       assert.ok(otherStream, 'The other tab opens the event stream')
       await send('Page.navigate', { url: base })
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
-      // Leave time for an election to settle, and for a stream a second leader might open to arrive.
       await pause(1000)
       assert.deepEqual([...eventStreams], [otherStream], 'Two open tabs hold one event stream')
       statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Shared anime', trigger: 'manual' }
@@ -2822,8 +2672,6 @@ try {
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
 
-      // A hidden tab closes the event stream and asks nothing; shown again, it resumes the stream after the last event
-      // it saw and reads the status once, so a scan step taken meanwhile shows at once.
       eventStreamServed = true
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
@@ -2834,7 +2682,6 @@ try {
       await setPageHidden(true)
       for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
       assert.equal(eventStreams.size, 0, 'Hiding the only tab closes the event stream')
-      // Reads asked before the tab was hidden are still answered; only what follows them is checked.
       await pause(500)
       const hiddenFrom = apiRequests.length
       statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Missed anime' }
@@ -2848,7 +2695,6 @@ try {
       await wait(`document.body.textContent.includes('Scanning Missed anime')`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
       assert.equal(eventStreams.size, 1, 'Showing the tab opens the event stream again')
-      // A running scan is polled every 1.5 seconds while the stream is down; once it is back nothing more is read.
       await pause(2000)
       const resumed = apiRequests.slice(hiddenFrom)
       assert.deepEqual(
@@ -2872,14 +2718,11 @@ try {
     }
 
     {
-      // With the event stream served, a bulk download started in another browser arrives over it: its progress and
-      // its outcome show as they happen, and the library reads no job meanwhile.
       eventStreamServed = true
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
       assert.equal(eventStreams.size, 1, 'The library opens one event stream')
-      // The latest job read asked on load, before the stream opened, may still be on its way.
       await pause(300)
       const requestsBefore = apiRequests.length
       const before = bulkState
@@ -2903,7 +2746,6 @@ try {
       }
       sendDownloadJobEvent()
       await wait(`${operations}.includes('0 sent · 2 pending')`)
-      // A running job is polled every 700 ms while the stream is down.
       await pause(1000)
       bulkState = { ...bulkState, pending: units.slice(1), added: units.slice(0, 1) }
       sendDownloadJobEvent()
@@ -2925,9 +2767,6 @@ try {
     }
 
     {
-      // The library results name no file beyond each release's season scope; the cards, the upgrade summary and bulk
-      // review read summaries. Release details read complete file lists from the title's manifest, fetched as the
-      // Details button is reached.
       const resultsText = String(await evaluate(`fetch('/api/results').then(response => response.text())`))
       assert.doesNotMatch(resultsText, /"files":|search_titles/, 'The browser reads the slim library results')
       assert.match(resultsText, /"file_count":/)
@@ -2968,7 +2807,6 @@ try {
       await key('Escape')
       await wait(`!document.querySelector('dialog')`)
 
-      // A new results revision fetches the manifest again; a failed request offers a retry that works.
       titleFilesFailures = Number.POSITIVE_INFINITY
       const resultsBefore = resultRequests
       revision++
@@ -3024,7 +2862,6 @@ try {
       'Selected filenames can be inspected before download',
     )
     await wait(`document.querySelector('.release-row [role=progressbar][aria-label][aria-valuenow]')`)
-    // Client commands act on the record the server reported for this release.
     assert.equal(
       await evaluate(`[...document.querySelectorAll('dialog[open] button[aria-label^="Pause download"]')].length`),
       1,
@@ -3035,7 +2872,6 @@ try {
       answerControl = resolve
     })
     await evaluate(`document.querySelector('dialog[open] button[aria-label^="Pause download"]').click()`)
-    // The card shows the pause while the server has not answered yet.
     await wait(
       `document.querySelector('[aria-label="Active downloads"]')?.textContent.includes('qBittorrent · Paused')`,
     )
@@ -3087,7 +2923,6 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelectorAll('.release-row').length === 2`)
-    // Bundled specials are read from the title's manifest, which the rows wait for.
     await wait(`!document.querySelector('.release-files-loading')`)
     assert.ok(
       await evaluate(
@@ -3209,7 +3044,6 @@ try {
 
     const beforeOverviewProgress = progressMode
     progressMode = 'absent'
-    /** A season of the overview with its own fields only; its parts are given where it is built. */
     const overviewFields = (number: number, cours = 0): FixtureItem => ({
       ...example,
       key: `Sonarr:overview:${number}`,
@@ -3226,7 +3060,6 @@ try {
           }))
         : [{ ...release(number === 1 ? 'FLE' : 'sam', 'a'), ownership: 'named' as const }],
     })
-    /** A season of the overview whose every part, the unnamed one or each cour, the library settles. */
     const overviewSeason = (number: number, cours = 0): FixtureItem =>
       seasonResult({
         ...overviewFields(number, cours),
@@ -3322,8 +3155,6 @@ try {
       await capture(`details-cour-${width}`)
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
-      // What the first committed frame shows, read before the browser paints it: the observer runs once React has
-      // committed the dialog and its layout effects, ahead of any timer or animation frame.
       const landing = await evaluate<{ seasons: number; open: boolean; inView: boolean; focused: boolean }>(
         `new Promise(resolve => {
           const observer = new MutationObserver(() => {
@@ -3364,7 +3195,6 @@ try {
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
     }
-    // Download activity opens its season and the part holding its release, which mount for it, and leaves the rest.
     progressOverrides = {
       'record-part': {
         ...progressFor(),
@@ -3402,7 +3232,6 @@ try {
       ...overviewFields(3, 2),
       status: 'partial',
       upgrade_available: true,
-      // Cour 1 has a target, so it can be ignored until SeaDex changes.
       releases: [
         { ...fixtureResults[2].releases[0], target: true },
         { ...fixtureResults[2].releases[1], ownership: 'partial' },
@@ -3437,15 +3266,12 @@ try {
       'Unavailable cours remain in the overview',
     )
 
-    // The ignore control offers both kinds, shows the kind set and Restore, and each choice shows at once and sends one
-    // request: neither the click nor the next status poll reads the results, the downloads or free space again.
     const thirdSeason = `document.querySelectorAll('.details-season-disclosure')[2]`
     const courControl = `${thirdSeason}.querySelector('[data-ignore-control="Cour 1"]')`
     const courToggle = `${courControl}.querySelector('button[aria-expanded]')`
     const courChoices = `[...(${courControl}.querySelector('[role="group"]')?.querySelectorAll('button') ?? [])]`
     const courReads = (text: string) =>
       `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled`
-    /** Opens the cour's ignore choices and picks one. */
     const chooseForCour = async (text: string) => {
       await evaluate(`${courToggle}.click()`)
       await wait(`${courChoices}.some(choice => choice.textContent === ${JSON.stringify(text)} && !choice.disabled)`)
@@ -3455,7 +3281,6 @@ try {
       `[...document.querySelectorAll('[role="status"], [role="alert"]')].some(toast => toast.textContent.includes(${JSON.stringify(text)}))`
     const dismissNotices = () =>
       evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
-    // Download progress keeps its own 3-second poll, which showing the tab also fires, so it is not counted here.
     const ruleReads = ['/api/exclusions', '/api/results', '/api/download-space']
     const askedSinceRule = (start: number) =>
       ruleReads.map(path => apiRequests.slice(start).filter(request => request.path === path).length)
@@ -3472,7 +3297,6 @@ try {
     )
     await evaluate(`${courToggle}.click()`)
     await wait(`${courChoices}.length === 0`)
-    // Cour 2 has no target, so it can only be ignored always, and the choice says why in text it is described by.
     const cour2Control = `${thirdSeason}.querySelector('[data-ignore-control="Cour 2"]')`
     const seasonWasOpen = await evaluate(`${thirdSeason}.open`)
     await evaluate(
@@ -3533,7 +3357,6 @@ try {
       'The cour’s summary says which kind of ignore is set',
     )
 
-    // Switching to always and restoring each send one request.
     ruleRequestsBefore = apiRequests.length
     await dismissNotices()
     await chooseForCour('Ignore always')
@@ -3562,7 +3385,6 @@ try {
       'One request each to switch and restore, and no results or free-space read, across the next status poll',
     )
 
-    // A refused rule is taken back without reading the results.
     failExclusion = true
     ruleRequestsBefore = apiRequests.length
     await chooseForCour('Ignore always')
@@ -3570,7 +3392,6 @@ try {
     assert.deepEqual(askedSinceRule(ruleRequestsBefore), [1, 0, 0], 'A refused ignore is taken back without a reload')
     failExclusion = false
 
-    // While a scan runs, other titles change under the rule, so the results are read again after it.
     statusOverrides = { running: true, message: 'Scanning library' }
     await pollStatusNow()
     ruleRequestsBefore = apiRequests.length
@@ -3591,8 +3412,6 @@ try {
     await dismissNotices()
     console.log('PASS The ignore control sets either kind, switches and restores at once with one request each')
     await key('Escape')
-    // A single-part season whose only part SeaDex offers nothing for says why in its release details, and a cour
-    // whose files have no recorded size claims no size change on the card or in bulk review.
     fixtureResults[1] = seasonResult({
       ...overviewFields(2),
       status: 'uncovered',
@@ -3642,7 +3461,6 @@ try {
       'PASS release overview, per-cour ownership, independent keyboard disclosures, partial coverage, and responsive details at 320/390/1440px',
     )
 
-    // Usenet availability, whole-source warnings, and the per-release protocol choice.
     config = { ...config, download_mode: 'choose', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
     progressMode = 'absent'
     preflightMode = 'enough'
@@ -3781,7 +3599,6 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
-    // A title's only season opens on its own; clicking its summary again would collapse it.
     await evaluate(
       `(details => details.open || details.querySelector(':scope > summary').click())(document.querySelector('.details-season-disclosure'))`,
     )
@@ -3816,7 +3633,6 @@ try {
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await click('Details')
     await wait(`document.querySelector('.details-season-disclosure > summary')`)
-    // A title's only season opens on its own; clicking its summary again would collapse it.
     await evaluate(
       `(details => details.open || details.querySelector(':scope > summary').click())(document.querySelector('.details-season-disclosure'))`,
     )
@@ -3855,7 +3671,6 @@ try {
       'PASS Usenet availability rows, whole-source warnings, cached versus refreshed lookups, and per-release protocol choice',
     )
 
-    // Bulk Usenet availability: only confirmed sources may be offered or selected.
     const beforeBulkUsenet = { config, fixtureResults, progressMode, preflightMode }
     const bulkAnime = (title: string, hash: string, state: UsenetUnitState, torrentAvailable = true): FixtureItem => ({
       ...example,
@@ -4009,7 +3824,6 @@ try {
     await wait(
       `document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('dialog[open]')?.textContent.includes('Fixture bulk refresh failed')`,
     )
-    // A background browser tab stops observing Usenet availability, and showing it again observes at once.
     await setPageHidden(true)
     await pause(200)
     const hiddenAvailabilityRequests = availabilityRequests.length
@@ -4091,8 +3905,6 @@ try {
       'A manual refresh is consumed and does not force normal reopens',
     )
     await key('Escape')
-    // A 200-row review: a click re-renders only the row it changed, and rows off screen are not laid out until
-    // they are scrolled or tabbed to.
     fixtureResults = Array.from({ length: 200 }, (_, index) => {
       const title = `Large review ${String(index).padStart(3, '0')}`
       const item = bulkAnime(title, 'c', 'no_match')
@@ -4155,7 +3967,6 @@ try {
       'Scrolling to the last row lays it out in view',
     )
     await evaluate(`${reviewRow('Large review 100')}.querySelector('input[type=checkbox]').focus()`)
-    // The row's own controls (its checkbox and its method buttons) come first.
     for (let presses = 0; presses < 5; presses++) {
       await key('Tab')
       if (await evaluate(`document.activeElement.closest('[data-review-row]') !== ${reviewRow('Large review 100')}`))
@@ -4246,7 +4057,6 @@ try {
     )
     await key('Escape')
 
-    // A private-tracker release nobody searched yet is searched and checked from the review, once.
     fixtureResults = [bulkAnime('Unsearched anime', '8', 'not_checked', false)]
     fixtureResults[0].releases[0].usenet_verified = 'available'
     const verifyRequests = () => availabilityRequests.filter(request => request.verify)
@@ -4278,7 +4088,6 @@ try {
     console.log(
       'PASS bulk Usenet cached and missing snapshots, refresh retention, polling cancellation, private retry, and mobile layout',
     )
-    // End bulk Usenet availability.
 
     preflightMode = 'low'
     await click('Bulk download')
@@ -4436,8 +4245,6 @@ try {
     saveDelay = 0
     console.log('PASS pending settings save protects newer edits')
 
-    // Typing and toggling re-render only the panel being edited; the six other panels stay mounted and untouched.
-    // The first keystroke makes the draft unsaved, which re-renders only the parts that show it.
     const settingsPanelsRendered = (renders: string[]) =>
       [...new Set(renders.filter(where => where.startsWith('settings-panel ')))].sort()
     assert.equal(
@@ -4474,7 +4281,6 @@ try {
     await fill('input[name=sonarr_url]', 'http://next.local')
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
 
-    // A schedule time keeps its input, and with it focus and the cursor, while it is edited.
     await openSettingsTab('Automation')
     const scheduleSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic scans')`
     await evaluate(`${scheduleSwitch}.click()`)
@@ -4503,7 +4309,6 @@ try {
     await evaluate(`${scheduleSwitch}.click()`)
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
 
-    // The confirmation dialogs are mounted only while they are open.
     await openSettingsTab('Library sources')
     assert.equal(
       await evaluate(`document.querySelectorAll('dialog').length`),
@@ -4518,8 +4323,6 @@ try {
       'PASS settings typing re-renders only the active panel, schedule times keep focus, and confirmation dialogs mount on demand',
     )
 
-    // Switching settings tabs keeps the strip's one ResizeObserver, slides the indicator on the compositor, and
-    // reuses Prowlarr's search status; a save, a results change and the refresh button read it again.
     const configBeforeTabs = config
     config = {
       ...config,
@@ -4575,7 +4378,6 @@ try {
       'PASS settings tabs keep one ResizeObserver, slide by transform, and reuse the search status until it changes',
     )
 
-    // Download delivery: method choice, SABnzbd client, and Usenet source cards.
     await wait(`document.querySelector('input[name=download_mode]')`)
     await openSettingsTab('Downloads')
     assert.ok(
@@ -4664,7 +4466,6 @@ try {
     )
     console.log('PASS download method radios, SABnzbd and Usenet source cards, and the Usenet-only warning')
 
-    // Library scope, an additional instance, release preferences, and status tags.
     const configBefore = structuredClone(config)
     const overridesBefore = statusOverrides
     const savedBefore = saved.length
@@ -4829,7 +4630,6 @@ try {
     await wait(`document.querySelector('[id^="instance-"]') && !document.body.textContent.includes('Unsaved changes')`)
     await openSettingsTab('Library sources')
     await capture('settings-instances-desktop')
-    // The library says when its results predate the saved scope or preferences.
     config = configBefore
     statusOverrides = { ...overridesBefore, settings_changed: true }
     await reload()
@@ -4895,7 +4695,6 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     console.log('PASS action-first history details and unchanged-status context on desktop and mobile')
 
-    // Scan history keeps what it shows while no scan runs, and reads the history again once after a scan.
     const historyReadsSince = (start: number) =>
       apiRequests.slice(start).filter(request => request.path === '/api/history').length
     const historyDigestShown = `Boolean(document.querySelector('[aria-labelledby="history-digest-title"]')?.getClientRects().length)`
@@ -4955,8 +4754,6 @@ try {
     )
     console.log('PASS Scan history reopens without reading again until a scan finishes, keeping its summary meanwhile')
 
-    // The Library reads its free space at most once a minute: coming back to it reuses the answer until a scan
-    // finishes, the configuration is saved, or a download completes or is removed.
     const spaceReadsSince = (start: number) =>
       apiRequests.slice(start).filter(request => request.path === '/api/download-space').length
     const showPage = async (route: 'anime' | 'history' | 'config' | 'log') => {
@@ -4977,7 +4774,6 @@ try {
       )
         await pause(20)
     }
-    // A finished scan drops whatever was kept from earlier checks, so the count starts from a fresh read.
     await showPage('history')
     statusOverrides = { last_run: '2026-10-04 08:00:00' }
     await pollStatusNow()
@@ -4987,7 +4783,6 @@ try {
     for (const route of ['history', 'config', 'log', 'history', 'config'] as const) await awayAndBack(route)
     assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'Six Library visits within a minute read free space once')
 
-    // A finished scan, seen on the status poll, reads it again on the next visit, once.
     await showPage('history')
     spaceRequestsBefore = apiRequests.length
     statusOverrides = { last_run: '2026-10-04 09:00:00' }
@@ -4997,7 +4792,6 @@ try {
     await awayAndBack('log')
     assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'A finished scan reads free space again once')
 
-    // A download sent or changing phase on its way changes the ledger revision only, and reads no free space.
     const finishedBefore = activeFixtureDownloads().finished
     await showPage('history')
     spaceRequestsBefore = apiRequests.length
@@ -5011,7 +4805,6 @@ try {
     await awayAndBack('history')
     assert.equal(spaceReadsSince(spaceRequestsBefore), 0, 'A download changing phase reads no free space')
 
-    // A download completing or being removed changes the status's finished revision.
     await showPage('history')
     spaceRequestsBefore = apiRequests.length
     statusOverrides = {
@@ -5028,7 +4821,6 @@ try {
       'A download completing or removed reads free space again once',
     )
 
-    // A saved configuration may name other clients or folders.
     spaceRequestsBefore = apiRequests.length
     await showPage('config')
     await wait(`document.querySelector('input[name=sonarr_url]')`)
@@ -5052,7 +4844,6 @@ try {
     await pollStatusNow()
     await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
     await evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
-    // The checks that follow work in Scan history.
     await showPage('history')
     await wait(
       `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
@@ -5174,8 +4965,6 @@ try {
       'PASS collapsed history cards, change summaries, folded removals, paging, and season, scan and reset filters',
     )
 
-    // A large scan: closed groups mount nothing, a summary count shows its section and one page of it, a card renders
-    // only when it changes, and typed search reaches the address once typing pauses.
     const historyChange = (
       key: string,
       title: string,
@@ -5341,7 +5130,6 @@ try {
       'An errored row announces itself',
     )
     progressMode = 'complete'
-    // Nothing moves while a download is in error, so the client is read at the idle pace; a refresh reads it now.
     await refreshDownloadProgress()
     await wait(`!document.querySelector('[aria-label="Active downloads"]')`)
     progressMode = 'absent'
@@ -5353,12 +5141,10 @@ try {
       `document.querySelectorAll('dialog[open] button[title^="Send this release"]').length === 2 && [...document.querySelectorAll('dialog[open] button[title^="Send this release"]')].every(button => !button.disabled)`,
     )
     await key('Escape')
-    // The details modal unmounts ~220ms after it hides; a click before that is dropped.
     await wait(`document.querySelectorAll('dialog[open]').length === 0 && !document.querySelector('dialog')`)
     console.log('PASS release identity changes, download errors, and removal of completed torrents')
 
     {
-      // Browsing a full library page while one download runs: its progress reaches only the card it belongs to.
       const beforeBrowsing = { fixtureResults, progressMode }
       fixtureResults = Array.from({ length: 65 }, (_, index) => ({
         ...example,
@@ -5411,7 +5197,6 @@ try {
       await wait(tiedProgress(75))
       assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
 
-      // With the event stream served, the download's progress arrives over it and the page polls no progress.
       eventStreamServed = true
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
@@ -5419,13 +5204,11 @@ try {
       await wait(tiedProgress(75))
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
       assert.equal(eventStreams.size, 1, 'The library opens one event stream')
-      // The progress read asked on load, before the stream opened, may still be on its way.
       await pause(300)
       const progressReadsBefore = asked('/api/downloads').length
       progressOverrides = { 'record-browsing': browsingRecord(0.9) }
       sendDownloadsEvent()
       await wait(tiedProgress(90))
-      // A moving download is polled every 3 seconds.
       await pause(3500)
       assert.equal(
         asked('/api/downloads').length,
@@ -5502,7 +5285,6 @@ try {
     )
     await key('Escape')
     await wait(`!document.querySelector('dialog')`)
-    // A card's dialogs exist only while open: each shows its content when opened and is gone once closed.
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(`document.querySelector('dialog[open] h2')?.textContent === 'Example anime'`)
     assert.ok(
@@ -5515,7 +5297,6 @@ try {
     await wait(
       `document.querySelectorAll('dialog[open]').length === 2 && [...document.querySelectorAll('dialog[open]')].at(-1).querySelector('input')?.value === 'Example anime'`,
     )
-    // Its own button, not Escape: dialogs opened without a real user gesture close together on one Escape.
     await evaluate(
       `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-label="Close"]').click()`,
     )
@@ -5547,7 +5328,6 @@ try {
     ;({ fixtureResults, progressMode } = beforeSharedProgress)
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    // Single release: one click sends it. Failures are reported as notifications and can be retried.
     const sendFirstRelease = () =>
       evaluate(
         `(() => { const button = document.querySelector('dialog[open] button[title^="Send this release"]'); button.focus(); button.click(); return true })()`,
@@ -5686,7 +5466,6 @@ try {
     await wait(`document.querySelector('input[name=sonarr_url]')`)
     console.log('PASS configuration loading failure and retry')
 
-    // Scope, recommendations, and immutable background batches use isolated APIs.
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
     const priorConfig = structuredClone(config)
     const movie = {
@@ -5782,7 +5561,6 @@ try {
     await click('Continue in background')
     assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 0)
     {
-      // The library stays browsable while the batch runs, and its progress ticks touch only the operation indicators.
       await chooseViewOption('select[aria-label="Source"]', '')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
       await fill('input[type=search]', 'Other')
@@ -5790,12 +5568,10 @@ try {
       await fill('input[type=search]', '')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
       await pause(500)
-      // On desktop the sidebar status is the only operation indicator; the mobile banner is not mounted.
       const banner = `document.querySelector('.sidebar-status').textContent`
       assert.match(await evaluate(banner), /0 sent · 1 pending/, 'The sidebar status shows the running batch')
       const held = bulkState
       const tickRenders = await recordRenders(async () => {
-        // A unit the client accepted, while the job is still running: a progress-only tick.
         bulkState = { ...held, pending: [], added: held.pending }
         await wait(`${banner}.includes('1 sent')`)
         await pause(250)
@@ -5806,7 +5582,6 @@ try {
         [],
         'The progress tick re-renders the sidebar status',
       )
-      // The sidebar status's progress bar fills in as part of that indicator.
       assert.deepEqual(
         tickRenders.filter(where => !indicators.includes(where) && where !== 'div.progress-fill'),
         [],
@@ -5888,12 +5663,10 @@ try {
     cancelableDownloads = [example, movie].map(cancelableFor)
     await refreshDownloadProgress()
     await wait(cancelButtonShown)
-    // The server's list is held: the dialog must open on what the live download store already reports.
     holdNextCancelable = true
     await evaluate(
       `window.cancelSpinnerShown = false; window.cancelSpinnerWatch = new MutationObserver(records => { if (records.some(record => [...record.addedNodes].some(node => node.textContent?.includes('Loading active downloads')))) window.cancelSpinnerShown = true }); window.cancelSpinnerWatch.observe(document.body, { childList: true, subtree: true })`,
     )
-    // The toasts sit in an open dialog of their own, which names the movie too.
     const cancelDialog = `document.getElementById('bulk-cancel-title')?.closest('dialog')`
     await click('Cancel downloads')
     await wait(`${cancelDialog}?.textContent.includes('Radarr movie')`)
@@ -6102,7 +5875,6 @@ try {
     console.log('PASS optional first-run setup, source choice, test/save/scan sequence, and expert settings access')
   }
 
-  // Library artwork: the posters on screen load first, and card backdrops never fetch the full-size banners.
   {
     const searchResults = anilistSearchResults
     fixtureResults = Array.from({ length: 60 }, (_, index) => ({
@@ -6186,7 +5958,6 @@ try {
     console.log('PASS library posters load first, card backdrops skip banners, and artwork reserves its size')
   }
 
-  // Follow-up improvements: verify behavior as well as inner geometry.
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   fixtureResults = Array.from({ length: 1000 }, (_, index) => ({
     ...example,
@@ -6337,7 +6108,6 @@ try {
     ),
     'Following works when the capped line count stays unchanged',
   )
-  // A one-letter search highlights every row; the keystroke only echoes in the field, and the highlights follow after it.
   fixtureLogs = Array.from({ length: 500 }, (_, index) => `2026-10-02 12:00:03 [INFO] Log entry ${index}`)
   await wait(`document.querySelectorAll('.log-entry').length === 500`)
   assert.deepEqual(
@@ -6350,7 +6120,6 @@ try {
   await wait(`document.querySelectorAll('.log-output mark').length === 500`)
   await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
   await wait(`!document.querySelector('.log-output mark')`)
-  // Older rows skip rendering off screen; the rows that arrive and age out of view still leave the follow at the true bottom.
   fixtureLogs = fixtureLogs.slice(3).concat(['A', 'B', 'C'].map(name => `2026-10-02 12:00:04 [INFO] Log entry ${name}`))
   await wait(`document.querySelector('pre')?.textContent.includes('Log entry C')`)
   await pause(250)
@@ -6430,7 +6199,6 @@ try {
   )
   console.log('PASS log severity styling, level counts, search, and recovery from empty results')
 
-  // Leaving the log for another page and coming back keeps what the reader had on screen.
   const logRequests = () => apiRequests.filter(request => request.path === '/api/logs')
   await evaluate(`${levelButton('Warnings & errors')}.click()`)
   await evaluate(
@@ -6466,7 +6234,6 @@ try {
     'The search survives the page switch',
   )
   assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 1, 'The filtered lines stay shown')
-  // A background browser tab skips reads; showing it again catches up at once instead of on the next 3-second tick.
   const answeredLogReads = () => logRequests().filter(request => request.answered).length
   const settled = answeredLogReads()
   for (let attempt = 0; attempt < 250 && answeredLogReads() === settled; attempt++) await pause(20)
@@ -6478,8 +6245,6 @@ try {
   await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
   for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
   assert.ok(logRequests().length > afterTick, 'Showing the browser tab again reads new log lines at once')
-  // A background browser tab makes no request at all: the status, the log and the download progress leave no timer
-  // waiting, even at their fastest pace, and showing the tab again reads each of them at once.
   const progressBeforeHidden = progressMode
   const statusBeforeHidden = statusOverrides
   progressMode = 'downloading'
@@ -6487,7 +6252,6 @@ try {
   await refreshDownloadProgress()
   await pollStatusNow()
   await setPageHidden(true)
-  // Reads asked before the tab was hidden are still answered; only what follows them is checked.
   await pause(500)
   const hiddenFrom = apiRequests.length
   await pause(3500)
@@ -6520,7 +6284,6 @@ try {
   console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
 
   {
-    // With the event stream served, a new log line arrives over it and the log polls nothing meanwhile.
     const logFooter = `document.querySelector('section.log-view .log-meta')?.textContent ?? ''`
     eventStreamServed = true
     await reload()
@@ -6528,7 +6291,6 @@ try {
     for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
     assert.equal(logEventStreams.size, 1, 'The open Log page asks the event stream for log lines')
     await wait(`(${logFooter}).includes('updated live')`)
-    // A log read asked on load, before the stream opened, may still be on its way.
     await pause(300)
     const readsBefore = logRequests().length
     writeLogLine('2026-10-03 09:16:00 [INFO] Streamed log entry')
@@ -6538,7 +6300,6 @@ try {
     assert.equal(logRequests().length, readsBefore, 'While the event stream is connected the log polls nothing')
     assert.ok(!(await evaluate<string>(logFooter)).includes('refreshed every 3s'))
 
-    // Another page closes the Log page's interest: the stream is opened again without log lines.
     await evaluate(`location.hash = 'anime'`)
     for (let attempt = 0; attempt < 100 && logEventStreams.size; attempt++) await pause(50)
     assert.equal(logEventStreams.size, 0, 'With no Log page open, the stream asks for no log lines')
@@ -6546,7 +6307,6 @@ try {
     await evaluate(`location.hash = 'log'`)
     for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
 
-    // The stream drops and cannot come back: the log is polled again.
     eventStreamServed = false
     endEventStreams()
     fixtureLogs.push('2026-10-03 09:17:00 [INFO] Polled log entry')
@@ -6669,7 +6429,6 @@ try {
       'Sonarr request failed: ' +
       'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
   }
-  // The sidebar exists only on desktop, so its bounded diagnostics are checked there.
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
   await reload(`location.hash='config'`)
   await wait(`document.querySelector('.sidebar-status details')`)
@@ -6701,8 +6460,6 @@ try {
     'PASS long cancellation metadata, file-preserving defaults, visible filter state, enlarged navigation, and bounded recovery diagnostics',
   )
 
-  // Long real-world release names expose internal flex clipping even when the
-  // document itself has no horizontal overflow. All actions remain fixture-only.
   const longGroup = 'A release group with a long name and 日本語 characters'
   example.title = 'Example anime with a longer collection title'
   example.releases = [
@@ -6801,7 +6558,6 @@ try {
       `(() => { const card = [...document.querySelectorAll('article')].find(card => card.textContent.includes(${JSON.stringify(example.title)})); [...card.querySelectorAll('button')].find(button => button.textContent.trim() === 'Details').click() })()`,
     )
     await wait(`document.querySelector('.release-identity')`)
-    // A season mounts its parts, and a part its releases, once it opens.
     await evaluate(
       `document.querySelectorAll('.details-season-disclosure').forEach(details => { details.open = true })`,
     )
@@ -7033,7 +6789,6 @@ try {
   )
   statusOverrides = {}
   console.log('PASS dismissed bulk download banners stay dismissed across reloads while newer jobs still restore')
-  // An unproven NZB from a Prowlarr search: asked about first, reviewed exactly, and retried exactly after a failure.
   const configBeforeNzb = config
   config = { ...config, download_mode: 'choose', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
   progressMode = 'absent'
@@ -7042,7 +6797,6 @@ try {
   fixtureResults = [
     {
       ...example,
-      // A season of one part, where the cours the example was given earlier are not.
       parts: [partRecord({}, example.local_size)],
       releases: [
         {
@@ -7126,7 +6880,6 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await reload()
   await wait(`document.querySelector('input[name=password]')`)
-  // Longer than the sign-in screen waits for live artwork before it falls back.
   await pause(3000)
   assert.deepEqual([...signInArtRequests], [], 'A phone downloads no fallback sign-in art')
   assert.equal(liveArtworkRequests, 0, 'A phone does not ask for live sign-in art')
@@ -7185,7 +6938,6 @@ try {
   browser.stderr.destroy()
   endEventStreams()
   await new Promise(resolve => server.close(resolve))
-  // The browser can briefly retain profile handles after its main process exits.
   try {
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   } catch {

@@ -1,8 +1,3 @@
-// The two steps every Usenet indexer request goes through, a Newznab search and an NZB read, with the
-// failure vocabulary they share, and the contract types of the hash indexers. Both steps answer with what
-// they read or a `NewznabFailure`, so each client keeps only how it builds its request URLs, reads its items
-// and turns a failure into its own error. Nothing here logs or returns credentials.
-
 import { isRecord } from '../shared/guards.js'
 import type { UsenetFailureCode, UsenetProvider } from '../shared/usenet-contracts.js'
 import { detectXmlError, findNewznabError, listOf, parseNewznabXml, readNzbDocument } from './newznab-xml.js'
@@ -34,18 +29,12 @@ export interface UsenetSourceFile {
 export interface UsenetMatch {
   provider: UsenetProvider
   entry_id: string
-  /** lower-case 40-hex; validated against the requested hash when the provider returns one */
   source_hash: string
   title?: string
-  /** preferred SABnzbd job display name */
   nzb_name?: string
-  /** provider-reported whole-source payload bytes */
   total_bytes?: number
-  /** Provider-reported total source file count, including undisclosed files. */
   file_count?: number
-  /** present only when files_complete */
   files?: UsenetSourceFile[]
-  /** provider supplied the full source manifest */
   files_complete: boolean
 }
 
@@ -54,17 +43,14 @@ export type ProviderLookup =
   | { kind: 'processing'; provider: UsenetProvider; entry_id: string; source_hash: string; title?: string }
   | { kind: 'deleted'; provider: UsenetProvider; entry_id: string }
   | { kind: 'no_match' }
-  /** message: safe bounded text, never HTML/provider markup and never a credential */
   | { kind: 'failed'; code: UsenetFailureCode; message: string; retry_after_ms?: number }
 
 export interface ProviderSettings {
-  /** No trailing slash; credential-bearing requests never leave this origin. */
   baseUrl: string
   apiKey?: string
   signal?: AbortSignal
 }
 
-/** A failed hash-indexer lookup, its text made safe. */
 export function failedLookup(code: UsenetFailureCode, message: string, retryAfter?: number): ProviderLookup {
   return { kind: 'failed', code, message: safeText(message), ...(retryAfter ? { retry_after_ms: retryAfter } : {}) }
 }
@@ -82,26 +68,17 @@ async function gunzipOnce(bytes: Uint8Array, maxBytes: number): Promise<Uint8Arr
       controller.close()
     },
   })
-  // The DOM lib types the gzip sink as BufferSource rather than Uint8Array.
   const gzip = new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
   return await readStreamCapped(source.pipeThrough(gzip), maxBytes)
 }
 
-/** Who answers a Newznab request, for the failure messages and their scope. */
 export interface NewznabSource {
-  /** The indexer's name in a message: safe and short. */
   indexer: string
-  /** The indexer is asked through Prowlarr's Newznab endpoint, so Prowlarr answers for it first. */
   viaProwlarr?: boolean
 }
 
-/**
- * Who a failure is attributed to. `indexer`: one indexer refused, is limited or could not answer, so only
- * that indexer is affected. `prowlarr`: Prowlarr itself did, so nothing can be asked through it.
- */
 export type NewznabFailureScope = 'indexer' | 'prowlarr'
 
-/** A failed Newznab request: a typed code, safe text that never quotes the indexer, and who is at fault. */
 export interface NewznabFailure {
   code: UsenetFailureCode
   message: string
@@ -109,37 +86,24 @@ export interface NewznabFailure {
   scope: NewznabFailureScope
 }
 
-/** One Newznab search: where it goes and how much it may cost. The client builds the path and query. */
 export interface NewznabSearchRequest extends NewznabSource {
-  /** The configured origin. The path is appended to it and can never leave it. */
   baseUrl: string
-  /** Path and query under the base URL. */
   path: string
-  /** Extra request headers, such as Prowlarr's key. */
   headers?: Record<string, string>
-  /** The bounds of a hash-indexer lookup unless given; a search through Prowlarr names its own. */
   timeoutMs?: number
   maxBytes?: number
   signal?: AbortSignal
 }
 
-/** What a search gave: the `<item>` elements of the feed, for the client to read, or why there are none. */
 export type NewznabSearch = { kind: 'items'; items: unknown[] } | { kind: 'failed'; failure: NewznabFailure }
 
-/** `<item>` elements of a Newznab answer. Undefined when the document is not Newznab RSS. */
 function feedItems(document: unknown): unknown[] | undefined {
   if (!isRecord(document) || !isRecord(document.rss) || !('channel' in document.rss)) return undefined
   const channel = document.rss.channel
-  // A channel without children parses to an empty string: the indexer answered and has nothing.
   if (channel === '') return []
   return isRecord(channel) ? listOf(channel.item) : undefined
 }
 
-/**
- * The one step every Newznab search goes through, for AmeNZB and Prowlarr's indexers alike: one GET on the
- * configured origin with no redirect, its status, a capped read, the XML, an error document, which is never
- * an empty answer whatever status it arrives with, and the feed items.
- */
 export async function searchNewznab(request: NewznabSearchRequest, fetchImpl: typeof fetch): Promise<NewznabSearch> {
   const failed = (failure: NewznabFailure): NewznabSearch => ({ kind: 'failed', failure })
   let response: Response
@@ -178,7 +142,6 @@ export async function searchNewznab(request: NewznabSearchRequest, fetchImpl: ty
   const reported = findNewznabError(document)
   if (reported) return failed(newznabErrorFailure(reported.code, request))
   if (!response.ok) {
-    // What is left is a server failure or a status that is no answer.
     const answerer = request.viaProwlarr ? 'Prowlarr' : request.indexer
     const detail = `${answerer} returned HTTP ${response.status} for the search of ${request.indexer}`
     return failed({ ...statusFailure(response, detail), scope: 'indexer' })
@@ -195,7 +158,6 @@ export async function searchNewznab(request: NewznabSearchRequest, fetchImpl: ty
   return { kind: 'items', items }
 }
 
-/** A search that never got a usable answer. Only an unusable configured address is Prowlarr's own fault. */
 function searchTransportFailure(error: unknown, request: NewznabSearchRequest): NewznabFailure {
   const { indexer } = request
   const failure = transportFailure(
@@ -213,10 +175,6 @@ function searchTransportFailure(error: unknown, request: NewznabSearchRequest): 
   return { ...failure, scope: failure.code === 'invalid_config' && request.viaProwlarr ? 'prowlarr' : 'indexer' }
 }
 
-/**
- * A status that answers the search by itself, before any body is read: a refused key, a rate limit, or an
- * indexer turned off in Prowlarr.
- */
 function refusingStatus(response: Response, source: NewznabSource): NewznabFailure | null {
   if (response.ok) return null
   if (response.status === 410 && source.viaProwlarr)
@@ -230,17 +188,12 @@ function refusingStatus(response: Response, source: NewznabSource): NewznabFailu
     // in Prowlarr or disabled after failures. `Retry-After` says when it will ask again.
     rate_limited: `Prowlarr is not searching ${source.indexer} for now: it is at its query limit or disabled after failures`,
   })
-  // A refused key is Prowlarr's own; a limit is the indexer's.
   return { ...failure, scope: code === 'unauthorized' ? 'prowlarr' : 'indexer' }
 }
 
-/** Newznab's "download limit reached", next to the request limit, code 500. */
 const NEWZNAB_DOWNLOAD_LIMIT = 501
 
-/**
- * A Newznab error code of the named indexer as a failure of that indexer. Only the code is read: the
- * description can echo the request address, key included.
- */
+/** Only the code is read: the description can echo the request address, key included. */
 function newznabErrorFailure(code: number, source: NewznabSource): NewznabFailure {
   const failure = (failed: UsenetFailureCode, message: string): NewznabFailure => ({
     code: failed,
@@ -250,7 +203,6 @@ function newznabErrorFailure(code: number, source: NewznabSource): NewznabFailur
   const { indexer } = source
   switch (code) {
     case 100:
-      // Through Prowlarr it is the indexer's own key, kept in Prowlarr.
       return source.viaProwlarr
         ? failure('unauthorized', `${indexer} refused its API key (code 100). Check the indexer in Prowlarr.`)
         : failure('unauthorized', 'Invalid API key or IP mismatch — check the key and pinned API IP')
@@ -272,25 +224,13 @@ function newznabErrorFailure(code: number, source: NewznabSource): NewznabFailur
   }
 }
 
-/**
- * A Newznab error document sent in place of a file, an NZB or a .torrent, as a failure of `source`. Null for
- * anything else. Only the code is read.
- */
 export function errorDocumentFailure(bytes: Uint8Array, source: NewznabSource): NewznabFailure | null {
   const reported = detectXmlError(bytes)
   return reported ? newznabErrorFailure(reported.code, source) : null
 }
 
-/** What reading an NZB response gave: the validated, decompressed NZB with its files, or why it is not one. */
 export type NzbRead = { kind: 'nzb'; bytes: Uint8Array; files: NzbFile[] } | { kind: 'failed'; failure: NewznabFailure }
 
-/**
- * The one step every NZB fetch goes through, for the hash indexers and Prowlarr grabs alike: the body is
- * read under the byte cap, a file-compressed NZB is inflated once, and the result is read once by
- * `readNzbDocument`: a Newznab error document by its code, and anything else as a valid NZB whose files are
- * returned with its bytes, so a grade needs no second parse. Every failure is the indexer's. A transport
- * failure while reading is thrown, for the caller to classify the way its other transport failures are.
- */
 export async function readNzb(response: Response, source: NewznabSource): Promise<NzbRead> {
   const failed = (message: string): NzbRead => ({
     kind: 'failed',
@@ -311,7 +251,6 @@ export async function readNzb(response: Response, source: NewznabSource): Promis
     if (error instanceof ResponseTooLargeError) return tooLarge()
     return invalid('compressed NZB response could not be decompressed')
   }
-  // Read once decompressed, so a compressed error document is recognised too.
   let document: NzbDocument
   try {
     document = readNzbDocument(bytes)
@@ -322,17 +261,12 @@ export async function readNzb(response: Response, source: NewznabSource): Promis
   return { kind: 'nzb', bytes, files: document.files }
 }
 
-/** How a hash indexer's NZB fetch that never got an answer is described. */
 const NZB_FETCH: TransportWords = {
   timedOut: 'NZB fetch timed out',
   cancelled: 'NZB fetch cancelled',
   unreachable: 'provider NZB fetch failed',
 }
 
-/**
- * Fetch an NZB from a hash indexer's configured origin and return it validated. Every failure is thrown as
- * an `Error` whose message is safe text; an error document is classified without its description.
- */
 export async function fetchProviderNzb(
   settings: ProviderSettings,
   path: string,

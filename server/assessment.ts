@@ -18,18 +18,10 @@ import { normalizeInfoHash } from '../shared/ids.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import { DEFAULT_RELEASE_PREFERENCES, DEFAULT_TRACKER_MODE } from '../shared/settings.js'
 
-/** Settings that change how a season is judged; a change makes earlier results incomparable. */
 export interface AssessmentSettings {
   preferences: ReleasePreferences
-  /** Compare library file sizes with the listed release before counting it as owned. */
   verify: boolean
-  /** In public mode, releases without a public torrent are treated as unlisted. */
   trackers: TrackerMode
-  /**
-   * Reachable mode only: the private trackers Prowlarr has a torrent indexer for, as SeaDex names them.
-   * A target on any other private tracker gives way to the best release of its season or cour that can be
-   * fetched. The scan reads them once; the assessment itself asks nobody.
-   */
   coveredTrackers?: readonly string[]
 }
 
@@ -39,36 +31,23 @@ export const DEFAULT_ASSESSMENT: AssessmentSettings = {
   trackers: DEFAULT_TRACKER_MODE,
 }
 
-/** Everything a title's recommendations are computed from. */
 export interface TitleAssessment {
   item: LocalItem
-  /** The title's AniList entries in season order; empty when every season is matched manually. */
   chain: ChainEntry[]
-  /** The user's manual season matches, by Sonarr season, each resolved to its AniList entry. */
   matches?: ReadonlyMap<number, SeasonMatch>
-  /** SeaDex entries by AniList ID. */
   catalog: Map<number, SeaDexEntry>
-  /** Release preferences and ownership verification; defaults apply when omitted. */
   settings?: AssessmentSettings
   libraryKey: string
-  /** The user's manual title match, when there is one. */
   mappingId?: number
   arrUrl: string | null
-  /** The title's group ID, which the scan works out from its look-ups; the chain's first entry when omitted. */
   groupId?: number | null
 }
 
-/** What every season of a title is assessed with, besides its layout. */
 interface TitleContext extends Omit<TitleAssessment, 'matches' | 'settings' | 'groupId'> {
   settings: AssessmentSettings
   groupId: number | null
 }
 
-/**
- * Every season's recommendation for a title, in season order: the seasons the library shows are laid out once
- * (`layoutSeasons`), the season scope of every release their parts list is worked out once across them
- * (`scopeTitle`), and each season is assessed against its layout. A season with no AniList entry is unmatched.
- */
 export function assessTitle({
   matches,
   settings = DEFAULT_ASSESSMENT,
@@ -85,10 +64,6 @@ export function assessTitle({
   return seasons.map(laid => assessSeason(laid, context, scopes.get(laid) || []))
 }
 
-/**
- * One season's recommendation against its layout. `scopes` are its parts' releases as `scopeTitle` gives them, each
- * part's in the order of its SeaDex entry.
- */
 function assessSeason(
   laid: SeasonLayout,
   { item, chain, catalog, libraryKey, mappingId, arrUrl, groupId, settings }: TitleContext,
@@ -97,12 +72,10 @@ function assessSeason(
   const { season, entry, match, split } = laid
   const local = item.seasons[season]
   const localGroups: string[] = local.groups
-  // Results of an additional instance carry its key prefix, so the same anime in two libraries stays two results.
   const source = sourceKeyOf(item)
   const instance = item.instance
     ? { instance: item.instance, ...(item.instance_name ? { instance_name: item.instance_name } : {}) }
     : {}
-  // Sonarr's own search terms for this season: titles for every season, and those of this season.
   const sceneTitles = [
     ...new Set(
       (item.alternate_titles || [])
@@ -172,7 +145,6 @@ function assessSeason(
     anilist_id: alid,
     arr_url: arrUrl,
   }
-  // Each part's releases are those of its SeaDex entry that the part lists, as the season scope gives them.
   const seasonPick: SeasonPick = { season, settings }
   const picks = parts.map((part, index) =>
     pickPart(
@@ -186,7 +158,6 @@ function assessSeason(
     ),
   )
   const picked = picks.filter((pick): pick is PickedPart => pick.picked)
-  // Each part's record, in layout order.
   const partRecords: PartRecord[] = parts.map((part, index) => {
     const pick = picks[index]
     const held = holdings[index]
@@ -209,7 +180,6 @@ function assessSeason(
   if (seadexUrl) {
     common.url = seadexUrl
     const notes = [...new Set(picked.map(pick => pick.notes).filter(Boolean))]
-    // The season's own notes say `-` when SeaDex gives none, as results always have.
     common.notes = notes.length ? notes.join('\n') : '-'
   }
   const unlistedStatus = () => (picks.some(pick => pick.outcome === 'not_listed') ? 'missing' : 'uncovered')
@@ -226,7 +196,6 @@ function assessSeason(
     }
   }
   common.parts = partRecords
-  // The parts with a release to offer; a part outside preferences lists its releases, but offers none.
   const active = picked.filter(pick => pick.outcome === 'listed')
   if (!active.length) {
     const status = unlistedStatus()
@@ -239,7 +208,6 @@ function assessSeason(
       releases: picked.flatMap(pick => pick.rows()),
     }
   }
-  // A part SeaDex offers nothing, or whose releases cover only some of its episodes, leaves the season partly listed.
   const partiallyResolved = picks.some(pick => pick.outcome !== 'listed' || pick.uncoveredEpisodes.length > 0)
   const bestGroups = [...new Set(active.map(pick => pick.target.releaseGroup))]
   let bestGroup = bestGroups.join(' + ')
@@ -248,7 +216,6 @@ function assessSeason(
   const activeOwned = active.map(pick => pick.heldGroups)
   const commonOwnedGroups = [...activeOwned[0]].filter(group => activeOwned.every(groups => groups.has(group)))
   let commonBest = commonBestRelease(active, new Set(commonOwnedGroups))
-  // In strict mode only the targeted release settles a part, so a shared batch must be that target.
   if (
     commonBest &&
     settings.preferences.strict &&
@@ -260,7 +227,6 @@ function assessSeason(
     bestSize = commonBest.size || 0
     ownsAllBest = true
   }
-  // The shared batch is listed in each part as that part's copy, scoped to the part's own files.
   const sharedBatch = !partiallyResolved && ownsAllBest && commonBest ? commonBest : undefined
   const releases = picked.flatMap(pick => pick.rows(pick.outcome === 'listed' ? sharedBatch : undefined))
   if (!sharedBatch && releases.some(release => release.episode_selection)) {
@@ -282,10 +248,6 @@ function assessSeason(
   }
 }
 
-/**
- * The batch the library holds that SeaDex lists as best for every one of a season's parts, the largest when several
- * are: a torrent of one of `heldGroups` that each part lists among its releases.
- */
 function commonBestRelease(
   parts: Pick<PickedPart, 'target' | 'alternatives'>[],
   heldGroups: Set<string>,

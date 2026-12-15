@@ -45,7 +45,6 @@ interface Case {
   alternatives?: ReleaseCandidate[]
   listing?: Partial<PartListing>
   rule?: Partial<SettlementRule>
-  /** The ownership of the target, then of each alternative. */
   ownership: string[]
   settled: boolean
 }
@@ -280,7 +279,6 @@ test("a season's only part is the whole season, and takes the season's files and
   ])
 })
 
-// Black Clover's shape, four episodes long: the best release covers episodes 1–2, the alternative all four.
 const FIRST = [gb(1), gb(1.1)]
 const WHOLE = [gb(0.5), gb(0.6), gb(0.7), gb(0.8)]
 const firstBest = release('Knights', FIRST)
@@ -289,7 +287,6 @@ const COVERED = new Map([
   [firstBest, new Set([1, 2])],
   [wholeAlt, new Set([1, 2, 3, 4])],
 ])
-/** The stretches as the pick gives them: the best release leads 1–2, and the alternative stands in as best past them. */
 const STRETCHES: Stretch[] = [
   { episodes: [1, 2], target: firstBest, replacedUnreachable: false, isBest: c => c === firstBest, dormant: false },
   { episodes: [3, 4], target: wholeAlt, replacedUnreachable: false, isBest: c => c === wholeAlt, dormant: false },

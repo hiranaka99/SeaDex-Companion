@@ -110,10 +110,8 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
     if (!open) return
     if (!busy) setPhase({ step: 'idle' })
     closeRef.current?.focus()
-    // Resetting only on open; a running install must survive re-renders.
   }, [open])
 
-  // While the server restarts, wait for the new version, then reload into its frontend.
   useEffect(() => {
     if (phase.step !== 'restarting') return
     let active = true

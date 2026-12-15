@@ -11,23 +11,19 @@ import ChangePasswordForm from './ChangePasswordForm'
 import { subheading, ToggleRow } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-/** The settings the general panel shows; it is given these and no others. */
 export const GENERAL_FIELDS = ['datetime_format', 'send_usage_data'] as const satisfies readonly (keyof ConfigDraft)[]
 
 interface Props {
   base: string
   active: boolean
   draft: Pick<ConfigDraft, (typeof GENERAL_FIELDS)[number]>
-  /** The saved format, previewed while the draft has none. */
   savedFormat: string | undefined
-  /** When the last scan ran, the time the preview shows; now when no scan has run. */
   lastRun: string | null | undefined
   username: string
   set: DraftSetter
   onAccountUpdated: (username: string) => void
 }
 
-/** How dates and times are written, anonymous usage data, and the account's password. */
 function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set, onAccountUpdated }: Props) {
   const formatCandidate = draft.datetime_format ?? savedFormat ?? DEFAULT_DATETIME_FORMAT
   const previewDateTime = formatDateTime(
@@ -82,5 +78,4 @@ function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set
   )
 }
 
-/** Hidden, it stays mounted for the browser's form validation, and skips rendering while its props are unchanged. */
 export default memo(GeneralPanel)

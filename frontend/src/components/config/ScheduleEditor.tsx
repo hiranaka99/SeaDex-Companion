@@ -44,7 +44,6 @@ export function ScheduleEditor({
   disabled,
 }: {
   schedule: ScanSchedule
-  /** `scheduleErrors(schedule)`, worked out once by the configuration page, which also checks them on save. */
   errors: readonly string[]
   nextCheck: number | null
   onChange: (changes: Partial<ScanSchedule>) => void

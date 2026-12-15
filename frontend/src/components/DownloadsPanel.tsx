@@ -5,7 +5,6 @@ import { cx, downloadTextTone } from '../styles'
 import type { DownloadPhase } from '../api'
 import { clientName, phaseLabel, type DownloadEntry } from '../download-entry'
 
-/** What happened to a finished download in Sonarr or Radarr, in words and a tone; null while it is still downloading. */
 export function importStatus(
   entry: Pick<DownloadEntry, 'import'>,
 ): { text: string; detail?: string; tone: string; alert: boolean } | null {
@@ -25,7 +24,6 @@ export function importStatus(
   return { text: `Not imported by ${state.app}`, detail: state.message, tone: 'text-bad', alert: true }
 }
 
-/** One line under a finished download saying whether it reached the library, with the app's own reason when it did not. */
 export function ImportStatusLine({ entry }: { entry: Pick<DownloadEntry, 'import'> }) {
   const status = importStatus(entry)
   if (!status) return null
@@ -47,14 +45,12 @@ export function ImportStatusLine({ entry }: { entry: Pick<DownloadEntry, 'import
   )
 }
 
-/** Copy that names the recovery, never a URL or credential. */
 const PHASE_HINT: Partial<Record<DownloadPhase, string>> = {
   missing: 'This download is no longer in the client. Remove the entry and send it again if you still want it.',
   unavailable: 'The download client is currently unreachable. Progress resumes when it answers.',
   error: 'The client reported an error. Open the client for details, then remove and retry.',
 }
 
-/** Progress is meaningful only while bytes move or the client verifies them. */
 const showsProgress = (phase: DownloadPhase) =>
   phase === 'downloading' ||
   phase === 'queued' ||
@@ -79,7 +75,6 @@ interface DownloadActionsProps {
   onPause: () => void
   onResume: () => void
   onRemove: () => void
-  /** Names the download when several rows share a season and release group. */
   name?: string
 }
 
