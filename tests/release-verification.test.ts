@@ -10,7 +10,6 @@ import { mismatchedGroups, releaseOwned } from '../shared/release-ownership.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 
-/** A whole number of bytes, as real file sizes are. */
 const gb = (count: number) => Math.round(count * 1024 ** 3)
 const hash = (letter: string) => letter.repeat(40)
 const episodeName = (episode: number, season = 1) =>
@@ -92,7 +91,6 @@ test('files whose sizes match the listed release are verified, and the season is
 
 test('the right release group with different file sizes is an upgrade, not the best release', () => {
   const listed = [gb(1.5), gb(1.6), gb(1.4)]
-  // An earlier batch by the same group: one episode was re-encoded for the listed release.
   const result = assess(localSeason('Best', [gb(1.5), gb(1.6), gb(1.3)]), [candidate('Best', listed)])
   assert.equal(result.status, 'upgrade')
   assert.equal(result.releases[0].ownership, 'mismatched')
@@ -157,7 +155,6 @@ test("a group's other upload does not stand in for its best release", () => {
 })
 
 test('a movie lists every release of a group, and the one the library holds is matched', () => {
-  // SeaDex lists two BlackRose encodes of one movie: the library holds the smaller, alternative one.
   const movieFile = (name: string, length: number) => ({ name, length })
   const megaMTBB = candidate('MegaMTBB', [], {
     info_hashes: [hash('a')],
@@ -242,7 +239,6 @@ test("a group's copies of one release on two trackers are listed once", () => {
 test('a season of a public batch and its private season copy are listed once', () => {
   const sizes = [gb(1.5), gb(1.6)]
   const privateCopy = candidate('Group', sizes, { tracker: 'AB', info_hashes: ['<redacted>'] })
-  // The public upload is a whole-series batch; only this season's files are selected from it.
   const batch = candidate('Group', sizes, { info_hashes: [hash('b')], is_best: false })
   batch.source_files!.push({ name: episodeName(1, 2), length: gb(1.7) }, { name: episodeName(2, 2), length: gb(1.8) })
   batch.size += gb(3.5)
@@ -288,15 +284,12 @@ test('extras and subtitles in a release never count as episode files', () => {
   const verified = owned(localSeason('Best', sizes))
   assert.equal(verified.ownership(release), 'verified')
   assert.equal(verified.settled, true)
-  // A subtitle file with a coincidentally equal size is not evidence for a video file.
   const mismatched = owned(localSeason('Best', [gb(2), gb(2) + 2]))
   assert.equal(mismatched.ownership(release), 'mismatched')
   assert.equal(mismatched.settled, false)
 })
 
 test("in strict mode, holding a group's other best release leaves the target wanted", () => {
-  // SeaDex flags two releases of one group as best; strict mode targets the larger, and the library holds the
-  // smaller byte for byte. The group is verified, but the release it holds is not the one strict mode accepts.
   const large = candidate('Group', [gb(3), gb(3.1)])
   const small = candidate('Group', [gb(1), gb(1.1)], { info_hashes: [hash('b')] })
   const item: LocalItem = {

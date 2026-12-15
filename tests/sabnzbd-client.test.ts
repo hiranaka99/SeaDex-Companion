@@ -40,10 +40,6 @@ function recordingFetch(respond: (url: URL, index: number) => Response): {
   return { fetchImpl, calls }
 }
 
-/**
- * Answers nothing until `expected` requests are open at once, then answers them last to first, so a read that waits
- * for one answer before asking the next fails, and a merge that trusts arrival order sees the archive answer first.
- */
 function heldFetch(expected: number, respond: (url: URL) => Response): { fetchImpl: typeof fetch; calls: FetchCall[] } {
   const calls: FetchCall[] = []
   const held: (() => void)[] = []
@@ -93,7 +89,6 @@ describe('sabTestConnection', () => {
     assert.equal(calls[1].url.searchParams.get('mode'), 'queue')
     assert.equal(calls[1].url.searchParams.get('apikey'), settings.apiKey)
     assert.equal(calls[1].url.searchParams.get('limit'), '1')
-    // The probe must never enqueue anything.
     assert.ok(calls.every(call => call.url.searchParams.get('mode') !== 'addurl' && call.init.method !== 'POST'))
   })
 
@@ -136,14 +131,12 @@ describe('sabAddNzb', () => {
     assert.equal(form.get('nzbname'), 'Show S01 [1080p]')
     assert.equal(form.get('cat'), 'sonarr-anime')
     assert.equal(form.get('pp'), '-1')
-    // One credential location: the key is in the query, never the body.
     assert.equal(form.get('apikey'), null)
     const file = form.get('name')
     assert.ok(file instanceof Blob)
     assert.equal(file.name, 'download.nzb')
     assert.equal(file.type, 'application/x-nzb+xml')
     assert.deepEqual(new Uint8Array(await file.arrayBuffer()), nzbBytes)
-    // Never send an undefined signal — the request honors settings.signal.
     assert.ok(init.signal instanceof AbortSignal)
   })
 
@@ -215,7 +208,6 @@ describe('sabAddNzb', () => {
       else signal.addEventListener('abort', () => reject(signal.reason), { once: true })
       return promise
     }) as typeof fetch
-    // A client deadline expiring mid-POST: the add outcome is unknown.
     const timedOut: SabnzbdSettings = { ...settings, signal: AbortSignal.timeout(1) }
     await assert.rejects(sabAddNzb(timedOut, nzbBytes, 'name', 'cat', fetchImpl), (error: unknown) => {
       assert.ok(error instanceof SabnzbdAmbiguousError)
@@ -318,7 +310,6 @@ describe('sabQueueJobs', () => {
     assert.deepEqual(calls[1].url.searchParams.get('nzo_ids')?.split(','), ids.slice(20))
     assert.equal(calls[0].url.searchParams.get('output'), 'json')
     assert.equal(calls[0].url.searchParams.get('apikey'), settings.apiKey)
-    // Targeted reads only: never a broad or category-wide queue request.
     assert.ok(calls.every(call => !call.url.searchParams.has('cat') && !call.url.searchParams.has('search')))
   })
 
@@ -520,7 +511,6 @@ describe('controls', () => {
       assert.match((error as Error).message, /Job not found/)
       return true
     })
-    // No confirmation read is attempted after a rejected control.
     assert.equal(calls.length, 1)
   })
 
@@ -538,8 +528,8 @@ describe('controls', () => {
       const mode = url.searchParams.get('mode')
       if (mode === 'queue' && url.searchParams.get('name') === 'delete')
         return Response.json({ status: true, nzo_ids: [nzoId] })
-      if (mode === 'queue') return queueResponse([]) // Left the transfer queue already.
-      return historyResponse([{ nzo_id: nzoId, name: 'Show', status: 'Queued' }]) // Post-processing race.
+      if (mode === 'queue') return queueResponse([])
+      return historyResponse([{ nzo_id: nzoId, name: 'Show', status: 'Queued' }])
     })
     await sabDeleteQueueJob(settings, nzoId, true, fetchImpl)
     assert.ok(calls.every(call => call.url.searchParams.get('mode') === 'queue'))

@@ -25,7 +25,6 @@ import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 import { libraryResults } from '../server/results-view.js'
 
-/** The results with the unseen release changes the file holds for each, as readers are given them. */
 function withReleaseChanges(results: ResultItem[], file: string): ResultItem[] {
   const changes = loadReleaseChanges(file)
   return results.map(result => ({ ...result, unseen_changes: unseenReleaseChanges(changes, result) || [] }))
@@ -172,7 +171,6 @@ test('the unnamed part is reported after its season when it stops or starts bein
 })
 
 test('a part without SeaDex notes reads the same in results saved before part records, with their placeholder', () => {
-  /** The result as an earlier version saved it: notes by part, and no part records. */
   const savedBefore = (notes: string, notesByPart: Record<string, string>, releases: Release[]) => {
     const { parts: _parts, ...saved } = seasonResult({ ...result(), notes, releases })
     return normalizeResults([{ ...saved, notes_by_part: notesByPart }])[0]
@@ -325,7 +323,6 @@ test('the library marks changes reviewed and undoes it as the server does, keepi
     await recordReleaseChanges(compareScans(old, next), file, '2026-01-01T00:00:00.000Z')
     const newest = next.map(item => ({ ...item, releases: [release({ quality: '2160p' }), alternative] }))
     await recordReleaseChanges(compareScans(next, newest), file, '2026-01-02T00:00:00.000Z')
-    // The browser marks changes reviewed on the library results it shows.
     const shown = libraryResults(withReleaseChanges(newest, file))
     const [first, second] = shown.map(item => item.unseen_changes!)
     assert.deepEqual([first.length, second.length], [2, 2])

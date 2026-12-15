@@ -22,13 +22,11 @@ import { sendReadiness } from '../shared/send-routes.js'
 import { asRecord } from '../shared/guards.js'
 import type { JsonObject } from './types.js'
 
-/** Where each kind of review is confirmed, named when a plan is sent to the other route. */
 const WRONG_ROUTE: Record<ReviewKind, string> = {
   single: 'Use the single download endpoint for a single review',
   bulk: 'Use the download job endpoint for bulk reviews',
 }
 
-/** Retrieves and burns the reviewed plan a submission names, which must come from a review of this route's kind. */
 function readPlan(body: JsonObject, kind: ReviewKind): StoredPlan {
   const planId = typeof body.plan_id === 'string' ? body.plan_id.trim() : ''
   if (!planId) throw new HttpError(400, 'A review plan_id is required', { ok: false })
@@ -41,16 +39,11 @@ function readPlan(body: JsonObject, kind: ReviewKind): StoredPlan {
   return plan
 }
 
-/**
- * The kind of review a request names. A tab still running an older version of the page sends none, and
- * guessing it from the number of selections is what this field replaced.
- */
 function reviewKind(value: unknown): ReviewKind {
   if (value === 'single' || value === 'bulk') return value
   throw new HttpError(400, 'Reload the page: this review came from an older version of SeaDex Companion.')
 }
 
-/** Rows an availability request names for a Prowlarr search, a check or its cancellation; none when left out. */
 function rowList(value: unknown): DownloadSelection[] {
   return Array.isArray(value) && value.length ? parseSelections(value) : []
 }
@@ -67,7 +60,6 @@ function requireIdle(message: string): void {
   if (operationRunning || downloadJobs.active()) throw new HttpError(409, message, { ok: false })
 }
 
-/** Claims the single operation slot and returns the function that frees it. */
 function claimOperation(message: string): () => void {
   requireIdle(message)
   operationRunning = true
@@ -76,7 +68,6 @@ function claimOperation(message: string): () => void {
   }
 }
 
-/** Claim the slot after reading the body but before consuming the review. An accepted job holds it until settlement. */
 async function acceptReview(request: RouteContext['request'], kind: ReviewKind) {
   const busy =
     kind === 'single' ? 'Another download operation is already running' : 'Another bulk operation is already running'
@@ -100,7 +91,6 @@ async function acceptReview(request: RouteContext['request'], kind: ReviewKind) 
   }
 }
 
-/** A download client that fails is a bad gateway; deliberate refusals keep their own status. */
 async function throughClient<Result>(work: () => Promise<Result>): Promise<Result> {
   try {
     return await work()
@@ -112,7 +102,6 @@ async function throughClient<Result>(work: () => Promise<Result>): Promise<Resul
 
 const NO_JOB = { id: null, finished: true, pending: [], added: [], failures: [], existing: [], targets: [] }
 
-/** The latest download job as the job endpoint answers it, finished and empty when there is none. */
 export const latestDownloadJob = () => ({ ok: true, ...(downloadJobs.get() || NO_JOB) })
 
 function sendJob(id: string | undefined): Route['handle'] {
@@ -157,7 +146,6 @@ export const downloadRoutes: Route[] = [
       ...(prowlarrSettings(config) ? { prowlarr_usage: prowlarrIndexerUsage(config) } : {}),
     })
   }),
-  // One reviewed release, answered once every source it needs has settled.
   route('POST', '/api/download', async ({ request, response }) => {
     const { job, completion } = await acceptReview(request, 'single')
     await completion
@@ -165,11 +153,9 @@ export const downloadRoutes: Route[] = [
     const receipt = settled
       ? receiptFromJob(settled)
       : { error: 'The submission did not settle; check the download client before retrying.' }
-    // An unsettled or partly failed send is a bad gateway that still carries the receipt for the browser.
     if ('error' in receipt) throw new HttpError(502, String(receipt.error), { ok: false, ...receipt })
     sendJson(response, 200, receipt)
   }),
-  // A reviewed batch, accepted as a job the browser then follows.
   route('POST', '/api/download-jobs', async ({ request, response }) => {
     const { job, completion } = await acceptReview(request, 'bulk')
     void completion.then(
@@ -182,7 +168,6 @@ export const downloadRoutes: Route[] = [
     )
     sendJson(response, 202, { ok: true, job_id: job.id })
   }),
-  // What Prowlarr's indexers can find, so private-tracker downloads are only offered where they can work.
   route('GET', '/api/prowlarr/coverage', async ({ url, response }) => {
     const settings = prowlarrSettings(readOnlyConfig())
     if (!settings) return sendJson(response, 200, { ok: true, coverage: { trackers: [], usenet: false } })
@@ -197,7 +182,6 @@ export const downloadRoutes: Route[] = [
       throw new HttpError(502, errorMessage(error), { ok: false })
     }
   }),
-  // What a background search of the current results would cost, and what the latest sweep found. Never waits for Prowlarr.
   route('GET', '/api/prowlarr/search-status', async ({ response }) =>
     sendJson(response, 200, { ok: true, status: usenetSearchStatus(readOnlyConfig(), currentResults().results) }),
   ),
@@ -205,7 +189,6 @@ export const downloadRoutes: Route[] = [
   route('GET', '/api/download-jobs', sendJob(undefined)),
   route('GET', '/api/download-jobs/latest', sendJob(undefined)),
   route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),
-  // Every open tab polls this; concurrent and back-to-back polls share one read of the clients.
   route('GET', '/api/downloads', async ({ response }) => {
     const config = readOnlyConfig()
     sendJson(response, 200, await throughClient(() => progressSnapshot(config, downloadClients(config))))

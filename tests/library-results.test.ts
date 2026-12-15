@@ -17,9 +17,6 @@ import { libraryRoutes } from '../server/library-routes.js'
 import { routeTable } from '../server/router.js'
 import { seasonResult, seedResults } from './support/results.js'
 
-// The library results the browser reads (`GET /api/results`): each season result without what only the server reads,
-// its torrents and private sources reduced to their summaries and the files of the release's season scope.
-
 const GiB = 1024 ** 3
 const hash = (letter: string) => letter.repeat(40)
 
@@ -34,7 +31,6 @@ const base: Release = {
   torrent_available: false,
 }
 
-/** A three-season batch: each season's two episodes, a special and an extra no season scope takes. */
 const batchFiles = [
   ...[1, 2, 3].flatMap(season => [
     { name: `Batch/Show S0${season}E01.mkv`, length: season * GiB },
@@ -55,7 +51,6 @@ const batch = (season: number): Release => ({
   ...(season === 1 ? { bundled_specials: [{ episode: 1, title: 'Recap', file: 'Batch/Show S00E01.mkv' }] } : {}),
   torrent_files: [{ hash: hash('b'), files: batchFiles }],
 })
-/** A release taken whole: its season scope is every file it has. */
 const whole: Release = {
   ...base,
   kind: 'alt',
@@ -73,7 +68,6 @@ const whole: Release = {
     },
   ],
 }
-/** A release of two torrents, one cour each, scoped across both. */
 const cour = (first: number) =>
   [0, 1, 2].map(offset => ({ name: `Show - ${first + offset}.mkv`, length: 100 + first + offset }))
 const multi: Release = {
@@ -89,7 +83,6 @@ const multi: Release = {
     { hash: hash('d'), files: cour(4) },
   ],
 }
-/** A release only private trackers list, scoped to one of its two sources' files. */
 const privateFiles = (season: number) =>
   [1, 2].map(episode => ({ name: `Private S0${season}E0${episode}.mkv`, length: 10 * season + episode }))
 const privateBatch: Release = {
@@ -104,7 +97,6 @@ const privateBatch: Release = {
     { id: `files:${hash('f')}`, files: privateFiles(2) },
   ],
 }
-/** A release saved before torrent file lists were recorded. */
 const legacy: Release = {
   ...base,
   kind: 'alt',
@@ -145,7 +137,6 @@ const seasons: ResultItem[] = [
     search_titles: ['Show S2'],
     releases: [batch(2), privateBatch, legacy],
   }),
-  // Saved before results named their library title.
   seasonResult({
     key: 'Sonarr:old:1',
     group_id: 3,
@@ -160,7 +151,6 @@ const seasons: ResultItem[] = [
   }),
 ]
 
-/** Reads `/api/results` as the browser does, uncompressed: the JSON text and what it parses to. */
 async function readResults(): Promise<{ text: string; body: ResultsResponse }> {
   let text = ''
   const response = {
@@ -175,7 +165,6 @@ async function readResults(): Promise<{ text: string; body: ResultsResponse }> {
   return { text, body: JSON.parse(text) }
 }
 
-/** The library results and the server's own, full results they were projected from. */
 async function slimAndFull(): Promise<{ text: string; slim: LibraryResult[]; full: ResultItem[] }> {
   await seedResults(seasons)
   const { text, body } = await readResults()
@@ -207,7 +196,6 @@ test('the library results leave out search titles and every file list, keeping s
       )
     })
   })
-  // Of every file list, only the files of the season scope are named; a release taken whole names none.
   const scopeNames = (release: LibraryResult['releases'][number]) => [
     ...(release.torrent_files || []).map(torrent => torrent.scope_files?.map(file => file.name)),
     ...(release.private_sources || []).map(source => source.scope_files?.map(file => file.name)),
@@ -258,7 +246,6 @@ test('estimates, whole releases, identities and send routes read the library res
       sendWhole: routes.sendWhole(result, release),
     }))
   assert.deepEqual(readings(slim), readings(full))
-  // Every release of the library at once, as the upgrade summary and bulk review add them up.
   const all = (results: readonly (LibraryResult | ResultItem)[]) =>
     estimateDownloads(each(results, (_result, release: Release) => ({ release, category: 'anime' })))
   assert.deepEqual(all(slim), all(full))
@@ -267,7 +254,6 @@ test('estimates, whole releases, identities and send routes read the library res
 
 test("the library's upgrade summary and download associations read the library results as the full ones", async () => {
   const { slim, full } = await slimAndFull()
-  // The browser never holds full results; read as library results, they show what the browser showed before.
   const asLibrary = full as unknown as LibraryResult[]
   const summary = (results: LibraryResult[]) => libraryUpgradeSummary(libraryTitles(groupResults(results)))
   assert.deepEqual(summary(slim), summary(asLibrary))
@@ -319,8 +305,6 @@ test("the library's upgrade summary and download associations read the library r
 })
 
 test('the browser reads the library results through the slim types alone', () => {
-  // Compiled with the tests, so `npm run typecheck` fails if the browser's types could reach what the slim view leaves
-  // out. Never called: the reads below only need to be refused by the type checker.
   const refused = (result: BrowserResult, release: BrowserRelease) => [
     // @ts-expect-error The library results carry no search titles.
     result.search_titles,

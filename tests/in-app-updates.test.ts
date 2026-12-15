@@ -50,7 +50,6 @@ const runtime: RuntimeIdentity = {
   dependencies: { '@node-rs/argon2': '2.2.2', '@node-rs/argon2-linux-x64-musl': '2.2.2', 'fast-xml-parser': '5.12.1' },
 }
 
-/** Rewrites the first entry's name inside a packed archive, bypassing the writer's checks. */
 function withFirstName(archive: Buffer, name: string, type = '0'): Buffer {
   const tar = gunzipSync(archive)
   tar.fill(0, 0, 100)
@@ -203,7 +202,6 @@ describe('installing an update from a release', () => {
     }
   }
 
-  /** What an install left in the updates folder. */
   const staged = () => (existsSync(updatesDir(DATA_DIR)) ? readdirSync(updatesDir(DATA_DIR)) : [])
 
   beforeEach(() => {
@@ -322,7 +320,6 @@ describe('installing an update from a release', () => {
 
 describe('launcher', () => {
   const compiledLauncher = join(dirname(fileURLToPath(import.meta.url)), '..', 'server', 'launcher.js')
-  // Each app copy appends its version to runs.log, then performs the next scripted action.
   const stub = `
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -426,7 +423,6 @@ setTimeout(() => process.exit(0), 50)
   test('ignores and removes an update that is not newer than the image', async () => {
     const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
     try {
-      // For example, the user pulled image 1.0.0 after installing 0.9.0 in-app.
       app(bundleDir(dataDir, '0.9.0'), '0.9.0')
       writeFileSync(activeFile(dataDir), JSON.stringify({ version: '0.9.0', previous: null, pending: false }))
       const result = await run()

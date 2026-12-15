@@ -2,14 +2,9 @@ import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
 import { forEachBounded, settleAll } from './concurrency.js'
 import type { RemovalOutcome } from './download-client-types.js'
-// Authenticated SABnzbd API client (https://sabnzbd.org/wiki/configuration/5.1/api).
-// Every read and control targets explicit nzo_ids; the API never sends the
-// broad forms (`value=all|failed|completed`, category purges, global
-// pause/resume). The API key appears exactly once per request, in the query
-// string only (never duplicated in a form body), and is redacted from all
-// error text. Mutating submission timeouts map to SabnzbdAmbiguousError so
-// callers never auto-retry an unknown outcome; reads never claim absence on
-// failure — they report `read_complete: false` instead.
+// Every read and control targets explicit nzo_ids, never the broad forms (`value=all`, category purges, global pause).
+// The API key goes in the query string only and is redacted from all error text. A timed-out submission is a
+// SabnzbdAmbiguousError and must not be retried; a failed read reports `read_complete: false`, never absence.
 
 const READ_TIMEOUT_MS = 15_000
 const ADD_TIMEOUT_MS = 20_000
@@ -88,8 +83,6 @@ export class SabnzbdAmbiguousError extends SabnzbdError {
 
 const AUTH_KEY_MESSAGE = 'SABnzbd rejected the API key; the full API key (not the NZB add-only key) is required'
 
-// --- helpers ---------------------------------------------------------------
-
 // Provider text is never trusted for display: strip markup, collapse
 // whitespace, redact the API key if it ever echoes back, cap the length.
 function safeText(text: unknown, apiKey?: string): string {
@@ -132,13 +125,11 @@ const KIBI = 1024
 const MEBI = KIBI * KIBI
 const GIBI = KIBI * MEBI
 
-// Queue payload sizes are mebibytes.
 function mbToBytes(value: unknown): number {
   const n = toNumber(value)
   return Number.isFinite(n) && n > 0 ? Math.round(n * MEBI) : 0
 }
 
-// Queue speed is a kibibyte/second string.
 function kbToBytes(value: unknown): number {
   const n = toNumber(value)
   return Number.isFinite(n) && n > 0 ? Math.round(n * KIBI) : 0
@@ -181,8 +172,6 @@ function keyParams(settings: SabnzbdSettings): Record<string, string> {
   return { apikey: settings.apiKey, output: 'json' }
 }
 
-// Bounded body read: the cap is enforced while streaming, never after an
-// unbounded buffer.
 async function readBoundedBytes(response: Response): Promise<Uint8Array> {
   if (!response.body) return new Uint8Array(await response.arrayBuffer())
   const reader = response.body.getReader()
@@ -221,8 +210,6 @@ interface JsonResult {
   payload: unknown
 }
 
-// Transport, body-read and JSON-parse failures throw; HTTP failures that
-// carry a JSON body return so callers can classify the error text.
 async function requestJson(
   settings: SabnzbdSettings,
   url: string,
@@ -265,8 +252,6 @@ function parseQueueSlot(slot: unknown, queue: Record<string, unknown>): SabQueue
   const total = mbToBytes(slot.mb)
   const remaining = mbToBytes(slot.mbleft)
   const status = text(slot.status)
-  // The API reports speed only for the queue as a whole; attribute it to the
-  // slot that is actually transferring.
   const transferring = status.toLowerCase() === 'downloading'
   const percentage = toNumber(slot.percentage)
   return {
@@ -301,9 +286,6 @@ function parseHistorySlot(slot: unknown): SabHistoryJob | null {
   }
 }
 
-// --- reads -----------------------------------------------------------------
-
-/** Adds every parsable slot once; false when the list is absent or holds a slot that could not be read. */
 function collectJobs<Job extends { nzo_id: string }>(
   slots: unknown,
   parse: (slot: unknown) => Job | null,
@@ -329,7 +311,6 @@ export async function sabQueueJobs(
   let incompleteFreeBytes: number | null = null
   let completeFreeBytes: number | null = null
   let readComplete = true
-  // Every chunk is asked at once; the answers are taken in chunk order, so the first chunk that reports space wins.
   const reads = await Promise.allSettled(
     chunkIds(nzoIds).map(async chunk => {
       const url = buildApiUrl(settings, {
@@ -374,8 +355,6 @@ export async function sabHistoryJobs(
   const jobs = new Map<string, SabHistoryJob>()
   let readComplete = true
   const chunks = chunkIds(nzoIds)
-  // Active history and the archive of every chunk are asked at once. Active answers are taken first, so a live
-  // record wins if the same nzo_id somehow appears in both, whichever answer arrives first.
   const reads = await Promise.allSettled(
     [false, true].flatMap(archive =>
       chunks.map(async chunk => {
@@ -400,7 +379,6 @@ export async function sabHistoryJobs(
   return { jobs: [...jobs.values()], read_complete: readComplete }
 }
 
-/** The job name sent with an NZB: the release name without a `.nzb` suffix, which would otherwise end up in the job folder. */
 export function sabSubmissionName(nzbName: string | undefined, sourceHash: string): string {
   return (
     (nzbName || '')
@@ -410,7 +388,6 @@ export function sabSubmissionName(nzbName: string | undefined, sourceHash: strin
   )
 }
 
-/** Job names compare without the `.nzb` suffix and case, which SABnzbd may normalize. */
 function sabJobName(name: string): string {
   return name
     .trim()
@@ -419,11 +396,6 @@ function sabJobName(name: string): string {
     .toLowerCase()
 }
 
-/**
- * Queue and history jobs whose name exactly matches `name` (after normalization).
- * Used only to adopt a submission whose acceptance was never confirmed; a failed
- * read throws so the caller never mistakes it for absence.
- */
 export async function sabFindJobsByName(
   settings: SabnzbdSettings,
   name: string,
@@ -458,7 +430,6 @@ export async function sabFindJobsByName(
   return [...found.values()]
 }
 
-/** Category names configured in SABnzbd, or null when the list could not be read. */
 export async function sabCategories(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -484,7 +455,6 @@ export async function sabCategories(
   }
 }
 
-/** Configured categories SABnzbd does not know; SABnzbd silently files those NZBs under its default category. */
 export async function sabMissingCategories(
   settings: SabnzbdSettings,
   wanted: string[],
@@ -495,14 +465,12 @@ export async function sabMissingCategories(
   return known && unknownSabCategories(known, wanted)
 }
 
-/** The wanted categories, trimmed and deduplicated, that are not among `known` (compared without case). */
 export function unknownSabCategories(known: string[], wanted: string[]): string[] {
   const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
   const lower = new Set(known.map(category => category.toLowerCase()))
   return names.filter(category => !lower.has(category.toLowerCase()))
 }
 
-/** Queue-payload disk read without targeting any job; used by reviews whose presence check read no queue. */
 export async function sabDiskSpace(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -516,8 +484,6 @@ export async function sabDiskSpace(
   return { incomplete_free_bytes: gbToBytes(queue.diskspace1), complete_free_bytes: gbToBytes(queue.diskspace2) }
 }
 
-// --- connection test ---------------------------------------------------------
-
 export async function sabTestConnection(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -528,8 +494,8 @@ export async function sabTestConnection(
         throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
       },
     )
-  // mode=version needs no API key. A targeted authenticated queue read proves the key has full API access; an
-  // add-only NZB key answers it with `API Key Incorrect`. Both are read at once; the version answer is judged first.
+  // mode=version needs no API key. The targeted queue read proves full API access: an add-only NZB key answers it with
+  // `API Key Incorrect`.
   const [versionRead, queueRead] = await settleAll([
     read({ mode: 'version', output: 'json' }),
     read({ ...keyParams(settings), mode: 'queue', limit: '1' }),
@@ -554,8 +520,6 @@ export async function sabTestConnection(
   return { version }
 }
 
-// --- submission --------------------------------------------------------------
-
 export async function sabAddNzb(
   settings: SabnzbdSettings,
   nzb: Uint8Array,
@@ -565,13 +529,10 @@ export async function sabAddNzb(
 ): Promise<string[]> {
   const form = new FormData()
   form.set('mode', 'addfile')
-  // The NZB payload lives only in the multipart file field; the key lives
-  // only in the query string.
-  // Copied so caller-side mutation of the buffer cannot alter the submission.
   form.set('name', new Blob([new Uint8Array(nzb)], { type: 'application/x-nzb+xml' }), 'download.nzb')
   form.set('nzbname', nzoName)
   form.set('cat', category)
-  form.set('pp', '-1') // Category post-processing defaults.
+  form.set('pp', '-1')
   const url = buildApiUrl(settings, { apikey: settings.apiKey, output: 'json' })
   let result: JsonResult
   try {
@@ -608,10 +569,8 @@ export async function sabAddNzb(
   return [...new Set((rawIds as string[]).map(id => id.trim()))]
 }
 
-// --- controls ----------------------------------------------------------------
-// SABnzbd answers many control operations with `status: true` even when the
-// operation did not take effect, so every control is confirmed with a fresh
-// targeted read. Confirmation reads that fail can never prove absence.
+// SABnzbd answers many controls with `status: true` even when they did not take effect, so each is confirmed with a
+// fresh targeted read. A confirmation read that fails never proves absence.
 
 async function runControl(
   settings: SabnzbdSettings,
@@ -639,7 +598,6 @@ async function runControl(
   }
 }
 
-/** The job's fresh queue entry after a control; an unreadable queue can never confirm the control. */
 async function confirmedQueueJob(
   settings: SabnzbdSettings,
   nzoId: string,
@@ -681,18 +639,14 @@ export async function sabResumeJob(
   return job
 }
 
-/** One job to delete: from the working queue, or from history (which leaves no archive entry). */
 export interface SabDeletion {
   nzoId: string
-  /** The job is in the queue rather than in history. */
   queue: boolean
   delFiles: boolean
 }
 
-/** Delete requests sent to SABnzbd at once during a bulk removal. */
 const DELETE_CONCURRENCY = 4
 
-/** Runs `work` on every item, at most `limit` at a time, and reports how each ended, in item order. */
 async function settleBounded<T>(
   items: T[],
   limit: number,
@@ -710,7 +664,6 @@ async function settleBounded<T>(
   return outcomes
 }
 
-/** What a confirming read still holds of the deleted jobs, by nzo_id, with each one's status. */
 async function remainingJobs(
   settings: SabnzbdSettings,
   queue: boolean,
@@ -730,12 +683,7 @@ async function remainingJobs(
   return new Map(read.jobs.map(job => [job.nzo_id, job.status]))
 }
 
-/**
- * Deletes jobs by their explicit IDs, `DELETE_CONCURRENCY` at a time, then confirms every accepted deletion with
- * one read of the queue and one of history, both at once. Reports how each deletion ended, in order. A job gone
- * from the queue counts as deleted even if it moved into history meanwhile (post-processing race); the history
- * record stays addressable. A confirmation read that fails confirms none of its deletions.
- */
+/** A job gone from the queue counts as deleted even if it moved into history meanwhile (post-processing race). */
 export async function sabDeleteJobs(
   settings: SabnzbdSettings,
   deletions: SabDeletion[],
@@ -749,8 +697,7 @@ export async function sabDeleteJobs(
           'queue delete',
           fetchImpl,
         )
-      : // archive=0 removes the record outright instead of moving it to the archive.
-        runControl(
+      : runControl(
           settings,
           { mode: 'history', name: 'delete', value: nzoId, archive: '0', del_files: delFiles ? '1' : '0' },
           'history delete',
@@ -804,8 +751,6 @@ export async function sabDeleteHistoryJob(
 ): Promise<void> {
   await deleteJob(settings, { nzoId, queue: false, delFiles }, fetchImpl)
 }
-
-// --- endpoint identity ---------------------------------------------------------
 
 // Credential-free normalized identity for job ownership: scheme, lowercase
 // host (with non-default port), and path with a trailing /api removed. A

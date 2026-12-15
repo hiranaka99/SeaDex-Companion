@@ -4,7 +4,6 @@ import ReleasePreferencesEditor from '../ReleasePreferencesEditor'
 import type { ConfigDraft, DraftSetter } from '../../config-services'
 import { SettingsPanel } from './SettingsTabs'
 
-/** The settings the release preferences panel shows; it is given these and no others. */
 export const PREFERENCES_FIELDS = [
   'release_preferences',
   'verify_release_files',
@@ -15,12 +14,10 @@ interface Props {
   base: string
   active: boolean
   draft: Pick<ConfigDraft, (typeof PREFERENCES_FIELDS)[number]>
-  /** Trackers named by the current results, offered as one-click choices. */
   knownTrackers: string[]
   set: DraftSetter
 }
 
-/** Which release SeaDex Companion aims for, and what counts as already having it. */
 function PreferencesPanel({ base, active, draft, knownTrackers, set }: Props) {
   return (
     <SettingsPanel base={base} tab="preferences" active={active}>
@@ -37,5 +34,4 @@ function PreferencesPanel({ base, active, draft, knownTrackers, set }: Props) {
   )
 }
 
-/** Hidden, it stays mounted for the browser's form validation, and skips rendering while its props are unchanged. */
 export default memo(PreferencesPanel)

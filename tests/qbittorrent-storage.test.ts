@@ -11,18 +11,13 @@ const config = {
 }
 
 interface FakeQb {
-  /** Every request after login, as `pathname` or `pathname?path=...`. */
   requests: string[]
-  /** The most requests of one kind in flight at once. */
   peak: Map<string, number>
-  /** `start:kind` and `end:kind` in the order they happened. */
   events: string[]
   freeSpaceStatus: number
-  /** Kinds of request answered with HTTP 503. */
   busy: Set<string>
 }
 
-/** A qBittorrent whose answers arrive after a short delay, so requests sent together overlap. */
 function fakeQb(t: TestContext): FakeQb {
   const fake: FakeQb = { requests: [], peak: new Map(), events: [], freeSpaceStatus: 200, busy: new Set() }
   const inFlight = new Map<string, number>()

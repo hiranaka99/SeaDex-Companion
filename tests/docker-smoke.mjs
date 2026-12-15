@@ -15,7 +15,6 @@ try {
     name,
     '--health-interval=1s',
     '--health-start-period=0s',
-    // A test container is not an install: it never sends a usage report.
     '-e',
     'DO_NOT_TRACK=1',
     '-p',
@@ -79,9 +78,6 @@ try {
   assert.equal((await saved.json()).sonarr_key_configured, true)
   const verifyStorage = `const fs = require('node:fs'); const data = fs.readFileSync('/app/data/config.json', 'utf8'); if (data.includes('temporary-container-fixture-secret') || !JSON.parse(data)._secrets) process.exit(1); if ((fs.statSync('/app/data/.seadex-key').mode & 0o777) !== 0o600) process.exit(2);`
   docker('exec', name, 'node', '-e', verifyStorage)
-  // Jobs accept only a server-side review plan. A selection that matches no scan result is
-  // reviewed as blocked; submitting that plan is refused without contacting any download client,
-  // and the plan stays single-use.
   const review = await request('/api/download_bulk/preflight', {
     selections: [{ key: 'container-smoke-missing', release: 0 }],
     review: 'bulk',
@@ -104,8 +100,6 @@ try {
   const status = await (await request('/api/update/status')).json()
   assert.equal(status.managed, true, 'The image starts the server through the update launcher')
   assert.equal(status.current, status.image)
-  // Stage an in-app update built for this image, as an install does, so the restart
-  // below runs it: the launcher must start the bundle with the image's packages.
   docker(
     'exec',
     '-u',
@@ -119,7 +113,6 @@ try {
     fs.writeFileSync(dir + '/package.json', JSON.stringify(pkg));
     fs.writeFileSync('/app/data/app-updates/active.json', JSON.stringify({ version: '99.0.0', previous: null, pending: true, installed_at: '' }));`,
   )
-  // Restart uses the same private container filesystem; no host data is mounted.
   docker('restart', '--time', '15', name)
   base = address()
   await ready()

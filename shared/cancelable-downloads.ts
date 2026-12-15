@@ -3,13 +3,8 @@ import type { ResultItem } from './contracts.js'
 import { rowKey, seasonTag } from './ids.js'
 import { byTitleSeasonPart } from './library-order.js'
 
-/** The parts of a library result that name a cancellation row's associations: its key, title and season. */
 export type AssociatedTitle = Pick<ResultItem, 'key' | 'title' | 'season'>
 
-/**
- * The downloads Bulk cancel lists, as the server answers it and as the dialog shows it before that answer lands:
- * only cancelable ones, each named by the library titles it is associated with (else its labels), by title.
- */
 export function cancelableDownloads(
   views: Iterable<DownloadProgress>,
   results: readonly AssociatedTitle[],

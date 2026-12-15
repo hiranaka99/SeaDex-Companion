@@ -2,7 +2,6 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 
-/** The built server, running in a child process on its own port with its own `DATA_DIR`. */
 export interface ServerProcess {
   baseUrl: string
   child: ChildProcessWithoutNullStreams
@@ -20,7 +19,6 @@ async function availablePort(): Promise<number> {
   return address.port
 }
 
-/** Starts `dist/server/index.js` and resolves once it listens. */
 export async function startServer(env: Record<string, string>): Promise<ServerProcess> {
   const port = await availablePort()
   const child = spawn(process.execPath, ['dist/server/index.js'], {
@@ -35,7 +33,6 @@ export async function startServer(env: Record<string, string>): Promise<ServerPr
     baseUrl: `http://127.0.0.1:${port}`,
     child,
     async stop() {
-      // A server stopped by a signal has no exit code, only the signal.
       if (child.exitCode !== null || child.signalCode !== null) return
       child.kill('SIGTERM')
       await once(child, 'exit')

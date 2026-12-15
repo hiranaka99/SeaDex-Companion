@@ -9,7 +9,6 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { SettingsPanel } from './SettingsTabs'
 import { UnsavedChanges } from './unsaved-changes'
 
-/** The status tags in the order a person reads them, with what each one means on a title. */
 const TAG_FIELDS: [ArrTagKey, string, string][] = [
   ['arr_tag_best', 'Best release owned', 'Every season is on its best release'],
   ['arr_tag_upgrade', 'Upgrade available', 'At least one season can be upgraded'],
@@ -17,7 +16,6 @@ const TAG_FIELDS: [ArrTagKey, string, string][] = [
   ['arr_tag_review', 'Match needs review', 'The AniList match is not confirmed yet'],
 ]
 
-/** The settings the automation panel shows besides the schedule; it is given these and no others. */
 export const AUTOMATION_FIELDS = [
   'arr_tags_enabled',
   'arr_tag_best',
@@ -34,10 +32,8 @@ interface Props {
   draft: Pick<ConfigDraft, (typeof AUTOMATION_FIELDS)[number]>
   schedule: ScanSchedule
   scheduleErrors: readonly string[]
-  /** What is wrong with each status tag name, or '' for a valid one. */
   tagProblems: Record<ArrTagKey, string>
   nextCheck: number | null
-  /** A webhook-triggered scan waiting to start, in words, or null when none is queued. */
   queuedWebhookScan: string | null
   scanDisabled: boolean
   removingTags: boolean
@@ -47,10 +43,6 @@ interface Props {
   onRemoveTags: () => void
 }
 
-/**
- * Removes the saved status tags from every title. It follows the draft's unsaved changes, during which the saved tags
- * cannot be removed, on its own: the panel around it does not re-render when they come and go.
- */
 function RemoveTags({ removing, onRemove }: { removing: boolean; onRemove: () => void }) {
   const unsaved = use(UnsavedChanges)
   return (
@@ -77,7 +69,6 @@ function RemoveTags({ removing, onRemove }: { removing: boolean; onRemove: () =>
   )
 }
 
-/** Scheduled scans, what a scan writes to Sonarr and Radarr afterwards, and the webhooks that start scans. */
 function AutomationPanel({
   base,
   active,
@@ -173,5 +164,4 @@ function AutomationPanel({
   )
 }
 
-/** Hidden, it stays mounted for the browser's form validation, and skips rendering while its props are unchanged. */
 export default memo(AutomationPanel)

@@ -23,32 +23,23 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
-/** Text formats shrink well; images and the WOFF2 font are compressed already. */
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.txt', '.svg'])
-/** A larger file is not worth holding in memory, compressed or not; none of the built frontend comes close. */
 const MEMORY_MAX_BYTES = 8 * 1024 * 1024
-/** A file that keeps its name and is sent as it is (an icon, an image) is held in memory up to this size. */
 const SMALL_FILE_BYTES = 512 * 1024
 
-/** Vite emits content-hashed files under `assets/`: they never change once built. */
 const isHashed = (relativeFile: string) => relativeFile.startsWith('assets/')
 
-/** One version of one built file, with everything needed to answer for it. */
 interface StaticEntry {
   file: string
-  /** Carries the `ETag`, which names the version: a file whose size or modification time changed is read again. */
   headers: Record<string, string>
   size: number
   compressible: boolean
-  /** The file's bytes, read on first use; undefined for a file streamed from disk on every request. */
   body?: () => Promise<Buffer>
   compressed: (encoding: ContentEncoding) => Promise<Buffer>
 }
 
-/** Changes whenever the file does, so a browser can ask whether its copy is still current. */
 const entityTag = (stat: Stats) => `W/"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`
 
-/** The file's size and modification time; undefined for anything that is not a readable file. */
 async function fileStat(file: string): Promise<Stats | undefined> {
   try {
     const found = await stat(file)
@@ -58,7 +49,6 @@ async function fileStat(file: string): Promise<Stats | undefined> {
   }
 }
 
-/** Remembers a read once it succeeds; a failed read is forgotten, so the next request tries again. */
 function cachedRead<T>(read: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined
   return () => {
@@ -85,8 +75,6 @@ function entryFor(file: string, relativeFile: string, stat: Stats): StaticEntry 
     ETag: entityTag(stat),
     ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
   }
-  // A hashed file never changes, so its bytes are kept for good; a small file sent as it is is kept for
-  // as long as its version lasts. A compressible file keeps only its compressed copies.
   const held = hashed ? stat.size <= MEMORY_MAX_BYTES : !compressible && stat.size <= SMALL_FILE_BYTES
   const body = held ? cachedRead(() => readFile(file)) : undefined
   const content = body ?? (() => readFile(file))
@@ -103,15 +91,8 @@ function entryFor(file: string, relativeFile: string, stat: Stats): StaticEntry 
   }
 }
 
-/** The built frontend in one directory, resolved once, read without blocking and kept in memory. */
 export interface StaticFiles {
-  /** Serves one built frontend file; false when the path is not a file inside the static directory. */
   serve(pathname: string, response: ServerResponse, head?: boolean): Promise<boolean>
-  /**
-   * Compresses the entry HTML, the other top-level text files and the hashed assets ahead of the first
-   * visit, off the main thread. Compressing them as small as possible takes a moment no page load should
-   * wait for.
-   */
   warm(): Promise<void>
 }
 
@@ -119,7 +100,6 @@ export function staticFiles(directory: string): StaticFiles {
   const root = resolve(directory)
   const entries = new Map<string, StaticEntry>()
 
-  /** The entry for a file's current version; a hashed file is looked up on disk only until it is found. */
   async function lookup(relativeFile: string): Promise<StaticEntry | undefined> {
     const file = resolve(root, normalize(relativeFile))
     const containedPath = relative(root, file)

@@ -15,7 +15,6 @@ import {
 import { downloadModes, Field, IntegrationCard, LimitField, subheading, ToggleRow } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-/** The settings the downloads panel shows; it is given these and no others, so typing elsewhere leaves it alone. */
 export const DOWNLOADS_FIELDS = [
   'download_mode',
   'qbittorrent_url',
@@ -50,14 +49,12 @@ interface Props {
   configured: Record<Service, boolean>
   connections: ConnectionStates
   searchStatus: ProwlarrSearchStatus | null
-  /** Reads the search status again, as when a search ran outside the app. */
   onRefreshSearchStatus: () => void
   set: DraftSetter
   onClearSecret: (name: SecretConfigKey) => void
   onTest: (service: IntegrationService) => Promise<boolean>
 }
 
-/** The download method, the download clients, and the indexers that find what they download. */
 function DownloadsPanel({
   base,
   active,
@@ -391,5 +388,4 @@ function DownloadsPanel({
   )
 }
 
-/** Hidden, it stays mounted for the browser's form validation, and skips rendering while its props are unchanged. */
 export default memo(DownloadsPanel)

@@ -23,23 +23,10 @@ export const DEFAULT_RELEASE_PREFERENCES: ReleasePreferences = {
   strict: false,
 }
 
-/**
- * Why a part was unavailable when SeaDex listed releases for it but the saved preferences accepted none of them, as
- * results saved before part outcomes said it and the SeaDex replay listing still does.
- */
 export const PREFERENCE_BLOCKED_REASON = 'No listed release fits your release preferences'
 
-/**
- * Why a part was unavailable when SeaDex listed releases for it only on private trackers, in public-tracker mode, as
- * results saved before part outcomes said it and the SeaDex replay listing still does.
- */
 export const PRIVATE_ONLY_REASON = 'No release on a public tracker'
 
-/**
- * Why a listed release is not the target in reachable-tracker mode: Prowlarr has no indexer for its private
- * tracker, so the best release that can be fetched is targeted instead. Carried as the release's `excluded_by`,
- * which keeps it out of bulk downloads and shows the reason wherever a preference exclusion is shown.
- */
 export const unreachableTrackerReason = (tracker: string): string =>
   `On ${String(tracker || '').trim() || 'a private tracker'}, which Prowlarr cannot reach`
 
@@ -58,13 +45,11 @@ export const DEFAULT_ARR_TAGS: Record<ArrTagKey, string> = {
   arr_tag_unlisted: 'seadex-unlisted',
   arr_tag_review: 'seadex-review',
 }
-/** Sonarr and Radarr accept lowercase letters, digits, and hyphens in tag labels. */
 export const ARR_TAG_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
 
 const MAX_LIST_ITEMS = 100
 const MAX_ITEM_LENGTH = 200
 
-/** Trimmed, case-insensitively unique entries from a list or a comma/newline separated string. */
 export function textList(value: unknown, label = 'list'): string[] {
   const raw =
     typeof value === 'string' ? value.split(/[,\n]/) : Array.isArray(value) ? value : value == null ? [] : null
@@ -132,7 +117,6 @@ export function normalizeReleasePreferences(value: unknown): ReleasePreferences 
   }
 }
 
-/** True when the preferences leave SeaDex's own pick untouched. */
 export function preferencesAreDefault(preferences: ReleasePreferences): boolean {
   return JSON.stringify(normalizeReleasePreferences(preferences)) === JSON.stringify(normalizeReleasePreferences(null))
 }

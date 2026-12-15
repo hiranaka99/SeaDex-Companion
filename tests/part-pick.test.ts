@@ -10,10 +10,8 @@ import { seadexEntry } from './support/seadex-entry.js'
 
 const GB = 1024 ** 3
 let created = 0
-/** Every release gets its own valid torrent hash. */
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
 
-/** A twelve-episode release SeaDex marks as best, whose episodes all have the given size. */
 function release(group: string, episodeGb: number, extra: Partial<ReleaseCandidate> = {}): ReleaseCandidate {
   return {
     releaseGroup: group,
@@ -27,7 +25,6 @@ function release(group: string, episodeGb: number, extra: Partial<ReleaseCandida
     ...extra,
   }
 }
-/** A release on a private tracker: SeaDex withholds its torrent hash. */
 const privateRelease = (group: string, episodeGb: number, tracker = 'AB', extra: Partial<ReleaseCandidate> = {}) =>
   release(group, episodeGb, { tracker, info_hashes: ['<redacted>'], ...extra })
 
@@ -41,7 +38,6 @@ const settings = (
   ...(coveredTrackers ? { coveredTrackers } : {}),
 })
 
-/** Each release row's kind, group, whether it is the target and why it is excluded. */
 const marked = (releases: ReleaseCandidate[], options: Parameters<typeof pickWhole>[2]) =>
   pickedPart(pickWhole(releases, 12, options))
     .rows()
@@ -73,7 +69,6 @@ test('the smallest release can be targeted instead, and an unknown size never wi
   assert.equal(target.releaseGroup, 'Encode')
 })
 
-/** The part pick of a twelve-episode part in private-tracker mode, with the groups the library holds it by. */
 const pickWith = (releases: ReleaseCandidate[], preferences: Partial<ReleasePreferences>, owned: string[] = []) =>
   pickedPart(pickWhole(releases, 12, { settings: settings('private', preferences), owned }))
 const SMALLEST_ACCEPTED: Partial<ReleasePreferences> = { size: 'smallest', accept_alternatives: true }
@@ -100,7 +95,6 @@ test('an accepted alternative leads a best release on size only as the smaller o
   assert.equal(target([release('Best', 2), alternative('Alt', 6)], { accept_alternatives: true }), 'Best')
   assert.equal(target([release('Best', 2), alternative('Alt', 6)]), 'Best')
   assert.equal(target([release('Best', 2), alternative('Alt', 0)]), 'Best', 'An unknown size is not smaller')
-  // A public torrent comes before a smaller release without one, but being public makes no alternative smaller.
   assert.equal(target([privateRelease('Best', 2), alternative('Alt', 3)]), 'Best')
   assert.equal(target([privateRelease('Best', 6), alternative('Alt', 3)]), 'Alt')
   assert.equal(target([release('Best', 6), privateRelease('Alt', 3, 'AB', { is_best: false })]), 'Best')
@@ -173,7 +167,6 @@ test('where an unreachable target gives way, every best release out of reach say
         row[2] ? 'target' : row[3],
       ]),
     )
-  // The release that would have been the target is the alternative, yet the best one is out of reach too.
   const encode = privateRelease('Encode', 1, 'BeyondHD', { is_best: false, dual_audio: true })
   for (const preferences of [SMALLEST_ACCEPTED, { dual_audio: true }])
     assert.deepEqual(reasons([remux, encode, mini], preferences), {
@@ -297,7 +290,6 @@ test('reachable mode gives an unreachable target way to a release that can be fe
       ['alt', 'Mini', false, undefined],
     ],
   )
-  // Prowlarr reaching the tracker keeps the target, and with nothing else to fetch the target stays too.
   assert.equal(
     pickedPart(pickWhole([vault, mini, bigger], 12, { settings: settings('reachable', {}, ['AB']) })).target,
     vault,

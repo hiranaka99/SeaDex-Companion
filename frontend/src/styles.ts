@@ -18,7 +18,6 @@ export const control =
 export const countBadge =
   'rounded-full border border-line-strong bg-accent/15 px-3.5 py-2 text-sm font-extrabold text-ink'
 
-/** Status text uses the same meaning on cards, details, and the downloads page. */
 export function downloadTextTone(state: string): string {
   if (state === 'complete' || state === 'seeding') return 'text-good'
   if (state === 'error' || state === 'missing') return 'text-bad'

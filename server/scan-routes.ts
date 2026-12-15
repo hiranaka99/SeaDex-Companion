@@ -25,8 +25,6 @@ import { errorMessage } from '../shared/errors.js'
 import type { Status } from '../shared/contracts.js'
 import type { Config, ScanScope } from './types.js'
 
-// Reading the saved results on every status poll would be wasteful; the answer only changes with the saved results
-// or the settings. Ignore rules and reviewed release changes leave both alone, so they do not ask for it again.
 let settingsFlag: { key: string; changed: boolean } | null = null
 function settingsChangedSinceScan(): boolean {
   const key = `${resultsFileVersion()}:${currentGeneration()}`
@@ -42,7 +40,6 @@ function settingsChangedSinceScan(): boolean {
   return settingsFlag.changed
 }
 
-/** What the status endpoint answers and every `status` event of the event stream carries. */
 export function currentStatus(): Status {
   const scans = scanCoordinator().statusFields()
   return {
@@ -60,19 +57,16 @@ export function currentStatus(): Status {
     results_revision: resultsRevision(),
     settings_changed: !scans.running && settingsChangedSinceScan(),
     webhook_scan: scans.webhook_scan,
-    // Read from memory, so the polling views learn of downloads and bulk jobs without asking the clients.
     active_downloads: activeDownloads(),
     active_download_job_id: downloadJobs.activeId(),
   } satisfies Status
 }
 
-/** The scan scope of the title a library key names, or null when no instance or saved result knows the title. */
 function titleScope(config: Config, libraryKey: string): ScanScope | null {
   if (!currentResults().results.some(result => result.library_key === libraryKey)) return null
   return libraryKeyScope(config, libraryKey)
 }
 
-/** The scan routes; `start` runs the scan a manual scan request asks for. */
 export function createScanRoutes(start: ScanStarter = runScan): Route[] {
   return [
     route('GET', '/healthz', ({ response }) => sendJson(response, 200, { status: 'ok' }), 'public'),
@@ -84,7 +78,6 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         const source = params[0] as 'sonarr' | 'radarr'
         await authenticateBasic(request)
         const data = await readJson(request)
-        // An additional instance has its own webhook address, so its item IDs are never confused with another library's.
         const instance = findArrInstance(params[1] ? readOnlyConfig() : {}, params[1] || source)
         if (!instance || instance.kind !== source) throw new HttpError(404, 'Unknown instance')
         const event = arrWebhookEvent(source, data.eventType)
@@ -94,7 +87,6 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         }
         const itemId = source === 'sonarr' ? data.series?.id : data.movie?.id
         const libraryKey = `${instanceSourceKey(instance)}:item${itemId}`
-        // Only import events depend on the results, and Sonarr sends one per imported file of every show.
         const known =
           event.kind === 'import' && currentResults().results.some(result => result.library_key === libraryKey)
         const queued = scanCoordinator().queueWebhook(event, itemId, undefined, {
@@ -108,7 +100,6 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
     ),
     route('GET', '/api/status', ({ response }) => sendJson(response, 200, currentStatus())),
     route('POST', '/api/scan', async ({ request, response }) => {
-      // A library key scans that one title, as after a manual match fix; without one the whole library is scanned.
       const { library_key: libraryKey } = await readJson(request)
       if (libraryKey !== undefined && (typeof libraryKey !== 'string' || !parseLibraryKey(libraryKey)))
         throw new HttpError(400, 'Invalid library key', { ok: false })

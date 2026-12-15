@@ -6,15 +6,12 @@ import { after, before, test } from 'node:test'
 import type { Release, ResultsResponse, TitleFiles } from '../shared/contracts.js'
 import { startServer, type ServerProcess } from './support/server-process.js'
 
-// The title file manifest: every season of one library title, with the complete file lists Release details inspect.
-
 let server: ServerProcess
 let dataDir = ''
 let session = ''
 
 const hash = (letter: string) => letter.repeat(40)
 
-/** A release listing a torrent of `episodes` files, of which the given ones are selected, and a bundled special. */
 const listed = (group: string, letter: string, selected: string[] = []): Release => ({
   kind: 'best',
   releaseGroup: group,
@@ -38,7 +35,6 @@ const listed = (group: string, letter: string, selected: string[] = []): Release
   ],
 })
 
-/** A release only a private tracker lists, identified by its file list. */
 const privateRelease: Release = {
   kind: 'alt',
   releaseGroup: 'Private',
@@ -53,7 +49,6 @@ const privateRelease: Release = {
   ],
 }
 
-/** Saved results for two titles, as a finished scan writes them: the first with two seasons. */
 function saveResults(firstSeasons: Release[][], other: Release[] = [listed('Other', 'd')]): void {
   const season = (libraryKey: string, number: number, releases: Release[]) => ({
     key: `${libraryKey}:${number}`,
@@ -145,7 +140,6 @@ test('the library results name no file a manifest lists beyond the season scope,
   const text = await response.text()
   assert.doesNotMatch(text, /"files":|search_titles/)
   const [first, second] = (JSON.parse(text) as ResultsResponse).results
-  // The season scope's one file, and the whole torrent's summary.
   assert.deepEqual(first.releases[0].torrent_files, [
     {
       hash: hash('a'),
@@ -157,7 +151,6 @@ test('the library results name no file a manifest lists beyond the season scope,
   assert.deepEqual(first.releases[1].private_sources, [
     { id: `files:${hash('c')}`, page: 'https://tracker.test/1', total_bytes: 500, file_count: 1 },
   ])
-  // A release taken whole names none of its files.
   assert.deepEqual(second.releases[0].torrent_files, [{ hash: hash('b'), total_bytes: 300, file_count: 3 }])
   const manifest = (await (await files('Sonarr:item10')).json()) as TitleFiles
   assert.equal(manifest.seasons[0].releases[0].torrent_files?.[0].files.length, 3)
@@ -185,7 +178,6 @@ test('the manifest carries a weak ETag of the results revision, and a browser ho
 test("a new results revision gives the manifest a new tag: a scan's results, an ignore rule, a review", async () => {
   saveResults([[listed('Alpha', 'a')]])
   let tag = (await files('Sonarr:item10')).headers.get('etag')!
-  /** The manifest a browser holding the previous tag receives, under a new tag. */
   const changed = async () => {
     const response = await files('Sonarr:item10', { 'If-None-Match': tag })
     assert.equal(response.status, 200)

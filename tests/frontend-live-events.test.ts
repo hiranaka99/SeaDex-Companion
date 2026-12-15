@@ -1,6 +1,3 @@
-// The browser's live event client and the stores that follow it, without React or a browser: each tab has a page of its
-// own (`fakePage`), whose clock the test runs and which it hides and shows, the event stream is a stand-in for the
-// browser's EventSource, opened and dropped as the test says, and every store reads through a reader the test gives it.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settle, setTimeout as pause } from 'node:timers/promises'
@@ -12,10 +9,8 @@ import { logPoll } from '../frontend/src/log-poll.js'
 import { createStatusStore } from '../frontend/src/status-store.js'
 import { FakeEventSource, fakeLiveEvents, fakePage, fakeStatusFeed, idleStatus } from './support/live-stream.js'
 
-/** A status of a running scan, which is polled every 1.5 seconds while the stream is down. */
 const status = (message: string) => idleStatus({ running: true, message })
 
-/** Status reads that answer "Read n" for the nth read, counted in `count`. */
 function statusReads() {
   const reads = {
     count: 0,
@@ -164,7 +159,6 @@ test('a hidden page opens no failed stream again until it is shown, and showing 
   assert.equal(opened.length, 2, 'showing the page opens the stream at once')
 })
 
-/** A bulk download job of three units, `settled` of them sent. */
 const bulkJob = (id: string, settled: number): DownloadJobStatus => {
   const units = [1, 2, 3].map(index => ({
     unit_id: `torrent:${index}`,
@@ -185,7 +179,6 @@ const bulkJob = (id: string, settled: number): DownloadJobStatus => {
   }
 }
 
-/** Answers each job read with `jobs`, by the ID read or `latest`, and lists the jobs read in `asked`. */
 function fakeJobReads(jobs: Record<string, DownloadJobStatus>) {
   const asked: string[] = []
   return {
@@ -197,7 +190,6 @@ function fakeJobReads(jobs: Record<string, DownloadJobStatus>) {
   }
 }
 
-/** The ID, units sent and finish of each job a watcher saw, in order. */
 const progress = (job: DownloadJobStatus) => `${job.id}:${job.added.length}${job.finished ? ':finished' : ''}`
 
 test('download_job events reach the bulk-job store as poll answers do, and a repeated event notifies nobody', async t => {
@@ -211,7 +203,6 @@ test('download_job events reach the bulk-job store as poll answers do, and a rep
   assert.deepEqual(jobs.asked, ['latest'], 'the latest job is read at once, before the stream connects')
   stream().open()
   stream().send('download_job', bulkJob('earlier-job', 3))
-  // A job another tab or browser started arrives as events, and is shown until it finishes.
   stream().send('download_job', bulkJob('other-tab-job', 0))
   feed.report({ active_download_job_id: 'other-tab-job' })
   stream().send('download_job', bulkJob('other-tab-job', 1))
@@ -238,7 +229,6 @@ test('a job followed after its events arrived resolves without a read', async t 
   t.after(store.watchDownloadJob(() => undefined))
   await settle()
   stream().open()
-  // The stream can carry a whole job before the request that started it is answered.
   for (const settled of [0, 1, 2, 3]) stream().send('download_job', bulkJob('new-job', settled))
   const followed: string[] = []
   const finished = await store.followDownloadJob('new-job', job => followed.push(progress(job)))
@@ -252,10 +242,8 @@ test('a job followed after its events arrived resolves without a read', async t 
   assert.deepEqual(jobs.asked, ['latest'], 'a followed job is read only while the stream is down')
 })
 
-/** Timings short enough for a test: a leader is given up after 120 ms of silence. */
 const FAST = { electionMs: 30, beaconMs: 30, leaderTimeoutMs: 120 }
 
-/** Waits until `condition` holds, failing with `what` after two seconds. */
 async function until(condition: () => boolean, what: string) {
   for (let waited = 0; !condition(); waited += 5) {
     if (waited >= 2000) assert.fail('Timed out waiting until ' + what)
@@ -265,12 +253,6 @@ async function until(condition: () => boolean, what: string) {
 
 let channels = 0
 
-/**
- * Tabs of one origin, each with its own page, live event client and stand-in streams, sharing a real BroadcastChannel
- * no other test uses. Each tab's page runs its timers on the real clock, so the tabs elect a leader by themselves, and
- * can be closed (`pagehide`), hidden and shown; each tab's channel can be cut, as when the tab crashes or freezes
- * without a word.
- */
 function fakeTabs(count: number, optIns: string[] = []) {
   const name = `seadex-live-events-test-${++channels}`
   const opened: FakeEventSource[] = []
@@ -308,7 +290,6 @@ function fakeTabs(count: number, optIns: string[] = []) {
       page,
       events,
       opened: own,
-      /** The stream this tab holds open, if it holds one. */
       stream: () => own.find(source => !source.closed),
       close: page.close,
       hide: page.hide,
@@ -318,9 +299,7 @@ function fakeTabs(count: number, optIns: string[] = []) {
   })
   return {
     tabs,
-    /** Every stream the tabs hold open now. */
     open: () => opened.filter(source => !source.closed),
-    /** The one tab holding a stream; fails unless exactly one does. */
     leader: () => {
       const leaders = tabs.filter(tab => tab.stream())
       assert.equal(leaders.length, 1, 'one tab holds the stream')
@@ -329,7 +308,6 @@ function fakeTabs(count: number, optIns: string[] = []) {
   }
 }
 
-/** Subscribes every tab to status events; `seen[i]` lists the messages tab i was given. */
 function followStatus(tabs: ReturnType<typeof fakeTabs>['tabs']) {
   const seen = tabs.map(() => [] as string[])
   const stops = tabs.map(tab => tab.events.subscribe('status', polled => seen[tab.index].push(polled.message)))
@@ -428,7 +406,6 @@ test('a leader that falls silent without a word is replaced once its silence out
 })
 
 test("a follower tells its leader went silent by its page's clock", async () => {
-  // Two tabs on pages whose timers and clocks run only as the test says, over a channel of their own.
   const endpoints = new Set<{ cut: boolean; listener: ((event: MessageEvent) => void) | null }>()
   const tab = () => {
     const endpoint = { cut: false, listener: null as ((event: MessageEvent) => void) | null }
@@ -525,7 +502,6 @@ test('hiding one tab stops that tab polling, while the tab still shown polls on'
     }).subscribeStatus({ take: () => undefined }),
   )
   try {
-    // The stream never connects, so every tab polls the status at the idle pace.
     await until(() => open().length === 1, 'a stream opens')
     await until(() => tabs.every(tab => tab.page.delays().includes(10_000)), 'every tab polls')
     const [hidden, shown] = tabs
@@ -763,17 +739,12 @@ test('a stream swapped for another, or opened again after it failed, names the s
   assert.equal(stream().url, '/api/events?opt_in=log&replaces=second')
 })
 
-/**
- * A stand-in server log the Log page reads (`read`, as `/api/logs` answers): lines numbered from 1 in epoch `e.0`, so
- * line `n` has id `e.0.n`. A read waits while `held` is set.
- */
 function fakeServerLog(count: number) {
   const log = {
     lines: Array.from({ length: count }, (_, index) => `line ${index + 1}`),
     epoch: 'e.0',
     reads: 0,
     held: null as Promise<void> | null,
-    /** Writes a line, answering the log event the server sends for it. */
     write(line: string) {
       log.lines.push(line)
       const id = `${log.epoch}.${log.lines.length}`
@@ -885,7 +856,6 @@ test('a reset for lines the page lacks, a gap or another epoch reads the log onc
     stream().send('log_reset', { id: 'e.0.5' }, 'e.0.5')
     await settle()
     assert.equal(server.reads, 1, 'a reset for lines the page lacks reads the log')
-    // Lines streamed while the read is on its way: one it answers with, and one written after it.
     stream().send('log', { id: 'e.0.5', line: 'line 5' }, 'e.0.5')
     const sixth = server.write('line 6')
     stream().send('log', sixth, sixth.id)
@@ -946,7 +916,6 @@ test('a Log page shown again reads the log once and resumes the stream after its
     assert.equal(stream().url, '/api/events?opt_in=log&last_event_id=e.0.3', 'and resumes after the last line taken')
     assert.equal(opened.length, 2)
     stream().open()
-    // The server replays the lines written since the last one taken, which the read already had.
     for (const line of ['line 4', 'line 5'])
       stream().send('log', { id: `e.0.${line.at(-1)}`, line }, `e.0.${line.at(-1)}`)
     const sixth = server.write('line 6')

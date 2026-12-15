@@ -54,7 +54,6 @@ test('provider-backed reviews have no aggregate timeout and honor explicit cance
   }
 })
 
-/** Answers every request with one JSON body and status, and records what the single send posted. */
 async function sendAnswered(body: unknown, status = 200, protocol: DownloadProtocol = 'usenet') {
   const originalFetch = globalThis.fetch
   const posted: unknown[] = []
@@ -128,12 +127,10 @@ test('a single send the client never confirmed is reported as acceptance unknown
     client: 'qbittorrent',
     reason: unsettled.error,
   })
-  // A confirmed answer that still flags an ambiguous client reply carries no reason of its own.
   assert.deepEqual((await sendAnswered({ ...receipt, acceptance_unknown: true })).outcome, {
     kind: 'acceptance_unknown',
     client: 'sabnzbd',
   })
-  // Without a named client, the client is the one serving the protocol that was sent.
   const anonymous = { ok: false, error: 'Not confirmed', acceptance_unknown: true }
   assert.deepEqual((await sendAnswered(anonymous, 502, 'torrent')).outcome, {
     kind: 'acceptance_unknown',
@@ -343,7 +340,6 @@ test('a configuration save reads download progress again only when it changes a 
     sabnzbd_url: '',
     sabnzbd_key_configured: false,
   } as Config
-  /** Whether saving `update`, answered as the server applies it, reads download progress again. */
   const save = (update: ConfigUpdate) => downloadClientsChanged(before, { ...before, ...update } as Config, update)
   assert.equal(
     save({ datetime_format: 'YYYY-MM-DD HH:mm:ss' }),

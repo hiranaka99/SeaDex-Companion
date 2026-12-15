@@ -7,7 +7,6 @@ import {
   type StatusSource,
 } from '../../shared/season-status.js'
 
-/** The headline of a title's Release details; `seasonStatuses` are its seasons' statuses, where already known. */
 export function releaseOverview(
   seasons: readonly StatusSource[],
   arr: string,
@@ -20,19 +19,15 @@ export function releaseOverview(
     partial = count('partial'),
     missing = count('missing'),
     incomplete = count('incomplete')
-  // Seasons SeaDex does list, but whose releases the saved preferences all exclude.
   const blocked = seasons.filter(
     (season, index) => statuses[index].kind === 'missing' && preferencesBlockAPart(season),
   ).length
-  // Seasons SeaDex lists only on private trackers, in public-tracker mode.
   const privateOnly = seasons.filter(
     (season, index) => statuses[index].kind === 'missing' && !preferencesBlockAPart(season) && onlyPrivate(season),
   ).length
   const partialCoverage = seasonStatuses.filter(status => status.kind === 'partial').length
   const upgrades = seasonStatuses.filter(status => upgradeWanted(status) && status.kind !== 'review').length
-  // Seasons whose every upgrade the user ignored: left out of the upgrades, as the card leaves them out.
   const ignored = seasonStatuses.filter(status => status.upgradeIgnored).length
-  // Of those, the ones the headline has nothing else to say of: no episodes missing.
   const ignoredOnly = statuses.filter(
     (status, index) => seasonStatuses[index].upgradeIgnored && status.kind === 'upgrade',
   ).length
@@ -50,7 +45,6 @@ export function releaseOverview(
     incomplete && `${incomplete} with missing episodes`,
     ignored && `${ignored} ignored`,
   ].filter((fact): fact is string => Boolean(fact))
-  // The title already states one of these facts; the description only adds what the title does not say.
   const besides = (restated: string) => facts.filter(fact => !fact.includes(restated)).join(' · ')
   if (seasons.length > 0 && best === seasons.length)
     return {
@@ -58,7 +52,6 @@ export function releaseOverview(
       title: seasons.length === 1 ? 'Best release owned' : `Best releases owned for all ${quantity(seasons.length)}`,
       description: '',
     }
-  // Best owned wherever an upgrade is still wanted: the title reads as its other seasons do.
   if (best > 0 && best + ignoredOnly === seasons.length)
     return {
       kind: 'best' as const,

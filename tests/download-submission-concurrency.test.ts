@@ -1,6 +1,3 @@
-// Bulk submission sends units concurrently: torrent and Usenet streams side by side, each within its client's limit,
-// with every unit's ownership intent durable before its send and its native IDs durable after acceptance.
-// Runs inside the shared temp DATA_DIR (tests/run-tests.mjs) or standalone with DATA_DIR set.
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
@@ -28,7 +25,6 @@ import {
 const torrentHash = (index: number) => `${'c'.repeat(38)}${index.toString(16).padStart(2, '0')}`
 const usenetHash = (index: number) => `${'d'.repeat(38)}${index.toString(16).padStart(2, '0')}`
 
-/** A hash indexer that knows every source asked about, so each Usenet row resolves to its own NZB. */
 const toshoForAnyHash: typeof fetch = async input => {
   const url = String(input)
   if (url.includes('animetosho.net/json')) return animetoshoMatch(new URL(url).searchParams.get('hash') || '')
@@ -40,7 +36,6 @@ const toshoForAnyHash: typeof fetch = async input => {
   throw new Error(`unexpected hash indexer request: ${url}`)
 }
 
-/** One library season per source: `t-<n>` sent as a torrent, `u-<n>` through Usenet. */
 function batch(torrents: number, usenet: number) {
   const season = (key: string, hash: string) =>
     resultFixture(
@@ -67,25 +62,17 @@ function batch(torrents: number, usenet: number) {
   return { results, rows }
 }
 
-/** The acquisition ledger as written on disk, which is what a crash leaves behind. */
 function ledgerOnDisk(): { source_hash: string; state: string }[] {
   const path = join(DATA_DIR, 'owned_downloads.json')
   return fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, 'utf8')).records : []
 }
 
 interface FakeSend {
-  /** How long the client takes before it answers. */
   takes?: (key: string) => number
-  /** Answers with this error instead of accepting. */
   refuses?: (key: string) => Error | undefined
-  /** Called just before the client reports acceptance. */
   beforeAccepting?: (key: string) => void
 }
 
-/**
- * The real adapters with a fake `submit` that records how many sends each client holds at once, and checks on disk
- * that the unit's intent is durable before it is sent and its native ID once it is accepted.
- */
 function recordingClients(real: DownloadClients, fake: FakeSend = {}) {
   const active: Record<DownloadProtocol, number> = { torrent: 0, usenet: 0 }
   const peak: Record<DownloadProtocol, number> = { torrent: 0, usenet: 0 }
@@ -174,7 +161,6 @@ test('a storage error stops further sends, and the sends already running settle 
       return Reflect.apply(write, fs, [path, ...args])
     }) as typeof fs.writeFileSync
     syncBuiltinESMExports()
-    // t-0 is accepted first and its native ID cannot be written; every other send is still running then.
     const { job, completion, recording } = await accept(7, 4, {
       takes: key => (key === 't-0' ? 5 : 40),
       beforeAccepting: key => {
@@ -210,7 +196,6 @@ test('a storage error stops further sends, and the sends already running settle 
 test('outcomes, the receipt and row results read as a one-at-a-time submission would, whatever order sends settle in', async () => {
   const cleanup = installRouter({ calls: [] }, { fetch: toshoForAnyHash })
   try {
-    // Later units answer first, and two are refused.
     const order = ['t-0', 't-1', 't-2', 't-3', 't-4', 'u-0', 'u-1', 'u-2']
     const { job, completion } = await accept(5, 3, {
       takes: key => 5 + 10 * (order.length - order.indexOf(key)),
@@ -261,7 +246,6 @@ test('scoped magnets wait for their metadata side by side, never more of them th
   }
   const cleanup = installRouter(state)
   const router = globalThis.fetch
-  // A magnet's file list stays empty for its first two polls, as while qBittorrent fetches the metadata.
   const polls = new Map<string, number>()
   const waiting = new Set<string>()
   let peak = 0
@@ -317,7 +301,6 @@ test('scoped magnets wait for their metadata side by side, never more of them th
     assert.deepEqual(result.failures, [])
     assert.equal(result.count, 6)
     assert.equal(peak, SUBMISSION_LIMITS.torrent)
-    // Each torrent had only its other file switched off.
     assert.equal(state.qbFilePriorities?.length, 6)
   } finally {
     globalThis.fetch = router

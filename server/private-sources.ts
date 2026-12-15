@@ -1,9 +1,5 @@
-// Finds the torrents of releases SeaDex lists on private trackers through the indexers configured in Prowlarr.
-//
-// SeaDex withholds a private torrent's info hash but lists its files with exact sizes. A candidate is
-// accepted only when its own file list matches that list: the .torrent file must hold exactly the listed
-// files. Titles and sizes reported by indexers only choose which few candidates are fetched and checked.
-// Usenet copies of the same releases are found by `server/usenet-search.ts`.
+// SeaDex withholds a private torrent's info hash but lists its files with exact sizes. A candidate is accepted only
+// when its .torrent holds exactly those files; indexer titles and sizes only choose which candidates are fetched.
 
 import type { Config, PrivateSource } from './types.js'
 import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
@@ -25,15 +21,12 @@ import { sameFiles, type SourceFile } from './source-files.js'
 import { searchTitles } from './search-titles.js'
 import { usenetParts } from './usenet-runtime.js'
 
-/** What the search terms are built from. No search names a category: Prowlarr drops every result outside it. */
 export interface PrivateSearchContext {
-  /** Every cleaned title the release may be listed under (see `searchTitles`). */
   titles: string[]
   releaseGroup: string
   tracker: string
 }
 
-/** The search context of one release of a library result. */
 export function searchContext(
   result: Parameters<typeof searchTitles>[0],
   release: { releaseGroup: string; tracker: string },
@@ -42,14 +35,12 @@ export function searchContext(
 }
 
 type Failure = { kind: 'failed'; code: UsenetFailureCode; message: string }
-/** Prowlarr is not set up, or has no indexer that could hold the release. */
 type Unconfigured = { kind: 'unconfigured'; reason: string }
 type NoMatch = { kind: 'no_match'; reason: string }
 
 export interface PrivateTorrentMatch {
   kind: 'match'
   hash: string
-  /** The .torrent file whose files were checked; it is what qBittorrent receives. */
   torrent: Uint8Array
   indexer: string
   title: string
@@ -61,9 +52,7 @@ const HOUR = 60 * MINUTE
 const TTL = { match: HOUR, no_match: 30 * MINUTE, failed: MINUTE, unconfigured: 5 * MINUTE }
 /** Each candidate fetched through Prowlarr counts as a grab on its indexer. */
 const CANDIDATE_LIMIT = 3
-/** At most this many titles are searched; every query goes to every selected indexer. */
 const TITLE_LIMIT = 4
-/** Private torrent lookups that run at once; a lookup without a torrent ID sends its title queries together. */
 const SEARCH_CONCURRENCY = 4
 
 interface Entry {
@@ -72,10 +61,6 @@ interface Entry {
   value: PrivateTorrentLookup
 }
 
-/**
- * The private torrents found or missed recently and the lookups under way, with the clock that dates them and
- * the fetch Prowlarr is asked with. A Usenet runtime (`usenet-runtime.ts`) builds it and owns it.
- */
 export class PrivateTorrentCache {
   readonly torrents = new Map<string, Entry>()
   readonly inFlight = new Map<string, Promise<PrivateTorrentLookup>>()
@@ -90,20 +75,17 @@ export class PrivateTorrentCache {
     this.fetch = options.fetch
   }
 
-  /** Forget every observation, for a changed Prowlarr connection. Running work is discarded when it settles. */
   invalidate(): void {
     this.epoch++
     this.torrents.clear()
     this.inFlight.clear()
   }
 
-  /** A check that holds until the next invalidation. */
   stamp(): () => boolean {
     const at = this.epoch
     return () => at === this.epoch
   }
 
-  /** Runs `work` once fewer than `SEARCH_CONCURRENCY` lookups run. */
   async limited<T>(work: () => Promise<T>): Promise<T> {
     while (this.running >= SEARCH_CONCURRENCY) await new Promise<void>(resolve => this.waiting.push(resolve))
     this.running++
@@ -126,10 +108,6 @@ function failed(error: unknown): Failure {
 const totalBytes = (files: SourceFile[]) => files.reduce((sum, file) => sum + file.length, 0)
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-/**
- * Results of several queries, in query order and each listed once. With a `wanted` test the queries run in
- * turn and stop once a result passes it; without one they all run at once, since none can end the search.
- */
 async function searchAll(
   settings: ProwlarrSettings,
   queries: string[],
@@ -155,12 +133,10 @@ async function searchAll(
   return [...seen.values()]
 }
 
-/** The torrent ID in a tracker page address, such as AnimeBytes' `torrents.php?id=1&torrentid=2`. */
 export function trackerTorrentId(page: string | undefined): string | null {
   return page?.match(/[?&]torrentid=(\d+)/i)?.[1] ?? page?.match(/\/torrents?\/(\d+)(?:[/?#]|$)/i)?.[1] ?? null
 }
 
-/** Whether a result links to the tracker's torrent `id`. Compiled once per search. */
 function linksToTorrent(id: string): (release: ProwlarrRelease) => boolean {
   const pattern = new RegExp(`(?:torrentid(?:=|%3d)|/torrents?/)${id}(?!\\d)`, 'i')
   return release => release.links.some(link => pattern.test(link))
@@ -182,8 +158,6 @@ async function findTorrent(
     release.size !== null && Math.abs(release.size - expected) <= Math.max(1024, expected * 0.0005)
   const plausible = (release: ProwlarrRelease) =>
     release.protocol === 'torrent' && (named(release) || sameSize(release))
-  // A tracker is searched by title alone, as Sonarr searches it: in each of the release's titles in turn until
-  // the tracker's own torrent ID turns up, or in all of them at once when SeaDex names no torrent ID.
   const results = await searchAll(
     settings,
     context.titles.slice(0, TITLE_LIMIT),
@@ -191,7 +165,6 @@ async function findTorrent(
     torrentId ? named : null,
     fetchImpl,
   )
-  // The tracker's own torrent ID is checked first; a torrent of the same size is the fallback.
   const candidates = results
     .filter(plausible)
     .sort((left, right) => Number(named(right)) - Number(named(left)))
@@ -203,7 +176,6 @@ async function findTorrent(
       bytes = await prowlarrDownload(settings, candidate, TORRENT_FILE_MAX_BYTES, fetchImpl)
       parsed = parseTorrentFile(bytes)
     } catch (error) {
-      // An unreadable file is one failed candidate; an unreachable Prowlarr fails the lookup.
       if (error instanceof ProwlarrError && error.code !== 'invalid_response') throw error
       continue
     }
@@ -224,7 +196,6 @@ async function findTorrent(
   }
 }
 
-/** Finds the private-tracker torrent through Prowlarr and checks its files. */
 export async function resolvePrivateTorrent(
   config: Config,
   source: PrivateSource,
@@ -239,7 +210,6 @@ export async function resolvePrivateTorrent(
     const hit = current.torrents.get(key)
     if (hit && current.now() - hit.at < hit.ttl) return hit.value
   }
-  // One lookup runs once, however many callers ask at the same time.
   const shared = current.inFlight.get(key)
   if (shared) return shared
   const valid = current.stamp()

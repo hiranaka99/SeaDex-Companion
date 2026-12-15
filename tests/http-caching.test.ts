@@ -14,7 +14,6 @@ let server: ServerProcess
 let dataDir = ''
 let session = ''
 
-/** Saved results for one Sonarr title with the given seasons, as a finished scan writes them. */
 function saveResults(seasons: number[]): void {
   writeFileSync(
     join(dataDir, 'last_results.json'),
@@ -85,7 +84,6 @@ test('a reload holding the current tag gets 304 with no body, and a stale tag ge
 test('after a scan, a rule change or clearing data, the tag changes and the new results are sent', async () => {
   saveResults([1, 2])
   let tag = (await results()).headers.get('etag')!
-  /** The results a browser holding the previous tag receives, which must be new ones under a new tag. */
   const changed = async () => {
     const response = await results({ 'If-None-Match': tag })
     assert.equal(response.status, 200)
@@ -127,7 +125,6 @@ test('a request without a valid session is refused before its tag is compared', 
 })
 
 test('a tag from before a restart is never revalidated, even when the saved results look the same', async () => {
-  // A scan's snapshot never reaches disk, so after a restart the same file can stand for other results.
   saveResults([1, 2])
   const restart = async () => {
     await server.stop()
@@ -148,7 +145,6 @@ test('a tag from before a restart is never revalidated, even when the saved resu
 const get = (path: string, headers: Record<string, string> = {}) =>
   fetch(`${server.baseUrl}${path}`, { headers: { Cookie: session, ...headers } })
 
-/** Asserts `path` answers with a weak, revalidated tag and a 304 to it, and returns that tag. */
 async function revalidates(path: string): Promise<string> {
   const response = await get(path)
   assert.equal(response.status, 200)
@@ -163,7 +159,6 @@ async function revalidates(path: string): Promise<string> {
   return tag
 }
 
-/** The answer a browser holding `tag` receives: a new body under a new tag. */
 async function changedSince(path: string, tag: string): Promise<{ tag: string; body: unknown }> {
   const response = await get(path, { 'If-None-Match': tag })
   assert.equal(response.status, 200)
@@ -172,7 +167,6 @@ async function changedSince(path: string, tag: string): Promise<{ tag: string; b
   return { tag: next, body: await response.json() }
 }
 
-/** Scan history holding one entry per given ID, as a finished scan writes it. */
 function saveHistory(ids: string[]): void {
   writeFileSync(
     join(dataDir, 'scan_history.json'),

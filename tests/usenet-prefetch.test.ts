@@ -54,7 +54,6 @@ interface Probe {
 const unexpected: typeof fetch = async input => {
   throw new Error(`unexpected provider request: ${String(input)}`)
 }
-/** How the runtime in use reaches the hash indexers. */
 let send: typeof fetch = unexpected
 
 function stubFetch(probe: Probe) {
@@ -72,7 +71,6 @@ function stubFetch(probe: Probe) {
   }
 }
 
-/** A fresh runtime with this hash-indexer pacing that asks through `send`; sweeps run only when asked for. */
 function isolation(
   t: TestContext,
   intervalMs: number,
@@ -137,7 +135,6 @@ test('ineligible configurations never trigger a prefetch sweep', async t => {
   const probe: Probe = { starts: [], fetches: 0 }
   const restore = stubFetch(probe)
   try {
-    // prefetch is not enabled yet in this process, and this config is torrent_only
     sweepResults({ ...config(), download_mode: 'torrent_only' }, [result('a', 1)], 'test')
     await assert.rejects(
       until(() => probe.fetches > 0, 200),
@@ -150,8 +147,6 @@ test('ineligible configurations never trigger a prefetch sweep', async t => {
 })
 
 test('provider requests are spaced by the configured minimum interval', async t => {
-  // The pacer schedules real setTimeout dispatches with no fake-time seam;
-  // this integration test deliberately exercises real-time pacing.
   isolation(t, 80)
   const marks: number[] = []
   send = async () => {
@@ -183,7 +178,6 @@ test('Release details of six uncached releases asks a healthy indexer 250 ms apa
   assert.deepEqual(spacing(), [2_000, 2_000])
 })
 
-/** Settles once the running sweep has finished; read on the fake clock with `settleOnFakeClock`. */
 async function sweepFinished(): Promise<void> {
   for (let turn = 0; usenetPrefetchProgress().running; turn++) {
     if (turn > 200_000) throw new Error('the sweep never finished')
@@ -201,7 +195,6 @@ test('a sweep pipelines its entries across both hash indexers in priority order,
   const asked: Record<string, { hash: string; at: number }[]> = { animetosho: [], amenzb: [] }
   const active = { animetosho: 0, amenzb: 0 }
   let overlapped = false
-  // Each indexer takes 1.5 s to answer "no NZB", so one entry costs 3 s when its indexers are asked in turn.
   send = async input => {
     const url = new URL(String(input))
     const channel = url.origin === 'https://amenzb.test' ? 'amenzb' : 'animetosho'
@@ -275,7 +268,6 @@ test('interactive lookups overtake queued background lookups', async t => {
   }
 })
 
-/** Complete every started request until all work settles. */
 async function drain(
   work: Promise<unknown>[],
   probe: { pending: Map<string, unknown> },
@@ -558,7 +550,6 @@ test('cleared results cancel a running sweep mid-flight', async t => {
     await until(() => probe.fetches >= 2)
     usenet.runtime.resultsChanged(config(), [], [], 'results cleared')
     const observed = probe.fetches
-    // The entries already started may complete; the sweep must not start another.
     await assert.rejects(
       until(() => probe.fetches > observed + SWEEP_CONCURRENCY.entries, 300),
       /timed out/,
@@ -571,7 +562,6 @@ test('cleared results cancel a running sweep mid-flight', async t => {
 test('an older sweep completion cannot finish or overwrite a newer sweep', async t => {
   const usenet = isolation(t, 0, { sweep: true })
   const { probe, complete, restore } = controlledFetch()
-  // One more old entry than the sweep runs at once, so the last one waits for a free lane.
   const oldResults = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) => result(`old-${index}`, 1))
   const newerResults = [result('new-first', 1), result('new-later', 2)]
   const oldHashes = oldResults.map(entry => entry.releases[0].info_hashes[0])
@@ -641,7 +631,6 @@ test('empty and ineligible sweeps supersede old work without retaining progress'
       complete(results[0].releases[0].info_hashes[0])
       await nextTurn()
       assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-      // What the superseded sweep had started may finish; it starts nothing more.
       for (let round = 0; round < 5 && probe.pending.size; round++) {
         for (const hash of [...probe.pending.keys()]) complete(hash)
         await nextTurn()

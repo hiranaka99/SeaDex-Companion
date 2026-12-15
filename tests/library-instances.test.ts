@@ -36,10 +36,6 @@ import { groupResults } from '../frontend/src/utils.js'
 import type { Config, JsonObject, ScanScope } from '../server/types.js'
 import { libraryResults } from '../server/results-view.js'
 
-/**
- * Answers Sonarr and Radarr API requests from a table of `host/path?query` routes and records every request, with
- * its body when it has one.
- */
 function serveArr(routes: Record<string, unknown>, calls: string[] = []) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -447,7 +443,6 @@ test('the same anime in two instances stays two results, two cards, and two sour
       ],
     )
 
-    // A failing instance keeps its earlier results; the other instance still refreshes.
     const broken = { ...routes } as Record<string, unknown>
     delete broken['sonarr4k/api/v3/series']
     await withFetch(serveArr(broken), () => createScanService(dependencies).run(config))
@@ -459,7 +454,6 @@ test('the same anime in two instances stays two results, two cards, and two sour
       ['Sonarr:item10', 'Sonarr@uhd4k:item10'],
     )
 
-    // Removing the instance drops its results with the next scan.
     await withFetch(serveArr(routes), () => createScanService(dependencies).run(sonarr()))
     assert.deepEqual(
       currentResults().results.map(result => result.library_key),
@@ -515,7 +509,6 @@ const movie = (id: number, extra: JsonObject = {}) => ({
   path: `/movies/anime/Movie ${id}`,
   ...extra,
 })
-/** Radarr routes answering the whole movie list and each movie on its own. */
 const radarrRoutes = (host: string, movies: JsonObject[], tags: JsonObject[] = []) => ({
   [`${host}/api/v3/movie`]: movies,
   [`${host}/api/v3/tag`]: tags,
@@ -528,7 +521,6 @@ const radarr = (config: Config, changes: Partial<Config> = {}): Config => ({
   ...changes,
 })
 
-/** Runs a scan of the given scope against fake Sonarr and Radarr transports; returns every request they received. */
 async function scopedScan(routes: Record<string, unknown>, config: Config, scope: ScanScope): Promise<string[]> {
   const calls: string[] = []
   await withFetch(serveArr(routes, calls), async () => {
@@ -540,15 +532,12 @@ async function scopedScan(routes: Record<string, unknown>, config: Config, scope
       recordScanHistory: async () => ({}) as never,
       onScanFinished: () => {},
     }).run(config, 'manual', scope)
-    // Status tags are written after the scan unlocks.
     await scanCoordinator().postScanSettled()
   })
   assert.equal(scanCoordinator().statusFields().error, null)
   return calls
 }
-/** Whole-catalog reads among the recorded requests. */
 const catalogReads = (calls: string[]) => calls.filter(call => /\/api\/v3\/(series|movie)$/.test(call))
-/** Library keys of the titles the last scan loaded. */
 const loadedTitles = () => [...new Set(currentResults().results.map(result => result.library_key))].sort()
 
 test('a scoped scan of a few titles reads only those titles from Sonarr and Radarr', async () => {
@@ -606,7 +595,6 @@ test('a title read on its own is held to the library scope like one read from th
       false,
       'A title outside the scope costs no episode requests',
     )
-    // Sonarr and Radarr are tagged at the same time, so their writes interleave.
     assert.deepEqual(
       calls.filter(call => call.startsWith('PUT')).sort(),
       [
@@ -706,10 +694,6 @@ test('an additional instance reads the titles a scoped scan names one by one too
   }
 })
 
-/**
- * Serves the routes as `serveArr` does, holding each title read and tag read a moment, and records the hosts whose
- * title read and tag read were in flight at the same time.
- */
 function serveArrOverlap(routes: Record<string, unknown>, calls: string[], overlapped: Set<string>) {
   const serve = serveArr(routes, calls)
   const active = new Map<string, number>()
@@ -776,9 +760,7 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
     seasons: [
       { seasonNumber: 0, monitored: false, statistics: { episodeFileCount: 0, totalEpisodeCount: 1 } },
       { seasonNumber: 1, monitored: true, statistics: { episodeFileCount: 2, totalEpisodeCount: 2, sizeOnDisk: 9 } },
-      // The third episode has not aired, so it has no file yet.
       { seasonNumber: 2, monitored: false, statistics: { episodeFileCount: 2, totalEpisodeCount: 3, sizeOnDisk: 9 } },
-      // Statistics an older Sonarr leaves out say nothing of the files.
       { seasonNumber: 3, monitored: true },
     ],
   })
@@ -800,7 +782,6 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
       withFile(3, 1, 5),
     ],
   }
-  // The whole series list, then the series read by its ID.
   for (const scope of [{}, { sonarrIds: [10] }]) {
     const calls: string[] = []
     const { items } = await withFetch(serveArr(routes, calls), () => loadLocalLibrary(sonarr(), scope))
@@ -820,7 +801,6 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
 test('an episode counts as aired at its UTC air time, not at the start of its local air date', async () => {
   const now = Date.now()
   const hours = (count: number) => new Date(now + count * 3_600_000).toISOString()
-  // Sonarr's `airDate` is a date in the network's time zone: here today's, for an episode still hours away.
   const today = hours(0).slice(0, 10)
   const routes = {
     ...sonarrRoutes('sonarr', [series(30, 'Weekly Anime')]),
@@ -888,7 +868,6 @@ test("a scan's status-tag sync reuses the tags its library load read", async () 
         recordScanHistory: () => ({}) as never,
         onScanFinished: () => {},
       }).run(config)
-      // Status tags are written after the scan unlocks.
       await scanCoordinator().postScanSettled()
     })
     assert.equal(scanCoordinator().statusFields().error, null)
@@ -933,8 +912,6 @@ test('saved results are stale once scope, instances, or release preferences chan
   )
   assert.equal(resultSettingsChanged({ ...config, verify_release_files: false }, { count: 3 }), true)
   assert.equal(resultSettingsChanged(publicOnly, saved), true, 'Switching tracker mode makes results stale')
-  // Reachable-tracker results also record the trackers Prowlarr covered. Only a scan reads Prowlarr, so results
-  // are never stale for what it covers now.
   const reachable = { ...config, tracker_mode: 'reachable' as const }
   const savedReachable = {
     count: 3,

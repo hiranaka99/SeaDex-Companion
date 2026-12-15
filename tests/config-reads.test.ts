@@ -8,7 +8,6 @@ import { encryptSecretValues } from '../server/config-secrets.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import type { Config } from '../server/types.js'
 
-/** Puts the configuration files back as the test found them, and starts with no legacy secrets file. */
 function keepConfigFiles(t: TestContext): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE]
   const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
@@ -22,10 +21,6 @@ function keepConfigFiles(t: TestContext): void {
   )
 }
 
-/**
- * Watches the file system from now until the test ends: how often each file was read, how many stat calls threw,
- * and how many values were deep-copied with `structuredClone`.
- */
 function watchReads(t: TestContext) {
   const counts = { reads: new Map<string, number>(), failedStats: 0, copies: 0 }
   const read = fs.readFileSync

@@ -29,20 +29,13 @@ import {
   type TitleFiles,
 } from '../shared/contracts.js'
 
-/** Matches feed the running scan, so they only change between scans. */
 function requireIdleScan(): void {
   if (scanCoordinator().scanning())
     throw new HttpError(409, 'Wait for the current scan to finish before changing a match')
 }
 
-/** The results changes of these routes, chained so they run one at a time. Never rejects. */
 let resultsChanges: Promise<unknown> = Promise.resolve()
 
-/**
- * Makes a change to what the results read, such as marking release changes reviewed, and answers it with the results
- * revisions just before and after it. Changes run one at a time, each once the one before it was written, so no
- * other change of these routes moves the results in between.
- */
 function resultsChange<T extends object>(change: () => Promise<T>): Promise<T & ResultsMutation> {
   const turn = resultsChanges.then(async () => {
     const previous = resultsRevision()
@@ -53,11 +46,8 @@ function resultsChange<T extends object>(change: () => Promise<T>): Promise<T & 
   return turn
 }
 
-/** The library results as the browser reads them (`libraryResults`), kept serialized and compressed per results revision. */
 const results = cachedJson()
-/** The file manifest of the title last asked for, kept serialized and compressed per results revision. */
 const manifests = cachedJson()
-/** The scan history, kept serialized and compressed per history revision. */
 const history = cachedJson()
 
 export const libraryRoutes: Route[] = [
@@ -82,7 +72,6 @@ export const libraryRoutes: Route[] = [
     const revision = resultsRevision()
     const manifest = titleFiles(currentResults().results, libraryKey, revision)
     if (!manifest) throw new HttpError(404, 'Library title not found — run a scan first')
-    // The tag names the title as well as the revision, so one title's manifest never revalidates another's.
     manifests.send(response, `${revision}\u0000${libraryKey}`, () => manifest satisfies TitleFiles)
   }),
   route('GET', '/api/history', ({ response }) =>
@@ -143,7 +132,6 @@ export const libraryRoutes: Route[] = [
       throw new HttpError(404, 'Season not found — run a scan first')
     }
     const answer = (await resultsChange(async () => {
-      // The targets are read as the change's turn comes, so they are those of the results it changes.
       const targets =
         excluded && kind === 'until_targets_change' ? ignoreTargets(findSeason() ?? { releases: [] }, part) : undefined
       if (targets && !targets.length)

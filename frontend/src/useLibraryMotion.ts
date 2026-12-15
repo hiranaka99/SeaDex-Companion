@@ -9,11 +9,9 @@ interface Position {
 }
 const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 
-/** Keep title identity visible as a filtered/sorted collection rearranges. */
 export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revision: string, active: boolean) {
   const positions = useRef(new Map<string, Position>())
   const motions = useRef(new Map<string, Animation>())
-  /** Cards have been laid out since the collection was shown, so later cards are new to the viewer and reveal. */
   const laidOutCards = useRef(false)
 
   useEffect(
@@ -33,7 +31,6 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
     if (!grid || !active) {
       stop()
       positions.current.clear()
-      // A filter that shows no cards removes the grid; only leaving the collection makes its next layout a first one.
       if (!active) laidOutCards.current = false
       return
     }
@@ -58,8 +55,6 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
       const previous = positions.current.get(key)
       return { card, key, next, previous, tx, ty }
     })
-    // A collection laid out for the first time has nothing to continue from, so its cards appear in place. Cards back
-    // after a filter that showed none are new to the viewer, so they reveal.
     const firstLayout = !laidOutCards.current
     if (cards.length) laidOutCards.current = true
     stop()
@@ -87,7 +82,6 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
         if (previous && Math.abs(previous.width - next.width) < 1) {
           const dx = previous.x + tx - next.x
           const dy = previous.y + ty - next.y
-          // Avoid flying a title across pages or from far outside the viewport.
           if ((Math.abs(dx) > 1 || Math.abs(dy) > 1) && Math.abs(dy) < innerHeight && Math.abs(dx) < innerWidth) {
             animation = card.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], {
               duration: 260,
@@ -97,7 +91,6 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
         } else if (!previous && !firstLayout) {
           animation = card.animate(
             [
-              // Compositor-only properties: a reveal never repaints or re-lays out the card.
               { opacity: 0.72, transform: 'translateY(12px)' },
               { opacity: 1, transform: 'translateY(0)' },
             ],
@@ -118,8 +111,6 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
       }
     }
 
-    // Download rows and artwork can change a card's height independently of
-    // the collection. Refresh the baseline without animating those updates.
     let width = origin.width
     let deferred = false
     const refresh = () => {
@@ -131,7 +122,6 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
       }
       rememberLayout()
     }
-    // The grid resizes every frame while the sidebar is dragged or animates; measure once it settles.
     const observer = new ResizeObserver(() => {
       if (!sidebarMoving()) return refresh()
       if (!deferred) stop()

@@ -15,7 +15,6 @@
   --color-panel-raised: #1a2231;
   --color-line: #232c3d;
   --color-line-strong: #2f3b52;
-  /* Reading hierarchy: labels, supporting copy, then readable metadata. */
   --color-ink: #edf2fa;
   --color-muted: #aab6c8;
   --color-muted-dim: #8e9eb5;
@@ -157,7 +156,6 @@
   clip-path: inset(-4px);
 }
 
-/* Drag handle: a quiet hit strip on the sidebar seam, lit only while aimed at. */
 .sidebar-resize {
   left: calc(var(--sidebar) - 3px);
   cursor: col-resize;
@@ -196,7 +194,6 @@ html.sidebar-resizing .app-shell {
   }
 }
 
-/* Shell clearance follows rendered navigation, including enlarged text. */
 :root {
   --mobile-header-height: calc(4rem + env(safe-area-inset-top, 0px));
   --mobile-navigation-space: calc(4.5rem + env(safe-area-inset-bottom, 0px));
@@ -219,7 +216,6 @@ html.sidebar-resizing .app-shell {
   scroll-margin-top: 1rem;
 }
 
-/* Public entry: a quiet form beside a continuously moving cover wall. */
 .auth-screen {
   min-height: 100dvh;
   display: grid;
@@ -474,7 +470,6 @@ html.sidebar-resizing .app-shell {
   }
 }
 
-/* Text can enlarge without proportionally inflating every frame and control. */
 .anime-details-frame {
   padding: 12px;
 }
@@ -482,7 +477,6 @@ html.sidebar-resizing .app-shell {
   max-width: 736px;
   max-height: calc(100dvh - 24px);
 }
-/* Desktop screens give Details more room, so release facts sit side by side instead of stacking. */
 @media (width >= 1024px) and (height >= 640px) {
   .anime-details-frame {
     padding: 32px;
@@ -542,7 +536,6 @@ html.sidebar-resizing .app-shell {
 .anime-details-content {
   padding: 24px;
 }
-/* One compact line of verdict: what the title needs, the facts the title does not repeat, and the way in. */
 .details-verdict {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -589,7 +582,6 @@ html.sidebar-resizing .app-shell {
 .anime-details-panel summary::-webkit-details-marker {
   display: none;
 }
-/* Every disclosure in Details uses one chevron that turns when its own section opens. */
 .disclosure-chevron {
   flex-shrink: 0;
   transition: transform 150ms ease-out;
@@ -649,7 +641,6 @@ details[open] > summary .disclosure-chevron {
   font-size: 0.875rem;
   font-weight: 700;
 }
-/* Long group names stay to two lines in the overview; the release card below carries the full name. */
 .details-clamp,
 .details-owned-cour-text {
   display: -webkit-box;
@@ -702,8 +693,6 @@ details[open] > summary .disclosure-chevron {
 .details-cour-content {
   padding-bottom: 12px;
 }
-/* Options sit under a rule of their own, apart from the download button above them. A dashed border is reserved
-   for "not on SeaDex", so this rule is solid. */
 .details-secondary-actions {
   display: flex;
   align-items: center;
@@ -727,7 +716,6 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--color-warn) 6%, var(--color-canvas));
 }
-/* An inline decision or failure on one release row, in place of a detached notification. */
 .release-alert {
   padding: 12px 14px;
   border: 1px solid;
@@ -748,8 +736,6 @@ details[open] > summary .disclosure-chevron {
 .anime-details-panel p {
   text-wrap: pretty;
 }
-/* Jump targets are landmarks, not controls: the landing tint shows where focus went, then fades. A keyboard
-   jump keeps a ring for as long as focus stays, since the tint alone is gone after a second. */
 .details-season:focus {
   outline: none;
 }
@@ -758,7 +744,6 @@ details[open] > summary .disclosure-chevron {
   outline-offset: 4px;
   border-radius: 6px;
 }
-/* Icons follow the text size, so enlarged text does not leave them small. */
 .anime-details-panel svg[data-icon] {
   width: calc(var(--icon-size) * 0.0625rem);
   height: calc(var(--icon-size) * 0.0625rem);
@@ -784,7 +769,6 @@ details[open] > summary .disclosure-chevron {
   container-type: inline-size;
   container-name: release-details;
 }
-/* A jump lands on a release row the way it lands on a season: a fading tint, and a ring only for the keyboard. */
 .release-row:focus {
   outline: none;
 }
@@ -792,7 +776,6 @@ details[open] > summary .disclosure-chevron {
   outline: 2px solid var(--color-accent-bright);
   outline-offset: 2px;
 }
-/* The row's own season and cour, shown only where the headings above it scroll out of sight. */
 .release-scope {
   display: none;
   margin-right: 8px;
@@ -925,8 +908,6 @@ details[open] > summary .disclosure-chevron {
   font-weight: 700;
 }
 
-/* Configuration sections switch from a tab strip that stays at the top of the
-   pane while a long section scrolls beneath it. */
 .configuration-tabs {
   position: sticky;
   top: 0;
@@ -939,7 +920,6 @@ details[open] > summary .disclosure-chevron {
   background-color: var(--color-canvas);
   box-shadow: 0 10px 18px -14px rgb(0 0 0 / 0.7);
 }
-/* Phones already pin the operation center to the top of the pane; the strip scrolls with the page there. */
 @media (width < 900px) {
   .configuration-tabs,
   .configuration-tabs[data-stuck] {
@@ -955,7 +935,6 @@ details[open] > summary .disclosure-chevron {
 .settings-tabs-scroller::-webkit-scrollbar {
   display: none;
 }
-/* When tabs run past the strip's edge, fade that edge so the overflow reads as more to scroll. */
 .settings-tabs-scroller[data-fade-end] {
   mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
 }
@@ -979,8 +958,6 @@ details[open] > summary .disclosure-chevron {
   }
 }
 
-/* Search keeps useful reading space before the desktop controls wrap. Query
-   the pane width so the collapsed sidebar and enlarged text work naturally. */
 @media (min-width: 601px) {
   @container library-tools (max-width: 48rem) {
     .toolbar-controls > .toolbar-search {
@@ -997,11 +974,9 @@ details[open] > summary .disclosure-chevron {
     0 2px 6px rgb(0 0 0 / 0.3);
 }
 @media (max-width: 600px) {
-  /* The phone row is: status, Unseen, Source & sort; the panel opens from the right edge. */
   .toolbar-controls > .toolbar-view {
     position: static;
   }
-  /* Icon-only on phones so the status picker keeps its width; the label stays for screen readers. */
   .toolbar-controls > .toolbar-view > button > svg:last-child {
     display: none;
   }
@@ -1046,7 +1021,6 @@ details[open] > summary .disclosure-chevron {
   line-height: 1.5;
 }
 
-/* Artwork keeps a 2:3 poster frame; season controls grow in their own row. */
 .library-card-body {
   container-type: inline-size;
   container-name: library-art;
@@ -1146,7 +1120,6 @@ details[open] > summary .disclosure-chevron {
   height: 100%;
   object-fit: cover;
 }
-/* A poster reused as the backdrop is blurred so its crop reads as color and light, not a second picture. */
 .library-card-backdrop {
   filter: blur(14px) saturate(1.2);
   clip-path: inset(0 round var(--radius-lg));
@@ -1159,7 +1132,6 @@ details[open] > summary .disclosure-chevron {
   background: rgb(11 14 20 / 78%);
 }
 
-/* Keep both artwork frames fixed, but give narrow/enlarged text the whole row. */
 @container library-art (max-width: 19em) {
   .library-card-poster {
     grid-column: 1;
@@ -1217,7 +1189,6 @@ details[open] > summary .disclosure-chevron {
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
   .mobile-navigation {
-    /* Docked to the screen edge like the header; the bar fills the home-indicator area. */
     min-height: calc(3.25rem + env(safe-area-inset-bottom, 0px));
     padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
     padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
@@ -1388,7 +1359,6 @@ details[open] > summary .disclosure-chevron {
   text-shadow: 0 1px 3px rgb(0 0 0 / 45%);
 }
 
-/* Remove the native increment/decrement arrows on number inputs */
 .no-spinner {
   -moz-appearance: textfield;
   appearance: textfield;
@@ -1427,7 +1397,6 @@ details[open] > summary .disclosure-chevron {
   background: transparent;
 }
 
-/* Server log: one entry per block; the message hangs at the same column when it wraps. */
 .log-output {
   font-size: 0.8125rem;
   line-height: 1.6;
@@ -1440,9 +1409,10 @@ details[open] > summary .disclosure-chevron {
   text-indent: -20ch;
   border-radius: 6px;
 }
-/* Older rows scrolled out of view skip layout and paint, keeping the height they last had (one line until first drawn).
-   The newest rows are always drawn at their real height, so following the log pins to the true bottom; every row
-   records its height so one that ages out of that set keeps it. */
+/*
+ * Skipped rows keep the height they last had. The newest rows are always drawn at their real height, so following the
+ * log pins to the true bottom.
+ */
 .log-entry,
 .log-output > .log-continuation {
   contain-intrinsic-block-size: auto calc(1.3rem + 2px);
@@ -1507,7 +1477,6 @@ details[open] > summary .disclosure-chevron {
 }
 
 @media (max-width: 700px) {
-  /* Narrow screens give the message the full width under a short header line. */
   .log-entry {
     padding-left: 0.5rem;
     text-indent: 0;
@@ -1606,7 +1575,6 @@ details[open] > summary .disclosure-chevron {
   }
 }
 
-/* ---- Library tab refinements (preview) ---- */
 .library-status-upgrades {
   font-size: 12px;
 }
@@ -1643,7 +1611,6 @@ details[open] > summary .disclosure-chevron {
   color: var(--color-muted-dim);
 }
 @media (max-width: 600px) {
-  /* Wrapped lines would start with a separator, so phones space the facts instead. */
   .library-summary-facts {
     column-gap: 12px;
   }
@@ -1706,6 +1673,5 @@ details[open] > summary .disclosure-chevron {
   }
 }
 .library-grid {
-  /* Cards in one row share a height, so their footers line up. */
   align-items: stretch;
 }

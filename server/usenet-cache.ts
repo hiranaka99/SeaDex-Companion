@@ -13,9 +13,7 @@ import { isUsenetProvider, USENET_PROVIDERS } from './usenet-providers.js'
 import type { UsenetFailureCode, UsenetProvider } from '../shared/usenet-contracts.js'
 
 export const USENET_CACHE_FILE = join(DATA_DIR, 'usenet_cache.json')
-/** Safety bound only; normal pruning keeps the hashes of the current results. */
 export const USENET_CACHE_LIMIT = 20_000
-/** Snapshot compaction delay. Observations are already durable in the journal. */
 const COMPACT_DELAY_MS = 30_000
 const WRITE_RETRY_MS = 60_000
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/
@@ -40,7 +38,6 @@ export interface UsenetCacheRecord {
   retryAt: number
   lookup?: Observation
   failure?: Failure
-  /** Consecutive absent observations (no match or deleted); drives the absence refresh interval. */
   negativeStreak?: number
 }
 
@@ -48,7 +45,6 @@ export function usenetCacheJournalFile(file: string): string {
   return `${file.replace(/\.json$/, '')}.journal.jsonl`
 }
 
-/** The journal a compaction set aside: it is removed once a snapshot holding it is on disk. */
 export function usenetCacheAbsorbedJournalFile(file: string): string {
   return `${file.replace(/\.json$/, '')}.journal.absorbed.jsonl`
 }
@@ -79,7 +75,6 @@ function observation(
   const source = value.kind === 'match' && isRecord(value.match) ? value.match : value
   if (source.provider !== provider || (value.kind !== 'deleted' && source.source_hash !== hash)) return undefined
   if (typeof source.entry_id !== 'string' || !entryPattern.test(source.entry_id)) {
-    // Processing and deleted entries can precede a usable provider id.
     if (value.kind === 'processing' || value.kind === 'deleted')
       return value.kind === 'deleted'
         ? { kind: 'deleted', provider, entry_id: '' }
@@ -170,13 +165,8 @@ function storedRecord(value: unknown): UsenetCacheRecord | undefined {
 }
 
 /**
- * Provider observations persist as an atomic snapshot plus an append-only
- * journal. Each successful observation is appended synchronously before it is
- * exposed, so it survives a process killed without shutdown hooks. The
- * snapshot is rewritten in batches by `compact`, off the event loop, and by
- * `flush` on shutdown. A rewrite first sets the journal aside, so
- * observations made while it runs go to a fresh journal, and removes the
- * set-aside journal once the snapshot holding it is on disk.
+ * A snapshot plus an append-only journal. Each observation is appended synchronously before it is exposed, so it
+ * survives a killed process. A rewrite sets the journal aside and removes it only once the new snapshot is on disk.
  */
 export class PersistentUsenetCache {
   private records = new Map<string, UsenetCacheRecord>()
@@ -185,7 +175,6 @@ export class PersistentUsenetCache {
   private dirty = false
   private timer?: NodeJS.Timeout
   private compacting?: Promise<boolean>
-  /** Bumped by every snapshot write, so a compaction overtaken by a newer write discards its own. */
   private generation = 0
   private readonly journal: string
   private readonly absorbed: string
@@ -197,7 +186,6 @@ export class PersistentUsenetCache {
 
   private restore(record: UsenetCacheRecord, journaled: boolean): void {
     const key = usenetCacheKey(record.provider, record.fingerprint, record.hash)
-    // A journal left behind by an interrupted compaction must not roll back newer snapshot state.
     const existing = this.records.get(key)
     if (journaled && existing && existing.lastAttemptAt > record.lastAttemptAt) return
     this.records.set(key, record)
@@ -292,7 +280,6 @@ export class PersistentUsenetCache {
     if (record.lookup && !record.failure) this.checkpoint(persisted)
   }
 
-  /** Durably record one observation without rewriting the snapshot. */
   private checkpoint(record: UsenetCacheRecord): void {
     try {
       appendFileSync(this.journal, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
@@ -306,7 +293,6 @@ export class PersistentUsenetCache {
     this.prune(record => record.fingerprint === fingerprints[record.provider])
   }
 
-  /** Drop observations for source hashes the current results no longer reference. */
   retainHashes(hashes: ReadonlySet<string>): number {
     return this.prune(record => hashes.has(record.hash))
   }
@@ -354,10 +340,6 @@ export class PersistentUsenetCache {
     this.timer.unref?.()
   }
 
-  /**
-   * Sets the journal aside before a snapshot write, appending it to one an earlier write left behind.
-   * True when a set-aside journal exists for the snapshot to absorb.
-   */
   private setJournalAside(): boolean {
     try {
       if (existsSync(this.journal)) {
@@ -368,7 +350,6 @@ export class PersistentUsenetCache {
       }
       return existsSync(this.absorbed)
     } catch (error) {
-      // Both journals stay and replay over the new snapshot; only newer records apply.
       log('WARNING', `Usenet cache journal could not be set aside: ${errorMessage(error)}`)
       return false
     }
@@ -386,10 +367,6 @@ export class PersistentUsenetCache {
     return { version: 1, records: [...this.persisted.values()] }
   }
 
-  /**
-   * The batched rewrite: writes the snapshot off the event loop and removes the journal it absorbed.
-   * Resolves false, and retries after a minute, when the write fails. Never rejects.
-   */
   compact(): Promise<boolean> {
     clearTimeout(this.timer)
     this.timer = undefined
@@ -425,7 +402,6 @@ export class PersistentUsenetCache {
     return true
   }
 
-  /** Rewrite the snapshot now, synchronously, as on shutdown, and remove the journal it now contains. */
   flush(): boolean {
     clearTimeout(this.timer)
     this.timer = undefined
@@ -445,11 +421,9 @@ export class PersistentUsenetCache {
     return true
   }
 
-  /** Tests can clear RAM without deleting persisted data, or reload it to simulate a restart. */
   reset(restoreFromDisk = false): void {
     clearTimeout(this.timer)
     this.timer = undefined
-    // A compaction still in flight belongs to the process this stands for; it must not land.
     this.generation++
     this.compacting = undefined
     this.records.clear()

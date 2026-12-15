@@ -1,7 +1,3 @@
-// Private-tracker releases through Prowlarr: file-list identity, .torrent and NZB checks, and the review,
-// availability and submission paths that use them. Prowlarr and its indexers are a fake behind the Usenet
-// runtime's `fetch`, the download clients one behind the global `fetch`. Runs in the shared temp DATA_DIR
-// (tests/run-tests.mjs); each test's runtime keeps its stores on its own temp paths.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
@@ -127,7 +123,6 @@ function prowlarrConfig(overrides: Partial<Config> = {}): Config {
 interface FakeState {
   calls: string[]
   indexers?: unknown[]
-  /** The torrent results of one search; `searchGate` holds the answer back until it settles. */
   torrentResults?: (query: string) => unknown[]
   searchGate?: (query: string) => Promise<void>
   usenetResults?: () => unknown[]
@@ -135,10 +130,8 @@ interface FakeState {
   nzbs?: Record<string, string>
   qbAdded?: { torrent: Buffer; fields: Record<string, string> }
   qbTorrents?: { hash: string; state: string }[]
-  /** Bodies of the file-priority requests qBittorrent received, in order. */
   qbFilePriorities?: string[]
   sabAdded?: { nzb: string; name: string; category: string }
-  /** AnimeTosho's answer; it is not asked unless this is set. */
   animetosho?: () => Response
 }
 
@@ -159,10 +152,6 @@ const INDEXERS = [
 const escapeXml = (value: unknown) =>
   String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/**
- * The Usenet results of one indexer as its Newznab endpoint in Prowlarr lists them. Prowlarr writes a result's
- * page address into `<comments>`.
- */
 function newznabFeed(results: unknown[], indexerId: number): Response {
   const items = (results as Record<string, unknown>[])
     .filter(entry => entry.indexerId === indexerId)
@@ -183,14 +172,11 @@ function newznabFeed(results: unknown[], indexerId: number): Response {
 }
 
 interface Installed {
-  /** Puts the default runtime and the global `fetch` back. */
   (): void
   usenet: TestUsenetRuntime
-  /** The fake Prowlarr, for calls that are not made through the runtime. */
   prowlarr: typeof fetch
 }
 
-/** A fake Prowlarr and its indexers; AnimeTosho too when `state` gives it an answer. */
 function fakeProwlarr(state: FakeState): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -199,11 +185,9 @@ function fakeProwlarr(state: FakeState): typeof fetch {
     if (url.origin === PROWLARR) {
       const headers = new Headers(init?.headers)
       if (headers.get('x-api-key') !== KEY) return new Response('unauthorized', { status: 401 })
-      // Prowlarr can run under a URL base; the fake serves the same API under /prowlarr.
       const pathname = url.pathname.replace(/^\/prowlarr(?=\/)/, '')
       if (pathname === '/api/v1/system/status') return Response.json({ appName: 'Prowlarr', version: '1.30.2' })
       if (pathname === '/api/v1/indexer') return Response.json(state.indexers ?? INDEXERS)
-      // Torrent indexers are searched together through the JSON API, each Usenet indexer through its Newznab endpoint.
       if (pathname === '/api/v1/search') {
         const query = url.searchParams.get('query') || ''
         await state.searchGate?.(query)
@@ -214,7 +198,6 @@ function fakeProwlarr(state: FakeState): typeof fetch {
       const download = pathname.match(/^\/(\d+)\/download$/)
       if (download) {
         const link = url.searchParams.get('link') || ''
-        // Prowlarr's per-indexer "Redirect" option hands back the indexer's own link.
         if (link.startsWith('redirect:'))
           return new Response(null, { status: 301, headers: { location: link.slice('redirect:'.length) } })
         if (download[1] === '1' && state.torrents?.[link]) return new Response(new Uint8Array(state.torrents[link]))
@@ -233,10 +216,6 @@ function fakeProwlarr(state: FakeState): typeof fetch {
   }
 }
 
-/**
- * A fresh ledger, client state and Usenet runtime: the runtime asks the fake Prowlarr, and the global `fetch`
- * reaches fake download clients.
- */
 function install(state: FakeState): Installed {
   const original = globalThis.fetch
   resetQbRuntime()
@@ -267,7 +246,6 @@ function install(state: FakeState): Installed {
         const torrents = state.qbTorrents || []
         return Response.json(wanted ? torrents.filter(torrent => wanted.split('|').includes(torrent.hash)) : torrents)
       }
-      // The added .torrent's own file list, each file with the priority it was last given.
       if (url.pathname.endsWith('/torrents/files')) {
         const priorities = new Map<number, string>()
         for (const body of state.qbFilePriorities || []) {
@@ -339,11 +317,9 @@ function install(state: FakeState): Installed {
   return Object.assign(restore, { usenet, prowlarr })
 }
 
-/** Prowlarr searches and downloads (grabs); reading the indexer list is neither. */
 const prowlarrCalls = (state: FakeState) =>
   state.calls.filter(call => call.startsWith(`GET ${PROWLARR}`) && !call.includes('/api/v1/indexer')).length
 
-/** Reads availability as the browser's observer does, until no row reports a search or a check under way. */
 async function settledAvailability(
   config: Config,
   selections: { key: string; release: number }[],
@@ -358,7 +334,6 @@ async function settledAvailability(
   throw new Error('Usenet availability never settled')
 }
 
-/** A Prowlarr search result; download links name Prowlarr's host as it sees itself. */
 const result = (overrides: Record<string, unknown>) => ({
   guid: 'guid',
   indexerId: 1,
@@ -464,7 +439,6 @@ test('Prowlarr search re-roots download links on the configured origin and recog
     const [found, other] = await searchProwlarr(settings, 'Show', [1], restore.prowlarr)
     assert.equal(found.download_path, `/1/download?apikey=${KEY}&link=real&file=Show`)
     assert.equal(other.download_path, '/other')
-    // Under a URL base, links outside it are dropped rather than followed.
     const prefixed = await searchProwlarr(
       { baseUrl: `${PROWLARR}/prowlarr`, apiKey: KEY },
       'Show',
@@ -516,7 +490,6 @@ test('a private-tracker torrent is found by its tracker ID, checked file by file
     assert.equal(built.review.units[0].size_bytes, TOTAL)
     assert.equal(built.review.units[0].approximate, false)
     assert.ok(!('torrentFile' in built.review.units[0]), 'the torrent file never reaches the browser')
-    // The tracker's own torrent ID is checked first, so the decoy is never fetched.
     assert.equal(state.calls.filter(call => call.includes('link=decoy')).length, 0)
 
     const { completion } = await acceptDownloadPlan(
@@ -535,7 +508,6 @@ test('a private-tracker torrent is found by its tracker ID, checked file by file
     assert.equal(record.source_hash, real.hash)
     assert.equal(record.native_id, real.hash)
     assert.equal(record.source_alias, source.id)
-    // Review and acceptance share one search and one download of the .torrent file.
     assert.equal(state.calls.filter(call => call.includes('/api/v1/search')).length, 1)
     assert.equal(state.calls.filter(call => call.includes('link=real')).length, 1)
   } finally {
@@ -589,7 +561,6 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     calls: [],
     nzbs: { wrong: nzb([`"${FILES[0].name}" yEnc (1/10) 5`]), right: MATCHING_NZB },
     usenetResults: () => [
-      // Not by the release group: ranked last, and never fetched once a better candidate is proven.
       result({
         guid: 'other',
         indexerId: 2,
@@ -625,7 +596,6 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     assert.equal(unchecked.aggregate, 'not_checked')
     assert.equal(prowlarrCalls(state), 0)
 
-    // A bulk review never searches on its own.
     const bulk = await buildDownloadPlan(config, [...selections, { key: 'missing', release: 0 }], {
       kind: 'bulk',
       results,
@@ -634,7 +604,6 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     assert.equal(bulk.review.blocked.find(row => row.key === 'show-1')?.code, 'not_searched')
     assert.equal(prowlarrCalls(state), 0)
 
-    // A refresh alone (as bulk "Refresh review" sends) never searches Prowlarr.
     await usenetAvailability(config, selections, results, { refresh: true })
     assert.equal(prowlarrCalls(state), 0)
     const [searching] = await usenetAvailability(config, selections, results, { search: selections })
@@ -644,7 +613,6 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     assert.equal(found.hashes[0].provider, 'prowlarr')
     assert.equal(found.hashes[0].hash, source.id)
     assert.equal(found.hashes[0].proof, 'exact')
-    // The candidate that names every file is checked first and proven, so no other NZB is fetched.
     assert.equal(state.calls.filter(call => call.includes('link=other')).length, 0)
     assert.equal(state.calls.filter(call => call.includes('link=wrong')).length, 0)
 
@@ -670,10 +638,8 @@ test('Usenet copies of private-tracker releases are searched only when asked for
     assert.equal(record.protocol, 'usenet')
     assert.equal(record.source_hash, source.id)
     assert.equal(record.provider, 'prowlarr')
-    // The checked NZB is sent as it was fetched: one grab per candidate, none for the submission.
     assert.equal(state.calls.filter(call => call.includes('link=right')).length, 1)
 
-    // A second review sees the job it owns instead of sending the release again.
     const again = await buildDownloadPlan(config, selections, {
       kind: 'single',
       results,
@@ -742,7 +708,6 @@ test('downloads of private-tracker releases stay attached to their release row',
     category: 'sonarr-anime',
   } as unknown as DownloadProgress
   assert.deepEqual(currentDownloadAssociations(progress, seasons), [row])
-  // A scoped torrent covers only the release whose selected files it holds.
   assert.deepEqual(currentDownloadAssociations({ ...progress, scope: [FILES[0].name] }, seasons), [])
   const usenet = { ...progress, protocol: 'usenet', source_hash: source.id, source_alias: undefined }
   assert.deepEqual(currentDownloadAssociations(usenet as DownloadProgress, seasons), [row])
@@ -751,7 +716,6 @@ test('downloads of private-tracker releases stay attached to their release row',
 })
 
 test('an unproven NZB is listed with its indexer page and can be downloaded when the user chooses it', async () => {
-  // Episode 2 was renamed on Usenet, so the post cannot be proven to be the release.
   const renamed = nzb([
     `[1/2] - "${FILES[0].name}" yEnc (1/2000) ${FILES[0].length}`,
     `[2/2] - "Show 02.mkv" yEnc (1/1900) ${FILES[1].length}`,
@@ -787,7 +751,6 @@ test('an unproven NZB is listed with its indexer page and can be downloaded when
         title: '[Vault] Show',
         indexer: 'Geek',
         size: Math.round(TOTAL * 1.05),
-        // The page address carrying an API key is skipped for the next safe one, the result's GUID.
         info_url: 'https://geek.test/details/abc',
         files_matched: 1,
         names_matched: 1,
@@ -799,7 +762,6 @@ test('an unproven NZB is listed with its indexer page and can be downloaded when
     )
     assert.ok(!JSON.stringify(row).includes(KEY) && !JSON.stringify(row).includes('secret'))
 
-    // Without a choice the release stays unavailable; choosing the candidate sends exactly the checked NZB.
     const plain = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
       kind: 'single',
       results,
@@ -873,7 +835,6 @@ test('Prowlarr download redirects are followed to the indexer, and candidates th
     const missing = await resolveSource(config, source, terms, { limit: 3 })
     assert.equal(missing.availability.state, 'no_match')
     const [row] = await usenetAvailability(config, [{ key: 'show-1', release: 0 }], privateResults())
-    // Neither file could be read. What a candidate says names its indexer and never what the indexer answered.
     assert.deepEqual(
       row.hashes[0].candidates!.map(candidate => [candidate.title, candidate.checked, candidate.unavailable]),
       [
@@ -925,11 +886,9 @@ test('a public release the hash indexers lack can be searched on Prowlarr and se
       }),
     ],
   }
-  // AnimeTosho has no entry for the hash.
   state.animetosho = () => new Response('missing', { status: 404 })
   const restore = install(state)
   try {
-    // Public releases are searchable even in public-tracker mode.
     const config = prowlarrConfig({ download_mode: 'usenet_only', tracker_mode: 'public' })
     const results = [
       resultFixture([
@@ -1004,13 +963,11 @@ test('search titles follow Sonarr: cleaned scene titles, then AniList titles, wi
     }),
     ['Banished From the Heros Party', 'Shin no Nakama'],
   )
-  // Every title is returned; how many are searched is up to each search.
   const many = ['One', 'Two', 'Three', 'Four', 'Five', 'Six']
   assert.deepEqual(searchTitles({ title: 'Zero', search_titles: many, anilist_id: null }), ['Zero', ...many])
 })
 
 test('Usenet searches ask each Usenet indexer by title and by release group, and never name a category', async () => {
-  // The candidate states no size, so it does not end the search and every query is sent.
   const state: FakeState = {
     calls: [],
     usenetResults: () => [
@@ -1042,7 +999,6 @@ test('Usenet searches ask each Usenet indexer by title and by release group, and
     assert.deepEqual(
       asked.map(query => query.get('q')),
       [
-        // The file names do not carry the group, so the title alone is asked first, within the size of a post.
         'Banished From the Heros Party',
         'ZR Banished From the Heros Party',
         'ZR Shin no Nakama ja Nai to Yuusha no Party wo Oidasareta node',
@@ -1056,7 +1012,6 @@ test('Usenet searches ask each Usenet indexer by title and by release group, and
       assert.equal(query.has('cat'), false)
       assert.equal(query.has('categories'), false)
     }
-    // Each Usenet indexer is asked on its own; the torrent indexers and the disabled one are not asked at all.
     assert.equal(state.calls.filter(call => /\/\d+\/api\?/.test(call)).length, asked.length)
     assert.equal(state.calls.filter(call => call.includes('/api/v1/search')).length, 0)
   } finally {
@@ -1077,7 +1032,6 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
       ...publicConfig(prowlarrConfig()),
     }
     const release = privateResults()[0].releases[0]
-    /** The browser offers the release's torrent through Prowlarr. */
     const viaProwlarr = (coverage?: { trackers: string[]; usenet: boolean }) =>
       browserSendRoutes({ ...config, ...(coverage ? { prowlarr_coverage: coverage } : {}) }).release(
         {},
@@ -1088,7 +1042,6 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
     assert.equal(viaProwlarr({ trackers: [], usenet: true }), false)
     assert.equal(viaProwlarr({ trackers: ['ab'], usenet: true }), true)
 
-    // Without a Usenet indexer, no Prowlarr search is offered for the release.
     state.indexers = INDEXERS.filter(indexer => indexer.protocol !== 'usenet')
     await prowlarrIndexers(settings, undefined, true)
     const results = privateResults()
@@ -1128,7 +1081,6 @@ test('a whole-release Usenet send of a private-tracker release still needs the u
   const restore = install(state)
   try {
     const config = prowlarrConfig({ download_mode: 'usenet_only' })
-    // The release is listed on a split season, narrowed to that season's file.
     const results = privateResults({
       selected_files: [FILES[0].name],
       whole_release: { seasons: [1, 2], held: [] },
@@ -1177,7 +1129,6 @@ test('a private-tracker torrent the app added for one split season is widened by
   const restore = install(state)
   try {
     const config = prowlarrConfig({ download_mode: 'torrent_only' })
-    // The private release on two split seasons, each narrowed to its own episode.
     const splitSeason = (season: number) =>
       privateResults({
         selected_files: [FILES[season - 1].name],
@@ -1205,7 +1156,6 @@ test('a private-tracker torrent the app added for one split season is widened by
     assert.deepEqual(added.scope, [FILES[0].name])
     const adds = () => state.calls.filter(call => call.includes('/torrents/add')).length
     assert.equal(adds(), 1)
-    // The first send switched episode 2 off; only what the widening asks for counts from here.
     const earlier = state.qbFilePriorities?.length || 0
 
     const { review, outcome } = await send({ key: 'show-2', release: 0, protocol: 'torrent', whole_release: true })
@@ -1213,11 +1163,9 @@ test('a private-tracker torrent the app added for one split season is widened by
     assert.equal(unit.source_hash, real.hash)
     assert.equal(unit.widens, true)
     assert.equal(unit.existing_record_id, added.id)
-    // Only episode 2 is still to download.
     assert.equal(unit.size_bytes, FILES[1].length)
     assert.equal(outcome.ok, true)
     assert.equal(adds(), 1, 'the torrent is widened in place, never added again')
-    // qBittorrent names the files under the torrent folder; episode 2 is file 1.
     assert.deepEqual(
       (state.qbFilePriorities || []).slice(earlier).map(body => Object.fromEntries(new URLSearchParams(body))),
       [{ hash: real.hash, id: '1', priority: '1' }],
@@ -1231,9 +1179,6 @@ test('a private-tracker torrent the app added for one split season is widened by
   }
 })
 
-// --- Private-tracker search speed ---------------------------------------------------
-
-/** Torrent searches held until the test releases them, and the most that were under way at once. */
 function heldSearches() {
   const waiting: { query: string; release: () => void }[] = []
   let running = 0
@@ -1261,7 +1206,6 @@ async function until(done: () => boolean, what: string): Promise<void> {
 }
 
 const searches = (state: FakeState) => state.calls.filter(call => call.includes('/api/v1/search')).length
-/** A source whose SeaDex page names the torrent group but no torrent. */
 const withoutId = { ...source, page: 'https://animebytes.tv/torrents.php?id=3140' }
 const TITLES = ['Show', 'Show Second', 'Show Third', 'Show Fourth', 'Show Fifth']
 
@@ -1274,7 +1218,6 @@ test('without a torrent ID, the titles of a private-tracker release are searched
     calls: [],
     torrents: { real: real.bytes, decoy: decoy.bytes },
     searchGate: query => held.gate(query),
-    // Two titles find the same decoy; the real torrent turns up under the third.
     torrentResults: query =>
       query === 'Show Second' ? [decoyResult] : query === 'Show Third' ? [decoyResult, result({ guid: 'real' })] : [],
   }
@@ -1292,7 +1235,6 @@ test('without a torrent ID, the titles of a private-tracker release are searched
     assert.equal(found.kind, 'match')
     assert.equal(found.kind === 'match' && found.hash, real.hash)
     assert.equal(searches(state), 4, 'at most four titles are searched')
-    // The decoy both titles found is one candidate, checked once.
     assert.equal(state.calls.filter(call => call.includes('link=decoy')).length, 1)
     assert.equal(state.calls.filter(call => call.includes('link=real')).length, 1)
   } finally {

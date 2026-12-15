@@ -8,7 +8,6 @@ import { errorMessage } from '../../../../shared/errors.js'
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' }
 
-/** Changes the administrator password; every other session is signed out when it succeeds. */
 export default function ChangePasswordForm({
   username,
   onAccountUpdated,

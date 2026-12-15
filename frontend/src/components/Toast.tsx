@@ -33,7 +33,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: string, tone: ToastTone = 'info', durationMs?: number, action?: ToastAction) => {
     const id = Date.now() + Math.random()
     setItems(current => [...current, { id, message, tone, action }])
-    // Keep error details available until dismissed unless a duration was requested.
     if (tone !== 'error' || durationMs !== undefined) {
       window.setTimeout(() => setItems(current => current.filter(item => item.id !== id)), durationMs ?? 4200)
     }
@@ -46,7 +45,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div
           className={cx(
             'pointer-events-none fixed right-4 z-[100] app-scrollbar flex max-h-[calc(100dvh-12rem)] w-[min(380px,calc(100vw-2rem))] flex-col overflow-y-auto gap-2',
-            // Inside a modal the top-right corner holds its close button, so notifications stack at the bottom.
             host === document.body ? 'top-4 max-[900px]:top-auto max-[900px]:bottom-24' : 'bottom-4',
           )}
           aria-live="polite"

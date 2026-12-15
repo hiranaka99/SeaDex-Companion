@@ -1,8 +1,5 @@
-// Storage for the Prowlarr file-list search: one record per source and Prowlarr connection, the NZBs that
-// were fetched to check candidates, per-indexer usage counters and the latest sweep summary. It makes no
-// request and knows nothing about ranking or grading. A download reference is sensitive, so the file is
-// written with mode 0600, only allow-listed fields are stored, and no log line here carries a link, a title
-// or a key.
+// A download reference is sensitive: the file is written with mode 0600, only allow-listed fields are stored, and no
+// log line here carries a link, a title or a key.
 
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -21,16 +18,13 @@ import { readJson, replaceFileOffLoop, writeJsonAtomic } from './persistence.js'
 import { safeText } from './indexer-http.js'
 import { NZB_MAX_BYTES } from './usenet-provider-types.js'
 
-/** One Usenet indexer a source was searched on. */
 export interface SearchedIndexer {
   id: number
   name: string
-  /** False when the indexer failed or was paused, so its silence is not an absence. */
   answered: boolean
   at: number
 }
 
-/** What fetching and grading a candidate's NZB showed. */
 export interface StoredCheck {
   at: number
   proof: UsenetProof
@@ -38,18 +32,13 @@ export interface StoredCheck {
   names_matched: number
   files_expected: number
   sizes_known: boolean
-  /** Lowest and highest ratio of a file's segment bytes to its listed size. */
   ratio?: [number, number]
-  /** Names the NZB in the NZB store. It stays when the bytes were evicted; `hasNzb` tells. */
   nzb_sha256?: string
-  /** `NZB_GRADER_VERSION` of the grade; absent for a check made before versions were recorded (1). */
   grader?: number
-  /** The fetch failed, so the other fields say nothing about the post. */
   unavailable?: { code: UsenetFailureCode; retry_at: number }
 }
 
 export interface StoredCandidate {
-  /** Indexer ID, a dash, and 20 hex characters of the SHA-1 of the result GUID. */
   entry_id: string
   indexer_id: number
   indexer: string
@@ -59,13 +48,11 @@ export interface StoredCandidate {
   grabs?: number
   posted_at?: number
   info_url?: string
-  /** The `link` and `file` parameters of Prowlarr's download address, without its key. Server-only. */
   download: { link: string; file: string }
   check?: StoredCheck
   rejected?: { at: number; reason: 'import_mismatch' }
 }
 
-/** Search result of one source on one Prowlarr connection. Times are epoch milliseconds. */
 export interface SearchRecord {
   source_id: string
   fingerprint: string
@@ -77,12 +64,9 @@ export interface SearchRecord {
   candidates: StoredCandidate[]
 }
 
-/** A value read in place: neither it nor anything in it may be changed. */
 export type Peeked<T> = T extends object ? { readonly [K in keyof T]: Peeked<T[K]> } : T
 
-/** A stored record read in place with `peek`. */
 export type PeekedRecord = Peeked<SearchRecord>
-/** A candidate of a record read in place with `peek`. */
 export type PeekedCandidate = Peeked<StoredCandidate>
 
 export type UsageKind = 'search' | 'fetch'
@@ -93,11 +77,8 @@ export interface IndexerUsage {
 }
 
 export interface UsenetSearchStoreOptions {
-  /** Size on disk the NZB store is brought back under by evicting NZBs checked more than a day ago. */
   nzbBudgetBytes?: number
-  /** Size on disk the NZB store never stays above, whatever was checked recently. */
   nzbHardLimitBytes?: number
-  /** The clock usage counters and stored NZBs are dated by. */
   now?: () => number
 }
 
@@ -105,22 +86,16 @@ export const NZB_STORE_BUDGET_BYTES = 256 * 1024 * 1024
 export const NZB_STORE_HARD_LIMIT_BYTES = 512 * 1024 * 1024
 
 const gzipAsync = promisify(gzip)
-/** Fast gzip: an NZB is mostly repeated XML, so level 1 already shrinks it several times. */
 const NZB_GZIP_LEVEL = 1
 
-/** Names an NZB in the store: the SHA-256 of its uncompressed bytes, in hex. */
 export const nzbSha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
-/** Snapshot compaction delay. Updates that record a fetch are already in the journal. */
 const WRITE_DELAY_MS = 30_000
 const WRITE_RETRY_MS = 60_000
-/** An NZB checked this recently is evicted only at the hard limit. */
 const NZB_PROTECTED_MS = DAY
-/** A stored NZB waits this long for the record that names it before it counts as unreferenced. */
 const NZB_PENDING_MS = 10 * 60_000
-/** Safety bounds for one record; the finder keeps far fewer. */
 const CANDIDATE_LIMIT = 200
 const INDEXER_LIMIT = 200
 const TITLE_LIMIT = 500
@@ -129,14 +104,12 @@ const LINK_LIMIT = 8192
 const FILE_NAME_LIMIT = 1024
 const URL_LIMIT = 2048
 
-/** What `prowlarrFingerprint` produces; repeated here so the store does not import the Prowlarr client. */
 const FINGERPRINT_PATTERN = /^[0-9a-f]{24}$/
 const ENTRY_PATTERN = /^\d+-[0-9a-f]{20}$/
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
 const NZB_FILE_PATTERN = /^([0-9a-f]{64})\.nzb\.gz(\.tmp)?$/
 /** A whole download address in place of its `link` parameter would carry the Prowlarr key. */
 const KEY_PARAMETER = /api_?key=/i
-/** Query parameters that carry a credential, as `infoUrl` in the Prowlarr client knows them. */
 const CREDENTIAL_PARAMS = /^(?:api_?key|apikey|key|passkey|token|auth|r|i)$/i
 
 const PROOFS: Record<UsenetProof, true> = {
@@ -158,11 +131,9 @@ const FAILURE_CODES: Record<UsenetFailureCode, true> = {
 
 interface Dropped {
   records: number
-  /** Candidates and indexer entries left out of a record that was kept. */
   entries: number
 }
 
-/** A counted fetch as the journal holds it. */
 interface JournaledFetch {
   fingerprint: string
   indexer_id: number
@@ -172,11 +143,9 @@ interface JournaledFetch {
 interface UsageSeries {
   fingerprint: string
   indexer_id: number
-  /** Counts by epoch hour. */
   hours: Map<number, IndexerUsage>
 }
 
-/** A time or a count: a safe non-negative integer. */
 const whole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
@@ -184,16 +153,13 @@ const recordKey = (fingerprint: string, sourceId: string) => `${fingerprint}\u00
 const usageKey = (fingerprint: string, indexerId: number) => `${fingerprint}\u0000${indexerId}`
 const usageField = (kind: UsageKind) => (kind === 'search' ? 'searches' : 'fetches')
 
-/** The append-only journal beside the search store file. */
 export function usenetSearchJournalFile(file: string): string {
   return `${file.replace(/\.json$/, '')}.journal.jsonl`
 }
 
-/** An hour's counts leave the window 24 hours after the hour ends, so a limit holds in any 24 hours. */
 const usageExpiry = (hour: number) => (hour + 1) * HOUR + DAY
 const usageCounted = (hour: number, now: number) => hour * HOUR <= now && now < usageExpiry(hour)
 
-/** The post's page for the browser: http(s), no user info, no credential-like parameter. */
 function storedInfoUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value || value.length > URL_LIMIT) return undefined
   let url: URL
@@ -233,7 +199,6 @@ function storedCheck(value: unknown): StoredCheck | undefined {
   }
   const sha256 = value.nzb_sha256
   if (sha256 !== undefined && (typeof sha256 !== 'string' || !SHA256_PATTERN.test(sha256))) return undefined
-  // An unreadable version only makes the check be graded again.
   const grader = whole(value.grader) && value.grader >= 1 ? value.grader : undefined
   let unavailable: StoredCheck['unavailable']
   if (value.unavailable !== undefined) {
@@ -261,11 +226,6 @@ function storedCheck(value: unknown): StoredCheck | undefined {
   }
 }
 
-/**
- * A candidate with only its allow-listed fields. Display fields that are unusable are left out; an unusable
- * identity, download reference, check or rejection drops the candidate, because those decide whether a
- * fetch is spent or an NZB is sent.
- */
 function storedCandidate(value: unknown): StoredCandidate | undefined {
   if (
     !isRecord(value) ||
@@ -327,7 +287,6 @@ function storedIndexer(value: unknown): SearchedIndexer | undefined {
   return { id: value.id, name: safeText(value.name, NAME_LIMIT), answered: value.answered, at: value.at }
 }
 
-/** A fresh, validated copy of a record, or undefined when its identity or times are unusable. */
 function storedRecord(value: unknown, dropped: Dropped): SearchRecord | undefined {
   if (
     !isRecord(value) ||
@@ -342,7 +301,6 @@ function storedRecord(value: unknown, dropped: Dropped): SearchRecord | undefine
     !Array.isArray(value.candidates)
   )
     return undefined
-  // An indexer and an entry are each listed once; the first one wins, which keeps the caller's ranking.
   const indexers = new Map<number, SearchedIndexer>()
   for (const entry of value.indexers) {
     const indexer = indexers.size < INDEXER_LIMIT ? storedIndexer(entry) : undefined
@@ -396,7 +354,6 @@ function storedSummary(value: unknown): UsenetSearchSummary | undefined {
   }
 }
 
-/** The stored NZBs a record names, as one comparable value. */
 const nzbReferences = (record: SearchRecord | undefined): string =>
   (record?.candidates ?? [])
     .flatMap(candidate => (candidate.check?.nzb_sha256 ? [candidate.check.nzb_sha256] : []))
@@ -404,41 +361,25 @@ const nzbReferences = (record: SearchRecord | undefined): string =>
     .join(',')
 
 /**
- * Search records, usage counters and the sweep summary persist as one atomic snapshot plus an append-only
- * journal beside it; NZBs are separate files named by their SHA-256.
- *
- * - Records handed in and out are copies. Change what `get` returned and hand it back to `put`, without
- *   awaiting in between: `put` replaces the whole record, so a copy read before a wait can undo a check
- *   another caller recorded meanwhile.
- * - `put` with `durable`, `countFetch` and a `retainFingerprint` that removes something append to the
- *   journal before they return, so a fetch is never spent twice after a crash. The snapshot is rewritten in
- *   the background at most every 30 seconds, and synchronously by `flush`; each rewrite removes the journal
- *   it absorbed.
- * - The file is read on first use, the journal replayed over it, and every record is validated field by field.
+ * Records handed in and out are copies. Change what `get` returned and `put` it back without awaiting in between, or
+ * the write can undo a check another caller recorded. Durable writes reach the journal before they return, so a fetch
+ * is never spent twice after a crash.
  */
 export class UsenetSearchStore {
   private readonly stored = new Map<string, SearchRecord>()
   private readonly counters = new Map<string, UsageSeries>()
   private latest?: { summary: UsenetSearchSummary; fingerprint?: string }
-  /** Compressed size on disk of each stored NZB; read from the directory on first use. */
   private nzbs?: Map<string, number>
-  /** NZBs this process stored that no record names yet, with the time each was stored. */
   private readonly pending = new Map<string, number>()
-  /** NZB writes in flight, by SHA-256, so the same NZB stored twice at once is written once. */
   private readonly writing = new Map<string, Promise<string>>()
   private loaded = false
-  /** Counts changes; the snapshot on disk holds them up to `saved`. */
   private changes = 0
   private saved = 0
-  /** The background write under way. */
   private compaction?: Promise<void>
-  /** Moved by `reset`, so a compaction of the state before it never lands. */
   private generation = 0
   private timer?: NodeJS.Timeout
   private readonly journal: string
-  /** Sequence number of the latest journal entry, or of the latest one the snapshot absorbed. */
   private sequence = 0
-  /** The journal may end without a newline, as a process killed in the middle of an append leaves it. */
   private torn = false
   private readonly budget: number
   private readonly hardLimit: number
@@ -502,7 +443,6 @@ export class UsenetSearchStore {
         dropped.entries++
         continue
       }
-      // Hours that left the window are dropped, and so is one a wrong clock placed far ahead.
       if (usageExpiry(value.hour) <= now || value.hour * HOUR > now + DAY) continue
       const bucket = this.bucket(value.fingerprint, value.indexer_id, value.hour)
       bucket.searches += value.searches
@@ -518,11 +458,6 @@ export class UsenetSearchStore {
     } else if (stored.summary !== undefined) dropped.entries++
   }
 
-  /**
-   * Replays the journal over the snapshot, in order. An entry the snapshot already absorbed (its sequence
-   * number is not above the snapshot's) is skipped, so a journal an interrupted compaction left behind never
-   * rolls back newer state; a line that does not parse, as the torn last line of a killed process, is skipped.
-   */
   private replay(dropped: Dropped): void {
     let text: string
     try {
@@ -550,11 +485,9 @@ export class UsenetSearchStore {
       if (entry.seq <= absorbed) continue
       if (!this.apply(entry, dropped)) dropped.entries++
     }
-    // The next rewrite absorbs the journal, even one that held only entries the snapshot had absorbed.
     if (text.length) this.changed()
   }
 
-  /** Applies one journal entry; false when it is not usable. */
   private apply(entry: Record<string, unknown>, dropped: Dropped): boolean {
     if (entry.put !== undefined) {
       const record = storedRecord(entry.put, dropped)
@@ -574,7 +507,6 @@ export class UsenetSearchStore {
         return false
       const now = this.now()
       const hour = Math.floor(fetch.at / HOUR)
-      // As on load: an hour that left the window, or one a wrong clock placed far ahead, is not counted.
       if (usageExpiry(hour) > now && hour * HOUR <= now + DAY)
         this.bucket(fetch.fingerprint, fetch.indexer_id, hour).fetches++
       return true
@@ -589,12 +521,7 @@ export class UsenetSearchStore {
     return false
   }
 
-  /**
-   * Appends one entry to the journal before the call that made it returns. When the append fails, the
-   * snapshot is written at once instead.
-   */
   private append(entry: { put: SearchRecord } | { fetch: JournaledFetch } | { retain: string | null }): void {
-    // The number is used even when the append fails, so a partly written line never shares it.
     this.sequence++
     const line = `${JSON.stringify({ seq: this.sequence, ...entry })}\n`
     try {
@@ -609,24 +536,18 @@ export class UsenetSearchStore {
     }
   }
 
-  /** A copy of the record of one source on one Prowlarr connection. */
   get(fingerprint: string, sourceId: string): SearchRecord | undefined {
     this.load()
     const record = this.stored.get(recordKey(fingerprint, sourceId))
     return record && structuredClone(record)
   }
 
-  /**
-   * The stored record of one source on one Prowlarr connection, without a copy, for a caller that only reads
-   * it: a status or availability check, or a version check before `get`. The store never changes it in place;
-   * a `put` stores a new record, so a record read earlier keeps what it said.
-   */
+  /** The caller only reads it: this is the stored record, not a copy. */
   peek(fingerprint: string, sourceId: string): PeekedRecord | undefined {
     this.load()
     return this.stored.get(recordKey(fingerprint, sourceId))
   }
 
-  /** Copies of every record of one Prowlarr connection. */
   records(fingerprint: string): SearchRecord[] {
     this.load()
     const found: SearchRecord[] = []
@@ -635,18 +556,11 @@ export class UsenetSearchStore {
     return found
   }
 
-  /** Number of records, over every connection. */
   get size(): number {
     this.load()
     return this.stored.size
   }
 
-  /**
-   * Stores a validated copy of the record under its fingerprint and source ID, replacing the previous one.
-   * Only the fields of `SearchRecord` and `StoredCandidate` are kept. A candidate or indexer entry that
-   * does not validate is left out with a warning; a record whose identity or times do not validate is a
-   * caller error and throws. Pass `durable` when the update records a fetch.
-   */
   put(record: SearchRecord, options: { durable?: boolean } = {}): void {
     this.load()
     const dropped: Dropped = { records: 0, entries: 0 }
@@ -661,10 +575,6 @@ export class UsenetSearchStore {
     if (nzbReferences(previous) !== nzbReferences(next)) this.pruneNzbs()
   }
 
-  /**
-   * Drops the records and counters of every other Prowlarr connection, and their stored NZBs; null drops
-   * everything. Returns the number of records removed. A removal is written before this returns.
-   */
   retainFingerprint(fingerprint: string | null): number {
     this.load()
     const { removed, other } = this.dropOthers(fingerprint)
@@ -677,7 +587,6 @@ export class UsenetSearchStore {
     return removed
   }
 
-  /** Drops the records, counters and summary of every connection but this one; null drops them all. */
   private dropOthers(fingerprint: string | null): { removed: number; other: boolean } {
     let removed = 0
     let other = false
@@ -698,10 +607,6 @@ export class UsenetSearchStore {
     return { removed, other }
   }
 
-  /**
-   * Drops the records of sources that are not in `keep`, whatever their connection, and the stored NZBs
-   * only they name. Returns the number of records removed.
-   */
   retainSources(keep: ReadonlySet<string>): number {
     this.load()
     let removed = 0
@@ -733,7 +638,6 @@ export class UsenetSearchStore {
       if (!match) continue
       const path = join(this.nzbDir, name)
       try {
-        // A temporary file left behind is a write the process did not finish.
         if (match[2]) {
           if (!this.writing.has(match[1])) rmSync(path, { force: true })
         } else found.set(match[1], statSync(path).size)
@@ -757,12 +661,6 @@ export class UsenetSearchStore {
     return true
   }
 
-  /**
-   * Stores an NZB gzipped under the SHA-256 of its uncompressed bytes and resolves to that hash. Compression
-   * and the write run off the event loop. It never rejects: when the bytes cannot be written the NZB counts
-   * as evicted, and `hasNzb` says so. The file is kept for the record that names it in `check.nzb_sha256`,
-   * so `put` that record next. Pass `sha256` when the caller already hashed these bytes.
-   */
   storeNzb(bytes: Uint8Array, sha256 = nzbSha256(bytes)): Promise<string> {
     if (!bytes.length || bytes.length > NZB_MAX_BYTES) {
       log('WARNING', 'Usenet NZB store refused an NZB of an unusable size')
@@ -783,7 +681,6 @@ export class UsenetSearchStore {
     try {
       const packed = await gzipAsync(bytes, { level: NZB_GZIP_LEVEL })
       await mkdir(this.nzbDir, { recursive: true, mode: 0o700 })
-      // Written beside its final name and renamed, so a torn file is never read as an NZB.
       await writeFile(temporary, packed, { mode: 0o600 })
       await chmod(temporary, 0o600)
       await rename(temporary, path)
@@ -798,15 +695,10 @@ export class UsenetSearchStore {
     return sha256
   }
 
-  /** Whether a file for this NZB exists. `readNzb` also verifies its content. */
   hasNzb(sha256: string): boolean {
     return SHA256_PATTERN.test(sha256) && existsSync(this.nzbPath(sha256))
   }
 
-  /**
-   * The uncompressed NZB, or null when it is missing, unreadable or does not hash to its name. A file
-   * that fails the check is removed, so `hasNzb` stops reporting it.
-   */
   readNzb(sha256: string): Uint8Array | null {
     if (!SHA256_PATTERN.test(sha256)) return null
     let packed: Buffer
@@ -826,13 +718,6 @@ export class UsenetSearchStore {
     return null
   }
 
-  /**
-   * Removes the NZB files no candidate names, then enforces the size limits and returns the number of
-   * files removed. Above the budget the NZBs go oldest first by the latest `check.at` of the candidates
-   * naming them, but one checked in the last 24 hours goes only above the hard limit. Records are not
-   * touched: an evicted candidate keeps its `check`. Runs by itself when `put` changes which NZBs a record
-   * names and after both `retain` calls.
-   */
   pruneNzbs(now = this.now()): number {
     this.load()
     const sizes = this.index()
@@ -848,7 +733,6 @@ export class UsenetSearchStore {
       let at = checkedAt.get(sha256)
       if (at !== undefined) this.pending.delete(sha256)
       else {
-        // A just-stored NZB is waiting for its record; it ranks as checked when it was stored.
         const storedAt = this.pending.get(sha256)
         if (storedAt === undefined || now - storedAt >= NZB_PENDING_MS) {
           if (this.removeNzb(sha256)) removed++
@@ -862,7 +746,6 @@ export class UsenetSearchStore {
     }
     kept.sort((left, right) => left.at - right.at || left.sha256.localeCompare(right.sha256))
     for (const entry of kept) {
-      // Sorted oldest first, so once an entry is protected every later one is too.
       if (total <= (now - entry.at < NZB_PROTECTED_MS ? this.hardLimit : this.budget)) break
       if (!this.removeNzb(entry.sha256)) continue
       total -= entry.size
@@ -896,18 +779,15 @@ export class UsenetSearchStore {
     this.changed()
   }
 
-  /** Counts one background search on an indexer. Written with the next batched write. */
   countSearch(fingerprint: string, indexerId: number, now = this.now()): void {
     this.count('search', fingerprint, indexerId, now)
   }
 
-  /** Counts one NZB fetch on an indexer, and writes it before returning. Call it before the fetch. */
   countFetch(fingerprint: string, indexerId: number, now = this.now()): void {
     this.count('fetch', fingerprint, indexerId, now)
     this.append({ fetch: { fingerprint, indexer_id: indexerId, at: now } })
   }
 
-  /** Searches and fetches counted on an indexer in the last 24 hours. */
   usage(fingerprint: string, indexerId: number, now = this.now()): IndexerUsage {
     this.load()
     const total: IndexerUsage = { searches: 0, fetches: 0 }
@@ -919,10 +799,6 @@ export class UsenetSearchStore {
     return total
   }
 
-  /**
-   * The time at which the indexer's usage of one kind is below `limit` again: `now` when it already is,
-   * otherwise the moment enough of the oldest hours have left the window. A limit of 0 means no limit.
-   */
   nextAvailableAt(fingerprint: string, indexerId: number, kind: UsageKind, limit: number, now = this.now()): number {
     if (!(limit > 0)) return now
     this.load()
@@ -939,17 +815,11 @@ export class UsenetSearchStore {
     return now
   }
 
-  /** The latest finished sweep, when one was recorded. */
   summary(): UsenetSearchSummary | undefined {
     this.load()
     return this.latest && structuredClone(this.latest.summary)
   }
 
-  /**
-   * Records the latest sweep summary, or clears it with undefined; written with the next batched write.
-   * With the connection's fingerprint, `retainFingerprint` drops the summary together with that
-   * connection's records; without it the summary stays until everything is dropped.
-   */
   setSummary(summary: UsenetSearchSummary | undefined, fingerprint?: string): void {
     this.load()
     const next = summary === undefined ? undefined : storedSummary(summary)
@@ -968,7 +838,6 @@ export class UsenetSearchStore {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      // One background write at a time; changes made meanwhile wait for the next.
       if (this.compaction) {
         this.schedule(WRITE_DELAY_MS)
         return
@@ -1002,10 +871,6 @@ export class UsenetSearchStore {
     }
   }
 
-  /**
-   * Writes pending changes now and removes the journal the snapshot absorbed. Returns false, and retries
-   * after a minute, when the write fails.
-   */
   flush(): boolean {
     clearTimeout(this.timer)
     this.timer = undefined
@@ -1023,29 +888,22 @@ export class UsenetSearchStore {
     return true
   }
 
-  /**
-   * Writes the snapshot without blocking: the periodic write. A change made meanwhile is journaled after
-   * the snapshot was taken, so the journal is removed only when nothing was appended since.
-   */
   private async compact(): Promise<void> {
     if (this.changes === this.saved) return
     const { generation, changes, sequence } = this
     try {
       const text = JSON.stringify(this.snapshot(this.now()))
-      // A reset, or a flush that wrote newer state, makes this snapshot one that must not land.
       const current = () => generation === this.generation && this.saved < changes
       if (!(await replaceFileOffLoop(this.file, text, current))) return
       this.saved = changes
       if (this.sequence === sequence) this.removeJournal()
     } catch (error) {
-      // A reset store is one whose process is gone: it neither reports nor retries.
       if (generation !== this.generation) return
       log('ERROR', `Usenet search store could not be persisted: ${errorMessage(error)}`)
       this.schedule(WRITE_RETRY_MS)
     }
   }
 
-  /** Resolves once the background write under way, if any, has ended. */
   async settled(): Promise<void> {
     await this.compaction
   }
@@ -1055,12 +913,10 @@ export class UsenetSearchStore {
       rmSync(this.journal, { force: true })
       this.torn = false
     } catch (error) {
-      // What is left is skipped on load: the snapshot names the last entry it absorbed.
       log('WARNING', `Usenet search store journal could not be removed: ${errorMessage(error)}`)
     }
   }
 
-  /** Tests can clear memory without deleting persisted data, or reload it to simulate a restart. */
   reset(restoreFromDisk = false): void {
     clearTimeout(this.timer)
     this.timer = undefined

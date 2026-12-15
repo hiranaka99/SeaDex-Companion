@@ -15,7 +15,6 @@ import { scopeIsEmpty } from '../shared/settings.js'
 import type { Config, JsonObject, ScanScope, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
 
-/** A title the library scope leaves out, kept so its status tags can still be cleared. */
 export interface OutOfScopeItem {
   instance: string
   id: number
@@ -24,14 +23,9 @@ export interface OutOfScopeItem {
 interface InstanceLibrary {
   items: LocalItem[]
   outOfScope: OutOfScopeItem[]
-  /** The tags read to apply the library scope, when it names any. */
   tags?: InstanceTags
 }
 
-/**
- * Runs `read` against the API root of an instance; Sonarr advertises its current API version, which is asked for
- * again after a read fails with HTTP 404.
- */
 export async function withArrApi<T>(
   instance: Pick<ArrInstance, 'kind' | 'url' | 'key'>,
   read: (base: string) => Promise<T>,
@@ -45,10 +39,6 @@ export function scopeIds(scope: ScanScope, instance: Pick<ArrInstance, 'id'>): n
   return scope.instances?.[instance.id]
 }
 
-/**
- * The scan scope of the one library item a library key such as `Sonarr:item10` or `Sonarr@4k:item10` names,
- * or null when the key is malformed or names no Sonarr or Radarr instance of its kind.
- */
 export function libraryKeyScope(config: InstanceSettings, libraryKey: string): ScanScope | null {
   const parsed = parseLibraryKey(libraryKey)
   const instance = parsed && findArrInstance(config, parsed.instanceId)
@@ -70,10 +60,8 @@ const normalizeFolder = (value: unknown): string =>
 const tagIds = (item: JsonObject): number[] =>
   Array.isArray(item.tags) ? item.tags.map(Number).filter(Number.isInteger) : []
 
-/** The tags of one instance, as tag IDs by their trimmed, lowercase label. */
 export type InstanceTags = Map<string, number>
 
-/** Reads every tag of one instance. */
 export async function readTags(instance: Pick<ArrInstance, 'kind' | 'key'>, base: string): Promise<InstanceTags> {
   const tags = (await api(`${base}/tag`, instance.key, {}, instance.kind === 'sonarr')) as JsonObject[]
   return new Map(
@@ -86,7 +74,6 @@ export async function readTags(instance: Pick<ArrInstance, 'kind' | 'key'>, base
   )
 }
 
-/** Reads the tags of one instance when its library scope names any, and warns of a label the instance lacks. */
 async function scopeTags(instance: ArrInstance, base: string): Promise<InstanceTags | undefined> {
   const labels = [...instance.scope.include_tags, ...instance.scope.exclude_tags]
   if (!labels.length) return undefined
@@ -100,7 +87,6 @@ async function scopeTags(instance: ArrInstance, base: string): Promise<InstanceT
   return tags
 }
 
-/** Builds the saved library scope of one instance as a predicate over its series or movies, given its tags. */
 function scopeFilter(instance: ArrInstance, tags: InstanceTags | undefined): (item: JsonObject) => boolean {
   const scope = instance.scope
   if (scopeIsEmpty(scope)) return () => true
@@ -132,27 +118,15 @@ function logScope(instance: ArrInstance, total: number, kept: number): void {
     )
 }
 
-/**
- * Series whose episodes are requested from one Sonarr at the same time. Each costs one request, its episode files
- * inline, so as many requests are in flight as when four series took two requests each.
- */
 const SERIES_CONCURRENCY = 8
 
-/** The most titles of one instance a scoped scan reads one by one; a scan naming more reads the whole catalog. */
 export const DIRECT_READ_LIMIT = 10
 
 interface TitleRead {
-  /** The series or movies read, before the library scope is applied. */
   titles: JsonObject[]
-  /** Whether the whole catalog was read, rather than only the titles the scan names. */
   whole: boolean
 }
 
-/**
- * Reads the series or movies of one instance that a scan needs. A scoped scan naming at most `DIRECT_READ_LIMIT`
- * titles reads each by its ID (`/series/:id`, `/movie/:id`), and a title the instance no longer has (HTTP 404) is
- * left out, as the whole catalog would leave it out. Any other scan reads the whole catalog.
- */
 async function readTitles(instance: ArrInstance, base: string, ids?: number[]): Promise<TitleRead> {
   const path = `${base}/${instance.kind === 'sonarr' ? 'series' : 'movie'}`
   const followRedirects = instance.kind === 'sonarr'
@@ -166,10 +140,6 @@ async function readTitles(instance: ArrInstance, base: string, ids?: number[]): 
   return { titles: (await api(path, instance.key, {}, followRedirects)) as JsonObject[], whole: true }
 }
 
-/**
- * Runs `work` over the items with at most `limit` in flight and returns the results in input order.
- * The first failure is thrown and no further item is started.
- */
 async function mapLimited<Item, Result>(
   items: Item[],
   limit: number,
@@ -220,7 +190,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       {},
       true,
     )) as JsonObject[]
-    // Sonarr answers with each episode's file inline; only a series where some file is left out asks for them all.
     const episodeFiles = episodes.some(episode => Number(episode.episodeFileId) > 0 && !episode.episodeFile)
       ? ((await api(`${base}/episodefile?seriesId=${show.id}`, instance.key, {}, true)) as JsonObject[])
       : []
@@ -239,7 +208,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
     // empty until a schedule is set) are assumed unreleased and hidden.
     const seasonAired = new Map<number, boolean>()
     const seasonHasFile = new Set<number>()
-    // Aired episodes without a file, by season.
     const missingBySeason = new Map<number, number>()
     for (const episode of episodes) {
       const season = Number(episode.seasonNumber || 0)
@@ -274,7 +242,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
         sizes.set(linked.episode, (sizes.get(linked.episode) || 0) + share)
         sizesBySeasonEpisode.set(linked.season, sizes)
       }
-      // The exact file size is the release fingerprint; a file is listed under each season it spans.
       for (const season of new Set(linkedEpisodes.map(linked => linked.season))) {
         const numbers = linkedEpisodes
           .filter(linked => linked.season === season)
@@ -307,7 +274,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
           : {},
         sizes_by_episode: episodeSizes ? Object.fromEntries(episodeSizes) : {},
         monitored: season.monitored === true,
-        // Sonarr's total counts every episode it lists for the season, unaired ones included.
         every_episode_has_file:
           count(stats.totalEpisodeCount) > 0 && count(stats.episodeFileCount) >= count(stats.totalEpisodeCount),
         ...(filesBySeason.has(Number(number))
@@ -340,17 +306,11 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
   return { items, outOfScope, tags }
 }
 
-/** A positive whole number read from Sonarr, or 0. */
 const count = (value: unknown): number => {
   const number = Number(value)
   return Number.isSafeInteger(number) && number > 0 ? number : 0
 }
 
-/**
- * Every episode of a series as Sonarr lists it under the series' episode order, sorted by season and episode.
- * Every episode keeps its air date and Sonarr's absolute number, and specials their title. Takes the episode resources
- * of Sonarr's `/episode` answer; replays of saved SeaDex entries build their library item through it too.
- */
 export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
     const season = Number(episode.seasonNumber ?? -1)
@@ -375,23 +335,18 @@ export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   return read
 }
 
-/** Sonarr's scene titles for a series, as its own indexer searches use them. */
 function alternateTitles(show: JsonObject): { title: string; season: number | null }[] {
   if (!Array.isArray(show.alternateTitles)) return []
   return show.alternateTitles.flatMap((entry: JsonObject) => {
     const title = typeof entry?.title === 'string' ? entry.title.trim() : ''
     if (!title) return []
-    // Sonarr marks a title that applies to all seasons with -1 or leaves the season out.
     const raw = entry.sceneSeasonNumber ?? entry.seasonNumber
     const season = typeof raw === 'number' && raw >= 0 ? raw : null
     return [{ title: title.slice(0, 200), season }]
   })
 }
 
-/**
- * The series' episode order, as the v5 API's `seasonType` names it (`official` for aired order, `dvd`…). Sonarr 4,
- * which only has the v3 API, cannot follow another order, so a series read through v3 has no known order.
- */
+/** Sonarr 4, which only has the v3 API, cannot follow another order, so a series read through v3 has no known order. */
 function episodeOrder(base: string, show: JsonObject): string | undefined {
   if (!base.endsWith('/api/v5')) return undefined
   const order = typeof show.seasonType === 'string' ? show.seasonType.trim() : ''
@@ -481,7 +436,6 @@ export interface LibraryLoad {
   items: LocalItem[]
   sourceErrors: Record<string, string>
   outOfScope: OutOfScopeItem[]
-  /** The tags each loaded instance read for its library scope, by instance ID; an instance whose scope names none has none. */
   tags: Record<string, InstanceTags>
 }
 

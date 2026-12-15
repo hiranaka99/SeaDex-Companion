@@ -2,11 +2,8 @@ import type { TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 
 /**
- * Waits for `work` while node's mocked `Date` and `setTimeout` stand still between turns of the event loop: each
- * turn moves the clock `stepMs` on, so pacing timers fire on the fake clock and real I/O still completes. While
- * `busy()` says real work is in flight (an NZB being gzipped and stored), the clock waits for it instead, so work
- * spanning hundreds of turns does not push paced requests seconds apart. Fails when the work has not settled once
- * the clock moved `limitMs`.
+ * Each turn of the event loop moves node's mocked clock `stepMs` on, so pacing timers fire while real I/O still
+ * completes. `busy()` holds the clock while real work is in flight.
  */
 export async function settleOnFakeClock<T>(
   timers: TestContext['mock']['timers'],

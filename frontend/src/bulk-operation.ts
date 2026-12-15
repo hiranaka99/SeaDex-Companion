@@ -1,7 +1,6 @@
 import { bulkJobStore, type BulkJobStore } from './bulk-job-store.js'
 import type { DownloadCancelResult, DownloadJobStatus } from './api.js'
 
-/** The bulk download or cancellation the operation banner shows. */
 export interface BulkOperationState {
   action: 'start' | 'cancel'
   phase: 'running' | 'success' | 'warning' | 'error'
@@ -16,41 +15,27 @@ export interface BulkOperationState {
 
 export interface BulkOperationSnapshot {
   operation: BulkOperationState | null
-  /** The batch started in this session, whose review can be reopened. */
   reviewAvailable: boolean
-  /** Counter the library watches to reopen the review of the current batch. */
   reviewRequest: number
 }
 
-/** The operation banner: what it shows, and what a bulk download or cancellation tells it. */
 export interface BulkOperation {
-  /** Observes the latest download job while anything listens, so reloads and live batches share one projection. */
   subscribe(this: void, listener: () => void): () => void
   getSnapshot(this: void): BulkOperationSnapshot
-  // Primitive readings for views that only care whether a batch runs, shows or asks for a review: a progress tick
-  // replaces the snapshot but leaves these values equal, so subscribers reading them do not re-render.
   isRunning(this: void): boolean
   isShown(this: void): boolean
   reviewRequest(this: void): number
-  /** A bulk download was confirmed; its job reports progress through the shared observer once accepted. */
   downloadStarting(this: void): void
   cancelStarting(this: void, total: number): void
   cancelFinished(this: void, result: DownloadCancelResult, total: number, deleteFiles: boolean): void
-  /** The request behind a bulk download or cancellation failed before any outcome was known. */
   failed(this: void, action: BulkOperationState['action'], total: number, message: string): void
-  /** A dismissed job stays dismissed across reloads; newer jobs still appear. */
   dismiss(this: void): void
   requestReview(this: void): void
   resetReview(this: void): void
 }
 
-/** Where a dismissal is remembered across reloads. */
 export type DismissalStorage = Pick<Storage, 'getItem' | 'setItem'>
 
-/**
- * The download jobs the banner follows (`jobs`) and where it remembers a dismissal (`storage`): the tab's bulk-job
- * store and `localStorage`, by default.
- */
 export interface BulkOperationOptions {
   jobs?: Pick<BulkJobStore, 'watchDownloadJob'>
   storage?: DismissalStorage
@@ -60,16 +45,11 @@ const DISMISSED_JOB_KEY = 'seadex-dismissed-download-job'
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-/**
- * How far a download job got: its units that reached an outcome (sent, already queued, or failed) out of all
- * its units. The banner and the review show the same count.
- */
 export function jobProgress(job: DownloadJobStatus): { settled: number; total: number } {
   const settled = job.added.length + job.existing.length + job.failures.length
   return { settled, total: settled + job.pending.length }
 }
 
-/** The banner for a download job; the same whether the job is followed live or restored after a reload. */
 export function jobOperation(job: DownloadJobStatus): BulkOperationState {
   const { settled, total } = jobProgress(job)
   const parts = [`${job.added.length} sent`]
@@ -89,13 +69,11 @@ export function jobOperation(job: DownloadJobStatus): BulkOperationState {
   }
 }
 
-/** The browser's `localStorage`, read only when used, so a page without it still loads. */
 const browserStorage: DismissalStorage = {
   getItem: key => localStorage.getItem(key),
   setItem: (key, value) => localStorage.setItem(key, value),
 }
 
-/** The operation banner of one tab; see `BulkOperation`. */
 export function createBulkOperation({
   jobs = bulkJobStore,
   storage = browserStorage,
@@ -103,7 +81,6 @@ export function createBulkOperation({
   let snapshot: BulkOperationSnapshot = { operation: null, reviewAvailable: false, reviewRequest: 0 }
   const listeners = new Set<() => void>()
   let stopWatching: (() => void) | undefined
-  /** Kept in memory as well, so a dismissal holds for the session when storage is unavailable. */
   let dismissedJob: string | null = null
 
   function update(changes: Partial<BulkOperationSnapshot>): void {
@@ -213,5 +190,4 @@ export function createBulkOperation({
   }
 }
 
-/** The operation banner the whole app reads: the sidebar, the mobile banner and the library. */
 export const bulkOperation = createBulkOperation()

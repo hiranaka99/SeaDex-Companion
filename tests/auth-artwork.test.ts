@@ -7,7 +7,6 @@ import { createAuthArtworkCache } from '../server/auth-artwork.js'
 
 const art = (size: string, id: number) => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/${size}/${id}.jpg`
 const covers = [1, 2, 3].map(id => art('large', id))
-// Like AniList, the fake answers only the cover sizes the query asks for.
 const response = (body?: BodyInit | null) => {
   const asked = String(body ?? '')
     .match(/coverImage \{([^}]*)\}/)?.[1]
@@ -38,7 +37,6 @@ test('public artwork shares refreshes, persists cache, and expires daily', async
       return response(opts?.body)
     }
     const file = join(dir, 'cache.json')
-    // Older metadata must refresh immediately to pick up current artwork URLs.
     writeFileSync(
       file,
       JSON.stringify({

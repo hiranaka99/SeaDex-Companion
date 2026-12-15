@@ -12,7 +12,6 @@ import { bulkDialog } from './bulk-dialog-styles'
 
 interface Props {
   open: boolean
-  /** The library results, which name each download by the titles it belongs to. */
   results: readonly ResultItem[]
   busy: boolean
   onConfirm: (record_ids: string[], deleteFiles: boolean) => void
@@ -25,8 +24,6 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
   const [deleteFiles, setDeleteFiles] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
 
-  // Opening lists what the live download store already holds, in the render that opens the dialog, so a known
-  // list never shows a spinner. Only opening seeds it: the rows then follow the server's answer, not the results.
   const [seededOpen, setSeededOpen] = useState(false)
   if (open !== seededOpen) {
     setSeededOpen(open)
@@ -37,7 +34,6 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
     }
   }
 
-  // The server's answer refreshes the list behind it.
   useEffect(() => {
     if (!open) return
     let active = true
@@ -61,7 +57,6 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
   const { items: downloads, enabled } = list
   const setEnabled = (next: (current: Record<string, boolean>) => Record<string, boolean>) =>
     setList(current => ({ ...current, enabled: next(current.enabled) }))
-  // Only an empty dialog waits for the server; a failed refresh of a listed one keeps its rows.
   const loading = !list.known && !error
 
   const enabledItems = downloads.filter(item => enabled[item.record_id] !== false)

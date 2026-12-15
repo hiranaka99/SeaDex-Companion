@@ -61,7 +61,6 @@ test('a title carries one status: review first, then upgradable, best, and not o
     null,
     'A partly listed title has no single status',
   )
-  // A season excluded from upgrades neither makes the title upgradable nor keeps it from being best.
   assert.equal(titleTagState([season('best'), season('upgrade', { season: 2, excluded: true })]), 'best')
   assert.equal(titleTagState([season('upgrade', { excluded: true })]), null)
   assert.equal(titleTagState([season('upgrade', { parts: [{ ignored: true }] })]), null)
@@ -69,7 +68,6 @@ test('a title carries one status: review first, then upgradable, best, and not o
 
 test('a season whose upgrade is only in an ignored cour is tagged as before, whatever the library reads', () => {
   const cour = (part: string) => ({ ...season('upgrade').releases[0], part })
-  // Cour 1 is held, and Cour 2's upgrade is ignored: the library reads the season Best owned.
   const ignoredCour = season('upgrade', {
     releases: [cour('Cour 1'), cour('Cour 2')],
     precise_part_ownership: true,
@@ -79,7 +77,6 @@ test('a season whose upgrade is only in an ignored cour is tagged as before, wha
     ],
   })
   assert.equal(titleTagState([ignoredCour]), null)
-  // Cour 2 is not on SeaDex, and Cour 1's upgrade is ignored: the library reads the season Not on SeaDex.
   const ignoredBesideUnlisted = season('partial', {
     upgrade_available: true,
     releases: [cour('Cour 1')],
@@ -194,9 +191,9 @@ test('tags follow the scan: missing ones are added, outdated ones removed, and o
   const items = [show(1), show(2, [5, 9]), show(3, [6]), show(4, [5]), show(5, [9])]
   const results = [
     forShow(1, season('best')),
-    forShow(2, season('upgrade')), // was best, now upgradable
-    forShow(3, season('missing')), // already tagged as unlisted
-    forShow(4, season('best')), // already tagged as best
+    forShow(2, season('upgrade')),
+    forShow(3, season('missing')),
+    forShow(4, season('best')),
     forShow(5, season('missing', { match_status: 'unmatched', anilist_id: null })),
   ]
   await withFetch(serve(tags, calls), () =>
@@ -212,7 +209,6 @@ test('tags follow the scan: missing ones are added, outdated ones removed, and o
   )
   assert.deepEqual(writes(calls), [
     ['PUT', 'sonarr/api/v3/series/editor', { seriesIds: [1], tags: [5], applyTags: 'add' }],
-    // The title that is no longer best, and the one the library scope now leaves out.
     ['PUT', 'sonarr/api/v3/series/editor', { seriesIds: [2, 8], tags: [5], applyTags: 'remove' }],
     ['POST', 'sonarr/api/v3/tag', { label: 'seadex-upgradable' }],
     ['PUT', 'sonarr/api/v3/series/editor', { seriesIds: [2], tags: [70], applyTags: 'add' }],
@@ -425,7 +421,6 @@ test("a scan's tag sync reuses the tags the scan loaded instead of reading them 
   )
 })
 
-/** Serves like `serve`, each request taking a moment, and records the most instances it saw waiting at once. */
 function slowServe(tags: Record<string, JsonObject[]>, calls: Call[], titles: Record<string, JsonObject[]> = {}) {
   const base = serve(tags, calls, titles)
   const waiting = new Map<string, number>()

@@ -30,11 +30,6 @@ function job(id: string | null, changes: Partial<DownloadJobStatus> = {}): Downl
   }
 }
 
-/**
- * The operation banner of a tab of its own, over a bulk-job store whose event stream never connects and whose job reads
- * answer `answer` (by the ID read, or `latest`); `paths` lists the jobs read. A reload is another tab over the same
- * `stored` dismissal.
- */
 function tab(answer: (path: string) => DownloadJobStatus, stored = new Map<string, string>()) {
   const { page, events } = fakeLiveEvents({ eventSource: false })
   const paths: string[] = []
@@ -149,7 +144,6 @@ test('a dismissed job stays dismissed after a reload, while a newer job appears'
   assert.equal(first.banner.getSnapshot().operation, null)
   assert.equal(first.stored.get('seadex-dismissed-download-job'), 'dismissed-job')
 
-  // After a reload the dismissal is read back from storage, so the restored job stays hidden.
   current = job('dismissed-job', { finished: true, added: [unit('a')], existing: [unit('b')] })
   const reloaded = tab(() => current, first.stored)
   const unsubscribe = reloaded.banner.subscribe(() => {})

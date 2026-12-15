@@ -8,13 +8,11 @@ interface Props {
   describedBy?: string
   busy?: boolean
   onClose: () => void
-  /** The content draws its own backdrop, so the shell adds no tint and no second blur under it. */
   ownBackdrop?: boolean
   className?: string
   children: ReactNode
 }
 
-/** Native dialogs keep the background inert and support nested modal focus. */
 export default function Modal({
   open,
   labelledBy,

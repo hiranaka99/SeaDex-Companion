@@ -8,9 +8,6 @@ import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk
 import type { ResultItem } from '../frontend/src/types.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
 
-// Every test drives one bulk download session through its interface: the API answers from the test, and the
-// bulk-job store and operation banner it follows run over a tab whose event stream never connects.
-
 function unit(name: string) {
   return {
     unit_id: `torrent:${name}`,
@@ -27,7 +24,6 @@ function job(id: string | null, changes: Partial<DownloadJobStatus> = {}): Downl
 }
 
 const result = (key: string) => ({ key, title: key }) as ResultItem
-/** What a review covers when it opens: two titles on the page, three in the library. */
 const SNAPSHOT: BulkReviewSnapshot = {
   filtered: [result('one'), result('two')],
   all: [result('one'), result('two'), result('three')],
@@ -35,11 +31,6 @@ const SNAPSHOT: BulkReviewSnapshot = {
   description: 'Search: one',
 }
 
-/**
- * A session in a tab of its own. The server answers each job read with `jobs.current`; `startJob` and `cancel` answer
- * the API's start and cancel requests, `toasts` lists the messages shown, and `invalidated` counts the progress reads
- * forced.
- */
 function tab() {
   const { page, events } = fakeLiveEvents({ eventSource: false })
   const jobs = { current: job(null, { finished: true }) }
@@ -95,7 +86,6 @@ function tab() {
     answerCancel(answer: () => Promise<DownloadCancelResult>) {
       cancel = answer
     },
-    /** The batch the server runs as `id` finishes as `finished`; the session reads it at its next poll. */
     async finish(finished: DownloadJobStatus) {
       jobs.current = finished
       page.runAll()
@@ -106,7 +96,6 @@ function tab() {
   }
 }
 
-/** Opens the review, starts a batch the server accepts as `job-1` and runs as `running`, and waits for its first read. */
 async function startBatch(t: ReturnType<typeof tab>, running = job('job-1', { pending: [unit('a'), unit('b')] })) {
   await settle()
   t.session.open('start', SNAPSHOT)
@@ -114,7 +103,6 @@ async function startBatch(t: ReturnType<typeof tab>, running = job('job-1', { pe
   const started = t.session.start('plan-1', { whole_source: true })
   await settle()
   await settle()
-  // Wrapped, so awaiting the batch's start does not wait for it to finish.
   return { started }
 }
 
@@ -233,7 +221,6 @@ test('one bulk action runs at a time, and none starts while a bulk operation run
     await started
     assert.equal(t.view().locked, false)
 
-    // Another tab starts a batch; the banner follows it and the session waits for it.
     t.operation.downloadStarting()
     assert.equal(t.view().locked, true)
     await t.session.cancel(['r1'], false)
@@ -290,7 +277,6 @@ test('the review reads the batch it started as it is started, runs and finishes'
     await started
     assert.deepEqual(seen, ['starting:none', 'starting:job-1:false', 'starting:job-1:true', 'idle:job-1:true'])
 
-    // The banner asks to review the batch: the review opens on it, as it ended.
     t.operation.requestReview()
     assert.equal(t.view().reviewing, 'start')
     assert.equal(t.session.submission.get().job?.finished, true)

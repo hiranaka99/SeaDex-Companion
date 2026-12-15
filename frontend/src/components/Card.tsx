@@ -36,7 +36,6 @@ const CARD_BASE =
 function Card({ active, openRequested, onOpened, group, config }: CardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsVisible, setDetailsVisible] = useState(false)
-  /** The season a season badge opened Details on; null when they opened on the title. */
   const [initialSeason, setInitialSeason] = useState<number | null>(null)
   const [removeTarget, setRemoveTarget] = useState<DownloadEntry | null>(null)
   const [deleteFiles, setDeleteFiles] = useState(false)
@@ -51,11 +50,9 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
   const [posterOnScreen, setPosterOnScreen] = useState(false)
   const toast = useToast()
   const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
-  // The match correction open on this card, if any; the library has one at most.
   const [correction] = useResultsEdits(edits => (edits.correction?.card === group.key ? edits.correction : null))
   useCloseCorrectionOnUnmount(group.key)
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
-  // An additional instance is named on the card, so the same anime in two libraries can be told apart.
   const namedSource = group.source !== group.arr
   const titleKind = group.titleStatus.kind
 
@@ -88,15 +85,12 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
   const openDetails = useCallback(
     (season: number | null) => {
       const open = () => {
-        // Details already on their way out finish closing; the store must not open under them.
         if (closing.current) return
-        // In the same update as the details themselves, so their first render shows the seasons.
         openReleaseActions()
         setInitialSeason(season)
         setDetailsVisible(false)
         setDetailsOpen(true)
       }
-      // Details open complete once their code is in. Code that cannot be fetched says so from inside the details.
       if (DetailsSeason.isReady()) open()
       else DetailsSeason.ready().then(open, open)
     },
@@ -148,22 +142,16 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
       setDetailsVisible(true)
       openFrame.current = null
     })
-    // Details opened on a season have already moved focus to it.
     if (initialSeason === null) closeRef.current?.focus()
     return () => {
       document.body.style.overflow = previousOverflow
     }
   }, [detailsOpen])
 
-  /**
-   * As the pointer rests on or focus reaches an entry to Details: loads their code, and the title manifests their file
-   * lists read, so the files are usually in by the time Details open.
-   */
   const preloadDetails = useCallback(() => {
     DetailsSeason.preload()
     for (const libraryKey of titleKeysOf(group.seasons)) titleFiles.load(libraryKey)
   }, [group.seasons])
-  // Stable while the card's seasons are, so its season badges skip the card's other updates.
   const handleSeasonSelect = useCallback(
     (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
     [group.seasons, openDetails],
@@ -224,7 +212,6 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
             )}
           </div>
           <div className="library-card-info">
-            {/* The backdrop reuses the poster the card already loads; only a card without one falls back to its banner. */}
             {(group.image || group.banner) && (
               <img
                 src={group.image || group.banner || undefined}
@@ -261,7 +248,6 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
           aria-label={`${group.title}: ${seasonCount} ${unit}${seasonCount === 1 ? '' : 's'}`}
         >
           {group.seasons.slice(0, 6).map(season => {
-            // The store reads a new season once the card's inputs reach it, before anything is painted.
             const summary = view.seasons[season.key]?.badge
             return (
               summary && (
@@ -417,7 +403,6 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
           />
         )}
       </ErrorBoundary>
-      {/* The dialogs mount only while open, so a closed card keeps none of them. */}
       {removeTarget && (
         <ConfirmDialog
           open

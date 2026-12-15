@@ -1,4 +1,3 @@
-// Download-flow tests driven by in-memory client adapters (no HTTP) plus real-adapter freeSpace checks.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
@@ -50,7 +49,6 @@ test('download review plans existing units, category blocks, and space checks th
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
 
-    // Existing hash reported by the adapter's presence check becomes an existing unit.
     const existingClients = memoryDownloadClients({
       torrent: {
         jobs: new Map([
@@ -78,7 +76,6 @@ test('download review plans existing units, category blocks, and space checks th
     assert.equal(existing.review.units[0].status, 'existing')
     assert.equal(existing.review.existing_units, 1)
 
-    // Unknown categories reported by the adapter block the row.
     const missingCategoryClients = memoryDownloadClients({
       torrent: { missingCategories: ['sonarr-anime'] },
     })
@@ -92,7 +89,6 @@ test('download review plans existing units, category blocks, and space checks th
       ['category_missing'],
     )
 
-    // Low disk space reported by the adapter's diskChecks requires acknowledgement.
     const tightClients = memoryDownloadClients({
       torrent: { freeBytes: 100 },
     })
@@ -112,7 +108,6 @@ test('download submission writes durable intent, handles rejection and ambiguity
     const config = baseConfig()
     const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
 
-    // Successful submit records acceptance_unknown before client call, then finalizes to accepted.
     let stateDuringSubmit = ''
     const okAdapter = memoryDownloadClients({
       torrent: {
@@ -143,7 +138,6 @@ test('download submission writes durable intent, handles rejection and ambiguity
     const receipt = receiptFromJob(downloadJobs.get(job.id)!)
     assert.ok(!('error' in receipt) && receipt.ok && receipt.native_id === HASH)
 
-    // Clean rejection tombstones the intent record.
     resetOwnedRuntime()
     purgeTestDataDir()
     const rejecting = memoryDownloadClients({
@@ -171,7 +165,6 @@ test('download submission writes durable intent, handles rejection and ambiguity
     assert.equal(findTorrentRecord(HASH), null)
     assert.ok(allDownloadRecords()[0]?.removed_at)
 
-    // Ambiguous failure preserves acceptance_unknown and reports it on the receipt.
     resetOwnedRuntime()
     purgeTestDataDir()
     const ambiguous = memoryDownloadClients({
@@ -263,7 +256,6 @@ test('progress, cancelable listing, control, and cancellation run through in-mem
       [torrentRecord.id, usenetRecord.id].sort(),
     )
 
-    // A client that does not confirm a control by reading it back is read again for the answer.
     const paused = await controlRecord(config, torrentRecord.id, 'pause', false, memory.clients)
     assert.deepEqual(memory.torrent.controls, [{ nativeId: HASH, action: 'pause' }])
     assert.equal(paused.download?.phase, 'paused', 'The control answers with the download as it is now')
@@ -381,7 +373,6 @@ test('real download adapters implement freeSpace with deduplicated paths, unconf
       { client: 'sabnzbd', label: 'SABnzbd completed folder', free_bytes: 931.5 * 2 ** 30 },
     ])
 
-    // The clients go offline after the storage reading above has expired.
     const now = Date.now.bind(Date)
     t.mock.method(Date, 'now', () => now() + 60_000)
     const originalFetch = globalThis.fetch

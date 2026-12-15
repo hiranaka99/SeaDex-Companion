@@ -51,7 +51,6 @@ function season(changes: SeasonFields = {}): ResultItem {
     ...changes,
   })
 }
-/** Best's release, with the library's Best files differing in size from it. */
 const mismatchedBest = () => [release('Best', { ownership: 'mismatched' })]
 const replaced = () => season({ status: 'upgrade', have: ['Weekly'], local_size: 700 })
 
@@ -112,10 +111,7 @@ test('a changed recommendation, unchanged files, or a season that was never best
     null,
     'Still on the best release',
   )
-  // A reworded SeaDex note does not turn a file change into a recommendation change.
   assert.deepEqual(describeRegression(season(), { ...replaced(), notes: 'Updated note' })?.kind, 'regression')
-  // Cour 1 is held and Cour 2's upgrade is ignored: the library reads the season Best owned, but it never held
-  // every best release.
   const ignoredCour = (changes: SeasonFields) =>
     season({
       status: 'upgrade',
@@ -167,14 +163,12 @@ test('scan history tells a regression apart from a new upgrade', () => {
     { kind: 'regression', description: 'Your files changed: Best → Weekly' },
   ])
 
-  // After a change of preferences, a status move says nothing about the library.
   const baseline = buildScanHistoryEntry(
     compareScans(before, [replaced()], { settingsChanged: true }),
     '2026-11-25 10:00:00',
   )
   assert.equal(baseline.changes.find(change => change.title === 'Show')?.type, 'upgrade')
 
-  // Presentation: named first in the summary, with what changed underneath.
   const shown = entry.changes
   assert.deepEqual(summarizeChanges(shown), [
     { type: 'regression', count: 1, label: 'no longer best' },
@@ -200,7 +194,6 @@ test('a regression becomes an unseen change, unless the results are a new baseli
       stored.map(change => [change.kind, change.description, change.detected_at]),
       [['regression', 'Your files changed: Best → Weekly', '2026-11-25T10:00:00.000Z']],
     )
-    // A baseline scan adds nothing and keeps what was already waiting for review.
     await recordReleaseChanges(
       compareScans([replaced()], [season({ status: 'upgrade', have: ['Third'], local_size: 5 })], {
         settingsChanged: true,
@@ -277,7 +270,6 @@ test('the notification for a regression says what happened instead of announcing
   )
 
   const sent: JsonObject[] = []
-  /** A scan that ended with these results, compared with the previous ones. */
   const notify = (previous: ResultItem[], current: ResultItem[], options: { settingsChanged?: boolean } = {}) =>
     autoNotifyNew(
       { ...DEFAULT_CONFIG, webhook: 'https://discord.test/hook' },
@@ -295,13 +287,11 @@ test('the notification for a regression says what happened instead of announcing
   assert.equal(await notify([season()], [replaced()]), 1)
   assert.equal(sent[0].regression, 'Your files changed: Best → Weekly')
   assert.equal(sent[0].change_details, undefined, 'The regression replaces the change details')
-  // A baseline scan sends no regression text, but still says what changed.
   await notify([season()], [replaced()], { settingsChanged: true })
   assert.equal(sent[1].regression, undefined)
   const newer = season({ status: 'upgrade', best_group: 'Newer', releases: [release('Newer')] })
   await notify([season()], [newer], { settingsChanged: true })
   assert.deepEqual(sent[2].change_details?.[0], 'Best release changed: Best → Newer')
-  // A first scan has nothing to compare with.
   await notify([], [newer])
   assert.equal(sent[3].change_details, undefined)
 })

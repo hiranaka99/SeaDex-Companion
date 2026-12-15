@@ -37,7 +37,6 @@ const routes = routeTable([
   ...downloadRoutes,
   ...eventRoutes,
 ])
-/** The built frontend, its directory resolved once at startup. */
 const frontend = staticFiles(STATIC_DIR)
 
 async function handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
@@ -45,7 +44,6 @@ async function handle(request: IncomingMessage, response: ServerResponse, url: U
   const path = url.pathname
   const match = routes.match(method, path)
   if (match?.route.access === 'public') return match.route.handle({ request, response, url, params: match.params })
-  // Everything under /api needs a session, whether or not the path exists.
   if (path.startsWith('/api/')) {
     if (!isAuthenticated(request)) return sendJson(response, 401, { error: 'Authentication required' })
     if (match) return match.route.handle({ request, response, url, params: match.params })
@@ -54,7 +52,6 @@ async function handle(request: IncomingMessage, response: ServerResponse, url: U
   sendJson(response, 404, { error: 'Not found' })
 }
 
-/** Turns a thrown error into the response; only failures the server did not choose are logged as errors. */
 function sendFailure(request: IncomingMessage, response: ServerResponse, url: URL, error: unknown): void {
   const message = errorMessage(error)
   const where = `${request.method || 'GET'} ${url.pathname}`
@@ -70,7 +67,6 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 export function makeServer() {
   migrateConfig()
   const config = readOnlyConfig()
-  // Cached observations and search results stored for other settings are dropped as the stores are read.
   usenetRuntime().configChanged(undefined, config)
   try {
     migrateOwnedDownloads(qbEndpointId(config))
@@ -78,7 +74,6 @@ export function makeServer() {
     log('ERROR', `Acquisition ledger migration deferred: ${errorMessage(error)}`)
   }
   downloadJobs.restore()
-  // Idle connections outlive the 10-second status poll, so a click after a pause reuses its socket.
   const options = { keepAliveTimeout: 65_000, headersTimeout: 66_000 }
   const answering = new Set<ServerResponse>()
   const server = createServer(options, (request, response) => {
@@ -100,28 +95,16 @@ export function makeServer() {
   return server
 }
 
-/** The responses each server made by `makeServer` has not finished yet. */
 const inFlight = new WeakMap<Server, Set<ServerResponse>>()
-/** Servers shutting down: every answer they still give ends its connection. */
 const closing = new WeakSet<Server>()
 
-/**
- * Ends the connection once `response` is sent, so a client does not hold it open for the keep-alive timeout. A
- * response not yet started says `Connection: close`; one already under way has its connection closed as soon as
- * it goes idle. An event stream, which would never be sent in full, is ended at once, and a request that has not
- * opened one yet is refused one.
- */
+/** An event stream would never be sent in full, so it is ended at once. */
 function endConnectionAfter(server: Server, response: ServerResponse): void {
   if (!response.headersSent) response.setHeader('Connection', 'close')
   response.once('finish', () => setImmediate(() => server.closeIdleConnections()))
   eventHub.end(response)
 }
 
-/**
- * Stops accepting connections and calls back once the requests under way have finished. Idle keep-alive
- * connections are closed at once, each request under way ends its connection once answered, and open event streams
- * end at once, so a browser holding one open does not delay a restart.
- */
 export function closeServer(server: Server, done: (error?: Error) => void): void {
   closing.add(server)
   for (const response of inFlight.get(server) ?? []) endConnectionAfter(server, response)
@@ -136,14 +119,12 @@ function reportRestoredState(): void {
     'INFO',
     `Runtime state restored (saved results: ${saved.length}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
   )
-  // Delay the startup sweep so the first interactive lookups after boot own the providers.
   if (saved.length)
     setTimeout(() => usenetRuntime().resultsChanged(config, saved, readLedger(), 'startup'), 30_000).unref()
 }
 
 function main(): void {
   const port = Number.parseInt(process.env.PORT || '8080', 10)
-  // Background sweeps run only in the real server.
   const usenet = createUsenetRuntime({ sweep: true })
   const scheduler = startScheduler()
   const usageReports = startUsageReports()
@@ -157,7 +138,6 @@ function main(): void {
     log('INFO', restart ? 'Restarting to apply an update' : `${signal} received; shutting down`)
     clearInterval(scheduler)
     usageReports.stop()
-    // No sweep starts more lookups while the server finishes the requests under way.
     usenet.shutdown()
     shutDown(
       {
@@ -188,7 +168,6 @@ function main(): void {
       'INFO',
       `Server listening on 0.0.0.0:${port} (Node ${process.version}; data: ${DATA_DIR}; static: ${STATIC_DIR})`,
     )
-    // Tells the launcher this version started, so it is kept instead of rolled back.
     process.send?.({ type: READY_MESSAGE, version: APP_VERSION })
     void frontend.warm()
     try {

@@ -1,6 +1,3 @@
-// The status store, and the stores that take the status from it, without React or a browser: the tab runs on a page of
-// its own whose clock the test runs, its event client opens a stand-in for the browser's EventSource that the test
-// feeds and drops, and each store reads through a reader the test answers.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
@@ -22,7 +19,6 @@ test('every subscriber is handed each status at once, while one still taking a s
     statuses.subscribeStatus({
       take: status => {
         slow.push(status.message)
-        // A results read on its way, answered when the test says.
         return new Promise<void>(resolve => releases.push(resolve))
       },
     }),
@@ -194,11 +190,8 @@ test('while polling during a scan, a slow results read is never dropped by the p
   const statuses = createStatusStore({
     events,
     page: page.page,
-    // Every status of the scan names results newer than the last.
     read: async () => idleStatus({ running: true, message: 'Scanning', results_revision: `r${++revision}` }),
   })
-  // As the library takes the status: each read it notes is a generation of its own, and a results read keeps its
-  // answer only while its generation is the latest. It reads the results at most every ten seconds during a scan.
   let generation = 0
   let loaded: string | undefined
   let loadedAt = -Infinity
@@ -228,14 +221,12 @@ test('while polling during a scan, a slow results read is never dropped by the p
   await settle()
   assert.deepEqual(started, ['r1'], 'the first status names results not read yet')
 
-  // The results read outlasts several polls of the running scan.
   for (let polls = 0; polls < 3; polls++) await poll()
   assert.deepEqual(started, ['r1'], 'the polls meanwhile start no other results read')
   answers.shift()!()
   await settle()
   assert.deepEqual(shown, ['r1'], 'and the results read on its way is taken')
 
-  // Polls go on at the scan's pace; the results are read again only once ten seconds have passed since they were.
   const readAt = clock
   while (clock + 1500 - readAt < 10_000) {
     await poll()
@@ -251,7 +242,6 @@ test('while polling during a scan, a slow results read is never dropped by the p
 })
 
 test('a subscriber still taking a status as a read is asked notes as its failure is handed over, and is not told while it still takes one', async t => {
-  // The first read answers a running scan; each later one fails when the test says.
   let answered = false
   const failing: ((error: Error) => void)[] = []
   const { page, events } = fakeLiveEvents({ eventSource: false })

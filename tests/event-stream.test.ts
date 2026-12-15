@@ -1,5 +1,3 @@
-// The live event stream over HTTP, against the composed server in this process, so a test can change the state the
-// status reports through the code that owns it and watch the events that follow.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { rmSync } from 'node:fs'
@@ -25,7 +23,6 @@ import { resultItem } from './support/season-result.js'
 
 const PASSWORD = 'correct horse battery staple'
 
-/** A server for one test with an account set up; it stops, and the account is removed, when the test ends. */
 async function serve(t: TestContext): Promise<{ baseUrl: string; session: string; server: Server }> {
   rmSync(AUTH_FILE, { force: true })
   const server = makeServer()
@@ -73,10 +70,6 @@ test('the event stream is proxy-safe, never compressed, and opens with the statu
   assert.deepEqual(JSON.parse(first.data), polled)
 })
 
-/**
- * The data of the next event named `name`, which must arrive within `timeoutMs`; events of other topics before it are
- * passed over, since each topic is sent as its own state changes.
- */
 async function nextOf(stream: OpenEventStream, name: string, timeoutMs: number): Promise<unknown> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
@@ -85,9 +78,7 @@ async function nextOf(stream: OpenEventStream, name: string, timeoutMs: number):
   }
 }
 
-/** The next `status` event's status, which must arrive within half a second. */
 async function nextStatus(stream: OpenEventStream): Promise<Status> {
-  // Sooner than the stream reads the status again on its own, so only the change itself can have sent it.
   return (await nextOf(stream, 'status', 500)) as Status
 }
 
@@ -124,7 +115,6 @@ test("a scan's progress, phases and completion arrive as status events in order"
   assert.deepEqual(pick(await nextStatus(stream)), [false, 3, 3, 'Done'])
 })
 
-/** The scan fields of a status, in a fixed order. */
 const pick = (status: Status) => [status.running, status.progress, status.total, status.message]
 
 test('a results revision bump arrives as one status event', async t => {
@@ -166,7 +156,6 @@ test('webhook scan queue changes arrive as status events', async t => {
   const queued = coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 42, 1_000)
   assert.ok(queued.accepted)
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: true, due_at: queued.dueAt, sources: ['sonarr'] })
-  // A manual scan empties the queue.
   assert.ok(coordinator.startManual(DEFAULT_CONFIG, {}, async () => {}))
   assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: false, due_at: null, sources: [] })
   coordinator.queueImport({ id: 'sonarr' }, 7, 2_000)
@@ -198,7 +187,6 @@ test('a provider pause counting down is sent as its wait moves a step, not at ev
   })
   const waitSent = async () => ((await nextOf(stream, 'status', 500)) as Status).usenet_prefetch?.paused?.[0]
   assert.equal((await waitSent())?.resume_in_seconds, 45)
-  /** Lets a second pass, after which the open stream reads the status again. */
   const second = async () => {
     wait--
     t.mock.timers.tick(1_000)
@@ -213,7 +201,6 @@ test('a provider pause counting down is sent as its wait moves a step, not at ev
   assert.equal(((await nextOf(stream, 'status', 500)) as Status).usenet_prefetch?.checked, 1, 'other changes still are')
 })
 
-/** One unit of a bulk download, ready to begin. */
 const jobUnit = (index: number) => {
   const hash = index.toString(16).padStart(40, '0')
   return {
@@ -225,10 +212,8 @@ const jobUnit = (index: number) => {
   }
 }
 
-/** The next `download_job` event's job; it is sent as the job changes, long before the stream would read it again. */
 const nextJob = async (stream: OpenEventStream) => (await nextOf(stream, 'download_job', 200)) as DownloadJobStatus
 
-/** Finishes whatever download job a test left running, so the next one can begin. */
 function finishRunningJob(): void {
   const running = downloadJobs.activeId()
   if (running) downloadJobs.finish(running)
@@ -283,7 +268,6 @@ test('a stream that opens while a job runs is sent that job, and follows it to i
   assert.equal((await nextJob(stream)).finished, true)
 })
 
-/** Resolves once `stream` has received `count` heartbeats in all, giving the event loop a moment to deliver them. */
 async function heartbeats(stream: OpenEventStream, count: number): Promise<void> {
   for (let wait = 0; wait < 50 && stream.heartbeats().length < count; wait++)
     await new Promise(resolve => setImmediate(resolve))
@@ -323,11 +307,9 @@ test('signing out ends the stream at its next heartbeat', async t => {
   assert.equal(stream.heartbeats().length, 1, 'a signed-out stream is sent nothing after its opening heartbeat')
 })
 
-/** Shuts `server` down as the real server does, with stand-in flushes, and resolves with the exit code and time taken. */
 async function shutDownServer(server: Server): Promise<{ code: number; ms: number }> {
   const started = Date.now()
   const exited = Promise.withResolvers<number>()
-  // The shutdown's own deadline does not hold the process open; this does, until the shutdown exits.
   const alive = setInterval(() => undefined, 1_000)
   try {
     shutDown(
@@ -360,7 +342,6 @@ test('graceful shutdown ends an open stream at once and exits as it does with no
   await stream.ended
 })
 
-/** Signs in again as the test's account, for a second session beside the one `serve` started. */
 async function signIn(baseUrl: string): Promise<string> {
   const login = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
@@ -371,7 +352,6 @@ async function signIn(baseUrl: string): Promise<string> {
   return (login.headers.get('set-cookie') as string).split(';', 1)[0]
 }
 
-/** Asserts that `stream` was refused as over a cap: a 429 the browser's EventSource gives up on, so it polls. */
 async function assertRefused(stream: OpenEventStream): Promise<void> {
   await stream.ended
   assert.equal(stream.status, 429)
@@ -405,7 +385,6 @@ test('a session holds four streams at most; another is refused until one closes,
   assert.equal(again?.status, 200, 'a closed stream frees its place')
 })
 
-/** The id the opening heartbeat of `stream` names it by. */
 const streamId = (stream: OpenEventStream): string => (JSON.parse(stream.heartbeats()[0]) as { stream: string }).stream
 
 test('a stream that replaces another of its session ends it first, so a swap never counts against the cap', async t => {
@@ -491,8 +470,6 @@ test('a closed hub ends its streams, refuses new ones and reads nothing more on 
 test('a stream whose client stops reading is ended once more than the hub allows waits to be sent to it', async t => {
   let job = 0
   const hub = createEventHub({
-    // Each event a small share of what a stream may hold unsent, as the server's events are, so a client that reads
-    // never holds that much even while the server is yet to hear its writes went out.
     snapshots: { download_job: () => ({ job: ++job, padding: 'x'.repeat(16 * 1024) }) },
     stepped: ['download_job'],
     maxBufferedBytes: 256 * 1024,
@@ -511,7 +488,6 @@ test('a stream whose client stops reading is ended once more than the hub allows
   stalled.end()
   const [stalledResponse] = (await once(stalled, 'response')) as [IncomingMessage]
   stalledResponse.on('error', () => {})
-  // A client that stops reading, as a browser tab frozen with its connection still open.
   stalledResponse.pause()
   t.after(async () => {
     hub.close()
@@ -521,7 +497,6 @@ test('a stream whose client stops reading is ended once more than the hub allows
     await new Promise(resolve => server.close(resolve))
   })
   const [, stalledStream] = answered
-  // Enough to fill what the connection buffers on both sides, and then the hub's allowance.
   for (let change = 0; change < 4000 && !stalledStream.destroyed; change++) {
     liveChanged('download_job')
     await reading.next()
@@ -531,7 +506,6 @@ test('a stream whose client stops reading is ended once more than the hub allows
   assert.equal((await reading.next()).event, 'download_job', 'and a stream read as it arrives stays open')
 })
 
-/** The next `log` or `log_reset` event of a stream that asked for log lines, past the snapshots it is also sent. */
 async function nextLogEvent(stream: OpenEventStream, timeoutMs = 500): Promise<StreamedEvent> {
   for (;;) {
     const event = await stream.next(timeoutMs)
@@ -539,7 +513,6 @@ async function nextLogEvent(stream: OpenEventStream, timeoutMs = 500): Promise<S
   }
 }
 
-/** The id of the newest log line, as a full read of the log answers it. */
 async function lastLogId(baseUrl: string, session: string): Promise<string> {
   const read = await fetch(`${baseUrl}/api/logs?lines=1`, { headers: { Cookie: session } })
   return ((await read.json()) as { last_id: string }).last_id
@@ -566,7 +539,6 @@ test('with log lines asked for, a line written on the server arrives as one log 
   assert.doesNotMatch(stream.received(), /id: [^\n]*\nevent: heartbeat/, 'a heartbeat carries no event id')
 })
 
-/** The sequence number a log event id ends with. */
 const sequenceOf = (id: string | undefined): number => Number(id?.slice(id.lastIndexOf('.') + 1))
 
 test('a stream that did not ask for log lines is sent none', async t => {
@@ -586,7 +558,6 @@ test('a stream that did not ask for log lines is sent none', async t => {
   assert.ok(!quiet.received().includes('A line'), 'no log line reached the stream that did not ask')
 })
 
-/** The lines of log events, in the order they arrived, until none arrives for 300 ms. */
 async function loggedLines(stream: OpenEventStream): Promise<string[]> {
   const lines: string[] = []
   for (;;) {
@@ -617,7 +588,6 @@ test('reconnecting with Last-Event-ID replays exactly the lines written since, i
   t.after(() => byHeader.close())
   assert.deepEqual(await loggedLines(byHeader), ['Replay two', 'Replay three', 'Replay four'])
 
-  // A new EventSource cannot send headers: it names the id in the query instead. The header, when sent, comes first.
   const byQuery = await openEventStream(
     `${baseUrl}/api/events?opt_in=log&last_event_id=${encodeURIComponent(taken.id as string)}`,
     { Cookie: session },
@@ -647,7 +617,6 @@ test('an id the log no longer holds, or one from before a restart, is answered w
   await resetFor(`0123abcd.1.${sequenceOf(newest)}`)
   await resetFor('not an id')
 
-  // Twice the kept lines makes the log drop the older half, the first line included.
   t.mock.method(console, 'log', () => undefined)
   log('INFO', 'The oldest line')
   const oldest = await lastLogId(baseUrl, session)

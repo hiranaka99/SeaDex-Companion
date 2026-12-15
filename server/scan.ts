@@ -40,13 +40,11 @@ const trackerKeys = (trackers: readonly string[]): string[] =>
 type SignedSettings = Pick<Config, 'release_preferences' | 'verify_release_files'> &
   Partial<Pick<Config, 'tracker_mode'>>
 
-/** The settings of a signature, in the positions results were signed with before the season scope's version. */
 function signedSettings(config: SignedSettings, coveredTrackers: readonly string[]): unknown[] {
   const trackers = normalizeTrackerMode(config.tracker_mode)
   return [
     normalizeReleasePreferences(config.release_preferences),
     config.verify_release_files !== false,
-    // Results from before tracker modes listed every tracker, so private mode adds nothing to the signature.
     ...(trackers === 'public'
       ? ['public']
       : trackers === 'reachable'
@@ -56,15 +54,13 @@ function signedSettings(config: SignedSettings, coveredTrackers: readonly string
 }
 
 /**
- * Identifies the settings a season is judged under; results computed under another signature are not comparable.
- * Reachable-tracker mode is also judged by the private trackers Prowlarr covers, so they are part of its signature.
- * The season scope's version comes last, so the settings keep the positions `signatureCoverage` reads.
+ * Results computed under another signature are not comparable. The season scope's version comes last, so the settings
+ * keep the positions `signatureCoverage` reads.
  */
 export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
   return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
 }
 
-/** The covered trackers a reachable-mode signature was computed with; none for any other signature. */
 function signatureCoverage(signature: string | undefined): string[] {
   try {
     const parts: unknown = JSON.parse(signature || 'null')
@@ -75,40 +71,26 @@ function signatureCoverage(signature: string | undefined): string[] {
   }
   return []
 }
-/**
- * What results saved without a signature were judged under: default preferences across every tracker, under the
- * season scope that counted episodes.
- */
 const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
   signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
 )
 
-/** Identifies which libraries, and which part of each, a scan covers. */
 export function librarySignature(config: Config): string {
   return JSON.stringify(configuredArrInstances(config).map(instance => [instance.id, instance.url, instance.scope]))
 }
 
-/** True when scope, preference, or verification settings changed since the saved results were computed. */
 export function resultSettingsChanged(
   config: Config,
   saved: { count: number; settings?: { assessment?: string; library?: string } },
 ): boolean {
   if (!saved.count) return false
   const assessment = saved.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
-  // Only a scan reads what Prowlarr covers, so the saved coverage stands in for it here.
   if (assessment !== assessmentSignature(config, signatureCoverage(assessment))) return true
   return saved.settings?.library !== undefined && saved.settings.library !== librarySignature(config)
 }
 
-// Scans of single titles (webhooks, import checks, manual match fixes) reuse a recent catalog instead of downloading it
-// again; a full scan reuses it only once SeaDex confirms it is unchanged.
 const CATALOG_REUSE_MS = 15 * 60_000
 type CatalogLoader = (reuse: boolean) => Promise<Map<number, SeaDexEntry>>
-/**
- * One scan service's catalog loads: a scan of single titles takes the catalog loaded in the last 15 minutes, and a full
- * scan hands it to the catalog load, which asks SeaDex whether it changed before downloading it again. A catalog
- * found unchanged is held no longer than when it was downloaded.
- */
 function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoader {
   let recent: { loadedAt: number; catalog: Map<number, SeaDexEntry> } | null = null
   let expiry: NodeJS.Timeout | undefined
@@ -118,7 +100,6 @@ function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoade
     const catalog = await load(held ? { previous: held.catalog } : {})
     if (catalog === held?.catalog) return catalog
     recent = { loadedAt: now(), catalog }
-    // The catalog is large; it is let go once no scan can reuse it.
     clearTimeout(expiry)
     expiry = setTimeout(() => {
       recent = null
@@ -128,7 +109,6 @@ function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoade
   }
 }
 
-/** Prowlarr's indexers, or null when Prowlarr cannot be read: the scan then judges with the saved coverage. */
 async function readIndexers(
   settings: ProwlarrSettings,
   listIndexers: typeof prowlarrIndexers,
@@ -146,7 +126,6 @@ async function readIndexers(
   }
 }
 
-/** Resolves when `work` is done, or rejects as soon as the scan is cancelled. */
 function waitFor(work: Promise<void>, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const cancel = () => reject(new DOMException('Scan cancelled', 'AbortError'))
@@ -159,30 +138,20 @@ function waitFor(work: Promise<void>, signal: AbortSignal): Promise<void> {
   })
 }
 
-/**
- * The private trackers of the catalog that Prowlarr has a torrent indexer for, which reachable-tracker mode
- * judges against. When Prowlarr could not be read, the coverage of the saved results stands, so the scan stays
- * comparable with them instead of failing or becoming a baseline.
- */
+/** When Prowlarr could not be read, the saved coverage stands, so the scan neither fails nor becomes a baseline. */
 function coveredTrackers(
   catalog: Map<number, SeaDexEntry>,
   indexers: ProwlarrIndexer[] | null,
   savedSignature: string | undefined,
 ): string[] {
   if (!indexers) return signatureCoverage(savedSignature)
-  // Read without merging the entries no title reads.
   const catalogTrackers = new Set<string>()
   for (const entry of catalog.values()) for (const tracker of privateTrackers(entry)) catalogTrackers.add(tracker)
   return trackerKeys([...catalogTrackers].filter(tracker => trackerIndexers(indexers, tracker).length > 0))
 }
 
-/** A library title's AniList request as the scan builds it, with every season either matched by hand or required. */
 type ScanTitleRequest = AniListTitleRequest & { manualSeasons: Map<number, number[]>; requiredSeasons: number[] }
 
-/**
- * What one library title asks of AniList under the user rules: its manual title override, the seasons matched by
- * hand, and the seasons left to match automatically, in season order.
- */
 function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   const libraryKey = libraryItemKey(item)
   const manualSeasons = new Map<number, number[]>()
@@ -198,14 +167,8 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
 }
 
-/** A stage of a scan by the name its log gives it, and its work, which stops when the signal it is given aborts. */
 type ScanStage<T> = readonly [name: string, run: (signal: AbortSignal) => Promise<T>]
 
-/**
- * Runs independent scan stages at once under the scan's signal and resolves with their values in order. The first
- * stage to fail stops the others; once all have settled, the run rejects with its error, after naming it to `failed`
- * unless the scan was cancelled.
- */
 async function overlapStages<T extends readonly unknown[]>(
   scan: AbortSignal,
   stages: { readonly [K in keyof T]: ScanStage<T[K]> },
@@ -236,32 +199,18 @@ export interface ScanDependencies {
   seadexBest?: typeof seadexBest
   localItems?: (config: Config, scope?: ScanScope) => Promise<LocalItem[]>
   anilist?: AniListScanner
-  /** Adds the scan's release changes and regressions to the changes waiting for review. */
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
-  /**
-   * The title and season matches the scan resolves with, and the ignores it checks for changed targets. Ignore rules
-   * are applied when results are read.
-   */
   loadUserRules?: typeof loadUserRules
   onScanFinished?: (config: Config, results: ResultItem[]) => void
-  /** Writes status tags back to Sonarr and Radarr when that is enabled; the first of the Sonarr and Radarr writers. */
   syncArrTags?: typeof syncArrTags
-  /** Unmonitors Best owned Sonarr seasons and Radarr movies when that is enabled; written after the status tags. */
   unmonitorBestOwned?: typeof unmonitorBestOwned
-  /** Lets finished downloads learn from the new results whether they were imported. */
   settleImports?: typeof settleImports
   recordScanHistory?: typeof recordScanHistory
-  /** Lists Prowlarr's indexers, which decide the private trackers reachable-tracker mode can target. */
   prowlarrIndexers?: typeof prowlarrIndexers
-  /** The clock that decides whether a scan of single titles can reuse the last catalog. */
   now?: () => number
 }
 
-/**
- * Resolve dependencies once; overrides never disable another subsystem. Each service keeps its own recent
- * catalog, which its scans of single titles reuse for 15 minutes.
- */
 export function createScanService(overrides: ScanDependencies = {}) {
   const dependencies = {
     seadexBest,
@@ -289,7 +238,6 @@ export function createScanService(overrides: ScanDependencies = {}) {
   const loadCatalog = catalogLoader(dependencies.seadexBest, dependencies.now)
   return {
     async run(config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> {
-      // The coordinator in use admits the scan, or refuses it while another runs.
       const admitted = scanCoordinator().admit(scan =>
         scanRequests.run(scan.signal, () =>
           performScan(config, { ...dependencies, loadCatalog }, trigger, scope, scan),
@@ -301,7 +249,6 @@ export function createScanService(overrides: ScanDependencies = {}) {
   }
 }
 const defaultScanService = createScanService()
-/** Runs a scan with the production dependencies. */
 export function runScan(config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> {
   return defaultScanService.run(config, trigger, scope)
 }
@@ -340,9 +287,7 @@ async function performScan(
     })
     const savedSettings = loadResultSettings().settings
     const trackers = normalizeTrackerMode(config.tracker_mode)
-    // Reachable-tracker mode judges against what Prowlarr covers now. A scan of single titles accepts a recent list.
     const prowlarr = trackers === 'reachable' ? prowlarrSettings(config) : null
-    // A cancelled scan names every stage it was in; a failed one names the stage that failed.
     stage = `loading the SeaDex catalog${prowlarr ? ', the Sonarr/Radarr library and the Prowlarr indexers' : ' and the Sonarr/Radarr library'}`
     const [best, loaded, indexers] = await overlapStages<
       [Map<number, SeaDexEntry>, LibraryLoad, ProwlarrIndexer[] | null]
@@ -386,7 +331,6 @@ async function performScan(
     report({ total: items.length })
     const previousResults = committedResults().results
     const rules = dependencies.loadUserRules()
-    // Only once the catalog is in can its private trackers be matched with Prowlarr's indexers.
     const covered = prowlarr ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
     if (prowlarr) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
     const settings: AssessmentSettings = {
@@ -399,14 +343,10 @@ async function performScan(
       assessment: assessmentSignature(config, covered),
       library: librarySignature(config),
     }
-    // Results judged under other preferences are a new baseline: their differences are neither SeaDex changes nor regressions.
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
-    // Each title's AniList request, from the user rules once: warming loads what resolving these requests needs.
     const requests = items.map(item => anilistRequest(item, rules))
-    // Load the library's AniList metadata before its titles resolve: saved matches and chains, each new title's
-    // lookup, then every chain's sequels, all in 50-entry batches shared across titles.
     if (requests.some(request => request.manualSeasons.size || request.requiredSeasons.length)) {
       stage = 'refreshing AniList metadata'
       report({ message: 'Refreshing AniList metadata…' })
@@ -415,13 +355,11 @@ async function performScan(
       )
       report({ progress: 0, total: items.length })
     }
-    // Scope IDs name an instance whether or not it is configured in this process.
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
-    // The committed results this scan keeps, as they are, then each title's seasons, finished once as they are added.
     const scanResults = beginScanResults(result => {
       if (sourceErrors[sourceNameOf(result)]) return true
       if (scopedKeys.size > 0) return !scopedKeys.has(String(result.library_key || ''))
@@ -455,11 +393,9 @@ async function performScan(
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
     const ending = ignoresToEnd(finalResults, dependencies.loadUserRules(), items, settingsChanged)
-    // Release changes, history and notifications all read this one comparison with the previous results.
     const compared = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
     await dependencies.recordReleaseChanges(compared)
-    // A scan of single titles leaves the other results as they were judged, so the saved signatures stay.
     await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
     // Ended before what follows reads the results with the ignore rules applied; history and notifications read
     // which ended, and why, from the comparison.
@@ -470,7 +406,6 @@ async function performScan(
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
       source_errors: sourceErrors,
     })
-    // What follows reads the results with the ignore rules and unseen changes applied, as every reader does.
     const committed = committedResults().results
     try {
       dependencies.onScanFinished(config, committed)
@@ -492,8 +427,7 @@ async function performScan(
     } catch (error) {
       log('WARNING', `Could not save scan history: ${errorMessage(error)}`)
     }
-    // The Sonarr and Radarr writes and the notifications run together and go on after the scan unlocks. Each writer
-    // logs its own failure. The writers run one after the other, in this order, so no two writes overlap.
+    // Writers run one after the other, in this order, so no two writes overlap.
     const arrWritten = runArrWriters(
       [
         { name: 'Status tags', write: dependencies.syncArrTags },
@@ -505,12 +439,10 @@ async function performScan(
     )
     const partial = Object.keys(sourceErrors)
     if (partial.length) log('WARNING', `Notifications skipped after partial scan: ${partial.join(', ')} unavailable`)
-    // A skipped run leaves the last scan's notifications for the next scan to wait for.
     const notified = partial.length
       ? previousPostScan.notifications
       : (async () => {
           try {
-            // The last scan's notifications go first, so no upgrade is announced twice.
             await waitFor(previousPostScan.notifications, signal)
             await dependencies.autoNotifyNew(config, committed, comparison)
           } catch (error) {
@@ -520,7 +452,6 @@ async function performScan(
             )
           }
         })()
-    // Cancelling after the scan unlocks still stops them.
     scan.afterScan({ arrWrites: arrWritten, notifications: notified })
     const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
@@ -549,7 +480,6 @@ async function performScan(
     }
     {
       try {
-        // The previous results compared with themselves: the scan changed nothing.
         const unchanged = committedResults().results
         await dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
           durationSeconds: Math.round((Date.now() - started) / 100) / 10,
@@ -563,7 +493,6 @@ async function performScan(
     }
   } finally {
     try {
-      // Metadata fetched by this scan is kept however the scan ended.
       await anilist.save()
     } catch (error) {
       log('WARNING', `AniList cache could not be saved: ${errorMessage(error)}`)

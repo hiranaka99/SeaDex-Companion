@@ -92,7 +92,6 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
   return r.json()
 }
 
-/** HTTP failure whose JSON body may carry structured fields (e.g. acceptance_unknown). */
 class SubmissionError extends Error {
   readonly status: number
   readonly detail: Record<string, unknown> | null
@@ -129,13 +128,11 @@ export const updateAccount = (username: string, currentPassword: string, newPass
     body: JSON.stringify({ username, current_password: currentPassword, new_password: newPassword }),
   })
 
-/** Which of these trackers Prowlarr has a private indexer for, and whether it has Usenet indexers. */
 export const getProwlarrCoverage = (trackers: string[]) =>
   api<{ ok: boolean; coverage: ProwlarrCoverage }>(
     `/api/prowlarr/coverage?trackers=${encodeURIComponent(trackers.join(','))}`,
   ).then(response => response.coverage)
 
-/** What a background search of the current library would cost, and what the latest one found. */
 export const getProwlarrSearchStatus = () =>
   api<{ ok: boolean; status: ProwlarrSearchStatus }>('/api/prowlarr/search-status').then(response => response.status)
 
@@ -170,10 +167,8 @@ export const saveConfig = (cfg: ConfigUpdate) =>
  */
 const changedSecrets = (update: ConfigUpdate): Set<SecretConfigKey> =>
   new Set([...SECRET_CONFIG_KEYS.filter(key => update[key]?.trim()), ...(update.clear_secrets ?? [])])
-/** The secrets Usenet availability is looked up with. */
 const USENET_AVAILABILITY_SECRETS = ['amenzb_key', 'sabnzbd_key', 'prowlarr_key'] as const
 
-/** The settings download progress is read with: each download client's address and sign-in. */
 const DOWNLOAD_CLIENT_SETTINGS = ['qbittorrent_url', 'qbittorrent_user', 'sabnzbd_url'] as const
 const DOWNLOAD_CLIENT_SECRETS = ['qbittorrent_pass', 'sabnzbd_key'] as const
 const downloadClientFingerprint = (config: Config): string =>
@@ -182,10 +177,6 @@ const downloadClientFingerprint = (config: Config): string =>
     ...DOWNLOAD_CLIENT_SECRETS.map(key => config[`${key}_configured`]),
   ])
 
-/**
- * Whether saving `update` over `before` (null when none was read) changed a download client, answered with `saved`, so
- * download progress is to be read again to show what the clients now hold. Other settings leave it to its own polling.
- */
 export const downloadClientsChanged = (before: Config | null, saved: Config, update: ConfigUpdate): boolean => {
   const secrets = changedSecrets(update)
   return (
@@ -195,11 +186,9 @@ export const downloadClientsChanged = (before: Config | null, saved: Config, upd
   )
 }
 
-/** `arr:<id>` addresses an additional Sonarr or Radarr instance. */
 export type IntegrationService =
   'sonarr' | 'radarr' | 'qbittorrent' | 'discord' | 'sabnzbd' | 'animetosho' | 'amenzb' | 'prowlarr' | `arr:${string}`
 
-/** Tags and root folders an instance offers for its library scope, read with the unsaved draft. */
 export const getArrOptions = (service: IntegrationService, config: ConfigUpdate) =>
   api<{ ok: boolean } & ArrScopeOptions>('/api/arr/options', {
     method: 'POST',
@@ -223,16 +212,11 @@ export const checkForUpdates = () => api<UpdateInfo>('/api/update-check')
 
 export const getUpdateStatus = () => api<UpdateStatus>('/api/update/status', {}, 5_000)
 
-/** Downloads and verifies the update before answering; the server restarts afterwards. */
 export const installUpdate = () =>
   api<{ ok: boolean; version: string; restarting: boolean }>('/api/update/install', { method: 'POST' }, 6 * 60_000)
 
 export const getResults = () => api<ResultsResponse>('/api/results')
 
-/**
- * A library title's file manifest. The browser revalidates it with its ETag, so a title asked for again at the same
- * results revision is answered from its cache.
- */
 export const getTitleFiles = (libraryKey: string, signal?: AbortSignal) =>
   api<TitleFiles>(`/api/titles/${encodeURIComponent(libraryKey)}/files`, { signal })
 
@@ -245,7 +229,6 @@ export const reviewReleaseChanges = (ids: string[]) =>
     body: JSON.stringify({ ids }),
   })
 
-/** Undoes a review; `key` is the release identity of the result each change belongs to. */
 export const restoreReleaseChanges = (changes: readonly ReviewedChange[]) =>
   api<ReleaseChangeRestore>('/api/release-changes/restore', {
     method: 'POST',
@@ -260,7 +243,6 @@ export interface DownloadSpaceLocation {
   reason?: string
 }
 
-/** Free space where the configured download clients store new downloads. */
 export const getDownloadSpace = () => api<{ ok: boolean; locations: DownloadSpaceLocation[] }>('/api/download-space')
 
 export interface AniListSearchResult {
@@ -273,7 +255,6 @@ export interface AniListSearchResult {
   cover: string | null
 }
 
-/** Searches AniList for the manual-match dialog; aborting `signal` abandons the search. */
 export const searchAniList = (query: string, signal?: AbortSignal) =>
   api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`, { signal })
 
@@ -291,7 +272,6 @@ export const setSeasonMappingOverride = (libraryKey: string, season: number, ani
     body: JSON.stringify({ library_key: libraryKey, season, anilist_ids: anilistIds }),
   })
 
-/** Ignores a season or part (`always` when `kind` is left out), or restores it with `excluded` false. */
 export const setExclusion = (
   libraryKey: string,
   season: number | null,
@@ -305,11 +285,9 @@ export const setExclusion = (
     body: JSON.stringify({ library_key: libraryKey, season, part, excluded, ...(kind ? { kind } : {}) }),
   })
 
-/** The latest `lines` lines of the server log, and the id of the newest, which the log event stream resumes after. */
 export const getLogs = (lines = 500) =>
   api<{ lines: string[]; total: number; last_id: string }>(`/api/logs?lines=${lines}`)
 
-/** Starts a scan of the whole library, or of the one title a library key names. */
 export const startScan = (libraryKey?: string) =>
   api<{ ok: boolean; error?: string }>(
     '/api/scan',
@@ -324,11 +302,6 @@ export const startScan = (libraryKey?: string) =>
 
 export const cancelScan = () => api<{ ok: boolean; error?: string }>('/api/scan/cancel', { method: 'POST' })
 
-// ---------------------------------------------------------------------------
-// Downloads
-// ---------------------------------------------------------------------------
-
-/** One review row: a result key and release index, with the identity the browser saw and, in `choose` mode, the protocol. */
 export type SelectionInput = DownloadSelection
 
 export type {
@@ -339,10 +312,8 @@ export type {
 } from '../../shared/usenet-contracts.js'
 import type { UsenetAvailabilityRequest, UsenetAvailabilityResponse } from '../../shared/usenet-contracts.js'
 
-/** Every download's progress, as the download clients report it now; the download store merges concurrent reads. */
 export const getAllDownloadProgress = () => api<AllDownloadProgress>('/api/downloads')
 
-/** One Pause, Resume or Remove, answered with the download as it is now (null once removed). */
 export const controlDownload = (record_id: string, action: DownloadAction, deleteFiles = false) =>
   api<DownloadControlResult>('/api/download_control', {
     method: 'POST',
@@ -350,10 +321,6 @@ export const controlDownload = (record_id: string, action: DownloadAction, delet
     body: JSON.stringify({ record_id, action, delete_files: deleteFiles }),
   })
 
-/**
- * The server's review of these selections, for release details (`single`, one release) or Bulk download (`bulk`). The
- * kind decides which releases the review accepts and what a Usenet check may cost, whatever the number of rows.
- */
 export const preflightDownload = (
   selections: SelectionInput[],
   review: ReviewKind,
@@ -371,7 +338,6 @@ export const preflightDownload = (
     null,
   )
 
-/** Work an availability request starts or stops for some of its rows. An empty list is left out of the request. */
 export type UsenetAvailabilityWork = Pick<UsenetAvailabilityRequest, 'search' | 'verify' | 'cancel_verify'>
 
 const rowRefs = (rows: { key: string; release: number }[] | undefined) =>
@@ -381,11 +347,6 @@ export const usenetAvailability = (
   selections: SelectionInput[],
   refresh = false,
   signal?: AbortSignal,
-  /**
-   * `search`: rows to search Prowlarr for now, checking up to three NZBs each. `verify`: rows selected for
-   * download, whose best candidate is checked. Every checked NZB counts toward an indexer's download limit.
-   * `cancel_verify`: rows whose queued check is no longer wanted.
-   */
   work: UsenetAvailabilityWork = {},
   init: Pick<RequestInit, 'keepalive'> = {},
 ) =>
@@ -407,10 +368,6 @@ export const usenetAvailability = (
     null,
   )
 
-/**
- * Tells the server that nobody waits for these checks any more. Nothing depends on the answer: a check that
- * already fetches its NZB finishes, and one still queued is dropped.
- */
 export const cancelUsenetChecks = (rows: SelectionInput[]): void => {
   if (!rows.length) return
   const selections = rows.map(({ key, release, identity }) => ({ key, release, identity }))
@@ -443,23 +400,20 @@ function rememberAvailabilityConfig(config: Config, credentialsChanged = false) 
 }
 
 /**
- * How a single send ended: the client took the release, refused it with a reason, or was asked but never confirmed
- * (`acceptance_unknown`), in which case that client must be checked before the release is sent again.
+ * `acceptance_unknown`: the client was asked but never confirmed, so it must be checked before the release is sent
+ * again.
  */
 export type SendOutcome =
   | { kind: 'sent'; client: DownloadClient }
   | { kind: 'rejected'; reason: string }
   | { kind: 'acceptance_unknown'; client: DownloadClient; reason?: string }
-  /** The reviewed plan expired or was already used, so nothing was submitted; a fresh review can send again. */
   | { kind: 'expired'; reason: string }
 
-/** Whether a receipt, or the body of a refused send, says the client was asked but did not confirm. */
 const acceptanceUnknown = (body: Partial<DownloadReceipt> | Record<string, unknown>) =>
   body.acceptance_unknown === true ||
   (Array.isArray(body.failures) &&
     body.failures.some(failure => (failure as Partial<DownloadUnitFailure> | null)?.code === 'acceptance_unknown'))
 
-/** One-shot send of a reviewed single-release plan. Awaits the full client mutation. */
 export async function sendDownload(
   plan_id: string,
   protocol: DownloadProtocol,
@@ -489,7 +443,6 @@ export async function sendDownload(
   return { kind: 'sent', client: receipt.client }
 }
 
-/** Background submission of a reviewed plan. */
 export const startDownloadJob = (plan_id: string, acknowledge?: DownloadAcknowledge) =>
   api<{ ok: true; job_id: string }>(
     '/api/download-jobs',

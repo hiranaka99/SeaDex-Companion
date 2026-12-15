@@ -14,14 +14,12 @@ interface QbConnection {
   pending: Promise<JsonObject[]> | null
   revision: number
   locks: Map<string, Promise<void>>
-  /** Recent storage readings by requested categories, so a review and its confirmation read storage once. */
   storage: Map<string, { promise: Promise<QbStorageReading>; timestamp: number }>
   /**
    * This qBittorrent answered 404 or 405 for per-path free space, so it is read from the state dump instead. Saving
    * settings forgets it, so an upgraded client is asked again.
    */
   pathApiUnsupported: boolean
-  /** The server answered /pause and /resume where /stop and /start were missing: qBittorrent v4. */
   legacyStateEndpoints: boolean
 }
 const connections = new Map<string, QbConnection>()
@@ -56,7 +54,6 @@ function invalidateQbCache(config: Config): void {
   connection.revision += 1
 }
 const QB_METADATA_TIMEOUT_MS = 15_000
-/** Waits between looks at a magnet's file list; the last one repeats until the metadata budget runs out. */
 const QB_METADATA_POLL_DELAYS_MS = [100, 150, 250, 400, 600, 1_000]
 
 async function withTorrentLocks<T>(config: Config, hashes: string[], operation: () => Promise<T>): Promise<T> {
@@ -126,9 +123,7 @@ function isTimeoutLikeError(error: unknown): boolean {
 
 interface QbRequestOptions {
   timeoutMs?: number
-  /** Called once the request is about to leave, so a later failure is known to be ambiguous. */
   onDispatch?: () => void
-  /** A 403 means the session expired: sign in again and retry once. */
   retryExpiredSession?: boolean
 }
 
@@ -177,10 +172,6 @@ function magnetInfoHash(magnet: string): string | null {
 
 const normalizedTorrentPath = (value: unknown) => normalizeTorrentPath(String(value || ''))
 
-/**
- * Posts to the first of `paths` the server knows, moving on only when one is missing (404 or 405).
- * Gives the path that answered.
- */
 async function qbPostWithFallback(config: Config, paths: string[], body: URLSearchParams): Promise<string> {
   let lastError = ''
   for (const [index, path] of paths.entries()) {
@@ -202,11 +193,7 @@ const QB_STATE_ENDPOINTS = {
   start: { modern: '/api/v2/torrents/start', legacy: '/api/v2/torrents/resume' },
 } as const
 
-/**
- * Stops or starts torrents. qBittorrent v5 names these /stop and /start, v4 /pause and /resume; the connection
- * remembers which one the server answered, so a v4 server is not probed with a 404 on every call. A remembered
- * legacy endpoint that has gone missing (the server was upgraded) falls back to the modern one and is forgotten.
- */
+/** qBittorrent v5 names these /stop and /start, v4 /pause and /resume; the connection remembers which one answered. */
 async function qbSetTorrentState(config: Config, state: 'stop' | 'start', body: URLSearchParams): Promise<void> {
   const connection = connectionFor(config)
   const { modern, legacy } = QB_STATE_ENDPOINTS[state]
@@ -236,18 +223,12 @@ async function qbSelectTorrentFiles(
   metadataKnown = false,
 ): Promise<void> {
   const stateBody = new URLSearchParams({ hashes: hash })
-  // Magnet metadata is exchanged only while the torrent is running. Start it,
-  // poll for the file list until the per-torrent metadata budget runs out,
-  // then stop it before changing any priorities so the final download
-  // contains only the requested cour. A torrent added from its .torrent file
-  // already has its file list, so it stays stopped until the priorities are set.
+  // Magnet metadata is exchanged only while the torrent runs: start it, poll for the file list, then stop it before
+  // changing any priorities so only the requested files download.
   if (!metadataKnown) await qbSetTorrentState(config, 'start', stateBody)
   let files: JsonObject[] | null = null
   const metadataDeadline = Date.now() + timeoutMs
   try {
-    // The file list is polled on a ramp (100ms → 1s) instead of a fixed 100ms so
-    // we stop hammering qBittorrent once the metadata clearly needs more time to
-    // arrive, while staying responsive when it does.
     let poll = 0
     while (Date.now() < metadataDeadline) {
       try {
@@ -268,9 +249,6 @@ async function qbSelectTorrentFiles(
           throw new Error(`Could not load torrent files (HTTP ${response.status}: ${text.slice(0, 120)})`)
         }
       } catch (error) {
-        // A single request that blew its time slice is retried while budget
-        // remains (the loop condition stops the polling); anything else is a
-        // hard failure that aborts this torrent.
         if (!isTimeoutLikeError(error)) throw error
       }
       await sleep(QB_METADATA_POLL_DELAYS_MS[Math.min(poll++, QB_METADATA_POLL_DELAYS_MS.length - 1)])
@@ -300,7 +278,6 @@ async function qbSelectTorrentFiles(
   }
   if (!selected.length) throw new Error('The selected cour files could not be matched in qBittorrent')
 
-  // A newly added torrent wants every file, so switching off the rest leaves exactly the selection.
   const selectedIndexes = new Set(selected.map(({ index }) => index))
   const unselectedIds = indexedFiles
     .filter(({ index }) => !selectedIndexes.has(index))
@@ -314,10 +291,6 @@ async function qbSelectTorrentFiles(
   await qbSetTorrentState(config, 'start', stateBody)
 }
 
-/**
- * Switches on more files of a torrent qBittorrent already holds, keeping the files already selected: `paths` names
- * them, or every file when it is empty. Only the newly wanted files get a priority; nothing else is changed.
- */
 export async function qbEnableTorrentFiles(config: Config, hash: string, paths: string[]): Promise<void> {
   const id = hash.toLowerCase()
   return withTorrentLocks(config, [id], async () => {
@@ -357,7 +330,6 @@ export interface QbOwnershipHooks {
 
 export class QbittorrentAmbiguousError extends Error {}
 
-/** A torrent to add: a magnet link, or a .torrent file (a private tracker's) with the info hash read from it. */
 export type QbTorrentSource = string | { hash: string; file: Uint8Array }
 
 export async function qbAddTorrent(
@@ -469,7 +441,6 @@ export async function qbAddTorrent(
   })
 }
 
-/** Fresh reads of up to this many hashes ask qBittorrent for those torrents only; this keeps the URL short. */
 const QB_HASH_FILTER_LIMIT = 100
 
 async function qbTorrentList(config: Config, query = ''): Promise<JsonObject[]> {
@@ -491,10 +462,6 @@ async function qbTorrentList(config: Config, query = ''): Promise<JsonObject[]> 
   return parsed as JsonObject[]
 }
 
-/**
- * A fresh read of the named torrents. Progress polls track a few torrents, and a client seeding thousands would
- * otherwise send its whole list every few seconds, so small sets are filtered by qBittorrent itself.
- */
 export async function qbReadTorrents(config: Config, hashes: string[]): Promise<JsonObject[]> {
   const wanted = new Set(hashes.map(hash => hash.toLowerCase()))
   if (wanted.size > QB_HASH_FILTER_LIMIT) return qbGetTorrents(config, hashes, true)
@@ -535,17 +502,12 @@ export interface QbStorageLocation {
 
 interface QbStorageReading {
   locations: QbStorageLocation[]
-  /** Every request answered; a reading with a failed one is answered but not kept, so the next review tries again. */
   complete: boolean
 }
 
-/** How long a storage reading answers again: long enough to span a review and its confirmation. */
 const QB_STORAGE_TTL_MS = 10_000
 
-/**
- * Read space on qBittorrent's host, never on the Companion container's filesystem. A complete reading is reused for
- * the same categories for a few seconds, and saving settings discards it.
- */
+/** This is space on qBittorrent's host, never on the Companion container's filesystem. */
 export async function qbGetDownloadStorage(config: Config, categories: string[]): Promise<QbStorageLocation[]> {
   if (!categories.length) return []
   const connection = connectionFor(config)
@@ -586,8 +548,6 @@ async function readDownloadStorage(
     const parsed = Number(value)
     return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
   }
-  // Category paths are only needed when qBittorrent applies them, which the preferences tell; asking for both at
-  // once costs one small request when they are not.
   const [preferencesRead, categoriesRead] = await settleAll([
     read('/api/v2/app/preferences'),
     categories.some(Boolean) ? read('/api/v2/torrents/categories') : null,
@@ -653,7 +613,6 @@ async function readDownloadStorage(
         {},
         { timeoutMs: 5_000 },
       )
-      // Older qBittorrent has no per-path free space; remember that instead of asking on every review.
       if (response.status === 404 || response.status === 405) connection.pathApiUnsupported = true
       else if (!response.ok) complete = false
       return response.ok ? bytes(await response.text()) : null
@@ -715,10 +674,6 @@ export function resetQbRuntime(): void {
   endpointLocks.clear()
 }
 
-/**
- * Settings were saved: every connection drops its torrent list and storage readings, and forgets that its client
- * lacked per-path free space, so the next read asks qBittorrent afresh.
- */
 export function invalidateQbSnapshots(): void {
   for (const connection of connections.values()) {
     connection.storage.clear()

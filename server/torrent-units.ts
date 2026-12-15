@@ -21,16 +21,11 @@ import {
   type UnitRow,
 } from './download-client-types.js'
 
-/** A private-tracker torrent found through Prowlarr, by its real info hash. */
 interface FoundTorrent {
   file: Uint8Array
   sourceId: string
 }
 
-/**
- * Finds the private-tracker torrents of rows through Prowlarr. A found row is planned under the real info hash and
- * file list, so ownership, deduplication and file selection work as for any public torrent.
- */
 async function resolvePrivateTorrents(
   config: Config,
   rows: UnitRow[],
@@ -57,7 +52,6 @@ async function resolvePrivateTorrents(
       resolved.set(row, {
         ...row.source,
         info_hashes: hashes,
-        // SeaDex's file names, now under the real hash: the checked torrent holds exactly these files.
         torrent_files: hashes.map((hash, index) => ({ hash, files: sources[index].files })),
       })
     }),
@@ -65,20 +59,12 @@ async function resolvePrivateTorrents(
   return resolved
 }
 
-/** What a send adds to a torrent the app already added with only some of its files. */
 interface Widening {
-  /** Files to switch on; empty means every file, when the file list is not known. */
   addPaths: string[]
-  /** The scope the record grows to; undefined is the whole torrent. */
   scope?: string[]
-  /** Bytes of the files to switch on, when the file list knows them all. */
   bytes: number | null
 }
 
-/**
- * How a planned torrent widens the torrent the app added for it, or null when that torrent already holds every
- * requested file. Only a torrent this client holds, that the app added with a file scope, is ever widened.
- */
 function widening(
   entry: PlannedTorrent,
   owned: OwnedDownloadRecord | undefined,
@@ -97,7 +83,6 @@ function widening(
   const addPaths = [...new Map(wanted.map(name => [normalizeTorrentPath(name), name])).entries()]
     .filter(([path]) => !scope.has(path))
     .map(([, name]) => name)
-  // The whole torrent without a file list to compare: every file is switched on.
   if (!addPaths.length && (entry.selectedFiles || catalog.size)) return null
   const sizes = addPaths.map(name => catalog.get(normalizeTorrentPath(name))?.length)
   return {
@@ -110,10 +95,6 @@ function widening(
   }
 }
 
-/**
- * Torrent units: one per info hash and category, with the shared per-hash deduplication and file-scope union rules.
- * A private-tracker release is first found through Prowlarr; it is then sent from its checked .torrent file.
- */
 export async function planTorrentUnits(
   config: Config,
   client: Pick<DownloadClientAdapter, 'protocol' | 'client' | 'endpointId'>,
@@ -136,7 +117,6 @@ export async function planTorrentUnits(
               : undefined,
           )
       const usable = rows.filter(row => !blocks.has(row))
-      // Planned once: sizing reuses the plan, and each file name is normalized once for both.
       const normalize = torrentPathNormalizer()
       const planned = planTorrents(
         usable.map(row => ({ release: release(row), category: row.category, label: row.label })),
@@ -144,7 +124,6 @@ export async function planTorrentUnits(
       )
       const sized = estimatePlannedDownloads(planned, [...presence.ids], normalize)
       const estimates = new Map(sized.torrents.map(entry => [entry.hash, entry]))
-      // Each planned torrent by hash, with its place in the plan: a row lists its torrents in plan order.
       const order = new Map(planned.map((entry, index) => [entry.hash, index]))
       const units: TorrentUnit[] = []
       for (const row of usable) {

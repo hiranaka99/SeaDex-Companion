@@ -9,7 +9,6 @@ const LOCATIONS: DownloadSpaceLocation[] = [
   { client: 'sabnzbd', label: 'Completed folder', free_bytes: 9_000_000_000 },
 ]
 
-/** Answers every free-space read with `LOCATIONS` (or a failure while `failing`) and counts them. */
 async function withSpaceRoute(
   run: (route: { requests: () => number; fail: (on: boolean) => void; read: typeof getDownloadSpace }) => Promise<void>,
 ) {
@@ -23,7 +22,6 @@ async function withSpaceRoute(
   await run({ requests: () => requests, fail: on => (failing = on), read })
 }
 
-/** A clock the test moves by hand. */
 function manualClock() {
   let now = 1_000_000
   return { now: () => now, advance: (ms: number) => (now += ms) }
@@ -80,7 +78,6 @@ test('a saved configuration makes the next visit read free space again', async (
     await space.read()
     await space.read()
     assert.equal(requests(), 2, 'One fresh read after the invalidation, then reused')
-    // A read on its way when the change happened answers for the state before it, so it is not kept.
     space.invalidate()
     const before = space.read()
     space.invalidate()

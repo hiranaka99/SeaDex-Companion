@@ -47,7 +47,6 @@ interface Call {
   body: unknown
 }
 
-/** Deterministic transport seam: every request is recorded, nothing touches a network. */
 function recorder(respond: (call: Call, init?: RequestInit) => Response | Promise<Response>) {
   const calls: Call[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -89,7 +88,6 @@ async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(inflating.pipeThrough(gzip)).arrayBuffer())
 }
 
-/** Byte bodies go through a stream so the provider's reader path is the one under test. */
 function bytesResponse(bytes: Uint8Array, init?: ResponseInit): Response {
   return new Response(
     new ReadableStream<Uint8Array>({
@@ -118,8 +116,6 @@ function itemXml(title: string, guid: string, hash?: string): string {
 
 const xmlResponse = (body: string, status = 200) =>
   new Response(body, { status, headers: { 'content-type': 'application/xml' } })
-
-// --- AnimeTosho -----------------------------------------------------------------
 
 test('AnimeTosho matches a hash with case-insensitive agreement and a full file manifest', async () => {
   const entry = {
@@ -431,8 +427,6 @@ test('AnimeTosho NZB retrieval goes through the NZB step, which rejects a Newzna
   )
 })
 
-// --- AmeNZB ---------------------------------------------------------------------
-
 test('AmeNZB matches a single hash-search result', async () => {
   const body = newznab(itemXml('Show S01E01 1080p', 'abc123def', HASH.toUpperCase()))
   const { calls, fetchImpl } = recorder(() => xmlResponse(body))
@@ -495,7 +489,6 @@ test('An empty AmeNZB result set is a genuine no match', async () => {
 })
 
 test("AmeNZB reports the search step's failures as failed lookups, never as no match", async () => {
-  // The step classifies every answer (tests/newznab-search.test.ts); the client only passes it on.
   const leaking = newznab(
     '',
     `<error code="100" description="Invalid API key or IP mismatch for https://amenzb.example/api?t=search&amp;apikey=${API_KEY}&amp;info_hash=${HASH}"/>`,
@@ -621,8 +614,6 @@ test('AmeNZB NZB retrieval uses t=get on the configured origin and rejects error
   )
 })
 
-// --- shared limits and cancellation ----------------------------------------------
-
 test('Lookup byte caps are enforced while streaming', async () => {
   const lookup = await lookupAnimeTosho(
     ANIMETOSHO,
@@ -632,7 +623,6 @@ test('Lookup byte caps are enforced while streaming', async () => {
   assert.ok(lookup.kind === 'failed' && lookup.code === 'invalid_response')
   if (lookup.kind === 'failed') assert.match(lookup.message, /byte limit/)
 
-  // Real batch entries carry per-file hashes and media info well past the generic lookup cap.
   const info = 'x'.repeat(45_000)
   const files = Array.from({ length: 13 }, (_, index) => ({ name: `Show ${index + 1}.mkv`, size: 100, info }))
   const large = JSON.stringify({
@@ -700,12 +690,8 @@ test('Credential-bearing requests never leave the configured provider origin', a
   }
 })
 
-// --- the NZB step ----------------------------------------------------------------
-
-/** Who the NZB step reads for in these tests. */
 const NZB_SOURCE = { indexer: 'AnimeTosho' }
 
-/** The failure the NZB step gave, or a failed assertion when it gave an NZB. */
 async function nzbFailure(response: Response) {
   const read = await readNzb(response, NZB_SOURCE)
   assert.ok(read.kind === 'failed', `expected a failure, got ${read.kind}`)
@@ -713,13 +699,11 @@ async function nzbFailure(response: Response) {
 }
 
 test('The NZB step returns a valid NZB as it was sent with its files, and inflates a file-compressed one exactly once', async () => {
-  // The subject states neither a quoted name nor a part count, so the file is known by its segment bytes only.
   const read = { kind: 'nzb', bytes: NZB_BYTES, files: [{ name: '', size: null, bytes: 1000 }] }
   assert.deepEqual(await readNzb(bytesResponse(NZB_BYTES), NZB_SOURCE), read)
   const compressed = await gzipBytes(NZB_BYTES)
   assert.deepEqual([compressed[0], compressed[1]], [0x1f, 0x8b])
   assert.deepEqual(await readNzb(bytesResponse(compressed), NZB_SOURCE), read)
-  // Compressed twice is not an NZB once inflated: the step never decompresses a second time.
   const twice = await nzbFailure(bytesResponse(await gzipBytes(compressed)))
   assert.equal(twice.code, 'invalid_response')
 })
@@ -738,7 +722,6 @@ test('The NZB step enforces the byte cap as declared, while streaming and once d
           pulled = true
         },
       },
-      // Nothing is pulled before a read asks for it.
       { highWaterMark: 0 },
     ),
     { headers: { 'content-length': String(NZB_MAX_BYTES + 1) } },
@@ -763,10 +746,8 @@ test('The NZB step reads a Newznab error document by its code, also a compressed
 })
 
 test('The NZB step classifies error documents as it did before it read NZBs once', async () => {
-  // An error element is read by its code whatever its root, an NZB root included.
   const inNzb = await nzbFailure(new Response('<nzb><error code="500" description="Request limit reached"/></nzb>'))
   assert.equal(inNzb.code, 'rate_limited')
-  // A malformed error document was never read by its code: the error check only ever trusted well-formed XML.
   for (const body of [
     '<error code="100" description="Invalid key"></errors>',
     '<error code="100" description="Invalid key">',
@@ -831,8 +812,6 @@ test('readNzbDocument reads an error document by its code only where the error c
     kind: 'error',
     error: { code: 100 },
   })
-  // What the error check never read before, it still does not: a body that does not start with markup, or
-  // one carrying the NZB DTD, is judged as an NZB.
   assert.throws(
     () => readNzbDocument(encode(' <error code="500" description="Request limit reached"/>')),
     /wrong root element/,

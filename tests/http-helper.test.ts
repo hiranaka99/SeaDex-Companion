@@ -2,17 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { api, apiResource, fetchWithTimeout } from '../server/http.js'
 
-/**
- * A response whose body arrives as a socket's does: it stays open until it is read, and records whether it was
- * cancelled instead.
- */
 function trackedResponse(status: number, body: string, headers?: HeadersInit) {
   let cancelled = false
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new TextEncoder().encode(body))
     },
-    // Called only once the first chunk has been read.
     pull(controller) {
       controller.close()
     },

@@ -1,8 +1,3 @@
-// Usenet copies found through Prowlarr, from an availability request to the ledger: what a row reports and
-// starts, what a bulk review plans from stored results, what an acceptance sends, and what must not change for
-// hash-linked NZBs. Prowlarr, its indexer and the hash indexer are fakes behind the Usenet runtime's `fetch`, and
-// both download clients behind the global one; the ledger lives in the shared temp DATA_DIR (tests/run-tests.mjs)
-// and each test's runtime keeps records and NZBs on its own temp paths.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -51,7 +46,6 @@ import { usenetSearchJournalFile } from '../server/usenet-search-store.js'
 
 const PROWLARR = 'http://prowlarr-review.test:9696'
 const KEY = 'prowlarr-review-key-71f0'
-/** Where the fake indexer serves NZBs once Prowlarr redirects a download to it. */
 const DOWNLOAD_HOST = 'https://dl.geek-review.test'
 const INDEXER_SECRET = 'indexer-secret-93ab'
 const GEEK = { id: 2, name: 'Geek', protocol: 'usenet', privacy: 'private', enable: true }
@@ -59,15 +53,11 @@ const OVERHEAD = 1.031
 const SIZES = [1_512_345_678, 1_398_765_432, 1_287_654_321]
 const TOTAL = SIZES.reduce((sum, size) => sum + size, 0)
 
-// --- Releases -----------------------------------------------------------------------
-
-/** The three episodes of the release named by `tag`, as SeaDex lists them. */
 function show(tag: string): PrivateSource {
   const files = SIZES.map((length, index) => ({ name: `[Vault] ${tag} - 0${index + 1} (BD 1080p).mkv`, length }))
   return { id: filesSourceId(files), files }
 }
 
-/** A library row whose best release is on a private tracker: SeaDex lists its files and no info hash. */
 function privateRow(tag: string, overrides: Record<string, unknown> = {}): ResultItem {
   const release = releaseFixture({
     releaseGroup: 'Vault',
@@ -83,7 +73,6 @@ function privateRow(tag: string, overrides: Record<string, unknown> = {}): Resul
   return resultFixture([release], { key: tag.toLowerCase(), title: tag }) as unknown as ResultItem
 }
 
-/** A library row whose best release is a public torrent with a listed file list. */
 function publicRow(tag: string, hash: string, key = tag.toLowerCase()): ResultItem {
   const release = releaseFixture({
     releaseGroup: 'Vault',
@@ -108,8 +97,6 @@ function config(overrides: Partial<Config> = {}): Config {
   })
 }
 
-// --- NZB fixtures -------------------------------------------------------------------
-
 interface Posted {
   subject: string
   segments: number[]
@@ -128,21 +115,17 @@ function nzb(files: Posted[]) {
   return new TextEncoder().encode(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">${body}</nzb>`)
 }
 
-/** Three segments that add up to what a file of this size takes on Usenet. */
 function segments(length: number): number[] {
   const total = Math.round(length * OVERHEAD)
   const part = Math.floor(total / 3)
   return [part, part, total - 2 * part]
 }
 
-/** The name and the decoded size in the subject: an exact match. */
 const stated = (file: SourceFile): Posted => ({
   subject: `"${file.name}" yEnc (1/3) ${file.length}`,
   segments: segments(file.length),
 })
-/** The name without a size, at a constant overhead: a near-exact match. */
 const named = (file: SourceFile): Posted => ({ subject: `"${file.name}" yEnc (1/3)`, segments: segments(file.length) })
-/** A random name with the size of the file: a probable match. */
 const obfuscated = (file: SourceFile, index: number): Posted => ({
   subject: `"${((index + 1) * 0x9e3779b1).toString(16)}" yEnc (1/3)`,
   segments: segments(file.length),
@@ -151,14 +134,12 @@ const obfuscated = (file: SourceFile, index: number): Posted => ({
 const exactNzb = (tag: string) => nzb(show(tag).files.map(stated))
 const nearExactNzb = (tag: string) => nzb(show(tag).files.map(named))
 const probableNzb = (tag: string) => nzb(show(tag).files.map(obfuscated))
-/** One archive in three equal parts: only the total can be compared. */
 const SIZE_ONLY_NZB = nzb(
   [1, 2, 3].map(part => ({
     subject: `"8f1c2e7a.part0${part}.rar" yEnc (1/3)`,
     segments: segments(Math.ceil(TOTAL / 3)),
   })),
 )
-/** Another release, at about half the size: no proof at all. */
 const OTHER_NZB = nzb(
   SIZES.map((length, index) => stated({ name: `[Other] Show - 0${index + 1} (720p).mkv`, length: length >> 1 })),
 )
@@ -167,31 +148,20 @@ type Nzb = ReturnType<typeof nzb>
 
 const text = (bytes: Nzb) => new TextDecoder().decode(bytes)
 
-// --- Fakes --------------------------------------------------------------------------
-
 interface Post {
   title: string
-  /** Stands for Prowlarr's encrypted download link, and names the post. */
   link: string
-  /** Size the indexer reports, as a multiple of the listed total. */
   size: number
 }
 
 interface Fake {
-  /** Every request to Prowlarr or to the indexer behind it, in order. */
   calls: URL[]
   indexers: unknown[]
-  /** Posts a search for a release lists, by its tag; one post of the right size by default. */
   posts: Record<string, Post[]>
-  /** NZBs by post link; a post named like a release is that release with exact subjects by default. */
   bodies: Record<string, Nzb>
-  /** Runs before an NZB is sent, so a test can hold a fetch. */
   beforeNzb: () => Promise<void>
-  /** Prowlarr hands a download on to the indexer's own address instead of the file. */
   redirect: boolean
-  /** AnimeTosho's answer for a hash; it has no entry by default. */
   animetosho: (hash: string) => Response
-  /** NZBs SABnzbd was sent. */
   sent: { nzb: string; name: string; category: string }[]
   router: RouterState
 }
@@ -202,7 +172,6 @@ const escapeXml = (value: string) =>
 const pageOf = (link: string) => `https://indexer2.test/details/${link}`
 const entryOf = (link: string) => candidateEntryId(2, pageOf(link))
 
-/** A Newznab answer as Prowlarr writes it: download links carry its key, and the page address a credential. */
 function feed(indexerId: number, posts: Post[]): Response {
   const items = posts.map(post => {
     const proxy = escapeXml(
@@ -221,18 +190,12 @@ function feed(indexerId: number, posts: Post[]): Response {
   )
 }
 
-/** The runtime of the running test. */
 let usenet: TestUsenetRuntime
 
-/** Prowlarr's indexer list is read again, as it is once the one read last expires. */
 async function relist(): Promise<void> {
   await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, undefined, true)
 }
 
-/**
- * A fresh ledger and a fresh runtime, unpaced unless `searchPacing` says otherwise, with every request routed to
- * the fakes. Everything is put back when the test ends.
- */
 function setup(t: TestContext, searchPacing: Partial<LookupPacing> = {}): Fake {
   const router: RouterState = { calls: [], sabQueue: [] }
   const fake: Fake = {
@@ -312,21 +275,14 @@ function setup(t: TestContext, searchPacing: Partial<LookupPacing> = {}): Fake {
   return fake
 }
 
-/** Queries sent to the indexer so far. */
 const searches = (fake: Fake) =>
   fake.calls.filter(url => /^\/\d+\/api$/.test(url.pathname)).map(url => url.searchParams.get('q'))
-/** Links of the NZBs fetched through Prowlarr so far: one grab each. */
 const downloads = (fake: Fake) =>
   fake.calls.filter(url => /^\/\d+\/download$/.test(url.pathname)).map(url => url.searchParams.get('link'))
-/** Searches and fetches so far; reading the indexer list costs neither. */
 const spent = (fake: Fake) => searches(fake).length + downloads(fake).length
 
 type Work = NonNullable<Parameters<typeof usenetAvailability>[3]>
 
-/**
- * Sends one availability request with the work it names, then reads snapshots as the browser's observer does
- * until no row reports a search or a check under way.
- */
 async function observe(
   settings: Config,
   rows: { key: string; release: number }[],
@@ -371,8 +327,6 @@ function assertNoReference(sent: unknown, what: string): void {
     assert.ok(!json.includes(secret), `${what} contains ${secret}`)
 }
 
-// --- Phase 2: persistence -----------------------------------------------------------
-
 test('a proven match survives a restart, and a bulk review then plans and sends it without asking Prowlarr', async t => {
   const fake = setup(t)
   const results = [privateRow('Alpha'), privateRow('Beta')]
@@ -381,7 +335,6 @@ test('a proven match survives a restart, and a bulk review then plans and sends 
   assert.deepEqual([searched.aggregate, searched.hashes[0].proof], ['available', 'exact'])
   assert.deepEqual([searches(fake), downloads(fake)], [['Vault Alpha'], ['Alpha']])
 
-  // The server restarts between "Search Prowlarr" and the bulk download.
   usenet.restart()
   fake.calls.length = 0
   const settings = config()
@@ -413,7 +366,6 @@ test('a proven match survives a restart, and a bulk review then plans and sends 
   assert.equal(fake.sent[0].name, '[Vault] Alpha (BD 1080p)')
   assert.deepEqual(fake.calls, [], 'neither the review nor the submission asked Prowlarr anything')
 
-  // The copy is owned under the file-list identity of the private release, and a new review finds it.
   const [record] = downloadRecords()
   assert.deepEqual(
     [record.protocol, record.source_hash, record.provider, record.proof, record.entry_id],
@@ -428,12 +380,9 @@ test('a proven match survives a restart, and a bulk review then plans and sends 
   assert.deepEqual(fake.calls, [])
 })
 
-// --- Phase 5: proof levels ----------------------------------------------------------
-
 test('each intent spends on a private-tracker source only what the resolver budgets for it', async t => {
   const fake = setup(t)
   const budget: [CopyIntent, number, number][] = [
-    // intent, searches, NZB fetches
     ['look', 0, 0],
     ['search', 1, 3],
     ['check', 1, 1],
@@ -443,7 +392,6 @@ test('each intent spends on a private-tracker source only what the resolver budg
     ['sweep', 0, 0],
   ]
   for (const [intent, searched, fetched] of budget) {
-    // Four strong candidates of another release: no fetch proves one, so a walk goes on to its limit.
     const tag = intent.replace(/_(.)/, (_, letter: string) => letter.toUpperCase()).replace(/^./, c => c.toUpperCase())
     fake.posts[tag] = [1, 2, 3, 4].map(index => ({
       title: `[Vault] ${tag} (BD 1080p) v${index}`,
@@ -455,7 +403,6 @@ test('each intent spends on a private-tracker source only what the resolver budg
     const request = { release: result.releases[0], result }
     fake.calls.length = 0
     let [copies] = await resolveUsenetCopies(config(), [{ ...request, intent }])
-    // Work a row starts reports through later snapshots.
     const deadline = Date.now() + 10_000
     while (copies.hashes.some(copy => copy.refreshing)) {
       assert.ok(Date.now() < deadline, `${intent} never settled`)
@@ -526,7 +473,6 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   )
   assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
 
-  // On its own no review sends any of them, alone or in bulk, and none fetches another NZB.
   for (const [kind, selections] of [
     ['single', [row('Alpha')]],
     ['bulk', [row('Alpha'), { key: 'gone', release: 0 }]],
@@ -542,7 +488,6 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
     assert.match(blocked.reason, /Prowlarr found 4 possible NZBs; none of those checked so far could be shown/)
   }
 
-  // Naming a checked candidate is the confirmation, whatever its NZB showed.
   for (const proof of ['probable', 'size_only', 'unverified'] as const) {
     const chosen = { ...row('Alpha'), protocol: 'usenet' as const, nzb: entryOf(proof) }
     const built = await buildDownloadPlan(settings, [chosen], {
@@ -557,7 +502,6 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
     )
     assert.equal(built.plan.selections[0].nzb, entryOf(proof))
   }
-  // A candidate nobody fetched cannot be chosen, and neither can one that is not known.
   for (const link of ['unopened', 'elsewhere']) {
     const chosen = { ...row('Alpha'), protocol: 'usenet' as const, nzb: entryOf(link) }
     const refused = await buildDownloadPlan(settings, [chosen], {
@@ -576,7 +520,6 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
     ])
   }
 
-  // A choice only ever applies to Usenet: the request is refused, and a torrent row that carries one is not sent.
   const torrent = { ...row('Alpha'), protocol: 'torrent', nzb: entryOf('probable') }
   assert.throws(() => parseSelections([torrent]), /A chosen NZB needs the Usenet protocol/)
   assert.throws(() => parseSelections([{ ...row('Alpha'), nzb: entryOf('probable') }]), /needs the Usenet protocol/)
@@ -592,7 +535,6 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
     [['invalid', 'A chosen NZB can only be sent over Usenet.']],
   )
 
-  // The chosen NZB is sent as it was checked, with its proof on the ledger record.
   const chosen = { ...row('Alpha'), protocol: 'usenet' as const, nzb: entryOf('size_only') }
   const built = await buildDownloadPlan(settings, [chosen], {
     kind: 'single',
@@ -609,8 +551,6 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   assert.deepEqual(searches(fake), ['Vault Alpha'], 'and no review searched again')
 })
 
-// --- Phase 6: bulk verification -----------------------------------------------------
-
 test('a bulk review checks one NZB for each row it names, plans the proven ones and keeps the rest blocked', async t => {
   const fake = setup(t)
   fake.posts.Beta = [
@@ -626,7 +566,6 @@ test('a bulk review checks one NZB for each row it names, plans the proven ones 
   assert.deepEqual(searches(fake).sort(), ['Vault Alpha', 'Vault Beta'])
   assert.deepEqual(downloads(fake).sort(), ['Alpha', 'beta-first'], 'one NZB for each source')
   assert.deepEqual([alpha.aggregate, alpha.search, alpha.hashes[0].proof], ['available', 'prowlarr', 'exact'])
-  // The best candidate proved nothing: the row lists what was found, and the other candidate stays unopened.
   assert.equal(beta.aggregate, 'no_match')
   assert.equal(beta.hashes[0].candidate_count, 2)
   assert.deepEqual(
@@ -638,11 +577,9 @@ test('a bulk review checks one NZB for each row it names, plans the proven ones 
   )
   assert.deepEqual([gamma.aggregate, gamma.search, gamma.refreshing], ['not_checked', 'prowlarr', false])
 
-  // Naming the rows again changes nothing: what was concluded stands, and no second NZB is fetched.
   await observe(config(), rows, results, { verify: named })
   await observe(config(), rows, results, { verify: named, refresh: true })
   assert.equal(spent(fake), 4)
-  // Not even a search, when one is due because Prowlarr has an indexer the stored results do not know.
   fake.indexers = [GEEK, { ...GEEK, id: 5, name: 'Slug' }]
   await relist()
   await observe(config(), rows, results, { verify: named })
@@ -650,7 +587,6 @@ test('a bulk review checks one NZB for each row it names, plans the proven ones 
   fake.indexers = [GEEK]
   await relist()
 
-  // The review that follows reads what is stored. The row nobody named is neither searched nor fetched.
   const settings = config()
   const built = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(
@@ -698,7 +634,6 @@ test('rows beyond the daily fetch limit stay unchecked and say when the next che
   )
   assert.match(built.review.blocked[0].reason, /^Usenet results for this release have not been checked yet\. Daily/)
   assert.match(built.review.blocked[0].reason, reason)
-  // Naming the row again spends nothing while the limit stands.
   await observe(limited, rows, results, { verify: rows })
   assert.equal(downloads(fake).length, 1)
 })
@@ -707,7 +642,6 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
   const fake = setup(t)
   const settings = config()
   const results = [privateRow('Alpha')]
-  // A review of one release searches and checks by itself.
   const built = await buildDownloadPlan(settings, [row('Alpha')], {
     kind: 'single',
     results,
@@ -718,7 +652,6 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
     ['exact'],
   )
   assert.deepEqual([searches(fake), downloads(fake)], [['Vault Alpha'], ['Alpha']])
-  // Opening it again costs nothing more.
   const reopened = await buildDownloadPlan(settings, [row('Alpha')], {
     kind: 'single',
     results,
@@ -727,7 +660,6 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
   assert.equal(reopened.review.units.length, 1)
   assert.equal(spent(fake), 2)
 
-  // The stored result is gone by the time the plan is confirmed.
   usenet.fresh()
   fake.calls.length = 0
   const outcome = await accept(settings, built.plan, results)
@@ -745,9 +677,7 @@ test('accepting a plan spends no search and no fetch, also when its stored resul
   assert.equal(fake.sent.length, 0)
   assert.deepEqual(downloadRecords(), [])
 
-  // With the result in place, the other plan is sent from the store alone.
   await buildDownloadPlan(settings, [row('Alpha')], { kind: 'single', results, clients: downloadClients(settings) })
-  // Not even the indexer list is read: the process restarted, so none is known.
   assert.equal(usenet.runtime.flush(), true)
   usenet.restart()
   fake.calls.length = 0
@@ -807,14 +737,12 @@ test('a review names its kind, and each confirmation route takes plans of its ow
 })
 
 test('cancelling a review drops the checks that wait, and the one under way finishes', async t => {
-  // One request at a time, so every check behind the first waits for its slot.
   const fake = setup(t, { concurrency: 1 })
   const hang = gate()
   fake.beforeNzb = () => hang.opened
   const tags = ['Alpha', 'Beta', 'Gamma']
   const results = tags.map(tag => privateRow(tag))
   const rows = tags.map(row)
-  // The rows were searched before, as the background search does: only the checks are left.
   for (const tag of tags) await searchSource(config(), show(tag), { titles: [tag], releaseGroup: 'Vault' })
   assert.equal(searches(fake).length, 3)
 
@@ -826,7 +754,6 @@ test('cancelling a review drops the checks that wait, and the one under way fini
   for (let turn = 0; turn < 500 && downloads(fake).length < 1; turn++) await nextTurn()
   assert.deepEqual(downloads(fake), ['Alpha'])
 
-  // The dialog closes, or its rows are switched to torrents.
   const [fetching] = await usenetAvailability(config(), rows, results, { cancelVerify: rows })
   assert.equal(fetching.refreshing, true, 'the fetch that was already sent goes on')
   hang.open()
@@ -848,13 +775,10 @@ test('cancelling a review drops the checks that wait, and the one under way fini
     built.review.blocked.map(blocked => [blocked.key, blocked.code, blocked.reason]),
     ['beta', 'gamma'].map(key => [key, 'not_verified', 'Usenet results for this release have not been checked yet.']),
   )
-  // A cancelled check is no verdict: selecting the row again checks it.
   const [, beta] = await observe(config(), rows, results, { cancelVerify: [row('Beta')], verify: [row('Beta')] })
   assert.deepEqual([beta.aggregate, beta.hashes[0].proof], ['available', 'exact'])
   assert.deepEqual(downloads(fake), ['Alpha', 'Beta'])
 })
-
-// --- Section 19: what must not change -----------------------------------------------
 
 test('a hash-linked NZB is used as before, and a failed or processing hash lookup never starts a Prowlarr search', async t => {
   const fake = setup(t)
@@ -868,7 +792,6 @@ test('a hash-linked NZB is used as before, and a failed or processing hash looku
   const results = tags.map(tag => publicRow(tag, hashes[tag]))
   const rows = tags.map(row)
 
-  // Every row is named for a search and for a check; only the hash indexer is asked.
   const [linked, failing, pending] = await observe(config(), rows, results, { search: rows, verify: rows })
   assert.deepEqual(
     [linked.aggregate, linked.hashes[0].provider, linked.hashes[0].entry_id],
@@ -880,7 +803,6 @@ test('a hash-linked NZB is used as before, and a failed or processing hash looku
   await observe(config(), rows, results, { search: rows, verify: rows, cancelVerify: rows })
   assert.equal(spent(fake), 0)
 
-  // A review of one release may search Prowlarr, and still does not for these.
   const settings = config()
   const reviews = await Promise.all(
     rows.map(entry =>
@@ -902,7 +824,6 @@ test('a hash-linked NZB is used as before, and a failed or processing hash looku
   assert.equal(spent(fake), 0)
   assert.equal(searchSnapshot(config(), hashes.Failing).availability.state, 'not_checked')
 
-  // The linked release is planned, sent and owned as it always was.
   assert.deepEqual(
     bulk.review.units.map(unit => [unit.source_hash, unit.provider, unit.proof, unit.status]),
     [[hashes.Linked, 'animetosho', undefined, 'new']],
@@ -946,7 +867,6 @@ test('public-tracker mode makes no Prowlarr request for a private-tracker releas
   assert.equal(fs.existsSync(usenet.paths.search), false)
 })
 
-/** Usenet through Prowlarr alone: SABnzbd is set up and both hash indexers are switched off. */
 const prowlarrOnly = (overrides: Partial<Config> = {}) =>
   config({ animetosho_enabled: false, amenzb_enabled: false, download_mode: 'choose', ...overrides })
 
@@ -1019,7 +939,6 @@ test('with no hash indexer and no Usenet indexer in Prowlarr, a private-tracker 
 test('a source requested through both protocols in one review is sent through neither', async t => {
   const fake = setup(t)
   const hash = 'd4'.repeat(20)
-  // Two library rows share one public torrent, which the hash indexer does not have.
   const results = [publicRow('Delta', hash, 'one'), publicRow('Delta', hash, 'two')]
   const settings = config({ download_mode: 'choose' })
   assert.equal((await resolveUsenetHash(settings, hash)).state, 'no_match')
@@ -1042,7 +961,6 @@ test('a source requested through both protocols in one review is sent through ne
     ['one', 'conflict'],
     ['two', 'conflict'],
   ])
-  // Either protocol alone is planned.
   const usenet = await buildDownloadPlan(
     settings,
     [
@@ -1108,7 +1026,6 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
 
 test("a Usenet copy is checked against the season's files and its bundled special, as a torrent send takes them", async t => {
   const fake = setup(t)
-  // A private-tracker release of a three-episode season, and the special Sonarr lists that it labels S00E01.
   const files = [...show('Gamma').files, { name: '[Vault] Gamma - S00E01 (BD 1080p).mkv', length: 456_789_012 }]
   const size = files.reduce((sum, file) => sum + file.length, 0)
   const candidate: ReleaseCandidate = {
@@ -1140,7 +1057,6 @@ test("a Usenet copy is checked against the season's files and its bundled specia
     arrUrl: null,
     settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
   })
-  // The special is the season's only file beyond its episodes, so the season takes the whole release.
   const [listed] = result.releases
   assert.deepEqual(
     listed.bundled_specials?.map(special => special.file),
@@ -1166,11 +1082,8 @@ test("a Usenet copy is checked against the season's files and its bundled specia
   assert.equal(built.review.requires_whole_ack, false, 'the copy holds nothing beyond what the season takes')
 })
 
-// --- Lifecycle and what the browser is sent -----------------------------------------
-
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 
-/** Makes `settings` the saved configuration for one test, and puts back what was saved before. */
 function storeConfig(t: TestContext, settings: Config): Config {
   const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE]
   const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
@@ -1200,7 +1113,6 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
     assert.equal(checked.aggregate, 'available')
     assert.equal(fs.readdirSync(usenet.paths.nzbs).length, 1)
 
-    // The daily limits are settings of their own: nothing is forgotten when one changes.
     const relimited = saveSettings({ prowlarr_fetch_limit: 5, prowlarr_search_limit: 50 })
     assert.equal(searchSnapshot(relimited, source.id).availability.state, 'available')
     assert.deepEqual(prowlarrIndexerUsage(relimited), [{ indexer: 'Geek', fetches_left: 4 }])
@@ -1210,7 +1122,6 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
     assert.equal(searchSnapshot(changed, source.id).availability.state, 'not_checked')
     assert.equal(chosenSearchCandidate(changed, source.id, entryOf('Alpha')), undefined)
     assert.deepEqual(fs.readdirSync(usenet.paths.nzbs), [])
-    // The removal is journaled at once; the next rewrite of the file leaves the record out.
     assert.equal(usenet.runtime.flush(), true)
     const stored = fs.readFileSync(usenet.paths.search, 'utf8')
     assert.ok(!stored.includes(source.id) && !stored.includes('"link"'), 'the record is gone from the file as well')
@@ -1221,14 +1132,12 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
       clients: downloadClients(changed),
     })
     assert.equal(built.review.blocked.find(blocked => blocked.key === 'alpha')?.code, 'not_searched')
-    // Going back to the old connection does not bring the record back.
     usenet.restart()
     assert.equal(searchSnapshot(saved, source.id).availability.state, 'not_checked')
     assert.deepEqual(downloads(fake), ['Alpha'])
   }
 })
 
-/** Posts to a download route as the browser does, and returns what it answered. */
 async function post(path: string, body: unknown): Promise<{ status: number; text: string }> {
   const request = Readable.from([Buffer.from(JSON.stringify(body))]) as unknown as IncomingMessage
   request.method = 'POST'
@@ -1278,7 +1187,6 @@ test('the availability response and the review carry no download reference, no k
       ['beta', 'no_match', false],
     ],
   )
-  // The NZBs came from the indexer's own address, which Prowlarr redirected to.
   assert.deepEqual(
     fake.calls
       .filter(url => url.origin === DOWNLOAD_HOST)
@@ -1288,7 +1196,6 @@ test('the availability response and the review carry no download reference, no k
   )
   assert.equal(shown.prowlarr_configured, true)
   assert.deepEqual(shown.prowlarr_usage, [{ indexer: 'Geek', fetches_left: 18 }])
-  // A candidate is named by an opaque ID and linked to its page, without the credential the indexer added.
   assert.deepEqual(
     shown.results[1].hashes[0].candidates?.map(candidate => [candidate.entry_id, candidate.info_url]),
     [
@@ -1296,7 +1203,6 @@ test('the availability response and the review carry no download reference, no k
       [entryOf('beta-second'), pageOf('beta-second')],
     ],
   )
-  // The other request fields are read the same way, and a malformed row is refused.
   assert.equal((await availability({ search: [], cancel_verify: rows, verify: [row('Alpha')] })).results.length, 2)
   await assert.rejects(
     post('/api/usenet/availability', { selections: rows, verify: [{ key: 'alpha' }] }),
@@ -1357,7 +1263,6 @@ test('with Prowlarr turned off, availability neither reports a Prowlarr state no
     ],
   )
 
-  // After a restart the store is read on first use. With its file out of the way, a read would find nothing.
   assert.equal(usenet.runtime.flush(), true, 'shut down gracefully, so the file holds everything')
   usenet.restart()
   const aside = `${usenet.paths.search}.aside`
@@ -1377,7 +1282,6 @@ test('with Prowlarr turned off, availability neither reports a Prowlarr state no
   assert.deepEqual(fake.calls, [])
   assert.equal(fs.existsSync(usenet.paths.search), false, 'nothing was written either')
 
-  // The store was not touched: with Prowlarr on again, what it holds is still there to be read.
   fs.renameSync(aside, usenet.paths.search)
   const back = await observe(config(), rows, results)
   assert.deepEqual(
@@ -1389,8 +1293,6 @@ test('with Prowlarr turned off, availability neither reports a Prowlarr state no
   )
   assert.equal(spent(fake), 0)
 })
-
-// --- Ledger -------------------------------------------------------------------------
 
 test('a ledger record without a proof loads unchanged, and a proof this version does not know is dropped', t => {
   const file = join(DATA_DIR, 'owned_downloads.json')

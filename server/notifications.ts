@@ -14,10 +14,8 @@ import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
 
-/** A result about to be announced, with what changed since the previous scan when that is known. */
 export type NotifiedResult = ResultItem & {
   change_details?: string[]
-  /** Why the result lost its best release, when a library change caused it. */
   regression?: string
 }
 
@@ -34,7 +32,6 @@ const DISCORD_EMBED_COLORS: Record<StatusKind, number> = {
   best: 0x57f287,
   missing: 0xed4245,
   review: 0xed4245,
-  // Ignored seasons are never announced; a colour only keeps every status covered.
   ignored: 0x95a5a6,
 }
 
@@ -53,7 +50,6 @@ function bestReleaseInfo(result: ResultItem): { group: string; quality: string; 
     const [only] = targets.length === 1 ? targets : []
     return { group, quality: only?.quality ?? '', tracker: only?.tracker ?? '', tags: only?.tags ?? [] }
   }
-  // The target can be an alternative. Results saved without one name SeaDex's best release.
   const release =
     result.releases.find(candidate => candidate.target) ||
     result.releases.find(candidate => candidate.kind === 'best') ||
@@ -81,7 +77,6 @@ function alternativeSummary(result: ResultItem): string {
   return parts.join(', ')
 }
 
-/** Discord webhook payload for one upgrade notification: a short content line plus a rich embed. */
 export function discordMessageBody(result: NotifiedResult): JsonObject {
   const title = truncateText(
     `${result.title || 'Unknown title'}${result.season ? ` (${seasonTag(result.season)})` : ''}`,
@@ -114,7 +109,6 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   }
   if (result.url) embed.url = result.url
   if (result.image) embed.thumbnail = { url: result.image }
-  // A regression or a file mismatch is not a new recommendation, so the headline says what happened instead.
   const content = regression
     ? `${title} — no longer on its best release`
     : mismatched.length
@@ -136,7 +130,6 @@ export async function sendToDiscord(
   let sent = 0
   for (const [index, result] of results.entries()) {
     try {
-      // Messages are spaced out for Discord's rate limit; nothing waits after the last one.
       if (index > 0) await pause(500)
       const response = await fetchWithTimeout(
         webhook,
@@ -171,7 +164,6 @@ export interface NotificationDependencies {
   send?: typeof sendToDiscord
 }
 
-/** One notification for a finished download that Sonarr or Radarr did not import. */
 export async function sendImportProblem(config: Config, problem: ImportProblem): Promise<boolean> {
   if (!config.webhook) return false
   const season = problem.season ? ` (${seasonTag(problem.season)})` : ''
@@ -182,7 +174,6 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
       : problem.state === 'mismatch'
         ? 'The downloaded files are not the release SeaDex lists'
         : `A finished download was not imported by ${problem.app}`
-  // A mismatch is what the library scan found, not something Sonarr or Radarr said.
   const source = problem.state === 'mismatch' ? 'Library scan' : `${problem.app} reports`
   const fields = [
     ...(problem.releaseGroup
@@ -220,11 +211,6 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
   }
 }
 
-/**
- * Announces the seasons of a scan's results that have wanted parts and were not announced yet. The results come
- * with the ignore rules applied, as the current results give them (`committedResults`). The scan's comparison says what changed for each: a regression replaces the change details, a first scan has none. A season
- * whose ignore the scan ended is forgotten first, so it is announced again although it was before.
- */
 export async function autoNotifyNew(
   config: Config,
   results: ResultItem[],
@@ -235,7 +221,6 @@ export async function autoNotifyNew(
   const save = dependencies.save || saveNotified
   const currentByKey = new Map(results.filter(result => result.key).map(result => [result.key, result]))
   let notificationStateChanged = false
-  // A season whose ignore ended is announced again when it has wanted parts, as a fresh upgrade.
   for (const { current, endedIgnores } of comparison.seasons) {
     if (endedIgnores.length && current.key && notified.delete(current.key)) notificationStateChanged = true
   }

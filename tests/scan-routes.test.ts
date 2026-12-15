@@ -21,7 +21,6 @@ import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/p
 import { assessmentSignature, librarySignature } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
 
-/** Posts a manual scan request with `body` to the scan route, and returns what it answered and every scan it started. */
 async function postScan(body?: unknown) {
   const started: { trigger: ScanTrigger; scope: ScanScope }[] = []
   const routes = createScanRoutes(async (_config, trigger, scope) => {
@@ -90,7 +89,6 @@ test('a malformed or unknown library key is refused and starts no scan', async (
   }
 })
 
-/** What the status route answers now. */
 async function getStatus(): Promise<Status> {
   let body: Status | undefined
   const response = {
@@ -170,7 +168,6 @@ test('the status names the bulk download job while it runs, and no job once it f
   assert.equal((await getStatus()).active_download_job_id, null)
 })
 
-/** The settings signatures a scan under the configuration as saved now records with its results. */
 function currentSignatures() {
   const config = loadConfig()
   return { assessment: assessmentSignature(config), library: librarySignature(config) }
@@ -189,7 +186,6 @@ test('the status reads the last run and stale settings from a saved results file
     const text = readFileSync(RESULTS_FILE, 'utf8')
     const results = text.indexOf('"results":[')
     assert.ok(text.indexOf('"last_run"') < results, 'The last run and settings are saved ahead of the results')
-    // As if left by an earlier process, with results no reader can parse: reading them would lose the last run.
     rmSync(RESULTS_FILE)
     writeFileSync(RESULTS_FILE, `${text.slice(0, results)}"results":[{"not json`)
     const status = await getStatus()
@@ -200,8 +196,6 @@ test('the status reads the last run and stale settings from a saved results file
 })
 
 test('the status reads the head of a pretty-printed results file without parsing its results', async () => {
-  // Clearing scanned data writes the file indented, one key per line. Results no reader can parse prove the head
-  // alone answered.
   rmSync(RESULTS_FILE, { force: true })
   writeFileSync(
     RESULTS_FILE,
@@ -263,7 +257,6 @@ test('the status follows rule and release-change edits, settings saves, and resu
     assert.equal(saved.settings_changed, true, 'Results computed under other settings are stale')
     assert.equal(saved.results_revision, reviewed.results_revision)
 
-    // Another process replaces the results with ones computed under the settings now saved.
     const replaced = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as Record<string, unknown>
     rmSync(RESULTS_FILE)
     writeFileSync(
@@ -285,7 +278,6 @@ test('the status follows rule and release-change edits, settings saves, and resu
 test('a status request stamps absent rule and release-change files without throwing', async () => {
   rmSync(USER_RULES_FILE, { force: true })
   rmSync(RELEASE_CHANGES_FILE, { force: true })
-  // Every stat the server makes, recorded when it throws: an absent file must not cost an exception.
   const fs = createRequire(import.meta.url)('node:fs') as typeof NodeFs
   const stat = fs.statSync
   const thrown: string[] = []

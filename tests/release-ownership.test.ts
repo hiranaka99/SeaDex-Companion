@@ -5,13 +5,7 @@ import type { Ownership } from '../shared/contracts.js'
 import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { seasonPart } from '../shared/season-parts.js'
 
-/**
- * Results saved before the assessment decided ownership carry the facts the browser read it from. Loading them gives
- * each listed release its ownership and the season its settled parts, by the rule they were read by then.
- */
-
 let hashes = 0
-/** A listed release as such results saved it, with a torrent of its own so copies are not taken for each other. */
 const listed = (releaseGroup: string, part = '', extra: Record<string, unknown> = {}) => ({
   kind: 'best',
   releaseGroup,

@@ -7,11 +7,9 @@ import { DiskLine, spaceAckDetail } from './PlanReview'
 
 interface Props {
   selectionCount: number
-  /** The server's review of the current selection; null while it is being checked or after it failed. */
   preflight: DownloadPreflight | null
   error: string | null
   checking: boolean
-  /** The batch already ran: the totals stay, the storage check no longer applies. */
   finished: boolean
   wholeSource: boolean
   diskSpace: boolean
@@ -43,7 +41,6 @@ const VERDICT_LABEL: Record<Verdict, string> = {
   idle: 'Nothing new to send',
 }
 
-/** What a batch will send and whether it fits, with the acknowledgements the server asks for. */
 export default function BulkPlanSummary({
   selectionCount,
   preflight: currentPreflight,

@@ -6,16 +6,13 @@ import { ListField, ToggleRow } from './config/parts'
 
 interface Props {
   kind: ArrKind
-  /** Name of the instance as the person knows it, for labels and messages. */
   appName: string
   scope: LibraryScope
   onChange: (scope: LibraryScope) => void
-  /** The instance has a URL and an API key, so its tags and folders can be read. */
   canLoad: boolean
   loadOptions: () => Promise<ArrScopeOptions>
 }
 
-/** One sentence saying which part of an instance is scanned, shown while the editor is collapsed. */
 export function describeScope(scope: LibraryScope | undefined, kind: ArrKind): string {
   if (!scope || scopeIsEmpty(scope)) return kind === 'sonarr' ? 'All series' : 'All movies'
   const parts = [
@@ -29,10 +26,6 @@ export function describeScope(scope: LibraryScope | undefined, kind: ArrKind): s
   return `Only ${parts.join(', ')}`
 }
 
-/**
- * Limits which titles of one Sonarr or Radarr instance are scanned. Tags and root folders are
- * read from the instance when the editor opens, so they are picked rather than retyped.
- */
 export default function LibraryScopeEditor({ kind, appName, scope, onChange, canLoad, loadOptions }: Props) {
   const [options, setOptions] = useState<ArrScopeOptions | null>(null)
   const [loading, setLoading] = useState(false)

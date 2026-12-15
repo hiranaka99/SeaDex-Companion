@@ -13,7 +13,6 @@ export interface AvailabilitySnapshot {
   sabnzbdConfigured: boolean
   loading: boolean
   error: string | null
-  /** NZB checks left per Usenet indexer in Prowlarr, as the latest answer reported them. */
   usage?: ProwlarrIndexerUsage[]
 }
 
@@ -29,7 +28,6 @@ export function availabilityErrors(rows: UsenetAvailabilityResult[]): string | n
   return errors.size ? [...errors].join('; ') : null
 }
 
-/** Waits a second with the page shown: a hidden page leaves no timer waiting and goes on as soon as it is shown. */
 function waitForPoll(signal: AbortSignal, page: PageEnvironment): Promise<void> {
   // The ES2020 browser target requires the Promise constructor; withResolvers is unavailable.
   return new Promise<void>((resolve, reject) => {
@@ -51,26 +49,19 @@ function waitForPoll(signal: AbortSignal, page: PageEnvironment): Promise<void> 
   })
 }
 
-/** One row of an observation, named by what the availability endpoint is asked about. */
 export type AvailabilityRow = Pick<SelectionInput, 'key' | 'release' | 'identity'>
 
-/** Observe cheap snapshots only while these exact release identities are refreshing. */
 export async function observeUsenetAvailability(
   selections: SelectionInput[],
   options: {
     signal: AbortSignal
     refresh?: boolean
-    /** Rows to search Prowlarr for, sent with the first request only. */
     search?: AvailabilityRow[]
-    /** Rows selected for download, whose best candidate is checked. Sent with the first request only. */
     verify?: AvailabilityRow[]
-    /** Rows whose queued check is no longer wanted. Sent with the first request only. */
     cancelVerify?: AvailabilityRow[]
-    /** The server received these `verify` and `cancelVerify` rows; called before their snapshot is published. */
     onRequested?: (sent: { verify: AvailabilityRow[]; cancel: AvailabilityRow[] }) => void
     initial?: AvailabilitySnapshot | null
     onSnapshot: (snapshot: AvailabilitySnapshot) => void
-    /** The page the observation waits in: the browser's by default. */
     page?: PageEnvironment
   },
 ): Promise<void> {

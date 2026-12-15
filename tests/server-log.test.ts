@@ -16,14 +16,12 @@ import { startServer, type ServerProcess } from './support/server-process.js'
 const USERNAME = 'administrator'
 const PASSWORD = 'correct horse battery staple'
 
-/** The lines a log file holds, or none when it does not exist. */
 function fileLines(file: string): string[] {
   if (!existsSync(file)) return []
   const text = readFileSync(file, 'utf8')
   return text ? text.replace(/\n$/, '').split('\n') : []
 }
 
-/** Waits until `ready` holds, checking every few milliseconds for up to five seconds. */
 async function eventually(ready: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
     if (await ready()) return
@@ -32,7 +30,6 @@ async function eventually(ready: () => boolean | Promise<boolean>, what: string)
   assert.fail(`Timed out waiting until ${what}`)
 }
 
-/** The synchronous filesystem calls `run` makes, by name. */
 async function synchronousCalls(run: () => unknown): Promise<string[]> {
   const calls: string[] = []
   const originals = new Map<string, unknown>()
@@ -69,7 +66,6 @@ test('logging a line performs no synchronous filesystem call, and the line still
   )
 })
 
-/** A server on its own data directory, with an administrator signed in. */
 interface LoggedServer {
   dataDir: string
   logFile: string
@@ -96,7 +92,6 @@ async function signIn(baseUrl: string, setup: boolean): Promise<string> {
   return (response.headers.get('set-cookie') || '').split(';', 1)[0]
 }
 
-/** Starts a server on `dataDir` (a new one when not given) and signs in, setting the account up on a new one. */
 async function loggedServer(dataDir = mkdtempSync(join(tmpdir(), 'seadex-server-log-'))): Promise<LoggedServer> {
   const fresh = !existsSync(join(dataDir, 'auth.json'))
   const server = await startServer({ DATA_DIR: dataDir })
@@ -116,7 +111,6 @@ async function logs(
   return { status: response.status, tag, lines: ((await response.json()) as { lines: string[] }).lines }
 }
 
-/** Waits until the log file's last line matches `pattern`. */
 async function settled(logFile: string, pattern: RegExp): Promise<void> {
   await eventually(() => pattern.test(fileLines(logFile).at(-1) || ''), `the log file ends with ${pattern}`)
 }
@@ -129,7 +123,6 @@ test('a repeated log poll gets 304 from memory, and a new line changes the tag',
   assert.match(first.tag, /^W\/"[^"]+"$/)
   assert.deepEqual(first.lines, fileLines(app.logFile))
 
-  // The same bytes scribbled over in place: the file keeps its identity and size, so only a disk read could see it.
   const original = readFileSync(app.logFile)
   writeFileSync(app.logFile, Buffer.alloc(original.length, 'x'), { flag: 'r+' })
   const repeated = await logs(app, { 'If-None-Match': first.tag })
@@ -150,7 +143,6 @@ test('the log read returns the lines the file holds, after an outside change and
   await settled(app.logFile, /Administrator account created/)
   assert.deepEqual((await logs(app)).lines, fileLines(app.logFile))
 
-  // A read notices the change without blocking on the disk, so a read soon after it answers with what the file holds.
   writeFileSync(app.logFile, 'replaced first\nreplaced second\n')
   await eventually(
     async () => (await logs(app)).lines.join('\n') === 'replaced first\nreplaced second',
@@ -201,13 +193,8 @@ test(
   },
 )
 
-/** The built logging module, for scripts run in a process of their own. */
 const LOGGING_MODULE = JSON.stringify(pathToFileURL(join('dist', 'server', 'logging.js')).href)
 
-/**
- * Runs `script` as an ES module in a process of its own on `dataDir`, and resolves with its exit code and what it
- * printed. The script imports the logging module itself, so it can prepare the process before it loads.
- */
 async function runScript(dataDir: string, script: string): Promise<{ code: number; output: string }> {
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
     env: { ...process.env, DATA_DIR: dataDir },
@@ -223,7 +210,6 @@ async function runScript(dataDir: string, script: string): Promise<{ code: numbe
   return { code, output }
 }
 
-/** The numbers of the `line <n>` lines a log file holds, in order. */
 const lineNumbers = (file: string): number[] =>
   fileLines(file).flatMap(line => {
     const number = /\bline (\d+)$/.exec(line)?.[1]
@@ -251,8 +237,6 @@ setImmediate(() => { for (let index = 500; index < 1000; index += 1) log('INFO',
 test('the first log read while many lines wait to be written returns the newest lines', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'seadex-server-log-'))
   try {
-    // Lines already on disk, then more logged at once than the log keeps before it trims, all read before the writer
-    // has written them.
     const { code, output } = await runScript(
       dataDir,
       `import { readFile } from 'node:fs/promises'
@@ -320,7 +304,6 @@ test('a log read while the writer is idle makes no synchronous filesystem call',
     async () => (await readFile(LOG_FILE, 'utf8').catch(() => '')).trimEnd().endsWith(marker),
     'the line is on disk',
   )
-  // Seeded, and anything the app has not seen of the file noticed, before the read that is counted.
   for (let read = 0; read < 3; read += 1) {
     recentLog()
     await delay(20)

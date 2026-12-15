@@ -21,29 +21,14 @@ const INITIAL_STATUS: Status = {
   webhook_scan: { queued: false, due_at: null, sources: [] },
 }
 
-/**
- * A running scan publishes results after every title. The whole list is reloaded this often at most,
- * and once more when the scan ends; reloading it for every title would download the library hundreds of times.
- */
 const SCAN_RESULTS_REFRESH_MS = 10_000
 
-/** What a status read notes as it begins: its generation, and the result changes sent by then. */
 interface StatusAsked {
   generation: number
   changesBefore: number
   changing: boolean
 }
 
-/**
- * Server state the whole app reads: scan status (one subscriber of the status store, `status-store.ts`),
- * scan results (reloaded when their revision changes) and configuration. All three are asked for together on mount;
- * the results name their revision, so the first status read does not read them again. Every response is checked
- * against the request that is current when it arrives, so a slow answer never overwrites a newer one.
- *
- * A change the library makes to the results, such as marking release changes reviewed, goes through
- * `changeResults`: it shows at once and takes the revision the server answers with, so neither it nor the
- * next status poll reads the results again.
- */
 export function useLibraryData() {
   const [status, setStatus] = useState<Status>(INITIAL_STATUS)
   const [statusError, setStatusError] = useState('')
@@ -53,17 +38,14 @@ export function useLibraryData() {
   const [resultsError, setResultsError] = useState('')
   const [config, setConfig] = useState<Config | null>(null)
   const [configError, setConfigError] = useState('')
-  /** Finish time of a scan that completed while the app was open, until its banner is dismissed. */
   const [scanCompleted, setScanCompleted] = useState<string | null>(null)
   const [scanCancelledDismissed, setScanCancelledDismissed] = useState(false)
 
   const mounted = useRef(true)
   const pollGeneration = useRef(0)
   const resultsRequest = useRef(0)
-  /** The results read on its way, which a status poll waits for instead of reading the results again. */
   const pendingResults = useRef<Promise<void> | null>(null)
   const lastLoadedRevision = useRef<string | undefined>(undefined)
-  /** The results shown are of `revision`; the title manifests Release details read are kept for it alone. */
   const takeRevision = useCallback((revision: string | undefined) => {
     lastLoadedRevision.current = revision
     titleFiles.setRevision(revision)
@@ -72,7 +54,6 @@ export function useLibraryData() {
   const scanWasRunning = useRef(false)
   const statusInitialized = useRef(false)
   const lastSeenRun = useRef<string | null>(null)
-  /** The results shown, as last set: a change applied at once is undone only while nothing replaced it. */
   const shownResults = useRef<ResultItem[]>([])
   /**
    * Changes sent so far, and how many are not answered yet. A status read while a change was on its way may name the
@@ -119,15 +100,9 @@ export function useLibraryData() {
     [showResults, takeRevision],
   )
 
-  /**
-   * Takes the status one read or status event answered; false once it is no longer the current one. The status store
-   * hands it each status, one at a time: those that arrive while it reads the results wait, and only the latest is
-   * taken. The download and bulk-job stores and the free space take the status from the store themselves.
-   */
   const takeStatus = useCallback(
     async (polled: Status, { generation, changesBefore, changing }: StatusAsked): Promise<boolean> => {
       const current = () => mounted.current && generation === pollGeneration.current
-      // Kept out of the status the app shows, a download changing phase re-renders nothing that reads it.
       const { active_downloads: _activeDownloads, active_download_job_id: _activeJob, ...next } = polled
       if (!current()) return false
       const crossedChange = changing || changesSent.current !== changesBefore
@@ -140,10 +115,8 @@ export function useLibraryData() {
       scanWasRunning.current = next.running
       lastSeenRun.current = next.last_run
       statusInitialized.current = true
-      // A poll that reports nothing new keeps the status shown, so nothing that reads it re-renders.
       setStatus(shown => keepUnchangedStatus(shown, next))
       setStatusError('')
-      // Results still on their way, such as those asked for on mount, may already be of this revision.
       if (pendingResults.current) await pendingResults.current
       if (!current()) return false
       const resultsChanged =
@@ -155,14 +128,12 @@ export function useLibraryData() {
     [loadResults],
   )
 
-  /** Takes a failed status read, shown while no later read or event was asked for. */
   const statusFailed = useCallback((error: unknown, { generation }: StatusAsked): void => {
     console.error('Status poll failed:', error)
     if (!mounted.current || generation !== pollGeneration.current) return
     setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
   }, [])
 
-  /** Drops the pending poll and starts a fresh polling chain right away; while the event stream is connected, nothing. */
   const restartPolling = useCallback(() => restartStatus(), [])
 
   const loadConfig = useCallback(async () => {
@@ -180,9 +151,7 @@ export function useLibraryData() {
   useEffect(() => {
     mounted.current = true
     void loadConfig()
-    // The results do not wait for the status: they carry their revision, which the status poll compares.
     void loadResults()
-    // Each read is a generation of its own, so the answer of one a restart superseded changes nothing.
     const stopStatus = subscribeStatus<StatusAsked>({
       asking: () => ({
         generation: ++pollGeneration.current,
@@ -199,10 +168,6 @@ export function useLibraryData() {
     }
   }, [loadConfig, loadResults, takeStatus, statusFailed])
 
-  /**
-   * Asks the server for a scan of the library, or of the one title a library key names, and shows it as running
-   * at once. Rejects when the server refuses.
-   */
   const startScan = useCallback(
     async (libraryKey?: string) => {
       setScanCompleted(null)
@@ -221,13 +186,8 @@ export function useLibraryData() {
   }, [loadResults])
 
   /**
-   * Shows a change to the results at once and asks the server to make it. `patch` gives the shown results with the
-   * change made, keeping every result it does not touch, and `send` makes the same change on the server. When the
-   * server made it to the results shown (its answer's revision before the change is the one they were read at), the
-   * revision after becomes theirs, so the next status poll does not read them again. When the results moved in other
-   * ways meanwhile (a scan is running, something else changed them, or they were read while the change was on its
-   * way), they are read again instead. When the server refuses, the change is taken back (or the results read again
-   * if something replaced them since) and the error rejects.
+   * Shown at once. If the server made the change to the very revision shown, the new revision is adopted without a
+   * read; otherwise the results are read again. A refused change is taken back.
    */
   const changeResults = useCallback(
     async <T extends ResultsMutation>(
@@ -271,13 +231,11 @@ export function useLibraryData() {
   }, [cancelled])
 
   const applySavedConfig = useCallback((saved: Config) => {
-    // Saved clients, categories or download mode may name other destinations, so free space is read again.
     downloadSpace.invalidate()
     setDateTimeFormat(saved.datetime_format)
     setConfig(saved)
   }, [])
 
-  /** Empties the shown results after the server cleared its scanned data. */
   const clearResults = useCallback(() => {
     resultsRequest.current += 1
     takeRevision(undefined)
@@ -292,7 +250,6 @@ export function useLibraryData() {
     setScanCompleted(null)
   }, [showResults, takeRevision])
 
-  // Every callback keeps its identity across polls, so the memoized pages and cards they reach do not re-render.
   return {
     status,
     statusError,

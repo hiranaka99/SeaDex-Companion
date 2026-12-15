@@ -46,7 +46,6 @@ interface Fixture {
   amenzb?: () => Response | Promise<Response>
 }
 
-/** How the runtime in use reaches the hash indexers; set by `router`. */
 let routed: typeof fetch = async input => {
   throw new Error(`unexpected provider request: ${String(input)}`)
 }
@@ -68,7 +67,6 @@ function router(fixture: Fixture): { calls: string[] } {
 
 let usenet: TestUsenetRuntime | undefined
 
-/** A fresh runtime on empty data paths that asks the hash indexers through `router`. */
 function freshRuntime(): TestUsenetRuntime {
   usenet?.close()
   usenet = testUsenetRuntime(undefined, { fetch: (input, init) => routed(input, init) })
@@ -147,7 +145,7 @@ test('successful lookups are cached for the life of the runtime', async () => {
 test('any provider failure keeps the hash lookup_failed instead of claiming no match', async () => {
   isolation()
   router({
-    animetosho: () => new Response('gone', { status: 404 }), // definitive no_match from animetosho
+    animetosho: () => new Response('gone', { status: 404 }),
     amenzb: () => new Response('boom', { status: 503 }),
   })
   try {
@@ -453,7 +451,6 @@ test('a job that fails, times out or is cancelled always frees its slot', async 
       work,
       outcome: settled => {
         recorded.push(settled.ok ? settled.value : 'error')
-        // Not a transient code: three failures in a row would pause the channel.
         return settled.ok ? { kind: 'no_match' } : { kind: 'failed', code: 'invalid_response' }
       },
     }).result
@@ -519,7 +516,6 @@ test('a queued background job promoted through its handle takes the slot reserve
   second.handle.promote()
   await second.started
   assert.equal(third.startedAt(), 0, 'promoting one job promotes no other')
-  // Promoting a job that already runs changes nothing.
   second.handle.promote()
   await second.finish()
   assert.equal(third.startedAt(), 0, 'the freed slot stays reserved while background work holds the other')
@@ -565,10 +561,6 @@ test('invalidation cancels active and queued work without leaking global permits
 
 const RATE_LIMITED = { kind: 'failed', code: 'rate_limited' } as const
 
-/**
- * Schedules `count` jobs that answer at once on one channel and moves the fake clock until they all ran.
- * Returns when each started, relative to the first.
- */
 async function burst(
   t: TestContext,
   scheduler: LookupScheduler,
@@ -771,7 +763,6 @@ test('scheduler instances share no capacity: lookups that never finish on one le
     foregroundMinIntervalMs: 0,
     backgroundMinIntervalMs: 0,
   })
-  // Three background searches and a foreground one that never finish.
   const stuck = [true, true, true, false].map(background => holdJob(searches, 'prowlarr:7', { background }))
   await nextTurn()
   assert.deepEqual(

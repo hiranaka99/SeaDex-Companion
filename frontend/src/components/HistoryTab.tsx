@@ -33,14 +33,10 @@ import { useAddressFilters } from '../useAddressFilters'
 interface Props {
   active: boolean
   results: ResultItem[]
-  /** True until the library results have loaded once. */
   resultsLoading: boolean
   resultsError: string
-  /** When the last scan finished, as the status reports it; the shown history is read again once it changes. */
   lastRun: string | null
-  /** A scan is running: the history is read again once it ends. */
   scanRunning: boolean
-  /** A scan or bulk download is already running. */
   scanDisabled: boolean
   onScan: () => void
   onOpenResult: (key: string) => void
@@ -52,7 +48,6 @@ const SCAN_VIEWS: ScanView[] = ['all', 'changes', 'attention']
 
 const SCAN_PAGE = 10
 const SEEN_KEY = 'seadex-history-seen'
-/** One hidden description shared by every title link, so screen readers hear where a title leads. */
 const OPEN_HINT_ID = 'history-open-hint'
 const summaryTone: Record<string, string> = {
   regression: 'text-bad',
@@ -62,7 +57,6 @@ const summaryTone: Record<string, string> = {
   new: 'text-sky',
   removed: 'text-muted',
 }
-/** Header totals open the library with the matching filter; "uncovered" is counted with "missing" there. */
 const totalFilters: Record<string, LibraryFilterRequest> = {
   upgrade: { statusFilter: 'upgrade' },
   best: { statusFilter: 'best' },
@@ -76,7 +70,6 @@ const needsAttention = (scan: ScanHistoryEntry) =>
   Boolean(scan.error) ||
   (scan.outcome !== undefined && scan.outcome !== 'success') ||
   Object.keys(scan.source_errors || {}).length > 0
-/** A scan worth only one line: it finished cleanly and at most updated release details. */
 const isQuiet = (scan: ScanHistoryEntry) =>
   !needsAttention(scan) && scan.changes.every(change => change.type === 'changed')
 const triggerLabel = (scan: ScanHistoryEntry) =>
@@ -92,7 +85,6 @@ const triggerLabel = (scan: ScanHistoryEntry) =>
 const durationText = (scan: ScanHistoryEntry) =>
   scan.duration_seconds !== undefined && scan.duration_seconds >= 0.1 ? scan.duration_seconds.toFixed(1) + 's' : null
 
-/** The last scan seen here is a convenience: a browser that blocks storage simply summarizes the latest scan. */
 function readSeen(): string | null {
   try {
     return localStorage.getItem(SEEN_KEY)
@@ -107,7 +99,6 @@ function saveSeen(id: string): void {
     // ignore storage errors
   }
 }
-/** Filters live after "?" in the page hash, so a filtered view survives a reload and can be bookmarked. */
 function readHashFilters(): URLSearchParams {
   const [page, query = ''] = window.location.hash.slice(1).split('?')
   return new URLSearchParams(page === 'history' ? query : '')
@@ -134,26 +125,21 @@ interface ScanEntry {
   scan: ScanHistoryEntry
   changes: ScanHistoryChange[]
 }
-/** A scan with its times worked out once for the page, so its card renders only when the scan itself changes. */
 interface TimedEntry {
   entry: ScanEntry
   time: string
   age: string | null
-  /** The full date and time, in the configured format. */
   stamp: string
 }
 type CurrentResult = (change: ScanHistoryChange) => ResultItem | undefined
 interface Library {
-  /** The library results have loaded, so a missing title is really missing. */
   known: boolean
   currentResult: CurrentResult
   onOpenResult: (key: string) => void
 }
-/** The library result a change's title links to: its current result, or none for a title the scan removed. */
 const linkedResult = (change: ScanHistoryChange, current: ResultItem | undefined) =>
   change.type === 'removed' ? undefined : current
 
-/** The source a change belongs to, named as the library names its current result's source. */
 const sourceName = (change: ScanHistoryChange, result: ResultItem | undefined) =>
   result ? sourceNameOf(result) : change.arr
 
@@ -168,7 +154,6 @@ function SeasonTag({ change }: { change: ScanHistoryChange }) {
   )
 }
 
-/** A change's title, linked to its current library result (resolved once by the row) when there is one. */
 function TitleLink({
   change,
   result,
@@ -197,7 +182,6 @@ function TitleLink({
   )
 }
 
-/** A status as `historyStatus` reads it: a season-status kind, or a string history does not know and shows bare. */
 function StatusMark({ saved, label, strong }: { saved: string; label: string; strong: boolean }) {
   const kind = savedHistoryStatus(saved)
   const glyph = kind && STATUS_PRESENTATION[kind]
@@ -236,7 +220,6 @@ function StatusLine({ change }: { change: ScanHistoryChange }) {
   )
 }
 
-/** A row's layout is skipped while it is off screen; it keeps its last measured height meanwhile. */
 const offscreenRow = '[content-visibility:auto] [contain-intrinsic-size:auto_4rem]'
 
 const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHistoryChange; library: Library }) {
@@ -286,7 +269,6 @@ const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHis
   )
 })
 
-/** A folded run of library additions or removals; its titles mount only once it is opened. */
 const ChangeGroupRow = memo(function ChangeGroupRow({
   row,
   library,
@@ -337,7 +319,6 @@ interface ChangeListProps {
   library: Library
 }
 
-/** An expanded scan: its changes in sections by type, each introduced by a heading the summary counts jump to. */
 function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: ChangeListProps) {
   const counts = useMemo(
     () => new Map(summarizeChanges(entry.changes).map(item => [item.type, item.count])),
@@ -400,7 +381,6 @@ interface ScanProblemProps {
   onOpenLog: () => void
 }
 
-/** Says what a failed, cancelled or partial scan means for the library, and what to do next. */
 function ScanProblem({ scan, outcome, latest, scanDisabled, onScan, onOpenLog }: ScanProblemProps) {
   const sourceErrors = Object.entries(scan.source_errors || {})
   const cancelled = outcome === 'cancelled'
@@ -467,7 +447,6 @@ function ScanProblem({ scan, outcome, latest, scanDisabled, onScan, onOpenLog }:
 
 interface CardProps {
   entry: ScanEntry
-  /** The scan's time of day, its age today, and its full date and time, worked out by the page. */
   time: string
   age: string | null
   stamp: string
@@ -476,7 +455,6 @@ interface CardProps {
   limit: number
   narrowed: boolean
   onToggle: (scanId: string, open: boolean) => void
-  /** Shows at least this many of the scan's rows. */
   onShowRows: (scanId: string, limit: number) => void
   library: Library
   scanDisabled: boolean
@@ -484,7 +462,6 @@ interface CardProps {
   onOpenLog: () => void
 }
 
-/** A scan's card. It renders again only when its own props change, not when the search or another scan does. */
 const ScanCard = memo(function ScanCard({
   entry,
   time,
@@ -527,7 +504,6 @@ const ScanCard = memo(function ScanCard({
       setJumpTo(null)
       return
     }
-    // The section is past the rows shown: show the rows before it and one page of it.
     const next = summaryJumpLimit(rows, jumpTo, limit)
     if (next > limit) onShowRows(scan.id, next)
     else setJumpTo(null)
@@ -656,7 +632,6 @@ function ScanTitle({
   )
 }
 
-/** A clean scan that at most updated release details, as one line; a run of them shares one frame. */
 const QuietScan = memo(function QuietScan({
   entry,
   time,
@@ -741,7 +716,6 @@ interface VisitSummaryProps {
   onOpenLibrary: (filter: LibraryFilterRequest) => void
 }
 
-/** The page's answer first: what needs doing since the reader last looked, before the scan-by-scan log. */
 const VisitSummary = memo(function VisitSummary({
   scans,
   seenId,
@@ -751,7 +725,6 @@ const VisitSummary = memo(function VisitSummary({
   onShowAttention,
   onOpenLibrary,
 }: VisitSummaryProps) {
-  // Once the library has loaded, the digest keeps only what is still true of it.
   const currentResult = library.known ? library.currentResult : undefined
   const digest = useMemo(() => visitDigest(scans, seenId, currentResult), [scans, seenId, currentResult])
   const upgradeCount = useMemo(() => upgradeSeasonCount(results), [results])
@@ -902,7 +875,6 @@ function HistoryTab({
   const initialFilters = useMemo(readHashFilters, [])
   const [scans, setScans] = useState<ScanHistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
-  /** The history has been read once, so a later read refreshes what is shown instead of replacing a placeholder. */
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [announcement, setAnnouncement] = useState('')
@@ -922,16 +894,13 @@ function HistoryTab({
   const [scanLimit, setScanLimit] = useState(SCAN_PAGE)
   const [seenId] = useState(readSeen)
   const request = useRef(0)
-  // What the shown history was read after: the last finished scan the status reported then (undefined until a read
-  // succeeds), and whether a scan has been seen running since. A scan that failed or was cancelled is recorded in the
-  // history without a new finish time, so the running flag catches those.
+  // A scan that failed or was cancelled is recorded without a new finish time, so the running flag catches those.
   const readAfterRun = useRef<string | null | undefined>(undefined)
   const scanSinceRead = useRef(false)
   const scanNow = useRef({ lastRun, scanRunning })
   useEffect(() => {
     scanNow.current = { lastRun, scanRunning }
     if (scanRunning) scanSinceRead.current = true
-    // The status arrives after the page opens; a history read before it already covers the scans it reports.
     if (readAfterRun.current === null && !scanSinceRead.current) readAfterRun.current = lastRun
   }, [lastRun, scanRunning])
   const load = useCallback(async () => {
@@ -944,7 +913,6 @@ function HistoryTab({
       if (current === request.current) {
         setScans(response.scans || [])
         setError('')
-        // The first load is announced by the page itself; a refresh changes nothing visible but the list.
         if (readAfterRun.current !== undefined) setAnnouncement('Scan history updated')
         readAfterRun.current = scan.lastRun
         scanSinceRead.current = scan.scanRunning
@@ -957,8 +925,6 @@ function HistoryTab({
       if (current === request.current) setLoading(false)
     }
   }, [])
-  // Opening the page shows what was read before at once, and reads the history again only when it has not been read
-  // yet or a scan has finished since; while the page is open, a scan finishing reads it again too.
   useEffect(() => {
     if (!active) return
     const readRun = readAfterRun.current
@@ -976,11 +942,9 @@ function HistoryTab({
   useEffect(() => {
     if (active && scans[0]) saveSeen(scans[0].id)
   }, [active, scans])
-  // Filters reach the address at once; typed search reaches it once typing pauses.
   const hashFilters = useMemo(() => ({ query, changeType, source, scanView }), [query, changeType, source, scanView])
   useAddressFilters(active, hashFilters, 'query', writeHashFilters)
 
-  // Until the results load, no title can be said to be missing from the library.
   const libraryKnown = !resultsLoading && (results.length > 0 || !resultsError)
   const currentResult = useMemo(() => currentResultLookup(results), [results])
   const library = useMemo<Library>(
@@ -988,7 +952,6 @@ function HistoryTab({
     [currentResult, libraryKnown, onOpenResult],
   )
 
-  // The search box echoes each keystroke at once; the scans follow the search when the browser has time for them.
   const filterQuery = useDeferredValue(query)
   const matchesQuery = useMemo(() => historyQueryMatcher(filterQuery), [filterQuery])
   const changeFilterActive = Boolean(matchesQuery || changeType || source)
@@ -1002,7 +965,6 @@ function HistoryTab({
       ].sort((left, right) => left.localeCompare(right)),
     [scans, currentResult],
   )
-  // A scan whose matching changes are the same as before keeps its entry, so its card does not render again.
   const previousEntries = useRef(new Map<string, ScanEntry>())
   const filtered = useMemo<ScanEntry[]>(() => {
     const previous = previousEntries.current
@@ -1371,5 +1333,4 @@ function HistoryTab({
   )
 }
 
-/** Re-renders only when its props change, not whenever the app shell around it does. */
 export default memo(HistoryTab)

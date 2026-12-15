@@ -20,7 +20,6 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [showConfirmation, setShowConfirmation] = useState(false)
   const id = useId()
   const mismatch = error === 'Passwords do not match'
-  // Phones never mount the gallery, so they download no artwork at all.
   const wide = useMediaQuery(AUTH_GALLERY_MEDIA)
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {

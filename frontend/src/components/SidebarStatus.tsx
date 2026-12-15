@@ -20,7 +20,6 @@ interface Props {
   onExpand: () => void
 }
 
-/** Compact scan, bulk operation, and background Usenet status for the desktop sidebar. */
 export default function SidebarStatus({
   status,
   scanCompleted,
@@ -39,7 +38,6 @@ export default function SidebarStatus({
   const scanVisible = isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)
   const usenet = status.usenet_prefetch
   const usenetVisible = Boolean(usenet?.running)
-  /** The hash lookups, then the Prowlarr search that follows them. */
   const sweep = usenet ? sweepProgress(usenet) : null
   if (!scanVisible && !bulk && !usenetVisible) return null
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0

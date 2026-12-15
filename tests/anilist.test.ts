@@ -25,7 +25,6 @@ function media(id: number, sequels: number[] = [], extra: JsonObject = {}): Json
   }
 }
 
-/** A title whose one season is matched by hand to these AniList entries: warming it loads their metadata. */
 function manualMatch(ids: number[]): AniListTitleRequest[] {
   return [{ title: 'Manual', manualSeasons: new Map([[1, ids]]) }]
 }
@@ -75,7 +74,6 @@ test('HTTP and GraphQL not-found responses are empty search results without retr
   assert.deepEqual(await gql404.search('Missing'), [])
   assert.equal(gql404Calls, 1)
 
-  // Missing manual IDs resolve to unmatched season entries without failing, while real errors fail after 6 attempts.
   let batchCalls = 0
   const missingRuntime = createAniList({
     now: () => 10_000,
@@ -98,7 +96,6 @@ test('HTTP and GraphQL not-found responses are empty search results without retr
   assert.equal(resolved.matches.get(1)?.entry?.id, 1)
   assert.equal(resolved.matches.get(2)?.entry, null)
   assert.equal(batchCalls, 2)
-  // Negative cache prevents re-querying omitted ID 404 for 24h.
   await missingRuntime.warm(manualMatch([404]))
   assert.equal(batchCalls, 2)
 
@@ -203,7 +200,6 @@ test('queued scan cancellation is immediate, cannot reorder the queue, and stops
   await Promise.all([first, third])
   assert.equal(calls, 2, 'The cancelled queued request never reaches AniList')
 
-  // Multi-batch warm cancellation stops before committing fetched entries or starting the next batch.
   const batchController = new AbortController()
   let batchCalls = 0
   const batchRuntime = createAniList({
@@ -271,7 +267,6 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   )
   assert.equal(batches.length, 2, 'Manual matches reuse warmed metadata')
 
-  // Separate runtime verifies overlapping chain traversal order and sharing between chains and manual overrides.
   const chainBatches: number[][] = []
   const chained = createAniList({
     now: () => 1_000_000,
@@ -303,10 +298,6 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   assert.equal(chainBatches.length, 3, 'Overlapping chains and overrides make no duplicate requests')
 })
 
-/**
- * Three automatically matched titles and one manual override, each with its own sequel chain, and a title whose
- * season 1 is matched by hand while its season 2 is matched automatically.
- */
 function sequelLibrary() {
   const titleIds: Record<string, number> = { 'Show A': 100, 'Show B': 200, 'Show C': 300, 'Half Manual': 600 }
   const sequels: Record<number, number[]> = { 100: [101], 101: [102], 200: [201], 500: [501], 600: [601] }
@@ -353,7 +344,6 @@ test('a title resolved after the warm-up needs no paced lookup, and warming shar
     { chain: [[600], [601]], manual: [[700, 701]] },
   ]
 
-  // Title by title, every sequel costs its own request.
   const unwarmed = sequelLibrary()
   const perTitle = createAniList({ now: () => 1_000_000, sleep: async () => {}, fetch: unwarmed.fetch })
   assert.deepEqual(await unwarmed.resolveAll(perTitle), expected)
@@ -382,7 +372,6 @@ test('a title resolved after the warm-up needs no paced lookup, and warming shar
 })
 
 test('warming refreshes recent chains that miss a newly required season in shared batches', async () => {
-  // Three titles and an override, each cached as a one-season chain; then Sonarr adds season 2 to three of them.
   const titleIds: Record<string, number> = { 'Show A': 100, 'Show B': 200, 'Show C': 300 }
   const sequels: Record<number, number[]> = {}
   const requests: Array<string | number[]> = []
@@ -446,7 +435,6 @@ test('warming searches an unmatched title once, caches an omitted sequel as miss
       const ids = variables.ids as number[]
       requests.push(ids)
       if (failBatches) return new Response('Unavailable', { status: 503 })
-      // AniList omits sequel 2, as it does for an entry it no longer lists.
       return Response.json({
         data: { Page: { media: ids.filter(id => id !== 2).map(id => media(id, id === 1 ? [2] : [])) } },
       })
@@ -619,7 +607,6 @@ test('a split season is searched under the AniList titles of every part, in layo
     ],
   })
   assert.deepEqual(searchTitles(split), ['Local Name', 'Romaji 10', 'Anime 10', 'Romaji 11', 'Anime 11'])
-  // A season without its parts' entries recorded is searched under its own entry.
   assert.deepEqual(searchTitles(seasonResult({ title: 'Local Name', season: 1, anilist_id: 11 })), [
     'Local Name',
     'Romaji 11',
@@ -637,7 +624,6 @@ test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches on
     sleep: async () => {},
   })
 
-  // Seed legacy on-disk format: OVA lookup without `format`, TV lookup without `format`, and expired chain.
   writeFileSync(
     env.cacheFile,
     JSON.stringify({
@@ -684,7 +670,6 @@ test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches on
   const fallback = await upgraded.resolveTitle({ title: 'FailedCheck', requiredSeasons: [1] })
   assert.equal(fallback.groupId, 1, 'Failed OVA recheck keeps the earlier cached match')
 
-  // Corrupt JSON on disk is detected before any read and repaired on clear().
   writeFileSync(env.cacheFile, '{broken json')
   const corrupt = env.restart()
   assert.deepEqual(corrupt.cacheInfo(), { entries: 0, valid: false })
@@ -725,7 +710,6 @@ test('offlineMedia resolves chains without network calls and matches titles dete
 
 test('library posters keep the large AniList cover and the manual-match search shows medium thumbnails', async () => {
   const sizes = ['medium', 'large', 'extraLarge']
-  // Like AniList, the fake answers only the cover sizes a query asks for.
   const runtime = createAniList({
     now: () => 1_000_000,
     sleep: async () => {},
@@ -841,7 +825,6 @@ function manualDelay(start = 10_000) {
       clock += ms
     },
     sleep: (delay: number) => new Promise<void>(resolve => waiting.push({ delay, resolve })),
-    /** Lets the oldest pending delay run out, moving the clock on by it; returns its length. */
     async elapse(): Promise<number> {
       await new Promise(resolve => setImmediate(resolve))
       const next = waiting.shift()
@@ -884,7 +867,6 @@ test('after a 429, interactive searches wait out Retry-After behind the paced qu
   ])
 })
 
-/** A clock whose sleeps run out in time order, so waits that overlap end when they would. */
 function timeline(start = 10_000) {
   let clock = start
   const timers: Array<{ at: number; resolve: () => void }> = []
@@ -895,7 +877,6 @@ function timeline(start = 10_000) {
     now: () => clock,
     sleep: (delay: number) => new Promise<void>(resolve => timers.push({ at: clock + delay, resolve })),
     settle,
-    /** Lets every wait run out, earliest first, until nothing is waiting. */
     async run(): Promise<void> {
       for (await settle(); timers.length; await settle()) {
         timers.sort((a, b) => a.at - b.at)
@@ -957,7 +938,6 @@ test('a 429 that arrives while a queued request waits out its pacing holds that 
     ['batch', 10_000],
     ['search', 10_000],
     ['batch', 16_000],
-    // Behind the batch, and with quota left once the backoff is over, the search need not wait out the pacing.
     ['search', 16_000],
   ])
 })
@@ -1050,8 +1030,8 @@ test('the search cache holds 100 searches and forgets the least recently used fi
   const { runtime, searched } = searchFixture(clock)
 
   for (let index = 0; index < 100; index++) await runtime.search(`Title ${index}`)
-  await runtime.search('Title 0') // used again, so Title 1 is now the least recently used
-  await runtime.search('Title 100') // the 101st search evicts Title 1
+  await runtime.search('Title 0')
+  await runtime.search('Title 100')
   searched.length = 0
 
   await runtime.search('Title 0')

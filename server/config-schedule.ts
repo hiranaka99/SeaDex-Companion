@@ -11,7 +11,6 @@ export const DEFAULT_SCAN_SCHEDULE: Config['scan_schedule'] = {
   missed_run: 'run_once',
 }
 
-/** Validates a submitted or stored schedule; `legacyMinutes` is the single interval older versions saved. */
 export function normalizeScanSchedule(value: unknown, legacyMinutes?: number): Config['scan_schedule'] {
   const source = value && typeof value === 'object' ? (value as JsonObject) : {}
   const mode = source.mode === 'daily' || source.mode === 'weekly' ? source.mode : 'interval'

@@ -51,7 +51,6 @@ const cached = name => new URL(name, CACHE)
 const readCached = name => JSON.parse(readFileSync(cached(name), 'utf8'))
 const writeCached = (name, value) => writeFileSync(cached(name), JSON.stringify(value))
 
-// The sources, downloaded once and kept until --refresh.
 const fresh = name => !values.refresh && existsSync(cached(name))
 const items = fresh('catalog.json') ? readCached('catalog.json') : await fetchCatalog(progress)
 writeCached('catalog.json', items)
@@ -74,7 +73,6 @@ const byTvdb = new Map()
 for (const entry of fribb)
   if (entry.anilist_id && entry.tvdb_id && media[entry.anilist_id])
     byTvdb.set(entry.tvdb_id, [...(byTvdb.get(entry.tvdb_id) || []), entry])
-// The series with a seasonal entry SeaDex lists.
 const series = [...byTvdb]
   .filter(([id, entries]) => (!only.size || only.has(id)) && entries.some(entry => isListedSeason(entry.anilist_id)))
   .map(([id]) => id)
@@ -120,7 +118,6 @@ for (const tvdbId of series) {
   if (!show) continue
   const mapped = byTvdb.get(tvdbId)
   const seasonal = mapped.filter(entry => SEASONAL.has(media[entry.anilist_id].format))
-  // The entry a title look-up finds, as the scan picks it.
   const base = pickAniListSearchResult(
     mapped.map(entry => media[entry.anilist_id]),
     show.title,
@@ -150,7 +147,6 @@ for (const tvdbId of series) {
   const at = `${show.title} (TVDB ${tvdbId})`
   for (const violation of violations) findings.violations.push(`${at} ${violation}`)
 
-  // Each season's AniList entries, against Fribb's list where it says which entries a season holds.
   for (const result of results) {
     counts.seasons++
     const got = isUnmatched(result) ? [] : seasonAnilistIds(result)
@@ -159,7 +155,6 @@ for (const tvdbId of series) {
       .filter(entry => entry.season?.tvdb === result.season)
       .sort((left, right) => (left.episode_offset?.tvdb || 0) - (right.episode_offset?.tvdb || 0))
       .map(entry => entry.anilist_id)
-    // An entry Fribb gives no TVDB season spans the series, as a split season's does.
     const spanning = seasonal.filter(entry => entry.season?.tvdb === undefined).map(entry => entry.anilist_id)
     if (!expected.length || ![...got, ...expected].some(id => listedIds.has(id))) continue
     counts.checkedSeasons++
@@ -175,7 +170,6 @@ for (const tvdbId of series) {
     else counts.agreeing++
   }
 
-  // What each part takes of each release its entry lists, read as the assessment reads it.
   const layout = layoutSeasons({ item, chain: replayed })
   const titleScope = scopeTitle({ item, catalog, episodes: layout.episodes, seasons: layout.seasons })
   const listedFor = new Map()
@@ -190,7 +184,6 @@ for (const tvdbId of series) {
         listedFor.set(candidate, { ...seen, listed: seen.listed || Boolean(scope), places: [...seen.places, place] })
         if (!scope) return
         counts.listed++
-        // A torrent by its info hash, a private-tracker copy by its file list.
         const hash = candidate.info_hashes.find(found => /^[0-9a-f]{40}$/i.test(found))
         const source = hash?.slice(0, 8) || candidate.private_sources?.[0]?.id.slice(6, 14) || ''
         const key = `${tvdbId} ${place} ${part.id} ${candidate.releaseGroup} (${candidate.tracker}) ${source}`
@@ -246,7 +239,6 @@ console.log(`${total('misfit')} listed releases that do not fit the episode orde
 console.log(`${total('unlisted')} releases with episodes that no season of their title lists`)
 console.log(`${total('whole')} releases taken whole although their episodes can be read`)
 
-// The listing, and what moved since the last run.
 const text = `${listing.sort().join('\n')}\n`
 const last = cached('listing.txt')
 const previous = existsSync(last) ? readFileSync(last, 'utf8') : null

@@ -42,7 +42,6 @@ import { errorMessage } from '../shared/errors.js'
 
 export { OwnershipError }
 
-/** The saved facts about a record, before anything a client says about it. */
 function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
   return {
     record_id: record.id,
@@ -74,10 +73,8 @@ function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
 
 const IMPORT_ATTENTION_MS = 14 * 24 * 60 * 60_000
 
-/** Import follow-through of a record, naming the Sonarr or Radarr instance that should import it. */
 function importView(config: Config, record: OwnedDownloadRecord): DownloadImport | undefined {
   if (!record.import) return undefined
-  // An import nobody resolved for two weeks is no longer checked by scans, so it stops asking for attention.
   const since = Date.parse(record.import.completed_at || record.import.since)
   if (
     record.import.state !== 'waiting' &&
@@ -98,7 +95,6 @@ function importView(config: Config, record: OwnedDownloadRecord): DownloadImport
   }
 }
 
-/** Unconfirmed submissions can only be removed from tracking; the client itself is never touched. */
 const UNCONFIRMED_CAPABILITIES: DownloadCapabilities = {
   pause: false,
   resume: false,
@@ -130,7 +126,6 @@ function absentView(
   readComplete: boolean,
 ): DownloadProgress {
   const view = baseProgress(record)
-  // Only a fresh complete read can establish absence and expose ledger-only removal.
   if (!readComplete)
     return {
       ...view,
@@ -145,11 +140,6 @@ function absentView(
   }
 }
 
-/**
- * A finished download the client no longer holds. Sonarr and Radarr remove what they imported, and people
- * clear torrents after a manual import, so this is the normal end of a download rather than a problem.
- * Only the tracking entry can be cleared; whether the files reached the library is told by the import state.
- */
 function handedOffView(record: OwnedDownloadRecord): DownloadProgress {
   const view = baseProgress(record)
   return {
@@ -163,7 +153,6 @@ function handedOffView(record: OwnedDownloadRecord): DownloadProgress {
   }
 }
 
-/** True once a client read saw the download finish, or its import follow-through started. */
 function hasFinished(record: OwnedDownloadRecord): boolean {
   return (
     record.last_phase === 'complete' ||
@@ -172,7 +161,6 @@ function hasFinished(record: OwnedDownloadRecord): boolean {
   )
 }
 
-/** A finished download that left the client needs no more tracking once its import is settled or never followed. */
 function nothingLeftToFollow(config: Config, record: OwnedDownloadRecord): boolean {
   return !record.import || record.import.state === 'imported' || !importView(config, record)
 }
@@ -194,7 +182,6 @@ function liveView(record: OwnedDownloadRecord, job: LiveJob): DownloadProgress {
   return view
 }
 
-/** The view with its import follow-through, read from the record as saved now. */
 function withImport(config: Config, view: DownloadProgress): DownloadProgress {
   const tracked = findDownloadRecord(view.record_id)
   const state = tracked && importView(config, tracked)
@@ -202,20 +189,14 @@ function withImport(config: Config, view: DownloadProgress): DownloadProgress {
   return view
 }
 
-/** An accepted download is given time to appear in the client before an absence is treated as meaningful. */
 const UNOBSERVED_GRACE_MS = 10 * 60_000
 
-/** True for an accepted record that no client read has ever confirmed and that is past the grace period. */
 function isStaleUnobserved(record: OwnedDownloadRecord): boolean {
   if (record.last_phase || record.state !== 'accepted') return false
   const added = Date.parse(record.added_at)
   return Number.isFinite(added) && Date.now() - added > UNOBSERVED_GRACE_MS
 }
 
-/**
- * The downloads still on their way, read from the ledger alone so a status poll never asks the clients. A sent
- * download no read has seen yet counts while it is given time to appear; after that only a read can tell.
- */
 export function activeDownloads(): ActiveDownloads {
   let count = 0
   for (const record of downloadRecords())
@@ -226,21 +207,15 @@ export function activeDownloads(): ActiveDownloads {
 
 interface ProgressRead {
   progress: AllDownloadProgress
-  /** Live client jobs by record ID, for the controls that follow a read. */
   live: Map<string, LiveJob>
 }
 
-/** What one client read says about that client's records. */
 interface ClientRead {
   downloads: Record<string, DownloadProgress>
   live: Map<string, LiveJob>
   complete: boolean
 }
 
-/**
- * Reads one client once and projects each of its records onto the progress view. The phase changes and
- * hand-offs it sees are staged on the pass's ledger batch.
- */
 async function readClient(
   config: Config,
   client: DownloadClientAdapter,
@@ -263,7 +238,6 @@ async function readClient(
       log('WARNING', `${client.label} progress read failed: ${errorMessage(error)}`)
     }
   }
-  // Records bound to another endpoint are reported and never controlled.
   for (const record of records) {
     if (!isBound(record))
       downloads[record.id] =
@@ -292,14 +266,11 @@ async function readClient(
         ? { ...baseProgress(record), error: client.notControllable }
         : absentView(record, client, false)
     } else if (clientState.complete && hasFinished(record)) {
-      // Removed after finishing, usually by Sonarr or Radarr once imported. The client and the files are untouched.
       if (nothingLeftToFollow(config, record)) {
         batch.markRemoved(record.id)
         handedOff++
       } else downloads[record.id] = handedOffView(record)
     } else if (clientState.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
-      // Carried over from the pre-ledger torrent list, or sent long ago: the client never held it while we watched,
-      // so there is nothing to warn about. Only our tracking entry is dropped; the client and its files are untouched.
       batch.markRemoved(record.id)
       retired++
     } else downloads[record.id] = absentView(record, client, clientState.complete)
@@ -317,15 +288,6 @@ async function readClient(
   return { downloads, live, complete: clientState.complete }
 }
 
-/**
- * Record-keyed live state for every app-owned acquisition. Reads each configured
- * client once per call, all of them at once, and reports them in client order
- * (torrents first) whichever answers first; endpoint-mismatched records are reported
- * unbound and are never controlled, and failed reads preserve the persisted last-known phase.
- * The phase changes and hand-offs of the pass are written to the ledger together, once.
- * `queueOnly` reads only the clients holding these records, and only their working queues
- * where a client can read those alone, for the pause and resume that apply there.
- */
 async function readDownloadProgress(
   config: Config,
   records: readonly OwnedDownloadRecord[],
@@ -348,7 +310,6 @@ async function readDownloadProgress(
     if (!read.complete && !queueOnly) unavailable.push(client.client)
   }
   batch.commit()
-  // Read last, so a download seen finishing in this pass already reports that it awaits import.
   for (const view of Object.values(downloads)) withImport(config, view)
   return {
     progress: { ok: true, downloads, ...(unavailable.length ? { unavailable_clients: unavailable } : {}) },
@@ -356,7 +317,6 @@ async function readDownloadProgress(
   }
 }
 
-/** Every download's progress, with the ledger revision the read left behind. */
 export async function collectDownloadProgress(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {
   const { progress } = await readDownloadProgress(config, downloadRecords(), clients)
   return { ...progress, revision: ledgerRevision() }
@@ -367,7 +327,6 @@ export async function listCancelable(config: Config, clients: DownloadClients): 
   return { ok: true, items: cancelableDownloads(Object.values(progress.downloads), currentResults().results) }
 }
 
-/** Throws when the download cannot be removed in the state the fresh read found it in. */
 function assertRemovable(record: OwnedDownloadRecord, view: DownloadProgress): void {
   if (record.state === 'acceptance_unknown')
     throw new OwnershipError('Submission status is unknown; check the download client before removing this record.')
@@ -375,10 +334,6 @@ function assertRemovable(record: OwnedDownloadRecord, view: DownloadProgress): v
     throw new OwnershipError(view.error || 'This download cannot be removed in its current state.')
 }
 
-/**
- * Removes jobs from one client, all at once when it can, else one at a time. Reports how each removal ended,
- * in order, and never rejects.
- */
 async function removeJobs(client: DownloadClientAdapter, removals: JobRemoval[]): Promise<RemovalOutcome[]> {
   if (!removals.length) return []
   if (client.removeMany) {
@@ -400,19 +355,12 @@ async function removeJobs(client: DownloadClientAdapter, removals: JobRemoval[])
   return outcomes
 }
 
-/** One download to remove: its record, the fresh view that found it removable, and its client job if one is held. */
 interface Removal {
   record: OwnedDownloadRecord
   view: DownloadProgress
   job: LiveJob | undefined
 }
 
-/**
- * Removes downloads from their clients and then from the ledger. Each client removes its jobs together
- * (`removeJobs`), the clients at the same time; a download the client no longer holds only leaves the ledger, and
- * its files are untouched. The removals the clients confirmed are written to the ledger together, once. Reports how
- * each removal ended, in order: when that write fails, each one is a failure and its record stays active.
- */
 async function removeDownloads(
   clients: DownloadClients,
   removals: readonly Removal[],
@@ -461,22 +409,12 @@ async function removeDownloads(
   return outcomes
 }
 
-/** A download a bulk cancellation reports on: refused, or removed once its client removal settles. */
 interface Cancellation {
   view: DownloadProgress
-  /** Set when the download is removed; its client job, if the client still holds one, is removed first. */
   record?: OwnedDownloadRecord
   error?: string
 }
 
-/**
- * Removes app-owned acquisitions only, after a fresh client read rather than the progress
- * snapshot. Records bound to a different client endpoint are refused; completed downloads
- * are left for the per-item control surface. Each client removes its jobs together (see
- * `DownloadClientAdapter.removeMany`), the clients at the same time. The removals are written to the
- * ledger together, once; when that write fails, each one is reported as a failure and its record
- * stays active, as does the record of each removal its client did not confirm.
- */
 export async function cancelRecords(
   config: Config,
   recordIds: unknown,
@@ -534,11 +472,6 @@ export async function cancelRecords(
   return { ok: failures.length === 0, removed, failures }
 }
 
-/**
- * Single-record controls use the saved ownership and a fresh client read, never the progress snapshot, and answer
- * with the download as it is after the control: as the client confirmed it, read again when the client confirms
- * nothing, or null once removed.
- */
 export async function controlRecord(
   config: Config,
   recordId: string,
@@ -551,7 +484,6 @@ export async function controlRecord(
   if (action !== 'pause' && action !== 'resume' && action !== 'remove')
     throw new OwnershipError('Unknown download action', 400)
   const client = clients[record.protocol]
-  // An unconfirmed submission is only forgotten; the client is never touched, so nothing it holds is lost.
   if (record.state === 'acceptance_unknown' && action === 'remove') {
     markDownloadRemoved(record.id)
     invalidateProgressSnapshot()
@@ -566,7 +498,6 @@ export async function controlRecord(
     throw new OwnershipError('This download was added through a different client URL; controls are disabled.')
   if (record.state === 'acceptance_unknown')
     throw new OwnershipError('Submission status is unknown; check the download client before controlling this record.')
-  // Removal may apply to a finished job, so it reads everything; pause and resume apply only to the working queue.
   const { progress, live } = await readDownloadProgress(config, [record], clients, { queueOnly: action !== 'remove' })
   const view = progress.downloads[record.id]
   if (!view) throw new OwnershipError('Download record not found.', 404)
@@ -592,30 +523,20 @@ export async function controlRecord(
   return { ok: true, download: after.progress.downloads[record.id] ?? null }
 }
 
-/** How long a finished progress read answers later requests, so several open tabs do not each ask the clients. */
 export const PROGRESS_SNAPSHOT_TTL_MS = 1_250
 
 interface ProgressSnapshot {
-  /** The settings generation and client endpoints the read was made against. */
   key: string
   read: Promise<AllDownloadProgress>
-  /** When the read finished; unset while it runs. */
   settledAt?: number
 }
 
-/** The progress read the polling views share, while it runs and for a moment after. */
 let sharedProgress: ProgressSnapshot | undefined
 
 function snapshotKey(clients: DownloadClients): string {
   return [currentGeneration(), ...Object.values(clients).map(client => client.endpointId)].join(' ')
 }
 
-/**
- * Progress for the polling views. A request that arrives while a read runs shares it, and a read that finished
- * less than `PROGRESS_SNAPSHOT_TTL_MS` ago answers without asking the clients again. Controls, submissions and
- * cancellations drop the snapshot (`invalidateProgressSnapshot`), and anything that acts on the clients reads
- * them afresh instead.
- */
 export function progressSnapshot(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {
   const key = snapshotKey(clients)
   if (
@@ -625,7 +546,6 @@ export function progressSnapshot(config: Config, clients: DownloadClients): Prom
     return sharedProgress.read
   const entry: ProgressSnapshot = { key, read: collectDownloadProgress(config, clients) }
   sharedProgress = entry
-  // A read dropped while it ran is never kept, and a failed read is never served again.
   entry.read.then(
     () => {
       if (sharedProgress === entry) entry.settledAt = Date.now()
@@ -637,7 +557,6 @@ export function progressSnapshot(config: Config, clients: DownloadClients): Prom
   return entry.read
 }
 
-/** Drops the progress snapshot, including a read still running, so the next request asks the clients. */
 export function invalidateProgressSnapshot(): void {
   sharedProgress = undefined
 }

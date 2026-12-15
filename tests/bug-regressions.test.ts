@@ -267,8 +267,6 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     }),
     3,
   )
-  // Each release numbers the season's one episode as the first of its own season, which the episode map reads as
-  // Sonarr's third season counted from its start. The catalog's seasons 1 and 2 never hide them from season 3.
   assert.equal(result.match_status, 'matched')
   assert.equal(result.status, 'upgrade')
   assert.deepEqual(
@@ -281,7 +279,6 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
   )
   assert.equal(result.url, source.url)
 
-  // A release numbering restarting at S01 for a sequel whose Sonarr season is S03, or numbered absolutely, is listed.
   for (const filed of [[candidate], first]) {
     const single = assessedSeason(
       assessTitle({
@@ -306,7 +303,6 @@ test('a mapped season lists the releases of a multi-season catalog that land on 
     }),
     2,
   )
-  // Season 2 lists every release of its entry the map places on its episode, not only the one labelled S02.
   assert.equal(direct.status, 'upgrade')
   assert.equal(direct.releases.length, 2)
 })
@@ -521,7 +517,6 @@ test('scan cancellation aborts scan requests while independent requests remain u
     assert.equal(scanCoordinator().statusFields().cancelled, true)
     const controller = new AbortController()
     controller.abort()
-    // The caller's signal must survive the timeout wrapper too.
     await api('http://independent.test', undefined, { signal: controller.signal })
     assert.equal(independentSignal?.aborted, true)
   } finally {
@@ -563,7 +558,6 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
 
 test('after a restart, a full scan shows the saved results until it publishes its first title', async () => {
   await preserveFiles([RESULTS_FILE], async () => {
-    // What the previous process saved, read by a fresh one.
     writeFileSync(
       RESULTS_FILE,
       JSON.stringify({
@@ -973,12 +967,10 @@ test('the title assessment aligns continuous multi-season TVDB splits and sequel
   assert.equal(s2.best_size, 210)
   assert.equal(s2.releases[0].selected_files?.[0], '[ASC] Bleach - 021.mkv')
 
-  // Episodes 42-63 are beyond the 41-episode ASC release on SeaDex, so S03 is matched but uncovered.
   assert.equal(s3.anilist_id, 269)
   assert.equal(s3.match_status, 'matched')
   assert.equal(s3.status, 'uncovered')
 
-  // S04 (26 episodes) merges both 13-episode TYBW sequel entries into Cour 1 and Cour 2.
   assert.deepEqual(seasonAnilistIds(s4), [116674, 159322])
   assert.equal(s4.match_status, 'matched')
   assert.equal(s4.status, 'upgrade')
@@ -1002,7 +994,6 @@ test('a season named in words is never read as the episode number', () => {
   const lulu = '[Lulu] Attack on Titan Season 3 - 14 [BD 1080p HEVC FLAC][Dual-Audio].mkv'
   assert.deepEqual(episodeFromFilename(lulu), { season: null, episode: 14, explicit: false })
   assert.equal(episodeFromFilename('[Group] Show Season 2 - 05v2 [1080p].mkv')?.episode, 5)
-  // A season named by its ordinal is followed by the episode number itself.
   assert.equal(episodeFromFilename('[sam] Haikyuu!! Second Season - 01 [BD 1080p FLAC] [0A1B2C3D].mkv')?.episode, 1)
   assert.equal(episodeFromFilename('[Group] Show 2nd Season 25 [1080p].mkv')?.episode, 25)
   assert.equal(episodeFromFilename('[Group] Show Final Season 07 [1080p].mkv')?.episode, 7)
@@ -1079,7 +1070,6 @@ test('dot-separated SxxExx tags such as ".1080p" are not read as fractional epis
 })
 
 test('an episode title that starts with a digit is not read as a fractional episode', () => {
-  // Real names: Scott Pilgrim's "2 Scott 2 Pilgrim" and Space Brothers' "3-D Ant".
   const scott = (episode: string) =>
     `Scott.Pilgrim.Takes.Off.S01E${episode}.1080p.BluRay.REMUX.AVC.DTS-HD.MA5.1-NAN0.mkv`
   assert.equal(episodeFromFilename(scott('07.2.Scott.2.Pilgrim'))?.episode, 7)
@@ -1094,7 +1084,6 @@ test('an episode title that starts with a digit is not read as a fractional epis
     ),
     'Eps 1–8',
   )
-  // A half episode is still one where the name is written with dots, and any decimal where it stands alone.
   assert.equal(episodeFromFilename('Show.S01E11.5.1080p.BluRay.mkv')?.episode, 11.5)
   assert.equal(episodeFromFilename("Kuroko's Basketball - S01E22.5 - Tip Off (Hi10 1080p BD).mkv")?.episode, 22.5)
   assert.equal(episodeFromFilename('Show - S01E13.1 [1080p].mkv')?.episode, 13.1)
@@ -1143,7 +1132,6 @@ test('a whole-season batch with re-released episodes is one release with the sam
       ],
     }),
   })
-  // Holding sam for both cours lists the shared batch as each cour's release.
   const local = { groups: ['sam'], size: 1, episode_count: 22, episode_numbers: episodes(1, 22) }
   const result = assessedSeason(
     assessTitle({
@@ -1261,15 +1249,6 @@ test('a season batch labelled with Sonarr’s numbers gives each part the episod
   )
 })
 
-/**
- * Mushoku Tensei Season 2 in a library whose Sonarr season has `sonarrEpisodes` episodes numbered from 1: AniList
- * counts the leading episode among the first part's 13 and gives the second 12, and Sonarr files it as a special. MTBB's
- * batch numbers it 00 and Diddy's files it as `S00E02`; SeaDex lists the `groups` asked for (both by default) on both
- * parts. The library holds one group on episodes 1–12 and another on the rest. Sonarr's special is TVDB's "Guardian
- * Fitz", `S00E02`, which Sonarr numbers absolute 25, between Season 1's last episode at 24 and Season 2's first at 26;
- * `special` 'unnumbered' gives it no absolute number, and 'none' leaves it out.
- */
-/** The groups holding every episode of each part, by its label. */
 const holders = (result: ResultItem) => Object.fromEntries((result.parts || []).map(part => [part.label, part.holders]))
 
 async function assessLeadingEpisodeSeason(
@@ -1352,7 +1331,6 @@ async function assessLeadingEpisodeSeason(
 test('the parts of a season with a leading episode own and take the Sonarr episodes after it', async () => {
   const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24)
   assert.deepEqual(holders(result), { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
-  // The first part takes each batch's file of Guardian Fitz: MTBB's numbered 00 and Diddy's labelled `S00E02`.
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
@@ -1360,7 +1338,6 @@ test('the parts of a season with a leading episode own and take the Sonarr episo
 })
 
 test('a leading episode is recognised when no listed release numbers a file 0', async () => {
-  // Only Diddy's batch is listed, and it files Guardian Fitz as `S00E02` rather than numbering it 0.
   const { result, selected, diddy } = await assessLeadingEpisodeSeason(24, { groups: ['Diddy'] })
   assert.deepEqual(holders(result), { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
   assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
@@ -1370,10 +1347,7 @@ test('a leading episode is recognised when no listed release numbers a file 0', 
 test('a season whose special Sonarr gives no absolute number has no leading episode, and its last part takes the shortfall', async () => {
   for (const special of ['unnumbered', 'none'] as const) {
     const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
-    // The first part is Sonarr's episodes 1–13, so the group holding 1–12 no longer holds all of it.
     assert.deepEqual(holders(result), { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
-    // The file MTBB numbers 00 is no episode Sonarr has, so no part takes it. Diddy's `S00E02` is a bundled special
-    // where Sonarr lists Guardian Fitz, and without an absolute number it goes with the last part.
     assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14), special)
     assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14), special)
     assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14), special)
@@ -1386,9 +1360,6 @@ test('a season whose special Sonarr gives no absolute number has no leading epis
 })
 
 test('a season more episodes short of AniList than Sonarr numbers specials before it has no leading episode', async () => {
-  // Sonarr lists 23 of the season's 24 regular episodes, so the season is two short of AniList's 25, while only
-  // Guardian Fitz sits directly before its first episode. Diddy's `S00E02` is then a bundled special, which goes with
-  // the last part, as no part's stretch of Sonarr's absolute numbering holds absolute 25.
   const { selected, mtbb, diddy } = await assessLeadingEpisodeSeason(23)
   assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14))
   assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14, 24))
@@ -1461,13 +1432,11 @@ test('years, resolutions, codecs and bit depths outside brackets are not episode
 })
 
 test('a title that merely contains "nced" or "ncop" is not taken for a creditless ending or opening', () => {
-  // "Sentenced to Be a Hero": every episode was read as an NCED, so the release was taken whole and unlabelled.
   const sentenced = (episode: number) =>
     `Sentenced.to.Be.a.Hero.S01E${String(episode).padStart(2, '0')}.1080p.BluRay.HEVC.Dual-Audio.Opus.2.0-Sylvar.mkv`
   assert.deepEqual(episodeFromFilename(sentenced(1)), { season: 1, episode: 1, explicit: true })
   assert.equal(episodeRangeLabel(Array.from({ length: 12 }, (_, index) => sentenced(index + 1))), 'Eps 1–12')
   assert.equal(episodeFromFilename('[Group] Advanced Syncopation - 05 [1080p].mkv')?.episode, 5)
-  // Creditless openings and endings are still set aside, however they are delimited.
   for (const name of [
     '[WAP] Tomo-chan Is a Girl! - NCED (BD Remux 1080p AVC FLAC).mkv',
     '[YURI] White Album [NCOP02](BD 720p x264 10bit FLAC).mkv',
@@ -1479,7 +1448,6 @@ test('a title that merely contains "nced" or "ncop" is not taken for a creditles
 })
 
 test('a creditless opening, ending or cut of an episode is never an episode, however it is named', () => {
-  // Each named the episode it was cut from, so it was read as that episode beside the episode's own file.
   for (const name of [
     '[YURI] To Aru Majutsu no Index - Creditless ED ep24 [BDRip 1920x1080 x264 10 bit FLAC].mkv',
     '[OZR] Code Geass Lelouch of the Rebellion R2 (Creditless ED 2 ep 25 ver) [BDrip 1920x1080 x264 FLAC].mkv',
@@ -1494,7 +1462,6 @@ test('a creditless opening, ending or cut of an episode is never an episode, how
     '[Asakura] Tensei Shitara Slime Datta Ken 2nd Season 48 (NC Ver.) [BDRip 1920x1080 x265 10bit FLAC] [8E217FFC].mkv',
   ])
     assert.equal(episodeFromFilename(name), null, name)
-  // A group or a title that merely carries the letters is still read.
   assert.equal(episodeFromFilename('[NC-Raws] Show - 05 (B-Global 1920x1080 HEVC AAC MKV) [0A1B2C3D].mkv')?.episode, 5)
   assert.equal(episodeFromFilename('Clean.Freak.Aoyama-kun.S01E03.1080p.CR.WEB-DL.AAC2.0.x264-eldon.mkv')?.episode, 3)
 })
@@ -1518,7 +1485,6 @@ test('a number that follows a word for bonus material is no episode number', () 
     '[Orphan] Shirokuma Cafe Special - EP26 Picture Drama (BD 720p) [B575D62B].mkv',
   ])
     assert.equal(episodeFromFilename(name), null, name)
-  // The same words in a series title or an episode title leave the episode as it is.
   const episodes: Array<[string, number]> = [
     ['[Pog42] Takt Op. Destiny - S01E05 (BD 1080p HEVC Opus) [Dual-Audio].mkv', 5],
     ['[KH] Shirobako - 03 - No Recap Episode for Me.mkv', 3],
@@ -1537,12 +1503,10 @@ test("a group's own season tag ahead of the number names the season, and stays o
     ['[WBDP] S2 - 01 - A Walk on the Gourmet Side [BD][1080p-FLAC][HEVC] [432F8336].mkv', 2, 1],
     ['[SubsPlease] Kingdom S4 - 26v2 (1080p) [97431C45].mkv', 4, 26],
   ]
-  // The tag is the group's reckoning, so the number stays unlabelled: it may count on from an earlier season.
   for (const [name, season, episode] of tagged)
     assert.deepEqual(episodeFromFilename(name), { season, episode, explicit: false }, name)
   assert.equal(episodeTitle('[Pookie] Golden Kamuy S2 - 12 [BD 1600x900 x264 FLAC] [AAC9397D].mkv'), 'Golden Kamuy')
   assert.equal(episodeTitle('[MTBB] Mob Psycho 100 S2 - 01 (BD 1080p) [A1B2C3D4].mkv'), 'Mob Psycho 100')
-  // A special of a tagged season is no episode of it.
   assert.equal(episodeFromFilename('[Okay-Subs] Assassination Classroom S1 - OVA [22DF575B].mkv'), null)
 })
 
@@ -1570,7 +1534,6 @@ test('a file of two episodes names both', () => {
   ]
   for (const [name, season, episode, last, explicit] of doubles)
     assert.deepEqual(episodeFromFilename(name), { season, episode, explicit, last }, name)
-  // A number that merely follows the episode's is part of its title.
   const singles: Array<[string, number]> = [
     ['[Arid] Death Note - 36 - 1.28 [D75E7E4C].mkv', 36],
     ['Mugen no Juunin - 07 - 3 ways [WIP] [F72083A7].mkv', 7],

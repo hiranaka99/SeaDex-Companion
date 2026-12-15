@@ -88,48 +88,33 @@ function liveHistoryJob(job: SabHistoryJob): LiveJob {
     progress: job.total_bytes > 0 ? ratio(job.downloaded_bytes, job.total_bytes) : 1,
     speed: 0,
     active: false,
-    // SABnzbd refuses to delete a history entry it is still post-processing.
     capabilities: { pause: false, resume: false, remove: !job.loaded, remove_files: !job.loaded && phase === 'error' },
     ...(job.name ? { name: job.name } : {}),
     ...(phase === 'error' && job.fail_message ? { error: job.fail_message } : {}),
   }
 }
 
-/** Free space SABnzbd reports for its incomplete and completed folders. */
 interface SabSpace {
   incomplete_free_bytes: number | null
   complete_free_bytes: number | null
 }
 
-/**
- * How long a category list SABnzbd reported answers for the categories it holds. A category missing from the list is
- * always looked up again: the user may just have created it.
- */
 const CATEGORY_LIST_TTL_MS = 15_000
-/** The category list each SABnzbd endpoint reported last, and when. */
 const categoryLists = new Map<string, { categories: string[]; readAt: number }>()
 
-/** Forgets every category list read; a settings change may point at another SABnzbd or other categories. */
 export function invalidateSabCategories(): void {
   categoryLists.clear()
 }
 
 const UNCONFIRMED_RETRY_MS = 60_000
-/** When each unconfirmed submission was last looked up by name, so progress polls do not repeat the search. */
 const unconfirmedAttempts = new Map<string, number>()
 
-/** The free space the queue read behind each presence answer reported, for the same review's disk checks. */
 const presenceSpace = new WeakMap<ClientPresence, SabSpace>()
 
 export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit> {
   const { endpointId } = sabEndpoint(config)
   const identity = { protocol: 'usenet', client: 'sabnzbd', endpointId } as const
   const settings = sabSettings(config)
-  /**
-   * SABnzbd reports one figure per folder, not per category, so every category shares both checks. The figures
-   * come from the queue read behind the review's `presence` answer, or from a queue read of their own when that
-   * answer read no queue.
-   */
   async function diskChecks(units: UsenetUnit[], presence: ClientPresence): Promise<DiskSpaceCheck[]> {
     const categories = [...new Set(units.map(unit => unit.category))]
     const { required, uncertain, unsized } = unitSizing(units)
@@ -177,7 +162,6 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     }
   }
 
-  /** Configured categories SABnzbd does not know, from a recent category list when that holds every one of them. */
   async function unknownCategories(categories: string[]): Promise<string[] | null> {
     if (!settings) return null
     if (!categories.some(category => category.trim())) return []
@@ -195,9 +179,8 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
   }
 
   /**
-   * Adopts unconfirmed submissions that SABnzbd did accept: exactly one queue or history job
-   * with the submitted name and category, not already owned by another record. Anything less
-   * certain stays unconfirmed for the user to resolve.
+   * Exactly one job with the submitted name and category, not owned by another record. Anything less certain stays
+   * unconfirmed for the user to resolve.
    */
   async function adoptUnconfirmed(records: readonly OwnedDownloadRecord[]): Promise<boolean> {
     if (!settings) return false
@@ -247,12 +230,10 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       if (!settings) return { jobs: new Map(), complete: false }
       const ids = records.map(record => record.native_id)
       const [queue, history] = await Promise.all([sabQueueJobs(settings, ids), sabHistoryJobs(settings, ids)])
-      // A job listed in both is still being worked on, so its queue entry wins.
       const jobs = new Map<string, LiveJob>(history.jobs.map(job => [job.nzo_id, liveHistoryJob(job)]))
       for (const job of queue.jobs) jobs.set(job.nzo_id, liveQueueJob(job))
       return { jobs, complete: queue.read_complete && history.read_complete }
     },
-    // Pause and resume apply only to queued jobs, so their reads skip active and archived history.
     async readActive(records) {
       if (!settings) return { jobs: new Map(), complete: false }
       const queue = await sabQueueJobs(

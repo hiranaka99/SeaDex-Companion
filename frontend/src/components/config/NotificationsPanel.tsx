@@ -5,7 +5,6 @@ import type { ConfigDraft, DraftSetter, IntegrationService } from '../../config-
 import { Field, IntegrationCard, ToggleRow, type ConnectionState } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-/** The settings the notifications panel shows; it is given these and no others. */
 export const NOTIFICATIONS_FIELDS = [
   'notify_enabled',
   'notify_import_problems',
@@ -24,7 +23,6 @@ interface Props {
   onTest: (service: IntegrationService) => Promise<boolean>
 }
 
-/** Discord notifications about upgrades and problems. */
 function NotificationsPanel({ base, active, draft, configured, connection, set, onClearSecret, onTest }: Props) {
   return (
     <SettingsPanel base={base} tab="notifications" active={active}>
@@ -70,5 +68,4 @@ function NotificationsPanel({ base, active, draft, configured, connection, set, 
   )
 }
 
-/** Hidden, it stays mounted for the browser's form validation, and skips rendering while its props are unchanged. */
 export default memo(NotificationsPanel)

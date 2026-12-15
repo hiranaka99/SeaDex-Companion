@@ -35,17 +35,12 @@ const unit = {
   selections: [{ key: 'show-1', release: 0 }],
 }
 
-/** Every download's progress as a read answers it, with these rows. */
 const progressOf = (rows: DownloadProgress[], revision?: string): AllDownloadProgress => ({
   ok: true,
   downloads: Object.fromEntries(rows.map(row => [row.record_id, row])),
   ...(revision ? { revision } : {}),
 })
 
-/**
- * A download store of a tab of its own, on a page whose timers wait until the test runs them, over an event stream
- * that never connects and a status the test reports by hand. Its progress reads answer `read` and are counted.
- */
 function downloadTab(read: () => Promise<AllDownloadProgress>, control?: DownloadStoreOptions['control']) {
   const { page, events } = fakeLiveEvents({ eventSource: false })
   const feed = fakeStatusFeed()
@@ -203,7 +198,6 @@ test('a progress update changes only its own download; the others keep their obj
 })
 
 test('download-store subscribers share polling and unsubscribe independently', async () => {
-  // Subscribers hear about changed answers only, so every read reports a different unreachable client.
   let reads = 0
   const { store, page } = downloadTab(async () => ({
     ok: true,
@@ -258,7 +252,6 @@ test('an unchanged download answer keeps the snapshot and notifies nobody', asyn
   }
 })
 
-/** A download in the store's snapshot as the server reports it, for the control tests. */
 const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
   record_id,
   protocol: 'usenet',
@@ -285,11 +278,6 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
   ...changes,
 })
 
-/**
- * Runs `body` with a store holding `rows`, whose control requests wait for the answer `body` gives them through
- * `answer` (or the refusal it gives through `refuse`), oldest request first; `controls` counts the control requests
- * and `reads` the progress reads after the first. Progress reads answer with `rows` as they are at the time.
- */
 async function withControlledStore(
   rows: DownloadProgress[],
   body: (
@@ -405,7 +393,6 @@ test('progress reads answered while a control is pending do not undo what the ca
   const other = controlled('usenet:other', { native_id: 'nzo-2', associations: [{ key: 'show-2', release: 0 }] })
   await withControlledStore([live, other], async (port, store) => {
     const command = store.controlDownload(live.record_id, 'pause')
-    // A poll that read the client before the pause reached it answers with the download still running.
     await store.refreshDownloads()
     assert.equal(port.reads(), 1)
     assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'paused', 'The pending pause still shows')
@@ -1152,12 +1139,6 @@ test('a background refresh updates the bulk-cancel list in place and keeps the s
   )
 })
 
-/** A fake browser clock: every timer the stores schedule, with its delay, run only when the test says so. */
-/**
- * A bulk-job store of a tab of its own, on a page whose timers wait until the test runs them, over an event stream that
- * never connects and a status the test reports by hand. Its job reads answer `answer`, by the ID read or `latest`,
- * and `paths` lists the jobs read.
- */
 function jobTab(answer: (id: string) => DownloadJobStatus) {
   const { page, events } = fakeLiveEvents({ eventSource: false })
   const feed = fakeStatusFeed()
@@ -1379,7 +1360,6 @@ test('a ledger change the store made itself by reading is not read again when th
   const answers: (() => void)[] = []
   let hold = false
   const tab = downloadTab(async () => {
-    // Each read saves the phases it saw, which moves the ledger, and answers with the revision it left.
     ledger = `self:${tab.reads + 1}`
     const answer = progressOf([controlled('self:done', { phase: 'complete', progress: 1, speed: 0 })], ledger)
     if (hold) await new Promise<void>(resolve => answers.push(resolve))

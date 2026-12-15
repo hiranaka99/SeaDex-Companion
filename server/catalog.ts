@@ -19,10 +19,8 @@ import { forEachBounded } from './concurrency.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
 import { strings } from '../shared/guards.js'
 
-/** Trackers SeaDex links with a site-relative path instead of a full address. */
 const TRACKER_ORIGINS: Record<string, string> = { AB: 'https://animebytes.tv' }
 
-/** The release's page on its tracker as an absolute web address, or undefined when SeaDex gives none. */
 export function trackerPage(torrent: JsonObject): string | undefined {
   const url = String(torrent.url || '').trim()
   if (!url) return undefined
@@ -41,13 +39,8 @@ export function guessQuality(filename: string): string {
   return `${resolution} ${source}`.trim()
 }
 
-/** Reads a release's episodes as its file names give them, each with its season label. */
 type EpisodeReader = typeof labelledEpisodes
 
-/**
- * The uploads of one group on one tracker, in the order of each group's first upload: only uploads of one such group
- * may be complementary.
- */
 function uploadGroups(candidates: ReleaseCandidate[]): ReleaseCandidate[][] {
   const groups = new Map<string, ReleaseCandidate[]>()
   for (const candidate of candidates) {
@@ -57,22 +50,16 @@ function uploadGroups(candidates: ReleaseCandidate[]): ReleaseCandidate[][] {
   return [...groups.values()]
 }
 
-/** Uploads merged into one release, with every episode they hold: each number with the season labels it has. */
 interface MergeSet {
   members: ReleaseCandidate[]
   coverage: Map<number, Set<number | null>>
 }
 
-/**
- * Whether an episode as file names give it may be one the set holds: the same number, labelled with the same season
- * or either without a label, as nothing says an unlabelled episode is of another season than a labelled one.
- */
 function holds(set: MergeSet, episode: LabelledEpisode): boolean {
   const seasons = set.coverage.get(episode.episode)
   return seasons !== undefined && (episode.season === null || seasons.has(episode.season) || seasons.has(null))
 }
 
-/** The releases of one group's uploads on one tracker, merging the complementary ones (see below). */
 function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): ReleaseCandidate[] {
   if (uploads.length === 1) return uploads
   const sets: MergeSet[] = []
@@ -80,7 +67,6 @@ function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): R
   for (const candidate of uploads) {
     const episodes = readEpisodes(candidate)
     first.set(candidate, episodes[0])
-    // Without episode coverage, separate uploads may be alternate full batches.
     let target = episodes.length
       ? sets.find(set => set.coverage.size > 0 && !episodes.some(episode => holds(set, episode)))
       : undefined
@@ -93,7 +79,6 @@ function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): R
   }
   return sets.map(set => {
     if (set.members.length === 1) return set.members[0]
-    // Members are merged in the order of their first episodes; an upload without one comes last.
     const members = [...set.members].sort((left, right) => {
       const [leftFirst, rightFirst] = [first.get(left), first.get(right)]
       if (!leftFirst || !rightFirst) return Number(!leftFirst) - Number(!rightFirst)
@@ -113,13 +98,8 @@ function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): R
 }
 
 /**
- * Groups upload an entry either as one batched torrent or as several complementary torrents (per-episode uploads or
- * partial batches). The releases of one SeaDex entry from the same group and tracker whose episodes, as their file
- * names give them with their season labels, do not overlap are merged into one release, so downloading it queues every
- * torrent of it. Overlapping uploads (re-releases of the same episodes under new hashes) stay separate, so the pick
- * chooses one of them, as do uploads whose episodes cannot be read. An unlabelled episode overlaps a labelled one of
- * the same number, as either upload may be the other re-released. The file names of a group's only upload on a
- * tracker are not read.
+ * Non-overlapping uploads of one entry by the same group and tracker (per-episode torrents, partial batches) are merged
+ * into one release. Overlapping ones are re-releases and stay separate, as do uploads whose episodes cannot be read.
  */
 export function mergeComplementaryCandidates(
   candidates: ReleaseCandidate[],
@@ -128,11 +108,6 @@ export function mergeComplementaryCandidates(
   return uploadGroups(candidates).flatMap(uploads => mergeGroup(uploads, readEpisodes))
 }
 
-/**
- * One torrent of a SeaDex entry as a release, with every file SeaDex lists for it. The release's fields share the one
- * list of files, which is never changed once listed. Its tracker, tags and file sizes are of the type the results file
- * reads them as, since a scan's results are never decoded.
- */
 function torrentRelease(torrent: JsonObject, files: { name: string; length: number }[]): ReleaseCandidate {
   const hash = String(torrent.infoHash || '')
   const page = trackerPage(torrent)
@@ -158,25 +133,20 @@ function torrentRelease(torrent: JsonObject, files: { name: string; length: numb
   }
 }
 
-/** Catalog pages loaded at once after the first. */
 const PAGE_CONCURRENCY = 4
 
-/** One listing of a SeaDex page: an entry with the releases of its torrents. */
 interface ListedEntry {
   alid: number
   notes: string
-  /** When SeaDex last updated the entry, as PocketBase gives it; empty when the page does not say. */
   updated: string
   releases: ReleaseCandidate[]
 }
 
-/** A listed file's size in bytes, as SeaDex gives it; 0 when it gives none, or no finite number. */
 function fileLength(value: unknown): number {
   const length = Number(value || 0)
   return Number.isFinite(length) ? length : 0
 }
 
-/** The entries of one catalog page, in its order, so the page's raw answer can be let go once read. */
 function readPage(data: JsonObject): ListedEntry[] {
   return (data.items as JsonObject[]).map(item => ({
     alid: Number(item.alID),
@@ -194,13 +164,8 @@ function readPage(data: JsonObject): ListedEntry[] {
   }))
 }
 
-/** The freshness of each downloaded catalog, as its pages gave it, which a later freshness check is compared with. */
 const catalogFreshness = new WeakMap<Map<number, SeaDexEntry>, CatalogFreshness>()
 
-/**
- * SeaDex's freshness now: the torrents', and the entries' too when `withEntries`, asked at once. Undefined when
- * either check fails, which never fails the scan: the catalog is downloaded and is not taken as current next time.
- */
 async function currentFreshness(
   check: typeof checkCatalogFreshness,
   withEntries: boolean,
@@ -209,7 +174,6 @@ async function currentFreshness(
     const [entries, torrents] = await Promise.all([withEntries ? check('entries') : undefined, check('torrents')])
     return { entries, torrents }
   } catch (error) {
-    // Only the scan's own cancellation stops the scan; any other failure downloads the catalog as before.
     scanRequests.getStore()?.throwIfAborted()
     log('WARNING', `SeaDex catalog freshness could not be checked (${errorMessage(error)}); downloading it`)
     return undefined
@@ -219,13 +183,10 @@ async function currentFreshness(
 const sameFreshness = (left: CollectionFreshness | undefined, right: CollectionFreshness) =>
   left?.updated === right.updated && left.count === right.count
 
-/** The uploads of a catalog entry no title has read yet, which reading its releases merges. */
 const unmerged = new WeakMap<SeaDexEntry, ReleaseCandidate[]>()
 
 /**
- * A SeaDex entry whose complementary uploads are merged the first time its releases are read, once, so the entries no
- * library title reads (most of the catalog) are never merged. `releases` is an enumerable getter until then: anything
- * that reads every property of the entry (serializing it, spreading or cloning it) merges it as a read does.
+ * Merged lazily: `releases` is a getter until first read, and serializing, spreading or cloning the entry triggers it.
  */
 function listedEntry(
   url: string,
@@ -249,11 +210,6 @@ function listedEntry(
   return entry
 }
 
-/**
- * The trackers, as trackers are matched (`trackerKey`), of an entry's releases without a public info hash: those of
- * its merged releases. A merged release is public when any of its uploads is, so the entry is merged to tell only when
- * one group's uploads on one tracker are some public and some not.
- */
 export function privateTrackers(entry: SeaDexEntry): string[] {
   const uploads = unmerged.get(entry)
   const releases =
@@ -265,12 +221,6 @@ export function privateTrackers(entry: SeaDexEntry): string[] {
   ].filter(Boolean)
 }
 
-/**
- * SeaDex's catalog of best releases by AniList ID. Given `previous`, a catalog this downloaded before, it first asks
- * SeaDex whether that catalog is still current (its entries and its torrents unchanged) and answers it unchanged if
- * so, instead of downloading every page. Freshness is only asked of the SeaDex the pages come from: a catalog read
- * from given pages (`loadPage`) is checked only with a given `checkFreshness`.
- */
 export async function seadexBest(
   dependencies: {
     loadPage?: typeof loadCatalogPage
@@ -282,8 +232,7 @@ export async function seadexBest(
   const loadPage = dependencies.loadPage ?? loadCatalogPage
   const check = dependencies.checkFreshness ?? (dependencies.loadPage ? undefined : checkCatalogFreshness)
   const held = dependencies.previous && catalogFreshness.get(dependencies.previous)
-  // Asked before any page is read, so a torrent changed during the download is seen by the next check. The entries
-  // are only asked to compare with a held catalog: a download takes theirs from its pages.
+  // Asked before any page is read, so a torrent changed during the download is seen by the next check.
   const current = check ? await currentFreshness(check, Boolean(held)) : undefined
   if (
     held &&
@@ -294,8 +243,6 @@ export async function seadexBest(
     log('INFO', `SeaDex catalog unchanged since it was loaded (${held.entries.count} entries); reusing it`)
     return dependencies.previous!
   }
-  // The first page gives the page count; the others load at once and are read back in page order, so the catalog
-  // is the one loading them one after another gives.
   const first = await loadPage(1)
   const pages: ListedEntry[][] = [readPage(first)]
   const rest = Array.from({ length: Math.max(0, Number(first.totalPages) - 1) }, (_, index) => index + 2)
@@ -315,8 +262,6 @@ export async function seadexBest(
     entryFreshness && current ? { entries: entryFreshness, torrents: current.torrents } : undefined
   const listings = new Map<number, { notes: string; uploads: ReleaseCandidate[] }>()
   for (const listed of entries) {
-    // An entry SeaDex lists no torrent for (a filler or placeholder page) is kept with no releases, so the scan
-    // marks its season uncovered with the page's link instead of not listed at all.
     let listing = listings.get(listed.alid)
     if (!listing) {
       listing = { notes: listed.notes, uploads: [] }
@@ -324,7 +269,6 @@ export async function seadexBest(
     }
     for (const release of listed.releases) listing.uploads.push(release)
   }
-  // Once per entry, so uploads labelled with different seasons are complementary too.
   const readEpisodes = dependencies.labelledEpisodes ?? labelledEpisodes
   const best = new Map<number, SeaDexEntry>()
   if (freshness) catalogFreshness.set(best, freshness)

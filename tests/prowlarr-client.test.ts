@@ -1,9 +1,6 @@
-// The Prowlarr client: per-indexer Newznab search, indexer details, download failures and storable download
-// references. Every test passes its own fake fetch, so nothing here touches a network or shared state.
-//
-// The Newznab RSS, the error documents and the indexer JSON below are constructed from Prowlarr's source
-// (`NewznabResults.ToXml`, `NewznabController`, `IndexerResource`), not captured from a live instance.
-// Hosts and keys are fake.
+// The Newznab RSS, error documents and indexer JSON below are constructed from Prowlarr's source
+// (`NewznabResults.ToXml`, `NewznabController`, `IndexerResource`), not captured from a live instance. Hosts and keys
+// are fake.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
@@ -28,7 +25,6 @@ const PROWLARR = 'http://prowlarr-client.test:9696'
 const KEY = 'prowlarr-key-0f3a'
 const SETTINGS: ProwlarrSettings = { baseUrl: PROWLARR, apiKey: KEY }
 const GEEK = { id: 2, name: 'Geek' }
-/** The indexer's own key, as it appears in the indexer's links and error descriptions. */
 const INDEXER_KEY = 'indexer-secret-77'
 const INDEXER_NZB = `https://geek.test/api?t=get&id=abc123&apikey=${INDEXER_KEY}`
 const MIB = 1024 * 1024
@@ -39,7 +35,6 @@ interface Call {
   redirect?: RequestRedirect
 }
 
-/** Deterministic transport seam: every request is recorded and answered by the test. */
 function recorder(respond: (call: Call) => Response | Promise<Response>) {
   const calls: Call[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -63,10 +58,6 @@ async function failureOf(work: Promise<unknown>): Promise<ProwlarrError> {
 const escapeXml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/**
- * Prowlarr's download link for a result (`DownloadMappingService.ConvertToProxyLink`): the indexer's address,
- * encrypted, in `link` and the title in `file`. Prowlarr names its own host as it was reached.
- */
 const proxyLink = (indexerId: number, link: string, file: string, host = 'http://localhost:9696') =>
   `${host}/${indexerId}/download?${new URLSearchParams({ apikey: KEY, link, file })}`
 
@@ -80,7 +71,6 @@ interface ItemFixture {
   categories?: number[]
   files?: number
   grabs?: number
-  /** Leave out the `newznab:attr` elements, as a feed without extended attributes would. */
   plain?: boolean
 }
 
@@ -112,7 +102,6 @@ const rss = (items = '') =>
   '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/">' +
   `<channel><atom:link rel="self" type="application/rss+xml" /><title>Prowlarr</title>${items}</channel></rss>`
 
-/** `NewznabController.CreateErrorXML`, and what an indexer answers a refused request with. */
 const errorXml = (code: number, description: string) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<error code="${code}" description="${escapeXml(description)}" />`
 
@@ -123,8 +112,6 @@ const xmlResponse = (body: string, init: ResponseInit = {}) =>
   })
 
 const timeoutError = () => new DOMException('The operation timed out', 'TimeoutError')
-
-// --- Per-indexer search -------------------------------------------------------------
 
 test('A search asks one indexer through its Newznab endpoint, with the key in a header and no category', async () => {
   const { calls, fetchImpl } = recorder(() => xmlResponse(rss()))
@@ -142,7 +129,6 @@ test('A search asks one indexer through its Newznab endpoint, with the key in a 
   assert.ok(!call.url.href.includes(KEY), 'the key is never in the address')
   assert.equal(call.redirect, 'error')
 
-  // A size window is sent in whole bytes, and only the bounds that were given.
   await searchIndexer(SETTINGS, GEEK, { q: 'Vault Show', minSize: 1000.7, maxSize: 2000.2 }, fetchImpl)
   await searchIndexer(SETTINGS, GEEK, { q: 'Vault Show', maxSize: 5000 }, fetchImpl)
   assert.equal(calls[1].url.searchParams.get('minsize'), '1000')
@@ -190,7 +176,6 @@ test('Search results carry files, grabs, the post date and categories, and a dow
     title: '[Vault] Show (BD 1080p) & Extras',
     size: 3_000_000_000,
     protocol: 'usenet',
-    // Prowlarr named itself localhost; only the path is kept, for the configured origin.
     download_path: link.slice('http://localhost:9696'.length),
     links: ['https://geek.test/details/abc123', 'https://geek.test/details/abc123#comments', link],
     info_url: 'https://geek.test/details/abc123#comments',
@@ -204,7 +189,6 @@ test('Search results carry files, grabs, the post date and categories, and a dow
 test('A result page link is never a download link and never carries a key', async () => {
   const body = rss(
     [
-      // The GUID is the indexer's own download address, and the page link carries the indexer's key.
       itemXml({
         title: 'Keyed',
         guid: INDEXER_NZB,
@@ -212,9 +196,7 @@ test('A result page link is never a download link and never carries a key', asyn
         link: proxyLink(2, 'keyed', 'Keyed'),
         size: 10,
       }),
-      // Nothing but Prowlarr's own download link.
       itemXml({ title: 'Proxy only', guid: proxyLink(2, 'proxy', 'Proxy'), link: proxyLink(2, 'proxy', 'Proxy') }),
-      // A feed without extended attributes: the size and categories come from the plain elements.
       itemXml({
         title: 'Plain',
         guid: 'https://geek.test/details/plain',
@@ -224,11 +206,8 @@ test('A result page link is never a download link and never carries a key', asyn
         categories: [5070],
         plain: true,
       }),
-      // No download link at all: nothing could be fetched, so the result is dropped.
       itemXml({ title: 'Linkless', guid: 'https://geek.test/details/linkless', link: '' }),
-      // No GUID: the result is still identified, without the key that its download link carries.
       itemXml({ title: 'Nameless', guid: '', link: proxyLink(2, 'nameless', 'Nameless') }),
-      // A key-free indexer download address is still a download link, not a result page.
       itemXml({
         title: 'Keyless',
         guid: 'https://geek.test/getnzb/keyless.nzb',
@@ -257,7 +236,6 @@ test('A result page link is never a download link and never carries a key', asyn
     assert.match(result.download_path, /^\/2\/download\?/)
   }
 
-  // Under a URL base, a link outside it is not a download link of this Prowlarr.
   const based = await searchIndexer(
     { baseUrl: `${PROWLARR}/prowlarr`, apiKey: KEY },
     GEEK,
@@ -287,7 +265,6 @@ test('An indexer without a usable ID is never asked', async () => {
 })
 
 test("A failed search throws the search step's failure as a ProwlarrError, scope and retry time kept", async () => {
-  // The step classifies every answer (tests/newznab-search.test.ts); the client only passes it on.
   const limited = await failureOf(
     searchIndexer(
       SETTINGS,
@@ -312,8 +289,6 @@ test("A failed search throws the search step's failure as a ProwlarrError, scope
   assert.deepEqual([timeout.code, timeout.scope], ['timeout', 'indexer'])
 })
 
-// --- Downloads ----------------------------------------------------------------------
-
 const RELEASE = { download_path: `/2/download?apikey=${KEY}&link=encrypted&file=Show` }
 const NZB =
   '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -322,7 +297,6 @@ const NZB =
   '<groups><group>alt.binaries.test</group></groups>' +
   '<segments><segment bytes="700000" number="1">part@test</segment></segments></file></nzb>'
 
-/** Prowlarr redirects a Usenet download to the indexer's own link; the indexer answers as the test says. */
 function redirectedDownload(indexer: () => Response | Promise<Response>) {
   return recorder(call =>
     call.url.origin === PROWLARR ? new Response(null, { status: 301, headers: { location: INDEXER_NZB } }) : indexer(),
@@ -338,7 +312,6 @@ test('A download the indexer rate limits after the redirect fails for that index
   assert.equal(error.retryAfterMs, 120_000)
   assert.equal(error.scope, 'indexer')
 
-  // Prowlarr gets its key; the indexer never does.
   assert.equal(calls.length, 2)
   assert.equal(calls[0].headers.get('x-api-key'), KEY)
   assert.equal(calls[1].url.href, INDEXER_NZB)
@@ -378,7 +351,6 @@ test('A Newznab error document sent instead of the file is a failure of the inde
     [300, 'server'],
   ]
   for (const [code, expected] of cases) {
-    // After a redirect the indexer sends the document; without one Prowlarr passes the indexer's answer on.
     const proxied = recorder(() => xmlResponse(errorXml(code, description)))
     for (const { fetchImpl } of [redirectedDownload(() => xmlResponse(errorXml(code, description))), proxied]) {
       const error = await failureOf(prowlarrDownload(SETTINGS, RELEASE, MIB, fetchImpl))
@@ -441,7 +413,6 @@ test("Timeouts and network failures are the indexer's after the redirect and Pro
 })
 
 test('A file is returned as it was sent, whether Prowlarr proxied it or redirected to the indexer', async () => {
-  // An NZB is XML too, with or without its DTD, and is never mistaken for an error document.
   for (const text of [NZB, NZB.replace(/<!DOCTYPE[^>]*>\n/, '')]) {
     const nzb = new TextEncoder().encode(text)
     assert.deepEqual(
@@ -449,14 +420,12 @@ test('A file is returned as it was sent, whether Prowlarr proxied it or redirect
       nzb,
     )
   }
-  // A .torrent file of a private tracker, which Prowlarr fetches itself.
   const torrent = new TextEncoder().encode('d4:infod6:lengthi42e4:name9:Movie.mkv12:piece lengthi1e6:pieces0:ee')
   assert.deepEqual(
     await prowlarrDownload(SETTINGS, RELEASE, MIB, recorder(() => new Response(torrent)).fetchImpl),
     torrent,
   )
 
-  // Redirects still end at http(s) addresses, after at most three hops.
   const magnet = recorder(() => new Response(null, { status: 301, headers: { location: 'magnet:?xt=urn:btih:abc' } }))
   const notFile = await failureOf(prowlarrDownload(SETTINGS, RELEASE, MIB, magnet.fetchImpl))
   assert.equal(notFile.code, 'invalid_response')
@@ -470,14 +439,11 @@ test('A file is returned as it was sent, whether Prowlarr proxied it or redirect
 
 test("A grab yields the NZB step's result, and anything but an NZB fails as the indexer's", async () => {
   const nzb = new TextEncoder().encode(NZB)
-  // The finder receives the NZB with its files already read, so grading it parses nothing again.
   const grabbed = { bytes: nzb, files: [{ name: '', size: null, bytes: 700_000 }] }
   for (const { fetchImpl } of [redirectedDownload(() => new Response(nzb)), recorder(() => new Response(nzb))])
     assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, fetchImpl), grabbed)
-  // The finder receives the NZB decompressed; the step itself is tested with the hash indexers.
   const compressed = recorder(() => new Response(gzipSync(nzb)))
   assert.deepEqual(await prowlarrGrabNzb(SETTINGS, RELEASE, compressed.fetchImpl), grabbed)
-  // A compressed error document is read by its code here too.
   const compressedLimit = await failureOf(
     prowlarrGrabNzb(SETTINGS, RELEASE, recorder(() => new Response(gzipSync(errorXml(501, 'limit')))).fetchImpl),
   )
@@ -492,7 +458,6 @@ test("A grab yields the NZB step's result, and anything but an NZB fails as the 
   )
   assert.deepEqual([page.code, page.scope], ['invalid_response', 'indexer'])
   assert.match(page.message, /^The indexer did not send a valid NZB: .*wrong root element/)
-  // Over the cap as sent or only once decompressed, the file is the indexer's, also when Prowlarr passed it on.
   const oversize = () => new Response(nzb, { headers: { 'content-length': String(NZB_MAX_BYTES + 1) } })
   const bomb = () => new Response(gzipSync(new Uint8Array(NZB_MAX_BYTES + 1)))
   for (const { fetchImpl } of [redirectedDownload(oversize), recorder(oversize), recorder(bomb)]) {
@@ -504,8 +469,6 @@ test("A grab yields the NZB step's result, and anything but an NZB fails as the 
   }
 })
 
-// --- Download references ------------------------------------------------------------
-
 test('A download reference holds the link and file without the key, and rebuilds the link with the configured key', () => {
   const link = 'ZW5jcnlwdGVk+bGluaw/x=='
   const file = '[Vault] Show & Tell (BD 1080p)'
@@ -515,17 +478,14 @@ test('A download reference holds the link and file without the key, and rebuilds
   assert.ok(!JSON.stringify(ref).includes(KEY))
 
   assert.equal(downloadPathFromRef(SETTINGS, ref), path)
-  // The key is the configured one, not one remembered from the link.
   const rotated = downloadPathFromRef({ baseUrl: PROWLARR, apiKey: 'rotated-key' }, ref)
   assert.equal(new URLSearchParams(rotated.split('?')[1]).get('apikey'), 'rotated-key')
   assert.ok(!rotated.includes(KEY))
   assert.deepEqual(downloadRef({ download_path: rotated, indexer_id: 7 }), ref)
 
-  // Prowlarr's own encoding (`WebUtility.UrlEncode`) leaves a few characters bare; the values are the same.
   const bare = `/7/download?apikey=${KEY}&link=ZW5jcnlwdGVk%2BbGluaw%2Fx%3D%3D&file=%5BVault%5D+Show+%26+Tell+(BD+1080p)`
   assert.deepEqual(downloadRef({ download_path: bare, indexer_id: 7 }), ref)
 
-  // A link without a file name keeps an empty one.
   assert.deepEqual(downloadRef({ download_path: '/7/download?link=abc', indexer_id: 7 }), {
     indexer_id: 7,
     link: 'abc',
@@ -546,14 +506,10 @@ test('A download link of another form has no reference', () => {
   ]) {
     assert.equal(downloadRef({ download_path, indexer_id: 7 }), null, download_path)
   }
-  // The link must be the result's own indexer's.
   assert.equal(downloadRef({ download_path: '/8/download?link=abc&file=x', indexer_id: 7 }), null)
   assert.throws(() => downloadPathFromRef(SETTINGS, { indexer_id: Number.NaN, link: 'abc', file: 'x' }), ProwlarrError)
 })
 
-// --- Indexer details ----------------------------------------------------------------
-
-/** One entry of `GET /api/v1/indexer`, cut down to what the client reads. */
 function indexerResource(id: number, overrides: Record<string, unknown> = {}, limits: Record<string, unknown> = {}) {
   return {
     id,
@@ -606,7 +562,6 @@ test('The indexer list carries search parameters, the disabled time and the limi
   assert.equal(daily.queryLimitPerDay, 100)
   assert.equal(daily.grabLimitPerDay, 10)
 
-  // An hourly limit is 24 times as much in a day.
   assert.equal(hourly.queryLimitPerDay, 120)
   assert.equal(hourly.grabLimitPerDay, 48)
   assert.equal('disabledTill' in hourly, false)
@@ -623,8 +578,6 @@ test('The indexer list carries search parameters, the disabled time and the limi
   assert.equal('queryLimitPerDay' in bare || 'grabLimitPerDay' in bare || 'disabledTill' in bare, false)
 })
 
-// --- Tracker modes ------------------------------------------------------------------
-
 test('Private-tracker searches use Prowlarr in every tracker mode but the public one', () => {
   const config = (tracker_mode: string, overrides: Record<string, unknown> = {}) =>
     ({
@@ -640,9 +593,6 @@ test('Private-tracker searches use Prowlarr in every tracker mode but the public
   assert.equal(privateSearchSettings(config('reachable', { prowlarr_enabled: false })), null)
 })
 
-// --- Indexer list reads ---------------------------------------------------------------
-
-/** A response the test releases when it chooses, so reads can overlap. */
 function held() {
   let release!: (response: Response | Error) => void
   const answer = new Promise<Response>((resolve, reject) => {
@@ -722,7 +672,6 @@ test('Indexer list reads of different connections are never merged, and a forgot
     [9],
   )
 
-  // The connection changed while the first read was under way: a later read asks again.
   usenetParts().indexers.forget()
   const after = prowlarrIndexers(SETTINGS)
   await nextTurn()
@@ -734,7 +683,6 @@ test('Indexer list reads of different connections are never merged, and a forgot
   )
   pending[0].release(Response.json([indexerResource(1)]))
   await first
-  // What the forgotten read learned is not cached either.
   assert.deepEqual(
     (await prowlarrIndexers(SETTINGS)).map(indexer => indexer.id),
     [3],

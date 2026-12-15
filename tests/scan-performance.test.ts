@@ -111,8 +111,6 @@ test('a cold scan of multi-season titles loads their sequels in batches across t
   createScanCoordinator()
   const batches: number[][] = []
   const searches: string[] = []
-  // Sixty three-season titles: title n is AniList entry n, followed by sequels 1000 + n and 2000 + n.
-  // Title 1 is overridden by hand to entry 61.
   const items: LocalItem[] = Array.from({ length: 60 }, (_, index) => ({
     arr: 'Sonarr',
     id: index + 1,
@@ -300,7 +298,6 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
   assert.equal(catalogLoads, 2, 'A catalog loaded 16 minutes ago is loaded again')
 })
 
-/** Reachable-tracker mode with Prowlarr, which a scan asks for the trackers it covers. */
 const REACHABLE: Config = {
   ...DEFAULT_CONFIG,
   tracker_mode: 'reachable',
@@ -317,7 +314,6 @@ const ANIMEBYTES: ProwlarrIndexer = {
   tvSearchParams: [],
   movieSearchParams: [],
 }
-/** A catalog with one release SeaDex lists on AnimeBytes, a private tracker, and one on Nyaa. */
 const privateCatalog = () =>
   new Map([
     [
@@ -337,7 +333,6 @@ const privateCatalog = () =>
     ],
   ])
 
-/** Waits until the scan stops this stage, noting that it did, and fails as a cancelled request does. */
 const untilStopped = (signal: AbortSignal | undefined, stopped: string[], stage: string) =>
   new Promise<never>((_resolve, reject) => {
     assert.ok(signal, `${stage} runs under the scan's signal`)
@@ -353,7 +348,6 @@ test("a scan loads the catalog, the library and Prowlarr's indexers at once, and
   let finishedBeforeAllStarted = false
   let allStarted!: () => void
   const together = new Promise<void>(resolve => (allStarted = resolve))
-  /** One stage: it answers once the others have started too, or after 200ms without them. */
   const stage = async <T>(name: string, value: T): Promise<T> => {
     started.push(name)
     if (started.length === 3) allStarted()
@@ -621,8 +615,6 @@ test('unrelated fully manual matches are batched without inferring a continuous 
     [undefined, undefined],
     'Unrelated manual matches are not read as one entry split across seasons',
   )
-  // The release numbers its files 01–04 without seasons, which are Sonarr's absolute numbers: 03 and 04 are the
-  // second season's episodes, whatever AniList counts for the first entry.
   assert.deepEqual(
     currentResults().results[0].releases[0].selected_files,
     files.slice(0, 2).map(file => file.name),
@@ -660,7 +652,6 @@ test('a failed metadata batch preserves the previous scan results and failure ou
 
 test('scan history records torrent replacements once and ignores private-tracker hash placeholders', async () => {
   createScanCoordinator()
-  // Private-tracker listings only appear when private trackers are included.
   const config = { ...DEFAULT_CONFIG, tracker_mode: 'private' as const }
   const history: ReturnType<typeof buildScanHistoryEntry>[] = []
   let hash = 'restricted'
@@ -703,7 +694,6 @@ test('scan history records torrent replacements once and ignores private-tracker
   assert.equal(history[0].changes[0].type, 'new')
   await service.run(config)
   assert.deepEqual(history[1].changes, [], 'An unchanged private-tracker release must not report a new torrent')
-  // The file holds what readers see, without the fields only a read adds.
   const saved = (JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: ResultItem[] }).results
   const stored = (results: ResultItem[]) =>
     results.map(({ unseen_changes: _changes, excluded: _ignored, ...result }) => result)
@@ -760,7 +750,6 @@ test('Sonarr series are read eight at a time and keep the library order', async 
     if (!url.pathname.endsWith('/episode')) return Response.json([])
     active += 1
     peak = Math.max(peak, active)
-    // Later series answer first, so the order of the result cannot come from the order of the answers.
     await new Promise(resolve => setTimeout(resolve, Number(url.searchParams.get('seriesId')) % 8 === 1 ? 20 : 2))
     active -= 1
     return Response.json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' }])

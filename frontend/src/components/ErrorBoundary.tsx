@@ -4,11 +4,8 @@ import { buttonBase, cx } from '../styles'
 
 interface Props {
   children: ReactNode
-  /** What replaces the children after a render error. Defaults to nothing. */
   fallback?: (error: Error, reset: () => void) => ReactNode
-  /** Runs once per caught error, e.g. to close the dialog that failed and say so. */
   onError?: (error: Error) => void
-  /** Changing this value clears a caught error, so reopening a dialog tries again. */
   resetKey?: unknown
 }
 
@@ -17,10 +14,6 @@ interface State {
   resetKey: unknown
 }
 
-/**
- * Contains a render error to the part of the page that failed, so one bad response cannot
- * blank the whole app.
- */
 export default class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null, resetKey: this.props.resetKey }
 
@@ -45,7 +38,6 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 }
 
-/** Fallback for a whole page: says what broke and offers a retry without losing the rest of the app. */
 export function PageErrorFallback({ error, reset, what }: { error: Error; reset: () => void; what: string }) {
   return (
     <div

@@ -5,26 +5,17 @@
 import type { EpisodeSelection, Ownership } from './contracts.js'
 import { groupKey } from './season-parts.js'
 
-/** A release as its ownership is read. */
 interface OwnedRelease {
-  /** Why the library holds this release, or does not; absent means `none`. */
   ownership?: Ownership
 }
 
-/** Why the library holds this listed release, or does not, as the assessment decided it. */
 export const releaseOwnership = (release: OwnedRelease): Ownership => release.ownership ?? 'none'
 
-/**
- * Whether the library holds this listed release. A file-size match proves ownership whatever the files are named;
- * a size mismatch disproves it even when the release group name matches, and so does a match with another release
- * by the same group.
- */
 export function releaseOwned(release: OwnedRelease): boolean {
   const ownership = releaseOwnership(release)
   return ownership === 'verified' || ownership === 'named'
 }
 
-/** Whether the group holds every episode requested at send time, even if it supplies only part of the season. */
 export function requestedEpisodesOwned(
   releases: readonly (OwnedRelease & { episode_selection?: EpisodeSelection })[],
   requested?: readonly number[],
@@ -42,7 +33,6 @@ export function requestedEpisodesOwned(
   return requested.every(episode => held.has(episode))
 }
 
-/** The release groups whose files of some part of the season differ in size from what SeaDex lists, each once. */
 export function mismatchedGroups(season: { releases: readonly (OwnedRelease & { releaseGroup: string })[] }): string[] {
   const groups = new Map<string, string>()
   for (const release of season.releases)

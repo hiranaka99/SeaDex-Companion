@@ -11,11 +11,9 @@ import { sendJson } from '../server/http-response.js'
 import { rawGet } from './support/http-client.js'
 import { startServer, type ServerProcess } from './support/server-process.js'
 
-/** The composed server under test; tests of `sendJson` alone start their own. */
 let app: ServerProcess
 let baseUrl = ''
 let dataDir = ''
-/** Large and repetitive enough to be worth compressing. */
 const SCRIPT = "console.log('SeaDex Companion');\n".repeat(200)
 const FONT = Buffer.alloc(4096, 'font-table-data ')
 
@@ -502,7 +500,6 @@ test('a failure while a JSON answer is being compressed does not start a second 
   const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
   const server = createHttpServer((_request, response) => {
     sendJson(response, 200, large)
-    // What the request handler does when the route fails after answering.
     sendJson(response, 500, { error: 'Failed after answering' })
   })
   server.listen(0, '127.0.0.1')

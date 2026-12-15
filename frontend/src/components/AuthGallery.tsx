@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icons'
 
-/** The viewports where the sign-in screen has room for its artwork; the stylesheet hides the gallery elsewhere. */
 export const AUTH_GALLERY_MEDIA = '(min-width: 900px) and (min-width: 50rem)'
-/** How long the gallery waits for live covers before it shows the bundled ones. */
 const FALLBACK_GRACE_MS = 2500
 const fallbackArtwork = [
   ['/auth-art/rezero.webp', '/auth-art/spy-family.webp', '/auth-art/horimiya.webp'],
@@ -11,7 +9,6 @@ const fallbackArtwork = [
   ['/auth-art/horimiya.webp', '/auth-art/rezero.webp', '/auth-art/slime.webp'],
 ]
 
-/** Trending AniList covers dealt into three columns, or nothing when AniList has too few to show. */
 async function liveArtwork(signal: AbortSignal): Promise<string[][] | null> {
   const response = await fetch('/api/auth/artwork', { signal })
   if (!response.ok) return null
@@ -35,7 +32,6 @@ async function liveArtwork(signal: AbortSignal): Promise<string[][] | null> {
   })
 }
 
-/** The scrolling cover wall beside the sign-in form. Bundled covers load only when live ones are unavailable or slow. */
 export default function AuthGallery() {
   const [paused, setPaused] = useState(false)
   const [artwork, setArtwork] = useState<string[][] | null>(null)
@@ -46,7 +42,6 @@ export default function AuthGallery() {
       if (!controller.signal.aborted) setArtwork(current => current ?? fallbackArtwork)
     }
     const grace = setTimeout(showFallback, FALLBACK_GRACE_MS)
-    // Optional artwork never gates the form.
     liveArtwork(controller.signal).then(covers => {
       if (!covers) showFallback()
       else if (!controller.signal.aborted) setArtwork(covers)

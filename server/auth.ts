@@ -2,7 +2,6 @@ import { isRecord } from '../shared/guards.js'
 import { writeJsonAtomic } from './persistence.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-// Called through the module object, so a test can count the verifications a request runs.
 import argon2, { Algorithm } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
 import { dirname, join } from 'node:path'
@@ -18,7 +17,6 @@ const SESSION_COOKIE = 'seadex_session'
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_ATTEMPTS_PER_WINDOW = 5
-/** How long webhook Basic credentials, once verified, are accepted without verifying them again. */
 const BASIC_TRUST_MS = 5 * 60 * 1000
 const ARGON2_OPTIONS = {
   algorithm: Algorithm.Argon2id,
@@ -52,7 +50,6 @@ interface LoginLimit {
   resetAt: number
 }
 
-/** A sign-in, setup or account request that was refused. */
 export class AuthError extends HttpError {}
 
 function loadSessions(): Map<string, Session> {
@@ -90,28 +87,22 @@ function saveSessions(): void {
 
 const sessions = loadSessions()
 const loginLimits = new Map<string, LoginLimit>()
-/** Sign-ins from each address still being verified, each settling once its outcome is recorded. */
 const loginsVerifying = new Map<string, Set<Promise<void>>>()
 const setupLimits = new Map<string, LoginLimit>()
-/** Taken by whatever writes the auth file: setup, an account change and the migration of a legacy record. */
 let accountQueue: Promise<void> = Promise.resolve()
 
-/** What the app last saw of the auth file: its version, empty while it does not exist, and once read its record. */
 interface AuthFileView {
   version: string
   record?: StoredAuthRecord
 }
 
 let authFile: AuthFileView | undefined
-/** Moves with every change of the auth file the app sees or makes, so a check started before it is ignored. */
 let authFileChange = 0
 let authFileChecking = false
 
 /** Keys the fingerprints of verified Basic credentials; made anew by each process, so a restart trusts none. */
 const basicKey = randomBytes(32)
-/** Fingerprints of Basic credentials verified against the auth file as last seen, with when each stops being trusted. */
 const basicVerified = new Map<string, number>()
-/** Verifications of Basic credentials under way, by fingerprint, each resolving to whether they were accepted. */
 const basicVerifying = new Map<string, Promise<boolean>>()
 
 function noteAuthFile(version: string, record?: StoredAuthRecord): AuthFileView {
@@ -120,22 +111,15 @@ function noteAuthFile(version: string, record?: StoredAuthRecord): AuthFileView 
   return (authFile = { version, record })
 }
 
-/** Whether the auth file, as last seen, holds an account: an absent file has an empty version. */
 const holdsAccount = (file: AuthFileView): boolean => file.version !== ''
 
-/** Whether an account exists now: one stat of the auth file. */
 const accountExists = (): boolean => holdsAccount(checkAuthFile())
 
-/** The auth file as it is on disk now: one stat, and the record dropped when the file changed. */
 function checkAuthFile(): AuthFileView {
   const version = fileVersion(AUTH_FILE)
   return authFile?.version === version ? authFile : noteAuthFile(version)
 }
 
-/**
- * Whether the auth file existed when last seen, without touching the disk. A check in the background notices a
- * file removed or replaced by hand (account recovery) for the requests that follow.
- */
 function authFileSeen(): boolean {
   if (!authFile) return accountExists()
   if (!authFileChecking) {
@@ -149,14 +133,12 @@ function authFileSeen(): boolean {
   return holdsAccount(authFile)
 }
 
-/** The stored account, read from disk only when the file changed since it was last read; null while there is none. */
 function storedAuthRecord(): StoredAuthRecord | null {
   const file = checkAuthFile()
   if (!holdsAccount(file)) return null
   return (file.record ??= loadAuthRecord())
 }
 
-/** The stored account, or the refusal a sign-in gets while there is none. */
 function accountRecord(): StoredAuthRecord {
   const record = storedAuthRecord()
   if (!record) throw new AuthError(409, 'Create the administrator account first')
@@ -206,7 +188,6 @@ async function verifyPassword(record: StoredAuthRecord, password: string): Promi
   return actualHash.length === expectedHash.length && timingSafeEqual(actualHash, expectedHash)
 }
 
-/** The username and password as submitted, as text: the username without surrounding spaces. */
 function credentialsOf(usernameValue: unknown, passwordValue: unknown): { username: string; password: string } {
   return { username: String(usernameValue ?? '').trim(), password: String(passwordValue ?? '') }
 }
@@ -238,7 +219,6 @@ function loadAuthRecord(): StoredAuthRecord {
   return parsed as unknown as StoredAuthRecord
 }
 
-/** The session token the request's session cookie carries, live or not; null without one. */
 export function requestToken(request: IncomingMessage): string | null {
   const header = request.headers.cookie || ''
   for (const part of header.split(';')) {
@@ -253,7 +233,6 @@ export function requestToken(request: IncomingMessage): string | null {
   return null
 }
 
-/** The username of the request's live session, whether or not the account still exists. */
 function sessionUsername(request: IncomingMessage): string | null {
   const token = requestToken(request)
   if (!token) return null
@@ -290,9 +269,7 @@ function checkLoginLimit(address: string): void {
 }
 
 /**
- * Waits until a sign-in from `address` may be verified, and resolves to the call that ends its turn once its outcome
- * is recorded. Sign-ins verify in parallel, but those still being verified count against the limit as if they were
- * going to fail: a burst of wrong passwords cannot run past it, while correct ones beyond it wait their turn.
+ * Sign-ins still being verified count against the limit as failures, so a burst of wrong passwords cannot run past it.
  */
 async function admitLogin(address: string): Promise<() => void> {
   for (;;) {
@@ -378,18 +355,12 @@ async function setupAccountLocked(
   }
   noteAuthFile(fileVersion(AUTH_FILE), record)
   setupLimits.delete(address)
-  // Sessions of an account removed by hand end with it; the new session is saved with them gone.
   sessions.clear()
   return { token: createSession(username), username }
 }
 
-/** The last legacy record migrated, by its hash, and the record that replaced it. */
 let lastMigration: { from: string; to: AuthRecord } | undefined
 
-/**
- * Rewrites a legacy record verified with `password` as Argon2id, once however many sign-ins verified it, and
- * resolves to the record that replaced it, or null when something else rewrote it meanwhile.
- */
 function migrateLegacyRecord(verified: LegacyAuthRecord, password: string): Promise<AuthRecord | null> {
   return withAccountLock(async () => {
     if (lastMigration?.from === verified.password_hash) return lastMigration.to
@@ -408,10 +379,8 @@ function basicFingerprint(username: string, password: string, record: StoredAuth
 }
 
 /**
- * Checks webhook Basic credentials like a sign-in, and resolves to the username. Credentials verified in the last
- * five minutes are accepted without verifying them again, as long as the auth file has not changed since; a burst of
- * the same credentials verifies them once. Only a keyed fingerprint of accepted credentials is kept, never the
- * password. Refused credentials are verified, and counted against the per-address limit, every time.
+ * Only a keyed fingerprint of accepted credentials is kept, never the password. Refused ones are verified and counted
+ * every time.
  */
 export async function verifyBasicCredentials(
   request: IncomingMessage,
@@ -431,7 +400,6 @@ export async function verifyBasicCredentials(
   basicVerified.delete(fingerprint)
   const verifying = basicVerifying.get(fingerprint)
   if (verifying) {
-    // Credentials the burst's verification refused are verified again, so each refusal counts against the limit.
     if (await verifying) return verifyBasicCredentials(request, usernameValue, passwordValue)
     return (await verifyAccount(request, username, password)).username
   }
@@ -450,12 +418,7 @@ export async function verifyBasicCredentials(
   }
 }
 
-/**
- * Checks a username and password against the stored account, without waiting for other sign-ins, and resolves to
- * the account record they were checked against. A legacy record is migrated once verified. The account is checked
- * again once verification ends, so credentials changed meanwhile are refused: whatever the caller does next with the
- * answer, it does before any later change, which then undoes it.
- */
+/** The account is checked again once verification ends, so credentials changed meanwhile are refused. */
 async function verifyAccount(
   request: IncomingMessage,
   usernameValue: unknown,

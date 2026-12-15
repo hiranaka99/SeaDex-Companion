@@ -79,7 +79,6 @@ export function UsenetStatus({
 }: {
   row: api.UsenetAvailabilityResult | undefined
   loading: boolean
-  /** How the NZB the review plans for this row was proven, when it was found through Prowlarr. */
   planned?: UsenetProof
 }) {
   if (!row)
@@ -90,7 +89,6 @@ export function UsenetStatus({
     )
   const tone =
     row.aggregate === 'available' ? 'text-good' : row.aggregate === 'lookup_failed' ? 'text-warn' : 'text-ink/85'
-  /** Why the search results could not be checked: a daily limit that was reached, or a paused indexer. */
   const blocked = row.refreshing ? null : checkBlockedReason(row)
   return (
     <span className="basis-full block min-w-0 border-t border-line/70 pt-2.5 text-xs wrap-anywhere">

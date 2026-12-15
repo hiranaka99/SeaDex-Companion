@@ -1,36 +1,21 @@
 import { request, type IncomingHttpHeaders } from 'node:http'
 
-/** One server-sent event as the browser's `EventSource` would hand it over. */
 export interface StreamedEvent {
   event: string
   data: string
-  /** The event's own `id:` field, when it has one. */
   id?: string
 }
 
-/** An open event stream as it arrives on the wire. */
 export interface OpenEventStream {
   status: number
   headers: IncomingHttpHeaders
-  /** Every byte received so far, as text. */
   received(): string
-  /** The data of every `heartbeat` event received so far, in order; `next` never hands these over. */
   heartbeats(): string[]
-  /**
-   * The next event not yet taken, other than heartbeats, waiting for it to arrive; rejects after `timeoutMs` or when
-   * the stream ends.
-   */
   next(timeoutMs?: number): Promise<StreamedEvent>
-  /** Resolves once the server has ended the stream. */
   ended: Promise<void>
-  /** Drops the connection from the client's side. */
   close(): void
 }
 
-/**
- * Opens `url` as an event stream and parses its frames as they arrive, without waiting for the response to end.
- * Comment lines are kept in `received()` only, and `heartbeat` events in `heartbeats()`.
- */
 export function openEventStream(url: string, headers: Record<string, string> = {}): Promise<OpenEventStream> {
   return new Promise((resolve, reject) => {
     const sent = request(url, { headers }, response => {

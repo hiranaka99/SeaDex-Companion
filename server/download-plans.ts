@@ -12,9 +12,7 @@ export interface StoredPlanSelection {
   release: number
   identity?: string
   protocol: DownloadProtocol
-  /** An unproven NZB the user chose for a private-tracker release. */
   nzb?: string
-  /** The user explicitly requested every file instead of the selected episodes or season. */
   whole_release?: boolean
 }
 
@@ -23,7 +21,6 @@ export interface StoredPlan {
   created_at: number
   expires_at: number
   config_generation: number
-  /** The review this plan came from: its confirmation applies the same rules and takes the same route. */
   kind: ReviewKind
   selections: StoredPlanSelection[]
   requires_whole_ack: boolean
@@ -54,14 +51,12 @@ function getPlan(id: string): StoredPlan | null {
   return plan
 }
 
-/** Retrieves and burns a plan so a confirmation can never be replayed. */
 export function consumePlan(id: string): StoredPlan | null {
   const plan = getPlan(id)
   if (plan) plans.delete(id)
   return plan
 }
 
-/** Configuration changes invalidate every unsubmitted review. */
 export function invalidatePlans(): void {
   plans.clear()
 }

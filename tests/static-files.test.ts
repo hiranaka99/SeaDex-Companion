@@ -7,12 +7,10 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { staticFiles, type StaticFiles } from '../server/static-files.js'
 
-/** Large and repetitive enough to be worth compressing. */
 const SCRIPT = "console.log('SeaDex Companion');\n".repeat(200)
 const PAGE = `<!doctype html><title>SeaDex Companion</title>${'<p>Library</p>\n'.repeat(120)}`
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg">${'<path d="M0 0h1v1z"/>'.repeat(80)}</svg>`
 const PICTURE = Buffer.alloc(3000, 'png-bytes ')
-/** A whole second, which every file system records exactly. */
 const BUILT_AT = new Date('2026-11-01T12:00:00Z')
 
 let dir = ''
@@ -43,13 +41,11 @@ before(async () => {
   origin = `http://127.0.0.1:${address.port}`
 })
 
-/** Writes a file with the build's modification time, so a file of the same size keeps its version. */
 function writeBuilt(file: string, content: string | Buffer): void {
   writeFileSync(file, content)
   utimesSync(file, BUILT_AT, BUILT_AT)
 }
 
-/** Sends the path exactly as written, which `fetch` would normalize first. */
 function rawStatus(path: string): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
     const request = httpRequest(origin, { path }, response => {
@@ -106,7 +102,6 @@ test('a small file that is not compressed is served from memory until its size o
 
 test('warming compresses the entry HTML and the top-level text files, so a first request finds them ready', async () => {
   await files.warm()
-  // Same size and modification time: only a copy compressed before this point still holds the original.
   writeBuilt(join(root, 'index.html'), 'x'.repeat(PAGE.length))
   writeBuilt(join(root, 'icon.svg'), 'y'.repeat(ICON.length))
   for (const [path, content, type] of [

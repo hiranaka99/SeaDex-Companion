@@ -18,12 +18,8 @@ import { seadexEntry } from './support/seadex-entry.js'
 import type { ScanHistoryEntry } from '../shared/contracts.js'
 import type { ChainEntry, Config, LocalItem, ReleaseCandidate, ScanScope } from '../server/types.js'
 
-// An ignore set "until SeaDex changes" ends once a scan finds other targets for its season or part (see **Ignored**
-// in GLOSSARY.md and ADR 0005). These scans run with a stubbed SeaDex catalog and library and the real ignore rules.
-
 const GB = 1024 ** 3
 
-/** A twelve-episode release of Show whose episodes have the given size, and its own torrent hash. */
 function candidate(group: string, episodeGb: number, hash: string, extra: Partial<ReleaseCandidate> = {}) {
   const length = Math.round(episodeGb * GB)
   return {
@@ -43,12 +39,10 @@ function candidate(group: string, episodeGb: number, hash: string, extra: Partia
   } satisfies ReleaseCandidate
 }
 
-/** SeaDex's two best releases: the default "largest" preference picks Remux, "smallest" picks Encode. */
 const remux = candidate('Remux', 6, 'a')
 const encode = candidate('Encode', 1.5, 'b')
 
 const episodes = Array.from({ length: 12 }, (_, index) => index + 1)
-/** A library title whose twelve episodes are an older release, so SeaDex's best is an upgrade. */
 const libraryTitle = (id: number, title: string): LocalItem => ({
   arr: 'Sonarr',
   id,
@@ -69,14 +63,12 @@ const chainOf = (id: number): ChainEntry[] => [
   { season: 1, id, ids: [id], parts: [{ id, episodeCount: 12 }], episodeCount: 12 },
 ]
 
-/** Show (Sonarr item 1, AniList 42) and Other (item 2, AniList 43), each listed with SeaDex's releases given here. */
 function library() {
   const listings = new Map<number, ReleaseCandidate[]>([
     [42, [remux, encode]],
     [43, [remux, encode]],
   ])
   let clock = 0
-  /** Saving the scan's release changes fails, so the scan fails after it assessed every title. */
   let failSaving = false
   const notified = new Set<string>()
   const announced: NotifiedResult[][] = []
@@ -89,7 +81,6 @@ function library() {
         item => !scope.sonarrIds || scope.sonarrIds.includes(item.id),
       ),
     anilist: stubAniList({ chain: title => chainOf(title === 'Show' ? 42 : 43) }),
-    // A scan of single titles reuses a catalog loaded in the last 15 minutes; every scan here reads SeaDex anew.
     now: () => (clock += 60 * 60_000),
     onScanFinished: () => {},
     syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
@@ -139,7 +130,6 @@ function library() {
       await scanCoordinator().postScanSettled()
       assert.equal(scanCoordinator().statusFields().error, null, 'The scan finished')
     },
-    /** A scan that fails once it has assessed every title, while it saves what it found. */
     async failedScan() {
       announced.length = 0
       failSaving = true
@@ -151,12 +141,10 @@ function library() {
       }
       assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
     },
-    /** Ignores the title's season until SeaDex changes, as the ignore route sets it: against its targets now. */
     ignoreUntilChanged(title: string) {
       const result = season(title)
       return setExclusion(result.library_key!, 1, '', true, ignoreTargets(result, ''))
     },
-    /** Ignores a season the title had until SeaDex changes, as a rule saved when the season was in the results. */
     ignoreGoneSeason(title: string, seasonNumber: number) {
       const result = season(title)
       return setExclusion(result.library_key!, seasonNumber, '', true, ignoreTargets(result, ''))
@@ -164,11 +152,9 @@ function library() {
     ignoreAlways(title: string) {
       return setExclusion(season(title).library_key!, 1, '', true)
     },
-    /** The kind of ignore the current results read for the title's season, or null when it is not ignored. */
     ignored(title: string) {
       return seasonIgnoreKind(season(title)) ?? null
     },
-    /** The latest scan's history lines that end an ignore. */
     endedLines() {
       return (history[0]?.changes ?? []).flatMap(change =>
         (change.details ?? [])

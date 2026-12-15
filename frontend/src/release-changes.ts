@@ -9,7 +9,6 @@ export interface ChangePresentation {
   part?: string
 }
 
-/** Action-first copy shared by library cards, release details, and scan history. */
 export function releaseChangeDetail(description: string): ChangePresentation {
   const edit = description.match(/^(.+?) · ((?:Quality:|Torrent changed|Tags:|Dual audio:|Release size changed).*)$/)
   if (edit)
@@ -30,7 +29,6 @@ export function releaseChangeDetail(description: string): ChangePresentation {
 export function presentReleaseChange(change: ReleaseChangeDetail): ChangePresentation {
   const { note_change: note, release_replacement: replacement, part } = change
   if (note) return { summary: 'SeaDex note updated', note, part }
-  // The library changed, not the recommendation: say so first, then what changed.
   if (change.kind === 'regression')
     return { summary: 'No longer on the best release', release: change.description, part }
   if (replacement)
@@ -57,17 +55,11 @@ export function latestReleaseChange(group: GroupedCard): number {
   )
 }
 
-/** A reviewed change and the result it was unseen on, as Undo sends it back. */
 export interface ReviewedChange {
-  /** The result's `releaseResultIdentity`. */
   key: string
   change: ReleaseChange
 }
 
-/**
- * The results as they read once the given changes are marked reviewed, as the server marks them: each change leaves
- * the result it was unseen on. A result that held none of them is kept as it was, and so are the results when none did.
- */
 export function withChangesReviewed(results: ResultItem[], ids: readonly string[]): ResultItem[] {
   const reviewed = new Set(ids)
   let changed = false
@@ -80,11 +72,6 @@ export function withChangesReviewed(results: ResultItem[], ids: readonly string[
   return changed ? next : results
 }
 
-/**
- * The results as they read once a review is undone, as the server undoes it: each change is unseen again on its
- * result, in the order the changes were detected. A change that is still unseen somewhere is not added twice, and a
- * result that gets none back is kept as it was.
- */
 export function withChangesRestored(results: ResultItem[], entries: readonly ReviewedChange[]): ResultItem[] {
   const present = new Set(results.flatMap(result => (result.unseen_changes || []).map(change => change.id)))
   const restored = new Map<string, ReleaseChange[]>()

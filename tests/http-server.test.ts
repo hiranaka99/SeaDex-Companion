@@ -20,7 +20,6 @@ after(() => {
   if (server.listening) server.close()
 })
 
-/** The response, read to the end, and the connection it came on. */
 function get(agent: Agent, path: string): Promise<{ response: IncomingMessage; socket: Socket }> {
   return new Promise((resolve, reject) => {
     const sent = request({ host: '127.0.0.1', port, path, agent }, response => {
@@ -72,7 +71,6 @@ test('shutdown finishes the request under way and then closes its connection at 
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
   try {
     const body = JSON.stringify({ username: 'administrator', password: 'not the password' })
-    // The body arrives only after shutdown began, so the request is still being handled when it does.
     const sent = request({
       host: '127.0.0.1',
       port: (running.address() as AddressInfo).port,
@@ -126,7 +124,6 @@ test('a request finds the first route registered for its method and path', () =>
   }
   assert.deepEqual(found('GET', '/api/status'), { name: 'status', params: [] })
   assert.deepEqual(found('GET', '/api/results/42/releases/abc'), { name: 'release', params: ['42', 'abc'] })
-  // A pattern registered before a fixed path still answers that path, and the other way round.
   assert.deepEqual(found('GET', '/api/jobs/list'), { name: 'first job', params: ['list'] })
   assert.deepEqual(found('GET', '/api/settings'), { name: 'settings', params: [] })
   assert.deepEqual(found('POST', '/api/jobs/list'), { name: 'save job', params: [] })

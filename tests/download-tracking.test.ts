@@ -5,8 +5,6 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { NewDownloadRecord } from '../server/download-store.js'
 
-// These imports exercise the DATA_DIR module-loading boundary. Static imports would freeze
-// the store and progress dependencies' file paths before this test sets its temp directory.
 const dataDir = process.env.DATA_DIR || mkdtempSync(join(tmpdir(), 'seadex-ledger-'))
 process.env.DATA_DIR = dataDir
 mkdirSync(dataDir, { recursive: true })
@@ -45,7 +43,6 @@ const h1 = 'a'.repeat(40),
   h5 = 'e'.repeat(40),
   h6 = 'f'.repeat(40)
 
-// Each section starts from a pristine ledger so ordering within the shared process never matters.
 const cleanLedger = () => {
   for (const file of [ownedFile, detailsFile, ledgerFile, `${ledgerFile}.tmp`])
     rmSync(file, { recursive: true, force: true })
@@ -434,7 +431,6 @@ test('a ledger batch commits changes to several records in one atomic write', as
     batch.setPhase(first.id, 'seeding')
     batch.markRemoved(second.id)
     batch.updateImport(third.id, { state: 'blocked', message: 'Stuck' })
-    // A change for a record the ledger does not hold is left out.
     batch.markRemoved('t:unknown')
     return batch.commit()
   })
@@ -608,7 +604,6 @@ interface ProgressRouter {
   malformedQueue?: boolean
   malformedHistory?: boolean
   controls: { url: string; body: string }[]
-  /** SABnzbd read modes in request order (`queue`, `history`), when a test follows what a control reads. */
   sabReads?: string[]
 }
 
@@ -632,7 +627,6 @@ function installProgressRouter(state: ProgressRouter): () => void {
       const name = url.searchParams.get('name')
       if (name) {
         state.controls.push({ url: url.href, body: String(init?.body || '') })
-        // SABnzbd applies a pause, resume or deletion to the job's queue slot.
         const slot = state.queue?.find(job => job.nzo_id === url.searchParams.get('value'))
         if (slot && name === 'pause') slot.status = 'Paused'
         if (slot && name === 'resume') slot.status = 'Downloading'

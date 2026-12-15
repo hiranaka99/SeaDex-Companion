@@ -25,12 +25,10 @@ const SABNZBD = {
 const HASH_INDEXERS = {
   animetosho: { animetosho_enabled: true, amenzb_enabled: false },
   amenzb: { animetosho_enabled: false, amenzb_enabled: true, amenzb_key: 'amenzb-key' },
-  /** AmeNZB is switched on but has no key, so no hash indexer can be asked. */
   amenzbKeyless: { animetosho_enabled: false, amenzb_enabled: true, amenzb_key: '' },
   off: { animetosho_enabled: false, amenzb_enabled: false },
 }
 const PROWLARR_ON = { prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'prowlarr-key' }
-/** Prowlarr's settings, and what its indexers cover once it answered. */
 const PROWLARR: Record<string, { settings: Partial<Config>; coverage?: ProwlarrCoverage }> = {
   off: { settings: { prowlarr_enabled: false } },
   keyless: { settings: { ...PROWLARR_ON, prowlarr_key: '' }, coverage: { trackers: ['AB'], usenet: true } },
@@ -60,11 +58,9 @@ const privateRelease: Release = {
 const RELEASES = {
   public: publicRelease,
   private: privateRelease,
-  /** Excluded for its episode numbering. */
   misfit: { ...publicRelease, excluded_by: 'Numbering', excluded_kind: 'episode_order' as const },
 }
 
-/** An ordinary season, a split season's own files of a release that covers more, and that whole release. */
 const SEASONS = ['ordinary', 'split', 'whole'] as const
 type Season = (typeof SEASONS)[number]
 
@@ -87,7 +83,6 @@ const serverSettings = (c: Case): Config => ({
   ...PROWLARR[c.prowlarr || 'off'].settings,
 })
 
-/** The answer a caller reads: which protocols can take the send, the default, and why each cannot. */
 function answer(settings: SendRouteSettings, c: Case, options?: SendOptions) {
   const routes = sendRoutes(settings, PROWLARR[c.prowlarr || 'off'].coverage)
   const release = RELEASES[c.release]
@@ -110,7 +105,6 @@ function answer(settings: SendRouteSettings, c: Case, options?: SendOptions) {
   }
 }
 
-/** Runs one case on the server's settings and on the same settings redacted for the browser; both must agree. */
 function onBothShapes(c: Case, options?: SendOptions) {
   const server = serverSettings(c)
   const fromServer = answer(server, c, options)
@@ -119,15 +113,12 @@ function onBothShapes(c: Case, options?: SendOptions) {
 }
 
 test('the send route follows the settings, the release and its season', () => {
-  // [case, torrent open, Usenet open, default protocol, torrent reason, Usenet reason]
   type Row = [Case, boolean, boolean, DownloadProtocol, string | null, string | null]
   const rows: Row[] = [
-    // A public release.
     [{ mode: 'choose', release: 'public' }, true, true, 'torrent', null, null],
     [{ mode: 'torrent_only', release: 'public' }, true, false, 'torrent', null, 'torrent_only_mode'],
     [{ mode: 'usenet_only', release: 'public' }, false, true, 'usenet', 'usenet_only_mode', null],
     [{ mode: 'choose', hashIndexers: 'amenzb', release: 'public' }, true, true, 'torrent', null, null],
-    // No hash indexer: Usenet is refused for a public release, and the torrent still sends it where the mode allows.
     [{ mode: 'choose', hashIndexers: 'off', release: 'public' }, true, false, 'torrent', null, 'hash_indexer_missing'],
     [
       { mode: 'choose', hashIndexers: 'amenzbKeyless', prowlarr: 'both', release: 'public' },
@@ -154,9 +145,7 @@ test('the send route follows the settings, the release and its season', () => {
       'usenet_only_mode',
       'sabnzbd_missing',
     ],
-    // A private-tracker release.
     [{ mode: 'choose', release: 'private' }, false, false, 'torrent', 'private_tracker', 'prowlarr_usenet_missing'],
-    // Prowlarr as the only Usenet source: SABnzbd set up, no hash indexer, Prowlarr has a Usenet indexer.
     [
       { mode: 'usenet_only', hashIndexers: 'off', prowlarr: 'usenet', release: 'private' },
       false,
@@ -190,7 +179,6 @@ test('the send route follows the settings, the release and its season', () => {
       null,
       'prowlarr_usenet_missing',
     ],
-    // Until Prowlarr answers, a missing Usenet indexer is not known: Usenet stays open, and its lookup decides.
     [{ mode: 'choose', prowlarr: 'unanswered', release: 'private' }, false, true, 'usenet', 'private_tracker', null],
     [
       { mode: 'choose', prowlarr: 'keyless', release: 'private' },
@@ -200,7 +188,6 @@ test('the send route follows the settings, the release and its season', () => {
       'private_tracker',
       'prowlarr_usenet_missing',
     ],
-    // Public-trackers-only mode never searches Prowlarr for a private-tracker release.
     [
       { mode: 'choose', prowlarr: 'both', trackerMode: 'public', release: 'private' },
       false,
@@ -218,7 +205,6 @@ test('the send route follows the settings, the release and its season', () => {
       'usenet_only_mode',
       'sabnzbd_missing',
     ],
-    // A release excluded for its episode numbering has no route, whatever the mode.
     [
       { mode: 'choose', prowlarr: 'both', release: 'misfit' },
       false,
@@ -229,7 +215,6 @@ test('the send route follows the settings, the release and its season', () => {
     ],
     [{ mode: 'usenet_only', release: 'misfit' }, false, false, 'usenet', 'episode_order', 'episode_order'],
     [{ mode: 'choose', release: 'misfit', season: 'whole' }, false, false, 'torrent', 'episode_order', 'episode_order'],
-    // A split season's own files go by torrent only; its whole release goes either way.
     [{ mode: 'choose', release: 'public', season: 'split' }, true, false, 'torrent', null, 'split_season'],
     [
       { mode: 'usenet_only', release: 'public', season: 'split' },
@@ -249,7 +234,6 @@ test('the send route follows the settings, the release and its season', () => {
       'tracker_uncovered',
       null,
     ],
-    // The season's refusal is the reason only when nothing else stands in the way.
     [
       { mode: 'choose', hashIndexers: 'off', release: 'public', season: 'split' },
       true,
@@ -336,9 +320,7 @@ test('Usenet availability, when the browser passes it, decides whether a Usenet 
   assert.deepEqual(usenet(privateOnly, 'pending'), [true, null, 'usenet'])
   assert.deepEqual(usenet(privateOnly, 'ruled_out'), [false, 'no_usenet_copy', 'torrent'])
   assert.deepEqual(usenet(privateOnly, 'unchecked'), [false, 'usenet_unchecked', 'torrent'])
-  // A copy found under these settings stands while what Prowlarr's indexers cover is not yet known.
   assert.deepEqual(usenet({ ...privateOnly, prowlarr: 'unanswered' }, 'proven'), [true, null, 'usenet'])
-  // With no hash indexer a public release has no copy to find, which says more than "no copy found".
   assert.deepEqual(usenet({ mode: 'choose', hashIndexers: 'off', release: 'public' }, 'ruled_out'), [
     false,
     'hash_indexer_missing',
@@ -349,7 +331,6 @@ test('Usenet availability, when the browser passes it, decides whether a Usenet 
     'sabnzbd_missing',
     'torrent',
   ])
-  // A split season's own files are refused whatever the copies, but a missing copy is the stronger reason.
   const split: Case = { mode: 'usenet_only', release: 'public', season: 'split' }
   assert.deepEqual(usenet(split, 'proven'), [false, 'split_season', 'usenet'])
   assert.deepEqual(usenet(split, 'ruled_out'), [false, 'no_usenet_copy', 'usenet'])

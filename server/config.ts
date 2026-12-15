@@ -78,7 +78,6 @@ export const DEFAULT_CONFIG: Config = {
 export const MAX_ARR_INSTANCES = 10
 const INSTANCE_ID_PATTERN = /^[a-z0-9]{4,20}$/
 
-/** Validate a user-configured client/provider base URL. Preserves reverse-proxy path prefixes, never double-appends. */
 export function serviceBaseUrl(value: unknown, label: string): string {
   const raw = String(value ?? '').trim()
   if (!raw) return ''
@@ -92,26 +91,16 @@ export function serviceBaseUrl(value: unknown, label: string): string {
   return raw.replace(/\/+$/, '')
 }
 
-/** SABnzbd control base: configured URL plus a single /api segment, reverse-proxy safe. */
 export function sabnzbdApiUrl(config: Config): string {
   const base = serviceBaseUrl(config.sabnzbd_url, 'sabnzbd_url')
   return base ? `${base.replace(/\/api$/i, '')}/api` : ''
 }
 
-/**
- * The configuration as last read or saved, kept until the configuration, the encryption key or the legacy secrets
- * file changes. The scheduler and most requests ask for it, and reading it means parsing and decrypting. It is
- * shared by every read-only reader and never modified: a change replaces it.
- */
+/** Shared by every read-only reader and never modified: a change replaces it. */
 let loadedConfig: { version: string; config: Readonly<Config> } | null = null
 
-/**
- * In development (the TypeScript source runs as is) and under the test runner, the shared configuration is frozen,
- * so a reader that modifies it fails there instead of changing what every other reader sees.
- */
 const freezeShared = process.env.NODE_ENV === 'test' || import.meta.url.endsWith('.ts')
 
-/** The configuration about to be shared, frozen in development and tests, and as it is in production. */
 function freezeOutsideProduction(config: Config): Readonly<Config> {
   if (freezeShared) deepFreeze(config)
   return config
@@ -126,18 +115,10 @@ function deepFreeze(value: unknown): void {
 const configFilesVersion = (): string =>
   [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
 
-/**
- * Changes whenever the saved configuration may have changed: every save bumps the configuration generation, and
- * a file replaced on disk, also while the server was stopped, changes its version.
- */
 export function configRevision(): string {
   return `${currentGeneration()}|${configFilesVersion()}`
 }
 
-/**
- * The saved configuration, shared with every other caller and never copied: for readers that do not modify it.
- * Frozen in development and tests; a caller that changes the configuration takes its own copy from `loadConfig`.
- */
 export function readOnlyConfig(): Readonly<Config> {
   // Taken before reading, so a file replaced during the read is read again next time.
   const version = configFilesVersion()
@@ -145,7 +126,6 @@ export function readOnlyConfig(): Readonly<Config> {
   return loadedConfig.config
 }
 
-/** The saved configuration. Every caller gets its own copy, so changing it never affects another reader. */
 export function loadConfig(): Config {
   return structuredClone(readOnlyConfig())
 }
@@ -169,7 +149,6 @@ function readConfig(): Config {
   return configFrom(stored, encryptedSecrets)
 }
 
-/** The configuration a stored `config.json` and its decrypted credentials stand for. */
 function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Config {
   const plaintextSecrets: Partial<Record<SecretConfigKey, string>> = {}
   for (const key of SECRET_CONFIG_KEYS) {
@@ -199,7 +178,6 @@ export function publicConfig(config: Config): PublicConfig {
       [`${key}_configured`, Boolean(config[key])],
     ]),
   )
-  // The mapped key names are not expressible through Object.fromEntries.
   return {
     ...config,
     ...redacted,
@@ -223,13 +201,11 @@ export function saveConfig(config: Config): void {
   )
   if (Object.keys(instanceKeys).length) secrets.arr_instance_keys = instanceKeys
   stored.arr_instances = config.arr_instances.map(({ key: _key, ...instance }) => instance)
-  // Credentials and public settings share one atomic commit. Encryption is retained.
   const previous = readJson<JsonObject | null>(CONFIG_FILE, null)
   const mayCreateKey = !existsSync(ENCRYPTED_SECRETS_FILE) && !previous?._secrets
   stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(mayCreateKey)) : null
   loadedConfig = null
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
-  // The next read takes what was just written, as reading it back would give it, without decrypting it again.
   loadedConfig = {
     version: configFilesVersion(),
     config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
@@ -237,7 +213,6 @@ export function saveConfig(config: Config): void {
   forgetSonarrApiRoots()
 }
 
-/** Startup migration only; ordinary configuration reads never write. */
 export function migrateConfig(): void {
   if (!existsSync(CONFIG_FILE)) return
   const stored = readJson<JsonObject | null>(CONFIG_FILE, null)
@@ -247,7 +222,6 @@ export function migrateConfig(): void {
   }
 }
 
-/** SABnzbd categories every configured instance imports from. */
 export function sabnzbdCategories(config: Config): string[] {
   const configured = configuredArrInstances(config).map(instance => instance.sabnzbd_category)
   return [
@@ -298,7 +272,6 @@ function normalizeArrInstances(raw: unknown, previous: ArrInstanceConfig[]): Arr
   })
 }
 
-/** The same explicit patch rules serve both saving and connection previews. */
 export function applyConfigUpdate(config: Config, input: unknown): Config {
   if (!isRecord(input)) throw new Error('Configuration must be an object')
   const data = input
@@ -407,7 +380,6 @@ export function integrationConfig(config: Config, service: string, input: unknow
     prowlarr: ['prowlarr_enabled', 'prowlarr_url', 'prowlarr_key'],
   }
   const data = isRecord(input) ? input : {}
-  // An additional instance is tested from the submitted draft list; nothing else in the draft applies.
   if (service.startsWith('arr:'))
     return applyConfigUpdate(config, 'arr_instances' in data ? { arr_instances: data.arr_instances } : {})
   const allowed = fields[service]

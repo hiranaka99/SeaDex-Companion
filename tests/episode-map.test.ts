@@ -1,11 +1,8 @@
-// The episode map: which Sonarr episode each file of a release is, and which files a SeaDex entry's episodes take.
-// Each case gives file names, a small Sonarr episode list and the entry's anchor, and reads only the placements.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mapEpisodes, type EpisodeAnchor, type EpisodeMapInput } from '../server/episode-map.js'
 import type { SonarrEpisode } from '../server/types.js'
 
-/** A series of regular seasons of the given lengths, numbered absolutely in order, and optional specials. */
 function series(lengths: number[], specials = 0): SonarrEpisode[] {
   let absolute = 0
   return [
@@ -25,7 +22,6 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 const tag = (episode: { season: number; episode: number } | null) =>
   episode ? `S${pad(episode.season)}E${pad(episode.episode)}` : null
 
-/** Maps file names and reads back each file's episode and the names the entry takes. */
 function map(
   names: string[],
   episodes: SonarrEpisode[],
@@ -95,7 +91,6 @@ test('a whole-season batch gives each part only its own episodes, so two parts n
 })
 
 test('a split season takes its own stretch of a whole-series encode and of an encode of the entry', () => {
-  // AniList's entry covers Sonarr's seasons 2 and 3, so in Sonarr it starts at the series' 51st episode.
   const episodes = series([50, 50, 67])
   const anchor = { season: 3, episodes: range(1, 67), entryStart: 51 }
   const wholeSeries = unlabelled(range(1, 167), 'Show', 3)
@@ -107,11 +102,8 @@ test('a split season takes its own stretch of a whole-series encode and of an en
 })
 
 test("numberings that tie resolve as Sonarr's, then the season's, then the part's", () => {
-  // Read absolutely or from season 2's start, a batch 01-24 covers all of season 2 and places every file.
   const batch = unlabelled(range(1, 24))
   assert.deepEqual(map(batch, series([12, 12, 12]), { season: 2, episodes: range(1, 12) }).taken, batch.slice(12))
-  // Read from the entry's start (season 1 episode 7) or from season 2's, a batch 01-18 covers season 2 and places
-  // every file.
   const entry = unlabelled(range(1, 18))
   assert.deepEqual(
     map(entry, series([12, 12, 12]), { season: 2, episodes: range(1, 12), entryStart: 7 }).taken,
@@ -176,7 +168,6 @@ test("labels past a season's end run on into the next season only when its SeaDe
   const first = map(names, episodes, { season: 1, episodes: range(1, 12) }, { alsoListedFor: [2] })
   assert.deepEqual(first.taken, names.slice(0, 12))
   assert.equal(first.misfit, undefined)
-  // Without it, S01E13-S01E24 name episodes the series does not hold.
   const alone = map(names, episodes, second)
   assert.equal(alone.placed['Show.S01E13.1080p.mkv'], null)
   assert.notEqual(alone.misfit, undefined)
@@ -184,7 +175,6 @@ test("labels past a season's end run on into the next season only when its SeaDe
 })
 
 test("a batch's fit is judged on the season it is read for: labels past another season's end never exclude it", () => {
-  // Season 2's labels run four past Sonarr's twelve, which says nothing about Season 1.
   const names = [...labelled(1, range(1, 12)), ...labelled(2, range(1, 16))]
   const episodes = series([12, 12])
   const first = map(names, episodes, { season: 1, episodes: range(1, 12) })
@@ -214,9 +204,7 @@ test('13 files for a season Sonarr numbers as 26 do not fit when AniList counts 
   const anchor = { season: 1, episodes: range(1, 26) }
   const combined = map(unlabelled(range(1, 13)), series([26]), anchor, { anilistEpisodes: 13 })
   assert.deepEqual(combined.misfit, { release_episodes: 13, series_episodes: 26 })
-  // A batch short of AniList's count only lacks episodes.
   assert.equal(map(unlabelled(range(1, 13)), series([26]), anchor, { anilistEpisodes: 26 }).misfit, undefined)
-  // Within two episodes of the season, a short release fits: a skipped recap.
   assert.equal(map(unlabelled(range(1, 24)), series([26]), anchor, { anilistEpisodes: 24 }).misfit, undefined)
 })
 
@@ -237,12 +225,10 @@ test("a multi-series release gives a season only its own series' files where num
   assert.deepEqual(own.taken, darkness)
   assert.equal(own.placed['[Group] To LOVE-Ru Darkness - 03 [1080p].mkv'], 'S03E03')
   assert.equal(own.placed['[Group] Motto To LOVE-Ru - 03 [1080p].mkv'], null)
-  // With no title standing out, every file that lands on the season's episodes is taken.
   const unnamed = map(names, episodes, anchor, { titles: ['Something Else'] })
   assert.deepEqual(unnamed.taken, [...first.slice(0, 12), ...motto, ...darkness])
 })
 
-/** One Sonarr season of `length` episodes, the first airing on `firstAired`, and the given specials. */
 function airedSeason(length: number, firstAired: string, specials: { title: string; air_date?: string }[]) {
   return [
     ...specials.map((special, index) => ({ season: 0, episode: index + 1, ...special })),
@@ -264,15 +250,12 @@ test('a release labelled S01E00-S01E21 for a season of 21 takes episodes 1-21, t
 })
 
 test("the file an entry numbers 0 is placed on the leading special directly before the season, which the first part's anchor gives", () => {
-  // High School D×D Hero: Sonarr's 2015 OVA is `S00E01` and "Holiness Behind the Gym" `S00E02`, and only the latter
-  // leads the season.
   const leading = 'Show.S01E00.Holiness.Behind.the.Gym.1080p.mkv'
   const names = [leading, ...labelled(1, range(1, 21))]
   const episodes = airedSeason(21, '2018-04-10', [{ title: 'OVA' }, { title: 'Holiness Behind the Gym' }])
   const first = map(names, episodes, { season: 1, episodes: range(1, 11), leading: [{ season: 0, episode: 2 }] })
   assert.equal(first.placed[leading], 'S00E02')
   assert.deepEqual(first.taken, names.slice(0, 12))
-  // A later part keeps to its own episodes.
   assert.deepEqual(map(names, episodes, { season: 1, episodes: range(12, 21) }).taken, names.slice(12))
 })
 
@@ -309,7 +292,6 @@ test('a file numbered 0 or labelled as a special is left out when the anchor giv
 })
 
 test("a number 0 ahead of another season's numbering is no leading episode of the entry", () => {
-  // Numbered absolutely, "00" sits ahead of the first season, not of the second, whose anchor gives a leading special.
   const names = unlabelled(range(0, 24))
   const episodes = [{ season: 0, episode: 1, title: 'Prologue' }, ...series([12, 12])]
   const result = map(names, episodes, { season: 2, episodes: range(1, 12), leading: [{ season: 0, episode: 1 }] })
@@ -318,7 +300,6 @@ test("a number 0 ahead of another season's numbering is no leading episode of th
 })
 
 test('a split season takes the episodes a whole-series encode has of it, and says which it lacks', () => {
-  // Sonarr's last season has 18 episodes, three more than the encode numbers past the earlier seasons' 152.
   const names = unlabelled(range(1, 167), 'Show', 3)
   const result = mapEpisodes({
     files: names.map(name => ({ name, length: 100 })),
@@ -334,7 +315,6 @@ test('a split season takes the episodes a whole-series encode has of it, and say
 })
 
 test("labels that run past their season's end into the anchor's alone need no other season's listing", () => {
-  // The release's second cour, which TVDB files as a season of its own.
   const names = labelled(2, range(13, 24))
   const result = map(names, series([12, 12, 12]), { season: 3, episodes: range(1, 12) })
   assert.equal(result.placed['Show.S02E13.1080p.mkv'], 'S03E01')
@@ -343,15 +323,12 @@ test("labels that run past their season's end into the anchor's alone need no ot
 })
 
 test('a few labelled extras do not hide a batch numbered without labels: the most common way of numbering wins', () => {
-  // A batch of 12 unlabelled episodes with two extras that name an episode in words: reading only the labelled files
-  // left the release holding episodes 5 and 9 alone.
   const episodes = unlabelled(range(1, 12))
   const extras = ['[Group] Show - Episode 05 Storyboard [1080p].mkv', '[Group] Show - Ep09 Audition Tape [1080p].mkv']
   const result = map([...episodes, ...extras], series([12]), { season: 1, episodes: range(1, 12) })
   for (const name of extras) assert.equal(result.placed[name], null, name)
   assert.deepEqual(result.taken, episodes)
   assert.deepEqual(result.missing, [])
-  // The other way round, a stray unlabelled number beside labelled episodes is still left out.
   const scene = labelled(1, range(1, 12))
   const stray = map([...scene, 'Show.Storyboard.03.1080p.mkv'], series([12]), { season: 1, episodes: range(1, 12) })
   assert.equal(stray.placed['Show.Storyboard.03.1080p.mkv'], null)
@@ -364,14 +341,11 @@ test("a batch that tags each season with the group's own season number gives eac
   const first = tagged(1, range(1, 12))
   const second = tagged(2, range(1, 12))
   const episodes = series([12, 12])
-  // Both seasons number from 01, so without the tag every file landed on the first season's episodes.
   assert.deepEqual(map([...first, ...second], episodes, { season: 1, episodes: range(1, 12) }).taken, first)
   assert.deepEqual(map([...first, ...second], episodes, { season: 2, episodes: range(1, 12) }).taken, second)
-  // The first season often carries no tag at all.
   const untagged = unlabelled(range(1, 12))
   assert.deepEqual(map([...untagged, ...second], episodes, { season: 1, episodes: range(1, 12) }).taken, untagged)
   assert.deepEqual(map([...untagged, ...second], episodes, { season: 2, episodes: range(1, 12) }).taken, second)
-  // A tagged season may count on from the earlier one: "S2 - 13" is the absolute episode 13, the season's first.
   const countedOn = tagged(2, range(13, 24))
   const result = map(countedOn, episodes, { season: 2, episodes: range(1, 12) })
   assert.equal(result.placed[countedOn[0]], 'S02E01')
@@ -386,7 +360,6 @@ test('series told apart only by punctuation, or by a word such as OVA, each keep
   const both = [...first, ...second]
   assert.deepEqual(map(both, episodes, { season: 1, episodes: range(1, 12) }, { titles: ['NEW GAME!'] }).taken, first)
   assert.deepEqual(map(both, episodes, { season: 2, episodes: range(1, 12) }, { titles: ['NEW GAME!!'] }).taken, second)
-  // A special series that adds a word to the name is told from the season by the titles, whichever of them the files use.
   const season = unlabelled(range(1, 12), 'Ichigo Mashimaro')
   const ova = unlabelled(range(1, 3), 'Ichigo Mashimaro OVA')
   const encore = unlabelled(range(1, 2), 'Ichigo Mashimaro Encore')
@@ -420,7 +393,6 @@ test('a file of two episodes is placed on the first and fills both', () => {
   assert.equal(result.placed[double], 'S01E14')
   assert.deepEqual(result.missing, [])
   assert.equal(result.taken.length, 23)
-  // Unlabelled, and across the whole season: every file holds two episodes.
   const pairs = range(1, 6).map(pair => `[Group] Show - ${pad(pair * 2 - 1, 3)}&${pad(pair * 2, 3)} [BD].mkv`)
   const paired = map(pairs, series([12]), { season: 1, episodes: range(1, 12) })
   assert.deepEqual(paired.taken, pairs)
@@ -429,8 +401,6 @@ test('a file of two episodes is placed on the first and fills both', () => {
 })
 
 test("a label past a season's end never takes an episode the release labels outright", () => {
-  // Hi Score Girl: three OVAs labelled S01E13–S01E15 after a season of 12, beside a second season labelled S02E01–09.
-  // Both seasons list the release, so the labels could run on; they landed on the second season's first episodes.
   const first = labelled(1, range(1, 15))
   const second = labelled(2, range(1, 9))
   const result = map(
@@ -444,8 +414,6 @@ test("a label past a season's end never takes an episode the release labels outr
 })
 
 test("an unlabelled number counts the series' regular episodes where Sonarr's absolute numbers count a special too", () => {
-  // Kuroko's Basketball: TVDB gives one special an absolute number inside season 1, so season 2 starts at absolute 27
-  // while a release numbers its first episode 26.
   const episodes: SonarrEpisode[] = [
     { season: 0, episode: 1, absolute: 23, title: 'Tip Off' },
     ...range(1, 25).map(episode => ({ season: 1, episode, absolute: episode < 23 ? episode : episode + 1 })),
@@ -459,8 +427,6 @@ test("an unlabelled number counts the series' regular episodes where Sonarr's ab
 })
 
 test("a release that numbers a special as TVDB does keeps Sonarr's absolute numbers, and its files of other seasons say nothing against them", () => {
-  // Spice and Wolf: TVDB gives the special absolute 7, and the release numbers it 07 among its 13 files. Counting
-  // the series' regular episodes instead put the special on episode 7 and ran its last file into the second season.
   const episodes: SonarrEpisode[] = [
     { season: 0, episode: 1, absolute: 7, title: 'Wolf and the Tail of Happiness' },
     ...range(1, 12).map(episode => ({ season: 1, episode, absolute: episode < 7 ? episode : episode + 1 })),
@@ -475,8 +441,6 @@ test("a release that numbers a special as TVDB does keeps Sonarr's absolute numb
 })
 
 test('labels that run past a season into one that lists the release are no misfit of the first', () => {
-  // Hi Score Girl again, read for its first season: the three OVAs labelled S01E13–S01E15 are placed nowhere, and
-  // the release still fits a season of 12.
   const first = labelled(1, range(1, 15))
   const second = labelled(2, range(1, 9))
   const result = map(

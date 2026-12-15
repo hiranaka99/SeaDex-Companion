@@ -1,7 +1,3 @@
-// The browser's send-routes adapter: how a release's Usenet availability folds into its send route, and the
-// availability fingerprint. Everything the settings and the release decide alone is the shared module's, covered by
-// its table test (`send-routes.test.ts`).
-
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProwlarrCoverage, Release } from '../shared/contracts.js'
@@ -17,7 +13,6 @@ import type { Config } from '../frontend/src/types.js'
 const SAB = { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' }
 const PROWLARR = { prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'prowlarr-key' }
 
-/** The configuration the interface reads, with what Prowlarr's indexers cover once it answered. */
 const config = (
   mode: DownloadMode,
   changes: Partial<typeof DEFAULT_CONFIG> = {},
@@ -45,7 +40,6 @@ const privateRelease: Release = {
   private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
 }
 
-/** A season TVDB does not split, whose releases are sent by their own files alone. */
 const ORDINARY = {}
 
 const row = (
@@ -66,10 +60,8 @@ const row = (
 const AVAILABILITY = {
   none: undefined,
   proven: row('available', { search: 'prowlarr' }),
-  /** Prowlarr can still search for a copy, or check the results it found. */
   unsearched: row('not_checked', { search: 'prowlarr' }),
   unverified: row('unverified', { search: 'prowlarr' }),
-  /** The hash indexers have no NZB, and Prowlarr can still look. */
   fallback: row('no_match', { fallback: 'prowlarr' }),
   ruledOut: row('no_match', { search: 'prowlarr' }),
   failed: row('lookup_failed', { search: 'prowlarr' }),
@@ -77,10 +69,8 @@ const AVAILABILITY = {
 
 test('a proven Usenet copy is sendable, one a search or NZB check may still prove is pending', () => {
   const private_ = config('choose', PROWLARR, { trackers: [], usenet: true })
-  // Neither protocol sends: the tracker has no Prowlarr indexer, and Usenet says why it cannot.
   const both = (usenet: 'usenet_unchecked' | 'no_usenet_copy') =>
     `${sendRouteWording('tracker_uncovered', 'AB')}; ${sendRouteWording(usenet)}`
-  // [availability, Usenet sendable, Usenet pending, default protocol, why nothing can send]
   const cases: [keyof typeof AVAILABILITY, boolean, boolean, string, string | null][] = [
     ['none', false, false, 'torrent', both('usenet_unchecked')],
     ['proven', true, false, 'usenet', null],
@@ -108,7 +98,6 @@ test('a copy found stays sendable while what Prowlarr covers is still loading', 
     sendable: false,
     pending: true,
   })
-  // Not yet known to lack a Usenet indexer: the release is looked up, and reads as unchecked, never as missing one.
   assert.equal(loading.usenetSearchable(privateRelease), true)
   assert.equal(
     loading.release(ORDINARY, privateRelease, AVAILABILITY.none).blocked,
@@ -157,10 +146,8 @@ test('a split season refuses Usenet its own files whatever its copies, and its w
   assert.equal(season.blocked, null, 'the torrent still sends the season')
   assert.deepEqual(choose.whole(split, release, proven)?.usenet, { sendable: true, pending: false })
 
-  // With no torrent to send the season by, the refusal is the reason nothing can.
   const usenetOnly = browserSendRoutes(config('usenet_only'))
   assert.equal(usenetOnly.release(split, release, proven).blocked, refused)
-  // Without a Usenet copy anywhere, the copies' own reason stays.
   assert.equal(usenetOnly.release(split, release, row('no_match')).blocked, sendRouteWording('no_usenet_copy'))
   assert.equal(choose.whole(ORDINARY, release, proven), null)
 })

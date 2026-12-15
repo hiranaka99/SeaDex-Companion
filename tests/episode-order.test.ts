@@ -20,7 +20,6 @@ import type { ChainEntry, Config, LocalItem, LocalSeason, ReleaseCandidate, SeaD
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
 
-/** A release whose files are the given episode numbers, labelled `SxxEyy` when a season is given. */
 function release(group: string, episodes: number[], season?: number, extra: Partial<ReleaseCandidate> = {}) {
   const files = episodes.map(episode => ({
     name: season
@@ -50,7 +49,6 @@ function local(count: number): LocalSeason {
   return { groups: [], size: 0, episode_count: count, episode_numbers: numbers(count) }
 }
 
-/** One season of a one-title Sonarr library, assessed against one AniList entry per part. */
 function assess(options: {
   seasons: Record<number, LocalSeason>
   season: number
@@ -175,7 +173,6 @@ test('a batch numbered across two seasons that both list it gives each season it
       [2, 'Eps 13–24'],
     ] as const) {
       const listed = row(assess({ seasons, season, chain, best }), batch.releaseGroup)
-      // Labelled `S01E01`–`S01E24`, it numbers 24 episodes because it holds both seasons, not another episode order.
       assert.equal(listed.excluded_by, undefined, `${batch.releaseGroup}, Season ${season}`)
       assert.equal(listed.target, true)
       assert.equal(episodeRangeLabel(listed.selected_files || []), range, `${batch.releaseGroup}, Season ${season}`)
@@ -191,8 +188,6 @@ test('a longer batch numbered without seasons that only its own season lists giv
     [200, seadexEntry([release('Series', numbers(24))])],
   ])
   const listed = row(assess({ seasons, season: 2, chain, best }), 'Series')
-  // Unlabelled numbers are Sonarr's absolute numbers, which need no other season to list the batch: 13–24 are the
-  // season's episodes 1–12.
   assert.equal(listed.excluded_by, undefined)
   assert.equal(episodeRangeLabel(listed.selected_files || []), 'Eps 13–24')
 })
@@ -213,8 +208,6 @@ test('a batch that labels each season keeps the season’s own files, whichever 
     listed.selected_files,
     second.source_files.map(file => file.name),
   )
-  // Its 12 episodes labelled `S02` are measured against the season alone: they do not fit one of 4 episodes, however
-  // many episodes the seasons that list it add up to.
   const short = assess({
     seasons: { 1: local(12), 2: local(4) },
     season: 2,
@@ -226,7 +219,6 @@ test('a batch that labels each season keeps the season’s own files, whichever 
 })
 
 test('a release that does not fit never takes the place of its fitting copy on a private tracker', () => {
-  // The public torrent labels 26 episodes in a season of 13; the private copy holds the season's 13, byte for byte.
   const segments = release('Group', numbers(26), 1)
   const fitting = release('Group', numbers(13), 1)
   const copy: ReleaseCandidate = {
@@ -247,7 +239,6 @@ test('a release that does not fit never takes the place of its fitting copy on a
     [['AB', true, undefined]],
   )
   assert.equal(result.status, 'upgrade')
-  // Saved results are read the same way: the fitting copy stays, whichever was saved first.
   const saved = (releases: Release[]) => normalizeResults([{ ...result, releases }])[0].releases
   const misfit: Release = {
     ...result.releases[0],

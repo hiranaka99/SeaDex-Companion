@@ -1,6 +1,3 @@
-// The rule every live topic follows (`followLiveTopic`): read at start, poll only while the event stream is down,
-// read nothing while the page is hidden, and drop what an event outdates. The stream and the page are stand-ins the
-// test connects, drops, hides and shows; every read waits until the test answers it.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
@@ -9,7 +6,6 @@ import type { LiveEvents } from '../frontend/src/live-events.js'
 import { followLiveTopic, type LiveEventOf, type LiveTopicSource } from '../frontend/src/live-topic.js'
 import { fakePage } from './support/live-stream.js'
 
-/** A stand-in event stream the test connects, drops and sends events on. */
 function fakeEvents(connected = false) {
   const readers = new Map<string, Set<(data: unknown) => void>>()
   const watchers = new Set<() => void>()
@@ -38,12 +34,10 @@ function fakeEvents(connected = false) {
     send<N extends LiveEventName>(name: N, data: LiveEventData[N]) {
       for (const reader of [...(readers.get(name) ?? [])]) reader(data)
     },
-    /** How many readers and connection watchers are still subscribed. */
     listening: () => watchers.size + [...readers.values()].reduce((count, set) => count + set.size, 0),
   }
 }
 
-/** Reads the test answers one by one: `answer` and `fail` settle the oldest read still waiting. */
 function fakeReads<T>() {
   const waiting: { resolve: (value: T) => void; reject: (error: unknown) => void }[] = []
   let asked = 0
@@ -80,7 +74,6 @@ const status = (message: string): Status => ({
   webhook_scan: { queued: false, due_at: null, sources: [] },
 })
 
-/** A status topic that records what it takes; each read answer asks for the next poll after `pace`. */
 function statusTopic(reads: ReturnType<typeof fakeReads<string>>, pace: number | null = 10_000) {
   const taken: string[] = []
   const failures: unknown[] = []
@@ -250,7 +243,6 @@ test('a page shown again while a poll read is on its way reads again as soon as 
 test('a stream reported down as the page is shown is read once, not again as a read asked while hidden', async () => {
   const stream = fakeEvents(true)
   const page = fakePage()
-  // The event client hears the page shown first, and reports the stream down so every reader catches up.
   const stopWatching = page.page.onVisibilityChange(() => {
     if (!page.page.hidden()) stream.drop()
   })
@@ -372,7 +364,6 @@ test('whole-state events are taken one at a time, and only the latest of those t
   follower.stop()
 })
 
-/** A log topic: each read answers the lines so far, and each streamed line is held while a read is due. */
 function logTopic(reads: ReturnType<typeof fakeReads<string[]>>) {
   const taken: string[] = []
   const topic: LiveTopicSource<string[], 'log' | 'log_reset'> = {

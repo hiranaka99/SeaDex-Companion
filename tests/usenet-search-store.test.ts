@@ -40,7 +40,6 @@ const SUMMARY: UsenetSearchSummary = {
   ],
 }
 
-/** A store on its own files inside the runner's data directory, removed when the test ends. */
 function workspace(t: TestContext) {
   fs.mkdirSync(DATA_DIR, { recursive: true })
   const directory = fs.mkdtempSync(join(DATA_DIR, 'usenet-search-store-'))
@@ -60,9 +59,7 @@ function workspace(t: TestContext) {
     directory,
     file,
     nzbDir,
-    /** Warnings and errors the store logged. */
     logged,
-    /** Another instance on the same files stands for the process after a restart or a crash. */
     open(options?: UsenetSearchStoreOptions, path = file): UsenetSearchStore {
       const store = new UsenetSearchStore(path, nzbDir, options)
       opened.push(store)
@@ -133,7 +130,6 @@ test('a fetch recorded with a durable put is on disk before put returns, a searc
   const found = store.get(FINGERPRINT, SOURCE)!
   found.candidates[0].check = checked(SEARCHED_AT + MINUTE, stored)
   store.put(found, { durable: true })
-  // No flush: the process is killed here.
   const afterCrash = open()
   assert.deepEqual(afterCrash.get(FINGERPRINT, SOURCE)?.candidates[0].check, checked(SEARCHED_AT + MINUTE, stored))
   assert.deepEqual(afterCrash.readNzb(stored), bytes)
@@ -144,7 +140,6 @@ test('a fetch recorded with a durable put is on disk before put returns, a searc
   assert.deepEqual(open().get(FINGERPRINT, PRIVATE_SOURCE), record(PRIVATE_SOURCE))
 })
 
-/** The snapshot as it stands on disk, or null when none was written. */
 const snapshotOf = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
 
 test('a grab count, a check, a rejection and a removal are journaled before they return, without a snapshot rewrite', t => {
@@ -169,7 +164,6 @@ test('a grab count, a check, a rejection and a removal are journaled before they
   assert.equal(fs.existsSync(journal), true)
   if (process.platform !== 'win32') assert.equal(fs.statSync(journal).mode & 0o777, 0o600)
 
-  // The process is killed here: the next one reads the snapshot and replays the journal over it.
   const afterCrash = open()
   assert.deepEqual(afterCrash.get(FINGERPRINT, SOURCE), found)
   assert.deepEqual(afterCrash.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
@@ -184,7 +178,6 @@ test('a torn last journal line is skipped, the rest is replayed, and the next ap
   const saved = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
   store.put(saved, { durable: true })
   store.countFetch(FINGERPRINT, 1, now)
-  // Killed in the middle of the next append.
   fs.appendFileSync(usenetSearchJournalFile(file), '{"seq":3,"put":{"source_id":"')
 
   const restarted = open()
@@ -212,7 +205,6 @@ test('a journal left behind by an interrupted compaction does not roll back the 
   assert.equal(store.flush(), true)
   assert.equal(fs.existsSync(journal), false, 'the rewrite removes the journal it absorbed')
 
-  // Killed after the snapshot was renamed into place, before the journal it absorbed was removed.
   fs.writeFileSync(journal, leftover)
   const restarted = open()
   assert.deepEqual(restarted.get(FINGERPRINT, SOURCE), newer)
@@ -221,7 +213,6 @@ test('a journal left behind by an interrupted compaction does not roll back the 
 
 test('a journal that cannot be appended to makes the store write its snapshot at once', t => {
   const { file, logged, open } = workspace(t)
-  // A directory where the journal belongs refuses every append.
   fs.mkdirSync(usenetSearchJournalFile(file))
   const now = Date.now()
   const store = open()
@@ -254,7 +245,6 @@ test('the periodic compaction writes the snapshot in the background and removes 
 
   t.mock.timers.tick(30_000)
   assert.equal(fs.existsSync(file), false, 'the snapshot is not written on the timer tick itself')
-  // A check made while the compaction runs is journaled after the snapshot was taken.
   const checkedNext = record(PRIVATE_SOURCE, [candidate(2, 'b', { check: checked(now, undefined, 'probable') })])
   store.put(checkedNext, { durable: true })
   await store.settled()
@@ -280,7 +270,6 @@ test('a synchronous flush during a compaction is not overwritten by the older sn
   store.setSummary(SUMMARY, FINGERPRINT)
   assert.equal(store.flush(), true, 'graceful shutdown writes at once')
   assert.deepEqual(open().summary(), SUMMARY)
-  // The compaction that started before the flush ends, and drops what it wrote.
   await store.settled()
   assert.deepEqual(open().summary(), SUMMARY)
   assert.deepEqual(open().get(FINGERPRINT, SOURCE), record())
@@ -709,7 +698,6 @@ test('retainFingerprint drops the records, counters, summary and NZBs of another
   assert.deepEqual(store.usage(OTHER_FINGERPRINT, 1, now), NO_USAGE)
   assert.deepEqual(store.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
   assert.equal(store.summary(), undefined)
-  // Written before it returned: a crash now cannot bring the other connection back.
   const afterCrash = open()
   assert.deepEqual(afterCrash.records(OTHER_FINGERPRINT), [])
   assert.deepEqual(afterCrash.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
@@ -760,7 +748,6 @@ test('usage counters add up within 24 hours, age out afterwards and survive a re
   assert.deepEqual(store.usage(FINGERPRINT, 7, start + 2 * HOUR), { searches: 3, fetches: 1 })
   assert.deepEqual(open().usage(FINGERPRINT, 8, start), { searches: 1, fetches: 0 })
 
-  // Counting long after the window drops the hours that left it.
   store.countSearch(FINGERPRINT, 7, start + 3 * DAY)
   assert.deepEqual(store.usage(FINGERPRINT, 7, start + 2 * HOUR), NO_USAGE)
   assert.deepEqual(store.usage(FINGERPRINT, 7, start + 3 * DAY), { searches: 1, fetches: 0 })

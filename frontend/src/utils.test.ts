@@ -49,10 +49,6 @@ const unmatchedCards = groupResults([
 ])
 expect(unmatchedCards.length, 2, 'unmatched Sonarr and Radarr entries do not merge by title')
 
-// The first season (e.g. a Radarr movie, season 0) sorts first and can lack
-// an AniList banner while later seasons have one. The card must fall back to
-// the first season that actually carries artwork instead of rendering without
-// a banner.
 function resultWithArt(season: number, banner: string | null, image: string | null): ResultItem {
   return { ...result(season, 'best'), banner, image }
 }
@@ -75,7 +71,6 @@ const partlyResolvedUpgrade = groupResults([
 ])[0]
 expect(cardSizeDelta(partlyResolvedUpgrade), 75, 'library totals include the same partial-season upgrade as cards')
 
-// Pauses name whatever the server reports: a hash indexer or any Prowlarr indexer.
 const pause = (label: string, rate_limited = true, resume_in_seconds = 30) => ({
   provider: { id: label.toLowerCase(), label },
   resume_in_seconds,

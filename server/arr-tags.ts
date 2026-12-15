@@ -12,7 +12,6 @@ import { offeredNothing, seasonStatusWithoutIgnores } from '../shared/season-sta
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
-/** The one SeaDex status a series or movie can carry as a tag. */
 export type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
 export const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
   best: 'arr_tag_best',
@@ -21,13 +20,6 @@ export const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
   review: 'arr_tag_review',
 }
 
-/**
- * Sonarr and Radarr tag whole titles, so the seasons of a title share one state. A match that
- * needs review outranks everything, because no other status is trustworthy until it is confirmed.
- * Seasons excluded from upgrades neither make a title upgradable nor keep it from being best. A title is not on
- * SeaDex when SeaDex itself offers every season nothing (not listed, no releases or none in scope), whatever the
- * ignore rules; a season whose releases the settings leave out is still on SeaDex.
- */
 export function titleTagState(seasons: ResultItem[]): TagState | null {
   if (!seasons.length) return null
   if (seasons.some(isUnmatched)) return 'review'
@@ -52,11 +44,6 @@ async function applyTag(
   })
 }
 
-/**
- * Keeps the configured status tags on series and movies in step with the scan results.
- * Only the configured tags are ever added or removed, and only on titles this scan loaded
- * or found out of scope. Nothing is written unless status tags are enabled.
- */
 export async function syncArrTags(config: Config, input: ArrWriteInput): Promise<void> {
   if (!config.arr_tags_enabled) return
   const states = (Object.keys(TAG_SETTINGS) as TagState[]).filter(state => config[TAG_SETTINGS[state]])
@@ -97,7 +84,6 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
   })
 }
 
-/** Removes every configured status tag from every title, for people who turn the feature off. */
 export async function removeArrTags(config: Config): Promise<{ removed: number; errors: Record<string, string> }> {
   const labels = Object.values<ArrTagKey>(TAG_SETTINGS)
     .map(key => config[key])
@@ -105,7 +91,6 @@ export async function removeArrTags(config: Config): Promise<{ removed: number; 
   const errors: Record<string, string> = {}
   let removed = 0
   const instances = configuredArrInstances(config)
-  // Instances are cleared at the same time, each reporting its own failure.
   await forEachBounded(instances, instances.length, async instance => {
     try {
       await withArrApi(instance, async base => {

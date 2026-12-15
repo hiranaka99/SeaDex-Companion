@@ -15,11 +15,6 @@ import {
 } from '../shared/season-parts.js'
 import { resultItem } from './support/results.js'
 
-/**
- * The season-parts reader answers every per-part question from a season result's part records. These cases spell
- * the records out by hand, so the reader is checked against the wire and not against the fixture builder.
- */
-
 const release = (part?: string, releaseGroup = 'Group') => ({
   kind: 'best' as const,
   releaseGroup,
@@ -32,7 +27,6 @@ const release = (part?: string, releaseGroup = 'Group') => ({
   ...(part ? { part } : {}),
 })
 
-/** A part record as results carry it, with nothing known beyond its label unless given. */
 const record = (label: string, fields: Partial<PartRecord> = {}): PartRecord => ({
   label,
   anilist_id: null,
@@ -47,7 +41,6 @@ const record = (label: string, fields: Partial<PartRecord> = {}): PartRecord => 
 const season = (fields: Partial<ResultItem>): ResultItem =>
   resultItem({ key: 'k', title: 'Show', season: 2, status: 'upgrade', anilist_id: 1, ...fields })
 
-/** What a caller sees of each part, the releases by their position in the season's list. */
 const view = (result: ResultItem) =>
   seasonParts(result).map(part => ({
     key: part.key,

@@ -13,114 +13,53 @@ import type { Config, ScanSchedule, ScanScope, ScanState, ScanTrigger } from './
 const WEBHOOK_DEBOUNCE_SECONDS = 10
 const SCHEDULE_STATE_FILE = resolve(DATA_DIR, 'scan_schedule_state.json')
 
-/** When the schedule runs next after `after`, in seconds; null when it never does. */
 export function nextScheduledTime(schedule: ScanSchedule, after: number): number | null {
   const next = nextScanTime(schedule, after * 1000)
   return next === null ? null : next / 1000
 }
 
-/** What a scan reports while it runs, which the status shows; whether it runs is the coordinator's to say. */
 export type ScanProgress = Omit<ScanState, 'running'>
 
-/**
- * A scan's Sonarr and Radarr writes (status tags first) and its notifications, which go on after it unlocks. The next
- * scan waits for them, so its own writes and notifications never overlap them.
- */
 export interface PostScanWork {
-  /** The Sonarr and Radarr writes step, which runs its writers one after the other. */
   arrWrites: Promise<void>
   notifications: Promise<void>
 }
 
-/** A scan the coordinator admitted, as the scan itself sees it. */
 export interface AdmittedScan {
-  /** Aborts when the scan is cancelled. */
   readonly signal: AbortSignal
-  /** What the status showed when the scan was admitted. */
   readonly before: ScanProgress
-  /** Changes what the status shows of the scan, and sends a status event. A function of its own, bound to the scan. */
   readonly report: (values: Partial<ScanProgress>) => void
-  /** The last scan's Sonarr and Radarr writes and notifications, which this scan waits for. */
   readonly previousPostScan: PostScanWork
-  /** Hands over this scan's Sonarr and Radarr writes and notifications; cancelling stops them after it unlocks. */
   afterScan(work: PostScanWork): void
 }
 
-/** Starts a scan; the scan itself asks the coordinator in use to admit it. */
 export type ScanStarter = (config: Config, trigger: ScanTrigger, scope: ScanScope) => Promise<void>
 
-/** What the status reports of scans: the running scan's progress, the next scheduled scan and the queued one. */
 export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
 
 /**
- * Owns which scan runs and which waits: admission, the queue of scans asked for (manual, scheduled, webhook and
- * import follow-through), cancelling a scan or its post-scan work, the status fields of scans, and whether the scans
- * are idle. Every change to what `statusFields` reports sends a status event (`liveChanged('status')`).
- *
- * Two questions tell whether scans are in the way, and callers ask the one they need by name: `scanning` (a scan
- * holds the lock, so what it reads must not change) and `idle` (no scan runs and no scan's Sonarr and Radarr writes or
- * notifications are in flight). The scans are **busy** whenever they are not idle.
- *
- * The queue's precedence: a manual scan is refused while a scan runs, and otherwise empties the queue and drops a
- * pending scheduled scan, since it scans what they would; it saves the schedule file without that pending run, so a
- * restart does not run it either. Webhooks and import follow-through queue the titles they name, and run as one scan
- * of those titles once the debounce elapses; an import never postpones a scan already due.
- * A scheduled scan that comes due while a scan runs or one is queued is held as pending, once; a pending scheduled
- * scan runs as soon as nothing runs or is queued, and when the queue comes due first it runs in the queue's place as
- * one full scan.
+ * `scanning`: a scan holds the lock, so what it reads must not change. `idle`: no scan runs and no scan's Sonarr and
+ * Radarr writes or notifications are in flight. A manual scan empties the queue and drops a pending scheduled scan; an
+ * import never postpones a scan already due.
  */
 export interface ScanCoordinator {
-  /** The fields the status reports of scans. */
   statusFields(): ScanStatus
-  /** True while an admitted scan runs. */
   scanning(): boolean
-  /**
-   * Whether the scans are idle: resolves true once no scan runs and no scan's Sonarr and Radarr writes or
-   * notifications are in flight, or false as soon as a scan is found running, before or after the wait. The scans are
-   * **busy** while this is false. Work that must not overlap a scan's writes to Sonarr, Radarr or Discord, or that
-   * ends the process, waits for it; work that only must not change what a running scan reads asks `scanning` instead.
-   */
   idle(): Promise<boolean>
-  /** Resolves once the last scan's Sonarr and Radarr writes and notifications are done. */
   postScanSettled(): Promise<void>
-  /**
-   * Admits `work`, a scan, unless one already runs: then null. The scan holds the lock until `work` settles, and its
-   * outcome is what the returned promise settles with.
-   */
   admit(work: (scan: AdmittedScan) => Promise<void>): Promise<void> | null
-  /**
-   * Cancels the running scan, or, when none runs, the last scan's Sonarr and Radarr writes and notifications that go
-   * on after it unlocked. False when there is nothing left to cancel.
-   */
   cancel(): boolean
-  /**
-   * Starts a manual scan of `scope` with `start`, after emptying the queue and dropping a pending scheduled scan, which
-   * it saves to the schedule file; false, starting nothing, while a scan runs.
-   */
   startManual(config: Config, scope: ScanScope, start: ScanStarter): boolean
-  /**
-   * Queues an automatic scan of the title a Sonarr or Radarr webhook `event` names, after the debounce: an add event's
-   * title, or an import event's when `known` says the title is already in the scan results. Other events are ignored.
-   */
   queueWebhook(
     event: ArrWebhookEvent,
     targetId?: unknown,
     now?: number,
     options?: { instanceId?: string; known?: boolean },
   ): { accepted: boolean; dueAt: number | null }
-  /** Queues a rescan of one title so a finished download can be checked against the library. */
   queueImport(instance: Pick<ArrInstance, 'id'>, itemId: number, now?: number): void
-  /**
-   * Starts with `start` the scan the schedule has due, if any, and waits for it; then the scan the queue has due, if
-   * any, and waits for it. Each step reads the clock as it begins, so a queued scan that came due during a scheduled
-   * scan starts as soon as that scan ends. A given `now` is used for both steps.
-   */
   runDue(config: Config, start: ScanStarter, now?: number): Promise<void>
-  /** Follows a changed schedule: a new schedule's next run is worked out again. */
   scheduleChanged(config: Config, now?: number): void
-  /** Restores the schedule saved by the last process, as at startup, and skips a missed run when the schedule says so. */
   restoreSchedule(config: Config | null, now?: number): void
-  /** Clears what the status shows of the last scan, as when the scanned data is cleared. */
   clearProgress(): void
 }
 
@@ -140,7 +79,6 @@ function buildScanCoordinator(): ScanCoordinator {
   let progress: ScanProgress = { ...IDLE }
   let active: AbortController | null = null
   let postScan: PostScanWork = { arrWrites: Promise.resolve(), notifications: Promise.resolve() }
-  /** The controller of the last scan while its Sonarr and Radarr writes or notifications run after it unlocked. */
   let postScanController: AbortController | null = null
 
   const queue: {
@@ -148,7 +86,6 @@ function buildScanCoordinator(): ScanCoordinator {
     sources: Set<ArrSource>
     sonarrIds: Set<number>
     radarrIds: Set<number>
-    /** Item IDs of additional instances, by instance identifier. */
     instanceIds: Map<string, Set<number>>
   } = { dueAt: null, sources: new Set(), sonarrIds: new Set(), radarrIds: new Set(), instanceIds: new Map() }
   const schedule: { next: number | null; signature: string; pending: boolean } = {
@@ -271,7 +208,6 @@ function buildScanCoordinator(): ScanCoordinator {
         if (active) return false
         const work = postScan
         await Promise.all([work.arrWrites, work.notifications])
-        // A whole scan may have run during the wait: its own post-scan work is waited for in turn.
         if (work === postScan && !active) return true
       }
     },
@@ -340,13 +276,11 @@ function buildScanCoordinator(): ScanCoordinator {
     queueImport(instance, itemId, now = seconds()) {
       if (!Number.isInteger(itemId) || itemId <= 0) return
       queueItem(instance.id, itemId)
-      // An import check never postpones a scan that is already due.
       if (queue.dueAt === null) queue.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
       liveChanged('status')
     },
     async runDue(config, start, now) {
       await runScheduled(config, now ?? seconds(), start)
-      // Read again: the scheduled scan may have run for minutes, during which the queue came due.
       await runQueued(config, now ?? seconds(), start)
     },
     scheduleChanged(config, now = seconds()) {
@@ -382,16 +316,11 @@ function buildScanCoordinator(): ScanCoordinator {
 
 let current: ScanCoordinator | undefined
 
-/** The scan coordinator in use: the server's, or the one created last. */
 export function scanCoordinator(): ScanCoordinator {
   current ??= buildScanCoordinator()
   return current
 }
 
-/**
- * Creates a fresh scan coordinator, as a new process has: idle, with an empty queue and no schedule until it is
- * restored or changed. It is put in use in place of the previous one.
- */
 export function createScanCoordinator(): ScanCoordinator {
   current = buildScanCoordinator()
   return current

@@ -11,69 +11,42 @@ import { episodeOwnership, partOwnership, type PartHoldings, type Stretch } from
 import { listedRelease, scopeHashes } from './season-scope.js'
 import type { Release, ReleaseCandidate, ReleasePreferences, ScopedCandidate, SeaDexEntry } from './types.js'
 
-/** One part of a season to pick a target for. */
 export interface PartToPick {
   label: string | null
-  /** The part's SeaDex entry; undefined when SeaDex has none. */
   entry: SeaDexEntry | undefined
-  /** The releases of the entry's release list that the part lists, as the season scope gives them, in the entry's order. */
   candidates: readonly ScopedCandidate[]
-  /** What the library holds of the part (`seasonHoldings`). */
   holdings: PartHoldings
 }
 
-/** What every part of one Sonarr season is picked with. */
 export interface SeasonPick {
   season: number
   settings: AssessmentSettings
 }
 
-/** A part SeaDex offers nothing to pick from: not listed, no releases, private only, or none for this part. */
 export interface UnpickedPart {
   picked: false
   label: string | null
   outcome: Exclude<PartOutcome, 'listed' | 'outside_preferences'>
-  /** The part's SeaDex page, when SeaDex has an entry for it. */
   url?: string
 }
 
-/**
- * A part with releases to judge: its target, or SeaDex's own pick when every release is excluded, with ownership and
- * settlement. A part whose releases the preferences all exclude, and that the library does not settle, is outside
- * preferences: it still lists its releases, but offers none.
- */
 export interface PickedPart {
   picked: true
   label: string | null
   outcome: 'listed' | 'outside_preferences'
   url: string
-  /** SeaDex's notes for the part; absent when SeaDex gives none. */
   notes?: string
-  /** The part's target, or SeaDex's own pick when `blocked`; as the part's season scope lists it. */
   target: ReleaseCandidate
-  /** The part's other listed releases, exclusions marked, as its season scope lists them. */
   alternatives: ReleaseCandidate[]
-  /** The release preferences or the episode order exclude every release of the part. */
   blocked: boolean
-  /** The part is a settled part. */
   settled: boolean
-  /** The release groups the library holds the part by, once their files are compared, in lower case. */
   heldGroups: ReadonlySet<string>
-  /** The part's episodes no listed release covers, where every release's season scope says which it holds. */
   uncoveredEpisodes: number[]
-  /**
-   * The part's release rows, its target first. Given the season's shared batch, which the library holds for every
-   * part, the part's own copy of the batch comes first instead and the target follows among the rest.
-   */
   rows(sharedBatch?: ReleaseCandidate): Release[]
 }
 
 export type PartPick = UnpickedPart | PickedPart
 
-/**
- * Picks the targets for one part's stretches and judges ownership of each release from
- * what the library holds of the part.
- */
 export function pickPart(
   { label, entry, candidates, holdings }: PartToPick,
   { season, settings }: SeasonPick,
@@ -81,7 +54,6 @@ export function pickPart(
   if (!entry) return { picked: false, label, outcome: 'not_listed' }
   const { url } = entry
   if (!entry.releases.length) return { picked: false, label, outcome: 'no_releases', url }
-  // A movie is a single file, so a per-episode size limit says nothing about it.
   const preferences = season === 0 ? { ...settings.preferences, max_episode_gb: 0 } : settings.preferences
   // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
   // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
@@ -126,7 +98,6 @@ export function pickPart(
     const preferred = pickBest(eligible, preferences, { excludes })
     const fetchable = preferred && unreachable(preferred) ? eligible.filter(candidate => !unreachable(candidate)) : []
     const replacement = pickBest(fetchable, preferences, { excludes, standIn: true })
-    // The target gives way, and with it every best release out of reach, which bulk download would offer otherwise.
     const displaced =
       replacement && preferred && !same(replacement.release, preferred.release, true)
         ? eligible.filter(
@@ -160,11 +131,9 @@ export function pickPart(
     }
   }
 
-  // The first eligible stretch leads the listing if the whole-part ranking has no target.
   const whole = choose(scoped)
   const choice = whole.blocked ? (stretches.find(stretch => !stretch.choice.blocked)?.choice ?? whole) : whole
   const { selected, blocked } = choice
-  // A tracker can be unreachable for one stretch and the only option for another.
   const picks = stretches.length ? stretches.map(stretch => stretch.choice) : [whole]
   const displacedOnly = new Set(picks.flatMap(pick => pick.displaced))
   for (const pick of picks) if (!pick.blocked) displacedOnly.delete(pick.selected)
@@ -186,7 +155,6 @@ export function pickPart(
   const coveredBy = new Map(scoped.map(candidate => [releaseOf(candidate), episodesByCandidate.get(candidate)]))
   const scopes = new Map(scoped.map(candidate => [releaseOf(candidate), candidate.scope]))
   const all = new Set(episodes)
-  // Matching video files only identify tracker copies when both listings cover the same episodes.
   const sameListing = (left: ReleaseCandidate, right: ReleaseCandidate) => {
     if (left === right) return true
     if (!same(left, right, true)) return false
@@ -194,11 +162,9 @@ export function pickPart(
     const b = coveredBy.get(right) ?? all
     return sameEpisodes(a, b)
   }
-  // Where no release is marked best, the pick stands in, as does the release it replaced in reachable mode.
   function bestOf(pool: ScopedCandidate[], pick: ReturnType<typeof choose>) {
     const marked = pool.filter(candidate => candidate.release.is_best)
     const best = new Set((marked.length ? marked : [pick.selected, ...pick.displaced]).map(releaseOf))
-    // A held private best can settle its episodes alongside the public pick when no public best exists.
     if (
       publicOnly &&
       !marked.some(candidate => isDownloadable(candidate.release)) &&
@@ -214,7 +180,6 @@ export function pickPart(
     isBest: bestOf(pool, pick),
     dormant: pick.blocked && !releaseForbidden(pick.selected.release),
   }))
-  // Ownership: release group names, corrected by the file sizes of each listed release.
   const owned = partOwnership(
     holdings,
     {
@@ -229,14 +194,10 @@ export function pickPart(
     },
     { strict: preferences.strict, acceptAlternatives: preferences.accept_alternatives, verify: settings.verify },
   )
-  // A part whose releases the preferences all exclude has nothing to offer unless the library already settles it.
-  // When SeaDex's own pick is excluded for its episode numbering, the better release still exists: the part keeps
-  // its upgrade, and having no release to offer keeps it from being wanted.
   const dormant =
     !owned.settled &&
     (choices.length ? choices.every(stretch => stretch.dormant) : blocked && !releaseForbidden(target))
   const unsettled = owned.episodes?.unsettled.size ?? 0
-  // A rescan also needs the held episodes after the final import settles a mixed part.
   const evidence = owned.episodes
   const perEpisode =
     choices.length > 0 ||
@@ -257,7 +218,6 @@ export function pickPart(
         },
       ]
   const rows = (sharedBatch?: ReleaseCandidate): Release[] => {
-    // A part listed with an owned batch first still lists its target, and as its copy with a torrent.
     const primary = sharedBatch
       ? candidatesOfPart.find(candidate => same(candidate, sharedBatch)) || sharedBatch
       : target
@@ -296,10 +256,6 @@ export function pickPart(
   }
 }
 
-/**
- * A release's covered episodes: the part's episodes its season scope holds, where the scope says which it lacks.
- * Undefined, as covering the whole part, where the part's episodes or the release's missing episodes are not known.
- */
 function coveredEpisodes(
   episodes: readonly number[] | undefined,
   missing: readonly number[] | undefined,
@@ -309,11 +265,6 @@ function coveredEpisodes(
   return new Set(episodes.filter(episode => !lacking.has(episode)))
 }
 
-/**
- * Whether `copy` is listed in place of `listed`, another copy of the same release: a copy that fits the series'
- * episode order before one that does not, as a torrent holding more than the season can number it another way, and
- * then a copy with a torrent before one without. The results loader keeps saved listings to the same rule.
- */
 export function replacesCopy(
   copy: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
   listed: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
@@ -328,12 +279,9 @@ const excluded = (candidate: ScopedCandidate, release: Partial<ReleaseCandidate>
   release: { ...candidate.release, ...release },
 })
 
-/** Why the saved preferences never target a candidate, judged on what its part takes of it; undefined when they allow it. */
 type PreferenceExclusion = (candidate: ScopedCandidate) => string | undefined
 
-/** The preferences' exclusion, with their ignored groups and trackers read once for every candidate it judges. */
 function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusion {
-  // Group names compare as release groups do, and trackers as trackers are matched. A missing name is empty.
   const groups = new Set(preferences.ignored_groups.map(group => groupKey(group || '')))
   const trackers = new Set(preferences.ignored_trackers.map(trackerKey))
   return ({ release, facts }) => {
@@ -346,15 +294,9 @@ function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusi
 }
 
 /**
- * Chooses a target for a part or stretch. Only eligible releases compete: alternatives only when they are accepted,
- * or where dual audio is preferred and no eligible best release has it. After any dual-audio preference, prefer a
- * complete release, then a best flag, a public torrent and finally the preferred size for the part. When the smallest
- * release is preferred, an accepted alternative that is smaller than the best release and holds as many episodes
- * competes with it, as if it were marked best too.
- * Returns no target when the preferences or the episode order exclude them all.
- * `seadexPick` asks for SeaDex's own pick instead, which looks at no exclusion at all. `standIn` lets an alternative
- * stand in where no best release is eligible, as for a target that cannot be fetched. `excludes` is the preferences'
- * exclusion, where the caller has it already.
+ * Alternatives compete only when accepted, or where dual audio is preferred and no eligible best release has it. After
+ * any dual-audio preference, prefer a complete release, then a best flag, a public torrent and finally the preferred
+ * size. `standIn` lets an alternative replace a target that cannot be fetched.
  */
 function pickBest(
   candidates: ScopedCandidate[],
@@ -366,8 +308,6 @@ function pickBest(
   }: { seadexPick?: boolean; standIn?: boolean; excludes?: PreferenceExclusion } = {},
 ): ScopedCandidate | null {
   if (!candidates.length) return null
-  // Excluded releases still decide whether SeaDex flags any release as best, so an alternative never stands in
-  // for an excluded best release unless alternatives are accepted, dual audio asks for it or the caller does.
   const anyFlagged = candidates.some(candidate => candidate.release.is_best)
   const countsAsBest = (candidate: ScopedCandidate) => candidate.release.is_best || !anyFlagged
   const exclusion = seadexPick ? null : (excludes ?? preferenceExclusion(preferences))
@@ -385,7 +325,6 @@ function pickBest(
   const complete = pool.filter(candidate => candidate.facts.complete)
   if (complete.length) pool = complete
   const pickedSize = (candidate: ScopedCandidate) => candidate.facts.size
-  // An unknown size never wins as the smallest release.
   const beats =
     preferences.size === 'smallest'
       ? (candidate: ScopedCandidate, best: ScopedCandidate) =>
@@ -407,10 +346,6 @@ function pickBest(
   return lead(pool.filter(candidate => countsAsBest(candidate) || (holdsAsMuch(candidate) && beats(candidate, best))))
 }
 
-/**
- * The distinct releases of one part, the first one first. Copies with the same covered episodes collapse into
- * the downloadable copy, unless that one does not fit the series' episode order; a group's other releases stay listed.
- */
 function distinctReleases(
   first: ReleaseCandidate,
   others: ReleaseCandidate[],
@@ -431,7 +366,6 @@ function distinctReleases(
   return listings
 }
 
-/** A listed release as the season result carries it. */
 function releaseDict(
   kind: 'best' | 'alt',
   release: ReleaseCandidate,
@@ -447,7 +381,6 @@ function releaseDict(
     tags: release.tags || [],
     dual_audio: Boolean(release.dual_audio),
     size: release.size || 0,
-    // A torrent the season scope takes no file of is no source of the season's download.
     info_hashes: scopeHashes(release),
     torrent_available: false,
   }

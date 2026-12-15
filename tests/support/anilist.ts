@@ -19,10 +19,6 @@ export interface TestAniListRuntime {
   close(): void
 }
 
-/**
- * A fresh AniList runtime on its own temporary `anilist_cache.json`. Restores the default runtime
- * and deletes the temporary directory when `t` ends or when `close` is called.
- */
 export function testAniListRuntime(
   t: { after(fn: () => void): void } | undefined,
   options: AniListOptions = {},
@@ -75,7 +71,6 @@ export interface AniListStubOptions {
   onSave?: () => boolean
 }
 
-/** Lightweight AniList stub for non-AniList scan tests that do not exercise GraphQL or caching. */
 export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
   return {
     async warm(requests, onLookup) {

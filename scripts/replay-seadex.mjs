@@ -76,7 +76,6 @@ const season = values.season === undefined ? undefined : Number(values.season)
 const split = numbers(values.split)
 const titles = values.title || []
 const sonarrCounts = numbers(values.sonarr)
-// "1:889=12" is season 1 with AniList 889 of 12 episodes; a season of several parts lists them with commas.
 const otherSeasons = (values.other || []).map(text => {
   const [number, parts = ''] = text.split(':')
   return {
@@ -138,10 +137,8 @@ const { bundledSpecialLabel, episodeNumbersLabel, episodeRangeLabel } = await im
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
 const { seasonStatus } = await import('../dist/shared/season-status.js')
 
-/** AniList's chain for --series, as a scan fetches it. */
 async function seriesChain() {
   const { createAniList } = await import('../dist/server/anilist.js')
-  // The replay keeps AniList's answers in memory only, away from the app's cache.
   const chain = await createAniList().resolveChain(values.series)
   if (!chain.length) {
     console.error(`AniList has no match for "${values.series}"`)
@@ -150,7 +147,6 @@ async function seriesChain() {
   return chain
 }
 
-/** The seasons to replay, each with its parts: from AniList as a scan builds them, or from the options. */
 async function seasonsToReplay() {
   if (!seriesMode)
     return [
@@ -189,7 +185,6 @@ async function seasonsToReplay() {
       {
         season: entry.season,
         parts: partsOf(entry),
-        // A scan reads each season against the title's whole chain.
         otherSeasons: chain
           .filter(other => other !== entry && counted(other))
           .map(other => ({ season: other.season, parts: partsOf(other) })),
@@ -198,8 +193,6 @@ async function seasonsToReplay() {
   })
 }
 
-// A saved Sonarr episode list is the JSON array Sonarr answers for a series' episodes; TVDB's through Sonarr's
-// metadata service has the same fields.
 const tvdbSeries = values.tvdb ? await fetchTvdb(Number(values.tvdb)) : null
 const sonarrEpisodes = tvdbSeries
   ? tvdbSeries.episodes
@@ -223,10 +216,6 @@ if (sonarrEpisodes && !Array.isArray(sonarrEpisodes)) {
   process.exit(2)
 }
 
-/**
- * The title's Sonarr seasons for a replay: the seasons with SeaDex entries, each with its count from --sonarr, and the
- * other seasons --sonarr counts. A season --sonarr does not count is left to the replay to assume from AniList.
- */
 function sonarrSeasons(described) {
   const seasons = new Map(described.map(entry => [entry.season, { season: entry.season, parts: entry.parts }]))
   sonarrCounts.forEach((count, index) => {
@@ -236,7 +225,6 @@ function sonarrSeasons(described) {
   return [...seasons.values()].sort((left, right) => left.season - right.season)
 }
 
-/** AniList's episode count of a season, as the replay assumes it for a Sonarr season. */
 const assumedCount = (described, number) =>
   (described.find(entry => entry.season === number)?.parts || []).reduce((sum, part) => sum + part.episodes, 0)
 
@@ -245,10 +233,6 @@ if (caseMode) await replayCases(values.case)
 else if (seriesMode && tvdbSeries) await replaySeries()
 else await replayOptions()
 
-/**
- * Replays a whole title as a scan reads it: every season TVDB has aired, against AniList's chain, which the season
- * layout aligns with them.
- */
 async function replaySeries() {
   const chain = await seriesChain()
   const ids = chain.flatMap(entry => entry.ids)
@@ -275,7 +259,6 @@ async function replaySeries() {
   violations.push(...replay.violations)
 }
 
-/** The SeaDex entries of `ids`: from a saved file with --from, else from seadex.moe, kept with --save. */
 async function loadEntries(ids) {
   async function fetchEntries() {
     const { SEADEX, fetchWithTimeout } = await import('../dist/server/http.js')
@@ -285,7 +268,6 @@ async function loadEntries(ids) {
     if (!response.ok) throw new Error(`SeaDex answered ${response.status} for ${url}`)
     return (await response.json()).items
   }
-  // A saved file holds `{ items }` as the API answers, or the bare list of entries.
   const saved = values.from ? JSON.parse(readFileSync(values.from, 'utf8')) : null
   const items = saved ? (Array.isArray(saved) ? saved : saved.items) : ids.length ? await fetchEntries() : []
   if (!Array.isArray(items)) {
@@ -298,7 +280,6 @@ async function loadEntries(ids) {
   return items
 }
 
-/** Replays every case of a fixture under tests/fixtures/seadex/, as its cases.json entry describes them. */
 async function replayCases(name) {
   const { replayFixtureCase, seadexCases } = await import('../dist/tests/support/seadex-replay.js')
   const file = name.endsWith('.json') ? name : `${name}.json`
@@ -317,7 +298,6 @@ async function replayCases(name) {
   }
 }
 
-/** Replays the seasons the options describe, from seadex.moe or a saved file. */
 async function replayOptions() {
   const seasons = await seasonsToReplay()
   const ids = [
@@ -366,8 +346,6 @@ async function replayOptions() {
   }
 }
 function printSeason(result) {
-  // What the library says of the season, as the season-status module reads it, and why a season Not on SeaDex is
-  // offered nothing (not_listed, no_releases, none_in_scope, private_only or outside_preferences).
   const reading = seasonStatus(result)
   const unavailable = reading.unavailable ? ` (${reading.unavailable})` : ''
   const upgrade = reading.upgradeAvailable && reading.kind !== 'upgrade' ? ' · upgrade available' : ''
@@ -412,7 +390,6 @@ function printSeason(result) {
   }
 }
 
-/** Every file of a release, + for picked and - for left out; a release with no selection takes its whole torrent. */
 function printFiles(release, selected) {
   const listed = [
     ...(release.torrent_files || []).flatMap(torrent => torrent.files),

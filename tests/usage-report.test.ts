@@ -28,7 +28,6 @@ const facts: RunningFacts = {
 
 const config = (changes: Partial<Config> = {}): Config => ({ ...structuredClone(DEFAULT_CONFIG), ...changes })
 
-/** A configuration with every kind of address, name and secret filled in, none of which may reach a report. */
 const busyConfig = config({
   sonarr_url: 'http://sonarr.private-host.lan:8989',
   sonarr_key: 'sonarr-secret-key',
@@ -55,7 +54,6 @@ const busyConfig = config({
   arr_tags_enabled: true,
 })
 
-/** A `fetch` that answers every request with `status` and keeps the reports it was given. */
 function recordingFetch(status = 204) {
   const reports: unknown[] = []
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {

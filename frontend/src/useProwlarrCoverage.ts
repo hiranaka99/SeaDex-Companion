@@ -5,11 +5,6 @@ import type { Config, ResultItem } from './types'
 import { prowlarrConfigured } from './send-routes'
 import { searchStatusReader } from './prowlarr-search-status'
 
-/**
- * What a background search of the current library would cost and what the latest one found, for the Prowlarr
- * settings. Read when the settings show it, and again only when `refresh` or the configuration changes: showing
- * the settings again reuses the last read. Nothing is reported while Prowlarr is off or does not answer.
- */
 export function useProwlarrSearchStatus(
   config: Config | null,
   active: boolean,
@@ -17,7 +12,6 @@ export function useProwlarrSearchStatus(
 ): ProwlarrSearchStatus | null {
   const [read] = useState(searchStatusReader)
   const enabled = prowlarrConfigured(config)
-  // A status read for another Prowlarr connection is not shown; one read before a save keeps showing until the next.
   const scope = JSON.stringify([enabled, config?.prowlarr_url, config?.prowlarr_key_configured, config?.download_mode])
   const [status, setStatus] = useState<{ scope: string; value: ProwlarrSearchStatus | null } | null>(null)
 
@@ -35,11 +29,7 @@ export function useProwlarrSearchStatus(
   return enabled && status?.scope === scope ? status.value : null
 }
 
-/**
- * The configuration with what Prowlarr's indexers cover, for the trackers the results list private releases on.
- * Until Prowlarr answers (or when it cannot be reached) nothing is covered, so no download is offered that
- * would only fail. Nothing is asked while `resultsLoaded` is false, so the first read already names the trackers.
- */
+/** Until Prowlarr answers nothing is covered, so no download is offered that would only fail. */
 export function useProwlarrCoverage(
   config: Config | null,
   results: ResultItem[],

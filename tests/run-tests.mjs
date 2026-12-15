@@ -5,10 +5,6 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { holdCheckoutLock, npm } from './checkout-lock.mjs'
 
-// `npm test -- episode-order release-actions` runs only the test files whose names contain one of the words.
-// TEST_REPORTER picks node's test reporter (`dot` prints a dot per test and the failures in full). With a
-// reporter set, the application's own log lines are left out of the output; the log file still gets them.
-// TEST_REPEAT=200 runs the chosen files 200 times, each on fresh data, and stops at the first run that fails.
 const filters = process.argv.slice(2)
 const repeat = Number(process.env.TEST_REPEAT ?? 1)
 if (!Number.isInteger(repeat) || repeat < 1) {
@@ -19,8 +15,6 @@ if (!Number.isInteger(repeat) || repeat < 1) {
 holdCheckoutLock('npm test')
 npm('run', 'build:server')
 
-// The build never empties `dist`, so a test file deleted from `tests` leaves its compiled copy behind: only test
-// files whose source still exists run.
 const all = readdirSync('dist/tests').filter(
   file => file.endsWith('.test.js') && existsSync(join('tests', file.replace(/\.js$/, '.ts'))),
 )
@@ -46,14 +40,12 @@ async function runOnce() {
       process.execPath,
       ['--test', '--experimental-test-isolation=none', ...leakGuard, ...hangGuard, ...reporter, ...files],
       {
-        // NODE_ENV=test makes the server freeze what it shares with read-only readers, so a test that modifies it fails.
         env: { ...process.env, DATA_DIR: dataDir, NODE_ENV: 'test' },
         stdio: quiet ? ['inherit', 'pipe', 'pipe'] : 'inherit',
         windowsHide: true,
       },
     )
     if (quiet) {
-      // A line `server/logging.ts` writes ("2026-11-28 12:00:00 [INFO] …"), which can follow the reporter's dots.
       const appLog = /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[(?:INFO|WARNING|ERROR)\] .*$/
       for (const [from, to] of [
         [child.stdout, process.stdout],

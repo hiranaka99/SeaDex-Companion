@@ -6,7 +6,6 @@ import { createBulkSession, type BulkSessionPorts } from './bulk-session'
 import { useToast } from './components/Toast'
 import { downloadStore } from './download-store'
 
-/** The browser's adapter of the session's ports: the api, the tab's bulk-job and download stores and the banner. */
 const browserPorts = (notify: BulkSessionPorts['notify']): BulkSessionPorts => ({
   api: { startDownloadJob: api.startDownloadJob, cancelDownloads: api.cancelDownloads },
   jobs: bulkJobStore,
@@ -15,10 +14,6 @@ const browserPorts = (notify: BulkSessionPorts['notify']): BulkSessionPorts => (
   notify,
 })
 
-/**
- * The library page's bulk download session (`bulk-session.ts`), bound to React: the session, for the dialogs and
- * commands, and its snapshot. `active` is whether the library page is showing; the review closes when it is left.
- */
 export function useBulkSession(active: boolean) {
   const toast = useToast()
   const latest = useRef(toast)

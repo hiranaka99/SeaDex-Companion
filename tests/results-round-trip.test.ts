@@ -1,5 +1,3 @@
-// The current results' round trip: what a scan adds is what readers see, and what they see again once the results
-// file is read back, as after a restart. Every field the assessment can give a title must survive it.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -19,14 +17,11 @@ import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { replayFixtureCase, seadexCases } from './support/seadex-replay.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
-/** The optional keys of `T`. */
 type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T]
 
 /**
- * Every optional field of a result, a release, a part record and the records a release nests, and whether a scan gives
- * it. A field added to the
- * contract fails to compile here until it is listed; one a scan gives must then come out of a round trip unchanged.
- * Fields applied on every read, from the ignore rules and the unseen release changes, are never saved.
+ * A field added to the contract fails to compile here until it is listed, and must then survive a round trip unless it
+ * is applied on every read.
  */
 const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   unseen_changes: 'read',
@@ -74,10 +69,6 @@ const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { pag
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
 const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }
 
-/**
- * A second Sonarr instance with scene titles, a release short of two episodes in season 1, and season 2
- * matched by hand to an unknown AniList entry, which leaves it unmatched.
- */
 function instanceTitle(): ResultItem[] {
   const season = (count: number) => ({
     groups: [],
@@ -137,7 +128,6 @@ test('episodes past every release leave a settled season partially on SeaDex wit
   assert.equal(upgradeAvailable(result), false)
 })
 
-/** Each scanned title's results, as a scan adds them: every case of every saved SeaDex fixture, and `instanceTitle`. */
 async function scannedTitles(): Promise<ResultItem[][]> {
   const titles: ResultItem[][] = [instanceTitle()]
   for (const fixture of seadexCases())
@@ -145,13 +135,11 @@ async function scannedTitles(): Promise<ResultItem[][]> {
   return titles
 }
 
-/** A result as readers see it, without the fields every read applies. */
 function unread(result: ResultItem): ResultItem {
   const read = Object.keys(RESULT_FIELDS).filter(field => RESULT_FIELDS[field as keyof typeof RESULT_FIELDS] === 'read')
   return Object.fromEntries(Object.entries(result).filter(([field]) => !read.includes(field))) as unknown as ResultItem
 }
 
-/** The fields of `scan` kind that none of `records` carries. */
 function missingFields(fields: Record<string, 'scan' | 'read'>, records: object[]): string[] {
   return Object.entries(fields)
     .filter(([field, kind]) => kind === 'scan' && !records.some(record => field in record))
@@ -195,7 +183,6 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
     'with no ignore rules or release changes, readers see each title as it was scanned',
   )
   await scan.commit('2026-12-01T00:00:00.000Z')
-  // A restart reads the file back; writing it again, a byte longer, makes the current results read it.
   writeFileSync(RESULTS_FILE, `${readFileSync(RESULTS_FILE, 'utf8')}\n`)
   const reloaded = currentResults().results
   assert.notEqual(reloaded, added, 'the results were read back from the file')

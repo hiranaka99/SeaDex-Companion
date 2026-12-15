@@ -7,7 +7,6 @@ import type {
   DownloadProtocol,
 } from '../../shared/download-contracts.js'
 
-/** One owned acquisition as reported by its download client. */
 export interface DownloadEntry {
   record_id: string
   protocol: DownloadProtocol
@@ -24,13 +23,9 @@ export interface DownloadEntry {
   category: string
   size: number
   error?: string
-  /** The client at a different URL no longer serves this record. */
   unbound?: boolean
-  /** Client-native source hash (torrent info hash), used to look up the release's file list. */
   source_hash?: string
-  /** Selected torrent files; absent means the whole source. */
   scope?: string[]
-  /** Whether Sonarr or Radarr imported the finished download; absent for downloads that are not followed. */
   import?: DownloadImport
 }
 
@@ -59,21 +54,17 @@ export function toDownloadEntry(p: DownloadProgress): DownloadEntry {
   }
 }
 
-/** A finished download that still needs the person's attention or is waiting on Sonarr or Radarr. */
 export const importUnsettled = (entry: Pick<DownloadEntry, 'import'>) =>
   entry.import?.state === 'pending' ||
   entry.import?.state === 'blocked' ||
   entry.import?.state === 'not_imported' ||
   entry.import?.state === 'mismatch'
 
-/** The display name of a download client. */
 export const clientName = (client: DownloadClient) => (client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent')
 
-/** The client a protocol's downloads are sent to. */
 export const protocolClient = (protocol: DownloadProtocol): DownloadClient =>
   protocol === 'usenet' ? 'sabnzbd' : 'qbittorrent'
 
-/** The name of the client a protocol's downloads are sent to. */
 export const protocolClientName = (protocol: DownloadProtocol) => clientName(protocolClient(protocol))
 
 const PHASE_LABEL: Record<DownloadPhase, string> = {
@@ -92,5 +83,4 @@ const PHASE_LABEL: Record<DownloadPhase, string> = {
   error: 'Error',
 }
 
-/** The display name of a download phase. */
 export const phaseLabel = (phase: DownloadPhase) => PHASE_LABEL[phase] || 'Downloading'

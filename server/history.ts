@@ -7,7 +7,6 @@ import { sourceNameOf } from '../shared/arr-instances.js'
 import { describeResultChange, resultIdentity, type ScanComparison } from './scan-comparison.js'
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry, ScanTrigger } from '../shared/contracts.js'
 
-/** Facts about one scan run that are recorded next to its result changes. */
 export interface ScanRunMetadata {
   durationSeconds?: number
   scannedTitles?: number
@@ -16,7 +15,6 @@ export interface ScanRunMetadata {
   error?: string
 }
 
-/** One scan's entry in history: how statuses moved, which seasons are new or removed, and what changed. */
 export function buildScanHistoryEntry(
   comparison: ScanComparison,
   runAt: string,
@@ -44,7 +42,6 @@ export function buildScanHistoryEntry(
     }
     const from = seasonHistoryStatus(old)
     const unchanged = from === to && (old.best_group || '') === (result.best_group || '') && !releaseChanges.length
-    // An ignore that ended is recorded although nothing else about the season changed.
     if (unchanged && !endedIgnores.length) continue
     const type = regression
       ? 'regression'
@@ -93,13 +90,8 @@ const isStoredChange = (change: unknown): change is ScanHistoryChange =>
 const isStoredScan = (scan: unknown): scan is ScanHistoryEntry =>
   isRecord(scan) && typeof scan.id === 'string' && typeof scan.run_at === 'string' && Array.isArray(scan.changes)
 
-/** Scans this process has recorded in history. */
 let writes = 0
 
-/**
- * Changes whenever the scan history may have changed: every recorded scan moves the write sequence, and the
- * history file's version covers a file replaced on disk, also while the server was stopped.
- */
 export function scanHistoryRevision(file = HISTORY_FILE): string {
   return `${writes}|${fileVersion(file)}`
 }
@@ -113,10 +105,6 @@ export function loadScanHistory(file = HISTORY_FILE): ScanHistoryEntry[] {
     .map(scan => ({ ...scan, changes: scan.changes.filter(isStoredChange) }))
 }
 
-/**
- * Adds the scan to the front of the history, which keeps the latest 30, and writes it off the event loop. Scans
- * recorded at once are each added to what the one before left. A failed write rejects and keeps the history.
- */
 export async function recordScanHistory(
   comparison: ScanComparison,
   runAt: string,

@@ -83,7 +83,6 @@ function readOctal(block: Buffer, offset: number, length: number): number {
   return text ? Number.parseInt(text, 8) : 0
 }
 
-/** Decompresses on the thread pool, so a large bundle never stalls the server while it unpacks. */
 export async function unpackTarGz(archive: Buffer): Promise<TarEntry[]> {
   const tar = await gunzipAsync(archive, { maxOutputLength: MAX_UNPACKED_BYTES })
   const entries: TarEntry[] = []

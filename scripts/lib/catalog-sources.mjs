@@ -1,7 +1,3 @@
-// The public sources a replay or the catalog audit reads besides the app's own code: SeaDex's catalog, AniList's
-// metadata, TVDB's episodes through Sonarr's metadata service, and Fribb's AniList-to-TVDB list. None takes a key.
-// See docs/development.md ("Auditing the whole catalog").
-
 const HEADERS = { 'User-Agent': 'seadex-companion-audit', Accept: 'application/json' }
 const SEADEX = 'https://seadex.moe/api/collections/entries/records'
 const ANILIST = 'https://graphql.anilist.co'
@@ -20,7 +16,6 @@ async function getJson(url, init = {}) {
   return response.json()
 }
 
-/** Every entry of SeaDex's catalog, with its torrents (`expand.trs`), as the scan reads it. */
 export async function fetchCatalog(progress = () => {}) {
   const items = []
   for (let page = 1; ; page++) {
@@ -34,11 +29,7 @@ export async function fetchCatalog(progress = () => {}) {
 const MEDIA_FIELDS =
   'id format season seasonYear episodes title{romaji english native} relations{edges{relationType node{id type format}}}'
 
-/**
- * AniList's metadata for `ids`, added to `media` (by ID), and then for every anime reachable from them over prequel and
- * sequel relations, so a chain can be built offline as a scan builds it. AniList allows about 30 requests a minute,
- * so each batch of 50 waits 2.1 seconds; an ID AniList has no entry for is recorded in `absent`.
- */
+/** AniList allows about 30 requests a minute, so each batch of 50 waits 2.1 seconds. */
 export async function fetchAniList(ids, media, absent = new Set(), progress = () => {}) {
   const query = `query($ids:[Int]){Page(page:1,perPage:50){media(id_in:$ids,type:ANIME){${MEDIA_FIELDS}}}}`
   let wanted = [...new Set(ids)].filter(id => !media[id] && !absent.has(id))
@@ -78,11 +69,6 @@ export async function fetchAniList(ids, media, absent = new Set(), progress = ()
   return media
 }
 
-/**
- * A TVDB series as Sonarr's own metadata service gives it: its title and every episode, specials included, in the
- * fields of Sonarr's `/episode` answer (`seasonNumber`, `episodeNumber`, `absoluteEpisodeNumber`, `title`, `airDate`),
- * so the library reader reads them as it reads Sonarr's. Null when TVDB has no such series.
- */
 export async function fetchTvdbSeries(tvdbId) {
   const response = await fetch(`${SKYHOOK}/${tvdbId}`, { headers: HEADERS, signal: AbortSignal.timeout(60_000) })
   if (response.status === 404) return null
@@ -101,10 +87,6 @@ export async function fetchTvdbSeries(tvdbId) {
   }
 }
 
-/**
- * Fribb's anime-lists: each AniList ID with its TVDB series, and where it has them, its TVDB season and its episode
- * offset in that season. It is community-kept and incomplete, so the audit reads a disagreement as a lead, not a bug.
- */
 export async function fetchFribb() {
   return getJson(FRIBB)
 }

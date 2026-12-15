@@ -8,6 +8,10 @@
 - Keep installation commands, service connection guidance, persistent-volume instructions, and operational security advice in the README when users need them to run the application.
 - When documenting a feature or release in the README, explain user-visible behavior and required user actions. Keep implementation notes, test results, and release engineering elsewhere.
 
+## Writing code
+
+Before writing or reviewing code, read `CODING_STANDARDS.md`. Code carries no comment by default: write one only for something a reader would get wrong without it, in one or two sentences (see "Comments are rare" there).
+
 ## Agent skills
 
 ### Issue tracker

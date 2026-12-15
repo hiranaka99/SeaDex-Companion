@@ -3,12 +3,6 @@ import { test } from 'node:test'
 import type { PartRecord } from '../shared/contracts.js'
 import { normalizeResults } from '../server/result-model.js'
 
-/**
- * Results saved by earlier versions describe a season's parts in per-part maps keyed by label, spell the unnamed part
- * three ways, and give an unavailable part's outcome as English text. Loading them gives each season its part
- * records, so they work without a new scan.
- */
-
 let hashes = 0
 const listed = (releaseGroup: string, part = '') => ({
   kind: 'best',
@@ -28,7 +22,6 @@ const loaded = (season: Record<string, unknown>) => {
   return result
 }
 
-/** A part record, with what a part without saved facts reads as. */
 const record = (label: string, fields: Partial<PartRecord> = {}): PartRecord => ({
   label,
   anilist_id: null,
@@ -205,7 +198,6 @@ test('saved part records keep only what a part record holds, and are never ignor
   ])
 })
 
-/** The per-part fields results saved before part records; only the loader's conversion reads them. */
 const OLD_FIELDS = [
   'have_by_part',
   'owned_by_part',

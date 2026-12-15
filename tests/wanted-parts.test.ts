@@ -34,14 +34,11 @@ const release = (fields: Partial<Release> = {}): Release => ({
   ...fields,
 })
 
-/** These parts, settled or ignored as listed. */
 const parts = (keys: string[], { settled = [], ignored = [] }: { settled?: string[]; ignored?: string[] } = {}) =>
   keys.map((key): PartFixture => ({ key, settled: settled.includes(key), ignored: ignored.includes(key) }))
 
-/** Cour 1 and Cour 2, settled or ignored as listed. */
 const cours = (which: { settled?: string[]; ignored?: string[] } = {}) => parts(['Cour 1', 'Cour 2'], which)
 
-/** A season split into Cour 1 and Cour 2, each with one best release the library does not hold. */
 const split = (fields: SeasonFields = {}): ResultItem =>
   seasonResult({
     key: 'split',
@@ -54,7 +51,6 @@ const split = (fields: SeasonFields = {}): ResultItem =>
     ...fields,
   })
 
-/** The split season with Cour 1 settled: the library holds its best release by name. */
 const cour1Held = (fields: SeasonFields = {}): ResultItem =>
   split({
     parts: cours({ settled: ['Cour 1'] }),
@@ -65,7 +61,6 @@ const cour1Held = (fields: SeasonFields = {}): ResultItem =>
     ...fields,
   })
 
-/** The download fixtures' season, with these fields. */
 const fixtureSeason = (releases: unknown[], fields: SeasonFields = {}): ResultItem =>
   seasonResult({ ...(resultFixture(releases) as unknown as Partial<ResultItem>), ...fields })
 
@@ -186,7 +181,6 @@ describe('upgrade available and wanted parts', () => {
         wanted,
       )
       assert.deepEqual(reasons(season), expected)
-      // A release is wanted exactly when it is one of a wanted part's options.
       const options = new Set(wantedParts(season).flatMap(part => part.options.map(option => option.index)))
       assert.deepEqual(
         season.releases.map((_, index) => options.has(index)),
@@ -213,11 +207,9 @@ describe('notifications announce wanted parts', () => {
         return results.length
       },
     }
-    /** A scan ending with these results. */
     const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), dependencies)
     return { sent, notify }
   }
-  /** Cour 1 is held at its best release; only the ignored Cour 2 remains. */
   const ignoredRemainder = () => cour1Held({ parts: cours({ settled: ['Cour 1'], ignored: ['Cour 2'] }) })
 
   test('a season whose only remaining part is ignored is not announced', async () => {
@@ -243,7 +235,6 @@ describe('notifications announce wanted parts', () => {
 })
 
 describe('the library summary line follows wanted parts', () => {
-  /** A split season as the library results carry it. */
   const season = (key: string, title: string, fields: SeasonFields = {}) =>
     libraryResult(
       split({
@@ -318,7 +309,6 @@ describe('batch preflight refuses what bulk review does not offer', () => {
   test('a bulk review of one row blocks it as a bulk review of several would', async () => {
     const cleanup = installRouter({ calls: [] })
     try {
-      // The library settled the part after bulk review listed it.
       const results = [
         fixtureSeason([releaseFixture({ releaseGroup: 'One', ownership: 'named' })], {
           parts: parts(['Cour 1'], { settled: ['Cour 1'] }),
@@ -335,7 +325,6 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         [[0, 'owned']],
       )
       assert.deepEqual(plan.selections, [])
-      // A single review of the same release is an explicit choice and plans it.
       const single = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
         results,
         clients: downloadClients(config),
@@ -387,7 +376,6 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     const cleanup = installRouter(state)
     try {
       const hash = (digit: string) => digit.repeat(40)
-      /** The season's results with the library holding the best release of these parts by name. */
       const listed = (held: string[]) => [
         fixtureSeason(
           [
@@ -398,7 +386,6 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         ),
       ]
       const config = baseConfig({ download_mode: 'torrent_only' })
-      // Cour 1 is already held, so the review keeps Cour 2 alone.
       const { plan } = await buildDownloadPlan(
         config,
         [0, 1].map(release => ({ key: 'show-1', release })),
@@ -408,7 +395,6 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         plan.selections.map(selection => selection.release),
         [1],
       )
-      // By the time the plan is confirmed, the library holds Cour 2 as well.
       state.calls.length = 0
       const { job, completion } = await acceptDownloadPlan(
         config,

@@ -16,7 +16,6 @@ import { connectionOf, type ConnectionStates } from '../../useConnectionTests'
 import { Field, InputField, IntegrationCard } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-/** The settings the library panel shows; it is given these and no others, so typing elsewhere leaves it alone. */
 export const LIBRARY_FIELDS = [
   'sonarr_url',
   'sonarr_key',
@@ -51,7 +50,6 @@ interface Props {
   removeInstance: (instance: PublicArrInstance) => void
 }
 
-/** Sonarr, Radarr and any additional instances: where the library is read from. */
 function LibraryPanel({
   base,
   active,
@@ -312,5 +310,4 @@ function LibraryPanel({
   )
 }
 
-/** Hidden, it stays mounted for the browser's form validation, and skips rendering while its props are unchanged. */
 export default memo(LibraryPanel)

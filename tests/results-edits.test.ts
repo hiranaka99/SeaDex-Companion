@@ -5,8 +5,6 @@ import { createResultsEdits, type Notice, type ResultsEditsPorts } from '../fron
 import type { ResultItem } from '../frontend/src/types.js'
 import { librarySeason, type SeasonFields } from './support/results.js'
 
-// Every test drives the library's results edits through their interface, with an in-memory library behind the ports.
-
 interface Pending {
   name: string
   args: unknown[]
@@ -16,10 +14,6 @@ interface Pending {
 
 const ANSWERED: ResultsMutation = { ok: true, previous_results_revision: 'r1', results_revision: 'r2' }
 
-/**
- * The library as the edits reach it: shown results that change at once and go back when the server refuses (the
- * contract of the library data hook's `changeResults`), an API that answers when the test says, and the notices given.
- */
 function library(initial: ResultItem[]) {
   let shown = initial
   const sent: Pending[] = []
@@ -56,12 +50,10 @@ function library(initial: ResultItem[]) {
     keepFocus: () => void (kept += 1),
   }
   const edits = createResultsEdits(ports)
-  /** The request the store sent last, which the test answers. */
   const last = () => sent.at(-1)!
   return { edits, shown: () => shown, sent, last, notices, rescans, focusKept: () => kept }
 }
 
-/** Lets every answer given so far be taken. */
 const settled = () => new Promise(resolve => setImmediate(resolve))
 
 const season = (fields: SeasonFields = {}): ResultItem =>
@@ -192,7 +184,6 @@ const change = (id: string, detected_at: string): ReleaseChange => ({
   description: `Change ${id}`,
 })
 
-/** Two seasons of one title and a season of another, with unseen release changes. */
 const withChanges = (): ResultItem[] => [
   { ...season(), unseen_changes: [change('a', '2026-01-01T00:00:00Z'), change('b', '2026-01-02T00:00:00Z')] },
   { ...season({ key: 'show-2', season: 2 }), unseen_changes: [change('c', '2026-01-03T00:00:00Z')] },

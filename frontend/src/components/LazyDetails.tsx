@@ -1,22 +1,11 @@
 import { useLayoutEffect, useRef, useState, type DetailsHTMLAttributes, type ReactNode } from 'react'
 
 interface Props extends Omit<DetailsHTMLAttributes<HTMLDetailsElement>, 'children'> {
-  /** The disclosure's `<summary>`, always rendered. */
   summary: ReactNode
-  /** What the disclosure reveals, mounted the first time it opens and kept mounted from then on. */
   children: ReactNode
-  /**
-   * Opens the disclosure, as a click on its summary would, whenever it turns to a new non-empty value. Unlike `open`,
-   * it never closes the disclosure when it empties again.
-   */
   reveal?: string
 }
 
-/**
- * A native `<details>` whose contents mount only once it has been opened, so a collapsed disclosure costs its summary
- * alone. Its contents then stay mounted while it is collapsed, keeping their state. The native element keeps the
- * keyboard handling and the expanded state assistive technology reads.
- */
 export default function LazyDetails({ summary, children, reveal, open, onToggle, onClickCapture, ...rest }: Props) {
   const ref = useRef<HTMLDetailsElement>(null)
   const [opened, setOpened] = useState(Boolean(open))
