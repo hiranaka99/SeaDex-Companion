@@ -23,9 +23,13 @@ const TITLE_ORDER = new Intl.Collator(undefined, { sensitivity: 'base' })
 const SIZE_TITLE_ORDER = new Intl.Collator()
 const STATUS_RANK: Record<StatusKind, number> = { review: 0, upgrade: 1, partial: 2, missing: 3, best: 4, ignored: 5 }
 
+const titlesByGroup = new WeakMap<GroupedCard, LibraryTitle>()
+
 export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
-  const normalizePath = torrentPathNormalizer()
   return groups.map(group => {
+    const previous = titlesByGroup.get(group)
+    if (previous) return previous
+    const normalizePath = torrentPathNormalizer()
     let wantedPartCount = 0
     let growth: number | null = 0
     const selections: LibraryTitle['selections'][number][] = []
@@ -36,7 +40,7 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
       growth = addGrowth(growth, seasonGrowth(season))
       for (const part of parts) if (part.options[0]) selections.push({ release: part.options[0].release, category: '' })
     }
-    return {
+    const title = {
       group,
       missingEpisodes: missingEpisodeCount(group.seasons) > 0,
       latestChange: latestReleaseChange(group),
@@ -49,6 +53,8 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
       selections,
       normalizePath,
     }
+    titlesByGroup.set(group, title)
+    return title
   })
 }
 

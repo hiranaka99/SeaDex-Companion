@@ -1600,7 +1600,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   }
 
   const sync = async (next: CardInputs, open: boolean) => {
-    const inputsChanged = next.group !== inputs.group || next.config !== inputs.config
+    const inputsChanged = next.group !== inputs.group || (open && next.config !== inputs.config)
     const opened = open && !detailsOpen
     const closed = !open && detailsOpen
     inputs = { group: next.group, config: next.config }

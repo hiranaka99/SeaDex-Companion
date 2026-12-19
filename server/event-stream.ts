@@ -5,6 +5,7 @@ import { readOnlyConfig } from './config.js'
 import { downloadClients } from './download-clients.js'
 import { activeDownloads, progressSnapshot } from './download-progress.js'
 import { latestDownloadJob } from './download-routes.js'
+import { downloadJobs } from './download-jobs.js'
 import { sendEmpty, sendJson } from './http-response.js'
 import { onLiveChange } from './live-changes.js'
 import { logLinesSince, onLogLine } from './logging.js'
@@ -38,6 +39,7 @@ export interface TickedTopic {
 
 export interface EventHubOptions {
   snapshots: Partial<Record<LiveTopic, () => unknown>>
+  revisions?: Partial<Record<LiveTopic, () => number>>
   changes?: Partial<Record<LiveTopic, (state: unknown) => unknown>>
   log?: LogSource
   stepped?: LiveTopic[]
@@ -60,6 +62,8 @@ export interface EventHub {
 interface Snapshot {
   topic: LiveTopic
   read: () => unknown
+  revision?: () => number
+  lastRevision?: number
   stepped: boolean
   change: ((state: unknown) => unknown) | undefined
   sent: string | undefined
@@ -83,6 +87,7 @@ interface Ticked extends TickedTopic {
  */
 export function createEventHub({
   snapshots,
+  revisions = {},
   log,
   changes = {},
   stepped = [],
@@ -99,6 +104,7 @@ export function createEventHub({
   const snapshotTopics: Snapshot[] = Object.entries(snapshots).map(([topic, read]) => ({
     topic: topic as LiveTopic,
     read,
+    revision: revisions[topic as LiveTopic],
     stepped: stepped.includes(topic as LiveTopic),
     change: changes[topic as LiveTopic],
     sent: undefined,
@@ -135,9 +141,14 @@ export function createEventHub({
   const readSnapshot = (snapshot: Snapshot): { data: string; change: string } | undefined => {
     snapshot.readAt = Date.now()
     try {
+      const revision = snapshot.revision?.()
+      if (revision !== undefined && revision === snapshot.lastRevision && snapshot.sent !== undefined)
+        return { data: snapshot.sent, change: snapshot.sentChange! }
       const state = snapshot.read()
       const data = JSON.stringify(state)
-      return { data, change: snapshot.change ? JSON.stringify(snapshot.change(state)) : data }
+      const change = snapshot.change ? JSON.stringify(snapshot.change(state)) : data
+      snapshot.lastRevision = revision
+      return { data, change }
     } catch {
       return undefined
     }
@@ -335,6 +346,7 @@ export function statusChanges(state: unknown): unknown {
 
 export const eventHub = createEventHub({
   snapshots: { status: currentStatus, download_job: latestDownloadJob },
+  revisions: { download_job: downloadJobs.revision },
   changes: { status: statusChanges },
   stepped: ['download_job'],
   ticked: { downloads: downloadProgressTopic() },

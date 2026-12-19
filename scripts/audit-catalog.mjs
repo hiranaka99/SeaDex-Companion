@@ -37,12 +37,10 @@ process.env.DATA_DIR = fileURLToPath(new URL('data/', CACHE))
 mkdirSync(process.env.DATA_DIR, { recursive: true })
 
 const { fetchAniList, fetchCatalog, fetchFribb, fetchTvdbSeries } = await import('./lib/catalog-sources.mjs')
-const { replayTitle } = await import('../dist/tests/support/seadex-replay.js')
+const { replayCatalogTitle } = await import('../dist/tests/support/seadex-replay.js')
 const { isUnmatched, seasonAnilistIds } = await import('../dist/shared/season-parts.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
 const { createAniList, pickAniListSearchResult } = await import('../dist/server/anilist.js')
-const { layoutSeasons } = await import('../dist/server/season-layout.js')
-const { scopeTitle } = await import('../dist/server/season-scope.js')
 const { numberedEpisodes } = await import('../dist/server/episode-map.js')
 const { episodeRangeLabel, CREDITLESS, VIDEO_FILE } = await import('../dist/shared/releases.js')
 
@@ -52,20 +50,26 @@ const readCached = name => JSON.parse(readFileSync(cached(name), 'utf8'))
 const writeCached = (name, value) => writeFileSync(cached(name), JSON.stringify(value))
 
 const fresh = name => !values.refresh && existsSync(cached(name))
-const items = fresh('catalog.json') ? readCached('catalog.json') : await fetchCatalog(progress)
-writeCached('catalog.json', items)
-const fribb = fresh('fribb.json') ? readCached('fribb.json') : await fetchFribb()
-writeCached('fribb.json', fribb)
+async function loadCached(name, download) {
+  if (fresh(name)) return readCached(name)
+  const value = await download()
+  writeCached(name, value)
+  return value
+}
+const items = await loadCached('catalog.json', () => fetchCatalog(progress))
+const fribb = await loadCached('fribb.json', fetchFribb)
 const media = fresh('anilist.json') ? readCached('anilist.json') : {}
 const absent = new Set(fresh('anilist-absent.json') ? readCached('anilist-absent.json') : [])
+const knownMedia = Object.keys(media).length
+const knownAbsent = absent.size
 await fetchAniList(
   items.map(item => Number(item.alID)),
   media,
   absent,
   progress,
 )
-writeCached('anilist.json', media)
-writeCached('anilist-absent.json', [...absent])
+if (!fresh('anilist.json') || Object.keys(media).length !== knownMedia) writeCached('anilist.json', media)
+if (!fresh('anilist-absent.json') || absent.size !== knownAbsent) writeCached('anilist-absent.json', [...absent])
 
 const SEASONAL = new Set(['TV', 'TV_SHORT', 'ONA'])
 const listedIds = new Set(items.map(item => Number(item.alID)))
@@ -134,16 +138,20 @@ for (const tvdbId of series) {
   const chain = anilist.map(entry =>
     entry.parts.map(part => ({ alid: part.id, episodes: part.episodeCount, title: part.title, titles: part.titles })),
   )
-  const ids = new Set(anilist.flatMap(entry => entry.ids))
   const {
     results,
     violations,
     item,
     chain: replayed,
-  } = await replayTitle(
-    items.filter(entry => ids.has(Number(entry.alID))),
-    { chain, sonarrEpisodes: show.episodes, shown, trackers: 'private', title: show.title },
-  )
+    seasons,
+    scopes: titleScope,
+  } = replayCatalogTitle(catalog, {
+    chain,
+    sonarrEpisodes: show.episodes,
+    shown,
+    trackers: 'private',
+    title: show.title,
+  })
   const at = `${show.title} (TVDB ${tvdbId})`
   for (const violation of violations) findings.violations.push(`${at} ${violation}`)
 
@@ -158,6 +166,10 @@ for (const tvdbId of series) {
     const spanning = seasonal.filter(entry => entry.season?.tvdb === undefined).map(entry => entry.anilist_id)
     if (!expected.length || ![...got, ...expected].some(id => listedIds.has(id))) continue
     counts.checkedSeasons++
+    if (got.length && (got.join(',') === expected.join(',') || got.every(id => spanning.includes(id)))) {
+      counts.agreeing++
+      continue
+    }
     const describe = list =>
       list.map(
         id => `${id} "${titleOf(id)}" ${media[id]?.episodes ?? '?'}ep${listedIds.has(id) ? '' : ' (not on SeaDex)'}`,
@@ -165,15 +177,11 @@ for (const tvdbId of series) {
     const sonarr = item.episodes.filter(episode => episode.season === result.season).length
     const context = `${at} season ${result.season} (${sonarr} episodes) · chain ${replayed.map(entry => `${entry.ids.join('+')}=${entry.episodeCount ?? '?'}`).join(' | ')}\n    expected ${describe(expected).join('; ')}`
     if (!got.length) findings.unmatched.push(context)
-    else if (got.join(',') !== expected.join(',') && !got.every(id => spanning.includes(id)))
-      findings.mismatched.push(`${context}\n    got      ${describe(got).join('; ')}`)
-    else counts.agreeing++
+    else findings.mismatched.push(`${context}\n    got      ${describe(got).join('; ')}`)
   }
 
-  const layout = layoutSeasons({ item, chain: replayed })
-  const titleScope = scopeTitle({ item, catalog, episodes: layout.episodes, seasons: layout.seasons })
   const listedFor = new Map()
-  for (const laid of layout.seasons) {
+  for (const laid of seasons) {
     if (!laid.entry) continue
     const scopes = titleScope.get(laid)
     laid.parts.forEach((part, index) =>
@@ -187,19 +195,20 @@ for (const tvdbId of series) {
         const hash = candidate.info_hashes.find(found => /^[0-9a-f]{40}$/i.test(found))
         const source = hash?.slice(0, 8) || candidate.private_sources?.[0]?.id.slice(6, 14) || ''
         const key = `${tvdbId} ${place} ${part.id} ${candidate.releaseGroup} (${candidate.tracker}) ${source}`
-        const videos = regularVideos(candidate)
-        const release = `${at} ${place} · AniList ${part.id} "${titleOf(part.id)}" · ${candidate.releaseGroup} (${candidate.tracker}) · ${videos.length} videos, ${episodeRangeLabel(videos.map(file => file.name)) || 'unread episodes'} · ${videos[0]?.name ?? ''}`
+        const release = (videos = regularVideos(candidate)) =>
+          `${at} ${place} · AniList ${part.id} "${titleOf(part.id)}" · ${candidate.releaseGroup} (${candidate.tracker}) · ${videos.length} videos, ${episodeRangeLabel(videos.map(file => file.name)) || 'unread episodes'} · ${videos[0]?.name ?? ''}`
         const misfit = scope.release.episode_misfit
         if (misfit) {
           listing.push(`${key} · does not fit: ${JSON.stringify(misfit)}`)
-          findings.misfit.push(`${release}\n    ${JSON.stringify(misfit)}`)
+          findings.misfit.push(`${release()}\n    ${JSON.stringify(misfit)}`)
           return
         }
         const taken = scope.scope
         if (!taken.missing_episodes) {
           listing.push(`${key} · taken whole, ${taken.file_count} videos`)
           const readable = numberedEpisodes(listedFiles(candidate)).some(({ episode }) => episode.season !== 0)
-          if (readable || videos.length !== part.anchor.episodes.length) findings.whole.push(release)
+          const videos = regularVideos(candidate)
+          if (readable || videos.length !== part.anchor.episodes.length) findings.whole.push(release(videos))
           return
         }
         const names = taken.selected_files || listedFiles(candidate).map(file => file.name)
@@ -209,7 +218,7 @@ for (const tvdbId of series) {
         )
         if (missing.length)
           findings.missing.push(
-            `${release}\n    missing episodes ${missing.join(', ')} of ${part.anchor.episodes.length}`,
+            `${release()}\n    missing episodes ${missing.join(', ')} of ${part.anchor.episodes.length}`,
           )
         else counts.complete++
       }),

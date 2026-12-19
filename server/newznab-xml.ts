@@ -159,6 +159,26 @@ function nzbFile(file: unknown): NzbFile {
   return { name: match ? decodeCharacterReferences(match[1].trim()) : '', size, bytes }
 }
 
+// After XML validation, collapse only plain segment lists whose every field passes nzbFile's checks.
+// Anything more complex goes to the ordinary parser unchanged.
+function compactSegments(xml: string): string {
+  if (xml.includes('<!') || xml.includes('<?', xml.indexOf('<') + 1)) return xml
+  const segment = /\s*<segment +bytes="(\d+)" +number="(\d+)" *>[^\s<&]+<\/segment>/y
+  return xml.replace(/<segments>([\s\S]*?)<\/segments>/g, (original, body: string) => {
+    let bytes = 0
+    let offset = 0
+    segment.lastIndex = 0
+    for (let match = segment.exec(body); match; match = segment.exec(body)) {
+      const number = Number(match[2])
+      bytes += Number(match[1])
+      if (!Number.isSafeInteger(number) || !number || !Number.isSafeInteger(bytes)) return original
+      offset = segment.lastIndex
+    }
+    if (!offset || body.slice(offset).trim()) return original
+    return `<segments><segment bytes="${bytes}" number="1">total</segment></segments>`
+  })
+}
+
 /**
  * Only the standard public DTD is accepted, and it never reaches the XML parser. A subject that does not parse gives a
  * file with an empty name, so an obfuscated post can still be compared by size.
@@ -175,11 +195,11 @@ export function readNzbDocument(bytes: Uint8Array): NzbDocument {
   assertWellFormedXml(xml)
   let document: unknown
   try {
-    document = xmlParser.parse(xml)
+    document = xmlParser.parse(compactSegments(xml))
   } catch {
     throw new Error('NZB response was not valid XML')
   }
-  const error = !declaration && mayBeErrorDocument(bytes) ? findNewznabError(document) : null
+  const error = !declaration && mayBeErrorDocument(bytes) && xml.includes('<error') ? findNewznabError(document) : null
   if (error) return { kind: 'error', error }
   const roots = isRecord(document) ? Object.keys(document).filter(key => !key.startsWith('?')) : []
   const nzb = isRecord(document) ? document.nzb : undefined

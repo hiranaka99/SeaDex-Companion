@@ -8,7 +8,6 @@ export interface CachedJson {
 }
 
 interface RevisionBody {
-  revision: string
   body: Buffer
   encoded: Map<ContentEncoding, Promise<Buffer>>
 }
@@ -16,14 +15,18 @@ interface RevisionBody {
 const weakTag = (revision: string): string =>
   `W/"${createHash('sha256').update(revision).digest('base64url').slice(0, 27)}"`
 
-export function cachedJson(): CachedJson {
-  let latest: RevisionBody | null = null
+export function cachedJson(capacity = 1): CachedJson {
+  const recent = new Map<string, RevisionBody>()
   return {
     send(response, revision, read) {
       const headers = { 'Cache-Control': 'private, no-cache', Vary: 'Accept-Encoding', ETag: weakTag(revision) }
       if (tagMatches(response.req?.headers['if-none-match'], headers.ETag)) return sendNotModified(response, headers)
-      if (latest?.revision !== revision)
-        latest = { revision, body: Buffer.from(JSON.stringify(read()), 'utf8'), encoded: new Map() }
+      let latest = recent.get(revision)
+      if (!latest) {
+        latest = { body: Buffer.from(JSON.stringify(read()), 'utf8'), encoded: new Map() }
+        recent.set(revision, latest)
+        if (recent.size > capacity) recent.delete(recent.keys().next().value!)
+      }
       const { body, encoded } = latest
       sendJsonBody(
         response,

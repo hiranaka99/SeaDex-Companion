@@ -1016,10 +1016,13 @@ export async function searchNzbBytes(
   const candidate = sendable(fingerprint, sourceId, entryId)
   const check = candidate?.check
   if (!candidate || !check) throw new Error(NZB_UNKNOWN)
-  const stored = check.nzb_sha256 ? parts().store.readNzb(check.nzb_sha256) : null
+  const current = parts().epoch.stamp()
+  const stored = check.nzb_sha256 ? await parts().store.readForSend(check.nzb_sha256) : null
+  const latest = sendable(fingerprint, sourceId, entryId)?.check
+  if (!current() || !latest || latest.nzb_sha256 !== check.nzb_sha256 || latest.proof !== check.proof)
+    throw new Error(NZB_UNKNOWN)
   if (stored) return stored
 
-  const current = parts().epoch.stamp()
   const step = await fetchNzb(config, settings, fingerprint, candidate, candidate.indexer, new AbortController().signal)
   if (step.kind === 'blocked') throw new Error(`The checked NZB has to be fetched again first. ${step.reason}`)
   if (step.kind === 'failed')

@@ -171,6 +171,7 @@ function storedRecord(value: unknown): UsenetCacheRecord | undefined {
 export class PersistentUsenetCache {
   private records = new Map<string, UsenetCacheRecord>()
   private persisted = new Map<string, UsenetCacheRecord>()
+  private oldest: [string, number][] = []
   private loaded = false
   private dirty = false
   private timer?: NodeJS.Timeout
@@ -275,6 +276,7 @@ export class PersistentUsenetCache {
     }
     this.records.set(key, record)
     this.persisted.set(key, persisted)
+    if (this.oldest.length && record.lastAttemptAt <= this.oldest[0][1]) this.oldest = []
     this.bound()
     this.changed()
     if (record.lookup && !record.failure) this.checkpoint(persisted)
@@ -306,7 +308,10 @@ export class PersistentUsenetCache {
       this.persisted.delete(key)
       removed++
     }
-    if (removed) this.changed()
+    if (removed) {
+      this.oldest = []
+      this.changed()
+    }
     return removed
   }
 
@@ -316,11 +321,16 @@ export class PersistentUsenetCache {
   }
 
   private bound(): void {
-    if (this.records.size <= USENET_CACHE_LIMIT) return
-    const oldest = [...this.records.entries()]
-      .sort((left, right) => left[1].lastAttemptAt - right[1].lastAttemptAt)
-      .slice(0, this.records.size - USENET_CACHE_LIMIT)
-    for (const [key] of oldest) {
+    while (this.records.size > USENET_CACHE_LIMIT) {
+      // Stable sorting preserves insertion order on ties. A refresh can make a queued eviction stale.
+      if (!this.oldest.length)
+        this.oldest = [...this.records.entries()]
+          .sort((left, right) => left[1].lastAttemptAt - right[1].lastAttemptAt)
+          .slice(0, Math.max(512, this.records.size - USENET_CACHE_LIMIT))
+          .map(([key, record]): [string, number] => [key, record.lastAttemptAt])
+          .reverse()
+      const [key, at] = this.oldest.pop()!
+      if (this.records.get(key)?.lastAttemptAt !== at) continue
       this.records.delete(key)
       this.persisted.delete(key)
     }
@@ -427,6 +437,7 @@ export class PersistentUsenetCache {
     this.generation++
     this.compacting = undefined
     this.records.clear()
+    this.oldest = []
     this.persisted.clear()
     this.loaded = !restoreFromDisk
     this.dirty = false

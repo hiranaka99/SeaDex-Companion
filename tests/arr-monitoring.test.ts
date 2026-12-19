@@ -269,6 +269,35 @@ test('a season the fresh read shows unmonitored already is not written or logged
   assert.deepEqual(writes(calls), [], 'A series with nothing left to change gets no write')
 })
 
+test('one Sonarr overlaps up to four independent series and writes each only after its own read', async () => {
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const calls: Call[] = []
+  const answer = fakeSonarr(Object.fromEntries(ids.map(id => [`sonarr/${id}`, sonarrSeries(id, [1])])), calls)
+  const active = new Set<string>()
+  let peak = 0
+  const read = (async (request, init) => {
+    const path = new URL(String(request)).pathname
+    if (path.includes('/series/')) {
+      if (init?.method === 'PUT') assert.ok(active.delete(path))
+      else active.add(path)
+      peak = Math.max(peak, active.size)
+    }
+    return answer(request, init)
+  }) as typeof fetch
+  await withFetch(read, () =>
+    unmonitorBestOwned(
+      config(),
+      input(
+        ids.map(id => show(id, { 1: {} })),
+        ids.map(id => season(1, {}, id)),
+      ),
+    ),
+  )
+  assert.equal(peak, 4)
+  assert.equal(active.size, 0)
+  assert.equal(writes(calls).length, ids.length)
+})
+
 test('only titles this scan loaded are considered', async () => {
   const calls: Call[] = []
   await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [1]), 'sonarr/11': sonarrSeries(11, [1]) }, calls), () =>

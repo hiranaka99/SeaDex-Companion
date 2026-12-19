@@ -1,5 +1,6 @@
 import type { LibraryRelease, LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
+import { getOrCreate } from '../shared/maps.js'
 import { summarizeFiles, type CompleteFiles, type SummarizedFiles } from '../shared/file-summaries.js'
 
 type Naming = ReadonlySet<string> | 'every' | 'none'
@@ -48,4 +49,8 @@ export function libraryResult(result: ResultItem): LibraryResult {
   return { ...rest, releases: releases.map(release => libraryRelease(release, !result.library_key)) }
 }
 
-export const libraryResults = (results: readonly ResultItem[]): LibraryResult[] => results.map(libraryResult)
+const summaries = new WeakMap<ResultItem, LibraryResult>()
+
+export function libraryResults(results: readonly ResultItem[]): LibraryResult[] {
+  return results.map(result => getOrCreate(summaries, result, () => libraryResult(result)))
+}

@@ -85,7 +85,10 @@ export async function lookupAnimeTosho(
     return failedFrom(lookupFailure(error, settings))
   }
 
-  if (response.status === 404) return { kind: 'no_match' }
+  if (response.status === 404) {
+    void response.body?.cancel().catch(() => undefined)
+    return { kind: 'no_match' }
+  }
   const status = httpStatusFailure(response, 'AnimeTosho')
   if (status) return failedLookup(status.code, status.message, status.retryAfterMs)
 

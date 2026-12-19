@@ -469,6 +469,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   const listeners = new Set<() => void>()
   let snapshot: BulkReviewView | null = null
   let shownBefore: BulkReviewView = CLOSED
+  let previousRowInputs: unknown[] = []
   let disposed = false
 
   const candidatesOf = memoized((results: ResultItem[], routes: BrowserSendRoutes) =>
@@ -877,8 +878,19 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       }
     }
 
-    const readyRow = (group: ReviewGroup): ReadyRow => {
+    const rowInputs = [current, selected, enabled, protocols, expanded, pre, isLocked, loading, known, routes]
+    const reuseRows = sameValues(rowInputs, previousRowInputs)
+    previousRowInputs = rowInputs
+    const readyRow = (group: ReviewGroup, index: number): ReadyRow => {
       const outcome = outcomeFor(group)
+      const previous = shownBefore.ready[index]
+      if (
+        reuseRows &&
+        previous?.id === group.id &&
+        previous.outcome.status === outcome.status &&
+        sameValues(previous.outcome.protocols, outcome.protocols)
+      )
+        return previous
       const part = seasonPart(group.result, group.part)
       const scope = group.options[0].release.episode_selection
       const localSize = scope ? scope.local_size : part?.localSize
@@ -1026,8 +1038,10 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         ? 'Checking whether these upgrades are available on Usenet…'
         : 'No eligible upgrades in this scope. Change the review scope to check other library titles.',
       ready: keepUnchanged(shownBefore.ready, current.shown.ready.map(readyRow)),
-      blocked: keepUnchanged(shownBefore.blocked, current.shown.blocked.map(blockedRow)),
-      skipped: keepUnchanged(shownBefore.skipped, skipped),
+      blocked: reuseRows
+        ? shownBefore.blocked
+        : keepUnchanged(shownBefore.blocked, current.shown.blocked.map(blockedRow)),
+      skipped: reuseRows ? shownBefore.skipped : keepUnchanged(shownBefore.skipped, skipped),
       plan: { selectionCount: chosen.length, preflight: pre, error, checking, finished, wholeSource, diskSpace },
       footer: job ? null : { pendingChoices, unavailableChoices: unavailable.size, skipped: serverBlocked.length },
       start: {
@@ -1058,6 +1072,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     },
     getSnapshot: () => {
       if (!snapshot) {
+        if (!open) previousRowInputs = []
         snapshot = open ? build() : CLOSED
         shownBefore = snapshot
       }

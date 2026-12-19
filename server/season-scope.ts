@@ -501,5 +501,6 @@ export function listedRelease({ release, scope }: ScopedCandidate): ReleaseCandi
 }
 
 export function scopeHashes(release: Pick<ReleaseCandidate, 'info_hashes' | 'selected_files' | 'torrent_files'>) {
+  if (!release.selected_files?.length) return torrentHashes(release)
   return planTorrents([{ release, category: '' }]).map(torrent => torrent.hash)
 }

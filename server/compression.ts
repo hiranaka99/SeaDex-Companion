@@ -22,7 +22,7 @@ export function compress(body: Buffer, encoding: ContentEncoding, effort: 'fast'
         body,
         {
           params: {
-            [constants.BROTLI_PARAM_QUALITY]: effort === 'small' ? constants.BROTLI_MAX_QUALITY : 2,
+            [constants.BROTLI_PARAM_QUALITY]: effort === 'small' ? 6 : 2,
             [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
           },
         },

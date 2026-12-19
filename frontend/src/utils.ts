@@ -1,4 +1,5 @@
 import { sourceNameOf } from '../../shared/arr-instances.js'
+import { addToList } from '../../shared/maps.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
 import { wantedParts } from '../../shared/download-plan.js'
@@ -106,33 +107,31 @@ export function detailsSeasonName(season: ResultItem): string {
 
 export { resultGroupKey }
 
-export function groupResults(results: ResultItem[]): GroupedCard[] {
-  const map = new Map<number | string, Omit<GroupedCard, 'titleStatus'>>()
-  for (const r of results) {
-    const gid = resultGroupKey(r)
-    if (!map.has(gid)) {
-      const base = baseGroupKey(r)
-      map.set(gid, {
-        key: String(gid),
-        title: r.title,
-        arr: r.arr,
-        source: sourceNameOf(r),
-        image: r.image,
-        banner: r.banner,
-        url: r.url,
-        notes: r.notes,
-        anilist_id: base,
-        arr_url: r.arr_url,
-        seasons: [],
-      })
-    }
-    map.get(gid)!.seasons.push(r)
-  }
+const cards = new WeakMap<ResultItem, GroupedCard>()
 
-  return [...map.values()].map(g => {
-    g.seasons.sort((a, b) => (a.season || 0) - (b.season || 0))
-    g.banner = g.seasons.find(s => s.banner)?.banner ?? g.banner
-    g.image = g.seasons.find(s => s.image)?.image ?? g.image
-    return { ...g, titleStatus: titleStatus(g.seasons) }
+export function groupResults(results: ResultItem[]): GroupedCard[] {
+  const map = new Map<number | string, ResultItem[]>()
+  for (const result of results) addToList(map, resultGroupKey(result), result)
+  return [...map].map(([key, seasons]) => {
+    const first = seasons[0]
+    const previous = cards.get(first)
+    seasons.sort((a, b) => (a.season || 0) - (b.season || 0))
+    if (previous && sameValues(previous.seasons, seasons)) return previous
+    const card = {
+      key: String(key),
+      title: first.title,
+      arr: first.arr,
+      source: sourceNameOf(first),
+      image: seasons.find(s => s.image)?.image ?? first.image,
+      banner: seasons.find(s => s.banner)?.banner ?? first.banner,
+      url: first.url,
+      notes: first.notes,
+      anilist_id: baseGroupKey(first),
+      arr_url: first.arr_url,
+      seasons,
+      titleStatus: titleStatus(seasons),
+    }
+    cards.set(first, card)
+    return card
   })
 }

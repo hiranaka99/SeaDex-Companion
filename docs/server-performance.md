@@ -170,3 +170,52 @@ The grouped request still costs seven quota units. A subsequent paced request, s
 sequel, must wait until 14.7 seconds after the group started. More than 500 missing IDs need multiple
 requests, and initial title searches still run individually. Live timing depends on the library, the
 upstream services and the available quota.
+
+## Repeat scans, library edits and background work
+
+Measured locally on 2026-12-19 on Windows with Node.js 26.15.1 against `b857f46`. That build
+already includes the AniList batching measured above. The times here are milliseconds. Each row
+measures a separate operation and some operations overlap, so the savings cannot be added.
+
+| Work measured | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Rescan 1,000 titles, cached metadata | 732.87 | 486.78 | 1.51× |
+| Resolve torrent hashes for 1,779 whole releases | 13.454 | 0.749 | 17.96× |
+| Project the library response after a one-season edit | 12.164 | 0.082 | 148.34× |
+| Regroup cards and compute title totals after one edit | 3.644 | 0.207 | 17.60× |
+| Insert 600 failed observations into a full 20,000-record cache | 446.29 | 2.07 | 215.18× |
+| Validate and read 24 NZB files with 72,000 segments in total | 362.23 | 186.99 | 1.94× |
+| Unmonitor 12 distinct series against a simulated Sonarr | 402.98 | 94.32 | 4.27× |
+| Warm Brotli and gzip copies of the same frontend build | 657.61 | 18.43 | 35.68× |
+| Audit the cached catalog, including printing missing episodes | 6,792.52 | 3,752.40 | 1.81× |
+
+The [runtime benchmark](development.md#measuring-runtime-performance) uses one season of 17 episodes
+per title, 600 listed titles with three releases each and 30,600 file names. It includes local scan
+comparison, results and history writes. SeaDex, Sonarr and AniList data are in memory. Speedups on
+installations that spend most of a scan waiting for those services will be smaller.
+
+The machine's load varied substantially. In three separate processes per build the medians of five
+rescans ranged from 445 to 1,533 ms before and 258 to 1,015 ms after. For the scan row we therefore
+loaded both builds in one process with separate temporary data directories and alternated which ran
+first in each pair. After two warm-up pairs the table gives the median of 14 rescans per build.
+The updated build took less time in all 14 pairs. Median process CPU time fell from 742 to 492 ms.
+A second run with `--compare-scans` while the browser checks ran gave 578.40 ms before and
+373.81 ms after, a 35% reduction. Both builds produced the same result JSON in each run.
+
+For the other rows the table gives the median of the three process measurements. Each process
+reported the median of five runs after a warm-up, except for the audit which ran once per process
+in a separate Node invocation without build time. The scan, projected results, cards, upgrade totals
+and hashes produced the same digest in all six runs. One edit kept 999 of 1,000 card objects, up
+from zero. The library rows exclude network time, JSON serialization and browser painting.
+The cache fixture excludes journal writes. The NZB uses plain segment lists, with the original XML
+validation still enabled. Sonarr requests each wait on a 10 ms timer subject to Windows timer
+resolution. All 12 series still received a fresh read and a write.
+
+The 19 compressible assets used 204,407 bytes with Brotli quality 11 and 222,106 bytes with quality 6
+(8.7% more). Every compressed file decompressed to its original bytes. Warm-up runs in the background,
+so its duration does not measure time to first paint. The larger file name cache also trades memory
+for fewer repeated reads. It holds up to 80,000 names and the second cache holds up to 25,000
+distinct series titles.
+
+The catalog audit covered 1,561 TVDB series, 2,304 seasons and 6,241 releases. Its listing and
+`--show missing` output were byte-identical across builds, with zero listing-rule violations.

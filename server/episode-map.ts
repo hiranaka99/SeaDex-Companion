@@ -1,7 +1,6 @@
 import { boundedMemo } from '../shared/bounded-memo.js'
 import {
   CREDITLESS,
-  FILE_NAME_MEMO_LIMIT,
   PATH_SEPARATOR,
   VIDEO_FILE,
   episodeFromFilename,
@@ -82,11 +81,9 @@ function titleLikeness(left: Set<string>, right: Set<string>): number {
 
 const writtenTitle = (title: string): string => title.normalize('NFKD').toLowerCase().replace(TITLE_SPACING, ' ').trim()
 
-const writtenSeries = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): string =>
-  writtenTitle(episodeTitle(name) || ''),
-)
+const writtenSeries = boundedMemo(25_000, writtenTitle)
 
-const fileSeries = (item: EpisodeFile): string => writtenSeries(item.file.name)
+const fileSeries = (item: EpisodeFile): string => writtenSeries(episodeTitle(item.file.name) || '')
 
 export function seriesFiles<File extends EpisodeFile>(
   files: File[],
