@@ -732,7 +732,10 @@ test('the running batch locks the picks and shows each row’s outcome', async (
   w.review.dispatch({ type: 'include', row: 'one::all', included: false })
   assert.equal(w.row('one::all').included, true, 'Picks cannot change while the batch runs')
 
+  const sent = w.row('one::all')
   w.submit({ busy: false, job: { ...job, finished: true, pending: [], added: [entry('one'), entry('two')] } })
+  assert.equal(w.row('one::all'), sent)
+  assert.equal(w.row('two::all').outcome.status, 'success')
   assert.equal(w.view().stage, 'finished')
   assert.equal(w.view().refresh, false)
   assert.equal(w.view().plan.preflight?.plan_id, 'plan:one/torrent,two/torrent', 'The totals stay')

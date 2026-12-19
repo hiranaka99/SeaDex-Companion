@@ -83,6 +83,20 @@ Tests that assess a title import `assessTitle` from `tests/support/assessment.ts
 
 For tests that answer AniList requests, `parseGraphQL(init)` in `tests/support/anilist.ts` returns the query, variables and ID pages. It checks the metadata page aliases and 50-ID limit. Pass those pages to `metadataPages(pages, read)` to build the response's `data`. The helper reverses the records on each page so the test exercises matching by ID. In `tests/scan-performance.test.ts`, `hundredTitleScan()` provides a Sonarr library, a controllable clock and the page sizes for each AniList request. Passing a cache file seeds the title matches on disk.
 
+### Measuring runtime performance
+
+Run `npm run build` and then `node scripts/benchmark-runtime.mjs` from the repository root.
+The benchmark uses a temporary data directory, offline metadata and a simulated Sonarr. The last line
+reports median milliseconds from five runs after a warm-up, the number of whole releases and reused
+cards, and a digest of the scan, library, cards, upgrade totals and release hashes. Compare that digest
+across builds. To time compression on identical input, pass the same built static directory as the
+first argument to both runs. See [server performance](server-performance.md) for the workload and limits.
+
+For alternating rescans, run `node scripts/benchmark-runtime.mjs --compare-scans <baseline-dist>`
+with a separate compiled `dist` directory from the build being compared. Each build has its own
+temporary data directory. After two warm-up pairs the script reports 14 pairs and their medians
+and checks that both builds returned identical results.
+
 ### Replaying SeaDex entries
 
 When a title's releases look wrong (listed twice, scoped to the wrong episodes, the wrong target), replay its real SeaDex entries before reading code. Start from the title:
@@ -152,6 +166,9 @@ A fixture replays a few titles; a change to how file names are read, the episode
 ```sh
 npm run audit:catalog
 ```
+
+The audit loads the catalog once and reuses the season layout and file scopes from each title's
+assessment for the diagnostic listing. Cached source files are rewritten only when fetched or extended.
 
 It replays every TVDB series that holds a SeaDex entry as a scan reads it, its real seasons from Sonarr's metadata service against AniList's chain, and prints what reads wrong: listing rules broken, releases missing episodes of their part, releases that do not fit the episode order, releases no season lists, releases taken whole although their episodes can be read, and Sonarr seasons matched to other AniList entries than [Fribb's anime-lists](https://github.com/Fribb/anime-lists) give. That list is community-kept, so a disagreement is a lead to read, not a bug. `--show <finding>` prints each finding of one kind, and `--tvdb <id,…>` audits only those series. It exits with code 1 when a listing rule is broken.
 

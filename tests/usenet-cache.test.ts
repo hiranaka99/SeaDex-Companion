@@ -679,6 +679,16 @@ test('capacity remains a bounded safety limit without age eviction', () => {
     fs.writeFileSync(file, JSON.stringify({ version: 1, records }))
     assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, '0'.repeat(40))), undefined)
     assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, '1'.padStart(40, '0')))?.lookup?.kind, 'no_match')
+    const key = (n: number) => usenetCacheKey('animetosho', fingerprint, records[n].hash)
+    const refresh = (hash: string, lastAttemptAt: number) =>
+      cache.set({ ...cache.get(key(1))!, hash, lastAttemptAt }, settings)
+    refresh(records[1].hash, 40_000)
+    refresh(OTHER, 40_001)
+    assert.equal(cache.get(key(1))?.lastAttemptAt, 40_000)
+    assert.equal(cache.get(key(2)), undefined, 'a refreshed entry is skipped when its old turn comes')
+    refresh(THIRD, 4)
+    assert.equal(cache.get(key(3)), undefined, 'on a tie the earlier insertion goes first')
+    assert.ok(cache.get(usenetCacheKey('animetosho', fingerprint, THIRD)))
     cache.set(
       {
         provider: 'animetosho',

@@ -414,6 +414,39 @@ test('a stream that replaces another of its session ends it first, so a swap nev
   assert.notEqual(streamId(swap), streamId(replaced))
 })
 
+test('job subscribers reuse a revision and receive every new one', async t => {
+  let revision = 0
+  let reads = 0
+  const hub = createEventHub({
+    snapshots: { download_job: () => ({ revision, read: ++reads }) },
+    revisions: { download_job: () => revision },
+    stepped: ['download_job'],
+  })
+  const server = createServer((request, response) => hub.open(request, response))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+  t.after(async () => {
+    hub.close()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  const first = await openEventStream(url)
+  const second = await openEventStream(url)
+  assert.equal((await first.next()).data, (await second.next()).data)
+  liveChanged('download_job')
+  assert.equal(reads, 1)
+  revision++
+  liveChanged('download_job')
+  revision++
+  liveChanged('download_job')
+  for (const stream of [first, second]) {
+    assert.deepEqual(JSON.parse((await stream.next()).data), { revision: 1, read: 2 })
+    assert.deepEqual(JSON.parse((await stream.next()).data), { revision: 2, read: 3 })
+    stream.close()
+  }
+})
+
 test('a hub holds no more streams than its total cap, whatever the sessions', async t => {
   const hub = createEventHub({ snapshots: {}, maxStreams: 2 })
   const server = createServer((request, response) => hub.open(request, response))

@@ -185,7 +185,7 @@ function namesBonus(filename: string, index: number, length: number): boolean {
   return BONUS_BEFORE_NUMBER.test(filename.slice(0, index)) || BONUS_AFTER_NUMBER.test(filename.slice(index + length))
 }
 
-export const FILE_NAME_MEMO_LIMIT = 25_000
+export const FILE_NAME_MEMO_LIMIT = 80_000
 
 interface FileNameReading {
   episode: Readonly<ParsedEpisode> | null

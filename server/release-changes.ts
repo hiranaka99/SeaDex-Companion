@@ -71,7 +71,9 @@ export function recordReleaseChanges(
       const changes = additions.length ? [...earlier, ...additions] : earlier
       if (changes.length) next[releaseResultIdentity(season.current)] = changes
     }
-    return { value: JSON.stringify(next) !== JSON.stringify(stored) ? next : undefined, result: undefined }
+    const keys = Object.keys(next)
+    const unchanged = keys.length === Object.keys(stored).length && keys.every(key => next[key] === stored[key])
+    return { value: unchanged ? undefined : next, result: undefined }
   })
 }
 
@@ -100,13 +102,19 @@ export function restoreReleaseChanges(
   return changeReleaseChanges(file, current => {
     const stored = { ...current }
     const present = new Set(Object.values(stored).flatMap(changes => changes.map(change => change.id)))
+    const touched = new Set<string>()
     let count = 0
     for (const { key, change } of entries) {
       if (present.has(change.id)) continue
       present.add(change.id)
-      stored[key] = [...(stored[key] || []), change].sort((a, b) => a.detected_at.localeCompare(b.detected_at))
+      if (!touched.has(key)) {
+        stored[key] = [...(stored[key] || [])]
+        touched.add(key)
+      }
+      stored[key].push(change)
       count++
     }
+    for (const key of touched) stored[key].sort((a, b) => a.detected_at.localeCompare(b.detected_at))
     return { value: count ? stored : undefined, result: count }
   })
 }

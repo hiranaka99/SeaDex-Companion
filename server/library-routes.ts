@@ -9,7 +9,7 @@ import { clearResults, currentResults, resultsRevision, savedResultsInfo } from 
 import { isReleaseChange, restoreReleaseChanges, reviewReleaseChanges } from './release-changes.js'
 import { libraryResults } from './results-view.js'
 import { route, type Route } from './router.js'
-import { titleFiles } from './title-files.js'
+import { titleFiles, titleSeasons } from './title-files.js'
 import { scanCoordinator } from './scan-coordinator.js'
 import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds } from './user-rules.js'
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
@@ -26,7 +26,6 @@ import {
   type ResultsMutation,
   type ResultsResponse,
   type ScannedDataInfo,
-  type TitleFiles,
 } from '../shared/contracts.js'
 
 function requireIdleScan(): void {
@@ -47,7 +46,7 @@ function resultsChange<T extends object>(change: () => Promise<T>): Promise<T & 
 }
 
 const results = cachedJson()
-const manifests = cachedJson()
+const manifests = cachedJson(8)
 const history = cachedJson()
 
 export const libraryRoutes: Route[] = [
@@ -70,9 +69,9 @@ export const libraryRoutes: Route[] = [
       // A key that does not decode names no title.
     }
     const revision = resultsRevision()
-    const manifest = titleFiles(currentResults().results, libraryKey, revision)
-    if (!manifest) throw new HttpError(404, 'Library title not found — run a scan first')
-    manifests.send(response, `${revision}\u0000${libraryKey}`, () => manifest satisfies TitleFiles)
+    const current = currentResults().results
+    if (!titleSeasons(current).has(libraryKey)) throw new HttpError(404, 'Library title not found — run a scan first')
+    manifests.send(response, `${revision}\u0000${libraryKey}`, () => titleFiles(current, libraryKey, revision))
   }),
   route('GET', '/api/history', ({ response }) =>
     history.send(response, scanHistoryRevision(), () => ({ scans: loadScanHistory() })),

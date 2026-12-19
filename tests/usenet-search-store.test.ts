@@ -502,6 +502,8 @@ test('storeNzb and readNzb round-trip by SHA-256, and a corrupted file reads as 
   assert.equal(name, sha256(bytes))
   assert.deepEqual(fs.readdirSync(nzbDir), [`${name}.nzb.gz`], 'no temporary file is left behind')
   assert.equal(store.hasNzb(name), true)
+  assert.deepEqual(await store.readForSend(name), bytes)
+  assert.equal(await store.readForSend(`../${name}`), null)
   assert.deepEqual(store.readNzb(name), bytes)
   assert.deepEqual(open().readNzb(name), bytes)
   if (process.platform !== 'win32') assert.equal(fs.statSync(path).mode & 0o777, 0o600)
@@ -512,7 +514,7 @@ test('storeNzb and readNzb round-trip by SHA-256, and a corrupted file reads as 
   assert.equal(store.readNzb(`../${name}`), null)
 
   fs.writeFileSync(path, gzipSync(nzb('another post under the same name')))
-  assert.equal(store.readNzb(name), null, 'content that does not hash to its name is not an NZB')
+  assert.equal(await store.readForSend(name), null, 'content that does not hash to its name is not an NZB')
   assert.equal(store.hasNzb(name), false, 'and the file is removed')
 
   assert.equal(await store.storeNzb(bytes), name)

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { assessTitle, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
+import { assessTitle, assessTitleWithScopes, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
 import { finishResults, LEGACY_REASONS } from '../../server/result-model.js'
@@ -195,6 +195,10 @@ export async function replayTitle(
   options: TitleReplayOptions,
 ): Promise<{ results: ResultItem[]; violations: string[]; item: LocalItem; chain: ChainEntry[] }> {
   const best = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  return replayCatalogTitle(best, options)
+}
+
+export function replayCatalogTitle(best: Awaited<ReturnType<typeof seadexBest>>, options: TitleReplayOptions) {
   const episodes = seriesEpisodes(options.sonarrEpisodes)
   const day = Date.parse(options.now ?? new Date().toISOString().slice(0, 10))
   const aired = (season: number) =>
@@ -214,17 +218,18 @@ export async function replayTitle(
     seasons: Object.fromEntries(shown.map(season => [season, heldSeason(episodes, season, own)])),
   }
   const chain = options.chain.map((parts, index) => chainSeason(index + 1, parts))
-  const results = finishResults(
-    assessTitle({
-      item,
-      chain,
-      catalog: best,
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-      settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
-    }),
-  )
+  const assessed = assessTitleWithScopes({
+    item,
+    chain,
+    catalog: best,
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+  })
+  const results = finishResults(assessed.results)
   return {
+    seasons: assessed.seasons,
+    scopes: assessed.scopes,
     results,
     violations: results.flatMap(result =>
       listingViolations(result).map(violation => `Season ${result.season}: ${violation}`),

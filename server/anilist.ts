@@ -929,10 +929,10 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const addRoot = (id: number, required: readonly number[] = []) =>
         roots.set(id, Math.max(roots.get(id) ?? 0, ...required))
       for (const id of overrideIds) if (validId(id)) addRoot(id, overrideSeasons.get(id))
-      const searched = titleList.filter(title => !settledLookup(title))
+      const searched = new Set(titleList.filter(title => !settledLookup(title)))
       let lookups = 0
       for (const title of titleList) {
-        if (searched.includes(title)) onLookup?.(title, lookups++, searched.length)
+        if (searched.has(title)) onLookup?.(title, lookups++, searched.size)
         const found = await lookupTitle(title)
         warmedLookups.set(title, found)
         if (validId(found?.id)) addRoot(found.id, titleSeasons.get(title))

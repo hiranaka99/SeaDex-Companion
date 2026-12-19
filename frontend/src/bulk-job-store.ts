@@ -30,14 +30,26 @@ export function createBulkJobStore({
 }: BulkJobStoreOptions = {}): BulkJobStore {
   const subscribers = new Set<(job: DownloadJobStatus) => void>()
   let latest: DownloadJobStatus | null = null
-  let latestText = 'null'
+  let latestText: string | undefined
   let selectedId: string | undefined
   let follower: LiveTopicFollower | undefined
   let stopStatus: (() => void) | undefined
 
   function publish(job: DownloadJobStatus): void {
-    const text = JSON.stringify(job)
-    if (text === latestText) return
+    let text: string | undefined
+    if (
+      latest &&
+      job.id === latest.id &&
+      job.finished === latest.finished &&
+      job.pending.length === latest.pending.length &&
+      job.added.length === latest.added.length &&
+      job.failures.length === latest.failures.length &&
+      job.existing.length === latest.existing.length
+    ) {
+      latestText ??= JSON.stringify(latest)
+      text = JSON.stringify(job)
+      if (text === latestText) return
+    }
     latest = job
     latestText = text
     for (const callback of [...subscribers]) callback(job)

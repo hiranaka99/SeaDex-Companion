@@ -200,10 +200,9 @@ test('AnimeTosho malformed, array and HTML bodies fail as invalid responses', as
 })
 
 test('AnimeTosho 404, rate limit, 5xx and transport failures stay distinct', async () => {
-  assert.deepEqual(
-    await lookupAnimeTosho(ANIMETOSHO, HASH, recorder(() => new Response('', { status: 404 })).fetchImpl),
-    { kind: 'no_match' },
-  )
+  const missing = new Response('missing', { status: 404 })
+  assert.deepEqual(await lookupAnimeTosho(ANIMETOSHO, HASH, recorder(() => missing).fetchImpl), { kind: 'no_match' })
+  assert.equal(missing.bodyUsed, true)
 
   const rateLimited = await lookupAnimeTosho(
     ANIMETOSHO,
@@ -802,6 +801,21 @@ test('readNzbDocument reads nested standard NZBs and a public DTD without fetchi
   assert.deepEqual(readNzbDocument(NZB_BYTES), read)
   assert.deepEqual(readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, ''))), read)
   assert.deepEqual(readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, NZB_DOCTYPE.replaceAll('"', "'")))), read)
+})
+
+test('plain and mixed segment lists count the same bytes and check every segment', () => {
+  const segment = '<segment bytes="123" number="1">post@test</segment>'
+  const read = (last: string) =>
+    readNzbDocument(Buffer.from(`<nzb><file><segments>${segment.repeat(100)}\n${last}</segments></file></nzb>`))
+  const expected = { kind: 'nzb', files: [{ name: '', size: null, bytes: 12423 }] }
+  assert.deepEqual(read(segment), expected)
+  assert.deepEqual(read('<segment number="3" bytes="123">post@test</segment>'), expected)
+  assert.deepEqual(read('<segment bytes="123" number="3"><![CDATA[post@test]]></segment>'), expected)
+  for (const invalid of ['bytes="-2"', 'bytes="9007199254740992"', 'bytes="NaN"'])
+    assert.throws(() => read(segment.replace('bytes="123"', invalid)), /invalid segment/)
+  assert.throws(() => read(segment.replace('number="1"', 'number="0"')), /invalid segment/)
+  assert.throws(() => read(segment.replace('post@test', ' ')), /invalid segment/)
+  assert.deepEqual(read('<error code="500"/>'), { kind: 'error', error: { code: 500 } })
 })
 
 test('readNzbDocument reads an error document by its code only where the error check ever looked', () => {

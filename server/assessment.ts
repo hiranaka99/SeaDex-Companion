@@ -48,12 +48,11 @@ interface TitleContext extends Omit<TitleAssessment, 'matches' | 'settings' | 'g
   groupId: number | null
 }
 
-export function assessTitle({
-  matches,
-  settings = DEFAULT_ASSESSMENT,
-  groupId,
-  ...title
-}: TitleAssessment): ResultItem[] {
+export function assessTitle(title: TitleAssessment): ResultItem[] {
+  return assessTitleWithScopes(title).results
+}
+
+export function assessTitleWithScopes({ matches, settings = DEFAULT_ASSESSMENT, groupId, ...title }: TitleAssessment) {
   const { episodes, seasons } = layoutSeasons({ item: title.item, chain: title.chain, matches })
   const context: TitleContext = {
     ...title,
@@ -61,7 +60,8 @@ export function assessTitle({
     groupId: groupId === undefined ? (title.chain[0]?.id ?? null) : groupId,
   }
   const scopes = scopeTitle({ item: title.item, catalog: title.catalog, episodes, seasons })
-  return seasons.map(laid => assessSeason(laid, context, scopes.get(laid) || []))
+  const results = seasons.map(laid => assessSeason(laid, context, scopes.get(laid) || []))
+  return { results, seasons, scopes }
 }
 
 function assessSeason(

@@ -79,6 +79,13 @@ test('planning and estimation use the same per-hash union and whole-torrent over
     ],
   )
   assert.equal(estimateDownloads(selections).new_bytes, 300)
+  const whole = { ...release, info_hashes: [a, b], torrent_files: catalogs }
+  assert.deepEqual(
+    planTorrents([{ release: whole, category: 'anime' }], () => assert.fail('A whole release needs no paths')).map(
+      torrent => torrent.hash,
+    ),
+    [a, b],
+  )
   const incomplete = [{ ...selections[0], release: { ...selections[0].release, torrent_files: catalogs.slice(0, 1) } }]
   assert.deepEqual(
     planTorrents(incomplete).map(torrent => torrent.hash),

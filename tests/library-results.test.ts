@@ -13,6 +13,7 @@ import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-vi
 import { groupResults } from '../frontend/src/utils.js'
 import type { Release as BrowserRelease, ResultItem as BrowserResult } from '../frontend/src/types.js'
 import { currentResults } from '../server/current-results.js'
+import { libraryResults } from '../server/results-view.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { routeTable } from '../server/router.js'
 import { seasonResult, seedResults } from './support/results.js'
@@ -150,6 +151,19 @@ const seasons: ResultItem[] = [
     releases: [batch(3), whole],
   }),
 ]
+
+test('editing one season refreshes its card and keeps unrelated summaries and titles', () => {
+  const before = libraryResults(seasons)
+  const titles = libraryTitles(groupResults(before))
+  const after = libraryResults(seasons.with(1, { ...seasons[1], excluded: true }))
+  const edited = libraryTitles(groupResults(after))
+  assert.equal(after[0], before[0])
+  assert.notEqual(after[1], before[1])
+  assert.notEqual(edited[0].group, titles[0].group)
+  assert.equal(edited[0].group.seasons[1].excluded, true)
+  assert.equal(edited[1], titles[1])
+  assert.equal(groupResults(after.slice(0, 1))[0].seasons.length, 1)
+})
 
 async function readResults(): Promise<{ text: string; body: ResultsResponse }> {
   let text = ''

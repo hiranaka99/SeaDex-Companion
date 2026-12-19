@@ -3,10 +3,10 @@
 
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { gunzipSync, gzip } from 'node:zlib'
+import { gunzip, gunzipSync, gzip } from 'node:zlib'
 import type { UsenetSearchSummary } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
@@ -86,6 +86,7 @@ export const NZB_STORE_BUDGET_BYTES = 256 * 1024 * 1024
 export const NZB_STORE_HARD_LIMIT_BYTES = 512 * 1024 * 1024
 
 const gzipAsync = promisify(gzip)
+const gunzipAsync = promisify(gunzip)
 const NZB_GZIP_LEVEL = 1
 
 export const nzbSha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
@@ -369,7 +370,7 @@ export class UsenetSearchStore {
   private readonly stored = new Map<string, SearchRecord>()
   private readonly counters = new Map<string, UsageSeries>()
   private latest?: { summary: UsenetSearchSummary; fingerprint?: string }
-  private nzbs?: Map<string, number>
+  private nzbs?: Map<string, number | null>
   private readonly pending = new Map<string, number>()
   private readonly writing = new Map<string, Promise<string>>()
   private loaded = false
@@ -624,9 +625,9 @@ export class UsenetSearchStore {
     return join(this.nzbDir, `${sha256}.nzb.gz`)
   }
 
-  private index(): Map<string, number> {
+  private index(): Map<string, number | null> {
     if (this.nzbs) return this.nzbs
-    const found = new Map<string, number>()
+    const found = new Map<string, number | null>()
     let names: string[] = []
     try {
       if (existsSync(this.nzbDir)) names = readdirSync(this.nzbDir)
@@ -640,7 +641,7 @@ export class UsenetSearchStore {
       try {
         if (match[2]) {
           if (!this.writing.has(match[1])) rmSync(path, { force: true })
-        } else found.set(match[1], statSync(path).size)
+        } else found.set(match[1], null)
       } catch {
         /* The file is gone or cannot be touched; it is not counted. */
       }
@@ -699,6 +700,24 @@ export class UsenetSearchStore {
     return SHA256_PATTERN.test(sha256) && existsSync(this.nzbPath(sha256))
   }
 
+  async readForSend(sha256: string): Promise<Uint8Array | null> {
+    if (!SHA256_PATTERN.test(sha256)) return null
+    let packed: Buffer
+    try {
+      packed = await readFile(this.nzbPath(sha256))
+    } catch {
+      return null
+    }
+    try {
+      const bytes = await gunzipAsync(packed, { maxOutputLength: NZB_MAX_BYTES })
+      if (nzbSha256(bytes) === sha256) return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    } catch {
+      /* Recheck the file below before removing it. */
+    }
+    // A concurrent write may have replaced the corrupt file during the read.
+    return this.readNzb(sha256)
+  }
+
   readNzb(sha256: string): Uint8Array | null {
     if (!SHA256_PATTERN.test(sha256)) return null
     let packed: Buffer
@@ -729,21 +748,29 @@ export class UsenetSearchStore {
     let removed = 0
     let total = 0
     const kept: { sha256: string; size: number; at: number }[] = []
-    for (const [sha256, size] of [...sizes]) {
-      let at = checkedAt.get(sha256)
-      if (at !== undefined) this.pending.delete(sha256)
-      else {
-        const storedAt = this.pending.get(sha256)
-        if (storedAt === undefined || now - storedAt >= NZB_PENDING_MS) {
-          if (this.removeNzb(sha256)) removed++
-          else total += size
+    for (const [sha256, knownSize] of sizes) {
+      const checked = checkedAt.get(sha256)
+      if (checked !== undefined) this.pending.delete(sha256)
+      const pending = this.pending.get(sha256)
+      const at = checked ?? (pending !== undefined && now - pending < NZB_PENDING_MS ? pending : undefined)
+      if (at === undefined && this.removeNzb(sha256)) {
+        removed++
+        continue
+      }
+      let size = knownSize
+      if (size === null) {
+        try {
+          size = statSync(this.nzbPath(sha256)).size
+          sizes.set(sha256, size)
+        } catch {
+          sizes.delete(sha256)
           continue
         }
-        at = storedAt
       }
-      kept.push({ sha256, size, at })
+      if (at !== undefined) kept.push({ sha256, size, at })
       total += size
     }
+    if (total <= this.budget) return removed
     kept.sort((left, right) => left.at - right.at || left.sha256.localeCompare(right.sha256))
     for (const entry of kept) {
       if (total <= (now - entry.at < NZB_PROTECTED_MS ? this.hardLimit : this.budget)) break
