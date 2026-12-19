@@ -48,6 +48,10 @@ for (const version of [4, 5]) {
         response.writeHead(307, { Location: `episode/${url.search}` }).end()
         return
       }
+      const includeFile =
+        version === 5
+          ? url.searchParams.get('includeSubresources') === 'episodeFile'
+          : url.searchParams.get('includeEpisodeFile') === 'true'
       let data: unknown
       if (url.pathname === `${prefix}/system/status`) data = { appName: 'Sonarr', version: `${version}.0.0` }
       else if (url.pathname === `${prefix}/series/`)
@@ -84,9 +88,7 @@ for (const version of [4, 5]) {
             absoluteEpisodeNumber: 1,
             title: 'Start',
             episodeFileId: 20,
-            ...(url.searchParams.get('includeEpisodeFile') === 'true'
-              ? { episodeFile: { id: 20, releaseGroup: 'IK', size: 300 } }
-              : {}),
+            ...(includeFile ? { episodeFile: { id: 20, releaseGroup: 'IK', size: 300 } } : {}),
             airDate: '2024-01-01',
           },
           { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, episodeFileId: 0, airDate: '2024-01-08' },
@@ -299,8 +301,9 @@ test('episode files come inline with the episodes, and only a series with some l
     { seasonNumber: 1, episodeNumber: 4, absoluteEpisodeNumber: 4, episodeFileId: 0, airDate: '2024-01-22' },
     { seasonNumber: 1, episodeNumber: 5, absoluteEpisodeNumber: 5, episodeFileId: 0, airDate: '2999-01-01' },
   ]
-  const load = async (inline: (episode: (typeof episodes)[number]) => boolean) => {
+  const load = async (version: 'v3' | 'v5', inline: (episode: (typeof episodes)[number]) => boolean) => {
     const requests: string[] = []
+    const prefix = `/api/${version}`
     const fixture = await serve((request, response) => {
       const url = new URL(request.url!, 'http://fixture')
       requests.push(`${url.pathname}${url.search}`)
@@ -308,8 +311,8 @@ test('episode files come inline with the episodes, and only a series with some l
         response.setHeader('Content-Type', 'application/json')
         response.end(JSON.stringify(data))
       }
-      if (url.pathname === '/api') return json({ current: 'v3', deprecated: [] })
-      if (url.pathname === '/api/v3/series')
+      if (url.pathname === '/api') return json({ current: version, deprecated: [] })
+      if (url.pathname === `${prefix}/series`)
         return json([
           {
             id: 10,
@@ -318,28 +321,26 @@ test('episode files come inline with the episodes, and only a series with some l
             seasons: [{ seasonNumber: 1, statistics: { sizeOnDisk: 850 } }],
           },
         ])
-      if (url.pathname === '/api/v3/episode' && url.searchParams.get('seriesId') === '10')
+      if (url.pathname === `${prefix}/episode` && url.searchParams.get('seriesId') === '10')
         return json(
           episodes.map(episode =>
-            url.searchParams.get('includeEpisodeFile') === 'true' && episode.episodeFileId && inline(episode)
+            episode.episodeFileId && inline(episode)
               ? { ...episode, episodeFile: files[episode.episodeFileId as 20 | 21] }
               : episode,
           ),
         )
-      if (url.pathname === '/api/v3/episodefile' && url.searchParams.get('seriesId') === '10')
+      if (url.pathname === `${prefix}/episodefile` && url.searchParams.get('seriesId') === '10')
         return json(Object.values(files))
       response.writeHead(404).end()
     })
     try {
       const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
-      return { items, requests: requests.filter(path => path.startsWith('/api/v3/episode')) }
+      return { items, requests: requests.filter(path => path.startsWith(`${prefix}/episode`)) }
     } finally {
       await fixture.close()
     }
   }
-  const inline = await load(() => true)
-  assert.deepEqual(inline.requests, ['/api/v3/episode?seriesId=10&includeEpisodeFile=true'], 'One request per series')
-  assert.deepEqual(inline.items[0].seasons[1], {
+  const expected = {
     groups: [],
     size: 850,
     episode_numbers: [1, 2, 3, 4, 5],
@@ -353,14 +354,23 @@ test('episode files come inline with the episodes, and only a series with some l
     ],
     monitored: false,
     every_episode_has_file: false,
-  })
-  for (const omitted of [(episode: { episodeNumber: number }) => episode.episodeNumber !== 3, () => false]) {
-    const fallback = await load(omitted)
-    assert.deepEqual(
-      fallback.requests,
-      ['/api/v3/episode?seriesId=10&includeEpisodeFile=true', '/api/v3/episodefile?seriesId=10'],
-      'An episode with a file but none inline costs the episode-file request',
-    )
-    assert.deepEqual(fallback.items, inline.items, 'The item is the same either way')
+  }
+  for (const [version, query] of [
+    ['v3', 'includeEpisodeFile=true'],
+    ['v5', 'includeSubresources=episodeFile'],
+  ] as const) {
+    const episodeRequest = `/api/${version}/episode?seriesId=10&${query}`
+    const inline = await load(version, () => true)
+    assert.deepEqual(inline.requests, [episodeRequest], 'One request per series')
+    assert.deepEqual(inline.items[0].seasons[1], expected)
+    for (const omitted of [(episode: { episodeNumber: number }) => episode.episodeNumber !== 3, () => false]) {
+      const fallback = await load(version, omitted)
+      assert.deepEqual(
+        fallback.requests,
+        [episodeRequest, `/api/${version}/episodefile?seriesId=10`],
+        'An episode with a file but none inline costs the episode-file request',
+      )
+      assert.deepEqual(fallback.items, inline.items, 'The item is the same either way')
+    }
   }
 })

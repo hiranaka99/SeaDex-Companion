@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { libraryKeyScope, localItems } from '../server/library.js'
 import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { ANILIST_CACHE_TTL, createAniList } from '../server/anilist.js'
+import { ANILIST_CACHE_TTL, createAniList, type AniListTitleRequest } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { assessmentSignature, createScanService, type ScanDependencies } from '../server/scan.js'
@@ -22,7 +22,7 @@ import { recentLog } from '../server/logging.js'
 import type { ProwlarrIndexer } from '../server/prowlarr.js'
 import type { ScanHistoryEntry } from '../shared/contracts.js'
 import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from '../server/types.js'
-import { stubAniList, testAniListRuntime } from './support/anilist.js'
+import { metadataPages, parseGraphQL, stubAniList, testAniListRuntime } from './support/anilist.js'
 import { resultItem, seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
@@ -37,10 +37,6 @@ function media(id: number, sequels: number[] = []): JsonObject {
   }
 }
 
-function parseGraphQL(init?: RequestInit): { variables: JsonObject } {
-  return JSON.parse(String(init?.body || '{}')) as { variables: JsonObject }
-}
-
 function scanFixture(overrides: ScanDependencies) {
   return createScanService({
     seadexBest: async () => new Map(),
@@ -53,33 +49,39 @@ function scanFixture(overrides: ScanDependencies) {
   })
 }
 
-test('a 100-title scan refreshes metadata in two paced requests and reuses it on the next scan', async () => {
+function hundredTitleScan(cacheFile?: string) {
   createScanCoordinator()
-  const dir = mkdtempSync(join(tmpdir(), 'seadex-scan-100-'))
-  const cacheFile = join(dir, 'anilist_cache.json')
-  const batches: number[][] = []
-  let clock = 1_000_000
+  const requests: number[][] = []
+  const clock = { now: 1_000_000 }
   const items: LocalItem[] = Array.from({ length: 100 }, (_, index) => ({
     arr: 'Sonarr',
     id: index + 1,
     title: `Anime ${index + 1}`,
     seasons: { 1: { groups: [], size: 0 } },
   }))
-  const seeded: JsonObject = {}
-  for (const item of items) seeded[`lookup:v3:${item.title}`] = { id: item.id, format: 'TV' }
-  writeFileSync(cacheFile, JSON.stringify(seeded))
+  if (cacheFile) {
+    const seeded: JsonObject = {}
+    for (const item of items) seeded[`lookup:v3:${item.title}`] = { id: item.id, format: 'TV' }
+    writeFileSync(cacheFile, JSON.stringify(seeded))
+  }
   const anilist = createAniList({
     cacheFile,
-    now: () => clock,
+    now: () => clock.now,
     sleep: async delay => {
-      clock += delay
+      clock.now += delay
     },
     fetch: async (_url, init) => {
-      const { ids } = parseGraphQL(init).variables
-      batches.push(ids as number[])
-      return Response.json({ data: { Page: { media: (ids as number[]).map(id => media(id)) } } })
+      const { pages } = parseGraphQL(init)
+      requests.push(pages.map(ids => ids.length))
+      return Response.json({ data: metadataPages(pages, media) })
     },
   })
+  return { items, anilist, requests, clock }
+}
+
+test('a 100-title scan refreshes two pages in one request and reuses them on the next scan', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seadex-scan-100-'))
+  const { items, anilist, requests, clock } = hundredTitleScan(join(dir, 'anilist_cache.json'))
   const service = scanFixture({
     localItems: async () => items,
     anilist,
@@ -90,21 +92,56 @@ test('a 100-title scan refreshes metadata in two paced requests and reuses it on
     assert.equal(scanCoordinator().statusFields().error, null)
     assert.equal(currentResults().results.length, 100)
     assert.ok(currentResults().results.every(result => result.match_status === 'matched'))
-    assert.deepEqual(
-      batches.map(batch => batch.length),
-      [50, 50],
-    )
-    assert.equal(clock - 1_000_000, 2100, 'Two requests retain one full 2.1-second pacing interval')
+    assert.deepEqual(requests, [[50, 50]])
+    assert.equal(clock.now, 1_000_000)
     await service.run(DEFAULT_CONFIG)
-    assert.equal(batches.length, 2, 'The warm scan needs no additional AniList requests')
-    clock += ANILIST_CACHE_TTL
+    assert.equal(requests.length, 1, 'The warm scan needs no additional AniList requests')
+    clock.now += ANILIST_CACHE_TTL
     await service.run(DEFAULT_CONFIG)
     assert.equal(scanCoordinator().statusFields().error, null)
-    assert.equal(batches.length, 4, 'Daily expiry still refreshes all metadata')
+    assert.deepEqual(
+      requests,
+      [
+        [50, 50],
+        [50, 50],
+      ],
+      'Daily expiry still refreshes all metadata',
+    )
   } finally {
     anilist.discard()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('metadata expiring while the catalog loads refreshes together before resolving any title', async () => {
+  const { items, anilist, requests, clock } = hundredTitleScan()
+  const service = scanFixture({
+    anilist,
+    localItems: async () => items,
+    loadUserRules: () => ({
+      mappings: Object.fromEntries(items.slice(1).map(item => [`Sonarr:item${item.id}`, item.id])),
+      season_mappings: { 'Sonarr:item1:1': [1] },
+      exclusions: [],
+    }),
+    seadexBest: async () => {
+      await new Promise(resolve => setImmediate(resolve))
+      clock.now += 3000
+      return new Map()
+    },
+  })
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(requests, [[50, 50]])
+  clock.now = 1_000_000 + ANILIST_CACHE_TTL - 1000
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(requests, [
+    [50, 50],
+    [50, 50],
+  ])
+  assert.equal(currentResults().results.length, 100)
+  assert.equal(clock.now, 1_000_000 + ANILIST_CACHE_TTL + 2000)
 })
 
 test('a cold scan of multi-season titles loads their sequels in batches across titles', async () => {
@@ -123,15 +160,14 @@ test('a cold scan of multi-season titles loads their sequels in batches across t
     now: () => 1_000_000,
     sleep: async () => {},
     fetch: async (_url, init) => {
-      const { variables } = parseGraphQL(init)
-      if (!Array.isArray(variables.ids)) {
+      const { variables, pages } = parseGraphQL(init)
+      if (!pages.length) {
         const title = String(variables.t)
         searches.push(title)
         return Response.json({ data: { Page: { media: [media(Number(title.split(' ')[1]))] } } })
       }
-      const ids = variables.ids as number[]
-      batches.push(ids)
-      return Response.json({ data: { Page: { media: ids.map(id => media(id, sequelOf(id))) } } })
+      batches.push(...pages)
+      return Response.json({ data: metadataPages(pages, id => media(id, sequelOf(id))) })
     },
   })
   const service = scanFixture({
@@ -372,6 +408,97 @@ test("a scan loads the catalog, the library and Prowlarr's indexers at once, and
     loadResultSettings().settings?.assessment,
     assessmentSignature(REACHABLE, ['ab']),
     "The catalog's private trackers that Prowlarr covers are judged against",
+  )
+})
+
+test('AniList warms the library requests while the catalog and indexers load, then resolves those same requests', async () => {
+  createScanCoordinator()
+  const warming = Promise.withResolvers<void>()
+  const catalog = Promise.withResolvers<ReturnType<typeof privateCatalog>>()
+  const indexers = Promise.withResolvers<ProwlarrIndexer[]>()
+  const season = { groups: [], size: 0 }
+  let warmed: AniListTitleRequest | undefined
+  let resolved: AniListTitleRequest | undefined
+  const service = scanFixture({
+    seadexBest: () => catalog.promise,
+    prowlarrIndexers: () => indexers.promise,
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: season, 2: season } }],
+    loadUserRules: () => ({ mappings: {}, season_mappings: { 'Sonarr:item1:2': [42] }, exclusions: [] }),
+    anilist: stubAniList({
+      onWarm(requests, onLookup) {
+        warmed = requests[0]
+        onLookup?.(warmed.title, 0, 1)
+        warming.resolve()
+      },
+      chain(_title, request) {
+        resolved = request
+        return []
+      },
+    }),
+  })
+  await seedResults([])
+  const pending = service.run(REACHABLE)
+  await warming.promise
+  const { message, progress, total } = scanCoordinator().statusFields()
+  assert.deepEqual([message, progress, total], ['Looking up on AniList: Show', 0, 1])
+  assert.deepEqual(warmed?.requiredSeasons, [1])
+  assert.deepEqual(warmed?.manualSeasons, new Map([[2, [42]]]))
+  assert.equal(resolved, undefined)
+  catalog.resolve(privateCatalog())
+  indexers.resolve([ANIMEBYTES])
+  await pending
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.equal(resolved, warmed)
+  assert.equal(loadResultSettings().settings?.assessment, assessmentSignature(REACHABLE, ['ab']))
+})
+
+test('an AniList failure stops the catalog and indexers and names the metadata stage', async () => {
+  createScanCoordinator()
+  const stopped: string[] = []
+  const service = scanFixture({
+    seadexBest: () => untilStopped(scanRequests.getStore(), stopped, 'catalog'),
+    prowlarrIndexers: settings => untilStopped(settings.signal, stopped, 'prowlarr'),
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: { groups: [], size: 0 } } }],
+    anilist: stubAniList({
+      onWarm() {
+        throw new Error('AniList is down')
+      },
+    }),
+  })
+  await seedResults([])
+  await service.run(REACHABLE)
+  assert.deepEqual(stopped.sort(), ['catalog', 'prowlarr'])
+  assert.equal(scanCoordinator().statusFields().error, 'AniList is down')
+  assert.match(
+    recentLog().lines.findLast(line => line.includes('Scan failed'))!,
+    /Scan failed while refreshing AniList metadata after [\d.]+s: AniList is down/,
+  )
+})
+
+test('a catalog failure stops AniList warming and keeps the original failure', async () => {
+  createScanCoordinator()
+  const stopped: string[] = []
+  const warming = Promise.withResolvers<void>()
+  const service = scanFixture({
+    seadexBest: async () => {
+      await warming.promise
+      throw new Error('SeaDex is down')
+    },
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: { groups: [], size: 0 } } }],
+    anilist: stubAniList({
+      onWarm() {
+        warming.resolve()
+        return untilStopped(scanRequests.getStore(), stopped, 'anilist')
+      },
+    }),
+  })
+  await seedResults([])
+  await service.run(DEFAULT_CONFIG)
+  assert.deepEqual(stopped, ['anilist'])
+  assert.equal(scanCoordinator().statusFields().error, 'SeaDex is down')
+  assert.match(
+    recentLog().lines.findLast(line => line.includes('Scan failed'))!,
+    /Scan failed while loading the SeaDex catalog after [\d.]+s: SeaDex is down/,
   )
 })
 
