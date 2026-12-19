@@ -101,3 +101,72 @@ Changes:
   searching and scan comparison.
 
 Verification: `npm test` (1,542 tests), `npm run typecheck`, `npm run lint` and `npm run test:browser` pass.
+
+## Large library rescans
+
+Measured on 2026-12-19 on Windows with Node.js 26.15.1 against commit `36fecb8`. The two local scans below use
+the scan service with instant replies for Sonarr, SeaDex and AniList. They include assessment, comparison, and
+writing results and history to a temporary directory. They exclude external writes, notifications and Usenet
+prefetch. Network waits will reduce the relative improvement in a live scan.
+
+| Work measured | Before | After |
+| --- | ---: | ---: |
+| Rescan 1,000 titles, no ignores | 641 ms | 578 ms |
+| Rescan 3,000 titles, 1,000 ignored until targets change | 2,255 ms | 1,720 ms |
+| Check those 1,000 rules for changed targets alone | 136.51 ms | 4.60 ms |
+| Read the 75,247 distinct file names in the catalog audit with `episodeFromFilename` | 776 ms | 186 ms |
+
+The scans are medians of five rescans after one initial scan. Each title has one season of 17 episodes.
+Three in five titles list three releases of 17 files each. The larger library keeps the targets of the
+first 1,000 listed seasons ignored across rescans. Both builds returned identical results for each library.
+The last two rows are separate measurements, each the median of seven runs. The file names were read in
+catalog order after one warm-up, alternating which build ran first. Every reading matched.
+
+The two file name caches keep the same 25,000-entry limit. Linking entries in order of last use lets them
+evict the oldest directly. The rule check groups temporary ignores by library key once per scan, avoiding
+a pass over all the rules for each title.
+
+## Scans after the AniList cache expires
+
+Measured on 2026-12-19 with Node.js 26.15.1 on Windows against commit `36fecb8`.
+Each run used a fresh process and the same saved results. Timing started at scan admission and included
+writing results and history. The synthetic library had 110 Sonarr titles,
+27 Radarr titles, 228 season results, and saved title matches. External reads used simulated delays.
+Notifications, writes to external services and Usenet prefetch were disabled.
+
+| Scan | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Expired metadata, 322 known IDs | 32.92 s | 3.26 s | 10.1× |
+| Metadata expires while the catalog loads | 32.98 s | 3.91 s | 8.4× |
+| Expired metadata, 4 s catalog load | 34.05 s | 4.20 s | 8.1× |
+| Expired metadata, 3 s library load | 32.95 s | 3.92 s | 8.4× |
+| Shorter chains, 275 known IDs | 13.98 s | 3.23 s | 4.3× |
+| All metadata fresh | 3.25 s | 3.24 s | 1.0× |
+
+The first row gives the median of three runs per build. Each other row is one run per build. Ratios
+use unrounded times. The catalog took 3 seconds and the library took 0.5 seconds unless indicated.
+AniList took 200 ms plus 75 ms for each additional page in a request. The transport used its real
+clock and pacing. Local tests ran alongside some replays, so small timing differences may reflect
+machine load. Every pair fetched the same IDs exactly once on refresh, fetched none with fresh
+metadata, and produced identical result JSON.
+
+The main fixture had 275 IDs from the saved seasons and manual matches, plus 47 intermediate entries
+spread over nine levels of sequel links. Loading the first six pages and then following those links took
+15 requests, with 14 intervals of 2.1 seconds between starts. The scan now uses the old links to request
+all seven pages together while the catalog loads. It follows the refreshed links when resolving seasons.
+The short-chain control omits the 47 intermediate entries.
+
+In the second row, the library arrived after 0.5 seconds and the cached metadata expired one second
+into the three-second catalog load. The scan checked again when the catalog arrived and fetched all
+322 IDs in one request before resolving titles. The request took place after the catalog load, which
+explains the extra time compared with the first row.
+
+Eight separate checks with a simulated clock split the 322 IDs between those already expired
+and those expiring during loading. Between 1 and 321 IDs were already expired. Each scan made two
+requests, fetched each ID once and returned the same 228 results. The second request still waits
+for any pacing time left from the first.
+
+The grouped request still costs seven quota units. A subsequent paced request, such as a newly discovered
+sequel, must wait until 14.7 seconds after the group started. More than 500 missing IDs need multiple
+requests, and initial title searches still run individually. Live timing depends on the library, the
+upstream services and the available quota.

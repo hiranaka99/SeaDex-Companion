@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { currentResults } from '../server/current-results.js'
+import { ignoresToEnd } from '../server/ended-ignores.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
@@ -62,6 +63,34 @@ const libraryTitle = (id: number, title: string): LocalItem => ({
 const chainOf = (id: number): ChainEntry[] => [
   { season: 1, id, ids: [id], parts: [{ id, episodeCount: 12 }], episodeCount: 12 },
 ]
+
+test('a scan reads target ignores once and ends them in assessment and rule order', () => {
+  const targets = ignoreTargets({ releases: [{ ...remux, target: true }] }, '')
+  const exclusions = ['Sonarr:item1:2:*', 'Sonarr@other:item1:3:Part: 2', 'Sonarr:item10:1:*', 'Sonarr@other:item1:1:*']
+  let reads = 0
+  const stored = Object.fromEntries([...exclusions, 'Sonarr:item1:1:*'].map(key => [key, targets]))
+  const rules = {
+    mappings: {},
+    exclusions,
+    ignore_targets: new Proxy(stored, {
+      ownKeys(record) {
+        reads++
+        return Reflect.ownKeys(record)
+      },
+    }),
+  }
+  const assessed = [{ ...libraryTitle(1, 'Other'), instance: 'other' }, libraryTitle(1, 'Show')]
+  const ending = ignoresToEnd([], rules, assessed, false)
+  assert.deepEqual(
+    ending.map(({ title, ignore }) => [title, ignore.season, ignore.part]),
+    [
+      ['Other', 1, ''],
+      ['Other', 3, 'Part: 2'],
+      ['Show', 2, ''],
+    ],
+  )
+  assert.ok(reads <= 1, `Read all target ignores ${reads} times`)
+})
 
 function library() {
   const listings = new Map<number, ReleaseCandidate[]>([

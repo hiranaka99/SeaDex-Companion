@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +10,31 @@ import {
   type AniListTitleRequest,
 } from '../../server/anilist.js'
 import type { SeasonMatch } from '../../server/season-layout.js'
-import type { ChainEntry } from '../../server/types.js'
+import type { ChainEntry, JsonObject } from '../../server/types.js'
+
+export function parseGraphQL(init?: RequestInit) {
+  const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: JsonObject }
+  const pages: number[][] = []
+  if (Array.isArray(variables.ids)) {
+    for (const ids of Object.values(variables)) {
+      const index = pages.length
+      const suffix = index || ''
+      assert.ok(Array.isArray(ids) && ids.length > 0 && ids.length <= 50)
+      assert.equal(variables[`ids${suffix}`], ids)
+      assert.ok(
+        query.includes(`${index ? `Page${index}:` : ''}Page(page:1,perPage:50){media(id_in:$ids${suffix},type:ANIME)`),
+      )
+      pages.push(ids)
+    }
+  }
+  return { query, variables, pages }
+}
+
+export function metadataPages(pages: number[][], read: (id: number) => JsonObject) {
+  return Object.fromEntries(
+    pages.map((ids, index) => [`Page${index || ''}`, { media: ids.map(id => read(id)).reverse() }]),
+  )
+}
 
 export interface TestAniListRuntime {
   readonly runtime: AniList

@@ -2,7 +2,13 @@ import { errorMessage } from '../shared/errors.js'
 import { ignoreTargets, sameIgnoreTargets } from '../shared/ignore-targets.js'
 import { seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { log } from './logging.js'
-import { endTargetIgnores, libraryItemKey, targetIgnoresOf, type TargetIgnore, type UserRules } from './user-rules.js'
+import {
+  endTargetIgnores,
+  libraryItemKey,
+  targetIgnoresByTitle,
+  type TargetIgnore,
+  type UserRules,
+} from './user-rules.js'
 import type { LocalItem, ResultItem } from './types.js'
 
 export interface EndedIgnore {
@@ -19,13 +25,16 @@ export function ignoresToEnd(
   settingsChanged: boolean,
 ): EndedIgnore[] {
   if (!rules.ignore_targets) return []
+  const byTitle = targetIgnoresByTitle(rules)
   const reason = settingsChanged ? 'your preferences now pick another release' : "SeaDex's target changed"
   const seasons = new Map<string, ResultItem>()
   for (const result of results)
     if (result.library_key) seasons.set(`${result.library_key}:${result.season || 0}`, result)
   return assessed.flatMap(item => {
     const libraryKey = libraryItemKey(item)
-    return targetIgnoresOf(rules, libraryKey).flatMap((ignore): EndedIgnore[] => {
+    const ignores = byTitle.get(libraryKey)
+    if (!ignores) return []
+    return ignores.flatMap((ignore): EndedIgnore[] => {
       const season = seasons.get(`${libraryKey}:${ignore.season}`)
       if (!season) {
         const name = ignore.part || unnamedPartName({ season: ignore.season || null })

@@ -21,6 +21,7 @@ import { errorDocumentFailure, readNzb, searchNewznab } from './usenet-provider-
 import type { NewznabFailureScope, NewznabSource } from './usenet-provider-types.js'
 import { usenetParts } from './usenet-runtime.js'
 import { settleAll } from './concurrency.js'
+import { untilCancelled } from './http.js'
 import { connectionSha256 } from './fingerprint-memo.js'
 
 export interface ProwlarrSettings {
@@ -267,7 +268,7 @@ export class ProwlarrIndexerList {
     if (!fresh && cached && this.now() - cached.at < INDEXER_TTL_MS) return cached.indexers
     if (fetchImpl !== this.fetch) return await this.request(settings, key, fetchImpl)
     const shared = this.reading.get(key)
-    if (shared) return await shared
+    if (shared) return untilCancelled(shared, settings.signal)
     const promise = this.request(settings, key, fetchImpl).finally(() => {
       if (this.reading.get(key) === promise) this.reading.delete(key)
     })

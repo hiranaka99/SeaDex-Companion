@@ -1,5 +1,6 @@
 import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
+import { settleAll } from './concurrency.js'
 import { scanCoordinator, type AdmittedScan } from './scan-coordinator.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
@@ -152,6 +153,21 @@ function coveredTrackers(
 
 type ScanTitleRequest = AniListTitleRequest & { manualSeasons: Map<number, number[]>; requiredSeasons: number[] }
 
+function logLibraryLoaded(items: LocalItem[]): void {
+  const sourceCounts = items.reduce<Record<string, number>>((counts, item) => {
+    const source = String(item.arr || 'Unknown')
+    counts[source] = (counts[source] || 0) + 1
+    return counts
+  }, {})
+  const sourceDetails = Object.entries(sourceCounts)
+    .map(([source, count]) => `${source}=${count}`)
+    .join(', ')
+  log(
+    'INFO',
+    `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
+  )
+}
+
 function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   const libraryKey = libraryItemKey(item)
   const manualSeasons = new Map<number, number[]>()
@@ -167,32 +183,32 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
 }
 
-type ScanStage<T> = readonly [name: string, run: (signal: AbortSignal) => Promise<T>]
+type RunStage = <T>(name: string, work: (signal: AbortSignal) => Promise<T>) => Promise<T>
 
 async function overlapStages<T extends readonly unknown[]>(
   scan: AbortSignal,
-  stages: { readonly [K in keyof T]: ScanStage<T[K]> },
+  start: (run: RunStage) => { readonly [K in keyof T]: Promise<T[K]> },
   failed: (name: string) => void,
 ): Promise<T> {
   const stop = new AbortController()
   const signal = AbortSignal.any([scan, stop.signal])
   let failure: { name: string; error: unknown } | undefined
-  const outcomes = await scanRequests.run(signal, () =>
-    Promise.allSettled(
-      (stages as readonly ScanStage<unknown>[]).map(([name, run]) =>
-        (async () => run(signal))().catch((error: unknown) => {
-          failure ??= { name, error }
-          stop.abort()
-          throw error
-        }),
-      ),
-    ),
-  )
+  const run: RunStage = async (name, work) => {
+    try {
+      signal.throwIfAborted()
+      return await work(signal)
+    } catch (error) {
+      failure ??= { name, error }
+      stop.abort()
+      throw error
+    }
+  }
+  const outcomes = await scanRequests.run(signal, () => settleAll(start(run)))
   if (failure) {
     if (!scan.aborted) failed(failure.name)
     throw failure.error
   }
-  return outcomes.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T
+  return outcomes.map(read => read()) as unknown as T
 }
 
 export interface ScanDependencies {
@@ -289,48 +305,59 @@ async function performScan(
     const trackers = normalizeTrackerMode(config.tracker_mode)
     const prowlarr = trackers === 'reachable' ? prowlarrSettings(config) : null
     stage = `loading the SeaDex catalog${prowlarr ? ', the Sonarr/Radarr library and the Prowlarr indexers' : ' and the Sonarr/Radarr library'}`
+    const loadAndWarmLibrary = async (run: RunStage, waitForSources: () => Promise<void>) => {
+      const library = await run('loading the Sonarr/Radarr library', async signal => {
+        // The library is read once the last scan's Sonarr and Radarr writes are done, so its tags are current.
+        await waitFor(previousPostScan.arrWrites, signal)
+        const loaded = await dependencies.loadLibrary(config, scope)
+        signal.throwIfAborted()
+        logLibraryLoaded(loaded.items)
+        const rules = dependencies.loadUserRules()
+        const requests = loaded.items.map(item => anilistRequest(item, rules))
+        return { ...loaded, requests }
+      })
+      const { items, requests } = library
+      report({ total: items.length })
+      if (requests.some(request => request.manualSeasons.size || request.requiredSeasons.length)) {
+        stage = 'refreshing AniList metadata'
+        await run(stage, async () => {
+          report({ message: 'Refreshing AniList metadata…' })
+          await anilist.warm(
+            requests,
+            (title, done, total) => report({ message: `Looking up on AniList: ${title}`, progress: done, total }),
+            waitForSources,
+          )
+        })
+        stage = 'preparing to resolve library titles'
+        report({ message: 'Preparing to resolve library titles…', progress: 0, total: items.length })
+      }
+      return library
+    }
     const [best, loaded, indexers] = await overlapStages<
-      [Map<number, SeaDexEntry>, LibraryLoad, ProwlarrIndexer[] | null]
+      [Map<number, SeaDexEntry>, LibraryLoad & { requests: ScanTitleRequest[] }, ProwlarrIndexer[] | null]
     >(
       signal,
-      [
-        ['loading the SeaDex catalog', () => dependencies.loadCatalog(scoped)],
-        [
-          'loading the Sonarr/Radarr library',
-          async signal => {
-            // The library is read once the last scan's Sonarr and Radarr writes are done, so its tags are current.
-            await waitFor(previousPostScan.arrWrites, signal)
-            return dependencies.loadLibrary(config, scope)
-          },
-        ],
-        [
-          'reading the Prowlarr indexers',
-          async signal =>
-            prowlarr ? readIndexers(prowlarr, dependencies.prowlarrIndexers, { fresh: !scoped, signal }) : null,
-        ],
-      ],
+      run => {
+        const catalog = run('loading the SeaDex catalog', async () => {
+          const best = await dependencies.loadCatalog(scoped)
+          log('INFO', `SeaDex catalog loaded: ${best.size} best-release entr${best.size === 1 ? 'y' : 'ies'}`)
+          return best
+        })
+        const indexers = run('reading the Prowlarr indexers', async signal =>
+          prowlarr ? readIndexers(prowlarr, dependencies.prowlarrIndexers, { fresh: !scoped, signal }) : null,
+        )
+        const library = loadAndWarmLibrary(run, async () => {
+          await catalog
+          await indexers
+        })
+        return [catalog, library, indexers]
+      },
       failed => {
         stage = failed
       },
     )
-    log('INFO', `SeaDex catalog loaded: ${best.size} best-release entr${best.size === 1 ? 'y' : 'ies'}`)
-    const items = loaded.items
-    const sourceErrors = loaded.sourceErrors
-    const sourceCounts = items.reduce<Record<string, number>>((counts, item) => {
-      const source = String(item.arr || 'Unknown')
-      counts[source] = (counts[source] || 0) + 1
-      return counts
-    }, {})
-    const sourceDetails = Object.entries(sourceCounts)
-      .map(([source, count]) => `${source}=${count}`)
-      .join(', ')
-    log(
-      'INFO',
-      `Local library loaded: ${items.length} item${items.length === 1 ? '' : 's'}${sourceDetails ? ` (${sourceDetails})` : ''}`,
-    )
-    report({ total: items.length })
+    const { items, sourceErrors, requests } = loaded
     const previousResults = committedResults().results
-    const rules = dependencies.loadUserRules()
     const covered = prowlarr ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
     if (prowlarr) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
     const settings: AssessmentSettings = {
@@ -346,15 +373,6 @@ async function performScan(
     const settingsChanged =
       previousResults.length > 0 &&
       (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
-    const requests = items.map(item => anilistRequest(item, rules))
-    if (requests.some(request => request.manualSeasons.size || request.requiredSeasons.length)) {
-      stage = 'refreshing AniList metadata'
-      report({ message: 'Refreshing AniList metadata…' })
-      await anilist.warm(requests, (title, done, total) =>
-        report({ message: `Looking up on AniList: ${title}`, progress: done, total }),
-      )
-      report({ progress: 0, total: items.length })
-    }
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),

@@ -1,4 +1,5 @@
 import { isRecord } from '../shared/guards.js'
+import { addToList } from '../shared/maps.js'
 import { USER_RULES_FILE } from './paths.js'
 import { changeStampedFile, readJson } from './persistence.js'
 import { stampedFile } from './file-version.js'
@@ -161,16 +162,23 @@ export interface TargetIgnore {
   targets: IgnoredTarget[]
 }
 
-export function targetIgnoresOf(rules: UserRules, libraryKey: string): TargetIgnore[] {
-  const prefix = `${libraryKey}:`
-  return Object.entries(rules.ignore_targets ?? {})
-    .filter(([key]) => key.startsWith(prefix) && ignoreRuleSet(rules).has(key))
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .flatMap(([ruleKey, targets]) => {
-      const scope = /^(\d+):(.+)$/.exec(ruleKey.slice(prefix.length))
-      if (!scope) return []
-      return [{ ruleKey, season: Number(scope[1]), part: scope[2] === '*' ? '' : scope[2], targets }]
+export function targetIgnoresByTitle(rules: UserRules): Map<string, TargetIgnore[]> {
+  const byTitle = new Map<string, TargetIgnore[]>()
+  const targets = rules.ignore_targets ?? {}
+  const active = ignoreRuleSet(rules)
+  for (const ruleKey of Object.keys(targets).sort()) {
+    if (!active.has(ruleKey)) continue
+    const scope = /^([^:]+:[^:]+):(\d+):(.+)$/.exec(ruleKey)
+    if (!scope) continue
+    const [, libraryKey, season, part] = scope
+    addToList(byTitle, libraryKey, {
+      ruleKey,
+      season: Number(season),
+      part: part === '*' ? '' : part,
+      targets: targets[ruleKey],
     })
+  }
+  return byTitle
 }
 
 export function endTargetIgnores(

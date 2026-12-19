@@ -623,6 +623,23 @@ test('Reads of the indexer list that overlap on a cold cache share one request t
   )
 })
 
+test('a cancelled scan leaves a shared indexer read without stopping its original caller', async t => {
+  const pending = held()
+  const { calls, fetchImpl } = recorder(() => pending.answer)
+  testUsenetRuntime(t, { fetch: fetchImpl })
+  const background = prowlarrIndexers(SETTINGS)
+  const controller = new AbortController()
+  const scan = prowlarrIndexers({ ...SETTINGS, signal: controller.signal }, undefined, true)
+  controller.abort()
+  await assert.rejects(scan, { name: 'AbortError' })
+  pending.release(Response.json([indexerResource(1)]))
+  assert.deepEqual(
+    (await background).map(indexer => indexer.id),
+    [1],
+  )
+  assert.equal(indexerReads(calls), 1)
+})
+
 test('A failed indexer list read reaches every caller waiting on it, and the next read asks again', async t => {
   const pending: ReturnType<typeof held>[] = []
   const { calls, fetchImpl } = recorder(() => {

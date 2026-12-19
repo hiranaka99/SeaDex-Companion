@@ -10,7 +10,7 @@ import {
 import { scanRequests } from '../server/http.js'
 import { searchTitles } from '../server/search-titles.js'
 import type { JsonObject } from '../server/types.js'
-import { testAniListRuntime } from './support/anilist.js'
+import { metadataPages, parseGraphQL, testAniListRuntime } from './support/anilist.js'
 import { seasonResult } from './support/results.js'
 
 function media(id: number, sequels: number[] = [], extra: JsonObject = {}): JsonObject {
@@ -27,10 +27,6 @@ function media(id: number, sequels: number[] = [], extra: JsonObject = {}): Json
 
 function manualMatch(ids: number[]): AniListTitleRequest[] {
   return [{ title: 'Manual', manualSeasons: new Map([[1, ids]]) }]
-}
-
-function parseGraphQL(init?: RequestInit): { query: string; variables: JsonObject } {
-  return JSON.parse(String(init?.body || '{}')) as { query: string; variables: JsonObject }
 }
 
 function clockFixture(start = 10_000) {
@@ -208,10 +204,8 @@ test('queued scan cancellation is immediate, cannot reorder the queue, and stops
     fetch: async (_url, init) => {
       batchCalls++
       batchController.abort()
-      const { variables } = parseGraphQL(init)
-      return Response.json({
-        data: { Page: { media: (variables.ids as number[]).map(id => media(id)) } },
-      })
+      const { pages } = parseGraphQL(init)
+      return Response.json({ data: metadataPages(pages, media) })
     },
   })
   const ids = Array.from({ length: 60 }, (_, index) => index + 1)
@@ -222,6 +216,80 @@ test('queued scan cancellation is immediate, cannot reorder the queue, and stops
   assert.equal(batchCalls, 1)
   assert.equal(batchRuntime.cacheInfo().entries, 0)
   assert.deepEqual(batchRuntime.cachedTitles([1]), [])
+})
+
+test('a refresh batches the known sequel graph, then follows only current links even through movies', async t => {
+  const clock = clockFixture(2 * ANILIST_CACHE_TTL)
+  const requests: number[][][] = []
+  const env = testAniListRuntime(t, {
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages } = parseGraphQL(init)
+      requests.push(pages)
+      const data = metadataPages(pages, id => {
+        if (id === 1) return media(1, [81])
+        if (id === 81) return media(81, [82], { format: 'MOVIE' })
+        if (id === 82) return media(82, [84], { format: 'OVA' })
+        return media(id)
+      })
+      return Response.json({ data })
+    },
+  })
+  const ids = Array.from({ length: 80 }, (_, i) => i + 1)
+  const titles = ids.map(id => ({ title: `Anime ${id}`, mappingId: id, requiredSeasons: [1] }))
+  const cache: JsonObject = {}
+  const fetched_at = clock.now() - ANILIST_CACHE_TTL
+  for (const id of ids) {
+    cache[`chain:v9:${id}`] = { chain: [{ id, ids: [id] }], fetched_at }
+    cache[`media:v1:${id}`] = { media: media(id, id === 1 ? [81] : []), fetched_at }
+  }
+  cache['media:v1:81'] = { media: media(81, [82], { format: 'MOVIE' }), fetched_at }
+  cache['media:v1:82'] = { media: media(82, [83], { format: 'OVA' }), fetched_at }
+  cache['media:v1:83'] = { media: media(83, [1]), fetched_at }
+  writeFileSync(env.cacheFile, JSON.stringify(cache))
+  await env.runtime.warm(titles)
+  assert.equal(requests.length, 2)
+  assert.deepEqual(
+    requests[0].map(page => page.length),
+    [50, 33],
+  )
+  assert.deepEqual(new Set(requests[0].flat()), new Set([...ids, 81, 82, 83]))
+  assert.deepEqual(requests[1], [[84]])
+  assert.deepEqual(clock.pauses, [4200], 'Both pages count against the paced lane')
+  const { chain } = await env.runtime.resolveTitle(titles[0])
+  assert.deepEqual(
+    chain.map(entry => entry.id),
+    [1, 84],
+  )
+  assert.equal(requests.length, 2)
+})
+
+test('a late title uses the same freshness cutoff as the first, then the next scan refreshes both', async () => {
+  const clock = clockFixture()
+  const batches: number[][] = []
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages } = parseGraphQL(init)
+      batches.push(...pages)
+      return Response.json({ data: metadataPages(pages, media) })
+    },
+  })
+  const requests = [{ title: 'Automatic', mappingId: 1, requiredSeasons: [1] }, ...manualMatch([2])]
+  await runtime.warm(requests)
+  for (const request of requests) await runtime.resolveTitle(request)
+  clock.advance(ANILIST_CACHE_TTL - 1)
+  await runtime.warm(requests)
+  clock.advance(2)
+  for (const request of requests) await runtime.resolveTitle(request)
+  assert.deepEqual(batches, [[2, 1]])
+  await runtime.warm(requests)
+  assert.deepEqual(batches, [
+    [2, 1],
+    [2, 1],
+  ])
 })
 
 test('metadata batches deduplicate, chunk into 50s, preserve manual order, and share cached metadata across chains and seasons', async () => {
@@ -236,17 +304,9 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
     now: () => 1_000_000,
     sleep: async () => {},
     fetch: async (_url, init) => {
-      const { query, variables } = parseGraphQL(init)
-      assert.match(query, /Page\(page:1,perPage:50\)/)
-      assert.match(query, /media\(id_in:\$ids,type:ANIME\)/)
-      batches.push(variables.ids as number[])
-      return Response.json({
-        data: {
-          Page: {
-            media: [...(variables.ids as number[])].reverse().map(id => nodes.get(id) ?? media(id)),
-          },
-        },
-      })
+      const { pages } = parseGraphQL(init)
+      batches.push(...pages)
+      return Response.json({ data: metadataPages(pages, id => nodes.get(id) ?? media(id)) })
     },
   })
 
@@ -742,10 +802,9 @@ function quotaHeaders(remaining: number, reset?: number): Record<string, string>
   }
 }
 
-function mediaResponse(init: RequestInit | undefined, headers: Record<string, string>): Response {
-  const { variables } = parseGraphQL(init)
-  const ids = Array.isArray(variables.ids) ? (variables.ids as number[]) : [1]
-  return Response.json({ data: { Page: { media: ids.map(id => media(id)) } } }, { headers })
+function mediaResponse(pages: number[][], headers: Record<string, string>): Response {
+  const data = pages.length ? metadataPages(pages, media) : { Page: { media: [media(1)] } }
+  return Response.json({ data }, { headers })
 }
 
 test('with quota left, an interactive search starts at once, even right after a batch request', async t => {
@@ -756,9 +815,10 @@ test('with quota left, an interactive search starts at once, even right after a 
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
-      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', clock.now()])
+      const { pages: batch } = parseGraphQL(init)
+      starts.push([batch.length ? 'batch' : 'search', clock.now()])
       clock.advance(300)
-      return mediaResponse(init, quotaHeaders(60))
+      return mediaResponse(batch, quotaHeaders(60))
     },
   })
   await runtime.warm(manualMatch([1]))
@@ -778,14 +838,171 @@ test('batch warming stays serialized and paces 2.1 seconds from when each reques
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
       starts.push(clock.now())
       clock.advance(800)
-      return mediaResponse(init, quotaHeaders(60))
+      return mediaResponse(batch, quotaHeaders(60))
     },
   })
-  await runtime.warm(manualMatch(Array.from({ length: 120 }, (_, index) => index + 1)))
+  for (const id of [1, 2, 3]) await runtime.warm(manualMatch([id]))
   assert.deepEqual(starts, [10_000, 12_100, 14_200])
   assert.deepEqual(clock.pauses, [1300, 1300])
+})
+
+test('a large refresh groups at most ten pages and paces the next start by the full page count', async t => {
+  const clock = clockFixture()
+  const requests: number[][] = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
+      requests.push([clock.now(), batch.length])
+      clock.advance(800)
+      return mediaResponse(batch, quotaHeaders(60))
+    },
+  })
+  await runtime.warm(manualMatch(Array.from({ length: 1120 }, (_, i) => i + 1)))
+  assert.deepEqual(requests, [
+    [10_000, 10],
+    [31_000, 10],
+    [52_000, 3],
+  ])
+  assert.deepEqual(clock.pauses, [20_200, 20_200])
+})
+
+test('without quota headers a burst of metadata pages still accounts for the last minute of lookups', async () => {
+  const clock = clockFixture()
+  const pages: number[] = []
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
+      if (batch.length) pages.push(batch.length)
+      return mediaResponse(batch, {})
+    },
+  })
+  for (let i = 0; i < 28; i++) await runtime.search(`Show ${i}`)
+  await runtime.warm(manualMatch(Array.from({ length: 101 }, (_, i) => i + 1)))
+  assert.deepEqual(pages, [1, 1, 1])
+})
+
+test('a low quota splits metadata requests until the reported quota expires', async t => {
+  const clock = clockFixture()
+  const pages: number[] = []
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
+      pages.push(batch.length)
+      return mediaResponse(batch, quotaHeaders(11))
+    },
+  })
+  await runtime.warm(manualMatch([1]))
+  await runtime.warm(manualMatch(Array.from({ length: 51 }, (_, i) => i + 2)))
+  clock.advance(60_000)
+  await runtime.warm(manualMatch(Array.from({ length: 51 }, (_, i) => i + 53)))
+  assert.deepEqual(pages, [1, 1, 1, 2])
+  assert.deepEqual(clock.pauses, [2100, 2100])
+})
+
+test('split metadata pages expire 24 hours after each response, including omitted IDs', async () => {
+  const clock = clockFixture()
+  const requests: number[][] = []
+  const completed: number[] = []
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages } = parseGraphQL(init)
+      if (!pages.length) return mediaResponse(pages, quotaHeaders(11))
+      const ids = pages.flat()
+      requests.push(ids)
+      clock.advance(100)
+      completed.push(clock.now())
+      const records = ids.filter(id => id !== 2).map(id => media(id))
+      return Response.json({ data: { Page: { media: records } } })
+    },
+  })
+  const ids = Array.from({ length: 51 }, (_, i) => i + 1)
+  await runtime.search('Prime')
+  await runtime.warm(manualMatch(ids))
+  assert.deepEqual(requests, [ids.slice(0, 50), [51]])
+  clock.advance(completed[0] + ANILIST_CACHE_TTL - clock.now() - 1)
+  await runtime.warm(manualMatch(ids))
+  assert.equal(requests.length, 2)
+  clock.advance(1)
+  await runtime.warm(manualMatch(ids))
+  assert.deepEqual(requests.slice(2), [ids.slice(0, 50)])
+  clock.advance(completed[1] + ANILIST_CACHE_TTL - clock.now())
+  await runtime.warm(manualMatch(ids))
+  assert.deepEqual(requests.slice(3), [[51]])
+})
+
+test('cancelling the last page of a split request leaves the whole batch uncached', async () => {
+  const clock = clockFixture()
+  const controller = new AbortController()
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages } = parseGraphQL(init)
+      if (pages[0]?.[0] === 51) controller.abort()
+      return mediaResponse(pages, quotaHeaders(11))
+    },
+  })
+  await runtime.search('Prime')
+  const ids = Array.from({ length: 51 }, (_, i) => i + 1)
+  await assert.rejects(
+    scanRequests.run(controller.signal, () => runtime.warm(manualMatch(ids))),
+    { name: 'AbortError' },
+  )
+  assert.equal(runtime.cacheInfo().entries, 0)
+})
+
+test('an incomplete or throttled metadata request retries one page at a time without caching partial results', async () => {
+  for (const response of [
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new Error('Connection lost'))
+        },
+      }),
+      { status: 503 },
+    ),
+    Response.json({ data: { Page: { media: [] } } }),
+    Response.json({ data: { Page: { media: [media(51)] }, Page1: { media: [] } } }),
+    Response.json({ data: { Page: { media: [] }, Page1: { media: [] } }, errors: [{ message: 'Too complex' }] }),
+    new Response('', { status: 429, headers: { 'Retry-After': '7' } }),
+  ]) {
+    const clock = clockFixture()
+    const calls: number[][] = []
+    const runtime = createAniList({
+      now: clock.now,
+      sleep: clock.sleep,
+      fetch: async (_url, init) => {
+        const { pages: batch } = parseGraphQL(init)
+        calls.push([clock.now(), batch.length])
+        return calls.length === 1 ? response : mediaResponse(batch, quotaHeaders(60))
+      },
+    })
+    const ids = Array.from({ length: 51 }, (_, i) => i + 1)
+    await runtime.warm(manualMatch(ids))
+    const retry = response.status === 429 ? 18_000 : 14_200
+    assert.deepEqual(calls, [
+      [10_000, 2],
+      [retry, 1],
+      [retry + 2100, 1],
+    ])
+    assert.deepEqual(
+      runtime.cachedTitles(ids),
+      ids.flatMap(id => [`Romaji ${id}`, `Anime ${id}`]),
+    )
+  }
 })
 
 test('with low quota, interactive searches are paced, and an exhausted quota waits for its reset time', async t => {
@@ -797,9 +1014,10 @@ test('with low quota, interactive searches are paced, and an exhausted quota wai
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
-      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', clock.now()])
+      const { pages: batch } = parseGraphQL(init)
+      starts.push([batch.length ? 'batch' : 'search', clock.now()])
       clock.advance(300)
-      return mediaResponse(init, headers)
+      return mediaResponse(batch, headers)
     },
   })
   await runtime.warm(manualMatch([1]))
@@ -838,6 +1056,58 @@ function manualDelay(start = 10_000) {
   }
 }
 
+test('a late search cannot give back quota already spent on metadata', async () => {
+  for (const reset of [70, undefined]) {
+    const clock = clockFixture()
+    const late = Promise.withResolvers<Response>()
+    const pages: number[] = []
+    const runtime = createAniList({
+      now: clock.now,
+      sleep: clock.sleep,
+      fetch: async (_url, init) => {
+        const { pages: batch, variables } = parseGraphQL(init)
+        if (variables.t === 'Late') return late.promise
+        if (variables.t) return mediaResponse(batch, quotaHeaders(22, reset))
+        pages.push(batch.length)
+        return mediaResponse(batch, quotaHeaders(12 - pages.length, reset))
+      },
+    })
+    await runtime.search('Prime')
+    const search = runtime.search('Late')
+    await runtime.warm(manualMatch(Array.from({ length: 500 }, (_, i) => i + 1)))
+    late.resolve(Response.json({ data: { Page: { media: [] } } }, { headers: quotaHeaders(21, reset) }))
+    await search
+    await runtime.warm(manualMatch(Array.from({ length: 51 }, (_, i) => 501 + i)))
+    assert.deepEqual(pages, [10, 1, 1])
+    clock.advance(60_000)
+    await runtime.warm(manualMatch(Array.from({ length: 51 }, (_, i) => 601 + i)))
+    assert.deepEqual(pages, [10, 1, 1, 2])
+  }
+})
+
+test('a queued metadata request observes exhaustion reported during its pacing wait', async () => {
+  for (const reset of [80, undefined]) {
+    const time = timeline()
+    const starts: number[] = []
+    const runtime = createAniList({
+      now: time.now,
+      sleep: time.sleep,
+      fetch: async (_url, init) => {
+        const { pages: batch } = parseGraphQL(init)
+        starts.push(time.now())
+        return mediaResponse(batch, quotaHeaders(starts.length === 2 ? 0 : 11, reset))
+      },
+    })
+    await runtime.warm(manualMatch(Array.from({ length: 500 }, (_, i) => i + 1)))
+    const next = runtime.warm(manualMatch([501]))
+    await time.settle()
+    await runtime.search('Last')
+    await time.run()
+    await next
+    assert.deepEqual(starts, [10_000, 10_000, reset === undefined ? 70_000 : 80_000])
+  }
+})
+
 test('after a 429, interactive searches wait out Retry-After behind the paced queue instead of skipping it', async t => {
   const delay = manualDelay()
   const starts: Array<[string, number]> = []
@@ -846,9 +1116,10 @@ test('after a 429, interactive searches wait out Retry-After behind the paced qu
     now: delay.now,
     sleep: delay.sleep,
     fetch: async (_url, init) => {
-      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', delay.now()])
+      const { pages: batch } = parseGraphQL(init)
+      starts.push([batch.length ? 'batch' : 'search', delay.now()])
       if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
-      return mediaResponse(init, quotaHeaders(60))
+      return mediaResponse(batch, quotaHeaders(60))
     },
   })
   await runtime.warm(manualMatch([1]))
@@ -896,9 +1167,10 @@ test('an interactive search rate-limited outside the queue retries in its turn, 
     now: time.now,
     sleep: time.sleep,
     fetch: async (_url, init) => {
-      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', time.now()])
+      const { pages: batch } = parseGraphQL(init)
+      starts.push([batch.length ? 'batch' : 'search', time.now()])
       if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
-      return mediaResponse(init, quotaHeaders(60))
+      return mediaResponse(batch, quotaHeaders(60))
     },
   })
   await runtime.warm(manualMatch([1]))
@@ -923,9 +1195,10 @@ test('a 429 that arrives while a queued request waits out its pacing holds that 
     now: time.now,
     sleep: time.sleep,
     fetch: async (_url, init) => {
-      starts.push([Array.isArray(parseGraphQL(init).variables.ids) ? 'batch' : 'search', time.now()])
+      const { pages: batch } = parseGraphQL(init)
+      starts.push([batch.length ? 'batch' : 'search', time.now()])
       if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
-      return mediaResponse(init, quotaHeaders(60))
+      return mediaResponse(batch, quotaHeaders(60))
     },
   })
   await runtime.warm(manualMatch([1]))
@@ -950,9 +1223,10 @@ test('a rate-limited interactive search retries at the reset time AniList gives'
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
       starts.push(clock.now())
       if (starts.length === 2) return new Response('', { status: 429, headers: quotaHeaders(0, 25) })
-      return mediaResponse(init, quotaHeaders(60))
+      return mediaResponse(batch, quotaHeaders(60))
     },
   })
   await runtime.warm(manualMatch([1]))

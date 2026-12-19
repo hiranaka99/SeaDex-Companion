@@ -10,16 +10,42 @@ import type { ChainEntry, ChainPart, JsonObject } from './types.js'
 
 export const ANILIST_CACHE_TTL = 24 * 60 * 60 * 1000
 const METADATA_BATCH_SIZE = 50
+const MAX_METADATA_PAGES = 10
+const QUOTA_WINDOW_MS = 60_000
+const QUOTA_PER_MINUTE = 30
 const CACHE_FLUSH_DELAY_MS = 30_000
 const INTERACTIVE_QUOTA_RESERVE = 10
-/** Batch requests start at least this far apart, which keeps them inside AniList's 30 requests a minute. */
+/** AniList charges one quota unit per Page, even when several share one GraphQL request. */
 const BATCH_PACING_MS = 2100
 const SEARCH_CACHE_TTL_MS = 5 * 60_000
 const SEARCH_CACHE_SIZE = 100
 
 const MEDIA_FIELDS =
   'id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage relations{edges{relationType node{id type}}}'
-const BATCH_QUERY = `query($ids:[Int]){Page(page:1,perPage:${METADATA_BATCH_SIZE}){media(id_in:$ids,type:ANIME){${MEDIA_FIELDS}}}}`
+
+function metadataQuery(pages: number[][]) {
+  const variables: Record<string, number[]> = {}
+  const fields = pages.map((ids, index) => {
+    const key = `ids${index || ''}`
+    variables[key] = ids
+    const alias = index ? `Page${index}:` : ''
+    return `${alias}Page(page:1,perPage:${METADATA_BATCH_SIZE}){media(id_in:$${key},type:ANIME){${MEDIA_FIELDS}}}`
+  })
+  const parameters = Object.keys(variables).map(key => `$${key}:[Int]`)
+  return { query: `query(${parameters.join(',')}){${fields.join(' ')}}`, variables }
+}
+
+function readMetadata(data: JsonObject | null, pages: number[][]): JsonObject[] {
+  return pages.flatMap((ids, index) => {
+    const name = `Page${index || ''}`
+    const records: JsonObject[] = data?.[name]?.media
+    if (!Array.isArray(records)) throw new Error(`missing ${name}.media array`)
+    if (records.some(record => !record || !ids.includes(record.id)))
+      throw new Error('AniList returned invalid batch metadata')
+    return records
+  })
+}
+
 const LOOKUP_SEARCH_QUERY =
   'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage}}}'
 const INTERACTIVE_SEARCH_QUERY =
@@ -65,6 +91,7 @@ export interface AniList {
   warm(
     requests: readonly AniListTitleRequest[],
     onLookup?: (title: string, done: number, total: number) => void,
+    waitForSources?: () => Promise<void>,
   ): Promise<void>
   resolveTitle(request: AniListTitleRequest): Promise<AniListTitleResolution>
   resolveChain(title: string, options?: { overrideId?: number; requiredSeasons?: number[] }): Promise<ChainEntry[]>
@@ -83,16 +110,23 @@ type RequestLane = 'interactive' | 'paced'
 
 interface PendingRequest {
   payload: JsonObject
-  kind: 'search' | 'batch'
   lane: RequestLane
   attempt: number
+  pages?: number[][]
 }
 
 const REJOIN_QUEUE = Symbol('rejoin queue')
+class RetrySeparately extends Error {}
+
+interface MetadataResponse {
+  ids: number[]
+  records: JsonObject[]
+  fetchedAt: number
+}
 
 interface SourceAdapter {
   search(query: string, rawQuery: string, lane: RequestLane): Promise<JsonObject[]>
-  batch(ids: number[]): Promise<JsonObject[]>
+  batch(ids: number[]): Promise<MetadataResponse[]>
 }
 
 function waitForTurn(previous: Promise<void>, signal?: AbortSignal): Promise<void> {
@@ -115,33 +149,68 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
   const transport = dependencies.fetch || fetchWithTimeout
   const pause = dependencies.sleep || httpSleep
   const now = dependencies.now || Date.now
-  let lastStarted: number | null = null
+  let nextPacedStart = 0
   let remaining: number | null = null
+  let reportedAt = 0
+  let recentStarts: number[] = []
   let resetAt: number | null = null
   let blockedUntil = 0
   let tail = Promise.resolve()
 
+  function quotaWindowEnd(): number {
+    return resetAt ?? reportedAt + QUOTA_WINDOW_MS
+  }
+
+  function availableQuota(current: number): number | null {
+    if (current >= quotaWindowEnd()) {
+      remaining = null
+      resetAt = null
+    }
+    return remaining
+  }
+
   function hasHeadroom(): boolean {
-    return remaining !== null && remaining > INTERACTIVE_QUOTA_RESERVE && now() >= blockedUntil
+    const current = now()
+    return (availableQuota(current) ?? 0) > INTERACTIVE_QUOTA_RESERVE && current >= blockedUntil
   }
 
   function readQuota(response: Response) {
+    const current = now()
+    const reset = Number.parseInt(response.headers.get('X-RateLimit-Reset') ?? '', 10) * 1000
+    if (reset <= current || (resetAt !== null && reset < resetAt)) return
+    const previous = availableQuota(current)
+    const newWindow = resetAt !== null && reset > resetAt
+    if (Number.isFinite(reset)) resetAt = reset
     const reported = Number.parseInt(response.headers.get('X-RateLimit-Remaining') ?? '', 10)
-    if (Number.isFinite(reported)) remaining = reported
-    const reset = Number.parseInt(response.headers.get('X-RateLimit-Reset') ?? '', 10)
-    if (Number.isFinite(reset)) resetAt = reset * 1000
+    if (Number.isFinite(reported)) {
+      // Interactive searches can finish after a later request has already spent some of this window's quota.
+      if (previous === null || newWindow) reportedAt = current
+      remaining = previous === null || newWindow ? reported : Math.min(previous, reported)
+    }
+  }
+
+  function chargeQuota(cost: number) {
+    const start = now()
+    recentStarts = recentStarts.filter(time => start - time < QUOTA_WINDOW_MS)
+    const quota = availableQuota(start)
+    const budget = quota === null ? QUOTA_PER_MINUTE - recentStarts.length : quota - INTERACTIVE_QUOTA_RESERVE
+    if (cost > 1 && cost > budget) throw new RetrySeparately()
+    for (let i = 0; i < cost; i++) recentStarts.push(start)
+    nextPacedStart = Math.max(nextPacedStart, start + cost * BATCH_PACING_MS)
+    if (remaining !== null) remaining -= cost
+  }
+
+  function heldUntil(current: number): number {
+    const quota = availableQuota(current)
+    const exhausted = quota !== null && quota <= 0 ? quotaWindowEnd() : 0
+    return Math.max(blockedUntil, exhausted)
   }
 
   function delayBeforeStart(lane: RequestLane): number {
     const current = now()
-    if (resetAt !== null && current >= resetAt) {
-      remaining = null
-      resetAt = null
-    }
-    const exhausted = remaining !== null && remaining <= 0 && resetAt !== null ? resetAt : 0
-    const blocked = Math.max(blockedUntil, exhausted) - current
+    const blocked = heldUntil(current) - current
     const immediate = lane === 'interactive' && hasHeadroom()
-    const paced = immediate || lastStarted === null ? 0 : BATCH_PACING_MS - (current - lastStarted)
+    const paced = immediate ? 0 : nextPacedStart - current
     return Math.max(blocked, paced)
   }
 
@@ -154,20 +223,22 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
   }
 
   async function perform(pending: PendingRequest, queued: boolean): Promise<JsonObject[] | typeof REJOIN_QUEUE> {
-    const { payload, kind, lane } = pending
-    const label = `${kind} `
+    const { payload, lane, pages } = pending
+    const cost = pages?.length ?? 1
+    const label = pages ? 'batch ' : 'search '
     let lastError = 'unknown error'
     for (; pending.attempt < 6; pending.attempt++) {
       const attempt = pending.attempt
       scanRequests.getStore()?.throwIfAborted()
       if (!queued && !hasHeadroom()) return REJOIN_QUEUE
+      if (cost > 1 && attempt > 0) throw new RetrySeparately()
       for (let wait = delayBeforeStart(lane); wait > 0;) {
-        const heldUntil = blockedUntil
+        const wake = now() + wait
         await pause(wait)
-        wait = blockedUntil > heldUntil ? delayBeforeStart(lane) : 0
+        wait = heldUntil(now()) > wake ? delayBeforeStart(lane) : 0
       }
-      lastStarted = now()
-      if (remaining !== null) remaining--
+      scanRequests.getStore()?.throwIfAborted()
+      chargeQuota(cost)
       let response: Response
       try {
         response = await transport(
@@ -194,48 +265,43 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
         log('WARNING', `AniList ${label}rate limit (HTTP 429), backing off ${Math.round(backoff / 1000)}s`)
         continue
       }
-      if (response.status === 404 && kind === 'search') {
+      if (response.status === 404 && !pages) {
         log('WARNING', `AniList ${label}returned HTTP 404 (not found / non-anime ID), skipping`)
         return []
       }
       if (!response.ok) {
-        const detail = (await response.text()).slice(0, 160)
+        const detail = (await response.text().catch(() => '')).slice(0, 160)
+        scanRequests.getStore()?.throwIfAborted()
         lastError = `HTTP ${response.status}${detail ? `: ${detail}` : ''}`
         log('WARNING', `AniList ${label}request failed (${lastError}), retrying`)
         await pause(3000)
         continue
       }
-      let body: JsonObject
+      let errors: JsonObject[]
       try {
-        body = (await response.json()) as JsonObject
-        if (kind === 'batch' && !body?.errors?.length && !Array.isArray(body?.data?.Page?.media))
-          throw new Error('missing Page.media array')
+        const body = (await response.json()) as JsonObject
+        errors = Array.isArray(body?.errors) ? body.errors : []
+        if (!errors.length) return pages ? readMetadata(body?.data, pages) : (body?.data?.Page?.media ?? [])
       } catch (error) {
-        lastError = `invalid JSON: ${errorMessage(error)}`
+        scanRequests.getStore()?.throwIfAborted()
+        lastError = errorMessage(error)
         log('WARNING', `AniList ${label}response was invalid, retrying: ${lastError}`)
         await pause(3000)
         continue
       }
-      if (Array.isArray(body?.errors) && body.errors.length) {
-        if (
-          kind === 'search' &&
-          body.errors.every((error: JsonObject) => error?.status === 404 || error?.message === 'Not Found.')
-        ) {
-          log('WARNING', `AniList ${label}returned GraphQL 404 Not Found, skipping`)
-          return []
-        }
-        lastError = body.errors.map((error: JsonObject) => error?.message || 'GraphQL error').join('; ')
-        log('WARNING', `AniList ${label}GraphQL error, retrying: ${lastError}`)
-        await pause(3000)
-        continue
+      if (!pages && errors.every(error => error?.status === 404 || error?.message === 'Not Found.')) {
+        log('WARNING', `AniList ${label}returned GraphQL 404 Not Found, skipping`)
+        return []
       }
-      return (body?.data?.Page?.media as JsonObject[] | undefined) || []
+      lastError = errors.map(error => error?.message || 'GraphQL error').join('; ')
+      log('WARNING', `AniList ${label}GraphQL error, retrying: ${lastError}`)
+      await pause(3000)
     }
     throw new Error(`AniList ${label}request failed after 6 attempts: ${lastError}`)
   }
 
-  async function request(payload: JsonObject, kind: PendingRequest['kind'], lane: RequestLane): Promise<JsonObject[]> {
-    const pending: PendingRequest = { payload, kind, lane, attempt: 0 }
+  async function request(payload: JsonObject, lane: RequestLane, pages?: number[][]): Promise<JsonObject[]> {
+    const pending: PendingRequest = { payload, lane, pages, attempt: 0 }
     if (lane === 'interactive' && hasHeadroom()) {
       const answer = await perform(pending, false)
       if (answer !== REJOIN_QUEUE) return answer
@@ -262,20 +328,39 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     })()
   }
 
+  async function loadPages(pages: number[][]): Promise<MetadataResponse> {
+    const records = await request(metadataQuery(pages), 'paced', pages)
+    return { ids: pages.flat(), records, fetchedAt: now() }
+  }
+
   return {
-    search: (title, query, lane) => request({ query, variables: { t: title } }, 'search', lane),
-    batch: ids => request({ query: BATCH_QUERY, variables: { ids } }, 'batch', 'paced'),
+    search: (title, query, lane) => request({ query, variables: { t: title } }, lane),
+    async batch(ids) {
+      const pages: number[][] = []
+      for (let at = 0; at < ids.length; at += METADATA_BATCH_SIZE) pages.push(ids.slice(at, at + METADATA_BATCH_SIZE))
+      try {
+        return [await loadPages(pages)]
+      } catch (error) {
+        if (!(error instanceof RetrySeparately)) throw error
+        const responses: MetadataResponse[] = []
+        for (const page of pages) responses.push(await loadPages([page]))
+        return responses
+      }
+    },
   }
 }
 
-function createOfflineSource(mediaMap: Readonly<Record<string, JsonObject>>): SourceAdapter {
+function createOfflineSource(mediaMap: Readonly<Record<string, JsonObject>>, now: () => number): SourceAdapter {
   return {
     search: async () => [],
-    batch: async ids =>
-      ids.flatMap(id => {
+    async batch(ids) {
+      const records = ids.flatMap(id => {
         const entry = mediaMap[String(id)]
+        if (entry && entry.id !== id) throw new Error('AniList returned invalid batch metadata')
         return entry ? [entry] : []
-      }),
+      })
+      return [{ ids, records, fetchedAt: now() }]
+    },
   }
 }
 
@@ -560,10 +645,18 @@ function sequelWalk(baseId: number): SequelWalk {
         const data = records.get(id)
         if (!data) continue
         nodes.set(id, data)
-        for (const edge of data.relations?.edges || []) {
-          const nextId = edge.node?.id
-          const nextType = edge.node?.type
-          if (edge.relationType === 'SEQUEL' && (!nextType || nextType === 'ANIME') && nextId && !seen.has(nextId)) {
+        const edges = data.relations?.edges
+        if (!Array.isArray(edges)) continue
+        for (const edge of edges) {
+          const nextId = edge?.node?.id
+          const nextType = edge?.node?.type
+          if (
+            edge?.relationType === 'SEQUEL' &&
+            (!nextType || nextType === 'ANIME') &&
+            Number.isSafeInteger(nextId) &&
+            nextId > 0 &&
+            !seen.has(nextId)
+          ) {
             seen.add(nextId)
             queue.push(nextId)
           }
@@ -573,15 +666,37 @@ function sequelWalk(baseId: number): SequelWalk {
   }
 }
 
+function chainIds(chain: readonly ChainEntry[]): number[] {
+  return chain.flatMap(entry => entry.ids || [entry.id])
+}
+
 function chainCovers(cached: JsonObject, requiredSeason: number): boolean {
   return (
     Array.isArray(cached.chain) && requiredSeason <= Math.max(cached.checked_through_season || 0, cached.chain.length)
   )
 }
 
-function freshCache(entry: unknown, now: number): boolean {
+function cachedSequelIds(baseId: number, cache: JsonObject): number[] {
+  const walk = sequelWalk(baseId)
+  const known: number[] = []
+  for (let ids = walk.next(); ids.length; ids = walk.next()) {
+    const records = new Map<number, JsonObject>()
+    for (const id of ids) {
+      const cached = cache[`media:v1:${id}`]
+      if (!cached) continue
+      known.push(id)
+      if (cached.media?.id === id) records.set(id, cached.media)
+    }
+    walk.visit(ids, records)
+  }
+  return known
+}
+
+function freshCache(entry: unknown, now: number, cutoff = now): boolean {
   if (!isRecord(entry)) return false
-  return typeof entry.fetched_at === 'number' && entry.fetched_at <= now && now - entry.fetched_at < ANILIST_CACHE_TTL
+  return (
+    typeof entry.fetched_at === 'number' && entry.fetched_at <= now && cutoff - entry.fetched_at < ANILIST_CACHE_TTL
+  )
 }
 
 function metadataFetchedAt(ids: number[], cache: JsonObject, now: number): number {
@@ -619,31 +734,40 @@ export function createAniList(options: AniListOptions = {}): AniList {
   const cacheFile = options.cacheFile !== undefined ? options.cacheFile : null
   const store = cacheFile ? createFileStore(cacheFile) : createMemoryStore()
   const source = options.offlineMedia
-    ? createOfflineSource(options.offlineMedia)
+    ? createOfflineSource(options.offlineMedia, now)
     : createGraphQLSource({ fetch: options.fetch, now, sleep: options.sleep })
   const searches = new Map<string, { results: AniListSearchResult[]; at: number }>()
   const warmedLookups = new Map<string, JsonObject | null>()
   const warmedRefreshes = new Set<number>()
+  const warmedAt = new WeakMap<AniListTitleRequest, number>()
 
-  async function loadMedia(ids: number[], refreshIds: number[] = []): Promise<Map<number, JsonObject>> {
+  async function loadMedia(
+    ids: number[],
+    refreshIds: number[] = [],
+    cutoff?: number,
+  ): Promise<Map<number, JsonObject>> {
     const cache = store.data()
     const refresh = new Set(refreshIds)
     const unique = [...new Set(ids)].filter(id => Number.isSafeInteger(id) && id > 0)
     const currentNow = now()
     const missing = unique.filter(id => {
       const cached = cache[`media:v1:${id}`]
-      return refresh.has(id) || !freshCache(cached, currentNow) || !(cached.media === null || cached.media?.id === id)
+      return (
+        refresh.has(id) ||
+        !freshCache(cached, currentNow, cutoff) ||
+        !(cached.media === null || cached.media?.id === id)
+      )
     })
-    for (let offset = 0; offset < missing.length; offset += METADATA_BATCH_SIZE) {
+    const batchSize = METADATA_BATCH_SIZE * MAX_METADATA_PAGES
+    for (let offset = 0; offset < missing.length; offset += batchSize) {
       scanRequests.getStore()?.throwIfAborted()
-      const batchIds = missing.slice(offset, offset + METADATA_BATCH_SIZE)
-      const records = await source.batch(batchIds)
+      const batchIds = missing.slice(offset, offset + batchSize)
+      const responses = await source.batch(batchIds)
       scanRequests.getStore()?.throwIfAborted()
-      if (!Array.isArray(records) || records.some(record => !record || !batchIds.includes(record.id)))
-        throw new Error('AniList returned invalid batch metadata')
-      const byId = new Map(records.map(record => [record.id as number, record]))
-      const fetchedAt = now()
-      for (const id of batchIds) cache[`media:v1:${id}`] = { media: byId.get(id) ?? null, fetched_at: fetchedAt }
+      for (const { ids, records, fetchedAt } of responses) {
+        const byId = new Map(records.map(record => [record.id as number, record]))
+        for (const id of ids) cache[`media:v1:${id}`] = { media: byId.get(id) ?? null, fetched_at: fetchedAt }
+      }
       store.markDirty()
     }
     return new Map(
@@ -696,12 +820,12 @@ export function createAniList(options: AniListOptions = {}): AniList {
     return cached ?? null
   }
 
-  async function resolveSeason(ids: number[]): Promise<ChainEntry | null> {
+  async function resolveSeason(ids: number[], cutoff?: number): Promise<ChainEntry | null> {
     const cache = store.data()
     const currentNow = now()
     const key = `season:v2:${ids.join(',')}`
-    if (freshCache(cache[key], currentNow)) return cache[key].entry as ChainEntry
-    const records = await loadMedia(ids)
+    if (freshCache(cache[key], currentNow, cutoff)) return cache[key].entry as ChainEntry
+    const records = await loadMedia(ids, [], cutoff)
     const parts: ChainPart[] = []
     for (const id of ids) {
       const data = records.get(id)
@@ -718,6 +842,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
   async function resolveChain(
     title: string,
     chainOptions: { overrideId?: number; requiredSeasons?: number[] } = {},
+    cutoff?: number,
   ): Promise<ChainEntry[]> {
     const cache = store.data()
     const base = chainOptions.overrideId ? { id: chainOptions.overrideId } : await lookupTitle(title)
@@ -728,16 +853,13 @@ export function createAniList(options: AniListOptions = {}): AniList {
     const requiredSeason = Math.max(0, ...(chainOptions.requiredSeasons || []))
     // A newly observed Sonarr season triggers one refresh even for a recent chain.
     // Remember that check so disconnected sequels do not force requests on every scan.
-    if (freshCache(cached, currentNow) && chainCovers(cached, requiredSeason)) return cached.chain as ChainEntry[]
-    const knownIds: number[] = (Array.isArray(cached?.chain) ? cached.chain : []).flatMap(
-      (entry: ChainEntry) => entry.ids || [entry.id],
-    )
-    const refreshIds = freshCache(cached, currentNow)
-      ? [...new Set([base.id, ...knownIds])].filter(id => !warmedRefreshes.delete(id))
-      : []
-    await loadMedia([base.id, ...knownIds], refreshIds)
+    const fresh = freshCache(cached, currentNow, cutoff)
+    if (fresh && chainCovers(cached, requiredSeason)) return cached.chain as ChainEntry[]
+    const knownIds = Array.isArray(cached?.chain) ? chainIds(cached.chain) : []
+    const refreshIds = fresh ? [...new Set([base.id, ...knownIds])].filter(id => !warmedRefreshes.delete(id)) : []
+    await loadMedia([base.id, ...knownIds], refreshIds, cutoff)
     const walk = sequelWalk(base.id)
-    for (let ids = walk.next(); ids.length; ids = walk.next()) walk.visit(ids, await loadMedia(ids))
+    for (let ids = walk.next(); ids.length; ids = walk.next()) walk.visit(ids, await loadMedia(ids, [], cutoff))
     const { nodes, seen } = walk
     if (!nodes.has(base.id)) return []
     const discovery = new Map([...nodes.keys()].map((id, index) => [id, index]))
@@ -782,22 +904,24 @@ export function createAniList(options: AniListOptions = {}): AniList {
   }
 
   return {
-    async warm(requests, onLookup) {
+    async warm(requests, onLookup, waitForSources) {
       const { ids, overrideIds, titleList, overrideSeasons, titleSeasons } = warmTargets(requests)
       warmedLookups.clear()
       warmedRefreshes.clear()
       const cache = store.data()
       const validId = (id: unknown): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0
-      const collected: number[] = []
+      const collected = [...ids]
+      const started = now()
       const addChainIds = (id: unknown) => {
         if (!validId(id)) return
         collected.push(id)
-        const cachedChain = cache[`chain:v9:${id}`]?.chain
-        if (Array.isArray(cachedChain)) {
-          for (const entry of cachedChain as ChainEntry[]) collected.push(...(entry.ids || [entry.id]))
+        const cached = cache[`chain:v9:${id}`]
+        if (Array.isArray(cached?.chain)) {
+          collected.push(...chainIds(cached.chain))
+          if (!freshCache(cached, started)) collected.push(...cachedSequelIds(id, cache))
         }
       }
-      for (const id of [...ids, ...overrideIds]) addChainIds(id)
+      for (const id of overrideIds) addChainIds(id)
       for (const title of titleList) addChainIds(cache[`lookup:v3:${title}`]?.id)
       if (collected.length) await loadMedia(collected)
 
@@ -814,17 +938,20 @@ export function createAniList(options: AniListOptions = {}): AniList {
         if (validId(found?.id)) addRoot(found.id, titleSeasons.get(title))
       }
 
+      await waitForSources?.()
       const currentNow = now()
+      const expired = collected.filter(id => !freshCache(cache[`media:v1:${id}`], currentNow))
       const refreshIds: number[] = []
       const walked = [...roots].filter(([id, requiredSeason]) => {
         const cached = cache[`chain:v9:${id}`]
+        if (freshCache(cached, started) && !freshCache(cached, currentNow)) expired.push(...cachedSequelIds(id, cache))
         if (!freshCache(cached, currentNow) || !Array.isArray(cached.chain)) return true
         if (chainCovers(cached, requiredSeason)) return false
-        refreshIds.push(id, ...(cached.chain as ChainEntry[]).flatMap(entry => entry.ids || [entry.id]))
+        refreshIds.push(id, ...chainIds(cached.chain))
         return true
       })
-      if (refreshIds.length) {
-        await loadMedia(refreshIds, refreshIds)
+      if (expired.length || refreshIds.length) {
+        await loadMedia([...expired, ...refreshIds], refreshIds, currentNow)
         for (const id of refreshIds) warmedRefreshes.add(id)
       }
       const walks = walked.map(([id]) => sequelWalk(id))
@@ -832,17 +959,23 @@ export function createAniList(options: AniListOptions = {}): AniList {
         const levels = walks.map(walk => walk.next())
         const wanted = levels.flat()
         if (!wanted.length) break
-        const records = await loadMedia(wanted)
+        const records = await loadMedia(wanted, [], currentNow)
         walks.forEach((walk, index) => walk.visit(levels[index], records))
       }
+      for (const request of requests) warmedAt.set(request, currentNow)
     },
 
-    async resolveTitle({ title, mappingId, manualSeasons, requiredSeasons = [] }) {
-      const chain = requiredSeasons.length ? await resolveChain(title, { overrideId: mappingId, requiredSeasons }) : []
+    async resolveTitle(request) {
+      const { title, mappingId, manualSeasons, requiredSeasons = [] } = request
+      const cutoff = warmedAt.get(request)
+      warmedAt.delete(request)
+      const chain = requiredSeasons.length
+        ? await resolveChain(title, { overrideId: mappingId, requiredSeasons }, cutoff)
+        : []
       const matches = new Map<number, SeasonMatch>()
       if (manualSeasons) {
         for (const [season, ids] of manualSeasons) {
-          matches.set(season, { entry: await resolveSeason(ids), ids })
+          matches.set(season, { entry: await resolveSeason(ids, cutoff), ids })
         }
       }
       const lookup = store.data()[`lookup:v3:${title}`]

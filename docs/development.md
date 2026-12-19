@@ -81,6 +81,8 @@ Tests that need a SeaDex entry build it with `seadexEntry` from `tests/support/s
 
 Tests that assess a title import `assessTitle` from `tests/support/assessment.ts`, the scan's one call per library item, and `assessedSeason` to pick one season's result from it. It fails any season's result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice for the same covered episodes in a part, a release excluded for its episode order that is the target or selects files, a release whose selected files name one episode twice, or a release listed at size 0 with no files selected. How a title's seasons divide into parts is tested in `tests/season-layout.test.ts`, with season layouts built from AniList entries and Sonarr's episodes alone, without releases.
 
+For tests that answer AniList requests, `parseGraphQL(init)` in `tests/support/anilist.ts` returns the query, variables and ID pages. It checks the metadata page aliases and 50-ID limit. Pass those pages to `metadataPages(pages, read)` to build the response's `data`. The helper reverses the records on each page so the test exercises matching by ID. In `tests/scan-performance.test.ts`, `hundredTitleScan()` provides a Sonarr library, a controllable clock and the page sizes for each AniList request. Passing a cache file seeds the title matches on disk.
+
 ### Replaying SeaDex entries
 
 When a title's releases look wrong (listed twice, scoped to the wrong episodes, the wrong target), replay its real SeaDex entries before reading code. Start from the title:

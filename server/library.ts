@@ -183,9 +183,10 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
     if (ids?.length && !ids.includes(Number(show.id))) continue
     wanted.push(show)
   }
+  const includeFiles = base.endsWith('/api/v5') ? 'includeSubresources=episodeFile' : 'includeEpisodeFile=true'
   const loaded = await mapLimited(wanted, SERIES_CONCURRENCY, async (show): Promise<LocalItem | null> => {
     const episodes = (await api(
-      `${base}/episode?seriesId=${show.id}&includeEpisodeFile=true`,
+      `${base}/episode?seriesId=${show.id}&${includeFiles}`,
       instance.key,
       {},
       true,
