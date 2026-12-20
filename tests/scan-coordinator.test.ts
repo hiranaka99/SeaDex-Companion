@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { onLiveChange } from '../server/live-changes.js'
+import { onLogLine } from '../server/logging.js'
 import { DATA_DIR } from '../server/paths.js'
 import { createScanCoordinator, type ScanCoordinator } from '../server/scan-coordinator.js'
 import type { Config, ScanScope, ScanTrigger } from '../server/types.js'
@@ -248,12 +249,12 @@ test('queued webhooks debounce into one scan of their titles, named after their 
     sources: ['sonarr', 'radarr'],
   })
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, start, 1_012)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_012)
   assert.deepEqual(calls, [], 'each webhook restarts the debounce')
-  await coordinator.runDue(DEFAULT_CONFIG, start, 1_013)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_013)
   assert.deepEqual(calls, [{ trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [20] } }])
   assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: false, due_at: null, sources: [] })
-  await coordinator.runDue(DEFAULT_CONFIG, start, 1_100)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_100)
   assert.equal(calls.length, 1, 'the queue is emptied by the scan it started')
 })
 
@@ -263,7 +264,7 @@ test('webhook and import scans address the instance they came from', async () =>
   coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 11, 1_001, { instanceId: 'uhd4k' })
   coordinator.queueWebhook(arrWebhookEvent('radarr', 'Download'), 20, 1_002, { instanceId: 'films2', known: true })
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, start, 1_020)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_020)
   assert.deepEqual(calls, [
     { trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [], instances: { uhd4k: [11], films2: [20] } } },
   ])
@@ -275,9 +276,9 @@ test('an import follow-through rescan never postpones a scan already due, and is
   coordinator.queueImport({ id: 'sonarr' }, 13, 2_005)
   coordinator.queueImport({ id: 'sonarr' }, -1, 2_005)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, start, 2_009)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 2_009)
   assert.deepEqual(calls, [])
-  await coordinator.runDue(DEFAULT_CONFIG, start, 2_010)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 2_010)
   assert.deepEqual(calls, [
     { trigger: 'import', scope: { sonarrIds: [13], radarrIds: [], instances: { uhd4k: [12] } } },
   ])
@@ -288,10 +289,10 @@ test('a queued scan waits while another scan runs', async () => {
   coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
   const scan = holdScan(coordinator)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(DEFAULT_CONFIG, start, 1_020)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_020)
   assert.deepEqual(calls, [])
   await scan.finish()
-  await coordinator.runDue(DEFAULT_CONFIG, start, 1_025)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_025)
   assert.deepEqual(calls, [{ trigger: 'sonarr', scope: { sonarrIds: [10], radarrIds: [] } }])
 })
 
@@ -302,14 +303,14 @@ test('a scheduled scan due while another scan runs is queued once, and runs once
   assert.equal(coordinator.statusFields().next_check, 2_800)
   const scan = holdScan(coordinator)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(config, start, 2_800)
-  await coordinator.runDue(config, start, 2_900)
+  await coordinator.runDue(() => config, start, 2_800)
+  await coordinator.runDue(() => config, start, 2_900)
   assert.deepEqual(calls, [])
   assert.equal(savedSchedule().pending, true)
   assert.equal(coordinator.statusFields().next_check, 2_800 + 30 * 60, 'the schedule moves on')
   await scan.finish()
-  await coordinator.runDue(config, start, 3_000)
-  await coordinator.runDue(config, start, 3_005)
+  await coordinator.runDue(() => config, start, 3_000)
+  await coordinator.runDue(() => config, start, 3_005)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
   assert.equal(savedSchedule().pending, false)
 })
@@ -326,11 +327,32 @@ test('a webhook that comes due during a scheduled scan starts as soon as that sc
     coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
     t.mock.timers.setTime(3_400_000)
   }
-  await coordinator.runDue(config, start)
+  await coordinator.runDue(() => config, start)
   assert.deepEqual(calls, [
     { trigger: 'scheduled', scope: {} },
     { trigger: 'sonarr', scope: { sonarrIds: [10], radarrIds: [] } },
   ])
+})
+
+test('a queued scan that starts once a scheduled scan ends reads the configuration again', async t => {
+  const coordinator = freshCoordinator()
+  const saved = withSchedule({ interval_minutes: 30 })
+  const edited: Config = { ...saved, sonarr_url: 'http://sonarr-moved' }
+  let config = saved
+  coordinator.scheduleChanged(saved, 1_000)
+  t.mock.timers.enable({ apis: ['Date'], now: 2_800_000 })
+  const started: Config[] = []
+  const start = async (given: Config, trigger: ScanTrigger) => {
+    started.push(given)
+    if (trigger !== 'scheduled') return
+    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
+    t.mock.timers.setTime(3_400_000)
+    config = edited
+  }
+  await coordinator.runDue(() => config, start)
+  assert.equal(started.length, 2)
+  assert.equal(started[0], saved)
+  assert.equal(started[1], edited, 'The queued scan runs with the settings saved during the scheduled scan')
 })
 
 test('a scheduled scan due while webhooks are queued takes their place as one full scheduled scan', async () => {
@@ -339,28 +361,60 @@ test('a scheduled scan due while webhooks are queued takes their place as one fu
   coordinator.scheduleChanged(config, 1_000)
   coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_795)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(config, start, 2_800)
+  await coordinator.runDue(() => config, start, 2_800)
   assert.deepEqual(calls, [], 'the scheduled run waits behind the queued webhook')
   assert.equal(savedSchedule().pending, true)
-  await coordinator.runDue(config, start, 2_805)
+  await coordinator.runDue(() => config, start, 2_805)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
   assert.equal(savedSchedule().pending, false)
   assert.equal(coordinator.statusFields().webhook_scan.queued, false)
-  await coordinator.runDue(config, start, 2_900)
+  await coordinator.runDue(() => config, start, 2_900)
   assert.equal(calls.length, 1, 'the webhook was absorbed by the scheduled scan')
 })
 
-test('a manual scan empties the queue and drops a queued scheduled scan', async () => {
+test('a full manual scan empties the queue and drops a queued scheduled scan', async () => {
   const coordinator = freshCoordinator()
   const config = withSchedule({ interval_minutes: 30 })
   coordinator.scheduleChanged(config, 1_000)
   coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_795)
   const { calls, start } = recordStarts()
-  await coordinator.runDue(config, neverScan, 2_800)
-  assert.equal(coordinator.startManual(config, { sonarrIds: [3] }, start), true)
-  assert.deepEqual(calls, [{ trigger: 'manual', scope: { sonarrIds: [3] } }])
+  await coordinator.runDue(() => config, neverScan, 2_800)
+  assert.equal(coordinator.startManual(config, {}, start), true)
+  assert.deepEqual(calls, [{ trigger: 'manual', scope: {} }])
   assert.equal(coordinator.statusFields().webhook_scan.queued, false)
-  await coordinator.runDue(config, neverScan, 2_900)
+  await coordinator.runDue(() => config, neverScan, 2_900)
+})
+
+test('a manual scan of one title leaves the queue waiting', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
+  const { calls, start } = recordStarts()
+  assert.equal(coordinator.startManual(DEFAULT_CONFIG, { sonarrIds: [3] }, start), true)
+  assert.equal(coordinator.statusFields().webhook_scan.queued, true)
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_010)
+  assert.deepEqual(calls, [
+    { trigger: 'manual', scope: { sonarrIds: [3] } },
+    { trigger: 'sonarr', scope: { sonarrIds: [10], radarrIds: [] } },
+  ])
+})
+
+test('a manual scan of one title leaves a queued scheduled scan waiting, also across a restart', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  const scan = holdScan(coordinator)
+  await coordinator.runDue(() => config, neverScan, 2_800)
+  await scan.finish()
+  const { calls, start } = recordStarts()
+  assert.equal(coordinator.startManual(config, { radarrIds: [4] }, start), true)
+  assert.equal(savedSchedule().pending, true)
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 2_810)
+  await restarted.runDue(() => config, start, 2_810)
+  assert.deepEqual(calls, [
+    { trigger: 'manual', scope: { radarrIds: [4] } },
+    { trigger: 'scheduled', scope: {} },
+  ])
 })
 
 test('a manual scan is refused while a scan runs, and leaves the queue as it was', async () => {
@@ -386,13 +440,13 @@ test('a queued scheduled scan survives a restart', async () => {
   const config = withSchedule({ interval_minutes: 30 })
   coordinator.scheduleChanged(config, 1_000)
   const scan = holdScan(coordinator)
-  await coordinator.runDue(config, neverScan, 2_800)
+  await coordinator.runDue(() => config, neverScan, 2_800)
   await scan.finish()
   const restarted = createScanCoordinator()
   restarted.restoreSchedule(config, 2_810)
   assert.equal(restarted.statusFields().next_check, 2_800 + 30 * 60)
   const { calls, start } = recordStarts()
-  await restarted.runDue(config, start, 2_810)
+  await restarted.runDue(() => config, start, 2_810)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
 })
 
@@ -401,7 +455,7 @@ test('a scheduled scan a manual scan dropped stays dropped after a restart', asy
   const config = withSchedule({ interval_minutes: 30 })
   coordinator.scheduleChanged(config, 1_000)
   const scan = holdScan(coordinator)
-  await coordinator.runDue(config, neverScan, 2_800)
+  await coordinator.runDue(() => config, neverScan, 2_800)
   await scan.finish()
   const { calls, start } = recordStarts()
   assert.equal(coordinator.startManual(config, {}, start), true)
@@ -409,7 +463,149 @@ test('a scheduled scan a manual scan dropped stays dropped after a restart', asy
   assert.equal(savedSchedule().pending, false)
   const restarted = createScanCoordinator()
   restarted.restoreSchedule(config, 2_810)
-  await restarted.runDue(config, neverScan, 2_810)
+  await restarted.runDue(() => config, neverScan, 2_810)
+})
+
+function unfinishedScans() {
+  const triggers: ScanTrigger[] = []
+  return {
+    triggers,
+    start: (_config: Config, trigger: ScanTrigger) => {
+      triggers.push(trigger)
+      return new Promise<void>(() => {})
+    },
+  }
+}
+
+function interruptScheduledScan(config: Config, now: number): void {
+  const coordinator = freshCoordinator()
+  coordinator.scheduleChanged(config, 1_000)
+  void coordinator.runDue(() => config, unfinishedScans().start, now)
+  assert.equal(savedSchedule().running, true, 'The file says a scheduled scan is under way')
+}
+
+test('a scheduled scan a restart interrupted runs again once', async () => {
+  const config = withSchedule({ interval_minutes: 30 })
+  interruptScheduledScan(config, 2_800)
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 2_810)
+  assert.equal(restarted.statusFields().next_check, 2_800 + 30 * 60)
+  const repeated = unfinishedScans()
+  void restarted.runDue(() => config, repeated.start, 2_810)
+  assert.deepEqual(repeated.triggers, ['scheduled'])
+  assert.deepEqual(
+    savedSchedule(),
+    { signature: JSON.stringify(config.scan_schedule), next: 2_800 + 30 * 60, pending: false },
+    'The repeated scan is not marked, so interrupting it too repeats nothing',
+  )
+  const again = createScanCoordinator()
+  again.restoreSchedule(config, 2_820)
+  await again.runDue(() => config, neverScan, 2_820)
+})
+
+test('a scheduled scan that finished or failed is not repeated by a restart', async () => {
+  const config = withSchedule({ interval_minutes: 30 })
+  const failing = () => Promise.reject(new Error('The scan failed'))
+  for (const start of [recordStarts().start, failing]) {
+    const coordinator = freshCoordinator()
+    coordinator.scheduleChanged(config, 1_000)
+    await coordinator.runDue(() => config, start, 2_800).catch(() => {})
+    assert.equal(savedSchedule().running, undefined)
+    const restarted = createScanCoordinator()
+    restarted.restoreSchedule(config, 2_810)
+    await restarted.runDue(() => config, neverScan, 2_810)
+  }
+})
+
+test('a restart skips a scheduled scan it interrupted when the schedule says so', async () => {
+  const config = withSchedule({ interval_minutes: 30, missed_run: 'skip' })
+  interruptScheduledScan(config, 2_800)
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 2_810)
+  assert.equal(savedSchedule().running, undefined)
+  await restarted.runDue(() => config, neverScan, 2_810)
+})
+
+function refuseScheduleWrites(): () => void {
+  mkdirSync(`${SCHEDULE_FILE}.tmp`)
+  return () => rmSync(`${SCHEDULE_FILE}.tmp`, { recursive: true, force: true })
+}
+
+test('a scheduled scan still runs when its schedule cannot be saved, and the queue is read in the same tick', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  const saved = savedSchedule()
+  const warnings: string[] = []
+  const stopListening = onLogLine(({ line }) => {
+    if (line.includes('Could not save the scan schedule')) warnings.push(line)
+  })
+  const allowWrites = refuseScheduleWrites()
+  const calls: ScanTrigger[] = []
+  try {
+    await coordinator.runDue(
+      () => config,
+      async (_config, trigger) => {
+        calls.push(trigger)
+        if (trigger === 'scheduled') coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_000)
+      },
+      2_800,
+    )
+    assert.deepEqual(calls, ['scheduled', 'sonarr'])
+    assert.deepEqual(savedSchedule(), saved, 'The file keeps what was last written')
+    await coordinator.runDue(() => config, neverScan, 2_805)
+    assert.equal(warnings.length, 1, 'The failure is logged once, not at every tick')
+    assert.match(warnings[0], /\[WARNING\]/)
+  } finally {
+    allowWrites()
+    stopListening()
+  }
+  await coordinator.runDue(() => config, neverScan, 2_810)
+  assert.deepEqual(
+    savedSchedule(),
+    { signature: JSON.stringify(config.scan_schedule), next: 2_800 + 30 * 60, pending: false },
+    'The next tick writes the schedule once the disk takes it',
+  )
+})
+
+test('a scheduled scan whose end cannot be saved is not repeated by a restart once a later tick saves it', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  let allowWrites = () => {}
+  try {
+    await coordinator.runDue(
+      () => config,
+      async () => {
+        assert.equal(savedSchedule().running, true)
+        allowWrites = refuseScheduleWrites()
+      },
+      2_800,
+    )
+    assert.equal(savedSchedule().running, true, 'The file still names the scan that ended')
+  } finally {
+    allowWrites()
+  }
+  await coordinator.runDue(() => config, neverScan, 2_805)
+  assert.equal(savedSchedule().running, undefined)
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 2_810)
+  await restarted.runDue(() => config, neverScan, 2_810)
+})
+
+test('settings whose schedule cannot be saved are still taken, and the schedule is saved later', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  const allowWrites = refuseScheduleWrites()
+  try {
+    coordinator.scheduleChanged(config, 1_000)
+    assert.equal(coordinator.statusFields().next_check, 2_800)
+    assert.equal(existsSync(SCHEDULE_FILE), false)
+  } finally {
+    allowWrites()
+  }
+  await coordinator.runDue(() => config, neverScan, 1_005)
+  assert.equal(savedSchedule().next, 2_800)
 })
 
 test('a manual scan with no scheduled scan pending leaves the schedule file alone', () => {
@@ -429,7 +625,7 @@ test('a restart skips a missed scheduled scan when the schedule says so', async 
   const restarted = createScanCoordinator()
   restarted.restoreSchedule(config, 5_000)
   assert.equal(restarted.statusFields().next_check, 5_000 + 30 * 60)
-  await restarted.runDue(config, neverScan, 5_000)
+  await restarted.runDue(() => config, neverScan, 5_000)
 })
 
 test('schedule changes persist across restarts while an idle disabled schedule stays off the disk', async () => {
@@ -443,15 +639,15 @@ test('schedule changes persist across restarts while an idle disabled schedule s
     coordinator.restoreSchedule(config, now)
   }
 
-  await coordinator.runDue(disabled, neverScan, now)
+  await coordinator.runDue(() => disabled, neverScan, now)
   assert.deepEqual(savedSchedule(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
-  await coordinator.runDue(enabled, neverScan, now)
+  await coordinator.runDue(() => enabled, neverScan, now)
   assert.deepEqual(savedSchedule(), {
     signature: JSON.stringify(enabled.scan_schedule),
     next: now + 30 * 60,
     pending: false,
   })
-  await coordinator.runDue(edited, neverScan, now)
+  await coordinator.runDue(() => edited, neverScan, now)
   assert.deepEqual(savedSchedule(), {
     signature: JSON.stringify(edited.scan_schedule),
     next: now + 90 * 60,
@@ -460,10 +656,10 @@ test('schedule changes persist across restarts while an idle disabled schedule s
   restart(edited)
   assert.equal(coordinator.statusFields().next_check, now + 90 * 60)
 
-  await coordinator.runDue(disabled, neverScan, now)
+  await coordinator.runDue(() => disabled, neverScan, now)
   assert.deepEqual(savedSchedule(), { signature: JSON.stringify(disabled.scan_schedule), next: null, pending: false })
   restart(disabled)
   rmSync(SCHEDULE_FILE)
-  for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(disabled, neverScan, now + tick * 5)
+  for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(() => disabled, neverScan, now + tick * 5)
   assert.equal(existsSync(SCHEDULE_FILE), false)
 })

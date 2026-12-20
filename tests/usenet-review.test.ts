@@ -734,6 +734,8 @@ test('a review names its kind, and each confirmation route takes plans of its ow
     kind: 'single',
   })
   await assert.rejects(post('/api/download-jobs', { plan_id: single.plan.id }), /Use the single download endpoint/)
+  for (const plan of [bulk.plan, single.plan])
+    assert.equal(consumePlan(plan.id)?.id, plan.id, 'A plan refused at the other endpoint is still held for its own')
 })
 
 test('cancelling a review drops the checks that wait, and the one under way finishes', async t => {

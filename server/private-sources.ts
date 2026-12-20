@@ -50,6 +50,7 @@ export type PrivateTorrentLookup = PrivateTorrentMatch | NoMatch | Failure | Unc
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const TTL = { match: HOUR, no_match: 30 * MINUTE, failed: MINUTE, unconfigured: 5 * MINUTE }
+const SWEEP_MIN_MS = 1000
 /** Each candidate fetched through Prowlarr counts as a grab on its indexer. */
 const CANDIDATE_LIMIT = 3
 const TITLE_LIMIT = 4
@@ -69,6 +70,7 @@ export class PrivateTorrentCache {
   private epoch = 0
   private running = 0
   private readonly waiting: (() => void)[] = []
+  private sweep: NodeJS.Timeout | undefined
 
   constructor(options: { now: () => number; fetch: typeof fetch }) {
     this.now = options.now
@@ -79,11 +81,32 @@ export class PrivateTorrentCache {
     this.epoch++
     this.torrents.clear()
     this.inFlight.clear()
+    clearTimeout(this.sweep)
+    this.sweep = undefined
   }
 
   stamp(): () => boolean {
     const at = this.epoch
     return () => at === this.epoch
+  }
+
+  keep(key: string, value: PrivateTorrentLookup): void {
+    this.torrents.set(key, { at: this.now(), ttl: TTL[value.kind], value })
+    this.forgetExpired()
+  }
+
+  private forgetExpired(): void {
+    clearTimeout(this.sweep)
+    const at = this.now()
+    let next = Infinity
+    for (const [key, entry] of this.torrents) {
+      const left = entry.at + entry.ttl - at
+      if (left <= 0) this.torrents.delete(key)
+      else next = Math.min(next, left)
+    }
+    this.sweep = Number.isFinite(next)
+      ? setTimeout(() => this.forgetExpired(), Math.max(next, SWEEP_MIN_MS)).unref()
+      : undefined
   }
 
   async limited<T>(work: () => Promise<T>): Promise<T> {
@@ -219,7 +242,7 @@ export async function resolvePrivateTorrent(
     .then(value => {
       if (valid()) {
         if (value.kind === 'failed') log('WARNING', `Prowlarr torrent lookup failed: ${value.message}`)
-        current.torrents.set(key, { at: current.now(), ttl: TTL[value.kind], value })
+        current.keep(key, value)
       }
       return value
     })

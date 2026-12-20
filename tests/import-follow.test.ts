@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, beforeEach, test, type TestContext } from 'node:test'
 import { DATA_DIR } from '../server/paths.js'
@@ -9,6 +9,7 @@ import {
   resetOwnedRuntime,
   setDownloadPhase,
   updateDownloadImport,
+  widenDownloadRecord,
   type NewDownloadRecord,
 } from '../server/download-store.js'
 import {
@@ -160,6 +161,24 @@ test('only downloads with known library seasons are followed, starting when they
   resetOwnedRuntime()
   assert.equal(tracking(followed.id).state, 'pending', 'The state survives a restart')
   assert.equal(importsToFollow(), true)
+})
+
+test('a download widened long after it was sent is followed from the widening', () => {
+  const download = record()
+  const longAgo = new Date(Date.now() - 40 * 24 * 60 * MINUTE).toISOString()
+  const stored = JSON.parse(readFileSync(ledgerFile, 'utf8'))
+  for (const entry of stored.records)
+    Object.assign(entry, { added_at: longAgo, updated_at: longAgo, import: { state: 'waiting', since: longAgo } })
+  writeFileSync(ledgerFile, JSON.stringify(stored), 'utf8')
+  resetOwnedRuntime()
+  assert.equal(importsToFollow(), false, 'A download that did not finish in 30 days is no longer followed')
+  widenDownloadRecord(download.id, {
+    rows: [{ key: 'Sonarr:42:2:Best', release: 0 }],
+    library: [{ key: 'Sonarr:item10', season: 2, part: '', group: 'Best' }],
+    labels: ['Show S02 [Best]'],
+  })
+  assert.equal(findDownloadRecord(download.id)?.added_at, longAgo, 'The record keeps the date of its send')
+  assert.equal(importsToFollow(), true, 'The wait starts again with the files added to it')
 })
 
 test('an import is confirmed by the library holding the release, not by anything Sonarr says', () => {

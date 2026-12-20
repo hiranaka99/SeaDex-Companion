@@ -13,7 +13,7 @@ import {
   testProwlarr,
   trackerIndexers,
 } from '../server/prowlarr.js'
-import { resolvePrivateTorrent, trackerTorrentId } from '../server/private-sources.js'
+import { PrivateTorrentCache, resolvePrivateTorrent, trackerTorrentId } from '../server/private-sources.js'
 import { resolveSource } from '../server/usenet-search.js'
 import { cleanSearchTitle, searchTitles } from '../server/search-titles.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -1293,4 +1293,34 @@ test('up to four private-tracker lookups search at once', async () => {
   } finally {
     restore()
   }
+})
+
+test('found private torrents are dropped once they expire and another lookup is kept', () => {
+  let now = 0
+  const cache = new PrivateTorrentCache({ now: () => now, fetch })
+  const minute = 60_000
+  cache.keep('match', { kind: 'match', hash: 'a'.repeat(40), torrent: new Uint8Array(1), indexer: 'AB', title: 'Show' })
+  cache.keep('no-match', { kind: 'no_match', reason: 'None' })
+  now = 31 * minute
+  cache.keep('failed', { kind: 'failed', code: 'network', message: 'Offline' })
+  assert.deepEqual([...cache.torrents.keys()], ['match', 'failed'], 'An unmatched lookup is kept for half an hour')
+  now = 61 * minute
+  cache.keep('later', { kind: 'no_match', reason: 'None' })
+  assert.deepEqual([...cache.torrents.keys()], ['later'], 'A found torrent is kept for an hour, a failure for a minute')
+})
+
+test('found private torrents are dropped once they expire when no other lookup follows', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
+  const cache = new PrivateTorrentCache({ now: () => Date.now(), fetch })
+  const minute = 60_000
+  cache.keep('match', { kind: 'match', hash: 'a'.repeat(40), torrent: new Uint8Array(1), indexer: 'AB', title: 'Show' })
+  cache.keep('failed', { kind: 'failed', code: 'network', message: 'Offline' })
+  t.mock.timers.tick(minute - 1)
+  assert.deepEqual([...cache.torrents.keys()], ['match', 'failed'])
+  t.mock.timers.tick(1)
+  assert.deepEqual([...cache.torrents.keys()], ['match'])
+  t.mock.timers.tick(59 * minute - 1)
+  assert.deepEqual([...cache.torrents.keys()], ['match'])
+  t.mock.timers.tick(1)
+  assert.deepEqual([...cache.torrents.keys()], [])
 })

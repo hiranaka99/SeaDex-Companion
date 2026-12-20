@@ -9,12 +9,17 @@ import { upgradeAvailable } from './season-status.js'
 
 export type { Ownership }
 
+/** Trimmed by index: an expression anchored at the end reads a long run of slashes again from each of them. */
+function trimSlashes(path: string): string {
+  let start = 0
+  let end = path.length
+  while (start < end && path[start] === '/') start += 1
+  while (end > start && path[end - 1] === '/') end -= 1
+  return path.slice(start, end)
+}
+
 export const normalizeTorrentPath = (path: string): string =>
-  path
-    .replace(/\\/g, '/')
-    .replace(/^\.\//, '')
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase()
+  trimSlashes(path.replace(/\\/g, '/').replace(/^\.\//, '')).toLowerCase()
 export function torrentPathNormalizer(): (path: string) => string {
   const normalized = new Map<string, string>()
   return path => {

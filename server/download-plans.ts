@@ -51,6 +51,10 @@ function getPlan(id: string): StoredPlan | null {
   return plan
 }
 
+export function planKind(id: string): ReviewKind | null {
+  return getPlan(id)?.kind ?? null
+}
+
 export function consumePlan(id: string): StoredPlan | null {
   const plan = getPlan(id)
   if (plan) plans.delete(id)

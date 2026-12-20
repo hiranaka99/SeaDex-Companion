@@ -27,7 +27,7 @@ const { countLedgerWrites, findAcquisitionRecord, findSabnzbdRecord, findTorrent
   await import('./support/ledger.js')
 const { DEFAULT_CONFIG } = await import('../server/config.js')
 const { downloadClients } = await import('../server/download-clients.js')
-const { cancelRecords, collectDownloadProgress, controlRecord, listCancelable } =
+const { activeDownloads, cancelRecords, collectDownloadProgress, controlRecord, listCancelable } =
   await import('../server/download-progress.js')
 const { qbEndpointId, sabEndpoint } = await import('../server/client-identity.js')
 const { resetQbRuntime } = await import('../server/qbittorrent.js')
@@ -175,7 +175,6 @@ test('torrent records are keyed by hash, idempotent, and re-adding clears the re
     1,
     'Re-adding the same hash must not duplicate the record',
   )
-  assert.equal(findTorrentRecord(h1)!.added_at, added.added_at, 'The original acceptance time survives re-adds')
   assert.equal(again.category, 'anime-hd')
   assert.equal(findTorrentRecord(h1)!.category, 'anime-hd')
 
@@ -190,6 +189,45 @@ test('torrent records are keyed by hash, idempotent, and re-adding clears the re
   assert.equal(readded.removed_at, undefined, 'Re-adding a removed torrent resets the tombstone')
   assert.equal(findTorrentRecord(h1)?.id, `t:${h1}`)
   assert.equal(findTorrentRecord(h1)!.category, 'anime', 'The fresh add replaces the record fields')
+})
+
+test('a write drops records removed more than 30 days ago, with their associations', () => {
+  cleanLedger()
+  const add = (sourceHash: string) =>
+    addDownloadRecord({
+      protocol: 'torrent',
+      client: 'qbittorrent',
+      endpoint,
+      state: 'accepted',
+      source_hash: sourceHash,
+      category: 'anime',
+      rows: [{ key: `row-${sourceHash[0]}`, release: 0 }],
+    })
+  const [old, recent, live] = [h1, h2, h3].map(add)
+  markDownloadRemoved(old.id)
+  markDownloadRemoved(recent.id)
+  const day = 24 * 60 * 60_000
+  const daysAgo = (days: number) => new Date(Date.now() - days * day).toISOString()
+  const stored = JSON.parse(readFileSync(ledgerFile, 'utf8'))
+  for (const record of stored.records) {
+    if (record.id === old.id) record.removed_at = daysAgo(31)
+    if (record.id === recent.id) record.removed_at = daysAgo(29)
+    if (record.id === live.id) record.added_at = daysAgo(400)
+  }
+  writeFileSync(ledgerFile, JSON.stringify(stored), 'utf8')
+  resetOwnedRuntime()
+  assert.ok(findDownloadRecord(old.id)?.removed_at, 'Reading the ledger drops nothing')
+
+  setDownloadPhase(live.id, 'downloading')
+  assert.deepEqual(
+    allDownloadRecords().map(record => record.id),
+    [recent.id, live.id],
+  )
+  assert.deepEqual(downloadRows(old.id), [])
+  assert.deepEqual(downloadRows(recent.id), [{ key: 'row-b', release: 0 }])
+  const written = JSON.parse(readFileSync(ledgerFile, 'utf8'))
+  assert.deepEqual(Object.keys(written.rows), [recent.id, live.id])
+  assert.equal(add(h1).removed_at, undefined, 'The torrent can be sent again')
 })
 
 test('a new record keeps copies of what it was given, so the caller’s objects stay its own', () => {
@@ -880,6 +918,41 @@ test('a torrent no read ever confirmed is dropped from tracking after a grace pe
     assert.deepEqual(state.controls, [], 'The client is never touched')
   } finally {
     Date.now = realNow
+    restore()
+  }
+})
+
+test('a torrent sent again long after it was removed gets the grace period of a new send', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const restore = installProgressRouter({ torrents: [], controls: [] })
+  try {
+    const input: NewDownloadRecord = {
+      protocol: 'torrent',
+      client: 'qbittorrent',
+      endpoint: qbEndpointId(config),
+      state: 'acceptance_unknown',
+      source_hash: h1,
+      category: 'anime',
+    }
+    const first = addDownloadRecord(input)
+    setDownloadNative(first.id, [h1])
+    markDownloadRemoved(first.id)
+    const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString()
+    const stored = JSON.parse(readFileSync(ledgerFile, 'utf8'))
+    for (const record of stored.records)
+      Object.assign(record, { added_at: hourAgo, updated_at: hourAgo, removed_at: hourAgo })
+    writeFileSync(ledgerFile, JSON.stringify(stored), 'utf8')
+    resetOwnedRuntime()
+
+    const again = addDownloadRecord(input)
+    setDownloadNative(again.id, [h1])
+    assert.notEqual(findDownloadRecord(again.id)?.added_at, hourAgo, 'The record is dated by the new send')
+    assert.equal(activeDownloads().count, 1, 'A torrent just accepted counts as on its way')
+    const progress = await collectDownloadProgress(config, downloadClients(config))
+    assert.equal(progress.downloads[again.id]?.phase, 'missing', 'It gets time to appear in the client')
+    assert.equal(findDownloadRecord(again.id)?.removed_at, undefined, 'It stays tracked')
+  } finally {
     restore()
   }
 })

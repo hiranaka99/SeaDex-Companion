@@ -13,6 +13,7 @@ import {
   type SourceFile,
 } from '../server/source-files.js'
 import type { NzbFile } from '../server/newznab-xml.js'
+import { normalizeTorrentPath } from '../shared/download-plan.js'
 
 const OVERHEAD = 1.031
 
@@ -346,4 +347,26 @@ test('a release without video files can only be compared by its total', () => {
     files_expected: 0,
     sizes_known: true,
   })
+})
+
+test('a path is normalised in one pass, also through a very long run of slashes', () => {
+  for (const [path, normalised] of [
+    ['Show\\Season 1\\01.MKV', 'show/season 1/01.mkv'],
+    ['./Show/01.mkv', 'show/01.mkv'],
+    ['.//Show/01.mkv', 'show/01.mkv'],
+    ['///Show//01.mkv///', 'show//01.mkv'],
+    ['\\\\Show\\', 'show'],
+    ['/./Show', './show'],
+    ['///', ''],
+    ['', ''],
+  ] as const)
+    assert.equal(normalizeTorrentPath(path), normalised, path)
+  const file: SourceFile = { name: 'Show/b.mkv', length: 1_000_000_000 }
+  const started = performance.now()
+  for (const run of ['/'.repeat(400_000), '\\'.repeat(400_000), '/\\'.repeat(200_000)]) {
+    assert.equal(normalizeTorrentPath(`a${run}B.mkv`), `a${'/'.repeat(400_000)}b.mkv`)
+    const posted = { subject: `"a${run}b.mkv" yEnc (1/3) ${file.length}`, segments: segments(file.length) }
+    assert.equal(grade([posted], [file]).names_matched, 1)
+  }
+  assert.ok(performance.now() - started < 10_000, 'Normalising a path takes time in proportion to its length')
 })

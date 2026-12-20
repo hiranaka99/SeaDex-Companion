@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { errorMessage } from '../shared/errors.js'
 import { nextScanTime } from '../shared/scan-schedule.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
 import type { ArrSource, ArrWebhookEvent } from './arr-webhook-events.js'
 import type { Status } from '../shared/contracts.js'
+import { isScopedScan } from './library.js'
 import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
@@ -39,8 +41,8 @@ export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
 
 /**
  * `scanning`: a scan holds the lock, so what it reads must not change. `idle`: no scan runs and no scan's Sonarr and
- * Radarr writes or notifications are in flight. A manual scan empties the queue and drops a pending scheduled scan; an
- * import never postpones a scan already due.
+ * Radarr writes or notifications are in flight. A full manual scan empties the queue and drops a pending scheduled scan,
+ * a manual scan of one title leaves both; an import never postpones a scan already due.
  */
 export interface ScanCoordinator {
   statusFields(): ScanStatus
@@ -57,7 +59,7 @@ export interface ScanCoordinator {
     options?: { instanceId?: string; known?: boolean },
   ): { accepted: boolean; dueAt: number | null }
   queueImport(instance: Pick<ArrInstance, 'id'>, itemId: number, now?: number): void
-  runDue(config: Config, start: ScanStarter, now?: number): Promise<void>
+  runDue(readConfig: () => Config, start: ScanStarter, now?: number): Promise<void>
   scheduleChanged(config: Config, now?: number): void
   restoreSchedule(config: Config | null, now?: number): void
   clearProgress(): void
@@ -88,11 +90,14 @@ function buildScanCoordinator(): ScanCoordinator {
     radarrIds: Set<number>
     instanceIds: Map<string, Set<number>>
   } = { dueAt: null, sources: new Set(), sonarrIds: new Set(), radarrIds: new Set(), instanceIds: new Map() }
-  const schedule: { next: number | null; signature: string; pending: boolean } = {
+  const schedule: { next: number | null; signature: string; pending: boolean; repeat: boolean; running: boolean } = {
     next: null,
     signature: '',
     pending: false,
+    repeat: false,
+    running: false,
   }
+  let scheduleUnsaved = false
 
   const report = (values: Partial<ScanProgress>): void => {
     progress = { ...progress, ...values }
@@ -119,12 +124,25 @@ function buildScanCoordinator(): ScanCoordinator {
     return queue.sources.has('sonarr') ? 'sonarr' : queue.sources.has('radarr') ? 'radarr' : 'import'
   }
 
+  /** A failed write never stops the scan it belongs to: it is logged once and repeated on the next tick. */
   function persistSchedule(): void {
-    writeJsonAtomic(SCHEDULE_STATE_FILE, {
-      signature: schedule.signature,
-      next: schedule.next,
-      pending: schedule.pending,
-    })
+    try {
+      writeJsonAtomic(SCHEDULE_STATE_FILE, {
+        signature: schedule.signature,
+        next: schedule.next,
+        pending: schedule.pending,
+        ...(schedule.running ? { running: true } : {}),
+      })
+      scheduleUnsaved = false
+    } catch (error) {
+      if (!scheduleUnsaved) log('WARNING', `Could not save the scan schedule, trying again: ${errorMessage(error)}`)
+      scheduleUnsaved = true
+    }
+  }
+
+  function dropPending(): void {
+    schedule.pending = false
+    schedule.repeat = false
   }
 
   function setNext(next: number | null): void {
@@ -140,15 +158,31 @@ function buildScanCoordinator(): ScanCoordinator {
       if (schedule.signature === signature && schedule.next === null && !schedule.pending) return
       schedule.signature = signature
       setNext(null)
-      schedule.pending = false
+      dropPending()
       persistSchedule()
       return
     }
     if (schedule.signature !== signature || schedule.next === null) {
       schedule.signature = signature
       setNext(nextScheduledTime(config.scan_schedule, now))
-      schedule.pending = false
+      dropPending()
       persistSchedule()
+    }
+  }
+
+  async function startScheduled(config: Config, start: ScanStarter): Promise<void> {
+    // The scan a restart repeats is not marked as running, so a scan that takes the process down is repeated once and
+    // not at every start.
+    schedule.running = !schedule.repeat
+    dropPending()
+    persistSchedule()
+    try {
+      await start(config, 'scheduled', {})
+    } finally {
+      if (schedule.running) {
+        schedule.running = false
+        persistSchedule()
+      }
     }
   }
 
@@ -156,42 +190,41 @@ function buildScanCoordinator(): ScanCoordinator {
     refreshSchedule(config, now)
     if (!config.scan_schedule.enabled) return
     const due = schedule.next !== null && now >= schedule.next
+    const busy = active !== null || queue.dueAt !== null
     if (due) {
       setNext(nextScheduledTime(config.scan_schedule, now))
-      if (active || queue.dueAt !== null) schedule.pending = true
-      persistSchedule()
+      if (busy) {
+        schedule.pending = true
+        persistSchedule()
+      }
     }
     if (!due && !schedule.pending) return
-    if (active || queue.dueAt !== null) {
+    if (busy) {
       if (due && active) log('INFO', 'Automatic scan due while another scan is running — queued one scan')
       return
     }
-    schedule.pending = false
-    persistSchedule()
     log('INFO', `Automatic scan triggered (${config.scan_schedule.mode} schedule)`)
-    await start(config, 'scheduled', {})
+    await startScheduled(config, start)
   }
 
   async function runQueued(config: Config, now: number, start: ScanStarter): Promise<void> {
     if (queue.dueAt === null || now < queue.dueAt || active) return
-    const scheduledPending = schedule.pending
-    const trigger = scheduledPending ? 'scheduled' : queueTrigger()
-    const scope: ScanScope = scheduledPending
-      ? {}
-      : {
-          sonarrIds: [...queue.sonarrIds],
-          radarrIds: [...queue.radarrIds],
-          ...(queue.instanceIds.size
-            ? { instances: Object.fromEntries([...queue.instanceIds].map(([id, ids]) => [id, [...ids]])) }
-            : {}),
-        }
+    if (schedule.pending) {
+      emptyQueue()
+      log('INFO', 'Webhook debounce elapsed; starting full scheduled scan')
+      await startScheduled(config, start)
+      return
+    }
+    const trigger = queueTrigger()
+    const scope: ScanScope = {
+      sonarrIds: [...queue.sonarrIds],
+      radarrIds: [...queue.radarrIds],
+      ...(queue.instanceIds.size
+        ? { instances: Object.fromEntries([...queue.instanceIds].map(([id, ids]) => [id, [...ids]])) }
+        : {}),
+    }
     emptyQueue()
-    schedule.pending = false
-    if (scheduledPending) persistSchedule()
-    log(
-      'INFO',
-      `Webhook debounce elapsed; starting ${scheduledPending ? 'full scheduled' : `incremental ${trigger}`} scan`,
-    )
+    log('INFO', `Webhook debounce elapsed; starting incremental ${trigger} scan`)
     await start(config, trigger, scope)
   }
 
@@ -249,10 +282,12 @@ function buildScanCoordinator(): ScanCoordinator {
     },
     startManual(config, scope, start) {
       if (active) return false
-      emptyQueue()
-      if (schedule.pending) {
-        schedule.pending = false
-        persistSchedule()
+      if (!isScopedScan(scope)) {
+        emptyQueue()
+        if (schedule.pending) {
+          dropPending()
+          persistSchedule()
+        }
       }
       void start(config, 'manual', scope)
       return true
@@ -279,9 +314,10 @@ function buildScanCoordinator(): ScanCoordinator {
       if (queue.dueAt === null) queue.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
       liveChanged('status')
     },
-    async runDue(config, start, now) {
-      await runScheduled(config, now ?? seconds(), start)
-      await runQueued(config, now ?? seconds(), start)
+    async runDue(readConfig, start, now) {
+      if (scheduleUnsaved) persistSchedule()
+      await runScheduled(readConfig(), now ?? seconds(), start)
+      await runQueued(readConfig(), now ?? seconds(), start)
     },
     scheduleChanged(config, now = seconds()) {
       refreshSchedule(config, now)
@@ -292,7 +328,8 @@ function buildScanCoordinator(): ScanCoordinator {
         if (typeof stored.signature === 'string' && (stored.next === null || Number.isFinite(stored.next))) {
           schedule.signature = stored.signature
           setNext(stored.next)
-          schedule.pending = stored.pending === true
+          schedule.repeat = stored.running === true
+          schedule.pending = stored.pending === true || schedule.repeat
         }
       } catch {
         /* A missing or damaged state file starts a fresh schedule. */
@@ -301,7 +338,7 @@ function buildScanCoordinator(): ScanCoordinator {
       refreshSchedule(config, now)
       if (config.scan_schedule.missed_run !== 'skip') return
       if (schedule.pending) {
-        schedule.pending = false
+        dropPending()
         persistSchedule()
       }
       if (schedule.next === null || schedule.next > now) return
