@@ -445,12 +445,26 @@ function commit(next: RecordFile): void {
   ledger = publish(next)
 }
 
+const REMOVED_RECORD_RETENTION_MS = 30 * 24 * 60 * 60_000
+
 function save(changed: readonly OwnedDownloadRecord[], rows?: RecordFile['rows']): void {
   const { file, byId } = current()
   const replacing = new Map(changed.map(record => [record.id, record]))
-  const records = file.records.map(record => replacing.get(record.id) ?? record)
+  const cutoff = Date.now() - REMOVED_RECORD_RETENTION_MS
+  const expired = new Set<string>()
+  const records: OwnedDownloadRecord[] = []
+  for (const record of file.records) {
+    const replacement = replacing.get(record.id)
+    if (!replacement && record.removed_at && Date.parse(record.removed_at) < cutoff) expired.add(record.id)
+    else records.push(replacement ?? record)
+  }
   for (const record of replacing.values()) if (!byId.has(record.id)) records.push(record)
-  commit({ version: 2, records, rows: rows ?? file.rows })
+  const kept = rows ?? file.rows
+  commit({
+    version: 2,
+    records,
+    rows: expired.size ? Object.fromEntries(Object.entries(kept).filter(([id]) => !expired.has(id))) : kept,
+  })
 }
 
 const draft = (record: OwnedDownloadRecord): OwnedDownloadRecord => structuredClone(record)
@@ -555,7 +569,7 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
   const sourceHash =
     input.protocol === 'torrent' ? normalizeInfoHash(input.source_hash) : normalizeSourceId(input.source_hash)
   if (!sourceHash) throw new Error('Invalid source hash')
-  const { file, byId } = current()
+  const { file } = current()
   const id = input.protocol === 'torrent' ? `t:${sourceHash}` : `u:${sourceHash.slice(0, 12)}:${randomUUID()}`
   const timestamp = now()
   const record: OwnedDownloadRecord = {
@@ -575,7 +589,7 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
     ...(input.proof ? { proof: input.proof } : {}),
     ...(input.entry_id ? { entry_id: input.entry_id.slice(0, 80) } : {}),
     ...(input.nzb_name ? { nzb_name: input.nzb_name } : {}),
-    added_at: byId.get(id)?.added_at ?? timestamp,
+    added_at: timestamp,
     updated_at: timestamp,
     ...(input.card ? { card: structuredClone(input.card) } : {}),
     labels: [...new Set(input.labels || [])].slice(0, 16),

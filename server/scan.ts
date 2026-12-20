@@ -380,7 +380,7 @@ async function performScan(
     )
     const scanResults = beginScanResults(result => {
       if (sourceErrors[sourceNameOf(result)]) return true
-      if (scopedKeys.size > 0) return !scopedKeys.has(String(result.library_key || ''))
+      if (scoped) return !scopedKeys.has(String(result.library_key || ''))
       return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
     })
     stage = 'resolving library titles'

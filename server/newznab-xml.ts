@@ -124,15 +124,106 @@ export interface NzbFile {
 
 export type NzbDocument = { kind: 'nzb'; files: NzbFile[] } | { kind: 'error'; error: NewznabError }
 
-const QUOTED_SUBJECT = /"([^"]+)"\s*(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
-const BARE_SUBJECT = /^(?:\[\d+\/\d+\]\s*-?\s*)?(.+?)\s+(?:yEnc\s*)?\(\d+\/\d+\)\s*(\d+)?\s*$/i
-const DOCTYPE_PREFIX = /^(?:\s|<\?xml\s[^?]*\?>|<!--[\s\S]*?-->)*$/
+const PROLOG_TOKEN = /\s+|<\?xml\s[^?]*\?>/y
+
+/**
+ * Whether only whitespace, XML declarations and comments precede the DOCTYPE. Each comment ends at its first `-->`: one
+ * expression for the whole prefix tries every way of joining comments when something else follows them.
+ */
+function isProlog(prefix: string): boolean {
+  let at = 0
+  while (at < prefix.length) {
+    if (prefix.startsWith('<!--', at)) {
+      const end = prefix.indexOf('-->', at + 4)
+      if (end < 0) return false
+      at = end + 3
+      continue
+    }
+    PROLOG_TOKEN.lastIndex = at
+    if (!PROLOG_TOKEN.test(prefix)) return false
+    at = PROLOG_TOKEN.lastIndex
+  }
+  return true
+}
 
 function decodeCharacterReferences(value: string): string {
   return value.replace(/&#(x[0-9a-f]+|\d+);/gi, (reference, code: string) => {
     const point = code[0].toLowerCase() === 'x' ? parseInt(code.slice(1), 16) : Number(code)
     return Number.isInteger(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : reference
   })
+}
+
+const SUBJECT_TAIL = /\(\d+\/\d+\)(?:\s*(\d+))?\s*$/y
+const AFTER_QUOTED_NAME = /\s*(?:yEnc\s*)?$/iy
+const FILE_COUNTER = /^\[\d+\/\d+\]/
+const WHITESPACE = /\s/
+const LINE_END = /[\n\r\u2028\u2029]/
+
+function whitespaceStart(value: string, end: number): number {
+  let start = end
+  while (start > 0 && WHITESPACE.test(value.charAt(start - 1))) start -= 1
+  return start
+}
+
+function whitespaceEnd(value: string, start: number): number {
+  let end = start
+  while (end < value.length && WHITESPACE.test(value.charAt(end))) end += 1
+  return end
+}
+
+function quotedName(head: string): string | null {
+  const close = head.lastIndexOf('"')
+  const open = close > 0 ? head.lastIndexOf('"', close - 1) : -1
+  if (open < 0 || close - open < 2) return null
+  AFTER_QUOTED_NAME.lastIndex = close + 1
+  return AFTER_QUOTED_NAME.test(head) ? head.slice(open + 1, close) : null
+}
+
+function bareName(head: string): string | null {
+  const trailing = whitespaceStart(head, head.length)
+  const marker = head.slice(Math.max(0, trailing - 4), trailing).toLowerCase() === 'yenc' ? trailing - 4 : -1
+  const beforeMarker = marker < 0 ? -1 : whitespaceStart(head, marker)
+  const nameEnd = (start: number): number => {
+    if (marker >= 0 && start + 1 < marker && beforeMarker < marker) return Math.max(start + 1, beforeMarker)
+    return start + 1 < head.length && trailing < head.length ? Math.max(start + 1, trailing) : -1
+  }
+  const nameFrom = (start: number, lineEnd: number): string | null => {
+    const end = nameEnd(start)
+    return end >= 0 && lineEnd >= end ? head.slice(start, end) : null
+  }
+  const lineEndFrom = (start: number): number => {
+    const found = head.slice(start).search(LINE_END)
+    return found < 0 ? head.length : start + found
+  }
+  const counter = FILE_COUNTER.exec(head)
+  if (counter) {
+    const afterCounter = counter[0].length
+    const dash = whitespaceEnd(head, afterCounter)
+    const afterDash = head.charAt(dash) === '-' ? whitespaceEnd(head, dash + 1) : dash
+    let lineEnd = lineEndFrom(afterDash)
+    // A subject with nothing after its file counter takes its name from the counter's separator, then from the counter.
+    for (let start = afterDash; start >= afterCounter; start -= 1) {
+      if (LINE_END.test(head.charAt(start))) lineEnd = start
+      const name = nameFrom(start, lineEnd)
+      if (name !== null) return name
+    }
+  }
+  return nameFrom(0, lineEndFrom(0))
+}
+
+/**
+ * Reads `"name" yEnc (1/3) size` and `[1/3] - name yEnc (1/3) size` in one pass over the subject. A single expression
+ * for either backtracks quadratically over a long run of whitespace, and a subject is as long as its poster made it.
+ */
+function subjectFile(subject: string): { name: string; size: string | undefined } | null {
+  const tailStart = subject.lastIndexOf('(')
+  if (tailStart < 0) return null
+  SUBJECT_TAIL.lastIndex = tailStart
+  const tail = SUBJECT_TAIL.exec(subject)
+  if (!tail) return null
+  const head = subject.slice(0, tailStart)
+  const name = quotedName(head) ?? bareName(head)
+  return name === null ? null : { name, size: tail[1] }
 }
 
 function nzbFile(file: unknown): NzbFile {
@@ -154,29 +245,52 @@ function nzbFile(file: unknown): NzbFile {
     bytes += size
   }
   const subject = typeof file['@_subject'] === 'string' ? file['@_subject'].trim() : ''
-  const match = subject.match(QUOTED_SUBJECT) || subject.match(BARE_SUBJECT)
-  const size = match?.[2] === undefined ? null : (safeByteSize(match[2]) ?? null)
-  return { name: match ? decodeCharacterReferences(match[1].trim()) : '', size, bytes }
+  const named = subjectFile(subject)
+  const size = named?.size === undefined ? null : (safeByteSize(named.size) ?? null)
+  return { name: named ? decodeCharacterReferences(named.name.trim()) : '', size, bytes }
 }
 
-// After XML validation, collapse only plain segment lists whose every field passes nzbFile's checks.
-// Anything more complex goes to the ordinary parser unchanged.
+const SEGMENTS_OPEN = '<segments>'
+const SEGMENTS_CLOSE = '</segments>'
+const PLAIN_SEGMENT = /\s*<segment +bytes="(\d+)" +number="(\d+)" *>[^\s<&]+<\/segment>/y
+
+function segmentsTotal(body: string): number | null {
+  let bytes = 0
+  let offset = 0
+  PLAIN_SEGMENT.lastIndex = 0
+  for (let match = PLAIN_SEGMENT.exec(body); match; match = PLAIN_SEGMENT.exec(body)) {
+    const number = Number(match[2])
+    bytes += Number(match[1])
+    if (!Number.isSafeInteger(number) || !number || !Number.isSafeInteger(bytes)) return null
+    offset = PLAIN_SEGMENT.lastIndex
+  }
+  return !offset || body.slice(offset).trim() ? null : bytes
+}
+
+/**
+ * After XML validation, collapses only plain segment lists whose every field passes nzbFile's checks. Anything more
+ * complex goes to the ordinary parser unchanged. The lists are found by index and the search ends at the first one left
+ * open: an expression reads to the end of the document from every `<segments>` that has no close after it.
+ */
 function compactSegments(xml: string): string {
   if (xml.includes('<!') || xml.includes('<?', xml.indexOf('<') + 1)) return xml
-  const segment = /\s*<segment +bytes="(\d+)" +number="(\d+)" *>[^\s<&]+<\/segment>/y
-  return xml.replace(/<segments>([\s\S]*?)<\/segments>/g, (original, body: string) => {
-    let bytes = 0
-    let offset = 0
-    segment.lastIndex = 0
-    for (let match = segment.exec(body); match; match = segment.exec(body)) {
-      const number = Number(match[2])
-      bytes += Number(match[1])
-      if (!Number.isSafeInteger(number) || !number || !Number.isSafeInteger(bytes)) return original
-      offset = segment.lastIndex
-    }
-    if (!offset || body.slice(offset).trim()) return original
-    return `<segments><segment bytes="${bytes}" number="1">total</segment></segments>`
-  })
+  const parts: string[] = []
+  let at = 0
+  for (;;) {
+    const open = xml.indexOf(SEGMENTS_OPEN, at)
+    const close = open < 0 ? -1 : xml.indexOf(SEGMENTS_CLOSE, open + SEGMENTS_OPEN.length)
+    if (close < 0) break
+    const end = close + SEGMENTS_CLOSE.length
+    const bytes = segmentsTotal(xml.slice(open + SEGMENTS_OPEN.length, close))
+    parts.push(
+      xml.slice(at, open),
+      bytes === null
+        ? xml.slice(open, end)
+        : `${SEGMENTS_OPEN}<segment bytes="${bytes}" number="1">total</segment>${SEGMENTS_CLOSE}`,
+    )
+    at = end
+  }
+  return at ? parts.join('') + xml.slice(at) : xml
 }
 
 /**
@@ -187,7 +301,7 @@ export function readNzbDocument(bytes: Uint8Array): NzbDocument {
   const value = decodeText(bytes)
   if (!value.trim()) throw new Error('NZB response was empty')
   const declaration = value.match(STANDARD_NZB_DOCTYPE)
-  if (declaration && !DOCTYPE_PREFIX.test(value.slice(0, declaration.index))) {
+  if (declaration && !isProlog(value.slice(0, declaration.index))) {
     throw new Error('NZB response was not valid XML')
   }
   const xml = declaration ? value.replace(STANDARD_NZB_DOCTYPE, '') : value

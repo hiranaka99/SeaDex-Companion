@@ -803,6 +803,42 @@ test('readNzbDocument reads nested standard NZBs and a public DTD without fetchi
   assert.deepEqual(readNzbDocument(encode(NZB_XML.replace(NZB_DOCTYPE, NZB_DOCTYPE.replaceAll('"', "'")))), read)
 })
 
+function fileOfSubject(subject: string) {
+  const escaped = subject.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+  const xml = `<nzb><file subject="${escaped}"><segments><segment bytes="5" number="1">post@test</segment></segments></file></nzb>`
+  const document = readNzbDocument(new TextEncoder().encode(xml))
+  assert.equal(document.kind, 'nzb')
+  return document.kind === 'nzb' ? document.files[0] : null
+}
+
+test('an NZB file takes its name and stated size from its subject, quoted or bare', () => {
+  for (const [subject, name, size] of [
+    ['"Show - 01.mkv" yEnc (1/3) 1234', 'Show - 01.mkv', 1234],
+    ['[1/3] - "Show - 01.mkv" yEnc (1/3) 1234', 'Show - 01.mkv', 1234],
+    ['Re: "a.mkv" and "b.mkv" (1/1)', 'b.mkv', null],
+    ['Show - 01.mkv yEnc (1/3)', 'Show - 01.mkv', null],
+    ['[2/3] - Show - 02.mkv (1/3) 77', 'Show - 02.mkv', 77],
+    ['[2/3] Show 02.mkv yEnc (1/3)', 'Show 02.mkv', null],
+    ['Show (2020) - 01.mkv yEnc (12/40) 9', 'Show (2020) - 01.mkv', 9],
+    ['Show.mkv YENC(2/3)', 'Show.mkv', null],
+    ['"unclosed yEnc (1/3)', '"unclosed', null],
+    ['[1/3] - yEnc (1/3)', 'yEnc', null],
+    ['Show.mkv yEnc (1/3) extra', '', null],
+    ['no part counter', '', null],
+  ] as const)
+    assert.deepEqual(fileOfSubject(subject), { name, size, bytes: 5 }, subject)
+})
+
+test('a subject with a very long run of whitespace is read in one pass', () => {
+  const run = ' '.repeat(1_000_000)
+  const started = performance.now()
+  assert.equal(fileOfSubject(`Show${run}01.mkv (1/3) 7`)?.name, `Show${run}01.mkv`)
+  assert.equal(fileOfSubject(`"Show.mkv" (1/3)${run}extra`)?.name, '')
+  assert.equal(fileOfSubject(`[1/3]${run}-${run}Show.mkv`)?.name, '')
+  assert.equal(fileOfSubject(`[1/3]${run}-${run}Show.mkv yEnc${run}(1/3)`)?.name, 'Show.mkv')
+  assert.ok(performance.now() - started < 10_000, 'Reading a subject takes time in proportion to its length')
+})
+
 test('plain and mixed segment lists count the same bytes and check every segment', () => {
   const segment = '<segment bytes="123" number="1">post@test</segment>'
   const read = (last: string) =>
@@ -816,6 +852,35 @@ test('plain and mixed segment lists count the same bytes and check every segment
   assert.throws(() => read(segment.replace('number="1"', 'number="0"')), /invalid segment/)
   assert.throws(() => read(segment.replace('post@test', ' ')), /invalid segment/)
   assert.deepEqual(read('<error code="500"/>'), { kind: 'error', error: { code: 500 } })
+})
+
+test('segment lists are found in one pass, also among many that never close', () => {
+  const file = '<file><segments><segment bytes="123" number="1">post@test</segment></segments></file>'
+  const opened = '<segments>'.repeat(300_000)
+  const posted = { name: '', size: null, bytes: 123 }
+  const started = performance.now()
+  assert.deepEqual(readNzbDocument(Buffer.from(`<nzb>${file}<head note="${opened}"/></nzb>`)), {
+    kind: 'nzb',
+    files: [posted],
+  })
+  assert.deepEqual(readNzbDocument(Buffer.from(`<nzb>${file}<head note="${opened}"/>${file}${file}</nzb>`)), {
+    kind: 'nzb',
+    files: [posted, posted, posted],
+  })
+  assert.ok(performance.now() - started < 10_000, 'Reading an NZB takes time in proportion to its length')
+})
+
+test('comments before the DOCTYPE are read one by one, also when something else follows them', () => {
+  const withProlog = (prolog: string) => new TextEncoder().encode(NZB_XML.replace(NZB_DOCTYPE, prolog + NZB_DOCTYPE))
+  assert.deepEqual(readNzbDocument(withProlog('<!-- one -->\n<!--two--><!---->\n')), {
+    kind: 'nzb',
+    files: [{ name: '', size: null, bytes: 1000 }],
+  })
+  const comments = '<!--a-->'.repeat(100_000)
+  const started = performance.now()
+  for (const prolog of [`${comments}x`, `${comments}<!--open`, `${comments}<?xml version="1.0"`, '<!-->'])
+    assert.throws(() => readNzbDocument(withProlog(prolog)), /not valid XML/, prolog.slice(-20))
+  assert.ok(performance.now() - started < 10_000, 'Checking a prolog takes time in proportion to its length')
 })
 
 test('readNzbDocument reads an error document by its code only where the error check ever looked', () => {

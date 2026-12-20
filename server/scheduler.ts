@@ -73,9 +73,8 @@ export function startScheduler(): NodeJS.Timeout {
   return setInterval(() => {
     void (async () => {
       try {
-        const config = readOnlyConfig()
-        void importFollowTimer().run(config)
-        await scanCoordinator().runDue(config, runScan)
+        void importFollowTimer().run(readOnlyConfig())
+        await scanCoordinator().runDue(readOnlyConfig, runScan)
       } catch (error) {
         log('ERROR', `Scheduler error: ${errorMessage(error)}`)
       }

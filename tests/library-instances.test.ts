@@ -694,6 +694,23 @@ test('an additional instance reads the titles a scoped scan names one by one too
   }
 })
 
+test('a scoped scan naming only an instance no longer in the settings keeps every saved result', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  const routes = { ...sonarrRoutes('sonarr', [series(10, 'Primary Anime')]), ...radarrRoutes('radarr', [movie(20)]) }
+  const config = radarr(sonarr())
+  try {
+    await scopedScan(routes, config, {})
+    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
+    const calls = await scopedScan(routes, config, { sonarrIds: [], radarrIds: [], instances: { uhd4k: [11] } })
+    assert.deepEqual(calls, [], 'No instance in the settings is read')
+    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
 function serveArrOverlap(routes: Record<string, unknown>, calls: string[], overlapped: Set<string>) {
   const serve = serveArr(routes, calls)
   const active = new Map<string, number>()

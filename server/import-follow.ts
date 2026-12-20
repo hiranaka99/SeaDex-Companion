@@ -220,7 +220,7 @@ export function importsToFollow(now = Date.now()): boolean {
   return downloadRecords().some(record => {
     const tracking = record.import
     if (!tracking || record.state !== 'accepted') return false
-    if (tracking.state === 'waiting') return elapsed(now, record.added_at) < WAITING_WINDOW_MS
+    if (tracking.state === 'waiting') return elapsed(now, tracking.since) < WAITING_WINDOW_MS
     if (tracking.state === 'pending' || tracking.state === 'blocked')
       return elapsed(now, tracking.completed_at || tracking.since) < QUEUE_WINDOW_MS + FOLLOW_SLACK_MS
     return (

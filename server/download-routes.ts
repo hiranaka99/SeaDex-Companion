@@ -3,7 +3,7 @@ import { currentGeneration } from './config-generation.js'
 import { downloadClients } from './download-clients.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadSpace } from './download-space.js'
-import { consumePlan, type StoredPlan } from './download-plans.js'
+import { consumePlan, planKind, type StoredPlan } from './download-plans.js'
 import { buildDownloadPlan, parseSelections } from './download-preflight.js'
 import { cancelRecords, controlRecord, listCancelable, progressSnapshot } from './download-progress.js'
 import { acceptDownloadPlan, receiptFromJob, type AcknowledgeFlags } from './download-submit.js'
@@ -30,12 +30,13 @@ const WRONG_ROUTE: Record<ReviewKind, string> = {
 function readPlan(body: JsonObject, kind: ReviewKind): StoredPlan {
   const planId = typeof body.plan_id === 'string' ? body.plan_id.trim() : ''
   if (!planId) throw new HttpError(400, 'A review plan_id is required', { ok: false })
+  const stored = planKind(planId)
+  if (stored && stored !== kind) throw new HttpError(400, WRONG_ROUTE[stored], { ok: false })
   const plan = consumePlan(planId)
   if (!plan)
     throw new HttpError(410, 'This review has expired or was already used. Re-run the review before submitting.', {
       ok: false,
     })
-  if (plan.kind !== kind) throw new HttpError(400, WRONG_ROUTE[plan.kind], { ok: false })
   return plan
 }
 
