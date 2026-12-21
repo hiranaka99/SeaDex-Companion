@@ -32,11 +32,11 @@
     "concurrently": "^10.1.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "prettier": "3.10.2",
-    "tsx": "^4.23.15",
-    "typescript": "7.0.2"
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "prettier": "3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "7.1.2"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
