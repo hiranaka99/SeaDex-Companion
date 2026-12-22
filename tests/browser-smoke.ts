@@ -245,6 +245,7 @@ let configFailure = false
 let configReadsHeld: (Promise<void> | null)[] = []
 let logFailure = false
 let saveDelay = 0
+let saveHeld: Promise<void> | null = null
 let progressMode: ProgressMode = 'downloading'
 let controlGate: Promise<void> | null = null
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
@@ -759,6 +760,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         if (req.method === 'POST') {
           const update = body as ConfigUpdate
           await new Promise(resolve => setTimeout(resolve, saveDelay))
+          await saveHeld
           saved.push(update)
           try {
             saveFixtureConfig(update)
@@ -4929,6 +4931,7 @@ try {
     const configBeforeSaves = config
     const allSaved = `document.body.textContent.includes('All configuration changes saved')`
     const unsaved = `document.body.textContent.includes('Unsaved changes')`
+    const saving = `document.body.textContent.includes('Saving…')`
     const openSavedConfig = async (settings: ConfigUpdate = {}) => {
       config = configBeforeSaves
       saveFixtureConfig(settings)
@@ -5024,6 +5027,23 @@ try {
     assert.deepEqual(
       storedConfig.arr_instances.map(({ name, url, key }) => [name, url, key]),
       [['Sonarr 4K', 'http://sonarr-4k.local', 'entered again']],
+    )
+
+    await removeTestedInstance()
+    const save = Promise.withResolvers<void>()
+    saveHeld = save.promise
+    await click('Save configuration')
+    await wait(saving)
+    await click('Undo')
+    save.resolve()
+    saveHeld = null
+    await wait(`!${saving}`)
+    assert.deepEqual(storedConfig.arr_instances, [])
+    await wait(`document.querySelector('#instance-aaaa1111') && ${unsaved}`)
+    assert.deepEqual(
+      await instanceCard(),
+      { badge: 'Not configured', key: 'Enter the Sonarr API key' },
+      'Undoing a removal while it is being saved brings the instance back once the save is through',
     )
 
     const tagSwitch = `document.querySelector('[aria-labelledby="arr-status-tags-label"]')`
