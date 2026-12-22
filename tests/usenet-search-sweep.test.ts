@@ -18,7 +18,7 @@ import { countRecordCopies } from './support/record-copies.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { SWEEP_CONCURRENCY, usenetPrefetchProgress, usenetSearchStatus } from '../server/usenet-prefetch.js'
-import { SEARCH_PACING, searchSource } from '../server/usenet-search.js'
+import { SEARCH_PACING, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import type { ProwlarrSearchStatus } from '../shared/contracts.js'
@@ -30,7 +30,9 @@ const KEY = 'prowlarr-key-sweep-7a3b'
 const FINGERPRINT = prowlarrFingerprint({ baseUrl: PROWLARR, apiKey: KEY })
 const GEEK = { id: 2, name: 'Geek', protocol: 'usenet', privacy: 'private', enable: true }
 const NZB_SITE = { id: 9, name: 'Torrents', protocol: 'torrent', privacy: 'private', enable: true }
+const SLUG = { ...GEEK, id: 5, name: 'Slug' }
 const HOUR = 60 * 60_000
+const DAY = 24 * HOUR
 const SIZES = [1_512_345_678, 1_398_765_432]
 const TOTAL = SIZES.reduce((sum, size) => sum + size, 0)
 const LEDGER_FILE = join(DATA_DIR, 'owned_downloads.json')
@@ -132,7 +134,8 @@ interface Fake {
   hold?: Promise<void>
   tosho: (hash: string) => Response
   latencyMs?: (indexerId: number) => number
-  asked: { indexer: number; at: number }[]
+  refuses?: number
+  asked: { indexer: number; at: number; query: string }[]
 }
 
 let usenet: TestUsenetRuntime
@@ -155,10 +158,12 @@ function setup(t: TestContext, overrides: Partial<Fake> = {}, options: UsenetRun
     if (url.pathname === '/api/v1/indexer') return Response.json(fake.indexers)
     const search = url.pathname.match(/^\/(\d+)\/api$/)
     if (search) {
-      fake.asked.push({ indexer: Number(search[1]), at: Date.now() })
+      fake.asked.push({ indexer: Number(search[1]), at: Date.now(), query: url.searchParams.get('q') ?? '' })
       await fake.hold
       const latency = fake.latencyMs?.(Number(search[1])) ?? 0
       if (latency) await new Promise(resolve => setTimeout(resolve, latency))
+      if (fake.refuses === Number(search[1]))
+        return new Response('<error code="100" description="Incorrect user credentials"/>')
       return feed(Number(search[1]), url.searchParams.get('q') ?? '', fake.found)
     }
     throw new Error(`unexpected request: ${url.pathname}`)
@@ -193,6 +198,38 @@ async function summaryStored(): Promise<void> {
     await nextTurn()
   }
 }
+
+const FIRST_DAY = Date.UTC(2026, 0, 1, 12)
+
+/** Sweeps once a day from `FIRST_DAY`; `before` runs ahead of each day's sweep. */
+async function sweepDaily(
+  t: TestContext,
+  results: ResultItem[],
+  days: number,
+  before: (day: number) => void = () => {},
+): Promise<void> {
+  let now = FIRST_DAY
+  t.mock.method(Date, 'now', () => now)
+  const settings = config()
+  const sources = results.flatMap(result => result.releases ?? []).flatMap(release => release.private_sources ?? [])
+  for (let day = 0; day <= days; day++) {
+    now = FIRST_DAY + day * DAY
+    before(day)
+    const due = sources.some(source => searchSnapshot(settings, source.id).stale)
+    sweepResults(settings, results, 'test')
+    const finished = new Date(now).toISOString()
+    if (due) await until(() => usenet.runtime.searchStore.summary()?.finished_at === finished)
+    else for (let turn = 0; turn < 10; turn++) await nextTurn()
+  }
+}
+
+const daysAsked = (fake: Fake, indexer: { id: number }) => [
+  ...new Set(fake.asked.filter(call => call.indexer === indexer.id).map(call => (call.at - FIRST_DAY) / DAY)),
+]
+
+const askedTags = (fake: Fake) =>
+  [...new Set(fake.asked.map(call => `${TAGS.find(tag => call.query.includes(tag))} ${call.indexer}`))].sort()
+const storedSearch = (tag: string) => usenet.runtime.searchStore.get(FINGERPRINT, show(tag).id)!
 
 function gate() {
   const { promise, resolve } = Promise.withResolvers<void>()
@@ -438,6 +475,154 @@ test('the sweep stops at the search limit, counts the rest as deferred, and goes
   await until(() => usenet.runtime.searchStore.summary()?.searched === 2)
   assert.deepEqual(searchedTags(fake, tags), tags)
   assert.equal(usenet.runtime.searchStore.summary()?.deferred, 0)
+})
+
+test('with one indexer failing for good, the working one keeps its schedule and finds a release posted later', async t => {
+  const fake = setup(t, { indexers: [GEEK, SLUG], refuses: SLUG.id })
+  await sweepDaily(t, [privateRow('Alpha')], 4, day => {
+    if (day === 2) fake.found.add('Alpha')
+  })
+  assert.deepEqual(daysAsked(fake, GEEK), [0, 1, 4])
+  const { availability } = searchSnapshot(config(), show('Alpha').id)
+  assert.equal(availability.state, 'unverified')
+  assert.deepEqual(
+    availability.candidates?.map(candidate => candidate.indexer),
+    ['Geek'],
+  )
+})
+
+test('a failing indexer is retried once a sweep and named, while the working one goes to 30 days', async t => {
+  const fake = setup(t, { indexers: [GEEK, SLUG], refuses: SLUG.id })
+  await sweepDaily(t, [privateRow('Alpha')], 75)
+  assert.deepEqual(daysAsked(fake, GEEK), [0, 1, 4, 11, 41, 71])
+  assert.equal(fake.asked.filter(call => call.indexer === SLUG.id).length, 76, 'one request a day')
+  const { availability } = searchSnapshot(config(), show('Alpha').id)
+  assert.equal(availability.state, 'lookup_failed')
+  assert.match(availability.error ?? '', /^Slug refused its API key/)
+  assert.equal(storedSearch('Alpha').negative_streak, undefined, 'Slug never answered')
+})
+
+test('indexers that all answer are searched together after 1, 3, 7 and then every 30 days', async t => {
+  const fake = setup(t, { indexers: [GEEK, SLUG] })
+  await sweepDaily(t, [privateRow('Alpha')], 75)
+  for (const indexer of [GEEK, SLUG]) assert.deepEqual(daysAsked(fake, indexer), [0, 1, 4, 11, 41, 71])
+  assert.equal(storedSearch('Alpha').negative_streak, 6)
+})
+
+const LIMITED_GEEK = { ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 8 }] }
+
+/** Other releases take the background searches Geek may get; what they spend still counts a day later. */
+function spendGeek(): void {
+  for (let search = 0; search < 4; search++) usenet.runtime.searchStore.countSearch(FINGERPRINT, GEEK.id)
+}
+
+test('an indexer skipped for its daily limit stays due and is asked at the first sweep its limit allows', async t => {
+  const fake = setup(t, { indexers: [LIMITED_GEEK, SLUG] })
+  const streaks = new Map<number, number | undefined>()
+  await sweepDaily(t, [privateRow('Alpha')], 50, day => {
+    if (day) streaks.set(day - 1, storedSearch('Alpha').negative_streak)
+    if ([1, 2, 3, 41, 42, 43].includes(day)) spendGeek()
+  })
+  assert.deepEqual(daysAsked(fake, GEEK), [0, 5, 8, 11, 45])
+  assert.deepEqual(daysAsked(fake, SLUG), [0, 1, 4, 11, 41])
+  assert.deepEqual(
+    [0, 1, 4, 5, 8, 11, 41, 45].map(day => streaks.get(day)),
+    [1, 1, 1, 2, 3, 4, 4, 5],
+    'the run of absences grows once both have answered',
+  )
+})
+
+test('an indexer skipped while another found a post is still asked once its limit allows', async t => {
+  const fake = setup(t, { indexers: [LIMITED_GEEK, SLUG] })
+  await sweepDaily(t, [privateRow('Alpha')], 9, day => {
+    if (day !== 1) return
+    spendGeek()
+    fake.found.add('Alpha')
+  })
+  assert.deepEqual(daysAsked(fake, GEEK), [0, 3, 8])
+  assert.deepEqual(daysAsked(fake, SLUG), [0, 1, 8])
+})
+
+test('an indexer skipped from the first search on starts its run of absences when it answers', async t => {
+  const fake = setup(t, { indexers: [LIMITED_GEEK, SLUG] })
+  const streaks: (number | undefined)[] = []
+  await sweepDaily(t, [privateRow('Alpha')], 6, day => {
+    if (day) streaks.push(storedSearch('Alpha').negative_streak)
+    if (day <= 3) spendGeek()
+  })
+  assert.deepEqual(daysAsked(fake, GEEK), [5, 6])
+  assert.deepEqual(daysAsked(fake, SLUG), [0, 1, 4])
+  assert.deepEqual(streaks, [undefined, undefined, undefined, undefined, undefined, 1])
+})
+
+test('searches stored by 3.5.3 keep their results and their time, and only held-back indexers are asked at once', async t => {
+  const at = (day: number) => FIRST_DAY + day * DAY
+  const stored = (tag: string, searched: number, overrides: object) => ({
+    source_id: show(tag).id,
+    fingerprint: FINGERPRINT,
+    searched_at: at(searched),
+    last_attempt_at: at(searched),
+    retry_at: 0,
+    indexers: [GEEK, SLUG].map(({ id, name }) => ({ id, name, answered: true, at: at(searched) })),
+    candidates: [],
+    ...overrides,
+  })
+  const candidate = {
+    entry_id: `2-${'a'.repeat(20)}`,
+    indexer_id: 2,
+    indexer: 'Geek',
+    title: '[Vault] Beta (BD 1080p)',
+    size: TOTAL,
+    download: { link: 'link-a', file: 'Beta' },
+  }
+  const answered = { id: 2, name: 'Geek', answered: true }
+  const records = [
+    stored('Alpha', -2, { negative_streak: 3 }),
+    stored('Beta', -3, { candidates: [candidate] }),
+    stored('Gamma', -20, {
+      last_attempt_at: at(-1),
+      retry_at: at(-1) + 60_000,
+      indexers: [
+        { ...answered, at: at(-20) },
+        { id: 5, name: 'Slug', answered: false, at: at(-1) },
+      ],
+    }),
+    stored('Delta', -1, {
+      negative_streak: 4,
+      indexers: [
+        { ...answered, at: at(-12) },
+        { id: 5, name: 'Slug', answered: true, at: at(-1) },
+      ],
+    }),
+  ]
+  const fake = setup(t, { indexers: [GEEK, SLUG] })
+  fs.writeFileSync(usenet.paths.search, JSON.stringify({ version: 1, records, usage: [] }))
+  usenet.restart()
+
+  const asked: string[][] = []
+  await sweepDaily(
+    t,
+    TAGS.map(tag => privateRow(tag)),
+    5,
+    day => {
+      if (day) asked.push(askedTags(fake))
+      fake.asked.length = 0
+      if (!day)
+        assert.deepEqual(
+          searchSnapshot(config(), show('Beta').id).availability.candidates?.map(({ title }) => title),
+          [candidate.title],
+        )
+    },
+  )
+  asked.push(askedTags(fake))
+  assert.deepEqual(asked, [
+    ['Delta 2', 'Gamma 2', 'Gamma 5'],
+    ['Gamma 5'],
+    [],
+    ['Gamma 2', 'Gamma 5'],
+    ['Beta 2', 'Beta 5'],
+    ['Alpha 2', 'Alpha 5'],
+  ])
 })
 
 test('a superseded sweep stops reporting progress, searches nothing more and writes no summary', async t => {

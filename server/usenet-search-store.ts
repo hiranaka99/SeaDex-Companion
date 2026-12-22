@@ -23,6 +23,8 @@ export interface SearchedIndexer {
   name: string
   answered: boolean
   at: number
+  retry_at?: number
+  absences?: number
 }
 
 export interface StoredCheck {
@@ -68,6 +70,7 @@ export type Peeked<T> = T extends object ? { readonly [K in keyof T]: Peeked<T[K
 
 export type PeekedRecord = Peeked<SearchRecord>
 export type PeekedCandidate = Peeked<StoredCandidate>
+export type PeekedIndexer = Peeked<SearchedIndexer>
 
 export type UsageKind = 'search' | 'fetch'
 
@@ -285,7 +288,14 @@ function storedIndexer(value: unknown): SearchedIndexer | undefined {
     !whole(value.at)
   )
     return undefined
-  return { id: value.id, name: safeText(value.name, NAME_LIMIT), answered: value.answered, at: value.at }
+  return {
+    id: value.id,
+    name: safeText(value.name, NAME_LIMIT),
+    answered: value.answered,
+    at: value.at,
+    ...(whole(value.retry_at) ? { retry_at: value.retry_at } : {}),
+    ...(whole(value.absences) ? { absences: value.absences } : {}),
+  }
 }
 
 function storedRecord(value: unknown, dropped: Dropped): SearchRecord | undefined {

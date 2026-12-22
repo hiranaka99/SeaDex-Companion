@@ -59,6 +59,19 @@ test('calendar schedules skip nonexistent times and never repeat a DST occurrenc
   assert.equal(next('2026-10-25T00:45:00Z'), '2026-10-26T01:30:00.000Z')
 })
 
+test('a weekly time the clocks skip next comes the Sunday after they go forward', () => {
+  const berlin = { mode: 'weekly' }
+  const newYork = { mode: 'weekly', timezone: 'America/New_York' }
+  assert.equal(next('2027-03-21T01:29:00Z', berlin), '2027-03-21T01:30:00.000Z')
+  assert.equal(next('2027-03-21T01:30:00Z', berlin), '2027-04-04T00:30:00.000Z')
+  assert.equal(next('2027-03-24T12:00:00Z', berlin), '2027-04-04T00:30:00.000Z')
+  assert.equal(next('2027-04-04T00:30:00Z', berlin), '2027-04-11T00:30:00.000Z')
+  assert.equal(next('2027-03-07T07:29:00Z', newYork), '2027-03-07T07:30:00.000Z')
+  assert.equal(next('2027-03-07T07:30:00Z', newYork), '2027-03-21T06:30:00.000Z')
+  assert.equal(next('2027-03-10T12:00:00Z', newYork), '2027-03-21T06:30:00.000Z')
+  assert.equal(next('2027-03-21T06:30:00Z', newYork), '2027-03-28T06:30:00.000Z')
+})
+
 test('weekly and fractional timezone schedules use local calendar dates', () => {
   assert.equal(
     next('2026-10-02T15:00:00Z', { mode: 'weekly', weekdays: [1], times: ['03:00'] }),
