@@ -309,16 +309,19 @@ export async function qbEnableTorrentFiles(config: Config, hash: string, paths: 
     const chosen = wanted.size ? indexed.filter(({ path }) => matches(path)) : indexed
     if (wanted.size && !chosen.length) throw new Error('The files to add could not be matched in qBittorrent')
     const off = chosen.filter(({ file }) => Number(file.priority ?? 0) === 0)
-    if (off.length)
-      await qbPostWithFallback(
-        config,
-        ['/api/v2/torrents/filePrio'],
-        new URLSearchParams({
-          hash: id,
-          id: off.map(({ file, index }) => String(file.index ?? index)).join('|'),
-          priority: '1',
-        }),
-      )
+    if (off.length) {
+      const ids = off.map(({ file, index }) => String(file.index ?? index)).join('|')
+      const switchFiles = (priority: '0' | '1') =>
+        qbPostWithFallback(config, ['/api/v2/torrents/filePrio'], new URLSearchParams({ hash: id, id: ids, priority }))
+      await switchFiles('1')
+      try {
+        await qbSetTorrentState(config, 'start', new URLSearchParams({ hashes: id }))
+      } catch (error) {
+        // A retry starts the torrent only when it switches files on, so it must find these off.
+        await switchFiles('0').catch(() => undefined)
+        throw error
+      }
+    }
     invalidateQbCache(config)
   })
 }

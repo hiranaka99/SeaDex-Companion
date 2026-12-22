@@ -33,12 +33,18 @@ interface Call {
   url: URL
   headers: Headers
   redirect?: RequestRedirect
+  signal?: AbortSignal | null
 }
 
 function recorder(respond: (call: Call) => Response | Promise<Response>) {
   const calls: Call[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
-    const call: Call = { url: new URL(String(input)), headers: new Headers(init?.headers), redirect: init?.redirect }
+    const call: Call = {
+      url: new URL(String(input)),
+      headers: new Headers(init?.headers),
+      redirect: init?.redirect,
+      signal: init?.signal,
+    }
     calls.push(call)
     return await respond(call)
   }
@@ -638,6 +644,40 @@ test('a cancelled scan leaves a shared indexer read without stopping its origina
     [1],
   )
   assert.equal(indexerReads(calls), 1)
+})
+
+test('an indexer list read is cancelled once everyone waiting for it has left, and the next read asks again', async t => {
+  const pending: ReturnType<typeof held>[] = []
+  const { calls, fetchImpl } = recorder(() => {
+    const next = held()
+    pending.push(next)
+    return next.answer
+  })
+  testUsenetRuntime(t, { fetch: fetchImpl })
+  const readers = [new AbortController(), new AbortController()]
+  const reads = readers.map(({ signal }) => prowlarrIndexers({ ...SETTINGS, signal }, undefined, true))
+  readers[0].abort()
+  await assert.rejects(reads[0], { name: 'AbortError' })
+  assert.equal(calls[0].signal?.aborted, false, 'someone still waits for the read')
+  readers[1].abort()
+  await assert.rejects(reads[1], { name: 'AbortError' })
+  assert.equal(calls[0].signal?.aborted, true)
+
+  const again = prowlarrIndexers(SETTINGS)
+  await nextTurn()
+  assert.equal(indexerReads(calls), 2)
+  pending[1].release(Response.json([indexerResource(2)]))
+  assert.deepEqual(
+    (await again).map(indexer => indexer.id),
+    [2],
+  )
+})
+
+test('a caller that has already cancelled starts no indexer list read', async t => {
+  const { calls, fetchImpl } = recorder(() => Response.json([indexerResource(1)]))
+  testUsenetRuntime(t, { fetch: fetchImpl })
+  await assert.rejects(prowlarrIndexers({ ...SETTINGS, signal: AbortSignal.abort() }), { name: 'AbortError' })
+  assert.equal(indexerReads(calls), 0)
 })
 
 test('A failed indexer list read reaches every caller waiting on it, and the next read asks again', async t => {
