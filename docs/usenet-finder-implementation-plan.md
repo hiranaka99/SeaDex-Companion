@@ -33,6 +33,7 @@ Decisions 3 to 6 in section 2 were built as recommended and are still awaiting t
 - **(d) `invalid_response` on an NZB fetch is the candidate's fault (section 9, step 3).** Whoever reported it, Prowlarr or the indexer, a body that is no usable NZB marks only that candidate, which is not fetched again for 7 days, and the walk continues with the next candidate from the same indexer. Other indexer-scope failures stop fetching from that indexer as planned; other Prowlarr-scope failures end the walk.
 - **(e) Other differences found in the code:**
   - The freshness table (section 8) has an extra row: a candidate whose fetch failed and may not be retried yet makes the source `lookup_failed`, fresh for 7 days like other candidate states; at its retry time the candidate counts as unchecked again.
+  - Freshness is judged per indexer instead of per record: each has its own time of last answer, retry time and run of absences. See [maintainability.md](maintainability.md#usenet-finder-through-prowlarr).
   - The early stop ignores a strong candidate that is already graded or rejected.
   - Without a release group the ladder is up to three sized title queries; without a title it is the sized group alone.
   - A verify after a search that was not explicit runs only while the source is `unverified`. A source with graded, unproven candidates is checked further only by **Search again**, which also verifies a `no_match` or `lookup_failed` source.
