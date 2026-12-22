@@ -412,7 +412,7 @@ test('a refresh bypasses a wedged in-flight lookup instead of inheriting its han
     const state = await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH, true)
     assert.equal(state.state, 'available')
     assert.equal(state.provider, 'animetosho')
-    assert.equal((await wedged).state, 'lookup_failed')
+    assert.equal((await wedged).state, 'available', 'whoever waited for the replaced lookup gets the refreshed answer')
     stalled.resolve(new Response('nope', { status: 404 }))
     await nextTurn()
     assert.equal((await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH)).state, 'available')

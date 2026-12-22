@@ -63,6 +63,7 @@ describe('qBittorrent torrent controls', () => {
     assert.equal(qbPhase('stoppedDL', 0.5), 'paused')
     assert.equal(qbPhase('uploading', 1), 'seeding')
     assert.equal(qbPhase('checkingDL', 0.5), 'verifying')
+    assert.equal(qbPhase('checkingResumeData', 0), 'verifying')
     assert.equal(qbPhase('missingFiles', 0.5), 'error')
     assert.equal(qbPhase('forcedDL', 0.5), 'downloading')
     assert.equal(qbPhase('queuedDL', 0.5), 'queued')
