@@ -107,7 +107,7 @@ _Avoid_: upgradable (when wanted parts are meant)
 The episodes a release covers, the ones held in the library, the ones it leads and the ones a download would fetch. A release that already settles its own stretch may still be a choice for other wanted episodes. A selection is inseparable when its files cannot be isolated without including other episodes.
 
 **Wanted part**:
-A part of a season with an upgrade available where neither the season nor the part is ignored, the part is unsettled and at least one offered release is still unowned. Bulk download, notifications and upgrade tags use wanted parts. Each target contributes only its unsettled episodes. A partial selection requires a torrent with files that can be selected separately.
+A part of a season with an upgrade available where neither the season nor the part is ignored, the part is unsettled and at least one offered release is still unowned. Bulk download, notifications and upgrade tags use wanted parts; a notification also reports a season that lost its best release where none is offered in its place. Each target contributes only its unsettled episodes. A partial selection requires a torrent with files that can be selected separately.
 _Avoid_: upgrade part, upgradable part
 
 **Season status**:
