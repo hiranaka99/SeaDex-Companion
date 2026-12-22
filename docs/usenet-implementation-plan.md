@@ -620,7 +620,7 @@ Implemented. SeaDex withholds the info hash of a torrent on a private tracker (i
 
 *(Amended by the [Usenet finder plan](usenet-finder-implementation-plan.md): the table below now holds for private torrent lookups only. Usenet search results, checks and fetched NZBs persist in `DATA_DIR/usenet_search.json` and `DATA_DIR/nzb_store/` with the freshness rules in section 8 of that plan and in [maintainability.md](maintainability.md#usenet-finder-through-prowlarr), and a change of the Prowlarr URL or key drops those of the previous connection. The Usenet rows of the table and the restart sentence below it no longer apply.)*
 
-Observations live in memory only and are keyed by a credential-free Prowlarr fingerprint plus the source identity. Changing any Prowlarr setting clears them.
+Observations live in memory only and are keyed by a credential-free Prowlarr fingerprint plus the source identity, the tracker and the torrent page. Changing any Prowlarr setting clears them.
 
 | Observation | Kept for |
 | --- | --- |

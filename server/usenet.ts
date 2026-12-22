@@ -41,6 +41,14 @@ export const FILE_NAME_LIMIT = 200
 const BACKGROUND_ATTEMPTS = 3
 export const HASH_LOOKUP_PACING: Readonly<LookupPacing> = DEFAULT_PACING
 
+const connectionFingerprints = (config: Config) =>
+  Object.fromEntries(
+    USENET_PROVIDER_IDS.map(provider => [
+      provider,
+      providerFingerprint(provider, USENET_PROVIDERS[provider].connection(config)),
+    ]),
+  ) as Record<UsenetProvider, string>
+
 export class HashLookupParts {
   readonly scheduler: LookupScheduler
   readonly cache: PersistentUsenetCache
@@ -60,16 +68,14 @@ export class HashLookupParts {
       this.scheduler.describe(provider, { label: USENET_PROVIDERS[provider].label })
   }
 
-  invalidate(config: Config): void {
+  invalidate(previous: Config | undefined, config: Config): void {
     this.epoch.invalidate()
-    this.cache.retainCompatible(
-      Object.fromEntries(
-        USENET_PROVIDER_IDS.map(provider => [
-          provider,
-          providerFingerprint(provider, USENET_PROVIDERS[provider].connection(config)),
-        ]),
-      ) as Record<UsenetProvider, string>,
-    )
+    const fingerprints = connectionFingerprints(config)
+    this.cache.retainCompatible(fingerprints)
+    const before = previous && connectionFingerprints(previous)
+    for (const provider of USENET_PROVIDER_IDS)
+      if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider])
+        this.scheduler.reset(provider)
   }
 
   flush(): boolean {

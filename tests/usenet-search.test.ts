@@ -1560,7 +1560,7 @@ test('a check an older grader made is graded again from its kept NZB, without a 
   const found = await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
   assert.equal(found.availability.proof, 'near_exact')
   const fresh = record()!.candidates[0].check!
-  assert.equal(fresh.grader, 2)
+  assert.equal(fresh.grader, 3)
 
   const stored = record()!
   const old: StoredCheck = { ...fresh, proof: 'probable', names_matched: 0 }
@@ -1581,6 +1581,21 @@ test('a check an older grader made is graded again from its kept NZB, without a 
 
   usenet.restart()
   assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'near_exact')
+})
+
+test('a stored NZB that writes quotation marks as numbers is graded again after the update', async t => {
+  const numbered = new TextEncoder().encode(new TextDecoder().decode(EXACT_NZB).replaceAll('&quot;', '&#34;'))
+  const fake = setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(numbered) })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  const stored = record()!
+  stored.candidates[0].check = { ...stored.candidates[0].check!, proof: 'probable', names_matched: 0, grader: 2 }
+  usenet.runtime.searchStore.put(stored, { durable: true })
+  usenet.restart()
+  fake.calls.length = 0
+
+  regradeSource(config(), SOURCE)
+  assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'exact')
+  assert.equal(fake.calls.length, 0)
 })
 
 test('an evicted NZB is fetched again for a submission and sent only when it is still the checked post', async t => {

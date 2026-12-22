@@ -4,6 +4,7 @@
 import type { Config, PrivateSource } from './types.js'
 import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import { errorMessage } from '../shared/errors.js'
+import { trackerKey } from '../shared/send-routes.js'
 import { log } from './logging.js'
 import {
   ProwlarrError,
@@ -121,7 +122,8 @@ export class PrivateTorrentCache {
   }
 }
 
-const sourceKey = (settings: ProwlarrSettings, id: string) => `${prowlarrFingerprint(settings)}\u0000${id}`
+const lookupKey = (settings: ProwlarrSettings, source: PrivateSource, tracker: string) =>
+  [prowlarrFingerprint(settings), source.id, trackerKey(tracker), source.page ?? ''].join('\u0000')
 
 function failed(error: unknown): Failure {
   if (error instanceof ProwlarrError) return { kind: 'failed', code: error.code, message: error.message }
@@ -227,7 +229,7 @@ export async function resolvePrivateTorrent(
 ): Promise<PrivateTorrentLookup> {
   const settings = privateSearchSettings(config)
   if (!settings) return { kind: 'unconfigured', reason: 'Prowlarr is not set up.' }
-  const key = sourceKey(settings, source.id)
+  const key = lookupKey(settings, source, context.tracker)
   const current = usenetParts().privateSources
   if (!refresh) {
     const hit = current.torrents.get(key)

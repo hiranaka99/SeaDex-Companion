@@ -1270,6 +1270,42 @@ test("with a torrent ID, a private-tracker release's titles are searched in turn
   }
 })
 
+test('two trackers that list the same files are each asked, and each answer is kept for its own torrent page', async () => {
+  const state: FakeState = {
+    calls: [],
+    indexers: [...INDEXERS, { id: 5, name: 'BeyondHD', protocol: 'torrent', privacy: 'private', enable: true }],
+    torrentResults: () => [],
+  }
+  const restore = install(state)
+  const asked = () =>
+    state.calls
+      .filter(call => call.includes('/api/v1/search'))
+      .map(call => new URL(call.replace('GET ', '')).searchParams.getAll('indexerIds').join(','))
+  const lookup = async (tracker: string, page: string) => {
+    const found = await resolvePrivateTorrent(
+      prowlarrConfig(),
+      { ...source, page },
+      { titles: ['Show'], releaseGroup: 'Vault', tracker },
+    )
+    return found.kind === 'no_match' ? found.reason : found.kind
+  }
+  const beyondHd = 'https://beyond-hd.me/torrents/show.77'
+  const answers = [
+    "Prowlarr found no AB torrent of this release's size.",
+    "Prowlarr found no BeyondHD torrent of this release's size.",
+  ]
+  try {
+    assert.deepEqual(await Promise.all([lookup('AB', source.page), lookup('BeyondHD', beyondHd)]), answers)
+    assert.deepEqual(asked().sort(), ['1', '5'])
+    assert.deepEqual([await lookup('AB', source.page), await lookup('BeyondHD', beyondHd)], answers)
+    assert.equal(asked().length, 2, 'the same tracker and torrent page is answered from the cache')
+    await lookup('AB', 'https://animebytes.tv/torrents.php?id=3140&torrentid=951509')
+    assert.deepEqual(asked().slice(2), ['1'], 'another torrent page on the same tracker is asked')
+  } finally {
+    restore()
+  }
+})
+
 test('up to four private-tracker lookups search at once', async () => {
   const held = heldSearches()
   const state: FakeState = { calls: [], searchGate: query => held.gate(query), torrentResults: () => [] }
