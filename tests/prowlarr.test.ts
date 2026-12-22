@@ -124,6 +124,7 @@ interface FakeState {
   calls: string[]
   indexers?: unknown[]
   torrentResults?: (query: string) => unknown[]
+  indexerGate?: (signal: AbortSignal) => Promise<void>
   searchGate?: (query: string) => Promise<void>
   usenetResults?: () => unknown[]
   torrents?: Record<string, Buffer>
@@ -187,7 +188,10 @@ function fakeProwlarr(state: FakeState): typeof fetch {
       if (headers.get('x-api-key') !== KEY) return new Response('unauthorized', { status: 401 })
       const pathname = url.pathname.replace(/^\/prowlarr(?=\/)/, '')
       if (pathname === '/api/v1/system/status') return Response.json({ appName: 'Prowlarr', version: '1.30.2' })
-      if (pathname === '/api/v1/indexer') return Response.json(state.indexers ?? INDEXERS)
+      if (pathname === '/api/v1/indexer') {
+        await state.indexerGate?.(init!.signal!)
+        return Response.json(state.indexers ?? INDEXERS)
+      }
       if (pathname === '/api/v1/search') {
         const query = url.searchParams.get('query') || ''
         await state.searchGate?.(query)
@@ -1323,4 +1327,42 @@ test('found private torrents are dropped once they expire when no other lookup f
   assert.deepEqual([...cache.torrents.keys()], ['match'])
   t.mock.timers.tick(1)
   assert.deepEqual([...cache.torrents.keys()], [])
+})
+
+test('cancelling a scan leaves a search and a private-tracker lookup waiting for its indexer list to finish', async () => {
+  const real = torrentFile()
+  const list = Promise.withResolvers<void>()
+  const state: FakeState = {
+    calls: [],
+    indexerGate: signal => {
+      signal.addEventListener('abort', () => list.reject(signal.reason))
+      return list.promise
+    },
+    torrents: { real: real.bytes },
+    torrentResults: () => [result({ guid: 'real' })],
+    usenetResults: () => [],
+  }
+  const restore = install(state)
+  const indexerReads = () => state.calls.filter(call => call.includes('/api/v1/indexer')).length
+  try {
+    const config = prowlarrConfig()
+    const terms = { titles: ['Show'], releaseGroup: 'Vault', tracker: 'AB' }
+    const scan = new AbortController()
+    const scanned = prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY, signal: scan.signal }, undefined, true)
+    const searched = resolveSource(config, source, terms, { limit: 3 })
+    const looked = resolvePrivateTorrent(config, source, terms)
+    await until(() => indexerReads() === 1, 'read the indexer list')
+    await nextTurn()
+    scan.abort()
+    await assert.rejects(scanned)
+    await nextTurn()
+    list.resolve()
+
+    assert.equal((await searched).availability.state, 'no_match')
+    const found = await looked
+    assert.equal(found.kind === 'match' && found.hash, real.hash)
+    assert.equal(indexerReads(), 1)
+  } finally {
+    restore()
+  }
 })

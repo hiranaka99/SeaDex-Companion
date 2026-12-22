@@ -245,10 +245,16 @@ function parseIndexer(value: unknown): ProwlarrIndexer | null {
   }
 }
 
+interface IndexerListRead {
+  list: Promise<ProwlarrIndexer[]>
+  waiting: number
+  stop: AbortController
+}
+
 export class ProwlarrIndexerList {
   private readonly lists = new Map<string, { at: number; indexers: ProwlarrIndexer[] }>()
   private readonly refreshes = new Set<string>()
-  private readonly reading = new Map<string, Promise<ProwlarrIndexer[]>>()
+  private readonly reading = new Map<string, IndexerListRead>()
   private epoch = 0
   private readonly now: () => number
   private readonly fetch: typeof fetch
@@ -267,13 +273,32 @@ export class ProwlarrIndexerList {
     const cached = this.lists.get(key)
     if (!fresh && cached && this.now() - cached.at < INDEXER_TTL_MS) return cached.indexers
     if (fetchImpl !== this.fetch) return await this.request(settings, key, fetchImpl)
-    const shared = this.reading.get(key)
-    if (shared) return untilCancelled(shared, settings.signal)
-    const promise = this.request(settings, key, fetchImpl).finally(() => {
-      if (this.reading.get(key) === promise) this.reading.delete(key)
-    })
-    this.reading.set(key, promise)
-    return await promise
+    const { signal } = settings
+    signal?.throwIfAborted()
+    const read = this.reading.get(key) ?? this.startReading(settings, key)
+    read.waiting++
+    try {
+      return await (signal ? untilCancelled(read.list, signal) : read.list)
+    } finally {
+      if (--read.waiting === 0) {
+        this.stopReading(key, read)
+        read.stop.abort()
+      }
+    }
+  }
+
+  private startReading(settings: ProwlarrSettings, key: string): IndexerListRead {
+    const stop = new AbortController()
+    const list = this.request({ ...settings, signal: stop.signal }, key, this.fetch).finally(() =>
+      this.stopReading(key, read),
+    )
+    const read: IndexerListRead = { list, waiting: 0, stop }
+    this.reading.set(key, read)
+    return read
+  }
+
+  private stopReading(key: string, read: IndexerListRead): void {
+    if (this.reading.get(key) === read) this.reading.delete(key)
   }
 
   private async request(settings: ProwlarrSettings, key: string, fetchImpl: typeof fetch): Promise<ProwlarrIndexer[]> {
