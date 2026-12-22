@@ -99,6 +99,8 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library. Your matching corrections and exclusions survive clearing scanned data.
 
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
+
 ### Ignore an upgrade
 
 When SeaDex lists a better release that you don't want, for example because it is far larger or you prefer what you have, ignore it. Open **Details**, expand the season, cour or movie, and select its ignore button, such as **Ignore Season 1**, then choose how long the ignore lasts:

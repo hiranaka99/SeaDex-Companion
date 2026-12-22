@@ -26,7 +26,7 @@ function media(id: number, sequels: number[] = [], extra: JsonObject = {}): Json
 }
 
 function manualMatch(ids: number[]): AniListTitleRequest[] {
-  return [{ title: 'Manual', manualSeasons: new Map([[1, ids]]) }]
+  return [{ title: 'Manual', kind: 'series', manualSeasons: new Map([[1, ids]]) }]
 }
 
 function clockFixture(start = 10_000) {
@@ -84,6 +84,7 @@ test('HTTP and GraphQL not-found responses are empty search results without retr
   })
   const resolved = await missingRuntime.resolveTitle({
     title: 'Manual',
+    kind: 'series',
     manualSeasons: new Map([
       [1, [1]],
       [2, [404]],
@@ -237,7 +238,12 @@ test('a refresh batches the known sequel graph, then follows only current links 
     },
   })
   const ids = Array.from({ length: 80 }, (_, i) => i + 1)
-  const titles = ids.map(id => ({ title: `Anime ${id}`, mappingId: id, requiredSeasons: [1] }))
+  const titles = ids.map((id): AniListTitleRequest => ({
+    title: `Anime ${id}`,
+    kind: 'series',
+    mappingId: id,
+    requiredSeasons: [1],
+  }))
   const cache: JsonObject = {}
   const fetched_at = clock.now() - ANILIST_CACHE_TTL
   for (const id of ids) {
@@ -277,7 +283,10 @@ test('a late title uses the same freshness cutoff as the first, then the next sc
       return Response.json({ data: metadataPages(pages, media) })
     },
   })
-  const requests = [{ title: 'Automatic', mappingId: 1, requiredSeasons: [1] }, ...manualMatch([2])]
+  const requests: AniListTitleRequest[] = [
+    { title: 'Automatic', kind: 'series', mappingId: 1, requiredSeasons: [1] },
+    ...manualMatch([2]),
+  ]
   await runtime.warm(requests)
   for (const request of requests) await runtime.resolveTitle(request)
   clock.advance(ANILIST_CACHE_TTL - 1)
@@ -318,6 +327,7 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   )
   const manual = await runtime.resolveTitle({
     title: 'Manual',
+    kind: 'series',
     manualSeasons: new Map([[1, [3, 1, 2]]]),
   })
   assert.deepEqual(manual.matches.get(1)?.entry?.ids, [3, 1, 2])
@@ -352,6 +362,7 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   )
   const resolvedManual = await chained.resolveTitle({
     title: 'Second',
+    kind: 'series',
     manualSeasons: new Map([[1, [4, 2]]]),
   })
   assert.deepEqual(resolvedManual.matches.get(1)?.entry?.ids, [4, 2])
@@ -377,9 +388,13 @@ function sequelLibrary() {
     })
   }
   const requests: AniListTitleRequest[] = [
-    ...['Show A', 'Show B', 'Show C'].map(title => ({ title, requiredSeasons: [1, 2, 3] })),
-    { title: 'Mapped', mappingId: 500, requiredSeasons: [1, 2] },
-    { title: 'Half Manual', manualSeasons: new Map([[1, [700, 701]]]), requiredSeasons: [2] },
+    ...['Show A', 'Show B', 'Show C'].map((title): AniListTitleRequest => ({
+      title,
+      kind: 'series',
+      requiredSeasons: [1, 2, 3],
+    })),
+    { title: 'Mapped', kind: 'series', mappingId: 500, requiredSeasons: [1, 2] },
+    { title: 'Half Manual', kind: 'series', manualSeasons: new Map([[1, [700, 701]]]), requiredSeasons: [2] },
   ]
   const resolveAll = async (runtime: ReturnType<typeof createAniList>) => {
     const resolved: Array<{ chain: number[][]; manual: number[][] }> = []
@@ -454,8 +469,12 @@ test('warming refreshes recent chains that miss a newly required season in share
     },
   })
   const library = (required: number[][]): AniListTitleRequest[] => [
-    ...Object.keys(titleIds).map((title, index) => ({ title, requiredSeasons: required[index] })),
-    { title: 'Mapped', mappingId: 500, requiredSeasons: required[3] },
+    ...Object.keys(titleIds).map((title, index): AniListTitleRequest => ({
+      title,
+      kind: 'series',
+      requiredSeasons: required[index],
+    })),
+    { title: 'Mapped', kind: 'series', mappingId: 500, requiredSeasons: required[3] },
   ]
   const oneSeason = library([[1], [1], [1], [1]])
   await runtime.warm(oneSeason)
@@ -502,8 +521,8 @@ test('warming searches an unmatched title once, caches an omitted sequel as miss
   })
   const looked: string[] = []
   const titles: AniListTitleRequest[] = [
-    { title: 'Show', requiredSeasons: [1, 2] },
-    { title: 'Nowhere', requiredSeasons: [1] },
+    { title: 'Show', kind: 'series', requiredSeasons: [1, 2] },
+    { title: 'Nowhere', kind: 'series', requiredSeasons: [1] },
   ]
   await runtime.warm(titles, title => looked.push(title))
   assert.deepEqual(looked, ['Show', 'Nowhere'])
@@ -519,7 +538,7 @@ test('warming searches an unmatched title once, caches an omitted sequel as miss
 
   failBatches = true
   await assert.rejects(
-    runtime.warm([{ title: 'Override', mappingId: 7, requiredSeasons: [1] }]),
+    runtime.warm([{ title: 'Override', kind: 'series', mappingId: 7, requiredSeasons: [1] }]),
     /batch request failed after 6 attempts/,
     'A failed sequel batch fails the warm instead of caching the entries as missing',
   )
@@ -539,7 +558,7 @@ test('derived entries inherit raw metadata age, refresh at the 24-hour boundary,
 
   await env.runtime.warm(manualMatch([1]))
   clock.advance(ANILIST_CACHE_TTL - 1)
-  await env.runtime.resolveTitle({ title: 'Anime', manualSeasons: new Map([[1, [1]]]) })
+  await env.runtime.resolveTitle({ title: 'Anime', kind: 'series', manualSeasons: new Map([[1, [1]]]) })
   await env.runtime.resolveChain('Anime', { overrideId: 1 })
   assert.equal(requests, 1)
   assert.equal(env.runtime.flush(), true)
@@ -550,7 +569,7 @@ test('derived entries inherit raw metadata age, refresh at the 24-hour boundary,
 
   clock.advance(1)
   await env.runtime.resolveChain('Anime', { overrideId: 1 })
-  await env.runtime.resolveTitle({ title: 'Anime', manualSeasons: new Map([[1, [1]]]) })
+  await env.runtime.resolveTitle({ title: 'Anime', kind: 'series', manualSeasons: new Map([[1, [1]]]) })
   assert.equal(requests, 2, 'Refreshing raw metadata once serves both derived caches')
 
   env.runtime.flush()
@@ -628,7 +647,7 @@ test('debounced cache stays in memory until flushed, survives restart, and immed
     },
   })
 
-  await env.runtime.resolveTitle({ title: 'Show', requiredSeasons: [1] })
+  await env.runtime.resolveTitle({ title: 'Show', kind: 'series', requiredSeasons: [1] })
   assert.equal(existsSync(env.cacheFile), false, 'Saving marks the cache without rewriting disk before flush')
   assert.deepEqual(
     searchTitles({ title: 'Local Name', anilist_id: 10 }),
@@ -643,7 +662,7 @@ test('debounced cache stays in memory until flushed, survives restart, and immed
   const restarted = env.restart({
     fetch: async () => assert.fail('Restarted runtime must reuse flushed cache without network requests'),
   })
-  const cached = await restarted.resolveTitle({ title: 'Show', requiredSeasons: [1] })
+  const cached = await restarted.resolveTitle({ title: 'Show', kind: 'series', requiredSeasons: [1] })
   assert.equal(cached.groupId, 10)
   assert.equal(requests, 2)
 })
@@ -717,17 +736,17 @@ test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches on
     },
   })
 
-  const kiss = await upgraded.resolveTitle({ title: 'KissXSis', requiredSeasons: [1] })
+  const kiss = await upgraded.resolveTitle({ title: 'KissXSis', kind: 'series', requiredSeasons: [1] })
   assert.equal(kiss.groupId, 7593)
   assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Rechecked the legacy OVA lookup with normalized spacing')
-  await upgraded.resolveTitle({ title: 'KissXSis', requiredSeasons: [1] })
+  await upgraded.resolveTitle({ title: 'KissXSis', kind: 'series', requiredSeasons: [1] })
   assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Upgraded TV lookup stays cached')
 
-  const dororo = await upgraded.resolveTitle({ title: 'Dororo', requiredSeasons: [1] })
+  const dororo = await upgraded.resolveTitle({ title: 'Dororo', kind: 'series', requiredSeasons: [1] })
   assert.equal(dororo.groupId, 101347)
   assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Legacy TV lookup is not searched again')
 
-  const fallback = await upgraded.resolveTitle({ title: 'FailedCheck', requiredSeasons: [1] })
+  const fallback = await upgraded.resolveTitle({ title: 'FailedCheck', kind: 'series', requiredSeasons: [1] })
   assert.equal(fallback.groupId, 1, 'Failed OVA recheck keeps the earlier cached match')
 
   writeFileSync(env.cacheFile, '{broken json')
