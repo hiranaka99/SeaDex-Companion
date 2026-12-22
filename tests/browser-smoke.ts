@@ -498,6 +498,7 @@ let unremovable: string[] = []
 let holdNextCancelable = false
 let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
+let cancelableFailure = false
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
 const fixtureDownloads = (): Record<string, DownloadProgress> => ({
@@ -1121,7 +1122,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         await deferred.promise
       }
       cancelableAnswers += 1
-      response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
+      if (cancelableFailure) {
+        res.statusCode = 502
+        response = { ok: false, error: 'Fixture client unavailable' }
+      } else response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
     } else if (path === '/api/downloads/cancel') {
       const request = body as { record_ids: string[]; delete_files?: boolean }
       cancelRequests.push(request)
@@ -6247,6 +6251,32 @@ try {
       ['record-cancel-1'],
       'The dialog closes once none of its downloads is left, even when the last one could not be removed',
     )
+    await dismissToasts()
+
+    cancelableDownloads = cancelableNamed('Gone', 'Stuck')
+    await refreshDownloadProgress()
+    const readsBeforeOpening = cancelableAnswers
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 2`)
+    for (let attempt = 0; attempt < 100 && cancelableAnswers === readsBeforeOpening; attempt++) await pause(20)
+    cancelableFailure = true
+    await click('Remove 2 downloads')
+    await wait(`${cancelDialog}.querySelector('[role=alert]')?.textContent.includes('Fixture client unavailable')`)
+    assert.ok(
+      await evaluate(
+        `${removeButton}.disabled && [...${cancelDialog}.querySelectorAll('input')].every(input => input.disabled)`,
+      ),
+      'While the list cannot be read after a cancellation, nothing can be chosen or removed',
+    )
+    await click('Reload list')
+    await wait(`${cancelDialog}.querySelector('[role=alert]')?.textContent.includes('Fixture client unavailable')`)
+    assert.ok(await evaluate(`${removeButton}.disabled`), 'Another failed read unlocks nothing')
+    cancelableFailure = false
+    await click('Reload list')
+    await wait(`!${removeButton}.disabled`)
+    assert.deepEqual(await evaluate(cancelRows), [['Stuck', true]], 'The list read again shows only what is left')
+    await click('Keep')
+    await wait(`!document.querySelector('dialog')`)
     unremovable = []
     await dismissToasts()
     console.log(
