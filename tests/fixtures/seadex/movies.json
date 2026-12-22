@@ -1,0 +1,1270 @@
+{
+  "items": [
+    {
+      "alID": 9252,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2023-11-13 18:18:02.826Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-13 18:16:07.304Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 4856237871,
+                "name": "[Lulu] Break Blade - 06 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4176174911,
+                "name": "[Lulu] Break Blade - 02 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4086336389,
+                "name": "[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4178051104,
+                "name": "[Lulu] Break Blade - 04 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4170065096,
+                "name": "[Lulu] Break Blade - 05 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4094767583,
+                "name": "[Lulu] Break Blade - 01 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 140313328,
+                "name": "[Lulu] Break Blade (Creditless OP) [BD 1080p Hi10 FLAC].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ppp0td14zysb9b0",
+            "infoHash": "f28f35befc9fbf6e93d3b5f212a91dc02002051f",
+            "isBest": true,
+            "releaseGroup": "Lulu",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2023-11-13 18:17:56.978Z",
+            "url": "https://nyaa.si/view/1498421"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-13 18:16:17.089Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 4856237871,
+                "name": "[Lulu] Break Blade - 06 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4176174911,
+                "name": "[Lulu] Break Blade - 02 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4086336389,
+                "name": "[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4178051104,
+                "name": "[Lulu] Break Blade - 04 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4170065096,
+                "name": "[Lulu] Break Blade - 05 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 4094767583,
+                "name": "[Lulu] Break Blade - 01 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+              },
+              {
+                "length": 140313328,
+                "name": "[Lulu] Break Blade (Creditless OP) [BD 1080p Hi10 FLAC].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "n0mebpyk962uwvl",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Lulu",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2023-11-13 18:18:06.747Z",
+            "url": "/torrents.php?id=4624&torrentid=1036679"
+          }
+        ]
+      },
+      "id": "ry3cpk2pkg0pxxu",
+      "incomplete": false,
+      "notes": "Lulu is Beatrice-Raws + Coalgirls (based on gg)",
+      "theoreticalBest": "",
+      "trs": [
+        "ppp0td14zysb9b0",
+        "n0mebpyk962uwvl"
+      ],
+      "updated": "2023-11-13 18:18:02.826Z"
+    },
+    {
+      "alID": 21399,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2023-12-10 18:22:54.645Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-12-10 18:17:32.652Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 9726505886,
+                "name": "[smol] Monogatari - S09E02 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [0D8C4E85].mkv"
+              },
+              {
+                "length": 6626754648,
+                "name": "[smol] Monogatari - S09E01 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [D526D593].mkv"
+              },
+              {
+                "length": 9169209764,
+                "name": "[smol] Monogatari - S09E03 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [B41D518B].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "u15ga7eh2f4ajyp",
+            "infoHash": "0f8ee3286d768fb53ae593f10155a5077e38e893",
+            "isBest": true,
+            "releaseGroup": "smol",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-01-24 21:03:54.079Z",
+            "url": "https://nyaa.si/view/1713886"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-12-10 18:22:54.455Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1114551051,
+                "name": "[MTBB] Bakemonogatari - 02v2 [C0303824].mkv"
+              },
+              {
+                "length": 923924672,
+                "name": "[MTBB] Bakemonogatari - 01v2 [346DABB1].mkv"
+              },
+              {
+                "length": 828383108,
+                "name": "[MTBB] Bakemonogatari - 06v2 [4B4460BF].mkv"
+              },
+              {
+                "length": 814356802,
+                "name": "[MTBB] Bakemonogatari - 07v3 [83A12602].mkv"
+              },
+              {
+                "length": 777394250,
+                "name": "[MTBB] Bakemonogatari - 10v3 [C07C62D9].mkv"
+              },
+              {
+                "length": 756799773,
+                "name": "[MTBB] Bakemonogatari - 05v2 [A7091CAB].mkv"
+              },
+              {
+                "length": 733693812,
+                "name": "[MTBB] Bakemonogatari - 15v3 [34FF885D].mkv"
+              },
+              {
+                "length": 683201162,
+                "name": "[MTBB] Bakemonogatari - 14v3 [439F61E7].mkv"
+              },
+              {
+                "length": 671313904,
+                "name": "[MTBB] Bakemonogatari - 11v3 [4463C1DB].mkv"
+              },
+              {
+                "length": 667585885,
+                "name": "[MTBB] Bakemonogatari - 09v3 [81551BBB].mkv"
+              },
+              {
+                "length": 622886090,
+                "name": "[MTBB] Bakemonogatari - 04v2 [F11F1F4B].mkv"
+              },
+              {
+                "length": 620340558,
+                "name": "[MTBB] Bakemonogatari - 03v2 [8ED36B33].mkv"
+              },
+              {
+                "length": 616888840,
+                "name": "[MTBB] Bakemonogatari - 13v3 [806CE878].mkv"
+              },
+              {
+                "length": 541581328,
+                "name": "[MTBB] Bakemonogatari - 12v3 [CE2ECE5B].mkv"
+              },
+              {
+                "length": 523389095,
+                "name": "[MTBB] Bakemonogatari - 08v3 [13898D3D].mkv"
+              },
+              {
+                "length": 4555170502,
+                "name": "[MTBB] Kizumonogatari - 02 [6370AE37].mkv"
+              },
+              {
+                "length": 4116278497,
+                "name": "[MTBB] Kizumonogatari - 03 [F4F480CC].mkv"
+              },
+              {
+                "length": 3715678691,
+                "name": "[MTBB] Kizumonogatari - 01 [1AA860BA].mkv"
+              },
+              {
+                "length": 1029984081,
+                "name": "[MTBB] Nisemonogatari - 06v2 [48F79AE9].mkv"
+              },
+              {
+                "length": 989195899,
+                "name": "[MTBB] Nisemonogatari - 07v2 [64891423].mkv"
+              },
+              {
+                "length": 966590913,
+                "name": "[MTBB] Nisemonogatari - 09 [B129BF29].mkv"
+              },
+              {
+                "length": 892804223,
+                "name": "[MTBB] Nisemonogatari - 08 [485B192E].mkv"
+              },
+              {
+                "length": 872155680,
+                "name": "[MTBB] Nisemonogatari - 02v2 [40C4B9B5].mkv"
+              },
+              {
+                "length": 864254320,
+                "name": "[MTBB] Nisemonogatari - 04v2 [73DD2CC7].mkv"
+              },
+              {
+                "length": 857298759,
+                "name": "[MTBB] Nisemonogatari - 10v2 [9D044D7A].mkv"
+              },
+              {
+                "length": 797716594,
+                "name": "[MTBB] Nisemonogatari - 05 [F7F6DA35].mkv"
+              },
+              {
+                "length": 730020510,
+                "name": "[MTBB] Nisemonogatari - 03v2 [05BCC05A].mkv"
+              },
+              {
+                "length": 708107936,
+                "name": "[MTBB] Nisemonogatari - 01v2 [E295CAF7].mkv"
+              },
+              {
+                "length": 661301811,
+                "name": "[MTBB] Nisemonogatari - 11v2 [89F241C7].mkv"
+              },
+              {
+                "length": 557305750,
+                "name": "[MTBB] Nekomonogatari (Black) - 03v2 [5B4AAF56].mkv"
+              },
+              {
+                "length": 522106453,
+                "name": "[MTBB] Nekomonogatari (Black) - 01v2 [9AD4CBD1].mkv"
+              },
+              {
+                "length": 429746493,
+                "name": "[MTBB] Nekomonogatari (Black) - 02v2 [A7169AAA].mkv"
+              },
+              {
+                "length": 420380251,
+                "name": "[MTBB] Nekomonogatari (Black) - 04v2 [56F296BA].mkv"
+              },
+              {
+                "length": 569665486,
+                "name": "[MTBB] Monogatari Series Second Season - 05 [DE994E04].mkv"
+              },
+              {
+                "length": 471244490,
+                "name": "[MTBB] Monogatari Series Second Season - 01 [F55262F6].mkv"
+              },
+              {
+                "length": 426480799,
+                "name": "[MTBB] Monogatari Series Second Season - 02 [81185B5B].mkv"
+              },
+              {
+                "length": 386217072,
+                "name": "[MTBB] Monogatari Series Second Season - 03 [3AAEECC3].mkv"
+              },
+              {
+                "length": 327219666,
+                "name": "[MTBB] Monogatari Series Second Season - 04 [7AF1052E].mkv"
+              },
+              {
+                "length": 586415449,
+                "name": "[MTBB] Monogatari Series Second Season - 08 [7E9C0596].mkv"
+              },
+              {
+                "length": 539751070,
+                "name": "[MTBB] Monogatari Series Second Season - 09 [EDB27B48].mkv"
+              },
+              {
+                "length": 517410493,
+                "name": "[MTBB] Monogatari Series Second Season - 07 [76BF0AB7].mkv"
+              },
+              {
+                "length": 451554451,
+                "name": "[MTBB] Monogatari Series Second Season - 06 [BC0B20C2].mkv"
+              },
+              {
+                "length": 767698879,
+                "name": "[MTBB] Hanamonogatari - 04v2 [39BB51C3].mkv"
+              },
+              {
+                "length": 723930468,
+                "name": "[MTBB] Hanamonogatari - 01v2 [9FC5A46F].mkv"
+              },
+              {
+                "length": 563900321,
+                "name": "[MTBB] Hanamonogatari - 02v2 [C7C5E4F6].mkv"
+              },
+              {
+                "length": 561450245,
+                "name": "[MTBB] Hanamonogatari - 05v2 [495914A0].mkv"
+              },
+              {
+                "length": 459399560,
+                "name": "[MTBB] Hanamonogatari - 03v2 [779E2D9A].mkv"
+              },
+              {
+                "length": 670973033,
+                "name": "[MTBB] Monogatari Series Second Season - 13 [07339552].mkv"
+              },
+              {
+                "length": 528013812,
+                "name": "[MTBB] Monogatari Series Second Season - 10 [01317E49].mkv"
+              },
+              {
+                "length": 430004682,
+                "name": "[MTBB] Monogatari Series Second Season - 12 [1CB05E50].mkv"
+              },
+              {
+                "length": 378903729,
+                "name": "[MTBB] Monogatari Series Second Season - 11 [41FD3B73].mkv"
+              },
+              {
+                "length": 1090904199,
+                "name": "[MTBB] Monogatari Series Second Season - 15 [0C3E17DC].mkv"
+              },
+              {
+                "length": 636482025,
+                "name": "[MTBB] Monogatari Series Second Season - 17 [A9DAA79A].mkv"
+              },
+              {
+                "length": 610975374,
+                "name": "[MTBB] Monogatari Series Second Season - 14 [56592B6E].mkv"
+              },
+              {
+                "length": 594506503,
+                "name": "[MTBB] Monogatari Series Second Season - 16 [B03CB345].mkv"
+              },
+              {
+                "length": 1019967865,
+                "name": "[MTBB] Monogatari Series Second Season - 23 [360EE595].mkv"
+              },
+              {
+                "length": 638750468,
+                "name": "[MTBB] Monogatari Series Second Season - 21 [DA7B329D].mkv"
+              },
+              {
+                "length": 506311248,
+                "name": "[MTBB] Monogatari Series Second Season - 19 [AA2696EB].mkv"
+              },
+              {
+                "length": 493510241,
+                "name": "[MTBB] Monogatari Series Second Season - 18 [16277CEA].mkv"
+              },
+              {
+                "length": 487160630,
+                "name": "[MTBB] Monogatari Series Second Season - 20 [208AC341].mkv"
+              },
+              {
+                "length": 474668658,
+                "name": "[MTBB] Monogatari Series Second Season - 22 [96C31990].mkv"
+              },
+              {
+                "length": 1022214770,
+                "name": "[MTBB] Tsukimonogatari - 04v2 [8D2BE040].mkv"
+              },
+              {
+                "length": 762172467,
+                "name": "[MTBB] Tsukimonogatari - 01 [EC319405].mkv"
+              },
+              {
+                "length": 640177046,
+                "name": "[MTBB] Tsukimonogatari - 03 [864CF534].mkv"
+              },
+              {
+                "length": 635704463,
+                "name": "[MTBB] Tsukimonogatari - 02 [D47FDCBA].mkv"
+              },
+              {
+                "length": 690540921,
+                "name": "[MTBB] Koyomimonogatari - 06 [ED2D6F7D].mkv"
+              },
+              {
+                "length": 582285445,
+                "name": "[MTBB] Koyomimonogatari - 07 [B3CF8137].mkv"
+              },
+              {
+                "length": 528199863,
+                "name": "[MTBB] Koyomimonogatari - 10 [4F758084].mkv"
+              },
+              {
+                "length": 473018653,
+                "name": "[MTBB] Koyomimonogatari - 09 [4A1D8A2D].mkv"
+              },
+              {
+                "length": 455273277,
+                "name": "[MTBB] Koyomimonogatari - 05 [F4404BBF].mkv"
+              },
+              {
+                "length": 401314549,
+                "name": "[MTBB] Koyomimonogatari - 03 [546954F6].mkv"
+              },
+              {
+                "length": 373967218,
+                "name": "[MTBB] Koyomimonogatari - 12 [CF9A9811].mkv"
+              },
+              {
+                "length": 371061224,
+                "name": "[MTBB] Koyomimonogatari - 04 [6E3A27AE].mkv"
+              },
+              {
+                "length": 356306304,
+                "name": "[MTBB] Koyomimonogatari - 02 [BA81E24F].mkv"
+              },
+              {
+                "length": 329898386,
+                "name": "[MTBB] Koyomimonogatari - 11 [4E20CB24].mkv"
+              },
+              {
+                "length": 324523695,
+                "name": "[MTBB] Koyomimonogatari - 01 [033F0B1C].mkv"
+              },
+              {
+                "length": 316119146,
+                "name": "[MTBB] Koyomimonogatari - 08 [AF004BA8].mkv"
+              },
+              {
+                "length": 799151728,
+                "name": "[MTBB] Owarimonogatari S1 - 01 [03068297].mkv"
+              },
+              {
+                "length": 716319015,
+                "name": "[MTBB] Owarimonogatari S1 - 02 [34928138].mkv"
+              },
+              {
+                "length": 696820674,
+                "name": "[MTBB] Owarimonogatari S1 - 04 [75444542].mkv"
+              },
+              {
+                "length": 680147910,
+                "name": "[MTBB] Owarimonogatari S1 - 03 [06526260].mkv"
+              },
+              {
+                "length": 676818426,
+                "name": "[MTBB] Owarimonogatari S1 - 11 [5F598565].mkv"
+              },
+              {
+                "length": 643055440,
+                "name": "[MTBB] Owarimonogatari S1 - 10 [7F2C0D52].mkv"
+              },
+              {
+                "length": 612321941,
+                "name": "[MTBB] Owarimonogatari S1 - 08 [5662596F].mkv"
+              },
+              {
+                "length": 574821336,
+                "name": "[MTBB] Owarimonogatari S1 - 12 [52A76A1F].mkv"
+              },
+              {
+                "length": 571973559,
+                "name": "[MTBB] Owarimonogatari S1 - 05 [58503611].mkv"
+              },
+              {
+                "length": 544493739,
+                "name": "[MTBB] Owarimonogatari S1 - 13 [5F220E13].mkv"
+              },
+              {
+                "length": 504607056,
+                "name": "[MTBB] Owarimonogatari S1 - 07 [31640454].mkv"
+              },
+              {
+                "length": 488749676,
+                "name": "[MTBB] Owarimonogatari S1 - 06 [84511396].mkv"
+              },
+              {
+                "length": 444770917,
+                "name": "[MTBB] Owarimonogatari S1 - 09 [D62023EF].mkv"
+              },
+              {
+                "length": 790388778,
+                "name": "[MTBB] Owarimonogatari S2 - 01 [ECAE6601].mkv"
+              },
+              {
+                "length": 555363251,
+                "name": "[MTBB] Owarimonogatari S2 - 07 [5D508221].mkv"
+              },
+              {
+                "length": 551741541,
+                "name": "[MTBB] Owarimonogatari S2 - 02 [2BE5BC77].mkv"
+              },
+              {
+                "length": 546960335,
+                "name": "[MTBB] Owarimonogatari S2 - 04 [968AE43F].mkv"
+              },
+              {
+                "length": 512328246,
+                "name": "[MTBB] Owarimonogatari S2 - 03 [426FF49C].mkv"
+              },
+              {
+                "length": 408224595,
+                "name": "[MTBB] Owarimonogatari S2 - 06 [664B876B].mkv"
+              },
+              {
+                "length": 393978995,
+                "name": "[MTBB] Owarimonogatari S2 - 05 [3D923345].mkv"
+              },
+              {
+                "length": 1053034136,
+                "name": "[MTBB] Zoku Owarimonogatari - 06v2 [CD210E16].mkv"
+              },
+              {
+                "length": 841121854,
+                "name": "[MTBB] Zoku Owarimonogatari - 01v2 [286AA830].mkv"
+              },
+              {
+                "length": 795541680,
+                "name": "[MTBB] Zoku Owarimonogatari - 02v2 [11D620E3].mkv"
+              },
+              {
+                "length": 776088930,
+                "name": "[MTBB] Zoku Owarimonogatari - 03v2 [09F2B23D].mkv"
+              },
+              {
+                "length": 745426434,
+                "name": "[MTBB] Zoku Owarimonogatari - 05v2 [B347098A].mkv"
+              },
+              {
+                "length": 680719846,
+                "name": "[MTBB] Zoku Owarimonogatari - 04v2 [8DDF5663].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "8uklxiol7umtjyr",
+            "infoHash": "ff13439e7e644541b0434527cb379b5bfadb27e8",
+            "isBest": false,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-11-30 20:54:53.814Z",
+            "url": "https://nyaa.si/view/1582135"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-12-10 18:17:33.327Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 9726505886,
+                "name": "[smol] Monogatari - S09E02 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [0D8C4E85].mkv"
+              },
+              {
+                "length": 6626754648,
+                "name": "[smol] Monogatari - S09E01 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [D526D593].mkv"
+              },
+              {
+                "length": 9169209764,
+                "name": "[smol] Monogatari - S09E03 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [B41D518B].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "fuguvj9575spdmr",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "smol",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-01-24 21:03:54.367Z",
+            "url": "/torrents.php?id=30245&torrentid=1065890"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-12-10 18:17:32.992Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 3715678691,
+                "name": "[MTBB] Kizumonogatari - 01 [1AA860BA].mkv"
+              },
+              {
+                "length": 4555170502,
+                "name": "[MTBB] Kizumonogatari - 02 [6370AE37].mkv"
+              },
+              {
+                "length": 4116278497,
+                "name": "[MTBB] Kizumonogatari - 03 [F4F480CC].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "dqcun7dsxplnly1",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "MTBB",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-01-24 21:03:54.570Z",
+            "url": "/torrents.php?id=30245&torrentid=965567"
+          }
+        ]
+      },
+      "id": "j7jcbd1kygegnwb",
+      "incomplete": false,
+      "notes": "smol is own encode + MTBB\nMTBB is Kawaiika + own subs",
+      "theoreticalBest": "",
+      "trs": [
+        "u15ga7eh2f4ajyp",
+        "8uklxiol7umtjyr",
+        "fuguvj9575spdmr",
+        "dqcun7dsxplnly1"
+      ],
+      "updated": "2024-01-24 21:03:51.128Z"
+    },
+    {
+      "alID": 3783,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/DCCXH0wy",
+      "created": "2024-01-30 19:49:39.859Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-07-17 23:54:42.333Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 46057651256,
+                "name": "[Reza] The Garden of Sinners - Chapter 7 ……not nothing heart. (Murder Speculation Part B).mkv"
+              },
+              {
+                "length": 12565909498,
+                "name": "[Reza] The Garden of Sinners - Chapter 2 …and nothing heart. (Murder Speculation Part A).mkv"
+              },
+              {
+                "length": 14585247846,
+                "name": "[Reza] The Garden of Sinners - Chapter 3 ever cry, never life. (Remaining Sense of Pain).mkv"
+              },
+              {
+                "length": 10830250379,
+                "name": "[Reza] The Garden of Sinners - Chapter 4- garan-no-dou. (The Hollow Shrine).mkv"
+              },
+              {
+                "length": 45992682021,
+                "name": "[Reza] The Garden of Sinners - Chapter 5 Paradox Paradigm.mkv"
+              },
+              {
+                "length": 14145589423,
+                "name": "[Reza] The Garden of Sinners - Chapter 6 Fairy Tale. (Oblivion Recording).mkv"
+              },
+              {
+                "length": 10927233725,
+                "name": "[Reza] The Garden of Sinners - Chapter 1  Thanatos. (Overlooking View).mkv"
+              },
+              {
+                "length": 12756431267,
+                "name": "[Reza] The Garden of Sinners - Chapter 8 The Final Chapter.mkv"
+              },
+              {
+                "length": 21174234166,
+                "name": "[Reza] The Garden of Sinners - Chapter 9  -Recalled out Summer-.mkv"
+              },
+              {
+                "length": 7726141116,
+                "name": "[Reza] The Garden of Sinners - Chapter 10 - recalled out summer -extra chorus-.mkv"
+              },
+              {
+                "length": 165,
+                "name": "Watch Order.txt"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "cldnpoym4h2jhfz",
+            "infoHash": "34e2f31dceb198f30789669e326401e9019dbf12",
+            "isBest": true,
+            "releaseGroup": "Reza",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-07-22 07:12:16.816Z",
+            "url": "https://nyaa.si/view/1671962"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-11-20 22:29:19.904Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 10927233725,
+                "name": "[Reza] The Garden of Sinners - Chapter 1  Thanatos. (Overlooking View).mkv"
+              },
+              {
+                "length": 12565909498,
+                "name": "[Reza] The Garden of Sinners - Chapter 2 …and nothing heart. (Murder Speculation Part A).mkv"
+              },
+              {
+                "length": 14585247846,
+                "name": "[Reza] The Garden of Sinners - Chapter 3 ever cry, never life. (Remaining Sense of Pain).mkv"
+              },
+              {
+                "length": 10830250379,
+                "name": "[Reza] The Garden of Sinners - Chapter 4- garan-no-dou. (The Hollow Shrine).mkv"
+              },
+              {
+                "length": 45992682021,
+                "name": "[Reza] The Garden of Sinners - Chapter 5 Paradox Paradigm.mkv"
+              },
+              {
+                "length": 14145589423,
+                "name": "[Reza] The Garden of Sinners - Chapter 6 Fairy Tale. (Oblivion Recording).mkv"
+              },
+              {
+                "length": 46057651256,
+                "name": "[Reza] The Garden of Sinners - Chapter 7 ……not nothing heart. (Murder Speculation Part B).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "m54jhovgxrxmm75",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Reza",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-07-22 07:11:39.417Z",
+            "url": "/torrents.php?id=2878&torrentid=1197627"
+          }
+        ]
+      },
+      "id": "ufpzi86plmzo2dl",
+      "incomplete": false,
+      "notes": "Reza is JPN BD Encode+Pretentious (Modified official) retimed, edited, restyled, with new/modified TS\nSame story as previous movies, store has terrible lineart and banding despite the JPN BD already being aggressively debanded. Reza fixes these issues but causes a fair amount of detail loss in the process. CR again doesn't have the deband damage but is too starved to care",
+      "theoreticalBest": "",
+      "trs": [
+        "cldnpoym4h2jhfz",
+        "m54jhovgxrxmm75"
+      ],
+      "updated": "2026-07-22 07:08:30.362Z"
+    },
+    {
+      "alID": 544,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2024-01-31 09:34:50.919Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-31 09:34:49.571Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 21026411380,
+                "name": "Venus Wars v2 [BD.1080p] [Iznjie Biznjie] [0C80FB68].mkv"
+              },
+              {
+                "length": 14809924,
+                "name": "Background Gallery [BD.1080p] [Iznjie Biznjie] [E75B3964].mkv"
+              },
+              {
+                "length": 40887782,
+                "name": "Character Gallery [BD.1080p] [Iznjie Biznjie] [1E72CAE1].mkv"
+              },
+              {
+                "length": 16658128,
+                "name": "CPM Trailer [BD.480p] [Iznjie Biznjie] [DC09BF58].mkv"
+              },
+              {
+                "length": 225844932,
+                "name": "ITBD Menu [BD.1080p] [Iznjie Biznjie] [68D680D3].mkv"
+              },
+              {
+                "length": 3706036,
+                "name": "JPBD Menu [38B22744].png"
+              },
+              {
+                "length": 73975088,
+                "name": "Special Feature 1 [BD.1080p] [Iznjie Biznjie] [38F11F5E].mkv"
+              },
+              {
+                "length": 175829737,
+                "name": "Special Feature 2 [BD.1080p] [Iznjie Biznjie] [17C74B11].mkv"
+              },
+              {
+                "length": 27864522,
+                "name": "USBD Menu [BD.1080p] [Iznjie Biznjie] [6457E5EE].mkv"
+              },
+              {
+                "length": 27635613,
+                "name": "Vehicle and Weapon Gallery [BD.1080p] [Iznjie Biznjie] [9BCA92B6].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "mjl1ezz45wi2edb",
+            "infoHash": "6109521e79c8f761cdaa2ea39a80e610086acf2f",
+            "isBest": true,
+            "releaseGroup": "Iznjie Biznjie",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-01-31 09:34:49.571Z",
+            "url": "https://nyaa.si/view/1241291"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-31 09:34:50.471Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 21026411380,
+                "name": "Venus Wars v2 [BD.1080p] [Iznjie Biznjie] [0C80FB68].mkv"
+              },
+              {
+                "length": 14809924,
+                "name": "Background Gallery [BD.1080p] [Iznjie Biznjie] [E75B3964].mkv"
+              },
+              {
+                "length": 40887782,
+                "name": "Character Gallery [BD.1080p] [Iznjie Biznjie] [1E72CAE1].mkv"
+              },
+              {
+                "length": 16658128,
+                "name": "CPM Trailer [BD.480p] [Iznjie Biznjie] [DC09BF58].mkv"
+              },
+              {
+                "length": 225844932,
+                "name": "ITBD Menu [BD.1080p] [Iznjie Biznjie] [68D680D3].mkv"
+              },
+              {
+                "length": 3706036,
+                "name": "JPBD Menu [38B22744].png"
+              },
+              {
+                "length": 73975088,
+                "name": "Special Feature 1 [BD.1080p] [Iznjie Biznjie] [38F11F5E].mkv"
+              },
+              {
+                "length": 175829737,
+                "name": "Special Feature 2 [BD.1080p] [Iznjie Biznjie] [17C74B11].mkv"
+              },
+              {
+                "length": 27864522,
+                "name": "USBD Menu [BD.1080p] [Iznjie Biznjie] [6457E5EE].mkv"
+              },
+              {
+                "length": 27635613,
+                "name": "Vehicle and Weapon Gallery [BD.1080p] [Iznjie Biznjie] [9BCA92B6].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "jkytexnp0opedik",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "Iznjie Biznjie",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-01-31 09:34:50.471Z",
+            "url": "/torrents.php?id=1553&torrentid=894469"
+          }
+        ]
+      },
+      "id": "8xx0n1hq6pe9zjv",
+      "incomplete": false,
+      "notes": "",
+      "theoreticalBest": "",
+      "trs": [
+        "mjl1ezz45wi2edb",
+        "jkytexnp0opedik"
+      ],
+      "updated": "2024-01-31 09:34:50.919Z"
+    },
+    {
+      "alID": 21412,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/yOhZL8ip",
+      "created": "2025-06-30 01:35:51.478Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-30 01:35:50.399Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 117370122,
+                "name": "[npz] Pop in Q - Menu (JP BD REMUX, 1080p) [B99CE46D].mkv"
+              },
+              {
+                "length": 2280782,
+                "name": "[npz] Pop in Q - Menu BG [1C221BF4].png"
+              },
+              {
+                "length": 30750312139,
+                "name": "[npz] Pop in Q - Movie (JP BD REMUX, 1080p) [90BA3808].mkv"
+              },
+              {
+                "length": 259,
+                "name": "checksum.md5"
+              },
+              {
+                "length": 184,
+                "name": "checksum.sfv"
+              },
+              {
+                "length": 384,
+                "name": "info.txt"
+              },
+              {
+                "length": 615574706,
+                "name": "[npz] Pop in Q - BD & DVD release PV (JP BD REMUX, 1080p) [D9B32E22].mkv"
+              },
+              {
+                "length": 365354367,
+                "name": "[npz] Pop in Q - Childhood (JP BD REMUX, 1080p) [6A38E91E].mkv"
+              },
+              {
+                "length": 510760782,
+                "name": "[npz] Pop in Q - Dance Animation PV (JP BD REMUX, 1080p) [5F07EAB6].mkv"
+              },
+              {
+                "length": 356906421,
+                "name": "[npz] Pop in Q - First Dance Lesson - Model Anime (JP BD REMUX, 1080p) [685AFD4E].mkv"
+              },
+              {
+                "length": 435904658,
+                "name": "[npz] Pop in Q - Graduation Song - Goodbye. Thank you. - Special Video (JP BD REMUX, 1080p) [635D5362].mkv"
+              },
+              {
+                "length": 917513692,
+                "name": "[npz] Pop in Q - Main Story Special Preview Video 1 (JP BD REMUX, 1080p) [80B38852].mkv"
+              },
+              {
+                "length": 721334434,
+                "name": "[npz] Pop in Q - Main Story Special Preview Video 2 (JP BD REMUX, 1080p) [0A00435F].mkv"
+              },
+              {
+                "length": 256562244,
+                "name": "[npz] Pop in Q - Main Story Special Preview Video 3 (JP BD REMUX, 1080p) [736EC81A].mkv"
+              },
+              {
+                "length": 239622910,
+                "name": "[npz] Pop in Q - Main Story Special Preview Video 4 (JP BD REMUX, 1080p) [8ACEFB1A].mkv"
+              },
+              {
+                "length": 355149492,
+                "name": "[npz] Pop in Q - Main Story Special Preview Video 5 (JP BD REMUX, 1080p) [5C49B487].mkv"
+              },
+              {
+                "length": 1838379,
+                "name": "[npz] Pop in Q - Menu Specials [E9652384].png"
+              },
+              {
+                "length": 84164356,
+                "name": "[npz] Pop in Q - Poppin People Joyful Dance (JP BD REMUX, 1080p) [A9296FB7].mkv"
+              },
+              {
+                "length": 219788237,
+                "name": "[npz] Pop in Q - Special News (JP BD REMUX, 1080p) [0FF4EAF3].mkv"
+              },
+              {
+                "length": 106881114,
+                "name": "[npz] Pop in Q - Super Special News (JP BD REMUX, 1080p) [1682A7F9].mkv"
+              },
+              {
+                "length": 64592763,
+                "name": "[npz] Pop in Q - TV Spot - BD & DVD Now On Sale (JP BD REMUX, 1080i) [81E25DEB].mkv"
+              },
+              {
+                "length": 111177489,
+                "name": "[npz] Pop in Q - TV Spot - Dance (JP BD REMUX, 1080p) [509F79EA].mkv"
+              },
+              {
+                "length": 55384472,
+                "name": "[npz] Pop in Q - TV Spot - Sprint (JP BD REMUX, 1080p) [5E04418B].mkv"
+              },
+              {
+                "length": 116746515,
+                "name": "[npz] Pop in Q - TV Spot - Story (JP BD REMUX, 1080p) [0C2D99D1].mkv"
+              },
+              {
+                "length": 2009,
+                "name": "checksum.md5"
+              },
+              {
+                "length": 1559,
+                "name": "checksum.sfv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "k7pxmapboevs1xp",
+            "infoHash": "324709d44ecf84e6e3c67a2f0abd33918e6697a7",
+            "isBest": true,
+            "releaseGroup": "npz",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-06-30 01:35:50.399Z",
+            "url": "https://nyaa.si/view/1556743"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-30 01:35:50.724Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 30750312139,
+                "name": "[npz] Pop in Q - Movie (JP BD REMUX, 1080p) [90BA3808].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "fgje9nh5mv0lkpe",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "npz",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-06-30 01:35:50.724Z",
+            "url": "/torrents.php?id=41934&torrentid=998146"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-30 01:35:51.028Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 363944079,
+                "name": "[SNSbu] Pop in Q - MV (BD 1920x1080 AVC FLAC).mkv"
+              },
+              {
+                "length": 9379159783,
+                "name": "[SNSbu] Pop in Q (BD 1920x1080 AVC FLAC).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "cgx8m3er4z2ntsh",
+            "infoHash": "185b219bdbe455865b2eee8e0d00eaca63037649",
+            "isBest": false,
+            "releaseGroup": "SNSbu",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-06-30 01:35:51.028Z",
+            "url": "https://nyaa.si/view/987405"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-06-30 01:35:51.329Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 9379159783,
+                "name": "[SNSbu] Pop in Q (BD 1920x1080 AVC FLAC).mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "es068c1m0cp0pc5",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "SNSbu",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-06-30 01:35:51.329Z",
+            "url": "/torrents.php?id=41934&torrentid=335227"
+          }
+        ]
+      },
+      "id": "6o9tz1n9cj9p28b",
+      "incomplete": false,
+      "notes": "npz is JPN BD Remux+SNSBu\nSNSBu is UCCUSS+\"CyrillMethodiusSubs heavily edited to add better English, more accuracy, styling, better timing & lyrics\"",
+      "theoreticalBest": "",
+      "trs": [
+        "k7pxmapboevs1xp",
+        "fgje9nh5mv0lkpe",
+        "cgx8m3er4z2ntsh",
+        "es068c1m0cp0pc5"
+      ],
+      "updated": "2025-06-30 01:35:51.478Z"
+    },
+    {
+      "alID": 111852,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/9v86UwET",
+      "created": "2023-11-13 18:59:42.785Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-13 18:59:42.104Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 7245519501,
+                "name": "Date A Live S00E04v2 Date a Bullet Dead or Bullet 2020 1080p Bluray REMUX AVC TrueHD 3.1 English Subbed -ZR-.mkv"
+              },
+              {
+                "length": 9347113080,
+                "name": "Date A Live S00E05v2 Date A Bullet Nightmare or Queen 2020 1080p Bluray REMUX AVC TrueHD 3.1 English Subbed -ZR-.mkv"
+              },
+              {
+                "length": 342324374,
+                "name": "NCED #01.mkv"
+              },
+              {
+                "length": 381021704,
+                "name": "NCED #02.mkv"
+              },
+              {
+                "length": 439650397,
+                "name": "NCOP #01.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ywxdbp5hf9ub9dw",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "-ZR-",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-11-17 07:15:18.743Z",
+            "url": "/torrents.php?id=67553&torrentid=960026"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2023-11-13 18:59:42.554Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 1100063904,
+                "name": "[Yoghurt] Date a Bullet - 02 - Nightmare or Queen [BD 1920x1080 x264 FLAC]1.mkv"
+              },
+              {
+                "length": 758466786,
+                "name": "[Yoghurt] Date a Bullet - 01 - Dead or Bullet [BD 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 4519022,
+                "name": "[Natsumi no Sekai] Date A Bullet - BDMenu 01 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 176483292,
+                "name": "[Natsumi no Sekai] Date A Bullet - NCED01 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 17591475,
+                "name": "[Natsumi no Sekai] Date A Bullet - NCED02 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 79906060,
+                "name": "[Natsumi no Sekai] Date A Bullet - NCOP01 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 53786360,
+                "name": "[Natsumi no Sekai] Date A Bullet - PV01 VOSTFR [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 48938144,
+                "name": "[Natsumi no Sekai] Date A Bullet - PV02 VOSTFR [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 45425953,
+                "name": "[Natsumi no Sekai] Date A Bullet - PV03 VOSTFR [BD 1080p HEVC AAC].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "n2q8ha4vh2syz71",
+            "infoHash": "4ccfa26904ab85e1970e27f06f87f809d548e080",
+            "isBest": false,
+            "releaseGroup": "Yoghurt",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-11-17 07:15:18.873Z",
+            "url": "https://nyaa.si/view/1391311"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-11-17 07:15:19.088Z",
+            "dualAudio": false,
+            "files": [
+              {
+                "length": 176483292,
+                "name": "SPs/[Natsumi no Sekai] Date A Bullet - NCED01 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 17591475,
+                "name": "SPs/[Natsumi no Sekai] Date A Bullet - NCED02 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 79906060,
+                "name": "SPs/[Natsumi no Sekai] Date A Bullet - NCOP01 [BD 1080p HEVC AAC].mkv"
+              },
+              {
+                "length": 758466786,
+                "name": "[Yoghurt] Date a Bullet - 01 - Dead or Bullet [BD 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 1100063904,
+                "name": "[Yoghurt] Date a Bullet - 02 - Nightmare or Queen [BD 1920x1080 x264 FLAC]1.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "chp7gruh3p1c7tk",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Yoghurt",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-11-17 07:15:19.088Z",
+            "url": "/torrents.php?id=67553&torrentid=943029"
+          }
+        ]
+      },
+      "id": "5q12pemhynqm6fe",
+      "incomplete": false,
+      "notes": "-ZR- is JPN BD Remux+Moe, Nii-sama, and Funi\nYoghurt is Natsumi+Moe",
+      "theoreticalBest": "",
+      "trs": [
+        "ywxdbp5hf9ub9dw",
+        "n2q8ha4vh2syz71",
+        "chp7gruh3p1c7tk"
+      ],
+      "updated": "2025-11-17 07:15:19.272Z"
+    }
+  ]
+}

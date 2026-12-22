@@ -1,4 +1,5 @@
 import { boundedMemo } from './bounded-memo.js'
+import type { EpisodeSelection } from './contracts.js'
 import { INFO_HASH_PATTERN } from './ids.js'
 import { sameGroup } from './season-parts.js'
 import { getOrCreate } from './maps.js'
@@ -18,6 +19,12 @@ export function releaseIdentity(release: {
     [...(release.selected_files || [])].sort(),
   ])
 }
+
+/** A selection of files narrows a release's own torrents to those still wanted; SeaDex lists all of these. */
+export const listedHashes = (release: {
+  info_hashes: string[]
+  episode_selection?: Pick<EpisodeSelection, 'listed_hashes'>
+}): string[] => release.episode_selection?.listed_hashes ?? release.info_hashes
 
 export function bundledSpecialLabel(special: { episode: number; title?: string }): string {
   const number = `S00E${String(special.episode).padStart(2, '0')}`

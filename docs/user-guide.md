@@ -105,7 +105,7 @@ A movie in Radarr is matched to the movie on AniList, even when a series has the
 
 When SeaDex lists a better release that you don't want, for example because it is far larger or you prefer what you have, ignore it. Open **Details**, expand the season, cour or movie, and select its ignore button, such as **Ignore Season 1**, then choose how long the ignore lasts:
 
-- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for that season or cour than the one you ignored. That happens when SeaDex marks a new best release that becomes your target, when the target's torrent is replaced, for example by a v2, when SeaDex leaves no target, or when a change to your [release preferences](#release-preferences) makes another release your target. A new alternative that would not become your target leaves the ignore in place. A season or cour with no target can only be ignored always.
+- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for that season or cour than the one you ignored. That happens when SeaDex marks a new best release that becomes your target, when the target's torrent is replaced, for example by a v2, when SeaDex leaves no target, or when a change to your [release preferences](#release-preferences) makes another release your target. A new alternative that would not become your target leaves the ignore in place, and so does importing part of the target. A season or cour with no target can only be ignored always.
 - **Ignore always** lasts until you restore it.
 
 The button then says which kind is set, such as **Season 1 ignored until SeaDex changes** or **Season 1 ignored**. Select it to switch to the other kind, or choose **Restore** to want the upgrade again straight away. Switching to **Ignore until SeaDex changes** waits for a change from that moment on, so a change SeaDex made earlier doesn't end it. To change the rule of a single cour, restore its season first.
@@ -128,6 +128,10 @@ Sonarr numbers a series in one episode order, chosen when you add it: aired orde
 When the number of episodes in a release cannot match your series, the release card says **Doesn't fit your episode order** and gives both counts. With Sonarr v5 it also names your series' episode order. Such a release stays listed but is never your target. It has no **Download** button and bulk download skips it, because Sonarr would import its files onto the wrong episodes. You can still open its tracker page to get it yourself, for use outside Sonarr. Another listed release that fits can become your target instead. A season whose only better release doesn't fit still shows **Upgrade available**, but nothing is downloaded, notified, or tagged for it.
 
 Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
+
+### Movies in a torrent with other movies
+
+Some torrents hold several movies, or a movie beside a series or numbered extras. SeaDex Companion then downloads only your movie's file, which it finds by the movie's AniList titles and number: for *Broken Blade 3*, the third movie of a torrent with all six. When it can't tell which file is your movie, it offers the whole torrent, so check the download size before submitting.
 
 ### Specials that come with a season
 
@@ -309,7 +313,7 @@ Keep a scheduled scan enabled as well to check existing titles for changed SeaDe
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
 
 ### Status tags in Sonarr and Radarr
 
@@ -355,7 +359,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 
-A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
+A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. That includes a season with no other release to offer, such as one whose only release is private with **Public trackers only**. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
 
 Filter by library app, by scans with changes or failed scans, or search a title, release group, or season such as **S02**. Older scans and long change lists load in steps.
 

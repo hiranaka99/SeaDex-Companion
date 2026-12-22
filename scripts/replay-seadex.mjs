@@ -8,12 +8,17 @@ import { parseArgs } from 'node:util'
 const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [options]
        npm run replay:seadex -- --alid <id,id…> --episodes <n,n…> [options]
        npm run replay:seadex -- --alid <id> --split <n,n…> [options]
+       npm run replay:seadex -- --movie <title> [--alid <id>] [options]
        npm run replay:seadex -- --case <fixture> [--files]
 
   --case       Replay every case of a saved fixture in tests/fixtures/seadex/ (bleach, fate-zero…) as
                tests/fixtures/seadex/cases.json describes them; takes no other option but --files
   --series     Look the title up on AniList as a scan does and replay each of its seasons with AniList's IDs,
                episode counts and titles; --season replays one of them (default: every season)
+  --movie      Look the title up on AniList as a scan does for a Radarr movie and replay its entry. With --alid,
+               nothing is looked up: the title is one of the movie's AniList titles, and --title gives the others.
+               Takes only --own-file, --trackers, --files, --from and --save besides
+  --own-file   The one listed file the library holds of a movie, by its full name
   --alid       AniList IDs of the season's SeaDex entries, one per part, in order
   --episodes   AniList episode count of each part, in the same order
   --title      AniList title of a part, once per part in the same order (repeat the option). It picks a part's
@@ -49,6 +54,8 @@ const { values } = parseArgs({
   options: {
     case: { type: 'string' },
     series: { type: 'string' },
+    movie: { type: 'string' },
+    'own-file': { type: 'string' },
     alid: { type: 'string' },
     episodes: { type: 'string' },
     title: { type: 'string', multiple: true },
@@ -93,55 +100,63 @@ const otherNumbers = otherSeasons.flatMap(other => [
 const TRACKER_MODES = ['public', 'private', 'reachable']
 const seriesMode = values.series !== undefined
 const caseMode = values.case !== undefined
+const movieMode = values.movie !== undefined
+const MOVIE_OPTIONS = ['movie', 'alid', 'title', 'own-file', 'trackers', 'files', 'from', 'save', 'help']
 const optionsGiven = Object.keys(values).some(key => key !== 'case' && key !== 'files' && key !== 'help')
-const valid = caseMode
-  ? Boolean(values.case.trim()) && !optionsGiven
-  : (seriesMode
-      ? Boolean(values.series.trim()) &&
-        !alids.length &&
-        !episodes.length &&
-        !titles.length &&
-        !split.length &&
-        !otherSeasons.length
-      : alids.length > 0 &&
-        (split.length
-          ? alids.length === 1 &&
-            split.length > 1 &&
-            !sonarrCounts.length &&
-            !values['sonarr-episodes'] &&
-            !values.order &&
-            !values['own-files'] &&
-            !titles.length &&
-            !otherSeasons.length
-          : alids.length === episodes.length && (!titles.length || titles.length === alids.length))) &&
-    [...alids, ...episodes, ...split, season ?? 1].every(Number.isSafeInteger) &&
-    otherNumbers.every(number => Number.isSafeInteger(number) && number > 0) &&
-    sonarrCounts.every(count => Number.isSafeInteger(count) && count > 0) &&
-    !(sonarrCounts.length && values['sonarr-episodes']) &&
-    (values.tvdb === undefined ||
-      (Number.isSafeInteger(Number(values.tvdb)) &&
-        Number(values.tvdb) > 0 &&
-        !sonarrCounts.length &&
-        !values['sonarr-episodes'] &&
-        !split.length)) &&
-    (!values['save-episodes'] || values.tvdb !== undefined) &&
-    (!values.trackers || TRACKER_MODES.includes(values.trackers))
+const validMovie = () =>
+  Boolean(values.movie.trim()) &&
+  Object.keys(values).every(key => MOVIE_OPTIONS.includes(key)) &&
+  (values.alid === undefined ? !titles.length : alids.length === 1 && Number.isSafeInteger(alids[0])) &&
+  (!values.trackers || TRACKER_MODES.includes(values.trackers))
+const validSeasons = () =>
+  (seriesMode
+    ? Boolean(values.series.trim()) &&
+      !alids.length &&
+      !episodes.length &&
+      !titles.length &&
+      !split.length &&
+      !otherSeasons.length
+    : alids.length > 0 &&
+      (split.length
+        ? alids.length === 1 &&
+          split.length > 1 &&
+          !sonarrCounts.length &&
+          !values['sonarr-episodes'] &&
+          !values.order &&
+          !values['own-files'] &&
+          !titles.length &&
+          !otherSeasons.length
+        : alids.length === episodes.length && (!titles.length || titles.length === alids.length))) &&
+  [...alids, ...episodes, ...split, season ?? 1].every(Number.isSafeInteger) &&
+  otherNumbers.every(number => Number.isSafeInteger(number) && number > 0) &&
+  sonarrCounts.every(count => Number.isSafeInteger(count) && count > 0) &&
+  !(sonarrCounts.length && values['sonarr-episodes']) &&
+  (values.tvdb === undefined ||
+    (Number.isSafeInteger(Number(values.tvdb)) &&
+      Number(values.tvdb) > 0 &&
+      !sonarrCounts.length &&
+      !values['sonarr-episodes'] &&
+      !split.length)) &&
+  (!values['save-episodes'] || values.tvdb !== undefined) &&
+  (!values.trackers || TRACKER_MODES.includes(values.trackers)) &&
+  values['own-file'] === undefined
+const valid = caseMode ? Boolean(values.case.trim()) && !optionsGiven : movieMode ? validMovie() : validSeasons()
 if (values.help || !valid) {
   console.log(usage)
   process.exit(values.help ? 0 : 2)
 }
 
-const { partListing, replayCatalog, replaySplitCatalog, replayTitle } =
+const { partListing, replayCatalog, replayMovie, replaySplitCatalog, replayTitle, unnamedPart } =
   await import('../dist/tests/support/seadex-replay.js')
 const { bundledSpecialLabel, episodeNumbersLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
 const { seasonStatus } = await import('../dist/shared/season-status.js')
 
-async function seriesChain() {
+async function anilistChain(title, kind) {
   const { createAniList } = await import('../dist/server/anilist.js')
-  const chain = await createAniList().resolveChain(values.series)
+  const chain = await createAniList().resolveChain(title, { kind })
   if (!chain.length) {
-    console.error(`AniList has no match for "${values.series}"`)
+    console.error(`AniList has no match for "${title}"`)
     process.exit(2)
   }
   return chain
@@ -160,7 +175,7 @@ async function seasonsToReplay() {
         otherSeasons,
       },
     ]
-  const chain = await seriesChain()
+  const chain = await anilistChain(values.series, 'series')
   const chosen = chain.filter(entry => season === undefined || entry.season === season)
   if (!chosen.length) {
     console.error(`AniList's match for "${values.series}" has ${chain.length} seasons`)
@@ -230,11 +245,12 @@ const assumedCount = (described, number) =>
 
 const violations = []
 if (caseMode) await replayCases(values.case)
+else if (movieMode) await replayRadarrMovie()
 else if (seriesMode && tvdbSeries) await replaySeries()
 else await replayOptions()
 
 async function replaySeries() {
-  const chain = await seriesChain()
+  const chain = await anilistChain(values.series, 'series')
   const ids = chain.flatMap(entry => entry.ids)
   const items = await loadEntries(ids)
   for (const entry of chain)
@@ -257,6 +273,20 @@ async function replaySeries() {
     printSeason(result)
   }
   violations.push(...replay.violations)
+}
+
+async function replayRadarrMovie() {
+  const movie = alids.length
+    ? { alid: alids[0], titles: [values.movie, ...titles] }
+    : await anilistChain(values.movie, 'movie').then(([{ parts }]) => ({ alid: parts[0].id, titles: parts[0].titles }))
+  console.log(`AniList ${movie.alid}: ${movie.titles.map(title => `"${title}"`).join(', ')}`)
+  const { result, violations: broken } = await replayMovie(await loadEntries([movie.alid]), {
+    movie,
+    ...(values['own-file'] ? { ownFile: values['own-file'] } : {}),
+    ...(values.trackers ? { trackers: values.trackers } : {}),
+  })
+  printSeason(result)
+  violations.push(...broken)
 }
 
 async function loadEntries(ids) {
@@ -350,18 +380,21 @@ function printSeason(result) {
   const unavailable = reading.unavailable ? ` (${reading.unavailable})` : ''
   const upgrade = reading.upgradeAvailable && reading.kind !== 'upgrade' ? ' · upgrade available' : ''
   const best = result.best_group ? ` · best ${result.best_group}` : ''
-  console.log(`Season ${result.season}: ${reading.label}${unavailable}${upgrade}${best}`)
+  const movie = result.arr === 'Radarr'
+  console.log(`${movie ? 'Movie' : `Season ${result.season}`}: ${reading.label}${unavailable}${upgrade}${best}`)
   for (const line of partListing(result)) console.log(line)
   let heading = null
   for (const release of result.releases) {
-    const part = release.part || 'Season'
+    const part = release.part || unnamedPart(result)
     if (part !== heading) console.log((heading = part))
     const selected = release.selected_files || []
     const forbidden = releaseForbidden(release)
     const scope = forbidden
       ? 'never downloaded'
       : selected.length
-        ? `${episodeRangeLabel(selected) || 'unlabelled episodes'} · ${selected.length} files`
+        ? movie
+          ? selected.map(name => `"${name}"`).join(' + ')
+          : `${episodeRangeLabel(selected) || 'unlabelled episodes'} · ${selected.length} files`
         : 'whole torrent'
     const flags = [
       release.target && 'target',
