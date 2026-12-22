@@ -55,6 +55,7 @@ export function currentStatus(): Status {
     next_check: scans.next_check,
     usenet_prefetch: usenetPrefetchProgress(),
     results_revision: resultsRevision(),
+    scan_revision: scans.scan_revision,
     settings_changed: !scans.running && settingsChangedSinceScan(),
     webhook_scan: scans.webhook_scan,
     active_downloads: activeDownloads(),

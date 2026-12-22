@@ -13,7 +13,8 @@ import { liveChanged } from '../server/live-changes.js'
 import { LOG_LINES_KEPT, log } from '../server/logging.js'
 import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { createScanCoordinator, type AdmittedScan } from '../server/scan-coordinator.js'
+import { createScanCoordinator, type AdmittedScan, type ScanStarter } from '../server/scan-coordinator.js'
+import { createScanService } from '../server/scan.js'
 import { shutDown } from '../server/shutdown.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 import { LIVE_HEARTBEAT_MS, type Status } from '../shared/contracts.js'
@@ -116,6 +117,47 @@ test("a scan's progress, phases and completion arrive as status events in order"
 })
 
 const pick = (status: Status) => [status.running, status.progress, status.total, status.message]
+
+test('two scans that fail alike each send a status, also when the second starts and ends between two events', async t => {
+  const { baseUrl, session } = await serve(t)
+  const coordinator = createScanCoordinator()
+  t.after(() => createScanCoordinator())
+  const scans = createScanService({
+    seadexBest: async () => Promise.reject(new Error('SeaDex is unreachable')),
+    localItems: async () => [],
+  })
+  const failScan = async () => {
+    let finished!: Promise<void>
+    const start: ScanStarter = (config, trigger, scope) => (finished = scans.run(config, trigger, scope))
+    assert.ok(coordinator.startManual(DEFAULT_CONFIG, {}, start))
+    await finished
+  }
+  await failScan()
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  const first = await nextStatus(stream)
+  assert.deepEqual([first.running, first.error], [false, 'SeaDex is unreachable'])
+
+  await failScan()
+  const second = await endedStatus(stream)
+  assert.equal(second.error, 'SeaDex is unreachable')
+  assert.deepEqual({ ...second, scan_revision: first.scan_revision }, first, 'only the scan it names differs')
+
+  const unseen = coordinator.admit(async scan => scan.report({ error: 'SeaDex is unreachable' }))
+  await unseen
+  const third = await nextStatus(stream)
+  assert.deepEqual([third.running, third.error], [false, 'SeaDex is unreachable'], 'its start was never sent')
+
+  liveChanged('status')
+  await assert.rejects(nextOf(stream, 'status', 300), /No event arrived/, 'an unchanged status is not sent again')
+})
+
+async function endedStatus(stream: OpenEventStream): Promise<Status> {
+  for (;;) {
+    const status = await nextStatus(stream)
+    if (!status.running) return status
+  }
+}
 
 test('a results revision bump arrives as one status event', async t => {
   const { baseUrl, session } = await serve(t)
