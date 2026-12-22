@@ -6979,6 +6979,8 @@ try {
   authMode = 'login'
   let releaseLiveArtwork = () => {}
   liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
+  signInArtRequests.length = 0
+  liveArtworkRequests = 0
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await reload()
   await wait(`document.querySelector('input[name=password]')`)
