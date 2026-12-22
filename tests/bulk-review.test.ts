@@ -699,6 +699,30 @@ test('a planned NZB carries its proof, and the rows the server skips say why', a
   assert.equal(w.view().footer?.skipped, 1)
 })
 
+test('the unavailable rows are those the browser rules out and those the server blocks, each counted once', async () => {
+  const results = [
+    season('one', [release()]),
+    season('two', [release()]),
+    season('pa', [privateRelease]),
+    season('pb', [privateRelease]),
+  ]
+  const held = { release: 0, code: 'owned' as const, reason: 'Already in the library' }
+  const reviewed = async (...blocked: string[]) => {
+    const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+    w.sync()
+    assert.equal(w.view().counts.unavailable, 2, 'Before the server answers, only the browser rules rows out')
+    await w.preflight(selections => reviewOf(selections, { blocked: blocked.map(key => ({ key, ...held })) }))
+    const { counts, blocked: ruledOut, skipped } = w.view()
+    return { unavailable: counts.unavailable, listed: [...ruledOut, ...skipped].map(row => row.title) }
+  }
+  assert.deepEqual(await reviewed('two'), { unavailable: 3, listed: ['pa', 'pb', 'two'] })
+  assert.deepEqual(
+    await reviewed('two', 'pa'),
+    { unavailable: 3, listed: ['pa', 'pb', 'two'] },
+    'A row ruled out by both is listed and counted once',
+  )
+})
+
 test('the running batch locks the picks and shows each row’s outcome', async () => {
   const w = world([season('one', [release()]), season('two', [release()])], {
     ...USENET,

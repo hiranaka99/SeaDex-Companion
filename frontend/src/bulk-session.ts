@@ -1,4 +1,4 @@
-import { jobResult, type DownloadCancelResult, type DownloadUnitFailure } from '../../shared/download-contracts.js'
+import type { DownloadCancelResult, DownloadUnitFailure } from '../../shared/download-contracts.js'
 import { errorMessage } from '../../shared/errors.js'
 import type { DownloadAcknowledge, DownloadJobStatus } from './api.js'
 import type { BulkJobStore } from './bulk-job-store.js'
@@ -62,18 +62,23 @@ function describeFailures(failures: DownloadUnitFailure[]): string {
   return shown.join('; ') + (failures.length > 3 ? `; and ${failures.length - 3} more` : '')
 }
 
-function batchMessage(job: DownloadJobStatus): { message: string; tone: Parameters<Notify>[1] } {
-  const { count, failures } = jobResult(job)
-  if (count > 0 && !failures.length) return { message: `Sent ${plural(count, 'download')}`, tone: 'success' }
-  if (count > 0)
-    return {
-      message: `Sent ${plural(count, 'download')}; ${failures.length} failed: ${describeFailures(failures)}`,
-      tone: 'info',
-    }
-  if (!failures.length) return { message: 'Selected releases are already queued or no longer upgradable', tone: 'info' }
+function batchMessage({ added, existing, failures }: DownloadJobStatus): {
+  message: string
+  tone: Parameters<Notify>[1]
+} {
+  if (!added.length && !existing.length)
+    return failures.length
+      ? {
+          message: `${plural(failures.length, 'download')} could not be added: ${describeFailures(failures)}`,
+          tone: 'error',
+        }
+      : { message: 'Selected releases are already queued or no longer upgradable', tone: 'info' }
+  const parts = [added.length ? `Sent ${plural(added.length, 'download')}` : 'Nothing new was sent']
+  if (existing.length) parts.push(`${existing.length} already queued`)
+  if (failures.length) parts.push(`${failures.length} failed: ${describeFailures(failures)}`)
   return {
-    message: `${plural(failures.length, 'download')} could not be added: ${describeFailures(failures)}`,
-    tone: 'error',
+    message: parts.join('; '),
+    tone: failures.length ? (added.length ? 'info' : 'error') : added.length ? 'success' : 'info',
   }
 }
 

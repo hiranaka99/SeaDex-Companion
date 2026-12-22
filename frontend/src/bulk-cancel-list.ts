@@ -27,3 +27,11 @@ export function refreshedCancelList(current: CancelList, items: CancelableDownlo
     known: true,
   }
 }
+
+export function remainingCancelList(current: CancelList, items: CancelableDownload[]): CancelList {
+  const listed = new Set(current.items.map(item => item.record_id))
+  return refreshedCancelList(
+    current,
+    items.filter(item => listed.has(item.record_id)),
+  )
+}

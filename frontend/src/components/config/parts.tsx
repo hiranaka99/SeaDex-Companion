@@ -1,6 +1,7 @@
 import type { DownloadMode } from '../../../../shared/download-contracts'
 import type { ArrTagKey } from '../../../../shared/settings'
 import { useEffect, useMemo, useState, useId, type ReactNode } from 'react'
+import { copyText } from '../../clipboard'
 import type { ConfigDraft } from '../../config-services'
 import Icon from '../Icons'
 import BrandLogo, { type BrandName } from '../BrandLogo'
@@ -461,7 +462,7 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
   const inputId = useId()
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(value)
+      await copyText(value)
       toast.show(`${label} webhook URL copied`, 'success')
     } catch {
       toast.show('Could not copy automatically; select the URL and copy it manually', 'error')

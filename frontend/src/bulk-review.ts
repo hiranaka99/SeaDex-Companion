@@ -986,11 +986,22 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       }
     }
 
-    const byKey = resultsOf(inputs.results)
-    const skipped = serverBlocked.flatMap(row => {
-      const item = byKey.get(row.key)
-      return item ? [{ id: rowKey(row), title: item.title, season: seasonLabel(item), reason: row.reason }] : []
-    })
+    const skippedRows = (): SkippedRow[] => {
+      const byKey = resultsOf(inputs.results)
+      const ruledOut = new Set(
+        current.blocked.flatMap(({ result, options }) =>
+          options.map(({ index }) => rowKey({ key: result.key, release: index })),
+        ),
+      )
+      return serverBlocked.flatMap(row => {
+        const id = rowKey(row)
+        const item = byKey.get(row.key)
+        return item && !ruledOut.has(id)
+          ? [{ id, title: item.title, season: seasonLabel(item), reason: row.reason }]
+          : []
+      })
+    }
+    const skipped = reuseRows ? shownBefore.skipped : keepUnchanged(shownBefore.skipped, skippedRows())
     const pendingChoices = current.ready.filter(
       group => group.options.length > 1 && included(group) && selected[group.id] === undefined,
     ).length
@@ -1015,10 +1026,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       view,
       counts: {
         eligible: current.ready.length,
-        unavailable:
-          current.blocked.length > 0 || serverBlocked.length > 0
-            ? Math.max(current.blocked.length, serverBlocked.length)
-            : null,
+        unavailable: current.blocked.length + skipped.length || null,
       },
       methodChoice: routes.mode === 'choose',
       presets: {
@@ -1041,7 +1049,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       blocked: reuseRows
         ? shownBefore.blocked
         : keepUnchanged(shownBefore.blocked, current.shown.blocked.map(blockedRow)),
-      skipped: reuseRows ? shownBefore.skipped : keepUnchanged(shownBefore.skipped, skipped),
+      skipped,
       plan: { selectionCount: chosen.length, preflight: pre, error, checking, finished, wholeSource, diskSpace },
       footer: job ? null : { pendingChoices, unavailableChoices: unavailable.size, skipped: serverBlocked.length },
       start: {

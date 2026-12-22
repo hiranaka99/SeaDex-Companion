@@ -22,6 +22,7 @@ import { STATUS_PRESENTATION } from '../status-presentation'
 import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
 import { titleFiles, titleKeysOf } from '../title-files'
+import { missingEpisodesText } from '../title-summary'
 
 interface CardProps {
   active: boolean
@@ -322,11 +323,13 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
             ) : delta !== 0 ? (
               <LibrarySizeChange delta={delta} title={group.title} note={delta > 0 ? 'if upgraded' : undefined} />
             ) : (
-              <span className="text-xs text-muted-dim">
-                {seasonCount} {seasonCount === 1 ? 'season' : 'seasons'}
-              </span>
+              unit === 'season' && (
+                <span className="text-xs text-muted-dim">
+                  {seasonCount} {seasonCount === 1 ? 'season' : 'seasons'}
+                </span>
+              )
             )}
-            {missingEpisodes > 0 && <span className="text-xs text-warn">{missingEpisodes} episodes missing</span>}
+            {missingEpisodes > 0 && <span className="text-xs text-warn">{missingEpisodesText(missingEpisodes)}</span>}
           </div>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
             {group.arr_url ? (

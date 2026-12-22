@@ -242,7 +242,9 @@ function ConfigTab({
     const taken = new Set(['sonarr', 'radarr', ...instances.map(instance => instance.name.trim().toLowerCase())])
     let number = 2
     while (taken.has(`${kind} ${number}`)) number += 1
-    const id = crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+    // Browsers leave crypto.randomUUID out of a page opened over plain HTTP.
+    const bytes = crypto.getRandomValues(new Uint8Array(4))
+    const id = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
     setInstances([
       ...instances,
       {
@@ -440,7 +442,7 @@ function ConfigTab({
   const queuedWebhookScan = status.webhook_scan.queued
     ? status.webhook_scan.sources.length
       ? `A ${status.webhook_scan.sources.join(' + ')} scan is queued.`
-      : 'A library check for a finished download is queued.'
+      : 'An import check for a finished download is queued.'
     : null
 
   const saveControls = (
