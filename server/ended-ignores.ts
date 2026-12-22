@@ -53,9 +53,8 @@ export function reviewIgnores(
           },
         ]
       }
-      const current = ignoreTargets(season, ignore.part)
-      if (ignoreHolds(ignore.targets, current)) {
-        if (savedBeforeListing(ignore.targets)) outdated.push({ ignore, current })
+      if (ignoreHolds(ignore.targets, season, ignore.part)) {
+        if (savedBeforeListing(ignore.targets)) outdated.push({ ignore, current: ignoreTargets(season, ignore.part) })
         return []
       }
       const name = seasonPart(season, ignore.part)?.name ?? (ignore.part || unnamedPartName(season))

@@ -182,6 +182,47 @@ describe('an ignore until SeaDex changes', () => {
       assert.equal(show.ignored('Show'), null)
       assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
     })
+
+    describe("of a movie, with the first movie's torrent of a release that has one per movie", () => {
+      const torrents = '0123456789ab'.split('')
+      const batch = (hashes: string[]) => [splitCandidate('Batch', 6, hashes)]
+      const replaced = (index: number) => batch(torrents.with(index, 'f'))
+      const savedHashes = () =>
+        loadUserRules().ignore_targets?.['Radarr:item1:0:*']?.flatMap(target => target.info_hashes)
+      async function ignoredThirdMovie() {
+        const scans = scannedLibrary([{ title: 'Show Part 3', movie: true, releases: batch(torrents) }])
+        await scans.scan()
+        await setExclusion('Radarr:item1', 0, '', true, [
+          { part: '', group: 'Batch', tracker: 'Nyaa', info_hashes: [torrents[0].repeat(40)] },
+        ])
+        return {
+          scan: scans.scan,
+          list: (releases: ReleaseCandidate[]) => scans.list('Show Part 3', releases),
+          ignored: () => seasonIgnoreKind(scans.season('Show Part 3')) ?? null,
+        }
+      }
+
+      test("holds, and is saved again with the movie's own torrent", async () => {
+        const movie = await ignoredThirdMovie()
+        await movie.scan()
+        assert.equal(movie.ignored(), 'until_targets_change')
+        assert.deepEqual(savedHashes(), [torrents[2].repeat(40)])
+
+        movie.list(replaced(0))
+        await movie.scan()
+        assert.equal(movie.ignored(), 'until_targets_change', "Another movie's torrent is not this one's target")
+        movie.list(replaced(2))
+        await movie.scan()
+        assert.equal(movie.ignored(), null)
+      })
+
+      test('ends when SeaDex no longer lists the saved torrent', async () => {
+        const movie = await ignoredThirdMovie()
+        movie.list(replaced(0))
+        await movie.scan()
+        assert.equal(movie.ignored(), null)
+      })
+    })
   })
 
   test("a scan of a single title ends that title's ignore and leaves other titles' ignores alone", async () => {

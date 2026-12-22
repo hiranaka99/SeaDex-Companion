@@ -129,14 +129,15 @@ function writtenNumber(title: string, ...patterns: RegExp[]): number[] {
   return []
 }
 
-function movieNumber(titles: string[]): number | undefined {
+function movieNumber(titles: string[]): number | 'none' | 'doubtful' {
   const others = titles.flatMap(title => writtenNumber(title, OTHER_NUMBER))
   const written = titles.map(title => writtenNumber(title, NAMED_NUMBER, BARE_NUMBER))
   const numbers = new Set(written.flat().filter(number => !others.includes(number)))
-  if (numbers.size !== 1) return undefined
+  if (!numbers.size) return 'none'
+  if (numbers.size > 1) return 'doubtful'
   const [number] = numbers
   const named = titles.some(title => writtenNumber(title, NAMED_NUMBER).length > 0)
-  return number === 1 || named || written.every(found => found.length > 0) ? number : undefined
+  return number === 1 || named || written.every(found => found.length > 0) ? number : 'doubtful'
 }
 
 function bestNamed(videos: ListedFile[], titles: string[]): { files: ListedFile[]; fit: number } {
@@ -157,15 +158,16 @@ function bestNamed(videos: ListedFile[], titles: string[]): { files: ListedFile[
 function movieFile(videos: ListedFile[], titles: string[]): ListedFile | undefined {
   const { files, fit } = bestNamed(videos, titles)
   if (files.length === 1) return files[0]
+  const number = movieNumber(titles)
+  if (number === 'doubtful') return undefined
   const numbered = files.flatMap(file => {
     const episode = episodeFromFilename(file.name)
     return episode ? [{ file, episode }] : []
   })
   const unnumbered = files.filter(file => !numbered.some(item => item.file === file))
-  const number = movieNumber(titles)
   const besideEpisodes = fit > 0 && numbered.length > 1
   const fitting =
-    number !== undefined && !countsSeries(numbered, number)
+    number !== 'none' && !countsSeries(numbered, number)
       ? numbered.filter(({ episode }) => episode.season !== 0 && episode.episode === number).map(({ file }) => file)
       : besideEpisodes
         ? unnumbered

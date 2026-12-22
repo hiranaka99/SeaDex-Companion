@@ -18,13 +18,22 @@ interface TargetRelease {
   info_hashes: string[]
   target?: boolean
   episode_selection?: Pick<EpisodeSelection, 'listed_hashes'>
+  torrent_files?: readonly { hash: string }[]
+}
+
+interface TargetSeason {
+  releases: readonly TargetRelease[]
+}
+
+interface CurrentTarget extends IgnoredTarget {
+  torrents: ReadonlySet<string>
 }
 
 const targetKey = (target: IgnoredTarget): string =>
   JSON.stringify([target.part, target.group, target.tracker, target.info_hashes])
 
-function canonical(targets: readonly IgnoredTarget[]): IgnoredTarget[] {
-  const byKey = new Map<string, IgnoredTarget>()
+function canonical<Target extends IgnoredTarget>(targets: readonly Target[]): Target[] {
+  const byKey = new Map<string, Target>()
   for (const target of targets) {
     const copy = { ...target, info_hashes: [...new Set(target.info_hashes.map(hash => hash.toLowerCase()))].sort() }
     byKey.set(targetKey(copy), copy)
@@ -32,19 +41,27 @@ function canonical(targets: readonly IgnoredTarget[]): IgnoredTarget[] {
   return [...byKey.entries()].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)).map(([, t]) => t)
 }
 
-export function ignoreTargets(season: { releases: readonly TargetRelease[] }, part: string): IgnoredTarget[] {
+function currentTargets(season: TargetSeason, part: string): CurrentTarget[] {
   return canonical(
     season.releases
       .filter(release => release.target === true && (!part || (release.part || '') === part))
-      .map(release => ({
-        part: release.part || '',
-        group: release.releaseGroup,
-        tracker: release.tracker,
-        info_hashes: listedHashes(release),
-        listed: true,
-      })),
+      .map(release => {
+        const hashes = listedHashes(release)
+        const torrents = [...hashes, ...(release.torrent_files ?? []).map(torrent => torrent.hash)]
+        return {
+          part: release.part || '',
+          group: release.releaseGroup,
+          tracker: release.tracker,
+          info_hashes: hashes,
+          listed: true,
+          torrents: new Set(torrents.map(hash => hash.toLowerCase())),
+        }
+      }),
   )
 }
+
+export const ignoreTargets = (season: TargetSeason, part: string): IgnoredTarget[] =>
+  currentTargets(season, part).map(({ torrents: _torrents, ...target }) => target)
 
 export function sameIgnoreTargets(left: readonly IgnoredTarget[], right: readonly IgnoredTarget[]): boolean {
   const a = canonical(left).map(targetKey)
@@ -52,18 +69,18 @@ export function sameIgnoreTargets(left: readonly IgnoredTarget[], right: readonl
   return a.length === b.length && a.every((key, index) => key === b[index])
 }
 
-function holdsTarget(stored: IgnoredTarget, current: IgnoredTarget): boolean {
+function holdsTarget(stored: IgnoredTarget, current: CurrentTarget): boolean {
   if (targetKey(stored) === targetKey(current)) return true
   return (
     !stored.listed &&
     stored.info_hashes.length > 0 &&
-    stored.info_hashes.every(hash => current.info_hashes.includes(hash)) &&
+    stored.info_hashes.every(hash => current.torrents.has(hash)) &&
     targetKey({ ...stored, info_hashes: current.info_hashes }) === targetKey(current)
   )
 }
 
-export function ignoreHolds(stored: readonly IgnoredTarget[], current: readonly IgnoredTarget[]): boolean {
-  const unmatched = canonical(current)
+export function ignoreHolds(stored: readonly IgnoredTarget[], season: TargetSeason, part: string): boolean {
+  const unmatched = currentTargets(season, part)
   for (const target of canonical(stored)) {
     const index = unmatched.findIndex(candidate => holdsTarget(target, candidate))
     if (index < 0) return false

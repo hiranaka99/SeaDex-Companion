@@ -64,6 +64,11 @@ const tagProblem = (label: string | undefined) => {
 const useDraftSlice = <K extends keyof ConfigDraft>(form: ConfigDraft, keys: readonly K[]) =>
   useShallowStable(pickDraft(form, keys))
 
+interface RemovedInstance {
+  instance: PublicArrInstance
+  index: number
+}
+
 interface Props {
   active: boolean
   scanDisabled: boolean
@@ -106,6 +111,7 @@ function ConfigTab({
   const [form, setForm] = useState<ConfigDraft>({})
   const savedForm = useRef<ConfigDraft | null>(null)
   const [saving, setSaving] = useState(false)
+  const [undoneRemovals, setUndoneRemovals] = useState<RemovedInstance[]>([])
   const [guidedSetup, setGuidedSetup] = useState(false)
   const [librarySource, setLibrarySource] = useState<'sonarr' | 'radarr'>('sonarr')
   const setupInitialized = useRef(false)
@@ -257,23 +263,30 @@ function ConfigTab({
       document.getElementById(`instance-${id}`)?.querySelector<HTMLInputElement>('input')?.focus(),
     )
   })
+  const restoreInstance = useStableCallback(({ instance, index }: RemovedInstance) => {
+    const keyLost =
+      instance.key_configured && !savedForm.current?.arr_instances?.some(other => other.id === instance.id)
+    if (keyLost) tests.invalidate(instanceService(instance))
+    const restored = keyLost ? { ...instance, key_configured: false } : instance
+    setForm(current => {
+      const list = current.arr_instances || []
+      return list.some(other => other.id === instance.id)
+        ? current
+        : { ...current, arr_instances: [...list.slice(0, index), restored, ...list.slice(index)] }
+    })
+  })
+  // The answer to a save replaces the draft, so a removal undone while one runs is put back after it.
+  useEffect(() => {
+    if (saving || !undoneRemovals.length) return
+    setUndoneRemovals([])
+    undoneRemovals.forEach(restoreInstance)
+  }, [saving, undoneRemovals, restoreInstance])
   const removeInstance = useStableCallback((instance: PublicArrInstance) => {
-    const index = instances.indexOf(instance)
+    const removed = { instance, index: instances.indexOf(instance) }
     setInstances(instances.filter(other => other.id !== instance.id))
     toast.show(`${instance.name} removed. Save the configuration to apply it.`, 'info', 12000, {
       label: 'Undo',
-      onClick: () => {
-        const keyLost =
-          instance.key_configured && !savedForm.current?.arr_instances?.some(other => other.id === instance.id)
-        if (keyLost) tests.invalidate(instanceService(instance))
-        const restored = keyLost ? { ...instance, key_configured: false } : instance
-        setForm(current => {
-          const list = current.arr_instances || []
-          return list.some(other => other.id === instance.id)
-            ? current
-            : { ...current, arr_instances: [...list.slice(0, index), restored, ...list.slice(index)] }
-        })
-      },
+      onClick: () => setUndoneRemovals(current => [...current, removed]),
     })
   })
   const loadScopeOptions = useStableCallback((service: IntegrationService) =>

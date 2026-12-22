@@ -42,7 +42,6 @@ export function seasonCandidate(
   }
 }
 
-/** One release whose 12 episodes are spread evenly over a torrent per hash. */
 export function splitCandidate(group: string, episodeGb: number, hashes: string[]): ReleaseCandidate {
   const whole = seasonCandidate(group, episodeGb, hashes[0])
   const share = 12 / hashes.length
@@ -77,18 +76,25 @@ export function heldTitle(id: number, title: string, groups: HeldEpisodes = { Ol
   }
 }
 
-const chainOf = (id: number): ChainEntry[] => [
-  { season: 1, id, ids: [id], parts: [{ id, episodeCount: 12 }], episodeCount: 12 },
+const heldMovie = (id: number, title: string): LocalItem => ({
+  arr: 'Radarr',
+  id,
+  title,
+  seasons: { 0: { groups: ['Old'], size: GB } },
+})
+
+const chainOf = (id: number, title: string, episodeCount: number): ChainEntry[] => [
+  { season: 1, id, ids: [id], parts: [{ id, episodeCount, titles: [title] }], episodeCount },
 ]
 
 export interface ScannedTitle {
   title: string
+  movie?: boolean
   releases: ReleaseCandidate[]
   held?: HeldEpisodes
   notes?: string
 }
 
-/** A scan service over faked Sonarr titles and SeaDex entries, both of which a test can change between two scans. */
 export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config> = {}) {
   const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
   let clock = 0
@@ -115,9 +121,11 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
       ),
     localItems: async (_config, scope: ScanScope = {}) =>
       [...shown.values()]
-        .map(({ id, title, held }) => heldTitle(id, title, held))
+        .map(({ id, title, movie, held }) => (movie ? heldMovie(id, title) : heldTitle(id, title, held)))
         .filter(item => !scope.sonarrIds || scope.sonarrIds.includes(item.id)),
-    anilist: stubAniList({ chain: title => (unmatched.has(title) ? [] : chainOf(entryId(title))) }),
+    anilist: stubAniList({
+      chain: title => (unmatched.has(title) ? [] : chainOf(entryId(title), title, shown.get(title)!.movie ? 1 : 12)),
+    }),
     now: () => (clock += 60 * 60_000),
     onScanFinished: () => {},
     syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
@@ -198,7 +206,6 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
 
 const SCAN_FILES = [RESULTS_FILE, USER_RULES_FILE, RELEASE_CHANGES_FILE]
 
-/** Gives each test empty results and user rules, and puts back what was there. */
 export function isolateScans(hooks: {
   beforeEach(fn: () => Promise<void>): void
   afterEach(fn: () => Promise<void>): void

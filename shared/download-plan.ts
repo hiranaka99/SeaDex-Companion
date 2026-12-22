@@ -160,8 +160,7 @@ export function wantedParts<R extends RecommendationRelease>(
     )
 }
 
-/** A season without a wanted part still announces that it lost its best release where nothing is offered instead. */
-export const lossAnnounced = (season: RecommendationSeason): boolean =>
+export const hasUnignoredUnavailablePart = (season: RecommendationSeason): boolean =>
   unavailableParts(season).some(part => !partIgnored(season, part))
 
 export interface PlannedTorrent {

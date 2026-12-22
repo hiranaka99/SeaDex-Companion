@@ -146,8 +146,16 @@ if (values.help || !valid) {
   process.exit(values.help ? 0 : 2)
 }
 
-const { partListing, replayCatalog, replayMovie, replaySplitCatalog, replayTitle, unnamedPart } =
-  await import('../dist/tests/support/seadex-replay.js')
+const {
+  partListing,
+  quotedNames,
+  replayCatalog,
+  replayMovie,
+  replaySplitCatalog,
+  replayTitle,
+  resultHeading,
+  unnamedPart,
+} = await import('../dist/tests/support/seadex-replay.js')
 const { bundledSpecialLabel, episodeNumbersLabel, episodeRangeLabel } = await import('../dist/shared/releases.js')
 const { normalizeTorrentPath, releaseForbidden } = await import('../dist/shared/download-plan.js')
 const { seasonStatus } = await import('../dist/shared/season-status.js')
@@ -380,8 +388,7 @@ function printSeason(result) {
   const unavailable = reading.unavailable ? ` (${reading.unavailable})` : ''
   const upgrade = reading.upgradeAvailable && reading.kind !== 'upgrade' ? ' · upgrade available' : ''
   const best = result.best_group ? ` · best ${result.best_group}` : ''
-  const movie = result.arr === 'Radarr'
-  console.log(`${movie ? 'Movie' : `Season ${result.season}`}: ${reading.label}${unavailable}${upgrade}${best}`)
+  console.log(`${resultHeading(result)}: ${reading.label}${unavailable}${upgrade}${best}`)
   for (const line of partListing(result)) console.log(line)
   let heading = null
   for (const release of result.releases) {
@@ -392,8 +399,8 @@ function printSeason(result) {
     const scope = forbidden
       ? 'never downloaded'
       : selected.length
-        ? movie
-          ? selected.map(name => `"${name}"`).join(' + ')
+        ? result.arr === 'Radarr'
+          ? quotedNames(selected)
           : `${episodeRangeLabel(selected) || 'unlabelled episodes'} · ${selected.length} files`
         : 'whole torrent'
     const flags = [

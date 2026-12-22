@@ -111,6 +111,29 @@ test("a number is the movie's when its titles agree on it, or one names it a par
   assert.equal(takenOf(['Anime Part 2', 'Anime Part 3'], batch), 'whole torrent', 'The titles disagree')
 })
 
+test('a movie whose number is in doubt never takes the unnumbered file', () => {
+  assert.equal(
+    takenOf(
+      ['Ghost in the Shell 2: Innocence', 'Innocence'],
+      ['Ghost in the Shell.mkv', 'Ghost in the Shell 2.mkv', 'Ghost in the Shell 3.mkv'],
+    ),
+    'whole torrent',
+    'Only one title carries the number, and the unnumbered file is the first movie',
+  )
+  assert.equal(
+    takenOf(
+      ['Broken Blade 3', 'Break Blade: Kyoujin no Ato'],
+      [...episodes('Break Blade', 3), 'Break Blade - Interview.mkv'],
+    ),
+    'whole torrent',
+  )
+  assert.equal(
+    takenOf(['Anime Part 2', 'Anime Part 3'], [...episodes('Anime', 3), 'Anime - Interview.mkv']),
+    'whole torrent',
+    'The titles disagree',
+  )
+})
+
 test("a movie's pick compares the size of its own file, not of the torrent that holds it", () => {
   const batch = release('Batch', episodes('Anime', 3), 4 * GB)
   const upload = release('Upload', ['Anime - 02.mkv'], 3 * GB)

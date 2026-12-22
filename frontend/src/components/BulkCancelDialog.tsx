@@ -20,15 +20,16 @@ interface Props {
 
 export default function BulkCancelDialog({ open, results, busy, onConfirm, onClose }: Props) {
   const [list, setList] = useState<CancelList>({ items: [], enabled: {}, known: false })
-  const [reading, setReading] = useState<'opened' | 'cancelled' | null>(null)
+  const [unread, setUnread] = useState<'opened' | 'cancelled' | null>(null)
   const [error, setError] = useState('')
+  const [reloads, setReloads] = useState(0)
   const [deleteFiles, setDeleteFiles] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
 
   const [seededOpen, setSeededOpen] = useState(false)
   if (open !== seededOpen) {
     setSeededOpen(open)
-    setReading(open ? 'opened' : null)
+    setUnread(open ? 'opened' : null)
     if (open) {
       setList(seedCancelList(results))
       setError('')
@@ -39,7 +40,8 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
   const [wasBusy, setWasBusy] = useState(busy)
   if (busy !== wasBusy) {
     setWasBusy(busy)
-    setReading(open && !busy ? 'cancelled' : null)
+    setUnread(open && !busy ? 'cancelled' : null)
+    setError('')
   }
 
   useEffect(() => {
@@ -47,28 +49,27 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
   }, [open])
 
   useEffect(() => {
-    if (!reading) return
+    if (!unread) return
     let active = true
     getCancelableDownloads()
       .then(data => {
         if (!active) return
         if (!data.ok) throw new Error(data.error || 'Could not load active downloads')
-        setReading(null)
+        setUnread(null)
         setError('')
-        if (reading === 'opened') return setList(current => refreshedCancelList(current, data.items))
+        if (unread === 'opened') return setList(current => refreshedCancelList(current, data.items))
         const left = remainingCancelList(list, data.items)
         setList(left)
         if (!left.items.length) onClose()
       })
       .catch((caught: unknown) => {
         if (!active) return
-        setReading(null)
         setError((caught instanceof Error && caught.message) || 'Could not load active downloads')
       })
     return () => {
       active = false
     }
-  }, [reading])
+  }, [unread, reloads])
 
   if (!open) return null
 
@@ -76,7 +77,12 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
   const setEnabled = (next: (current: Record<string, boolean>) => Record<string, boolean>) =>
     setList(current => ({ ...current, enabled: next(current.enabled) }))
   const loading = !list.known && !error
-  const locked = busy || reading === 'cancelled'
+  const locked = busy || unread === 'cancelled'
+  const working = locked && !error
+  const reload = () => {
+    setError('')
+    setReloads(count => count + 1)
+  }
 
   const enabledItems = downloads.filter(item => enabled[item.record_id] !== false)
   const allChecked = downloads.length > 0 && enabledItems.length === downloads.length
@@ -84,7 +90,7 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
 
   return (
     <Modal open={open} labelledBy="bulk-cancel-title" busy={busy} onClose={onClose}>
-      <section className={cx(bulkDialog.shell, 'max-w-2xl')} aria-busy={locked || loading}>
+      <section className={cx(bulkDialog.shell, 'max-w-2xl')} aria-busy={working || loading}>
         <header className={bulkDialog.header}>
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-bad/12 text-bad">
             <Icon name="trash" size={19} />
@@ -110,7 +116,14 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
               role="alert"
             >
               <Icon name="alert" size={18} className="mt-0.5 shrink-0" />
-              {error}
+              <span className="min-w-0 flex-1">{error}</span>
+              <button
+                type="button"
+                className="touch-target shrink-0 cursor-pointer rounded-lg px-2 py-1 font-bold text-bad hover:bg-bad/10 hover:underline"
+                onClick={reload}
+              >
+                Reload list
+              </button>
             </div>
           )}
           {loading ? (
@@ -251,7 +264,7 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
               }
               disabled={locked || enabledItems.length === 0}
             >
-              {locked ? (
+              {working ? (
                 <span className="size-4 animate-spin rounded-full border-2 border-bad/35 border-t-bad" />
               ) : (
                 <Icon name="trash" size={17} />
