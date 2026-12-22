@@ -2514,6 +2514,98 @@ try {
     {
       const progressBefore = progressMode
       progressMode = 'absent'
+      const owned = (group: number, title: string, fields: Partial<FixtureItem> = {}): FixtureItem => {
+        const item = { ...example, group_id: group, anilist_id: group, title, ...fields }
+        return seasonResult({
+          ...item,
+          key: `${item.arr}:${group}:${item.season}`,
+          library_key: `${item.arr}:item${group}`,
+          status: 'best',
+          local_size: 200,
+          releases: [{ ...release('Example', 'a'), ownership: 'named' }],
+          parts: [{ settled: true, holders: ['Example'] }],
+        })
+      }
+      const movie = { arr: 'Radarr', season: null }
+      fixtureResults = [
+        owned(1, 'One season'),
+        owned(2, 'Two seasons'),
+        owned(2, 'Two seasons', { season: 2 }),
+        owned(3, 'One missing', { missing_episode_count: 1 }),
+        owned(4, 'Two missing', { missing_episode_count: 2 }),
+        owned(5, 'Owned movie', movie),
+        {
+          ...example,
+          ...movie,
+          key: 'Radarr:6:movie',
+          library_key: 'Radarr:item6',
+          group_id: 6,
+          anilist_id: 6,
+          title: 'Upgradable movie',
+        },
+      ]
+      revision++
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 6`)
+      assert.deepEqual(
+        await evaluate(
+          `Object.fromEntries([...document.querySelectorAll('[aria-label="Library results"] article')].map(card => [card.querySelector('h3').textContent, [...card.querySelectorAll('footer > div:first-child > span')].map(fact => (fact.querySelector('strong') ?? fact).textContent)]))`,
+        ),
+        {
+          'One season': ['1 season'],
+          'Two seasons': ['2 seasons'],
+          'One missing': ['1 season', '1 episode missing'],
+          'Two missing': ['1 season', '2 episodes missing'],
+          'Owned movie': [],
+          'Upgradable movie': ['+100 B'],
+        },
+        'Card footers count seasons for series only, and episodes in words that follow their number',
+      )
+      await capture('card-footers')
+      fixtureResults = null
+      progressMode = progressBefore
+      revision++
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      console.log('PASS season and missing-episode counts in card footers')
+    }
+
+    for (const [notices, width, mobile] of [
+      ['.sidebar-status', 1280, false],
+      ['.operation-center', 390, true],
+    ] as const) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile })
+      const queuedNotice = async (sources: Status['webhook_scan']['sources']) => {
+        statusOverrides = {}
+        await pollStatusNow()
+        await wait(`!document.querySelector('${notices}')?.textContent.includes('queued')`)
+        statusOverrides = { webhook_scan: { queued: true, due_at: null, sources } }
+        await pollStatusNow()
+        await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
+        return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
+      }
+      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts after new sonarr entries settle'])
+      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts after new radarr entries settle'])
+      assert.deepEqual(await queuedNotice(['sonarr', 'radarr']), [
+        'Scan queued',
+        'Starts after new sonarr + radarr entries settle',
+      ])
+      assert.deepEqual(
+        await queuedNotice([]),
+        ['Import check queued', 'Starts shortly to check whether a finished download was imported'],
+        `A queued scan without a webhook source reads as an import check in ${notices}`,
+      )
+      await capture(`import-check-queued-${width}`)
+    }
+    statusOverrides = {}
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await reload()
+    await wait(`document.querySelector('[aria-label="Library results"] article')`)
+    console.log('PASS queued scans name their webhook sources or the import check, on desktop and mobile')
+
+    {
+      const progressBefore = progressMode
+      progressMode = 'absent'
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       await pause(500)

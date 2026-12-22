@@ -440,7 +440,7 @@ function ConfigTab({
   const queuedWebhookScan = status.webhook_scan.queued
     ? status.webhook_scan.sources.length
       ? `A ${status.webhook_scan.sources.join(' + ')} scan is queued.`
-      : 'A library check for a finished download is queued.'
+      : 'An import check for a finished download is queued.'
     : null
 
   const saveControls = (
