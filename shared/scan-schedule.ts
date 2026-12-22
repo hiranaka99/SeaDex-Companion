@@ -32,7 +32,8 @@ export function nextScanTime(schedule: Schedule, after: number): number | null {
   const today = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate())
   const times = schedule.times.filter(time => /^([01]\d|2[0-3]):[0-5]\d$/.test(time))
   let next = Infinity
-  for (let day = 0; day <= 8; day++) {
+  // Two weeks, because the clocks can skip a weekly time and the one after it is seven days later.
+  for (let day = 0; day <= 14; day++) {
     const date = today + day * 86_400_000
     if (schedule.mode === 'weekly' && !schedule.weekdays.includes(new Date(date).getUTCDay())) continue
     // Sample both sides of each local day to cover offset changes and fractional timezones.
