@@ -74,6 +74,7 @@ export interface RouterState {
   animetoshoNzb?: () => Response
   qbFiles?: Record<string, unknown>[]
   qbFilePriorities?: string[]
+  qbStartStatus?: number
   qbDeleteStatus?: number
   qbFreeBytes?: string
   sabDisk?: { diskspace1?: string; diskspace2?: string }
@@ -155,7 +156,8 @@ export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions =
         return new Response('Ok.', { status: state.qbDeleteStatus ?? 200 })
       }
       if (url.includes('/torrents/filePrio')) (state.qbFilePriorities ||= []).push(body)
-      if (/\/torrents\/(stop|start|pause|resume|filePrio)/.test(url)) return new Response('Ok.', { status: 200 })
+      if (url.includes('/torrents/start')) return new Response('Ok.', { status: state.qbStartStatus ?? 200 })
+      if (/\/torrents\/(stop|pause|resume|filePrio)/.test(url)) return new Response('Ok.', { status: 200 })
     }
     if (url.startsWith(SAB)) {
       const query = new URL(url).searchParams

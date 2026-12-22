@@ -184,7 +184,13 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
     if (ids) manualSeasons.set(season, ids)
     else requiredSeasons.push(season)
   }
-  return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
+  return {
+    title: item.title,
+    kind: item.arr === 'Radarr' ? 'movie' : 'series',
+    mappingId: rules.mappings[libraryKey],
+    manualSeasons,
+    requiredSeasons,
+  }
 }
 
 type RunStage = <T>(name: string, work: (signal: AbortSignal) => Promise<T>) => Promise<T>

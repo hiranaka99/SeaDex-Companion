@@ -32,7 +32,12 @@ const DOWNLOADING_STATES: Record<string, true> = {
   forcedDL: true,
 }
 const PAUSED_DOWNLOAD_STATES: Record<string, true> = { pausedDL: true, stoppedDL: true }
-const VERIFYING_STATES: Record<string, true> = { checkingDL: true, checkingUP: true, checking: true }
+const VERIFYING_STATES: Record<string, true> = {
+  checkingDL: true,
+  checkingUP: true,
+  checkingResumeData: true,
+  checking: true,
+}
 const ERROR_STATES: Record<string, true> = { error: true, missingFiles: true }
 const SEEDING_STATES: Record<string, true> = { uploading: true, stalledUP: true, forcedUP: true }
 

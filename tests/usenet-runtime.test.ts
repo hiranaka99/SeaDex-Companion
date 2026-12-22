@@ -101,23 +101,32 @@ async function until(condition: () => boolean): Promise<void> {
   assert.ok(condition(), 'the condition was never met')
 }
 
-test('changed hash indexer settings cancel running lookups and drop observations of the old settings', async t => {
-  const tosho = heldTosho()
-  const { runtime: usenet } = testUsenetRuntime(t, { fetch: tosho.fetch })
-  const moved = config({ animetosho_url: 'https://runtime-tosho-mirror.test' })
-  await resolveUsenetHash(config(), OTHER)
-  tosho.hold = true
-  const running = resolveUsenetHash(config(), HASH)
-  await until(() => tosho.calls === 2)
-  usenet.configChanged(config(), moved)
-  const cancelled = await running
-  tosho.release()
-  assert.equal(cancelled.state, 'lookup_failed')
-  assert.equal(cancelled.error, 'lookup cancelled')
-  tosho.hold = false
-  usenet.configChanged(moved, config())
-  assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'the observation of the old settings is gone')
-})
+for (const refresh of [false, true])
+  test(`changed hash indexer settings cancel running ${refresh ? 'refreshes' : 'lookups'} and drop observations of the old settings`, async t => {
+    const tosho = heldTosho()
+    const { runtime: usenet } = testUsenetRuntime(t, { fetch: tosho.fetch })
+    const moved = config({ animetosho_url: 'https://runtime-tosho-mirror.test' })
+    await resolveUsenetHash(config(), OTHER)
+    tosho.hold = true
+    const running = [resolveUsenetHash(config(), HASH, refresh), resolveUsenetHash(config(), HASH, refresh)]
+    await until(() => tosho.calls === 2)
+    usenet.configChanged(config(), moved)
+    const cancelled = await Promise.all(running)
+    tosho.release()
+    assert.deepEqual(
+      cancelled.map(answer => [answer.state, answer.error]),
+      [
+        ['lookup_failed', 'lookup cancelled'],
+        ['lookup_failed', 'lookup cancelled'],
+      ],
+    )
+    tosho.hold = false
+    usenet.configChanged(moved, config())
+    assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'the observation of the old settings is gone')
+    assert.equal(cachedHashState(config(), HASH), 'not_checked', 'a cancelled lookup leaves no observation')
+    assert.equal((await resolveUsenetHash(config(), HASH)).state, 'available')
+    assert.equal(tosho.calls, 3, 'the next request asks again')
+  })
 
 test('an unrelated settings change cancels nothing and keeps every observation', async t => {
   const tosho = heldTosho()
