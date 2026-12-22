@@ -215,13 +215,7 @@ function assessSeason(
   let ownsAllBest = picked.every(pick => pick.outcome === 'outside_preferences' || pick.settled)
   const activeOwned = active.map(pick => pick.heldGroups)
   const commonOwnedGroups = [...activeOwned[0]].filter(group => activeOwned.every(groups => groups.has(group)))
-  let commonBest = commonBestRelease(active, new Set(commonOwnedGroups))
-  if (
-    commonBest &&
-    settings.preferences.strict &&
-    !active.every(pick => pick.blocked || groupKey(pick.target.releaseGroup) === groupKey(commonBest!.releaseGroup))
-  )
-    commonBest = null
+  const commonBest = commonBestRelease(active, new Set(commonOwnedGroups), settings.preferences.strict)
   if (commonBest) {
     bestGroup = commonBest.releaseGroup
     bestSize = commonBest.size || 0
@@ -249,15 +243,17 @@ function assessSeason(
 }
 
 function commonBestRelease(
-  parts: Pick<PickedPart, 'target' | 'alternatives'>[],
+  parts: Pick<PickedPart, 'target' | 'alternatives' | 'blocked' | 'settled'>[],
   heldGroups: Set<string>,
+  strict: boolean,
 ): ReleaseCandidate | null {
-  if (parts.length < 2) return null
+  if (parts.length < 2 || (strict && parts.some(part => !part.settled))) return null
   let common: Set<string> | null = null
   const releases = new Map<string, ReleaseCandidate>()
   for (const part of parts) {
     const keys = new Set<string>()
-    for (const release of [part.target, ...part.alternatives]) {
+    const shareable = strict && !part.blocked ? [part.target] : [part.target, ...part.alternatives]
+    for (const release of shareable) {
       if (!release.is_best || !isDownloadable(release) || !heldGroups.has(groupKey(release.releaseGroup))) continue
       const hashes = release.info_hashes.flatMap(hash => normalizeInfoHash(hash) ?? []).sort()
       if (!hashes.length) continue
