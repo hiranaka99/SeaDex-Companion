@@ -6721,6 +6721,12 @@ try {
       await planned(4)
       await press('.upgrade-plan .plan-art')
       await planned(3)
+      assert.ok(
+        await evaluate(
+          `[...document.querySelectorAll('.plan-title:has(.plan-art)')].every(title => title.querySelector('.art-backdrop img'))`,
+        ),
+        'Planned titles keep their blurred art',
+      )
       await capture('upgrade-plan-titles')
       await press('.upgrade-plan button[aria-label="Details for Second planned anime"]')
       await wait(`document.querySelector('dialog[open] button[aria-label^="Add to plan"]')`)
@@ -6916,7 +6922,16 @@ try {
         [],
         `Card backdrops fetch no banners at ${viewport.width}px`,
       )
+      assert.equal(
+        await evaluate(`document.querySelectorAll('.library-grid .art-backdrop img').length`),
+        60,
+        `Browse cards keep their blurred art at ${viewport.width}px`,
+      )
       await capture(`library-artwork-${viewport.width}`)
+      await click('Compare')
+      await wait(`document.querySelector('.library-comparison .art-backdrop img')`)
+      await click('Browse')
+      await wait(`${posters}.length === 60`)
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
     await reload()

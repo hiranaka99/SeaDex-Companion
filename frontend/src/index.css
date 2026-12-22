@@ -1079,7 +1079,28 @@ details[open] > summary .disclosure-chevron {
   line-height: 1.35;
   letter-spacing: -0.015em;
 }
+.art-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--color-canvas);
+  pointer-events: none;
+}
+.art-backdrop > img {
+  position: absolute;
+  inset: -28px;
+  width: calc(100% + 56px);
+  max-width: none;
+  height: calc(100% + 56px);
+  object-fit: cover;
+  opacity: 0.18;
+  filter: blur(14px) saturate(1.8);
+}
 .library-card-body {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: min(27%, 82px) minmax(0, 1fr);
   gap: 14px;
@@ -1099,6 +1120,16 @@ details[open] > summary .disclosure-chevron {
   align-items: flex-start;
   gap: 8px;
   min-width: 0;
+}
+.library-card-readable:not(.library-comparison) .art-backdrop {
+  grid-area: 1 / 2 / 2 / 3;
+  border-radius: var(--radius-lg);
+}
+.library-card-readable:not(.library-comparison) .library-card-info {
+  padding: 10px;
+}
+.library-comparison .art-backdrop {
+  mask-image: linear-gradient(#000 45%, transparent);
 }
 .library-card-copy {
   width: 100%;
@@ -1867,8 +1898,13 @@ details[open] > summary .disclosure-chevron {
   color: var(--color-ink);
 }
 .plan-title {
+  isolation: isolate;
+  background: var(--color-panel);
   --art-width: clamp(3rem, 15cqi, 6rem);
   --art-height: calc(var(--art-width) * 1.5);
+}
+.plan-title > .art-backdrop {
+  mask-image: linear-gradient(to right, #000 25%, transparent 85%);
 }
 .plan-art {
   width: var(--art-width);
@@ -1883,7 +1919,7 @@ details[open] > summary .disclosure-chevron {
 }
 @container (width >= 32rem) {
   .plan-title:has(.plan-art:not([hidden])) {
-    padding-left: calc(var(--art-width) + 1rem);
+    padding-left: calc(var(--art-width) + 1.75rem);
     min-height: calc(var(--art-height) + 1.5rem);
   }
 }
