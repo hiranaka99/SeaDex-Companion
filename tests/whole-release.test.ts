@@ -247,7 +247,7 @@ for (const [added, selection] of [
       state.calls = []
       const { result } = await send(config, results, 'single', [selection])
       assert.equal(result.count, 1)
-      assert.deepEqual(torrentWrites(state.calls), ['filePrio', 'start'])
+      assert.deepEqual(torrentWrites(state.calls), ['start', 'filePrio'])
     } finally {
       cleanup()
     }
@@ -274,26 +274,37 @@ test('a send whose files are all switched on already leaves a stopped torrent st
   }
 })
 
-test('files added to a torrent that could not be started are switched off again, so a retry starts it', async () => {
-  const state: RouterState = { calls: [], qbFiles: qbFiles() }
-  const cleanup = installRouter(state)
-  try {
-    const config = baseConfig()
-    const results = splitResults()
-    await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
-    state.qbTorrents = [{ hash: HASH, state: 'stoppedUP', progress: 1 }]
-    state.qbFilePriorities = []
-    state.qbStartStatus = 500
-    const { result } = await send(config, results, 'single', [{ key: 'bleach-3', release: 0, protocol: 'torrent' }])
-    assert.equal(result.count, 0)
-    assert.equal(result.failures.length, 1)
-    assert.deepEqual(switched(state.qbFilePriorities, '1'), [4, 5])
-    assert.deepEqual(switched(state.qbFilePriorities, '0'), [4, 5])
-    assert.deepEqual(findTorrentRecord(HASH)!.scope, seasonFiles(2))
-  } finally {
-    cleanup()
-  }
-})
+for (const [failure, qbWritesBeforeFailing] of [
+  ['at once', 0],
+  ['after one change', 1],
+] as const)
+  test(`when adding files to a stopped torrent fails ${failure}, a retry starts it with those files on`, async () => {
+    const state: RouterState = { calls: [], qbFiles: qbFiles() }
+    const cleanup = installRouter(state)
+    try {
+      const config = baseConfig()
+      const results = splitResults()
+      const season3: DownloadSelection = { key: 'bleach-3', release: 0, protocol: 'torrent' }
+      await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+      state.qbTorrents = [{ hash: HASH, state: 'stoppedUP', progress: 1 }]
+      state.qbFilePriorities = []
+      state.qbWritesBeforeFailing = qbWritesBeforeFailing
+      const { result: failed } = await send(config, results, 'single', [season3])
+      assert.deepEqual([failed.count, failed.failures.length], [0, 1])
+      assert.deepEqual(findTorrentRecord(HASH)!.scope, seasonFiles(2))
+
+      const switchedOn = switched(state.qbFilePriorities, '1')
+      state.qbFiles = qbFiles().map((file, index) => (switchedOn.includes(index) ? { ...file, priority: 1 } : file))
+      state.qbWritesBeforeFailing = undefined
+      state.calls = []
+      const { result } = await send(config, results, 'single', [season3])
+      assert.equal(result.count, 1)
+      assert.deepEqual(torrentWrites(state.calls), ['start', 'filePrio'])
+      assert.deepEqual(switched(state.qbFilePriorities, '1'), [4, 5])
+    } finally {
+      cleanup()
+    }
+  })
 
 test('a torrent the app did not add is left untouched', async () => {
   const state: RouterState = {
