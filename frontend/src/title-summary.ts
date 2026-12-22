@@ -23,6 +23,8 @@ export interface TitleSummary {
 export const missingEpisodeCount = (seasons: readonly Pick<ResultItem, 'missing_episode_count'>[]): number =>
   seasons.reduce((sum, season) => sum + (season.missing_episode_count || 0), 0)
 
+export const missingEpisodesText = (count: number): string => `${count} episode${count === 1 ? '' : 's'} missing`
+
 export function titleSummary(group: GroupedCard): TitleSummary {
   const { seasons, arr } = group
   const statuses = seasons.map(seasonStatus)
@@ -62,8 +64,7 @@ export function titleSummary(group: GroupedCard): TitleSummary {
   const sizeDelta = cardSizeDelta(group)
   const facts = [
     sizeDelta === null ? 'Size change unknown' : sizeDelta > 0 && `+${formatBytes(sizeDelta)} if upgraded`,
-    missingEpisodes > 0 && overview.kind !== 'incomplete' && `${missingEpisodes} episodes missing`,
-    overview.kind === 'incomplete' && `${missingEpisodes} episode${missingEpisodes === 1 ? '' : 's'} missing`,
+    missingEpisodes > 0 && missingEpisodesText(missingEpisodes),
     overview.description,
   ]
     .filter(Boolean)
