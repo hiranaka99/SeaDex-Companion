@@ -34,6 +34,19 @@ export function isScanNoticeVisible(
   )
 }
 
+export function queuedScanNotice({
+  queued,
+  sources,
+}: Status['webhook_scan']): { title: string; detail: string } | null {
+  if (!queued) return null
+  return sources.length
+    ? { title: 'Scan queued', detail: `Starts after new ${sources.join(' + ')} entries settle` }
+    : {
+        title: 'Import check queued',
+        detail: 'Starts shortly to check whether a finished download was imported',
+      }
+}
+
 export function bulkOperationTitle(bulk: BulkOperationState): string {
   const action = bulk.action === 'start' ? 'Bulk downloads' : 'Bulk cancellation'
   const phase =
@@ -66,6 +79,7 @@ function OperationCenter({
   const onDismissBulk = bulkOperation.dismiss
   const onReviewBulk = bulkOperation.reviewAvailable ? bulkOperation.requestReview : undefined
   const scanVisible = isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)
+  const queuedScan = queuedScanNotice(status.webhook_scan)
   const usenet = status.usenet_prefetch
   if (!scanVisible && !bulk && !usenet?.running) return null
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
@@ -100,8 +114,8 @@ function OperationCenter({
               <div className="text-sm font-extrabold text-ink wrap-anywhere">
                 {status.running
                   ? status.message || 'Scanning library…'
-                  : status.webhook_scan.queued
-                    ? 'Scan queued'
+                  : queuedScan
+                    ? queuedScan.title
                     : status.cancelled
                       ? 'Scan cancelled'
                       : status.error
@@ -113,8 +127,8 @@ function OperationCenter({
                   ? status.total
                     ? `${status.progress}/${status.total} titles · ${progress}%`
                     : 'Preparing scan…'
-                  : status.webhook_scan.queued
-                    ? `Starts after new ${status.webhook_scan.sources.join(' + ')} entries settle`
+                  : queuedScan
+                    ? queuedScan.detail
                     : status.cancelled
                       ? 'Previous complete results were preserved'
                       : status.error
@@ -122,7 +136,7 @@ function OperationCenter({
                         : `Completed ${displayDateTime(scanCompleted)}`}
               </div>
             </div>
-            {!status.running && !status.webhook_scan.queued && (status.cancelled || scanCompleted) && (
+            {!status.running && !queuedScan && (status.cancelled || scanCompleted) && (
               <button
                 type="button"
                 className="touch-target grid size-8 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel hover:text-ink"

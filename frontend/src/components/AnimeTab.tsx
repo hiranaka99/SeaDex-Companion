@@ -427,7 +427,7 @@ function AnimeTab({
             )}
             {scanStatus.webhook_scan.queued && (
               <span className="text-accent-bright">
-                {scanStatus.webhook_scan.sources.length ? 'Webhook scan queued' : 'Library check queued'}
+                {scanStatus.webhook_scan.sources.length ? 'Webhook scan queued' : 'Import check queued'}
               </span>
             )}
           </div>
