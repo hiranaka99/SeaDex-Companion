@@ -189,6 +189,7 @@ export function pickPart(
       isBest: isBestKind,
       covered: release => coveredBy.get(release),
       episodeFiles: release => scopes.get(release)?.episode_files,
+      movieFile: release => scopes.get(release)?.movie_file,
       sameListing,
       ...(choices.length ? { stretches: choices } : {}),
     },

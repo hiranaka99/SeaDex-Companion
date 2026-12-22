@@ -1,7 +1,8 @@
 import { isInfoHash } from './ids.js'
+import { listedHashes } from './releases.js'
 import type { Release, ReleaseChange, ReleaseChangeDetail, ResultItem } from './contracts.js'
 import { seasonStatusWithoutIgnores, upgradeAvailable } from './season-status.js'
-import { seasonParts, unavailableParts } from './season-parts.js'
+import { seasonPart, seasonParts, unavailableParts } from './season-parts.js'
 
 export const RELEASE_CHANGE_LABELS: Record<ReleaseChange['kind'], string> = {
   best: 'New best release',
@@ -91,6 +92,28 @@ function notesByPart(result: ResultItem): Map<string, string | null> {
   return new Map(noted.map(part => [part.key, noteText(part.notes)]))
 }
 
+export function noteChanges(previous: ResultItem, current: ResultItem): ReleaseChangeDetail[] {
+  // A part without a public release has notes only while the library holds its private one.
+  const privateOnly = (part: string) =>
+    [previous, current].every(result => seasonPart(result, part)?.outcome === 'private_only')
+  const oldNotes = notesByPart(previous),
+    newNotes = notesByPart(current)
+  return [...new Set([...oldNotes.keys(), ...newNotes.keys()])].flatMap(part => {
+    const oldNote = oldNotes.get(part) ?? null,
+      newNote = newNotes.get(part) ?? null
+    if (oldNote?.trim().replace(/\r\n/g, '\n') === newNote?.trim().replace(/\r\n/g, '\n')) return []
+    if ((!oldNote || !newNote) && privateOnly(part)) return []
+    return [
+      {
+        kind: 'updated' as const,
+        description: 'SeaDex recommendation notes updated',
+        ...(part ? { part } : {}),
+        note_change: { previous: oldNote, next: newNote },
+      },
+    ]
+  })
+}
+
 export function describeReleaseChanges(previous: ResultItem, current: ResultItem): ReleaseChangeDetail[] {
   const changes: ReleaseChangeDetail[] = []
   // An import changes the remaining files and their size, while the catalog listing stays the same.
@@ -100,7 +123,7 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
       ? {
           ...release,
           size: selection.listed_size ?? release.size,
-          info_hashes: selection.listed_hashes ?? release.info_hashes,
+          info_hashes: listedHashes(release),
         }
       : release
   }
@@ -162,19 +185,7 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
         description: `${release.kind === 'best' ? 'Best release' : 'Alternative'} removed: ${name(release)}`,
       })
     }
-  const oldNotes = notesByPart(previous),
-    newNotes = notesByPart(current)
-  for (const part of new Set([...oldNotes.keys(), ...newNotes.keys()])) {
-    const oldNote = oldNotes.get(part) ?? null,
-      newNote = newNotes.get(part) ?? null
-    if (oldNote?.trim().replace(/\r\n/g, '\n') === newNote?.trim().replace(/\r\n/g, '\n')) continue
-    changes.push({
-      kind: 'updated',
-      description: 'SeaDex recommendation notes updated',
-      ...(part ? { part } : {}),
-      note_change: { previous: oldNote, next: newNote },
-    })
-  }
+  changes.push(...noteChanges(previous, current))
   const unavailable = (result: ResultItem) => new Set(unavailableParts(result).map(part => part.name))
   const oldUnavailable = unavailable(previous),
     newUnavailable = unavailable(current)
@@ -187,9 +198,15 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
 }
 
 /** A changed recommendation is never a regression: the cause is in the library. */
-export function describeRegression(previous: ResultItem, current: ResultItem): ReleaseChangeDetail | null {
-  if (seasonStatusWithoutIgnores(previous).kind !== 'best' || !upgradeAvailable(current)) return null
-  if (describeReleaseChanges(previous, current).some(change => !change.note_change)) return null
+export function describeRegression(
+  previous: ResultItem,
+  current: ResultItem,
+  releaseChanges = describeReleaseChanges(previous, current),
+): ReleaseChangeDetail | null {
+  if (seasonStatusWithoutIgnores(previous).kind !== 'best') return null
+  const unsettled = seasonParts(previous).some(part => part.settled && seasonPart(current, part.key)?.settled === false)
+  if (!unsettled && !upgradeAvailable(current)) return null
+  if (releaseChanges.some(change => !change.note_change)) return null
   const groups = (result: ResultItem) =>
     [...new Set((result.have || []).map(clean).filter(Boolean))].sort((left, right) => left.localeCompare(right))
   const before = groups(previous),

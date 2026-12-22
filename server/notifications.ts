@@ -4,7 +4,7 @@ import { describeResultChange, type ScanComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { wantedParts } from '../shared/download-plan.js'
+import { lossAnnounced, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
@@ -50,12 +50,14 @@ function bestReleaseInfo(result: ResultItem): { group: string; quality: string; 
     const [only] = targets.length === 1 ? targets : []
     return { group, quality: only?.quality ?? '', tracker: only?.tracker ?? '', tags: only?.tags ?? [] }
   }
+  const group = (result.best_group || '').trim()
+  if (!group) return { group, quality: '', tracker: '', tags: [] }
   const release =
     result.releases.find(candidate => candidate.target) ||
     result.releases.find(candidate => candidate.kind === 'best') ||
     result.releases[0]
   return {
-    group: (result.best_group || '').trim(),
+    group,
     quality: (release?.quality || '').trim(),
     tracker: (release?.tracker || '').trim(),
     tags: (release?.tags || []).map(tag => tag.trim()).filter(Boolean),
@@ -239,13 +241,16 @@ export async function autoNotifyNew(
   }
   if (!config.notify_enabled) return skip('INFO', 'Discord notifications skipped: disabled in configuration')
   if (!config.webhook) return skip('WARNING', 'Discord notifications skipped: no webhook is configured')
-  const fresh = results.filter(result => result.key && !notified.has(result.key) && wantedParts(result).length > 0)
+  const announces = (result: ResultItem) =>
+    wantedParts(result).length > 0 || Boolean(comparison.seasonOf(result)?.regression && lossAnnounced(result))
+  const fresh = results.filter(result => result.key && !notified.has(result.key) && announces(result))
   if (!fresh.length) return skip('INFO', 'Discord notifications: no new upgrades to send')
   const payload: NotifiedResult[] = fresh.map(result => {
     const season = comparison.seasonOf(result)
     if (season?.regression) return { ...result, regression: season.regression.description }
     if (comparison.firstScan) return result
-    const details = describeResultChange(season?.previous ?? null, result)
+    const { previous, current } = season?.listed ?? { previous: null, current: result }
+    const details = describeResultChange(previous, current)
     return details.length ? { ...result, change_details: details } : result
   })
   const delivered: NotifiedResult[] = []

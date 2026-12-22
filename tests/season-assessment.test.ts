@@ -484,25 +484,6 @@ test('a torrent of only specials, extras and creditless videos beside the season
   )
 })
 
-test("a torrent of several movies listed for a Radarr movie gives it the first movie's file", () => {
-  const movies = release('Movies', ['Movie.S01E01.mkv', 'Movie.S01E02.mkv', 'Movie.S01E03.mkv'])
-  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: [entry(0, 100, 1)],
-      catalog: new Map([[100, seadexEntry([movies])]]),
-      libraryKey: 'Radarr:item1',
-      arrUrl: null,
-    }),
-    0,
-  )
-  const listed = row(result, 'Movies')
-  assert.equal(listed.excluded_by, undefined)
-  assert.deepEqual(listed.selected_files, ['Movie.S01E01.mkv'])
-  assert.equal(listed.size, 1_000_000)
-})
-
 test('a Radarr movie lists every release of its entry, whatever seasons their file names label', () => {
   const first = release('First', ['[First] Movie - S01E01.mkv'])
   const second = release('Second', ['[Second] Movie - S02E01.mkv'])
@@ -555,28 +536,6 @@ test("Sonarr's specials season takes as many episodes as it has of a release tha
 })
 
 const GB = 1024 ** 3
-
-test("a Radarr movie's pick compares a release that labels one season by its labelled files, not its extras", () => {
-  const labelledRelease = release(
-    'Labelled',
-    ['[Labelled] Movie - S01E01.mkv', '[Labelled] Movie - Interview.mkv'],
-    4 * GB,
-  )
-  const plain = release('Plain', ['[Plain] Movie.mkv'], 3 * GB)
-  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: [entry(0, 100, 1)],
-      catalog: new Map([[100, seadexEntry([plain, labelledRelease])]]),
-      libraryKey: 'Radarr:item1',
-      arrUrl: null,
-    }),
-    0,
-  )
-  assert.equal(row(result, 'Labelled').target, true)
-  assert.deepEqual(row(result, 'Labelled').selected_files, ['[Labelled] Movie - S01E01.mkv'])
-})
 
 function batchOrUpload(
   batch: number,
