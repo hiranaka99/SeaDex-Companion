@@ -92,6 +92,8 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
   return r.json()
 }
 
+export const reviewExpired = (error: unknown): boolean => error instanceof SubmissionError && error.status === 410
+
 class SubmissionError extends Error {
   readonly status: number
   readonly detail: Record<string, unknown> | null
@@ -432,7 +434,7 @@ export async function sendDownload(
     )
   } catch (error) {
     if (!(error instanceof SubmissionError)) throw error
-    if (error.status === 410) return { kind: 'expired', reason: error.message }
+    if (reviewExpired(error)) return { kind: 'expired', reason: error.message }
     if (!error.detail || !acceptanceUnknown(error.detail)) return { kind: 'rejected', reason: error.message }
     const named = error.detail.client
     const client = named === 'sabnzbd' || named === 'qbittorrent' ? named : protocolClient(protocol)

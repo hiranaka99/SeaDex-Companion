@@ -479,6 +479,7 @@ const progressForCancelable = (item: CancelableDownload): DownloadProgress => ({
   speed: 0,
   updated_at: '2026-11-20T10:00:00.000Z',
 })
+let preflightDelay = 0
 let preflightMode: PreflightMode = 'low'
 let singleSendMode: 'ok' | 'expired' | 'transient' | 'unknown' = 'ok'
 let availabilityMode: AvailabilityMode = 'available'
@@ -910,6 +911,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/download_bulk/preflight') {
       const request = body as { selections: DownloadSelection[]; review?: ReviewKind }
       preflightRequests.push(request)
+      if (preflightDelay) await pause(preflightDelay)
       if (
         (request.review !== 'single' && request.review !== 'bulk') ||
         (request.review === 'single' && request.selections.length !== 1)
@@ -1372,10 +1374,15 @@ const countReads = async (path: string) => {
 }
 const click = async (text: string) => {
   const found = await evaluate(
-    `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(text)}); if (!button) return false; button.focus(); button.click(); return true })()`,
+    `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && (button.textContent.trim() === ${JSON.stringify(text)} || button.matches('.library-view-toggle button') && button.getAttribute('aria-label') === ${JSON.stringify(text)})); if (!button) return false; button.focus(); button.click(); return true })()`,
   )
   assert.ok(found, 'Visible button: ' + text)
   await pause(100)
+}
+const clearPlan = async () => {
+  await click('Clear plan')
+  await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'filtered'`)
+  await click('Browse')
 }
 // A page may copy text only in answer to a real click, which `click` is not.
 const press = async (selector: string) => {
@@ -1633,9 +1640,9 @@ try {
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`), 2)
     assert.ok(
       await evaluate(
-        `!document.querySelector('[aria-label="Library view"]') && !document.querySelector('[aria-label="Library results"] table')`,
+        `document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse' && !document.querySelector('[aria-label="Library results"] table')`,
       ),
-      'Library uses cards without a view switcher',
+      'Library opens in Browse mode',
     )
     await capture('library-cards')
     console.log('PASS card library and distinct match status')
@@ -1678,6 +1685,70 @@ try {
       'The favicon is a square of 64px or more',
     )
     console.log('PASS compact favicon, one preloaded WOFF2 font, content-hashed brand icons, and the app CSP')
+
+    await click('Compare')
+    await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Unmatched anime'`)
+    await wait(`document.querySelector('.season-comparison .details-review-prompt button')`)
+    assert.ok(await evaluate(`!document.querySelector('.library-comparison dl')`), 'No estimate for an uncertain match')
+    await evaluate(
+      `document.querySelector('.comparison-titles [aria-pressed=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`,
+    )
+    await wait(`document.querySelectorAll('.season-comparison .release-row').length === 2`)
+    assert.ok(
+      await evaluate(`(() => {
+        const row = document.querySelector('.season-comparison [data-recommended]')?.closest('.release-row')
+        return row?.querySelector('.release-suggestion, .release-target') &&
+          row.querySelector('.release-kind').textContent === 'SeaDex best' &&
+          row.querySelector('.release-metadata').innerText.includes('1080p · Nyaa')
+      })()`),
+      'The suggested action identifies its release group, SeaDex rating and source',
+    )
+    assert.ok(
+      await evaluate(`document.querySelector('[aria-label="Release comparison"]').textContent.includes('Old group')`),
+    )
+    await capture('library-compare')
+    await send('Emulation.setDeviceMetricsOverride', { width: 2560, height: 1400, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector('.comparison-held')?.getClientRects().length`)
+    assert.ok(
+      await evaluate(`(() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect()
+        const list = document.querySelector('.season-comparison')
+        return bounds('.library-results').right - bounds('.library-comparison').right < 2 &&
+          bounds('.library-card-body').right <= bounds('.season-comparison').left + 1 &&
+          bounds('.release-identity').right <= bounds('.release-decision').left &&
+          list.querySelectorAll('.release-row').length === 2 && list.innerText.includes('Alternative') &&
+          list.querySelector('.release-download-button') && !document.querySelector('dialog[open]')
+      })()`),
+      'Wide Compare uses the full results width for seasons and all listed releases',
+    )
+    await capture('library-wide-compare')
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(`!document.querySelector('.comparison-held')?.getClientRects().length`)
+    await evaluate(`document.querySelector('.library-comparison .anime-details-links button').click()`)
+    await wait(`document.querySelector('dialog[open] input')`)
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]') && document.querySelector('.season-comparison .release-row')`)
+    await fill('input[type=search]', 'Example')
+    await wait(`document.querySelectorAll('.comparison-titles button').length === 1`)
+    await click('Browse')
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Example')
+    await fill('input[type=search]', '')
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await evaluate(`document.querySelector('.library-grid article h3').click()`)
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(
+        `!document.querySelector('.library-grid h3 button') && document.querySelectorAll('.library-grid article').length === 2`,
+      ),
+      'Title clicks keep the library in Browse',
+    )
+    await click('Compare')
+    await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Example anime'`)
+    await reload()
+    await wait(`document.querySelector('.library-comparison')`)
+    await click('Browse')
+    console.log('PASS library view persists and switching preserves filters')
 
     const configBeforeStartup = config
     config = { ...config, prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.local', prowlarr_key_configured: true }
@@ -1839,7 +1910,7 @@ try {
       'HistoryTab',
       'ConfigTab',
       'LogTab',
-      'BulkDownloadDialog',
+      'UpgradePlan',
       'BulkCancelDialog',
       'DetailsSeason',
       'MappingDialog',
@@ -1892,9 +1963,9 @@ try {
     await pointAt('[aria-label="Details for Example anime"]')
     assert.ok(await chunkRequested('DetailsSeason'), 'Hovering the details button fetches the release details')
     await evaluate(
-      `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Bulk download').focus()`,
+      `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Upgrade plan').focus()`,
     )
-    assert.ok(await chunkRequested('BulkDownloadDialog'), 'Focusing the bulk download button fetches its review')
+    assert.ok(await chunkRequested('UpgradePlan'), 'Focusing Upgrade plan fetches its page')
     assert.ok(!requestedChunks().includes('LogTab'), 'The log page waits for idle time')
     await evaluate(`window.runIdleCallbacks()`)
     for (const name of ['LogTab', 'BulkCancelDialog', 'MappingDialog'])
@@ -1921,15 +1992,18 @@ try {
     )
     console.log('PASS a deep-linked page loads alongside the shell')
 
-    missingScript = 'BulkDownloadDialog'
+    missingScript = 'UpgradePlan'
     await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
     await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
-    await click('Bulk download')
+    await click('Upgrade plan')
     await wait(
       `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload')`,
     )
-    assert.ok(await evaluate(`!document.querySelector('dialog[open]')`), 'The review does not open without its code')
+    assert.ok(
+      await evaluate(`document.querySelector('.library-grid') && !document.querySelector('.upgrade-plan')`),
+      'The library returns if its plan cannot load',
+    )
     missingScript = 'LogTab'
     await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Server log"]').click()`)
     await wait(
@@ -3322,6 +3396,7 @@ try {
       releases: cours
         ? Array.from({ length: cours }, (_, i) => ({
             ...release('sam', 'a'),
+            selected_files: [i === 1 ? '02.mkv' : '01.mkv'],
             part: `Cour ${i + 1}`,
             ownership: 'named' as const,
           }))
@@ -3332,13 +3407,14 @@ try {
         ...overviewFields(number, cours),
         parts: (cours ? Array.from({ length: cours }, (_, i) => `Cour ${i + 1}`) : ['']).map(key => ({
           key,
+          notes: key ? `Source notes for ${key}` : `Season ${number} notes`,
           settled: true,
           holders: [number === 1 ? 'FLE' : 'sam'],
         })),
       })
     fixtureResults = [overviewSeason(1), overviewSeason(2), overviewSeason(3, 2), overviewSeason(4, 3)]
     revision++
-    for (const width of [1440, 390, 320]) {
+    for (const width of [1920, 1440, 390, 320]) {
       await send('Emulation.setDeviceMetricsOverride', {
         width,
         height: 1000,
@@ -3347,6 +3423,61 @@ try {
       })
       await reload()
       await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+      await click('Compare')
+      await wait(`document.querySelectorAll('.library-comparison .season-badge').length === 4`)
+      await evaluate(`document.querySelectorAll('.library-comparison .season-badge')[3].click()`)
+      await wait(`document.querySelectorAll('.season-comparison .details-cour').length === 3`)
+      assert.equal(await evaluate(`document.querySelectorAll('.season-comparison .release-notes').length`), 0)
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.season-comparison .details-cour .details-current-release strong')?.textContent`,
+        ),
+        'sam',
+      )
+      if (width === 1920) {
+        assert.equal(
+          await evaluate(`document.querySelector('.season-badge[aria-pressed=true] .comparison-status').innerText`),
+          'Best owned',
+        )
+        await evaluate(`document.querySelector('.library-comparison .season-badge').click()`)
+        await wait(`document.querySelector('.season-comparison .release-row')?.innerText.includes('FLE')`)
+        assert.equal(
+          await evaluate(`document.querySelector('.season-comparison .release-notes p').innerText`),
+          'Season 1 notes',
+        )
+        assert.equal(await evaluate(`document.querySelectorAll('.season-comparison .release-row').length`), 1)
+        await evaluate(`document.querySelectorAll('.library-comparison .season-badge')[3].click()`)
+        await wait(`document.querySelectorAll('.season-comparison .details-cour').length === 3`)
+      }
+      await evaluate(`document.querySelector('.season-comparison .details-cour > summary').click()`)
+      await wait(`document.querySelector('.season-comparison .release-row details > summary')`)
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.season-comparison .details-cour[open] .release-notes[open] p').innerText`,
+        ),
+        'Source notes for Cour 1',
+      )
+      if (width === 1920) {
+        await evaluate(`document.querySelector('.season-comparison .release-notes summary').focus()`)
+        await key('Enter')
+        await wait(`!document.querySelector('.season-comparison .release-notes').open`)
+        await key('Enter')
+        await wait(`document.querySelector('.season-comparison .release-notes').open`)
+      }
+      await evaluate(`document.querySelector('.season-comparison .release-row details > summary').click()`)
+      await wait(
+        `document.querySelector('.season-comparison ul[aria-label="sam selected files"] li')?.textContent.includes('01.mkv')`,
+      )
+      assert.ok(
+        await evaluate(
+          `['.comparison-layout', '.library-comparison', '.season-comparison', '.season-comparison .release-row'].every(selector => {
+            const element = document.querySelector(selector)
+            return element.scrollWidth <= element.clientWidth + 1
+          }) && !document.querySelector('dialog[open]')`,
+        ),
+      )
+      await capture(`library-comparison-${width}`)
+      await click('Browse')
       await click('Details')
       await wait(`document.querySelector('.details-verdict[data-quality="best"]')`)
       assert.equal(
@@ -3386,6 +3517,7 @@ try {
       await evaluate(`document.querySelectorAll('.details-season-disclosure > summary')[2].focus()`)
       await key('Enter')
       await wait(`document.querySelectorAll('.details-season-disclosure')[2].open`)
+      assert.equal(await evaluate(`document.querySelectorAll('.anime-details-body .release-notes').length`), 0)
       await evaluate(`document.querySelector('.details-cour > summary').focus()`)
       await key('Enter')
       await wait(`document.querySelector('.details-cour').open`)
@@ -3420,6 +3552,23 @@ try {
         'Expanding a file list mounts its files',
       )
       await capture(`details-cour-${width}`)
+      await evaluate(`document.querySelectorAll('.details-cour > summary')[1].click()`)
+      await wait(`document.querySelectorAll('.details-cour[open] .release-row').length === 2`)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.details-cour[open]')].map(part => [
+            part.querySelector('summary .cour-episodes')?.innerText,
+            part.querySelector('.release-notes[open] p')?.innerText,
+            part.querySelector('.release-row').getAttribute('aria-label'),
+            part.scrollWidth <= part.clientWidth + 1
+          ])`,
+        ),
+        [
+          ['Ep 1', 'Source notes for Cour 1', 'S03 · Cour 1 · sam', true],
+          ['Ep 2', 'Source notes for Cour 2', 'S03 · Cour 2 · sam', true],
+        ],
+        'Both open cours distinguish releases by the same group and fit the panel',
+      )
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
       const landing = await evaluate<{ seasons: number; open: boolean; inView: boolean; focused: boolean }>(
@@ -3708,16 +3857,16 @@ try {
     )
     await key('Escape')
     await wait(`!document.querySelector('dialog[open]')`)
-    await click('Bulk download')
-    await wait(`document.querySelector('dialog[open] [title="Current local size"]')`)
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan [title="Current local size"]')`)
     assert.deepEqual(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] [title="Current local size"]')].map(size => size.textContent)`,
+        `[...document.querySelectorAll('.upgrade-plan [title="Current local size"]')].map(size => size.textContent)`,
       ),
       ['Unknown'],
       'A cour of unknown local size is shown as unknown in bulk review',
     )
-    await key('Escape')
+    await click('Browse')
     fixtureResults = null
     progressMode = beforeOverviewProgress
     revision++
@@ -3725,7 +3874,7 @@ try {
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
-      'PASS release overview, per-cour ownership, independent keyboard disclosures, partial coverage, and responsive details at 320/390/1440px',
+      'PASS release overview, per-cour ownership, independent keyboard disclosures, partial coverage, and responsive details at 320/390/1440/1920px',
     )
 
     config = { ...config, download_mode: 'choose', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
@@ -3973,32 +4122,33 @@ try {
     await wait(
       `document.querySelector('h1')?.textContent === 'Anime library' && document.body.textContent.includes('Available anime')`,
     )
-    await click('Bulk download')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability')`)
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`)
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
       ),
       'The preset waits for confirmed availability',
     )
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelectorAll('dialog[open] input[type=radio]').length === 2`)
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
-    await wait(`!document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability')`)
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]').length === 2`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`)
     assert.ok(
-      await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
       'Availability results preserve a release selected while the lookup was pending',
     )
+    await click('Add all upgrades')
     assert.deepEqual(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] [role=radiogroup]')].filter(group => [...group.querySelectorAll('[role=radio]')].some(button => button.textContent.trim() === 'Usenet')).map(group => group.getAttribute('aria-label')).sort()`,
+        `[...document.querySelectorAll('.upgrade-plan [role=radiogroup]')].filter(group => [...group.querySelectorAll('[role=radio]')].some(button => button.textContent.trim() === 'Usenet')).map(group => group.getAttribute('aria-label')).sort()`,
       ),
       ['Download method for Available anime', 'Download method for Private available anime'],
       'Only confirmed Usenet releases expose the Usenet method',
     )
     await click('All Usenet where available')
     await wait(
-      `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
+      `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
     )
     assert.deepEqual(
       last([...preflightPlans.values()])
@@ -4019,23 +4169,23 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     assert.ok(
       await evaluate(
-        `document.documentElement.scrollWidth <= innerWidth && document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth`,
+        `document.documentElement.scrollWidth <= innerWidth && document.querySelector('.upgrade-plan').scrollWidth <= document.querySelector('.upgrade-plan').clientWidth`,
       ),
       'Mixed Usenet availability fits the mobile review',
     )
     await capture('bulk-usenet-mixed-mobile')
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[0].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[0].click()`)
     await wait(
       `document.querySelector('[role=radiogroup][aria-label="Download method for Choice anime"]')?.textContent.includes('Usenet')`,
     )
     await click('All Usenet where available')
     await wait(
-      `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '3'`,
+      `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '3'`,
     )
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
     await wait(
-      `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
+      `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
     )
     assert.ok(
       await evaluate(
@@ -4047,11 +4197,11 @@ try {
     availabilityStale = true
     await click('Refresh review')
     await wait(
-      `document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('dialog[open]')?.textContent.includes('Last-known cached result')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('.upgrade-plan')?.textContent.includes('Last-known cached result')`,
     )
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('dialog[open] input[type=radio]')[1].checked && ![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled && ![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
       ),
       'Manual bulk refresh keeps choices and cached Usenet presets available',
     )
@@ -4062,14 +4212,14 @@ try {
     availabilityRefreshing = false
     availabilityRefreshError = 'Fixture bulk refresh failed'
     await click('Refresh review')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Fixture bulk refresh failed')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Fixture bulk refresh failed')`)
     releaseHeldAvailability()
     const failedBulkAvailabilityRequests = availabilityRequests.length
     await pause(1200)
     assert.equal(availabilityRequests.length, failedBulkAvailabilityRequests, 'A failed bulk refresh stops observation')
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('dialog[open] input[type=radio]')[1].checked && ![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
       ),
       'A failed bulk refresh preserves cached availability and the selected alternative',
     )
@@ -4077,7 +4227,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     assert.ok(
       await evaluate(
-        `document.documentElement.scrollWidth <= innerWidth && document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth`,
+        `document.documentElement.scrollWidth <= innerWidth && document.querySelector('.upgrade-plan').scrollWidth <= document.querySelector('.upgrade-plan').clientWidth`,
       ),
       'Cached bulk rows and refresh warnings fit mobile',
     )
@@ -4089,7 +4239,7 @@ try {
     availabilityRefreshing = true
     await click('Refresh review')
     await wait(
-      `document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('dialog[open]')?.textContent.includes('Fixture bulk refresh failed')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('.upgrade-plan')?.textContent.includes('Fixture bulk refresh failed')`,
     )
     await setPageHidden(true)
     await pause(200)
@@ -4108,7 +4258,7 @@ try {
     availabilityMode = 'no_match'
     availabilityRefreshing = false
     await wait(
-      `!document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('dialog[open]')?.textContent.includes('Resolve 2 unavailable Usenet choices')`,
+      `!document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('.upgrade-plan')?.textContent.includes('Resolve 2 unavailable Usenet choices')`,
     )
     assert.equal(
       last(availabilityRequests).refresh,
@@ -4117,7 +4267,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
       ),
       'No matches disable the preset',
     )
@@ -4129,14 +4279,14 @@ try {
     )
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim().startsWith('Start ')).disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim().startsWith('Download selected')).disabled`,
       ),
       'An unavailable Usenet choice blocks submission until the user resolves it',
     )
     await evaluate(
       `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]:first-child').click()`,
     )
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Resolve 1 unavailable Usenet choice')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Resolve 1 unavailable Usenet choice')`)
     assert.ok(
       await evaluate(
         `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]:first-child').getAttribute('aria-checked') === 'true'`,
@@ -4144,7 +4294,7 @@ try {
       'The user can explicitly select Torrent for the same release',
     )
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim().endsWith('unavailable')).click()`,
+      `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim().startsWith('Needs attention')).click()`,
     )
     await wait(
       `document.querySelector('input[aria-label="Include unavailable Usenet choice · Private available anime"]')`,
@@ -4152,17 +4302,17 @@ try {
     await evaluate(
       `document.querySelector('input[aria-label="Include unavailable Usenet choice · Private available anime"]').click()`,
     )
-    await wait(`!document.querySelector('dialog[open]')?.textContent.includes('Resolve 1 unavailable Usenet choice')`)
+    await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Resolve 1 unavailable Usenet choice')`)
     assert.ok(
       await evaluate(
         `document.querySelector('input[aria-label="Include unavailable Usenet choice · Private available anime"]').checked === false`,
       ),
       'An unavailable private choice can be explicitly excluded without changing the other choices',
     )
-    await key('Escape')
+    await click('Browse')
     const reopenedAvailabilityRequests = availabilityRequests.length
-    await click('Bulk download')
-    await wait(`document.querySelector('dialog[open]')`)
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan')`)
     for (let attempt = 0; attempt < 100 && availabilityRequests.length === reopenedAvailabilityRequests; attempt++)
       await pause(20)
     assert.ok(availabilityRequests.length > reopenedAvailabilityRequests, 'Reopening resumes snapshot observation')
@@ -4171,7 +4321,7 @@ try {
       undefined,
       'A manual refresh is consumed and does not force normal reopens',
     )
-    await key('Escape')
+    await clearPlan()
     fixtureResults = Array.from({ length: 200 }, (_, index) => {
       const title = `Large review ${String(index).padStart(3, '0')}`
       const item = bulkAnime(title, 'c', 'no_match')
@@ -4191,16 +4341,22 @@ try {
     })
     await reload()
     await wait(`document.body.textContent.includes('Large review 000')`)
-    await click('Bulk download')
-    await wait(`document.querySelectorAll('dialog[open] [data-review-row]').length === 200`)
+    await click('Upgrade plan')
+    await wait(`document.querySelectorAll('.upgrade-plan [data-review-row]').length === 200`)
+    assert.equal(
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=checkbox]:checked').length`),
+      0,
+      'A plan starts empty',
+    )
+    await click('Add all upgrades')
     await wait(
-      `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New torrents')?.nextElementSibling?.textContent !== '—' && !document.querySelector('dialog[open]').textContent.includes('Refreshing Usenet availability')`,
+      `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New torrents')?.nextElementSibling?.textContent !== '—' && !document.querySelector('.upgrade-plan').textContent.includes('Refreshing Usenet availability')`,
     )
     const reviewRow = (title: string) =>
-      `document.querySelector('dialog[open] [data-review-row="Sonarr:bulk:${title}::all"]')`
+      `document.querySelector('.upgrade-plan [data-review-row="Sonarr:bulk:${title}::all"]')`
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] [data-review-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
+        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
       ),
       'Every review row skips its layout while off screen',
     )
@@ -4229,14 +4385,18 @@ try {
     await wait(`${reviewRow('Large review 199')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`)
     assert.ok(
       await evaluate(
-        `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); const body = ${reviewRow('Large review 199')}.closest('.app-scrollbar').getBoundingClientRect(); return box.height > 0 && box.top < body.bottom && box.bottom > body.top })()`,
+        `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
       ),
       'Scrolling to the last row lays it out in view',
     )
     await evaluate(`${reviewRow('Large review 100')}.querySelector('input[type=checkbox]').focus()`)
     for (let presses = 0; presses < 5; presses++) {
       await key('Tab')
-      if (await evaluate(`document.activeElement.closest('[data-review-row]') !== ${reviewRow('Large review 100')}`))
+      if (
+        await evaluate(
+          `![null, ${reviewRow('Large review 100')}].includes(document.activeElement.closest('[data-review-row]'))`,
+        )
+      )
         break
     }
     assert.ok(
@@ -4246,55 +4406,52 @@ try {
       'Tab moves from one row to the next, which is laid out once focused',
     )
     console.log('PASS a 200-row bulk review re-renders only the edited row and skips laying out rows off screen')
-    await key('Escape')
+    await clearPlan()
     fixtureResults = [bulkAnime('Private retry anime', '8', 'lookup_failed', false)]
     availabilityMode = 'mixed'
     await reload()
     await wait(`document.body.textContent.includes('Private retry anime')`)
-    await click('Bulk download')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Fixture provider timed out')`)
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Fixture provider timed out')`)
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].some(button => button.textContent.trim() === 'Refresh review' && !button.disabled)`,
+        `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Refresh review' && !button.disabled)`,
       ),
       'A private-only provider failure has a retry outside the eligible section',
     )
     fixtureResults[0].releases[0].usenet_state = 'no_match'
     await click('Refresh review')
     await wait(
-      `!document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('dialog[open]')?.textContent.includes('Fixture provider timed out')`,
+      `!document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('.upgrade-plan')?.textContent.includes('Fixture provider timed out')`,
     )
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].some(button => button.textContent.trim() === 'Refresh review' && !button.disabled)`,
+        `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Refresh review' && !button.disabled)`,
       ),
       'A private-only no-match review still has a retry',
     )
     fixtureResults[0].releases[0].usenet_state = 'available'
     await click('Refresh review')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 1')`)
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === '1 eligible').click()`,
+      `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Upgrades 1').click()`,
     )
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('New NZBs')`)
-    assert.ok(
-      await evaluate(`document.querySelector('dialog[open] input[type=checkbox]')?.checked`),
-      'Private-only retries preserve the selected intent',
-    )
+    await click('Add all upgrades')
+    await wait(`document.querySelector('.upgrade-plan input[type=checkbox]')?.checked`)
     availabilityGeneration += 1
     availabilityRefreshing = true
     fixtureResults[0].releases[0].usenet_state = 'not_checked'
     await click('Refresh review')
     await wait(
-      `document.querySelector('dialog[open]')?.textContent.includes('0 eligible') && document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 0') && document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`,
     )
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === '1 unavailable').click()`,
+      `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Needs attention 1').click()`,
     )
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Checking Usenet sources')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Checking Usenet sources')`)
     assert.ok(
       await evaluate(
-        `!document.querySelector('dialog[open] [role=radio]') && !document.querySelector('dialog[open] time') && ![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
+        `!document.querySelector('.upgrade-plan [role=radio]') && !document.querySelector('.upgrade-plan time') && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
       ),
       'A new provider generation cannot inherit old availability or its timestamp, and a private-only unknown source remains retryable',
     )
@@ -4306,7 +4463,7 @@ try {
     fixtureResults[0].releases[0].usenet_state = 'no_match'
     await click('Refresh review')
     await wait(
-      `document.querySelector('dialog[open]')?.textContent.includes('0 eligible') && !document.querySelector('dialog[open]')?.textContent.includes('Refreshing Usenet availability')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 0') && !document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`,
     )
     releaseHeldAvailability()
     const reboundAvailabilityRequests = availabilityRequests.length
@@ -4318,11 +4475,11 @@ try {
     )
     assert.ok(
       await evaluate(
-        `!document.querySelector('dialog[open] [role=radio]') && !document.querySelector('dialog[open]')?.textContent.includes('Usenet source found')`,
+        `!document.querySelector('.upgrade-plan [role=radio]') && !document.querySelector('.upgrade-plan')?.textContent.includes('Usenet source found')`,
       ),
       'The provider generation replacement discards the held prior response',
     )
-    await key('Escape')
+    await click('Browse')
 
     fixtureResults = [bulkAnime('Unsearched anime', '8', 'not_checked', false)]
     fixtureResults[0].releases[0].usenet_verified = 'available'
@@ -4330,9 +4487,16 @@ try {
     const verifiedBefore = verifyRequests().length
     await reload()
     await wait(`document.body.textContent.includes('Unsearched anime')`)
-    await click('Bulk download')
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 1')`)
+    assert.equal(verifyRequests().length, verifiedBefore, 'Opening the plan spends no Usenet check')
+    assert.ok(
+      await evaluate(`document.querySelector('.upgrade-plan').textContent.includes('Needs attention 1')`),
+      'A pick whose title left the library needs attention',
+    )
+    await click('Add all upgrades')
     await wait(
-      `document.querySelector('dialog[open]')?.textContent.includes('On Usenet through Prowlarr: names and sizes match (near-exact)') && [...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '1'`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('On Usenet through Prowlarr: names and sizes match (near-exact)') && [...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '1'`,
     )
     assert.deepEqual(
       verifyRequests()
@@ -4347,7 +4511,7 @@ try {
       ['bulk', 1],
       'A bulk review of one row says it is a bulk review',
     )
-    await key('Escape')
+    await click('Browse')
     ;({ config, fixtureResults, progressMode, preflightMode } = beforeBulkUsenet)
     availabilityMode = 'available'
     await reload()
@@ -4357,100 +4521,100 @@ try {
     )
 
     preflightMode = 'low'
-    await click('Bulk download')
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
-    await wait(`document.querySelectorAll('dialog[open] input[type=radio]')[1]?.checked`)
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Low space')`)
+    await click('Upgrade plan')
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Low space')`)
     assert.ok(
-      await evaluate(`document.querySelector('dialog[open]')?.textContent.includes('only 100 B free')`),
+      await evaluate(`document.querySelector('.upgrade-plan')?.textContent.includes('only 100 B free')`),
       'The low-space line names the client and its free bytes',
     )
     assert.equal(await evaluate(`document.querySelector('[data-testid="bulk-download-size"]').textContent`), '200 B')
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 1 download').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
     )
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
+      `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
     )
     assert.ok(
       await evaluate(
-        `![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 1 download').disabled`,
+        `![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
     )
-    await key('Escape')
+    await clearPlan()
     const torrentConfigBeforeWhole = config
     config = { ...config, download_mode: 'usenet_only', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
     preflightMode = 'enough'
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    await click('Bulk download')
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Download whole Usenet sources')`)
+    await click('Upgrade plan')
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Download whole Usenet sources')`)
     assert.ok(
       await evaluate(
-        `document.querySelector('dialog[open]').textContent.includes('Usenet sources cannot be split per episode') && document.querySelector('dialog[open]').textContent.includes('SABnzbd')`,
+        `document.querySelector('.upgrade-plan').textContent.includes('Usenet sources cannot be split per episode') && document.querySelector('.upgrade-plan').textContent.includes('SABnzbd')`,
       ),
       'Whole Usenet sources name their scope and client',
     )
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes('Download whole Usenet sources')).querySelector('input').click()`,
+      `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes('Download whole Usenet sources')).querySelector('input').click()`,
     )
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 1 download').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
       'Approximate space still requires acknowledgement',
     )
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
+      `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
     )
     assert.ok(
       await evaluate(
-        `![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 1 download').disabled`,
+        `![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
       'Both acknowledgements unlock submission',
     )
-    await key('Escape')
+    await clearPlan()
     config = torrentConfigBeforeWhole
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    await click('Bulk download')
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
+    await click('Upgrade plan')
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
     preflightMode = 'existing'
     await click('Refresh review')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Nothing new to send')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Nothing new to send')`)
     assert.equal(await evaluate(`document.querySelector('[data-testid="bulk-download-size"]').textContent`), '0 B')
     preflightMode = 'unavailable'
     await click('Refresh review')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('free space unknown')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('free space unknown')`)
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 1 download').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
       'Unconfirmed free space needs its own acknowledgement',
     )
     await evaluate(
-      `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
+      `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
     )
     assert.ok(
       await evaluate(
-        `![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 1 download').disabled`,
+        `![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
     )
     preflightMode = 'failure'
     await click('Refresh review')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Check unavailable')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check unavailable')`)
     preflightMode = 'enough'
     await click('Refresh review')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('1000 B free')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('1000 B free')`)
     console.log(
       'PASS bulk scoped estimate, disk and whole-source acknowledgements, existing units, and unavailable checks',
     )
@@ -4463,19 +4627,19 @@ try {
     for (let attempt = 0; attempt < 100 && resultRequests === initialRequests; attempt++) await pause(20)
     assert.equal(resultRequests, initialRequests + 1, 'A new results revision reloads the results once')
     assert.ok(
-      await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
       'Review choice survives new results',
     )
-    await evaluate(
-      `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Cancel').focus()`,
-    )
-    await evaluate(`document.querySelector('input[type=search]').focus()`)
+    await evaluate(`document.querySelector('.library-view-toggle button').focus()`)
     assert.ok(
-      await evaluate(`document.querySelector('dialog[open]').contains(document.activeElement)`),
-      'Modal prevents background focus',
+      await evaluate(
+        `document.activeElement.textContent === 'Browse' && document.querySelector('.library-view-toggle [aria-pressed=true]').getAttribute('aria-label') === 'Upgrade plan' && !document.querySelector('dialog[open],.library-toolbar')`,
+      ),
+      'Upgrade plan replaces the results and keeps the library view switcher accessible',
     )
-    await key('Escape')
-    console.log('PASS stable bulk selections, reduced polling, and modal background isolation')
+
+    await clearPlan()
+    console.log('PASS stable bulk selections, reduced polling, and library view navigation')
 
     await click('Configuration')
     await wait(`document.querySelector('input[name=sonarr_url]')`)
@@ -5979,51 +6143,131 @@ try {
     preflightMode = 'enough'
     revision++
     await reload(`location.hash='anime'`)
-    await chooseViewOption('select[aria-label="Source"]', 'Radarr')
-    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
-    await click('Bulk download')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)
-    assert.equal(await evaluate(`document.querySelector('[aria-label="Bulk action scope"]').value`), 'filtered')
+    await wait(`document.querySelector('button[aria-label="Details for Other upgrade"]')`)
+    await evaluate(`document.querySelector('button[aria-label="Details for Other upgrade"]').click()`)
+    await wait(`document.querySelector('dialog[open] button[aria-label^="Add to plan"]')`)
+    await evaluate(`document.querySelector('dialog[open] button[aria-label^="Add to plan"]').click()`)
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    const cardOf = (title: string) =>
+      `document.querySelector('[aria-label="Library results"] article:has(button[aria-label="Details for ${title}"])')`
+    assert.equal(await evaluate(`${cardOf('Other upgrade')}.querySelector('.title-plan').textContent`), 'In plan')
+    assert.equal(await evaluate(`${cardOf('Radarr movie')}.querySelector('.title-plan')`), null)
     assert.ok(
       await evaluate(
-        `!document.querySelector('dialog[open]').textContent.includes('Other upgrade') && !document.querySelector('dialog[open]').textContent.includes('Example anime')`,
+        `![...document.querySelectorAll('[aria-label="Library results"] article button')].some(button => /plan/i.test(button.textContent + button.ariaLabel))`,
+      ),
+      'In Browse, only Details adds to the plan',
+    )
+    await click('Compare')
+    await evaluate(
+      `[...document.querySelectorAll('.comparison-titles button')].find(button=>button.textContent.includes('Other upgrade')).click()`,
+    )
+    await wait(`document.querySelector('.season-comparison button[aria-label^="Remove from plan"]')`)
+    await click('Browse')
+    await evaluate(
+      `[...document.querySelectorAll('.library-view-toggle button')].find(button=>button.textContent.includes('Upgrade plan')).click()`,
+    )
+    await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'saved'`)
+    assert.equal(await evaluate(`document.querySelectorAll('[data-review-row]').length`), 1)
+    await click('Scan history')
+    await wait(`!document.querySelector('.upgrade-plan')`)
+    await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Library"]').click()`)
+    await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'saved'`)
+    await fill('.upgrade-plan input[type=search]', 'nothing like it')
+    await wait(`document.querySelector('.upgrade-plan').textContent.includes('The search hides 1 selected upgrade')`)
+    await fill('.upgrade-plan input[type=search]', 'other')
+    await wait(`document.querySelectorAll('[data-review-row]').length === 1`)
+    await fill('.upgrade-plan input[type=search]', '')
+    await clearPlan()
+    await wait(`!document.querySelector('.upgrade-plan')`)
+    await chooseViewOption('select[aria-label="Source"]', 'Radarr')
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 1')`)
+    assert.equal(await evaluate(`document.querySelector('[aria-label="Upgrade plan scope"]').value`), 'filtered')
+    assert.ok(
+      await evaluate(
+        `!document.querySelector('.upgrade-plan').textContent.includes('Other upgrade') && !document.querySelector('.upgrade-plan').textContent.includes('Example anime')`,
       ),
       'Current review follows the source filter',
     )
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim().startsWith('Start ')).disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim().startsWith('Download selected')).disabled`,
       ),
       'Unresolved release choices prevent submission',
     )
-    await select('[aria-label="Bulk action scope"]', 'all')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('3 eligible')`)
+    await select('[aria-label="Upgrade plan scope"]', 'all')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 3')`)
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes('Other upgrade')).querySelector('input').checked === true`,
+        `document.querySelector('.plan-row input[aria-label^="Include Other upgrade"]')?.checked === false`,
       ),
-      'Whole-library review checks every ready row',
+      'The entire library is shown with nothing picked for the person',
     )
-    await select('[aria-label="Bulk action scope"]', 'filtered')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('1 eligible')`)
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
+    await select('[aria-label="Upgrade plan scope"]', 'filtered')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 1')`)
+    const movieSelected = `document.querySelector('.plan-row input[type=checkbox]').checked`
+    await press('.plan-heading button')
+    await wait(`document.querySelector('dialog[open] h2')?.textContent === 'Radarr movie'`)
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    assert.ok(
+      await evaluate(`!${movieSelected} && document.activeElement === document.querySelector('.plan-heading button')`),
+      'A title in the plan opens its details without selecting it, and gets the focus back',
+    )
+    await press('.plan-row-summary')
+    await wait(movieSelected)
+    await press('.plan-change strong')
+    await wait(`!${movieSelected}`)
+    await press('.plan-row-summary')
+    await wait(movieSelected)
+    await press('.plan-row input[type=checkbox]')
+    await wait(`!${movieSelected}`)
+    await press('.plan-row input[type=checkbox]')
+    await wait(movieSelected)
+    await press('.upgrade-plan button[aria-expanded]')
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    assert.ok(await evaluate(movieSelected), 'Opening the release picker keeps the row selected')
     assert.ok(
       await evaluate(
-        `document.querySelector('dialog[open]').textContent.includes('Dual Audio') && document.querySelector('dialog[open]').textContent.includes('HEVC') && document.querySelector('dialog[open]').textContent.includes('Compare the audio')`,
+        `document.querySelector('.upgrade-plan').textContent.includes('Dual Audio') && document.querySelector('.upgrade-plan').textContent.includes('HEVC') && document.querySelector('.upgrade-plan').textContent.includes('Compare the audio')`,
       ),
       'Choices expose release tags and notes',
     )
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
     await wait(
-      `document.querySelectorAll('dialog[open] input[type=radio]')[1]?.checked && [...document.querySelectorAll('dialog[open] button')].some(button => button.textContent.trim() === 'Start 1 download' && !button.disabled)`,
+      `[...document.querySelectorAll('.plan-change .release-tag')].map(tag => tag.textContent).join() === 'Dual Audio,BD,HEVC'`,
     )
+    await wait(
+      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+    )
+    await click('Compare')
+    await wait(`document.querySelector('.season-comparison')`)
+    await click('Browse')
+    await click('Upgrade plan')
+    await wait(
+      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+    )
+    assert.ok(
+      await evaluate(
+        `![...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Save plan')`,
+      ),
+    )
+    await reload()
+    await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'saved'`)
+    await press('.upgrade-plan button[aria-expanded]')
+    await wait(
+      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+    )
+    assert.equal(bulkRequests.length, 0, 'Restoring the plan does not send downloads')
     await capture('priorities-scoped-review')
     holdBulk = true
-    await click('Start 1 download')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Continue in background')`)
+    await click('Download selected')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Continue in background')`)
     assert.match(
-      await evaluate(`document.querySelector('dialog[open]').textContent`),
+      await evaluate(`document.querySelector('.upgrade-plan').textContent`),
       /Sending… 0\/1/,
       'An in-flight batch reports the units still waiting on the client',
     )
@@ -6036,18 +6280,20 @@ try {
     assert.ok(bulkRequests[0].selections[0].identity, 'Submission retains release identity validation')
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] input[type=checkbox], dialog[open] input[type=radio]')].every(input => input.disabled) && document.querySelector('[aria-label="Bulk action scope"]').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan input[type=checkbox], .upgrade-plan input[type=radio]')].every(input => input.disabled) && document.querySelector('[aria-label="Upgrade plan scope"]').disabled`,
       ),
       'Submitted selections and scope are immutable',
     )
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Check all').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Remove all').disabled`,
       ),
     )
     await capture('priorities-submitted-batch')
+    await press('.plan-change strong')
+    assert.ok(await evaluate(movieSelected), 'The submitted row stays selected')
     await click('Continue in background')
-    assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 0)
+    assert.equal(await evaluate(`document.querySelectorAll('.upgrade-plan').length`), 0)
     {
       await chooseViewOption('select[aria-label="Source"]', '')
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 3`)
@@ -6082,52 +6328,52 @@ try {
     }
     await click('Configuration')
     await click('Review batch')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Radarr movie')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Radarr movie')`)
     assert.ok(
-      await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
       'Reopened background review retains the submitted choice',
     )
-    await key('Escape')
+    await click('Browse')
     assert.equal(
-      await evaluate(`document.querySelectorAll('dialog[open]').length`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan').length`),
       0,
-      'Escape backgrounds an in-flight batch',
+      'Leaving the page backgrounds an in-flight batch',
     )
     await click('Review batch')
     finishHeldBulk()
     holdBulk = false
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Sent to qBittorrent')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Sent to qBittorrent')`)
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('dialog[open] input[type=radio]')[1].checked && document.querySelectorAll('dialog[open] input[type=radio]')[1].disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && document.querySelectorAll('.upgrade-plan input[type=radio]')[1].disabled`,
       ),
       'Completed batch keeps an immutable record',
     )
     await capture('priorities-completed-batch')
-    await click('Close')
+    await click('Back to library')
     bulkOutcome = 'existing'
-    await click('Bulk download')
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
+    await click('Upgrade plan')
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
     await wait(
-      `[...document.querySelectorAll('dialog[open] button')].some(button => button.textContent.trim() === 'Start 1 download' && !button.disabled)`,
+      `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
-    await click('Start 1 download')
-    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Already queued in the client')`)
-    await click('Close')
+    await click('Download selected')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Already queued in the client')`)
+    await click('Back to library')
     bulkOutcome = 'added'
     failBulk = true
-    await click('Bulk download')
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=radio]')[1].click()`)
+    await click('Upgrade plan')
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
     await wait(
-      `[...document.querySelectorAll('dialog[open] button')].some(button => button.textContent.trim() === 'Start 1 download' && !button.disabled)`,
+      `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
-    await click('Start 1 download')
+    await click('Download selected')
     await wait(
-      `document.querySelector('dialog[open]')?.textContent.includes('Could not be added — review the operation error details')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Could not be added — review the operation error details')`,
     )
     assert.ok(
       await evaluate(
@@ -6136,7 +6382,7 @@ try {
       'A failed unit is counted once in the completed batch',
     )
     await capture('priorities-failed-batch')
-    await click('Close')
+    await click('Back to library')
     await click('Error details')
     assert.ok(
       await evaluate(
@@ -6352,10 +6598,12 @@ try {
     availabilityMode = 'available'
     await reload(`location.hash='anime'`)
     await wait(`document.querySelector('button[aria-label="Details for Whole-library anime 0"]')`)
-    await click('Bulk download')
-    await select('[aria-label="Bulk action scope"]', 'all')
+    await click('Upgrade plan')
+    await select('[aria-label="Upgrade plan scope"]', 'all')
+    await wait(`document.querySelectorAll('.upgrade-plan [data-review-row]').length === 202`)
+    await click('Add all upgrades')
     await wait(
-      `[...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'Selected releases')?.nextElementSibling?.textContent === '202' && [...document.querySelectorAll('dialog[open] dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '201'`,
+      `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'Selected releases')?.nextElementSibling?.textContent === '202' && [...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '201'`,
     )
     assert.equal(
       last(preflightRequests).selections.length,
@@ -6368,23 +6616,180 @@ try {
     )
     const acknowledgeLarge = (copy: string) =>
       evaluate(
-        `[...document.querySelectorAll('dialog[open] label')].find(label => label.textContent.includes(${JSON.stringify(copy)})).querySelector('input').click()`,
+        `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes(${JSON.stringify(copy)})).querySelector('input').click()`,
       )
     await acknowledgeLarge('Download whole Usenet sources')
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 201 downloads').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
       'Approximate space has an explicit acknowledgement separate from source scope',
     )
     await acknowledgeLarge('Continue without confirmed free space')
     assert.ok(
       await evaluate(
-        `![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === 'Start 201 downloads').disabled`,
+        `![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
       ),
     )
-    await key('Escape')
+    await clearPlan()
     ;({ config, fixtureResults, preflightMode, progressMode } = beforeLargeScope)
+
+    const beforePlanFixes = { fixtureResults, preflightMode }
+    {
+      const seasons = Array.from({ length: 3 }, (_, index) => ({
+        ...example,
+        key: `Sonarr:plan:${index}`,
+        title: 'Planned anime',
+        season: index + 1,
+        group_id: 7001,
+        anilist_id: 7001,
+        releases: Array.from({ length: 12 }, (_, at) => ({
+          ...release(`Group ${index}-${at}`, String((index * 3 + at) % 10)),
+          ...(at ? { kind: 'alt' as const } : {}),
+        })),
+      }))
+      const second = {
+        ...example,
+        key: 'Sonarr:plan:second',
+        title: 'Second planned anime',
+        group_id: 7002,
+        anilist_id: 7002,
+        image: '/fixture-art/poster-1.svg',
+        releases: [release('Second group', 'f')],
+      }
+      fixtureResults = [...seasons, second]
+      preflightMode = 'enough'
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: 1920,
+        height: 1000,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+      await reload(`location.hash='anime'`)
+      await wait(`document.querySelector('button[aria-label="Details for Second planned anime"]')`)
+      await evaluate(`document.querySelector('[aria-label="Dismiss bulk operation"]')?.click()`)
+      await wait(`document.querySelector('.library-toolbar.sticky')`)
+      await click('Compare')
+      const pickTitle = (title: string) =>
+        evaluate(
+          `[...document.querySelectorAll('.comparison-titles button')].find(button => button.querySelector('.text-ink')?.textContent === ${JSON.stringify(title)}).click()`,
+        )
+      await pickTitle('Planned anime')
+      await wait(`document.querySelectorAll('.season-comparison [data-release-index]').length === 12`)
+      await evaluate(
+        `document.querySelector('.season-comparison [data-release-index="9"]').scrollIntoView({ block: 'center', behavior: 'instant' })`,
+      )
+      await evaluate(nextFrames)
+      assert.deepEqual(
+        await evaluate(
+          `(() => { const tools = document.querySelector('.library-toolbar').getBoundingClientRect(); return ['.comparison-titles', '.library-comparison .library-card-body'].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return box.top >= tools.bottom && box.bottom <= innerHeight + 1 }) })()`,
+        ),
+        [true, true],
+        'The title list and the season column stay in view below the toolbar while the releases scroll',
+      )
+      await capture('library-compare-scrolled')
+      await evaluate(`document.querySelectorAll('.library-comparison .season-badge')[1].click()`)
+      await wait(`document.querySelector('.season-comparison h4').textContent === 'Season 2'`)
+      assert.ok(
+        await evaluate(
+          `document.querySelector('.season-comparison h4').getBoundingClientRect().top >= document.querySelector('.library-toolbar').getBoundingClientRect().bottom`,
+        ),
+        'Another season opens at its start',
+      )
+
+      const sentBefore = singleRequests.length
+      preflightDelay = 600
+      const downloadShown = `[...document.querySelectorAll('.season-comparison [data-release-index="0"] button')].find(button => button.textContent.trim().startsWith('Download')).click()`
+      await evaluate(downloadShown)
+      await pickTitle('Second planned anime')
+      await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Second planned anime'`)
+      await wait(`document.body.textContent.includes('Sent Planned anime · S02 · Group 1-0 to qBittorrent')`)
+      assert.equal(singleRequests.length, sentBefore + 1, 'Switching titles during the check keeps the download going')
+      preflightDelay = 0
+      console.log('PASS Compare keeps its columns in view and finishes a download left during its check')
+
+      await click('Browse')
+      assert.equal(await evaluate(`document.querySelectorAll('.title-plan').length`), 0)
+      await click('Upgrade plan')
+      await click('Add all upgrades')
+      const planned = (count: number) =>
+        wait(`document.querySelectorAll('.upgrade-plan input[type=checkbox]:checked').length === ${count}`)
+      await planned(4)
+      await press('.upgrade-plan button[aria-label^="Deselect all shown upgrades for Planned anime"]')
+      await planned(1)
+      await press('.upgrade-plan button[aria-label^="Select all shown upgrades for Planned anime"]')
+      await planned(4)
+      await press('.upgrade-plan .plan-art')
+      await planned(3)
+      await capture('upgrade-plan-titles')
+      await press('.upgrade-plan button[aria-label="Details for Second planned anime"]')
+      await wait(`document.querySelector('dialog[open] button[aria-label^="Add to plan"]')`)
+      await pause(300)
+      await capture('upgrade-plan-details')
+      await evaluate(`document.querySelector('dialog[open] button[aria-label^="Add to plan"]').click()`)
+      await wait(`document.querySelector('dialog[open] button[aria-label^="Remove from plan"]')`)
+      await key('Escape')
+      await wait(`!document.querySelector('dialog[open]')`)
+      await planned(4)
+      await click('Browse')
+      await wait(`document.querySelectorAll('.title-plan').length === 2`)
+      assert.deepEqual(
+        await evaluate(`[...document.querySelectorAll('.title-plan')].map(marker => marker.textContent).sort()`),
+        ['3 in plan', 'In plan'],
+      )
+      await capture('library-cards-in-plan')
+
+      statusOverrides = { running: true }
+      await pollStatusNow()
+      await click('Upgrade plan')
+      await wait(`document.querySelectorAll('.upgrade-plan input[type=checkbox]:checked').length === 4`)
+      await wait(`document.querySelector('.upgrade-plan').textContent.includes('A library scan is running')`)
+      const downloadPlan = `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected')`
+      assert.ok(await evaluate(`${downloadPlan}.disabled`), 'The plan can be edited but not sent during a scan')
+      statusOverrides = {}
+      await pollStatusNow()
+      await wait(`!document.querySelector('.upgrade-plan').textContent.includes('A library scan is running')`)
+
+      fixtureResults = [...seasons, { ...second, releases: [release('Replacement group', 'e')] }]
+      revision++
+      await pollStatusNow()
+      await wait(`document.querySelector('.upgrade-plan').textContent.includes('Needs attention 1')`)
+      assert.equal(
+        await evaluate(`document.querySelector('.library-view-toggle [aria-label="Upgrade plan"] span').textContent`),
+        '3',
+        'An outdated pick does not count as planned',
+      )
+      await evaluate(
+        `[...document.querySelectorAll('.plan-tab')].find(button => button.textContent.startsWith('Needs attention')).click()`,
+      )
+      await wait(`document.querySelector('[aria-label="Outdated picks"]')`)
+      await capture('upgrade-plan-outdated')
+      await click('Remove')
+      await wait(`!document.querySelector('[aria-label="Outdated picks"]')`)
+      assert.equal(
+        await evaluate(`JSON.parse(localStorage.getItem('seadex-upgrade-plan-v1:Tester')).length`),
+        3,
+        'Only the outdated pick is removed',
+      )
+
+      await wait(`!${downloadPlan}.disabled`)
+      preflightPlans.clear()
+      const batches = bulkRequests.length
+      await click('Download selected')
+      await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Submission complete')`)
+      assert.equal(bulkRequests.length, batches + 1, 'An expired review is checked again and sent without asking')
+      await click('Back to library')
+      console.log(
+        'PASS cards mark planned titles, plan titles open their details, and the plan survives scans, drops outdated picks and renews an expired review',
+      )
+      ;({ fixtureResults, preflightMode } = beforePlanFixes)
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: 1440,
+        height: 1000,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+    }
 
     config = {
       ...priorConfig,
@@ -6579,7 +6984,7 @@ try {
   )
   assert.ok(
     await evaluate(
-      `!document.querySelector('[aria-label="Library results"] table') && !document.querySelector('[aria-label="Library view"]')`,
+      `!document.querySelector('[aria-label="Library results"] table') && document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse'`,
     ),
     'An old table preference still opens the card library',
   )
@@ -6590,29 +6995,26 @@ try {
       `document.querySelector('[aria-label="Library results"]').textContent.includes('Collection title 0060')`,
     ),
   )
-  await click('Bulk download')
-  await wait(`document.querySelector('dialog[open]')?.textContent.includes('Collection title 0999')`)
+  await click('Upgrade plan')
+  await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Collection title 0999')`)
   assert.ok(
-    await evaluate(`document.querySelectorAll('dialog[open] input[type=checkbox]').length >= 1000`),
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=checkbox]').length >= 1000`),
     'Bulk review still includes the full collection',
   )
-  await key('Escape')
+  await click('Browse')
+  await click('Compare')
+  await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0060'`)
   await click('Scan history')
   await wait(`document.body?.textContent.includes('Collection title 0999')`)
   await click('Collection title 0999')
-  await wait(`document.querySelector('dialog[open]')?.textContent.includes('Collection title 0999')`)
+  await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0999'`)
+  await wait(`document.querySelector('.season-comparison .details-season') && !document.querySelector('dialog[open]')`)
   assert.equal(
     await evaluate(`document.querySelector('[aria-label="Library page"]').value`),
     '16',
     'History fallback lookup opens an off-page title',
   )
-  await key('Escape')
-  await wait(`!document.querySelector('dialog[open]')`)
-  assert.equal(
-    await evaluate(`document.querySelector('[aria-label="Library page"]').value`),
-    '16',
-    'History destination remains on its page after closing',
-  )
+  await click('Browse')
   for (const query of ['  oLD group  ', 'eXample', 's01']) {
     await fill('input[type=search]', query)
     await wait(`document.querySelector('[aria-label="Library page"]')?.value === '0'`)
@@ -6648,11 +7050,19 @@ try {
   assert.ok(mobileFirstCard < 460, 'Mobile chrome leaves useful room for the first card: ' + mobileFirstCard)
   assert.ok(
     await evaluate(
-      `[...document.querySelectorAll('.library-actions > button, .library-toolbar button')].filter(button => button.getClientRects().length).every(button => button.getBoundingClientRect().height >= 44)`,
+      `[...document.querySelectorAll('.library-actions > button, .library-view-toggle button, .library-toolbar button')].filter(button => button.getClientRects().length).every(button => button.getBoundingClientRect().height >= 44)`,
     ),
     'Primary mobile actions and filters have 44px targets',
   )
   await capture('priorities-mobile-library')
+  await click('Compare')
+  await wait(`document.querySelector('.comparison-select')?.getClientRects().length`)
+  await select(
+    '.comparison-select',
+    await evaluate<string>(`document.querySelector('.comparison-select').options[1].value`),
+  )
+  await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0061'`)
+  await click('Browse')
   console.log('PASS bounded library pages, full-library search/bulk scope, and off-page history fallback navigation')
   fixtureResults = null
   fixtureHistory = null
@@ -7150,7 +7560,7 @@ try {
     const releaseGeometry = await evaluate<
       { width: number; scrollWidth: number; groupWidth: number; groupScrollWidth: number; tagWidths: number[] }[]
     >(
-      `(() => { const identities = [...document.querySelectorAll('.release-identity')]; return identities.map(identity => ({ width: identity.clientWidth, scrollWidth: identity.scrollWidth, groupWidth: identity.querySelector('span').clientWidth, groupScrollWidth: identity.querySelector('span').scrollWidth, tagWidths: [...identity.querySelectorAll('div > span')].map(tag => tag.getBoundingClientRect().width) })) })()`,
+      `(() => { const identities = [...document.querySelectorAll('.release-identity')]; return identities.map(identity => ({ width: identity.clientWidth, scrollWidth: identity.scrollWidth, groupWidth: identity.querySelector('span').clientWidth, groupScrollWidth: identity.querySelector('span').scrollWidth, tagWidths: [...identity.querySelectorAll('.release-tag')].map(tag => tag.getBoundingClientRect().width) })) })()`,
     )
     for (const row of releaseGeometry) {
       assert.ok(row.width > 0 && row.scrollWidth <= row.width + 1, 'Release identity is not clipped')
@@ -7181,14 +7591,17 @@ try {
     await capture(`review-${width}-mapping`)
     await key('Escape')
     await key('Escape')
-    await click('Bulk download')
-    await wait(`document.querySelector('dialog[open] input[type=checkbox]')`)
-    await wait(`!document.querySelector('dialog[open]')?.textContent.includes('Checking…')`)
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan input[type=checkbox]')`)
+    await click('Add all upgrades')
+    await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Checking…')`)
     await capture(`review-${width}-bulk`)
-    await evaluate(`document.querySelector('dialog[open] button[aria-expanded]').click()`)
-    await wait(`document.querySelector('dialog[open] input[type=radio]')`)
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
     await capture(`review-${width}-bulk-expanded`)
-    await key('Escape')
+    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded=true]').click()`)
+    await wait(`!document.querySelector('.upgrade-plan input[type=radio]')`)
+    await click('Browse')
   }
   console.log(
     'PASS responsive configuration clearance, long release identities, season pill buttons, and nested mapping at 320/390/900/1440px',
@@ -7224,7 +7637,8 @@ try {
     await wait(`document.querySelector('button[aria-label="Correct Season 2 match"]')`)
     await evaluate(`document.querySelector('button[aria-label="Correct Season 2 match"]').click()`)
     await wait(
-      `document.querySelector('#mapping-title')?.textContent === 'Correct Season 2 match' && document.querySelector('button[aria-pressed="false"]')`,
+      `document.querySelector('#mapping-title')?.textContent === 'Correct Season 2 match' &&
+        document.querySelector('#mapping-title').closest('dialog').querySelectorAll('button[aria-pressed="false"]').length === 2`,
     )
     assert.ok(
       await evaluate(`document.querySelector('input[placeholder="Anime title"]').value.endsWith(' Season 2')`),

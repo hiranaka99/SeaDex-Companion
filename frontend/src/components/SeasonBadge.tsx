@@ -1,7 +1,8 @@
 import { memo } from 'react'
 import type { PartKind } from '../../../shared/season-status'
-import type { BadgeSummary } from '../season-summary'
+import type { SeasonSummary } from '../season-summary'
 import type { ResultItem } from '../types'
+import { formatBytes } from '../utils'
 import { cx } from '../styles'
 import Icon, { type IconName } from './Icons'
 
@@ -22,15 +23,17 @@ function SeasonBadge({
   animeTitle = season.title,
   onSelect,
   onIntent,
+  selected,
 }: {
   season: ResultItem
-  summary: BadgeSummary
+  summary: SeasonSummary
   className: string
   animeTitle?: string
   onSelect?: (season: ResultItem) => void
   onIntent?: () => void
+  selected?: boolean
 }) {
-  const { segments, title } = summary
+  const { segments, title, label } = summary.badge
   const tones = segments.map(reading => TONES[reading.kind])
   const tone = tones[0]
   const mixed = segments.some(reading => reading.kind !== segments[0].kind)
@@ -60,6 +63,7 @@ function SeasonBadge({
         mixed ? 'border-transparent' : tone.classes,
       )}
       title={title}
+      aria-pressed={selected}
       style={
         mixed
           ? {
@@ -76,9 +80,22 @@ function SeasonBadge({
           </span>
         ))}
       </span>
-      {summary.label}
+      {label}
+      {selected !== undefined && (
+        <span className="comparison-held min-w-0 text-left text-sm font-semibold wrap-anywhere">
+          {season.have.join(', ') || 'Group unknown'}
+          <span className="block text-xs font-normal text-muted">
+            {formatBytes(season.local_size) || 'Size unknown'}
+          </span>
+        </span>
+      )}
       <span className="sr-only">: {title}</span>
-      {onSelect && <span className="sr-only">; opens Details</span>}
+      {selected !== undefined && (
+        <span className="comparison-status" aria-hidden="true">
+          {summary.reading.label}
+        </span>
+      )}
+      {onSelect && selected === undefined && <span className="sr-only">; opens Details</span>}
     </Tag>
   )
 }

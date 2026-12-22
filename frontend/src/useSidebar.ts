@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { readPreference, savePreference } from './preferences'
 import { setSidebarDragging, trackSidebarShell } from './sidebar-motion'
 
 const COLLAPSED_KEY = 'seadex-sidebar-collapsed'
@@ -10,22 +11,6 @@ const SIDEBAR_COLLAPSED = 76
 const KEYBOARD_STEP = 16
 
 const clamp = (width: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width))
-
-function readPreference(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function savePreference(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function readWidth(): number {
   const value = Number(readPreference(WIDTH_KEY))

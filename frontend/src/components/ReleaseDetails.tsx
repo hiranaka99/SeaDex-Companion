@@ -1,4 +1,7 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useContext, useEffect, useRef } from 'react'
+import { PlanContext } from '../PlanContext'
+import ReleaseTags from './ReleaseTags'
+import { planRowId } from '../upgrade-plan'
 import type { Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel } from '../utils'
 import { buttonBase, cx, downloadTextTone } from '../styles'
@@ -36,6 +39,12 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const usenet = row.usenet
   const candidates = usenet?.candidates
   const files = row.files
+  const releaseLabel = [seasonLabel(r), rel.part, rel.releaseGroup].filter(Boolean).join(' · ')
+  const plan = useContext(PlanContext)
+  const planId = planRowId(r.key, rel)
+  const pick = plan?.saved.get(planId)
+  const inPlan = pick?.identity === row.identity
+  const planLabel = inPlan ? 'Remove from plan' : pick ? 'Replace in plan' : 'Add to plan'
 
   const rowRef = useRef<HTMLElement>(null)
   const downloadRef = useRef<HTMLButtonElement>(null)
@@ -139,7 +148,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           aria-busy={sending}
           title={buttonTitle}
           // The accessible name starts with the visible label so voice control can target it.
-          aria-label={`${buttonLabel} · ${r.title} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+          aria-label={`${buttonLabel} · ${r.title} · ${releaseLabel}`}
           aria-description={buttonTitle}
           data-recommended={recommended || undefined}
           onClick={startSend({ kind: 'season' }, row.owned)}
@@ -170,7 +179,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     <div
       className="release-method flex flex-wrap items-center gap-1.5"
       role="radiogroup"
-      aria-label={`Download method · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+      aria-label={`Download method · ${releaseLabel}`}
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
         event.preventDefault()
@@ -221,318 +230,333 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     <article
       ref={rowRef}
       tabIndex={-1}
-      className={cx(
-        'release-row min-w-0 rounded-xl border p-4 max-[600px]:p-3.5',
-        inClient
-          ? 'border-accent bg-accent/5'
-          : row.owned
-            ? 'border-good/35 bg-good/5'
-            : recommended
-              ? 'border-line-strong bg-panel'
-              : 'border-line bg-panel',
-      )}
+      className="release-row min-w-0 wrap-anywhere"
+      aria-label={releaseLabel}
       data-owned={row.owned || undefined}
     >
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="release-scope shrink-0 text-xs font-semibold text-muted">
-          {seasonLabel(r)}
-          {rel.part ? ` · ${rel.part}` : ''}
-        </span>
-        <span
-          className={cx(
-            'release-kind shrink-0 text-xs',
-            isBest ? 'font-extrabold text-ink' : 'font-semibold text-muted',
-          )}
-        >
-          {isBest ? 'Best' : 'Alternative'}
-        </span>
-        <div className="release-identity flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <span className="max-w-full text-sm font-semibold text-ink wrap-anywhere">{rel.releaseGroup}</span>
-          {privateTracker && (
-            <span
-              className="release-private inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-canvas-soft px-2 py-0.5 text-xs font-semibold text-muted"
-              title={tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}
-            >
-              <Icon name="lock" size={12} />
-              Private tracker{tracker ? ` · ${tracker}` : ''}
-            </span>
-          )}
-          {row.owned && !verified && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-good">
-              <Icon name="check" size={13} />
-              Owned
-            </span>
-          )}
-          {row.targeted && (
-            <span
-              className="release-target inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-accent-bright"
-              title="Your release preferences rank this release first. Bulk download chooses it for you once you change any release preference."
-            >
-              <Icon name="sparkles" size={13} />
-              Your target
-              <span className="sr-only">
-                : your release preferences rank this release first. Bulk download chooses it for you once you change any
-                release preference.
-              </span>
-            </span>
-          )}
-          {row.tags.length > 0 && (
-            <div className="flex min-w-0 flex-wrap gap-1.5">
-              {row.tags.map(tag => (
-                <span
-                  key={tag}
-                  className={cx(
-                    'max-w-full rounded-md border px-2 py-0.5 text-xs font-semibold text-ink wrap-anywhere',
-                    tag === 'Dual Audio' ? 'border-sky/40 bg-sky/12' : 'border-purple/40 bg-purple/12',
-                  )}
-                >
-                  {tag}
+      <div className="release-summary">
+        <div className="release-description min-w-0">
+          <header className="release-identity min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="min-w-0 text-base font-extrabold text-ink">{rel.releaseGroup}</span>
+              {row.owned && !verified ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-good">
+                  <Icon name="check" size={14} /> Owned
                 </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-      {row.episodeSummary && (
-        <p className="m-0 mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
-      )}
-      {leader && (
-        <p className="release-difference m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-          <span className="min-w-0 wrap-anywhere">
-            <span className="font-semibold text-ink">
-              {leader.group} is the suggested pick
-              {LEAD_REASON[leader.why]}.
-            </span>{' '}
-            {leader.difference
-              ? `This one: ${leader.difference}.`
-              : 'SeaDex lists the same tags, quality and size for both.'}
-          </span>
-        </p>
-      )}
-      {verified && (
-        <p className="m-0 mb-3 flex items-start gap-1.5 text-xs font-semibold text-good">
-          <Icon name="check" size={14} className="mt-0.5 shrink-0" />
-          <span>Your files match this release exactly.</span>
-        </p>
-      )}
-      {row.yourFiles === 'sibling' && (
-        <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-          <span className="min-w-0">
-            Your {rel.releaseGroup} files are the group's other release listed here, not this one.
-          </span>
-        </p>
-      )}
-      {row.yourFiles === 'partial' && (
-        <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-          <span className="min-w-0">
-            Your {rel.releaseGroup} files hold only some of these episodes. They count for the episodes they hold, not
-            as this whole release.
-          </span>
-        </p>
-      )}
-      {row.yourFiles === 'mismatched' && (
-        <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
-          <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-          <span className="min-w-0">
-            <span className="font-semibold">Your {rel.releaseGroup} files differ from this release.</span>
-            <span className="mt-0.5 block text-ink">
-              Their sizes do not match the files SeaDex lists, so they are an earlier version or a different release by
-              the same group.
-            </span>
-          </span>
-        </p>
-      )}
-      {row.exclusion &&
-        (row.exclusion.downloadable ? (
-          <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-            <Icon name="ban" size={14} className="mt-0.5 shrink-0" />
-            <span className="min-w-0">
-              <span className="font-semibold text-ink">{row.exclusion.title}</span>
-              <span className="mt-0.5 block">
-                {row.exclusion.detail}
-                {row.manualOnly ? '' : ' You can still download it here.'}
-              </span>
-            </span>
-          </p>
-        ) : (
-          <p className="release-misfit m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
-            <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-            <span className="min-w-0">
-              <span className="font-semibold">{row.exclusion.title}</span>
-              <span className="mt-0.5 block text-ink">{row.exclusion.detail}</span>
-            </span>
-          </p>
-        ))}
-      {row.wrongEpisodes && (
-        <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-          <span className="min-w-0">{row.wrongEpisodes}</span>
-        </p>
-      )}
-      {row.bundledSpecials && (
-        <p className="release-bundled m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-          <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-          <span className="min-w-0 wrap-anywhere">{row.bundledSpecials}</span>
-        </p>
-      )}
-      {whole && (!row.manualOnly || whole.enabled) && (
-        <div className="release-whole mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-          <div className="min-w-0 flex-1 basis-44">
-            <p className="m-0 text-sm font-semibold text-ink">Whole release</p>
-            <p className="release-whole-facts mt-0.5 mb-0 text-xs text-muted wrap-anywhere">
-              {whole.facts || whole.reason}
-            </p>
-          </div>
-          <button
-            type="button"
-            className={cx(
-              buttonBase,
-              'release-whole-button min-h-11 min-w-0 max-w-full justify-center px-3 text-xs max-[600px]:w-full',
-              whole.enabled && !held
-                ? 'border-line-strong bg-panel text-ink enabled:hover:bg-panel-raised'
-                : 'border-line bg-panel-raised text-muted',
-            )}
-            disabled={!whole.enabled || sendLocked || held}
-            aria-busy={sendingWhole}
-            title={whole.reason}
-            aria-label={`${whole.label} · ${r.title} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
-            aria-description={whole.reason}
-            onClick={startSend({ kind: 'whole' }, whole.everyHeld)}
-          >
-            {sendingWhole ? (
-              <span
-                className="size-4 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
-                aria-hidden="true"
-              />
-            ) : (
-              <Icon name={whole.complete ? 'check' : 'download'} size={17} />
-            )}
-            <span className="min-w-0 wrap-anywhere">
-              {sendingWhole ? `Sending to ${protocolClientName(whole.protocol)}…` : whole.label}
-            </span>
-          </button>
-          {prompt?.kind === 'whole' && (
-            <div className="release-alert release-alert-neutral basis-full" role="alert">
-              <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-ink">
-                <Icon name="info" size={15} className="mt-0.5 shrink-0" />
-                <span>Every season already holds this release</span>
-              </p>
-              <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
-                Sending it again downloads the whole release to {prompt.destination} alongside the files you have.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  ref={confirmWholeRef}
-                  type="button"
-                  className={cx(
-                    buttonBase,
-                    'min-h-11 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
-                  )}
-                  disabled={sendLocked}
-                  onClick={answer('confirm')}
-                >
-                  <Icon name="download" size={15} />
-                  Re-download anyway
-                </button>
-                <button
-                  type="button"
-                  className={cx(
-                    buttonBase,
-                    'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted enabled:hover:text-ink',
-                  )}
-                  onClick={answer('cancel')}
-                >
-                  Keep current files
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      <div className="release-decision flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-        <div className="min-w-0 flex-1 basis-44">
-          {row.decision === 'status' ? (
-            <p className="m-0 text-sm font-semibold text-ink wrap-anywhere">{row.status}</p>
-          ) : row.decision === 'forbidden' ? (
-            <div className="release-manual">
-              <p className="m-0 text-sm font-semibold text-ink">Not offered for download</p>
-              <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
-                Sonarr cannot import this release for your series. Get it from its tracker yourself if you want it
-                outside Sonarr{rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
-              </p>
-            </div>
-          ) : row.decision === 'public_only' ? (
-            <div className="release-manual">
-              <p className="m-0 text-sm font-semibold text-ink">Not offered in public-tracker mode</p>
-              <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
-                {row.owned
-                  ? 'You own this private-tracker release, so it is listed here and counts toward your library. '
-                  : ''}
-                Private-tracker releases are never downloaded or targeted while only public trackers are used.
-              </p>
-            </div>
-          ) : row.decision === 'manual' ? (
-            <div className="release-manual">
-              <p className="m-0 text-sm font-semibold text-ink">Manual download only</p>
-              <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
-                {tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}, so there is no
-                public magnet to send to qBittorrent. Download it from the tracker yourself
-                {rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
-              </p>
-              {row.usenetEnabled && row.manualSource && (
-                <a
-                  className="touch-target mt-1 inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-accent-bright"
-                  href={row.manualSource.href}
-                  target="_blank"
-                  rel="noopener"
-                >
-                  {row.manualSource.label}
-                  <Icon name="chevron-right" size={14} />
-                  <span className="sr-only"> (new tab)</span>
-                </a>
-              )}
-            </div>
-          ) : row.decision === 'usenet_only' ? (
-            <p className="m-0 text-sm font-semibold text-ink wrap-anywhere">
-              Usenet only — individual download unavailable
-            </p>
-          ) : (
-            <>
-              <dl className="release-sizes m-0 flex flex-wrap gap-x-6 gap-y-2 wrap-anywhere">
-                <div>
-                  <dt className="mb-0.5 text-xs text-muted">Download size</dt>
-                  <dd className="m-0 text-sm font-semibold tabular-nums text-ink">{row.sizes.download}</dd>
-                </div>
-                {row.sizes.libraryChange && (
-                  <div>
-                    <dt className="mb-0.5 text-xs text-muted">Library change</dt>
-                    <dd className="m-0 text-sm font-semibold tabular-nums text-ink">{row.sizes.libraryChange}</dd>
-                  </div>
-                )}
-              </dl>
-              {verdict.facts ? (
-                <p className="release-send-facts mt-1.5 mb-0 text-xs text-muted wrap-anywhere">{verdict.facts}</p>
               ) : (
-                disabled && (
-                  <p className="release-blocked-reason mt-1.5 mb-0 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
-                    <Icon name="info" size={13} className="mt-0.5 shrink-0" />
-                    <span className="min-w-0">{verdict.reason}</span>
-                  </p>
+                recommended &&
+                r.releases.length > 1 &&
+                verdict.enabled &&
+                !row.targeted && (
+                  <span className="release-suggestion inline-flex items-center gap-1 text-xs font-bold text-accent-bright">
+                    <Icon name="arrow-up" size={14} /> Suggested
+                  </span>
                 )
               )}
-            </>
+              {row.targeted && (
+                <span
+                  className="release-target inline-flex items-center gap-1 text-xs font-semibold text-accent-bright"
+                  title="Your release preferences rank this release first. The upgrade plan chooses it for you once you change any release preference."
+                >
+                  <Icon name="sparkles" size={13} />
+                  Your target
+                  <span className="sr-only">
+                    : your release preferences rank this release first. The upgrade plan chooses it for you once you
+                    change any release preference.
+                  </span>
+                </span>
+              )}
+            </div>
+            <div className="release-metadata mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+              <span className="release-scope">
+                {seasonLabel(r)}
+                {rel.part ? ` · ${rel.part}` : ''}
+              </span>
+              <span className="release-kind">{isBest ? 'SeaDex best' : 'SeaDex alternative'}</span>
+              {(rel.quality || (!privateTracker && tracker)) && (
+                <span>{[rel.quality, !privateTracker && tracker].filter(Boolean).join(' · ')}</span>
+              )}
+              {privateTracker && (
+                <span
+                  className="release-private inline-flex min-w-0 max-w-full items-center gap-1"
+                  title={tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}
+                >
+                  <Icon name="lock" size={13} className="shrink-0" />
+                  <span className="min-w-0">Private tracker{tracker ? ` · ${tracker}` : ''}</span>
+                </span>
+              )}
+              <ReleaseTags tags={row.tags} />
+            </div>
+          </header>
+          {row.episodeSummary && (
+            <p className="m-0 mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
           )}
-          {row.sizes.note && <p className="mt-1 mb-0 text-xs text-muted">{row.sizes.note}</p>}
+          {leader && (
+            <p className="release-difference m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0 wrap-anywhere">
+                <span className="font-semibold text-ink">
+                  {leader.group} is the suggested pick
+                  {LEAD_REASON[leader.why]}.
+                </span>{' '}
+                {leader.difference
+                  ? `This one: ${leader.difference}.`
+                  : 'SeaDex lists the same tags, quality and size for both.'}
+              </span>
+            </p>
+          )}
+          {verified && (
+            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs font-semibold text-good">
+              <Icon name="check" size={14} className="mt-0.5 shrink-0" />
+              <span>Your files match this release exactly.</span>
+            </p>
+          )}
+          {row.yourFiles === 'sibling' && (
+            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">
+                Your {rel.releaseGroup} files are the group's other release listed here, not this one.
+              </span>
+            </p>
+          )}
+          {row.yourFiles === 'partial' && (
+            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">
+                Your {rel.releaseGroup} files hold only some of these episodes. They count for the episodes they hold,
+                not as this whole release.
+              </span>
+            </p>
+          )}
+          {row.yourFiles === 'mismatched' && (
+            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
+              <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">
+                <span className="font-semibold">Your {rel.releaseGroup} files differ from this release.</span>
+                <span className="mt-0.5 block text-ink">
+                  Their sizes do not match the files SeaDex lists, so they are an earlier version or a different release
+                  by the same group.
+                </span>
+              </span>
+            </p>
+          )}
+          {row.exclusion &&
+            (row.exclusion.downloadable ? (
+              <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+                <Icon name="ban" size={14} className="mt-0.5 shrink-0" />
+                <span className="min-w-0">
+                  <span className="font-semibold text-ink">{row.exclusion.title}</span>
+                  <span className="mt-0.5 block">
+                    {row.exclusion.detail}
+                    {row.manualOnly ? '' : ' You can still download it here.'}
+                  </span>
+                </span>
+              </p>
+            ) : (
+              <p className="release-misfit m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
+                <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+                <span className="min-w-0">
+                  <span className="font-semibold">{row.exclusion.title}</span>
+                  <span className="mt-0.5 block text-ink">{row.exclusion.detail}</span>
+                </span>
+              </p>
+            ))}
+          {row.wrongEpisodes && (
+            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">{row.wrongEpisodes}</span>
+            </p>
+          )}
+          {row.bundledSpecials && (
+            <p className="release-bundled m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0 wrap-anywhere">{row.bundledSpecials}</span>
+            </p>
+          )}
         </div>
-        {(methodPicker || rowAction) && (
-          <div className="release-action flex min-w-0 max-w-full flex-col items-start gap-2 max-[600px]:w-full min-[601px]:items-end">
-            {methodPicker}
-            {rowAction}
+        {whole && (!row.manualOnly || whole.enabled) && (
+          <div className="release-whole mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+            <div className="min-w-0 flex-1 basis-44">
+              <p className="m-0 text-sm font-semibold text-ink">Whole release</p>
+              <p className="release-whole-facts mt-0.5 mb-0 text-xs text-muted wrap-anywhere">
+                {whole.facts || whole.reason}
+              </p>
+            </div>
+            <button
+              type="button"
+              className={cx(
+                buttonBase,
+                'release-whole-button min-h-11 min-w-0 max-w-full justify-center px-3 text-xs max-[600px]:w-full',
+                whole.enabled && !held
+                  ? 'border-line-strong bg-panel text-ink enabled:hover:bg-panel-raised'
+                  : 'border-line bg-panel-raised text-muted',
+              )}
+              disabled={!whole.enabled || sendLocked || held}
+              aria-busy={sendingWhole}
+              title={whole.reason}
+              aria-label={`${whole.label} · ${r.title} · ${releaseLabel}`}
+              aria-description={whole.reason}
+              onClick={startSend({ kind: 'whole' }, whole.everyHeld)}
+            >
+              {sendingWhole ? (
+                <span
+                  className="size-4 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Icon name={whole.complete ? 'check' : 'download'} size={17} />
+              )}
+              <span className="min-w-0 wrap-anywhere">
+                {sendingWhole ? `Sending to ${protocolClientName(whole.protocol)}…` : whole.label}
+              </span>
+            </button>
+            {prompt?.kind === 'whole' && (
+              <div className="release-alert release-alert-neutral basis-full" role="alert">
+                <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-ink">
+                  <Icon name="info" size={15} className="mt-0.5 shrink-0" />
+                  <span>Every season already holds this release</span>
+                </p>
+                <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
+                  Sending it again downloads the whole release to {prompt.destination} alongside the files you have.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    ref={confirmWholeRef}
+                    type="button"
+                    className={cx(
+                      buttonBase,
+                      'min-h-11 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
+                    )}
+                    disabled={sendLocked}
+                    onClick={answer('confirm')}
+                  >
+                    <Icon name="download" size={15} />
+                    Re-download anyway
+                  </button>
+                  <button
+                    type="button"
+                    className={cx(
+                      buttonBase,
+                      'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted enabled:hover:text-ink',
+                    )}
+                    onClick={answer('cancel')}
+                  >
+                    Keep current files
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
+        <div className="release-decision flex min-w-0 flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-44">
+            {row.decision === 'status' ? (
+              <p
+                className={cx('m-0 text-sm font-semibold wrap-anywhere', inClient ? 'text-accent-bright' : 'text-ink')}
+              >
+                {row.status}
+              </p>
+            ) : row.decision === 'forbidden' ? (
+              <div className="release-manual">
+                <p className="m-0 text-sm font-semibold text-ink">Not offered for download</p>
+                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+                  Sonarr cannot import this release for your series. Get it from its tracker yourself if you want it
+                  outside Sonarr{rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
+                </p>
+              </div>
+            ) : row.decision === 'public_only' ? (
+              <div className="release-manual">
+                <p className="m-0 text-sm font-semibold text-ink">Not offered in public-tracker mode</p>
+                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+                  {row.owned
+                    ? 'You own this private-tracker release, so it is listed here and counts toward your library. '
+                    : ''}
+                  Private-tracker releases are never downloaded or targeted while only public trackers are used.
+                </p>
+              </div>
+            ) : row.decision === 'manual' ? (
+              <div className="release-manual">
+                <p className="m-0 text-sm font-semibold text-ink">Manual download only</p>
+                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+                  {tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}, so there is no
+                  public magnet to send to qBittorrent. Download it from the tracker yourself
+                  {rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
+                </p>
+                {row.usenetEnabled && row.manualSource && (
+                  <a
+                    className="touch-target mt-1 inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-accent-bright"
+                    href={row.manualSource.href}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    {row.manualSource.label}
+                    <Icon name="chevron-right" size={14} />
+                    <span className="sr-only"> (new tab)</span>
+                  </a>
+                )}
+              </div>
+            ) : row.decision === 'usenet_only' ? (
+              <p className="m-0 text-sm font-semibold text-ink wrap-anywhere">
+                Usenet only — individual download unavailable
+              </p>
+            ) : (
+              <>
+                <dl className="release-sizes m-0 flex flex-wrap gap-x-6 gap-y-2 wrap-anywhere">
+                  <div>
+                    <dt className="mb-0.5 text-xs text-muted">Download size</dt>
+                    <dd className="m-0 text-base font-bold tabular-nums text-ink">{row.sizes.download}</dd>
+                  </div>
+                  {row.sizes.libraryChange && (
+                    <div>
+                      <dt className="mb-0.5 text-xs text-muted">Library change</dt>
+                      <dd className="m-0 text-base font-bold tabular-nums text-ink">{row.sizes.libraryChange}</dd>
+                    </div>
+                  )}
+                </dl>
+                {verdict.facts ? (
+                  <p className="release-send-facts mt-1.5 mb-0 text-sm text-muted wrap-anywhere">{verdict.facts}</p>
+                ) : (
+                  disabled && (
+                    <p className="release-blocked-reason mt-1.5 mb-0 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
+                      <Icon name="info" size={13} className="mt-0.5 shrink-0" />
+                      <span className="min-w-0">{verdict.reason}</span>
+                    </p>
+                  )
+                )}
+              </>
+            )}
+            {row.sizes.note && <p className="mt-1 mb-0 max-w-[70ch] text-xs text-muted">{row.sizes.note}</p>}
+          </div>
+          {(methodPicker || rowAction) && (
+            <div className="release-action flex min-w-0 max-w-full flex-col items-end gap-2">
+              {methodPicker}
+              {rowAction}
+              {plan && row.planEligible && (inPlan || verdict.enabled) && (
+                <button
+                  type="button"
+                  className="touch-target inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold text-accent-bright hover:bg-accent/10 disabled:opacity-50"
+                  disabled={plan.locked || held || sendLocked}
+                  aria-label={`${planLabel} · ${r.title} · ${releaseLabel}`}
+                  onClick={() =>
+                    plan.save(
+                      new Map([
+                        [
+                          planId,
+                          inPlan
+                            ? null
+                            : { identity: row.identity, protocol: chosen, label: `${r.title} · ${releaseLabel}` },
+                        ],
+                      ]),
+                    )
+                  }
+                >
+                  <Icon name={inPlan ? 'check' : pick ? 'refresh' : 'plus'} size={15} />
+                  {planLabel}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       {prompt?.kind === 'low_space' && (
         <div className="release-alert release-alert-warn mt-3" role="alert">
@@ -709,7 +733,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10"
               onClick={() => void dispatch({ type: 'usenet', ref, work: 'refresh' })}
               title="Re-check AnimeTosho and AmeNZB for this season"
-              aria-label={`Re-check Usenet sources · ${seasonLabel(r)}`}
+              aria-label={`Re-check Usenet sources · ${releaseLabel}`}
             >
               <Icon name="refresh" size={13} />
               Re-check
@@ -721,7 +745,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-accent-bright hover:bg-accent/10"
               onClick={() => void dispatch({ type: 'usenet', ref, work: 'search' })}
               title="Search the Usenet indexers in Prowlarr for this release. Each NZB checked counts toward the indexer's download limit."
-              aria-label={`${usenet.search.again ? 'Search Prowlarr again' : 'Search Prowlarr'} · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+              aria-label={`${usenet.search.again ? 'Search Prowlarr again' : 'Search Prowlarr'} · ${releaseLabel}`}
             >
               <Icon name="search" size={13} />
               {usenet.search.again ? 'Search again' : 'Search Prowlarr'}
@@ -734,7 +758,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               onClick={() => void dispatch({ type: 'usenet', ref, work: 'check' })}
               disabled={!usenet.check.enabled}
               title="Fetch the best result's NZB and compare its files with this release. It counts toward the indexer's download limit."
-              aria-label={`Check now · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+              aria-label={`Check now · ${releaseLabel}`}
             >
               <Icon name="check" size={13} />
               Check now
@@ -846,7 +870,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
       )}
       {files?.state === 'ready' && (
         <LazyDetails
-          className="mt-3 min-w-0"
+          className="mt-2 min-w-0"
           summary={
             <summary className="touch-target flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-semibold text-accent-bright [&::-webkit-details-marker]:hidden">
               <Icon name="chevron-right" size={14} className="disclosure-chevron" />
@@ -891,7 +915,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           {overall.anyBar && (
             <div
               role="progressbar"
-              aria-label={`Overall download progress · ${seasonLabel(r)} · ${rel.releaseGroup}`}
+              aria-label={`Overall download progress · ${releaseLabel}`}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={overall.percent}
@@ -957,7 +981,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         {showsBar && (
           <div
             role="progressbar"
-            aria-label={`Download progress · ${seasonLabel(r)} · ${rel.releaseGroup}${nested && name ? ` · ${name.label}` : ''}`}
+            aria-label={`Download progress · ${releaseLabel}${nested && name ? ` · ${name.label}` : ''}`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={transfer.phase === 'acceptance_unknown' ? undefined : percent}

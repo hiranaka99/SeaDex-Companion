@@ -21,7 +21,7 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 ## Operating Context
 
 - Users create an administrator account, configure and test integrations, then scan their library.
-- Library browsing groups seasons under an anime in a card view, with search, filtering, sorting, pagination, and release details. The table view and view switcher were explicitly removed at the user's request.
+- Library groups seasons under a title. Browse opens title details from a compact card grid. Compare keeps the selected season’s release details and download controls visible alongside the title picker. Both share search, filters, sorting and pagination.
 - Users inspect matching and release details, correct AniList mappings or exclude seasons/cours when needed, then select individual or bulk downloads.
 - Downloads are monitored and controlled from library cards; bulk cancellation remains available.
 - Scan history, configuration, and server logs support ongoing operation and troubleshooting.

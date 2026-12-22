@@ -18,6 +18,15 @@ import {
   type Submission,
 } from '../frontend/src/bulk-review.js'
 import { browserSendRoutes, type BrowserSendRoutes } from '../frontend/src/send-routes.js'
+import {
+  changedPicks,
+  defaultOption,
+  planPick,
+  planRows,
+  plannedUpgrades,
+  type PlanChanges,
+  type PlanPicks,
+} from '../frontend/src/upgrade-plan.js'
 import { libraryResult } from '../server/results-view.js'
 import { librarySeason, seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
@@ -155,6 +164,15 @@ interface PreflightCall {
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
+const NO_PICKS: PlanPicks = new Map()
+const everyUpgrade = (results: LibraryResult[], preferTarget = false): PlanPicks =>
+  new Map(
+    results.flatMap(result =>
+      planRows(result).map(row => [row.id, planPick(result, row, defaultOption(row.options, preferTarget))] as const),
+    ),
+  )
+
+/** Every upgrade starts in the plan unless `picks` says otherwise, and an edit comes back as the session's new picks. */
 function world(results: LibraryResult[], config: Config, changes: Partial<ReviewInputs> = {}) {
   const answers: Record<string, Answer> = {}
   const observations: Observation[] = []
@@ -174,7 +192,14 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
         return [[`${selection.key}\u0000${selection.release}\u0000${selection.identity || ''}`, row]]
       }),
     )
+  const saved: PlanChanges[] = []
+  let edited = false
   const ports: BulkReviewPorts = {
+    save: change => {
+      saved.push(change)
+      inputs = { ...inputs, picks: changedPicks(inputs.picks, change) }
+      edited = true
+    },
     preflight: (selections, refresh, signal) =>
       new Promise((resolve, reject) => preflights.push({ selections, refresh, signal, resolve, reject })),
     usenet: {
@@ -222,15 +247,28 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
     },
   }
   let inputs: ReviewInputs = {
+    picks: everyUpgrade(results, changes.preferTarget),
     results,
+    library: results,
     sendRoutes: browserSendRoutes(config),
     preferTarget: false,
     ...changes,
   }
-  const review = createBulkReview(ports, inputs)
+  const bare = createBulkReview(ports, inputs)
+  const review: typeof bare = {
+    ...bare,
+    dispatch(command) {
+      bare.dispatch(command)
+      if (!edited) return
+      edited = false
+      bare.dispatch({ type: 'sync', open: true, ...inputs })
+    },
+  }
   const live = () => observations.findLast(observation => !observation.signal.aborted)
   return {
     review,
+    saved,
+    picks: () => inputs.picks,
     answers,
     observations,
     preflights,
@@ -243,7 +281,7 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
     },
     sync(next: Partial<ReviewInputs> & { open?: boolean } = {}) {
       const { open = true, ...rest } = next
-      inputs = { ...inputs, ...rest }
+      inputs = { ...inputs, ...(rest.results ? { library: rest.results } : {}), ...rest }
       review.dispatch({ type: 'sync', open, ...inputs })
     },
     submit(next: Partial<Submission>) {
@@ -339,6 +377,123 @@ test('bulk review offers torrents as the download mode and Prowlarr coverage all
   assert.deepEqual(ready(covered), ['private::all', 'public::all'])
   assert.deepEqual(ready({ ...covered, prowlarr_coverage: { trackers: [], usenet: false } }), ['public::all'])
   assert.deepEqual(ready({ ...covered, download_mode: 'usenet_only' }), [])
+})
+
+test('a plan starts empty, and only selection edits save it, including a release still to be chosen', () => {
+  const results = [season('one', [release()]), season('two', [release(), release({ releaseGroup: 'Other' })])]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' }, { picks: NO_PICKS })
+  w.sync()
+  assert.deepEqual(
+    w.view().ready.map(row => row.included),
+    [false, false],
+  )
+  assert.equal(w.pendingTimers(), 0, 'An empty plan is not checked with the server')
+  assert.equal(w.view().plan.checking, false)
+  assert.equal(w.view().start.title, 'Select at least one upgrade first')
+  w.review.dispatch({ type: 'expand', row: 'two::all' })
+  w.review.dispatch({ type: 'acknowledge', what: 'disk_space', value: true })
+  w.review.dispatch({ type: 'refresh' })
+  assert.equal(w.saved.length, 0)
+  w.review.dispatch({ type: 'include-rows', rows: ['one::all', 'two::all'], included: true })
+  assert.equal(w.picks().size, 2)
+  assert.equal(w.picks().get('two::all')?.identity, null)
+  assert.equal(w.row('two::all').choice?.pending, true)
+  assert.equal(w.view().confirmation, null)
+  w.review.dispatch({ type: 'include-rows', rows: ['one::all', 'two::all'], included: false })
+  assert.equal(w.picks().size, 0)
+  assert.equal(w.view().plan.selectionCount, 0)
+})
+
+test('choosing a release adds its row to the plan', async () => {
+  const results = [season('show', [release(), release({ releaseGroup: 'Other', info_hashes: ['b'.repeat(40)] })])]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' }, { picks: NO_PICKS })
+  w.sync()
+  w.review.dispatch({ type: 'choose', row: 'show::all', option: 1 })
+  assert.equal(w.row('show::all').included, true)
+  assert.equal((await w.preflight()).selections[0].release, 1)
+})
+
+test('picks changed in another tab show up without disturbing what this tab has open', () => {
+  const results = [season('one', [release()]), season('two', [release(), release({ releaseGroup: 'Other' })])]
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' }, { picks: NO_PICKS })
+  w.sync()
+  w.review.dispatch({ type: 'expand', row: 'two::all' })
+  w.review.dispatch({ type: 'view', view: 'unavailable' })
+  w.sync({ picks: everyUpgrade([results[0]]) })
+  assert.equal(w.row('one::all').included, true)
+  assert.equal(w.row('two::all').choice?.expanded, true)
+  assert.equal(w.view().view, 'unavailable')
+  w.sync({ picks: NO_PICKS })
+  assert.equal(w.row('one::all').included, false)
+})
+
+test('a title counts its planned upgrades, leaving out outdated picks', () => {
+  const seasons = [season('one', [release()]), season('two', [release()])]
+  assert.equal(plannedUpgrades(seasons, NO_PICKS), 0)
+  assert.equal(plannedUpgrades(seasons, everyUpgrade([seasons[0]])), 1)
+  assert.equal(plannedUpgrades(seasons, everyUpgrade(seasons)), 2)
+  const replaced = [season('one', [release({ releaseGroup: 'Replacement', url: 'https://nyaa.si/view/999' })])]
+  assert.equal(plannedUpgrades(replaced, everyUpgrade([seasons[0]])), 0)
+})
+
+test('a renewed plan is sent only when it still downloads the same', async () => {
+  const w = world([season('one', [release()])], { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  await w.preflight()
+  w.submit({ busy: true })
+  const same = w.review.renew()
+  w.preflights.at(-1)!.resolve(reviewOf(w.preflights.at(-1)!.selections, { plan_id: 'renewed' }))
+  assert.equal(await same, 'renewed')
+  const grown = w.review.renew()
+  w.preflights.at(-1)!.resolve(reviewOf(w.preflights.at(-1)!.selections, { total_new_bytes: 900 }))
+  assert.equal(await grown, null)
+  const full = w.review.renew()
+  w.preflights.at(-1)!.resolve(reviewOf(w.preflights.at(-1)!.selections, { requires_space_ack: true }))
+  assert.equal(await full, null, 'Free space that ran out meanwhile needs its own acknowledgement')
+})
+
+test('edits in a narrower scope keep picks outside it', () => {
+  const one = season('one', [release()])
+  const w = world([one, season('two', [release()])], USENET)
+  w.sync()
+  w.sync({ results: [one] })
+  w.review.dispatch({ type: 'include', row: 'one::all', included: false })
+  assert.deepEqual([...w.picks().keys()], ['two::all'])
+})
+
+test('a saved plan follows release identity across reordered results and leaves other titles out', async () => {
+  const first = release()
+  const second = release({ releaseGroup: 'Other', size: 800, info_hashes: ['b'.repeat(40)] })
+  const w = world([season('Show', [first, second]), season('Another', [first])], USENET)
+  w.sync()
+  w.review.dispatch({ type: 'choose', row: 'Show::all', option: 1 })
+  w.review.dispatch({ type: 'pick', row: 'Show::all', protocol: 'torrent' })
+  w.review.dispatch({ type: 'include', row: 'Another::all', included: false })
+  const picks = w.picks()
+  assert.equal(picks.size, 1)
+  w.sync({ open: false })
+  const reordered = [season('Show', [second, first]), season('Another', [first])]
+  w.sync({ results: reordered, listed: picks })
+  assert.deepEqual(ids(w.view().ready), ['Show::all'])
+  assert.equal(w.row('Show::all').release?.releaseGroup, 'Other')
+  assert.equal(w.row('Show::all').current, 'Old group')
+  assert.equal(w.view().plan.growth, 400)
+  const { selections } = await w.preflight()
+  assert.deepEqual(
+    selections.map(({ key, release, protocol }) => [key, release, protocol]),
+    [['Show', 0, 'torrent']],
+  )
+  w.sync({ listed: undefined })
+  assert.equal(w.view().ready.length, 2)
+  w.sync({ results: [season('Show', [first])] })
+  assert.deepEqual(w.view().outdated, [{ id: 'Show::all', label: 'Show · S01 · Other' }])
+  assert.equal(w.view().plan.selectionCount, 0)
+  assert.equal(w.view().confirmation, null)
+  w.sync({ results: [], library: [] })
+  assert.deepEqual(w.view().outdated, [], 'Results that are not loaded say nothing about a pick')
+  w.sync({ results: [season('Show', [first])] })
+  w.review.dispatch({ type: 'forget', rows: ['Show::all'] })
+  assert.deepEqual([w.view().outdated, w.picks().size], [[], 0])
 })
 
 test('bulk review never offers Usenet for a split season whose release covers more than that season', async () => {
@@ -476,6 +631,7 @@ test('the review is reviewed by the server once the selection settles, with what
   w.review.dispatch({ type: 'acknowledge', what: 'disk_space', value: true })
   assert.deepEqual(w.view().confirmation, {
     planId: 'plan:two/torrent',
+    rows: ['two::all'],
     acknowledge: { whole_source: true, disk_space: true },
   })
   w.review.dispatch({ type: 'include', row: 'one::all', included: true })
@@ -630,13 +786,16 @@ test('a Usenet choice whose source went away stays chosen until the person resol
   w.review.dispatch({ type: 'pick', row: 'public::all', protocol: 'torrent' })
   assert.equal(w.view().footer?.unavailableChoices, 1)
   const blocked = w.view().blocked.find(entry => entry.id === 'private::all')
-  assert.deepEqual(blocked?.exclusion, { included: true })
+  assert.deepEqual(blocked?.exclusion, { included: true, usenet: true })
   w.review.dispatch({ type: 'include', row: 'private::all', included: false })
   assert.equal(w.view().footer?.unavailableChoices, 0)
-  assert.deepEqual(w.view().blocked.find(entry => entry.id === 'private::all')?.exclusion, { included: false })
+  assert.deepEqual(w.view().blocked.find(entry => entry.id === 'private::all')?.exclusion, {
+    included: false,
+    usenet: true,
+  })
 })
 
-test('picks survive a configuration reload, and other results start the review over', async () => {
+test('picks survive a configuration reload, new results and reopening the plan', async () => {
   const target = release({ releaseGroup: 'Target', size: 3000 })
   const results = [season('choice', [release(), target])]
   const config = { ...USENET, download_mode: 'torrent_only' as const }
@@ -649,12 +808,12 @@ test('picks survive a configuration reload, and other results start the review o
   assert.equal(w.row('choice::all').choice?.expanded, true)
 
   w.sync({ results: [...results] })
-  assert.equal(w.row('choice::all').release, null, 'Another scope starts with fresh picks')
+  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target', 'New results keep the saved pick')
+  assert.equal(w.row('choice::all').choice?.expanded, true)
 
-  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
   w.sync({ open: false })
   w.sync({ open: true })
-  assert.equal(w.row('choice::all').release, null, 'Reopening starts with fresh picks')
+  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target', 'Returning to the same plan keeps the choice')
 })
 
 test('a row a configuration reload makes eligible gets its default pick', async () => {
@@ -694,7 +853,13 @@ test('a planned NZB carries its proof, and the rows the server skips say why', a
   assert.equal(w.row('skipped::all').skipped, true)
   assert.deepEqual(w.row('skipped::all').notes, ['Already in the library'])
   assert.deepEqual(w.view().skipped, [
-    { id: 'skipped\u00000', title: 'skipped', season: 'S01', reason: 'Already in the library' },
+    {
+      titleKey: w.row('skipped::all').titleKey,
+      id: 'skipped\u00000',
+      title: 'skipped',
+      season: 'S01',
+      reason: 'Already in the library',
+    },
   ])
   assert.equal(w.view().footer?.skipped, 1)
 })
@@ -829,7 +994,33 @@ test('a reload into torrent-only mode drops the Usenet picks, so they cannot blo
   assert.equal(w.view().footer?.unavailableChoices, 0, 'A mode without a choice takes no pick')
 })
 
-test('Check all keeps an excluded unavailable choice out, and Uncheck all covers rows still being looked up', async () => {
+test('a title toggle changes its shown rows together and keeps other rows and release choices intact', () => {
+  const w = world(
+    [
+      season('first', [release()]),
+      season('second', [release(), release({ releaseGroup: 'Other' })]),
+      season('third', [release()]),
+    ],
+    { ...USENET, download_mode: 'torrent_only' },
+  )
+  w.sync()
+  w.review.dispatch({ type: 'choose', row: 'second::all', option: 1 })
+  const rows = ['first::all', 'second::all']
+  w.review.dispatch({ type: 'include-rows', rows, included: false })
+  assert.deepEqual(
+    rows.map(id => w.row(id).included),
+    [false, false],
+  )
+  assert.equal(w.row('third::all').included, true)
+  w.review.dispatch({ type: 'include-rows', rows, included: true })
+  assert.deepEqual(
+    rows.map(id => w.row(id).included),
+    [true, true],
+  )
+  assert.equal(w.row('second::all').release?.releaseGroup, 'Other')
+})
+
+test('an unavailable choice that was taken out stays out, and a row still being looked up can be taken out', async () => {
   const w = world([season('public', [release()]), season('private', [privateRelease])], PROWLARR)
   w.answers.public = usenetRow('available')
   w.answers.private = usenetRow('available')
@@ -840,8 +1031,11 @@ test('Check all keeps an excluded unavailable choice out, and Uncheck all covers
   w.bumpRevision()
   await w.observe()
   w.review.dispatch({ type: 'include', row: 'private::all', included: false })
-  w.review.dispatch({ type: 'include-all', included: true })
-  assert.deepEqual(w.view().blocked.find(row => row.id === 'private::all')?.exclusion, { included: false })
+  w.review.dispatch({ type: 'include-rows', rows: ids(w.view().ready), included: true })
+  assert.deepEqual(w.view().blocked.find(row => row.id === 'private::all')?.exclusion, {
+    included: false,
+    usenet: true,
+  })
   assert.equal(w.view().footer?.unavailableChoices, 0)
 
   const loading = world([season('public', [release()]), season('private', [privateRelease])], PROWLARR)
@@ -849,7 +1043,8 @@ test('Check all keeps an excluded unavailable choice out, and Uncheck all covers
   loading.answers.private = usenetRow('available')
   loading.sync()
   assert.deepEqual(ids(loading.view().ready), ['public::all'], 'The private row waits for its availability')
-  loading.review.dispatch({ type: 'include-all', included: false })
+  assert.equal(loading.view().blocked[0].exclusion?.included, true)
+  loading.review.dispatch({ type: 'include', row: 'private::all', included: false })
   await loading.observe()
   assert.equal(loading.row('private::all').included, false, 'It arrives unchecked')
 })

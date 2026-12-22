@@ -6,10 +6,11 @@ import type { BulkOperation } from './bulk-operation.js'
 import type { Submission, SubmissionPort } from './bulk-review.js'
 import type { Notify } from './release-actions.js'
 import type { ResultItem } from './types.js'
+import { changedPicks, type PlanChanges, type PlanPicks, type PlanStorage } from './upgrade-plan.js'
 
 export type BulkAction = 'start' | 'cancel'
 
-export type BulkScope = 'filtered' | 'all'
+export type BulkScope = 'filtered' | 'all' | 'saved'
 
 export interface BulkReviewSnapshot {
   filtered: ResultItem[]
@@ -19,6 +20,9 @@ export interface BulkReviewSnapshot {
 }
 
 export interface BulkSessionView {
+  saved: PlanPicks
+  picks: PlanPicks
+  listed: PlanPicks | undefined
   reviewing: BulkAction | null
   busy: BulkAction | null
   locked: boolean
@@ -26,13 +30,19 @@ export interface BulkSessionView {
   scope: BulkScope
   scopeLocked: boolean
   results: ResultItem[]
+  library: ResultItem[]
   counts: { filtered: number; all: number }
   description: string
 }
 
+/** Checks the same selection again and answers its new plan, or null when what it would download changed. */
+export type RenewPlan = () => Promise<string | null>
+
 export interface BulkSessionPorts {
+  plans: PlanStorage
   api: {
     startDownloadJob(planId: string, acknowledge?: DownloadAcknowledge): Promise<{ job_id: string }>
+    reviewExpired(error: unknown): boolean
     cancelDownloads(recordIds: string[], deleteFiles: boolean): Promise<DownloadCancelResult>
   }
   jobs: Pick<BulkJobStore, 'followDownloadJob'>
@@ -42,13 +52,17 @@ export interface BulkSessionPorts {
 }
 
 export interface BulkSession {
+  save(this: void, changes: PlanChanges): void
+  clear(this: void): void
   subscribe(this: void, listener: () => void): () => void
   getSnapshot(this: void): BulkSessionView
   submission: SubmissionPort
-  open(this: void, action: BulkAction, covered: BulkReviewSnapshot): void
+  /** `planned` counts the picks the library still offers; without any, the plan opens on the current results. */
+  open(this: void, action: BulkAction, covered: BulkReviewSnapshot, planned?: number): void
+  refresh(this: void, covered: BulkReviewSnapshot): void
   close(this: void): void
   setScope(this: void, scope: BulkScope): void
-  start(this: void, planId: string, acknowledge: DownloadAcknowledge): Promise<void>
+  start(this: void, planId: string, acknowledge: DownloadAcknowledge, rows: string[], renew?: RenewPlan): Promise<void>
   cancel(this: void, recordIds: string[], deleteFiles: boolean): Promise<void>
 }
 
@@ -96,10 +110,20 @@ function cancelMessage(
   }
 }
 
-export function createBulkSession({ api, jobs, operation, downloads, notify }: BulkSessionPorts): BulkSession {
+function extended(listed: PlanPicks, picks: PlanPicks): PlanPicks {
+  const added = [...picks].filter(([id, pick]) => listed.get(id)?.identity !== pick.identity)
+  return added.length ? changedPicks(listed, new Map(added)) : listed
+}
+
+export function createBulkSession({ api, jobs, operation, downloads, notify, plans }: BulkSessionPorts): BulkSession {
   let reviewing: BulkAction | null = null
   let busy: BulkAction | null = null
   let scope: BulkScope = 'filtered'
+  let saved = plans.read()
+  let picks = saved
+  // My picks keeps a row that was just unchecked, so it can be checked again.
+  let listed = saved
+  let unsaved = false
   let covered: BulkReviewSnapshot | null = null
   let jobStarted = false
   let job: DownloadJobStatus | null = null
@@ -109,6 +133,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
   const submissionReaders = new Set<() => void>()
   let view: BulkSessionView | null = null
   let stopOperation: (() => void) | undefined
+  let stopPlans: (() => void) | undefined
   let seenRequest = 0
 
   const tell = (set: Set<() => void>) => {
@@ -118,6 +143,9 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
   const scopeLocked = () => busy !== null || jobStarted
 
   const build = (): BulkSessionView => ({
+    saved,
+    picks,
+    listed: scope === 'saved' ? listed : undefined,
     reviewing,
     busy,
     locked: locked(),
@@ -125,6 +153,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
     scope,
     scopeLocked: scopeLocked(),
     results: covered ? (scope === 'filtered' ? covered.filtered : covered.all) : NO_RESULTS,
+    library: covered?.all ?? NO_RESULTS,
     counts: covered?.counts ?? NO_COUNTS,
     description: covered?.description || 'Current library results',
   })
@@ -136,6 +165,31 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
   const changed = () => {
     view = null
     tell(readers)
+  }
+
+  const adopt = (next: PlanPicks) => {
+    saved = next
+    if (!scopeLocked()) {
+      picks = next
+      listed = extended(listed, next)
+    }
+  }
+  const remember = (change: (current: PlanPicks) => PlanPicks) => {
+    // Another tab may have changed the plan since this one last read it.
+    const next = change(unsaved ? saved : plans.read())
+    adopt(next)
+    try {
+      plans.write(next)
+      unsaved = false
+    } catch {
+      if (!unsaved) notify('Could not save your plan in this browser. Changes may be lost on refresh.', 'error')
+      unsaved = true
+    }
+  }
+  const onPlans = () => {
+    if (unsaved) return
+    adopt(plans.read())
+    changed()
   }
 
   const submit = () => {
@@ -171,6 +225,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
       operation.failed(action, total, errorMessage(error))
     } finally {
       busy = null
+      adopt(saved)
       submit()
       changed()
     }
@@ -182,12 +237,15 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
       if (!stopOperation) {
         seenRequest = operation.reviewRequest()
         stopOperation = operation.subscribe(onOperation)
+        stopPlans = plans.subscribe(onPlans)
       }
       return () => {
         readers.delete(listener)
         if (readers.size) return
         stopOperation?.()
         stopOperation = undefined
+        stopPlans?.()
+        stopPlans = undefined
       }
     },
     getSnapshot,
@@ -198,14 +256,41 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
         return () => void submissionReaders.delete(listener)
       },
     },
-    open(action, next) {
-      operation.resetReview()
-      scope = 'filtered'
-      covered = next
+    save(changes) {
+      if (!changes.size) return
+      remember(current => changedPicks(current, changes))
+      if (reviewing !== 'start' && !jobStarted) covered = null
+      changed()
+    },
+    clear() {
+      remember(() => new Map())
+      if (!scopeLocked()) {
+        listed = saved
+        scope = 'filtered'
+      }
+      changed()
+    },
+    open(action, next, planned = saved.size) {
+      const resumeDraft = reviewing === null && covered === next && !jobStarted && (scope !== 'saved' || planned > 0)
+      if (action === 'start' && (busy === 'start' || resumeDraft)) {
+        reviewing = 'start'
+        changed()
+        return
+      }
+      if (!locked()) operation.resetReview()
+      picks = saved
+      listed = saved
+      scope = action === 'start' && planned ? 'saved' : 'filtered'
+      covered = action === 'start' ? next : null
       job = null
       jobStarted = false
       reviewing = action
       submit()
+      changed()
+    },
+    refresh(next) {
+      if (reviewing !== 'start' || covered === next || scopeLocked()) return
+      covered = next
       changed()
     },
     close() {
@@ -215,14 +300,24 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
     },
     setScope(next) {
       if (next === scope || scopeLocked()) return
+      listed = saved
       scope = next
       changed()
     },
-    start: (planId, acknowledge) =>
+    start: (planId, acknowledge, rows, renew) =>
       run('start', 0, async () => {
         operation.downloadStarting()
-        const { job_id } = await api.startDownloadJob(planId, acknowledge)
+        const { job_id } = await api.startDownloadJob(planId, acknowledge).catch(async (error: unknown) => {
+          const renewed = api.reviewExpired(error) && renew ? await renew() : undefined
+          if (renewed === undefined) throw error
+          if (renewed === null)
+            throw new Error(
+              'what this plan would download changed since it was checked. Review the summary and try again.',
+            )
+          return api.startDownloadJob(renewed, acknowledge)
+        })
         jobStarted = true
+        remember(current => changedPicks(current, new Map(rows.map(id => [id, null]))))
         changed()
         const finished = await jobs.followDownloadJob(job_id, follow)
         const { message, tone } = batchMessage(finished)
@@ -238,7 +333,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify }: B
         notify(message, tone)
         operation.cancelFinished(result, total, deleteFiles)
         downloads.invalidateDownloadProgress()
-        if (!result.failures.length) reviewing = null
+        if (!result.failures.length && reviewing === 'cancel') reviewing = null
       }),
   }
 }

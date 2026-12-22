@@ -4,6 +4,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadCancelResult, DownloadJobStatus } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createBulkOperation } from '../frontend/src/bulk-operation.js'
+import { browserPlanStorage, type PlanPicks } from '../frontend/src/upgrade-plan.js'
 import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk-session.js'
 import type { ResultItem } from '../frontend/src/types.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
@@ -31,7 +32,37 @@ const SNAPSHOT: BulkReviewSnapshot = {
   description: 'Search: one',
 }
 
-function tab() {
+const planOf = (...keys: string[]): PlanPicks =>
+  new Map(keys.map(key => [`${key}::all`, { identity: `${key} release`, label: key }]))
+
+/** Tabs of one browser: a write reaches the others as the storage event a browser sends them. */
+function browserStorage(stored = new Map<string, string>()) {
+  const pages = new Set<EventTarget>()
+  const forTab = () => {
+    const page = new EventTarget()
+    pages.add(page)
+    const wrote = (key: string) => {
+      for (const other of pages) if (other !== page) other.dispatchEvent(Object.assign(new Event('storage'), { key }))
+    }
+    const storage = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        stored.set(key, value)
+        wrote(key)
+      },
+      removeItem: (key: string) => {
+        stored.delete(key)
+        wrote(key)
+      },
+    }
+    return browserPlanStorage('Tester', storage, page)
+  }
+  return { stored, forTab }
+}
+
+class ExpiredReview extends Error {}
+
+function tab(stored = new Map<string, string>(), plans = browserStorage(stored).forTab()) {
   const { page, events } = fakeLiveEvents({ eventSource: false })
   const jobs = { current: job(null, { finished: true }) }
   const store = createBulkJobStore({
@@ -40,7 +71,6 @@ function tab() {
     page: page.page,
     read: async () => jobs.current,
   })
-  const stored = new Map<string, string>()
   const operation = createBulkOperation({
     jobs: store,
     storage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) },
@@ -51,7 +81,9 @@ function tab() {
   let startJob: () => Promise<{ job_id: string }> = async () => ({ job_id: 'job-1' })
   let cancel: () => Promise<DownloadCancelResult> = async () => ({ ok: true, removed: [], failures: [] })
   const session = createBulkSession({
+    plans,
     api: {
+      reviewExpired: error => error instanceof ExpiredReview,
       startDownloadJob: (planId, acknowledge) => {
         requests.push(['start', planId, acknowledge])
         return startJob()
@@ -100,7 +132,7 @@ async function startBatch(t: ReturnType<typeof tab>, running = job('job-1', { pe
   await settle()
   t.session.open('start', SNAPSHOT)
   t.jobs.current = running
-  const started = t.session.start('plan-1', { whole_source: true })
+  const started = t.session.start('plan-1', { whole_source: true }, ['Show::all'])
   await settle()
   await settle()
   return { started }
@@ -118,6 +150,133 @@ test('a batch that sends every download says how many were sent, and reads the d
     assert.equal(t.counts.invalidated, 1)
     assert.equal(t.view().busy, null)
     assert.equal(t.view().reviewing, 'start', 'The review stays open on its outcome')
+  } finally {
+    t.stop()
+  }
+})
+
+test('saved selections survive a browser reload and clear only after an explicit reset or accepted submission', async () => {
+  const stored = new Map<string, string>()
+  const original = tab(stored)
+  const picks = new Map([
+    ['Show::all', { identity: 'release', label: 'Show', protocol: 'usenet' as const }],
+    ['Second::all', { identity: 'other', label: 'Second', protocol: 'torrent' as const }],
+  ])
+  original.session.save(picks)
+  original.stop()
+  const t = tab(stored)
+  try {
+    assert.deepEqual(t.view().saved, picks)
+    t.session.open('start', SNAPSHOT)
+    assert.equal(t.view().scope, 'saved')
+    assert.equal(t.requests.length, 0)
+    const { started } = await startBatch(t)
+    await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
+    await started
+    const next = tab(stored)
+    assert.deepEqual([...next.view().saved.keys()], ['Second::all'])
+    next.session.clear()
+    next.stop()
+    const cleared = tab(stored)
+    cleared.session.open('start', SNAPSHOT)
+    assert.deepEqual([cleared.view().picks.size, cleared.view().scope], [0, 'filtered'])
+    cleared.stop()
+  } finally {
+    t.stop()
+  }
+})
+
+test('clearing the plan stays on it, with nothing picked', () => {
+  const t = tab()
+  try {
+    t.session.save(planOf('one', 'two'))
+    t.session.open('start', SNAPSHOT)
+    t.session.clear()
+    const { reviewing, scope, picks, results } = t.view()
+    assert.deepEqual([reviewing, scope, picks.size, results], ['start', 'filtered', 0, SNAPSHOT.filtered])
+  } finally {
+    t.stop()
+  }
+})
+
+test('two tabs add to one plan, and neither undoes what the other changed', () => {
+  const browser = browserStorage()
+  const first = tab(browser.stored, browser.forTab())
+  const second = tab(browser.stored, browser.forTab())
+  try {
+    first.session.save(planOf('one', 'two'))
+    first.session.open('start', SNAPSHOT)
+    second.session.save(planOf('three'))
+    assert.deepEqual([...first.view().saved.keys()], ['one::all', 'two::all', 'three::all'])
+    assert.deepEqual([...first.view().listed!.keys()], ['one::all', 'two::all', 'three::all'])
+    first.session.save(new Map([['one::all', null]]))
+    assert.deepEqual([...second.view().saved.keys()], ['two::all', 'three::all'])
+    assert.ok(first.view().listed!.has('one::all'), 'A row that was just unchecked stays listed')
+  } finally {
+    first.stop()
+    second.stop()
+  }
+  second.session.save(new Map([['two::all', null]]))
+  first.session.save(planOf('four'))
+  assert.deepEqual([...first.view().saved.keys()], ['three::all', 'four::all'], 'A tab that heard nothing reads first')
+})
+
+test('storage is isolated by account, and an unreadable plan is empty', () => {
+  const stored = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  }
+  const plans = browserPlanStorage('Tester', storage)
+  plans.write(planOf('Show'))
+  assert.equal(plans.read().size, 1)
+  assert.equal(browserPlanStorage('Other', storage).read().size, 0)
+  const key = [...stored.keys()][0]
+  for (const invalid of ['invalid', '{}', '[["id",null]]', '[["id",{"label":"show","identity":1}]]']) {
+    stored.set(key, invalid)
+    assert.equal(plans.read().size, 0)
+  }
+})
+
+test('a storage failure keeps the draft usable and warns once until a save succeeds', () => {
+  const stored = new Map<string, string>()
+  const t = tab(stored)
+  try {
+    const picks = new Map([['Show::all', { identity: 'release', label: 'Show' }]])
+    const write = stored.set.bind(stored)
+    stored.set = () => {
+      throw new Error('Storage unavailable')
+    }
+    t.session.save(picks)
+    t.session.save(picks)
+    assert.deepEqual(t.view().saved, picks)
+    assert.equal(t.toasts.length, 1)
+    assert.match(t.toasts[0], /lost on refresh/)
+    stored.set = write
+    t.session.save(picks)
+    const reloaded = tab(stored)
+    assert.deepEqual(reloaded.view().saved, picks)
+    reloaded.stop()
+  } finally {
+    t.stop()
+  }
+})
+
+test('saved picks survive closing the plan and an accepted job keeps its review snapshot', async () => {
+  const t = tab()
+  try {
+    const saved = new Map([['Show::all', { identity: 'release', label: 'Show' }]])
+    t.session.save(saved)
+    t.session.open('start', SNAPSHOT)
+    assert.equal(t.view().scope, 'saved')
+    t.session.close()
+    assert.deepEqual(t.view().saved, saved)
+    const { started } = await startBatch(t)
+    assert.equal(t.view().saved.size, 0)
+    assert.deepEqual(t.view().picks, saved)
+    await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
+    await started
   } finally {
     t.stop()
   }
@@ -217,12 +376,64 @@ test('a batch the server refuses to start says so, and the banner shows the erro
   try {
     await settle()
     t.session.open('start', SNAPSHOT)
-    await t.session.start('plan-1', {})
+    await t.session.start('plan-1', {}, [])
     assert.deepEqual(t.toasts, ['error: Bulk download failed: Plan expired'])
     assert.equal(t.operation.getSnapshot().operation?.phase, 'error')
     assert.equal(t.operation.getSnapshot().reviewAvailable, true, 'The review can be reopened from the banner')
     assert.deepEqual([t.view().busy, t.view().reviewing, t.view().locked], [null, 'start', false])
     assert.equal(t.counts.invalidated, 0)
+  } finally {
+    t.stop()
+  }
+})
+
+test('a batch whose review expired is checked again and sent, unless what it downloads changed', async () => {
+  const t = tab()
+  const answers: (() => Promise<{ job_id: string }>)[] = []
+  t.answerStart(() => answers.shift()!())
+  const expire = async () => {
+    throw new ExpiredReview('This review has expired')
+  }
+  try {
+    await settle()
+    t.session.open('start', SNAPSHOT)
+    answers.push(expire)
+    await t.session.start('old', {}, [], async () => null)
+    assert.match(t.toasts.at(-1)!, /^error: Bulk download failed: what this plan would download changed/)
+    assert.equal(t.requests.length, 1)
+
+    answers.push(expire, async () => ({ job_id: 'job-1' }))
+    t.jobs.current = job('job-1', { pending: [unit('a')] })
+    const started = t.session.start('old', { disk_space: true }, [], async () => 'renewed')
+    await settle()
+    await settle()
+    await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
+    await started
+    assert.deepEqual(t.requests.slice(1), [
+      ['start', 'old', { disk_space: true }],
+      ['start', 'renewed', { disk_space: true }],
+    ])
+    assert.equal(t.toasts.at(-1), 'success: Sent 1 download')
+  } finally {
+    t.stop()
+  }
+})
+
+test('an open plan follows new results until its batch starts', async () => {
+  const t = tab()
+  const newer = { ...SNAPSHOT, filtered: [result('four')] }
+  try {
+    await settle()
+    t.session.refresh(newer)
+    assert.deepEqual(t.view().results, [], 'A plan that is not open has nothing to refresh')
+    t.session.open('start', SNAPSHOT)
+    t.session.refresh(newer)
+    assert.equal(t.view().results, newer.filtered)
+    const { started } = await startBatch(t)
+    t.session.refresh(newer)
+    assert.equal(t.view().results, SNAPSHOT.filtered)
+    await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
+    await started
   } finally {
     t.stop()
   }
@@ -265,7 +476,7 @@ test('one bulk action runs at a time, and none starts while a bulk operation run
     const { started } = await startBatch(t)
     assert.equal(t.view().locked, true)
     await t.session.cancel(['r1'], false)
-    await t.session.start('plan-2', {})
+    await t.session.start('plan-2', {}, [])
     assert.equal(t.requests.length, 1, 'Nothing else is sent while the batch is being sent')
     await t.finish(job('job-1', { finished: true, added: [unit('a'), unit('b')] }))
     await started
@@ -275,6 +486,30 @@ test('one bulk action runs at a time, and none starts while a bulk operation run
     assert.equal(t.view().locked, true)
     await t.session.cancel(['r1'], false)
     assert.equal(t.requests.length, 1)
+  } finally {
+    t.stop()
+  }
+})
+
+test('switching library views resumes the same draft or submitted plan', async () => {
+  const t = tab()
+  try {
+    t.session.open('start', SNAPSHOT)
+    t.session.setScope('all')
+    t.session.close()
+    t.session.open('start', SNAPSHOT)
+    assert.equal(t.view().scope, 'all')
+    t.session.close()
+    t.session.open('start', { ...SNAPSHOT })
+    assert.equal(t.view().scope, 'filtered')
+    const { started } = await startBatch(t)
+    t.session.close()
+    t.session.open('start', { ...SNAPSHOT, filtered: [] })
+    assert.equal(t.view().results, SNAPSHOT.filtered)
+    assert.equal(t.session.submission.get().job?.id, 'job-1')
+    assert.equal(t.view().scopeLocked, true)
+    await t.finish(job('job-1', { finished: true, added: [unit('a'), unit('b')] }))
+    await started
   } finally {
     t.stop()
   }

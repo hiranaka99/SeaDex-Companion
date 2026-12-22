@@ -807,7 +807,7 @@ test('a send still running when Details close settles, and its failure is a noti
   await close()
   await sent
   assert.deepEqual(world.notes, [
-    { message: 'Could not send S01 · Group A: Excluded by your release preferences', tone: 'error' },
+    { message: 'Could not send Show · S01 · Group A: Excluded by your release preferences', tone: 'error' },
   ])
   await reopen()
   assert.equal(row(0).failure?.message, 'Excluded by your release preferences')
@@ -956,6 +956,59 @@ test('an open season is observed again when availability goes stale; closing Det
     'Closing Details stops every observation',
   )
   assert.equal(world.revisionListeners.size, 0)
+})
+
+test('switching seasons in Compare drops the old confirmation and stops observing that season', async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  world.holdObservations()
+  const owned = season([{ ...publicRelease, ownership: 'verified' }])
+  const group = cardOf([owned, season([secondBest], { key: 'other', season: 2 })])
+  const settings = config('choose')
+  const card = createReleaseActions(world.ports, { group, config: settings })
+  await card.dispatch({ type: 'sync', group, config: settings, detailsOpen: true })
+  void card.dispatch({ type: 'season', key: owned.key, open: true })
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  const prompt = card.getSnapshot().details!.seasons[owned.key].rows[0].prompt
+  assert.equal(prompt?.kind, 'redownload')
+  await card.dispatch({ type: 'leave-season', key: owned.key })
+  assert.equal(world.calls.observed[0].signal.aborted, true)
+  void card.dispatch({ type: 'season', key: 'other', open: true })
+  assert.equal(await card.dispatch({ type: 'confirm', prompt: prompt.id }), false)
+  world.bumpRevision()
+  assert.deepEqual(
+    world.calls.observed.map(call => call.selections[0].key),
+    [owned.key, 'other', 'other'],
+  )
+  card.dispose()
+})
+
+test('a download goes on when its season or title is left during the check, and says how it ended', async () => {
+  for (const leave of ['season', 'title'] as const) {
+    const world = memoryWorld()
+    const { card } = await openCard(config('choose'), [season([publicRelease])], world)
+    const send = card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+    if (leave === 'season') void card.dispatch({ type: 'leave-season', key: 'show' })
+    else card.dispose()
+    await send
+    assert.equal(world.calls.send.length, 1, `Leaving the ${leave} does not drop the download`)
+    assert.equal(world.notes.length, 1)
+    assert.match(world.notes[0].message, /^Sent Show · S01 · Group A to qBittorrent/, 'The message names the title')
+  }
+})
+
+test('a download left during its check asks to be sent again when it needs a confirmation', async () => {
+  const world = memoryWorld()
+  world.setReview(() => preflight({ disk_space: [disk({ sufficient: false })] }))
+  const { card, row } = await openCard(config('choose'), [season([publicRelease])], world)
+  const send = card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  void card.dispatch({ type: 'leave-season', key: 'show' })
+  await send
+  assert.equal(world.calls.send.length, 0)
+  assert.match(world.notes[0].message, /Could not send Show · S01 · Group A: there is not enough free space/)
+  await card.dispatch({ type: 'season', key: 'show', open: true })
+  assert.equal(row().failure?.retryable, true)
+  await card.dispatch({ type: 'retry', ref: ref(0) })
+  assert.equal(row().prompt?.kind, 'low_space', 'Back on the season, the same check asks for confirmation')
 })
 
 test('the protocol a row picked holds for both of its sends until availability changes', async () => {
@@ -1226,7 +1279,7 @@ test('a release the preferences exclude still offers its single download, but is
   assert.equal(row().send.recommended, false)
   assert.deepEqual(row().exclusion, {
     title: 'Excluded by your release preferences: Ignored release group.',
-    detail: 'Bulk download skips it.',
+    detail: 'The upgrade plan skips it.',
     downloadable: true,
   })
   const older: Release = { ...publicRelease, excluded_by: 'Ignored tracker' }
@@ -1883,15 +1936,23 @@ test("a season's summary names the groups whose files differ, its notes, and fil
   assert.deepEqual(mismatched.mismatched, ['Group A'])
   assert.equal(mismatched.notes, 'Pick the BD release.')
   assert.equal(summariesOf([seasonResult({ ...season([publicRelease]), notes: '-' })]).show.notes, null)
+  const fallback = seasonResult({
+    ...season([publicRelease]),
+    notes: ' - ',
+    parts: [{ key: '', notes: ' Fallback notes ' }],
+  })
+  assert.equal(summariesOf([fallback]).show.notes, 'Fallback notes')
+  assert.equal(summariesOf([twoParts({ notes: 'Shared notes' })]).show.notes, 'Shared notes')
 
   const unscoped = summariesOf([
-    twoParts({ precise_part_ownership: false }, [
+    twoParts({ precise_part_ownership: false, notes: 'Cour 1 notes' }, [
       { key: 'Cour 1', notes: 'Cour 1 notes' },
       { key: 'Cour 2', notes: '-' },
     ]),
   ]).show
   assert.equal(unscoped.unscopedFiles, true, 'Season files no part could be matched to confirm no part as owned')
   assert.equal(unscoped.ownedByPart, false)
+  assert.equal(unscoped.notes, null)
   assert.deepEqual(
     unscoped.namedParts.map(part => part.notes),
     ['Cour 1 notes', null],

@@ -48,9 +48,11 @@ The same anime in two instances appears as two cards, and the card of an additio
 
 ## Review your library
 
+Use the toggle beside **Anime library** to switch views. **Browse** shows a grid of cards. **Compare** shows release groups, sizes and coverage one season at a time. Use the up and down arrow keys in the list to move between titles. On narrow screens, choose a title from the dropdown above the comparison. Choose **[Upgrade plan](#upgrade-plan)** to review several upgrades and their combined download size. The title list stays in view while you scroll through a title's releases. A download you start keeps going when you move to another season or title, and a message tells you how it ended. Switching views keeps your filters, sort order and page. When you reload, the library returns to the view you were using.
+
 <img width="100%" alt="SeaDex Companion library showing anime upgrade status" src="screenshots/library.png" />
 
-The library opens with a one-line summary of what you can act on: how many shown titles can be upgraded, roughly how much **Bulk download** would fetch for them, how much the library grows once they replace your current files, the free space your download client reports, and how many matches need review. When the estimated download is larger than the free space, the summary says so. The free space is read from qBittorrent and SABnzbd when the library opens with upgrades available.
+The library opens with a one-line summary of what you can act on: how many shown titles can be upgraded, roughly how much **Upgrade plan** would fetch for them, how much the library grows once they replace your current files, the free space your download client reports, and how many matches need review. When the estimated download is larger than the free space, the summary says so. The free space is read from qBittorrent and SABnzbd when the library opens with upgrades available.
 
 ### Statuses
 
@@ -65,7 +67,7 @@ In the recommended order, titles are grouped under a heading for each status, wi
 | Check | **Best owned** | You own the release SeaDex recommends for every season, apart from seasons whose upgrade you ignored. |
 | Crossed-out eye | **Ignored** | You [ignored](#ignore-an-upgrade) the upgrade of every season. |
 
-Season badges use the same symbols and labels as the card they sit on, and selecting a badge opens **Details** at that season. A matching release group alone does not mean a season is complete; review any missing-episode or uncertain-coverage messages as well.
+In **Browse**, select a season badge to open **Details** at that season. Close the dialog to return to the grid. In **Compare**, select a season to see its releases and download controls directly on the page. On wide screens the badges expand into rows showing each season’s current group, size and status.
 
 ### Search, filters, and sort
 
@@ -77,7 +79,13 @@ Select the info button at the end of the status row, or **What the statuses mean
 
 <img width="100%" alt="Anime details showing current files and recommended SeaDex releases" src="screenshots/release-details.png" />
 
-Open **Details** on an anime to see its quality verdict, the release groups in your files, and the recommended upgrades. Expand a season or cour to compare release groups, episode coverage, file sizes, and download options. A cour is one part of a split season.
+In **Browse**, open **Details** to see the whole title and expand a season. In **Compare**, the selected season is already open. Both views let you inspect files, compare episode coverage, correct a match, change ignore rules and download a release. For a split season, expand a cour to see the releases for that part.
+
+When SeaDex provides **Release notes**, they appear above the releases they describe. Expand a cour to read its notes directly below the heading. Select **Release notes** to collapse or reopen them independently.
+
+You can keep several cours open at once. Each cour groups its releases, SeaDex link and ignore control together. The heading shows an episode range when the listed releases agree on coverage.
+
+Each release starts with the group name. **SeaDex best** and **SeaDex alternative** are SeaDex’s ratings. When several releases are listed, **Suggested** marks the app’s pick for download. **Your target** identifies the release your preferences rank first. Check **Download size** for the transfer and **Library change** for the estimated difference in space after the upgrade. A download of selected files can be smaller than the full release.
 
 ### Exact-release check
 
@@ -125,7 +133,7 @@ When an ignore until SeaDex changes ends, the season or cour comes back as an up
 
 Sonarr numbers a series in one episode order, chosen when you add it: aired order by default, or another order such as DVD order. Orders can count episodes differently. Aired order sometimes counts each segment as an episode, while DVD order combines segments into one episode. SeaDex lists releases in either numbering and does not say which one a release uses.
 
-When the number of episodes in a release cannot match your series, the release card says **Doesn't fit your episode order** and gives both counts. With Sonarr v5 it also names your series' episode order. Such a release stays listed but is never your target. It has no **Download** button and bulk download skips it, because Sonarr would import its files onto the wrong episodes. You can still open its tracker page to get it yourself, for use outside Sonarr. Another listed release that fits can become your target instead. A season whose only better release doesn't fit still shows **Upgrade available**, but nothing is downloaded, notified, or tagged for it.
+When the number of episodes in a release cannot match your series, the release card says **Doesn't fit your episode order** and gives both counts. With Sonarr v5 it also names your series' episode order. Such a release stays listed but is never your target. It has no **Download** button and the upgrade plan skips it, because Sonarr would import its files onto the wrong episodes. You can still open its tracker page to get it yourself, for use outside Sonarr. Another listed release that fits can become your target instead. A season whose only better release doesn't fit still shows **Upgrade available**, but nothing is downloaded, notified, or tagged for it.
 
 Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
 
@@ -146,16 +154,16 @@ SeaDex often lists more than one best release for a season, such as a remux and 
 - **Trackers**:
   - **Include private trackers** (the default) lists releases from every tracker SeaDex indexes. Releases on private trackers, such as AnimeBytes, have no public torrent, so you download them from the tracker yourself, or let SeaDex Companion find them through [Prowlarr](#private-tracker-releases-through-prowlarr).
   - **Public trackers only** targets public torrents. Episodes you already own from a private best release can count toward **Best owned**, even if you hold only some of that release. A season with only private releases you don't own shows **No public release**.
-  - **Include private trackers Prowlarr can reach** also lists every release, but a target on a private tracker Prowlarr has no torrent indexer for gives way to the best release you can download: a public one, or one on a tracker Prowlarr covers. An alternative takes its place where no best release your preferences allow can be downloaded. The other release, and any other best release out of reach, stays listed with the reason it is not the target, and bulk download skips it. Where SeaDex lists nothing else you can download, it stays the target. Each scan asks Prowlarr which trackers it covers; if Prowlarr cannot be reached, the scan uses the trackers of the previous scan. Without Prowlarr set up, no private tracker counts as reachable.
+  - **Include private trackers Prowlarr can reach** also lists every release, but a target on a private tracker Prowlarr has no torrent indexer for gives way to the best release you can download: a public one, or one on a tracker Prowlarr covers. An alternative takes its place where no best release your preferences allow can be downloaded. The other release, and any other best release out of reach, stays listed with the reason it is not the target, and the upgrade plan skips it. Where SeaDex lists nothing else you can download, it stays the target. Each scan asks Prowlarr which trackers it covers; if Prowlarr cannot be reached, the scan uses the trackers of the previous scan. Without Prowlarr set up, no private tracker counts as reachable.
 - **Download target**: the largest release (the default) or the smallest. A release that holds every episode of the season or part comes before one that lacks some, and sizes are those of the files you would get for the season or part, so a batch of the whole season competes for one part on that part's episodes. A best release with a public torrent also comes before a private one that holds the same episodes, whatever their sizes, unless you prefer dual audio and only the private one has it.
-- **Prefer dual audio**: whenever a dual-audio release is listed for a season, it becomes the target. Where several have dual audio, the other preferences choose between them. Where no best release has it, a dual-audio alternative becomes the target and counts once you own it, even with **Alternatives are good enough** off. Bulk download offers it even when it is private and the best release has a public torrent, with the best release beside it; if it cannot be fetched, the review skips it and says why, and you can choose the other.
+- **Prefer dual audio**: whenever a dual-audio release is listed for a season, it becomes the target. Where several have dual audio, the other preferences choose between them. Where no best release has it, a dual-audio alternative becomes the target and counts once you own it, even with **Alternatives are good enough** off. The upgrade plan offers it even when it is private and the best release has a public torrent, with the best release beside it; if it cannot be fetched, the review skips it and says why, and you can choose the other.
 - **Size limit per episode**: releases above this average episode size are never offered, judged on the files of the season or part you would get. Movies are not limited.
 - **Ignored release groups** and **Ignored trackers**: releases from these are never offered.
 - **Alternatives are good enough** lets an alternative count for the episodes you own. An alternative then becomes the target when your size limit or ignored lists rule out every best release, when it is complete and the best releases cover only some episodes, or when **Download target** is the smallest release and it is smaller than the best release while holding as many episodes. A private alternative never replaces a best release with a public torrent for being smaller. With the largest release as the target, a larger alternative never replaces a best release for its size.
 - **Only my target counts as best** requires the release your preferences pick for each episode. With this setting off, any best release for that episode counts too.
 - **Check owned releases by file size**: on by default. See [Exact-release check](#exact-release-check).
 
-In release details the target is marked **Your target**, and a release your preferences leave out says why. Bulk download offers only your target and other releases your preferences allow. Where it offers several for the same episodes, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
+In release details the target is marked **Your target**, and a release your preferences leave out says why. The upgrade plan offers only your target and other releases your preferences allow. Where it offers several for the same episodes, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
 
 Preferences and library scope take effect with the next scan. Until then the library shows a notice that its results still reflect the earlier settings.
 
@@ -171,11 +179,15 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 **Download** in release details sends that one release straight to its client without a review step: it skips releases already queued and does not ask about extra files in whole Usenet sources. It asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
 
-### Bulk download
+### Upgrade plan
 
-<img width="100%" alt="Bulk download review showing selected season upgrades, download size, and available disk space" src="screenshots/bulk-download-review.png" />
+<img width="100%" alt="Upgrade plan showing current and proposed releases beside the estimated library change and free space" src="screenshots/bulk-download-review.png" />
 
-**Bulk download** opens a review of several upgrades at once. It includes titles matching your current filters across all pages; choose **Entire library** to include titles outside those filters. Every row that can be downloaded starts checked; seasons and cours you [ignored](#ignore-an-upgrade) are left out.
+Choose **Upgrade plan** beside **Browse** and **Compare** in the Library to compare your files with proposed upgrades by title, season and cour. **Current results** includes titles matching your filters across all pages. Choose **Entire library** to include titles outside those filters. Your plan starts empty. Choose **Add all upgrades** to add every upgrade in the list, or search the plan first to add only what matches. Select a row to include or exclude that season or cour. Select the poster, or the count beside the title, to check all of an anime's visible rows, or clear them if all are checked. Select the title to open its **Details** without leaving the plan. [Ignored seasons and cours](#ignore-an-upgrade) stay out.
+
+You can also build the plan while you look around: open a title's **Details**, or select it in Compare, and choose **Add to plan** on a release. **Remove from plan** takes it out again. Cards in Browse show **In plan** when the title has planned upgrades. **Replace in plan** switches to a different release for the same episodes. Changes save automatically for your account in this browser and show up in its other open tabs. When you open the plan, **My picks** shows your saved selections. Choose **Current results** or **Entire library** to add more. **Clear plan** removes every pick, and **Undo** in the message that follows brings them back. Clearing this site’s browser data also removes the plan.
+
+**Needs attention** lists unresolved choices, unavailable sources and saved releases that changed after a scan. Choose a release or exclude that row. A saved release that changed or is no longer an upgrade is not downloaded; choose **Remove** beside it to take it out of your plan. **Plan summary** updates as you make changes. On a phone, tap the selected count at the bottom to jump to the summary. Only **Download selected** submits the reviewed batch. Once the server accepts the batch, submitted releases leave your saved picks. You can open and edit the plan while a scan runs, and download once it finishes. If the plan stayed open for a while, **Download selected** checks it again first, and asks you to look at the summary if sizes or free space changed.
 
 Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
@@ -189,7 +201,7 @@ Disk-space checks may be unavailable for some download paths or older client ver
 
 <img width="100%" alt="Cancel downloads review showing selected in-progress downloads and the optional file-deletion warning" src="screenshots/bulk-cancellation.png" />
 
-Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Bulk download** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
+Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Scan library** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
 
 If the connection to SABnzbd or qBittorrent drops before it confirms a download, SeaDex Companion never re-submits it automatically. The entry is listed as **Awaiting confirmation** and is picked up automatically once the download appears in the client. If it never appears, use **Stop tracking** on the entry: SeaDex Companion forgets it without changing anything in the client, and you can send the release again.
 
@@ -197,7 +209,7 @@ If the connection to SABnzbd or qBittorrent drops before it confirms a download,
 
 Some anime are one continuous series on AniList that Sonarr shows as several seasons, such as Bleach. SeaDex lists one release for the whole series, and each of those seasons offers it narrowed to that season's episodes. Where that release covers more than the season you are looking at, its row also offers **Download whole release** above the season's own download. It sends every episode the release holds as one torrent, or one NZB on Usenet, filed under that title's download category, and the download shows on every season it covers. The line under the button lists the episodes, file count, size, and seasons it covers, and names any seasons that already hold the release and would be downloaded again. The button reads **Re-download whole release** when every season it covers already holds it.
 
-On these seasons, a season's own episodes download by torrent only, because an NZB cannot be split by season; use **Download whole release** for Usenet. **Bulk download** still downloads each season's own episodes, so it offers these seasons by torrent only, and skips them in **Usenet only** mode.
+On these seasons, a season's own episodes download by torrent only, because an NZB cannot be split by season; use **Download whole release** for Usenet. **Upgrade plan** still downloads each season's own episodes, so it offers these seasons by torrent only, and skips them in **Usenet only** mode.
 
 ### Import follow-through
 
@@ -226,7 +238,7 @@ Release details report the last-known Usenet source, its size, and when the prov
 
 In **Let me choose per release** mode, pick **Torrent** or **Usenet** per release. Releases without a public magnet can become Usenet-only, and releases no source carries stay torrent-only.
 
-Use **Re-check** in release details or **Refresh review** in bulk downloads to force a new check. A failed refresh keeps the previous result with a warning rather than clearing it. Downloads still require a valid review and a validated NZB before anything is sent to SABnzbd.
+Use **Re-check** in release details or **Refresh review** in **Upgrade plan** to force a new check. A failed refresh keeps the previous result with a warning rather than clearing it. Downloads still require a valid review and a validated NZB before anything is sent to SABnzbd.
 
 Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. Bulk review lists the known extra files and requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
 
@@ -245,7 +257,7 @@ SeaDex does not publish a magnet for releases on private trackers such as AnimeB
 
 When Prowlarr has an indexer for the release's tracker, a private-tracker release in release details offers **Download release**. Without one, the release stays **Manual download only**, with a link to the tracker. SeaDex Companion asks Prowlarr which trackers it covers when the library opens and after you save the configuration. If Prowlarr cannot be reached or refuses its API key, these releases have no **Download release** button until it answers; SeaDex Companion keeps asking, so you do not have to reload the page.
 
-SeaDex Companion searches the tracker through Prowlarr, opens at most three likely torrents, and sends the one that holds exactly the listed files to qBittorrent. qBittorrent receives the torrent file from your account, as if you had downloaded it from the tracker yourself. Bulk download offers these releases where a season has no public release, and where one is your target as the only release with dual audio. If no torrent matches, the release row explains why, for example that the tracker found no torrent of that size or that Prowlarr has no indexer for that tracker.
+SeaDex Companion searches the tracker through Prowlarr, opens at most three likely torrents, and sends the one that holds exactly the listed files to qBittorrent. qBittorrent receives the torrent file from your account, as if you had downloaded it from the tracker yourself. The upgrade plan offers these releases where a season has no public release, and where one is your target as the only release with dual audio. If no torrent matches, the release row explains why, for example that the tracker found no torrent of that size or that Prowlarr has no indexer for that tracker.
 
 ### Usenet copies
 
@@ -259,7 +271,7 @@ Each checked result is labelled:
 - **Names and sizes match (near-exact)**: every file name is there and each size fits once the overhead of a Usenet post is allowed for, but the post does not state exact sizes. It is sent without asking, and release details and the review label it near-exact.
 - **File sizes match an obfuscated post**, **Only the total size could be compared (packed or obfuscated post)**, or **Sizes differ from the listed release**: never sent on its own. The release row lists these with a link to their page on the indexer. If you have checked one and it is the right release, choose **Download this NZB** and confirm to send it to SABnzbd.
 
-**Bulk download** searches and checks the releases you choose to download over Usenet that have no proven copy yet: one NZB per release, within the daily limit of each indexer. The review shows the checks in progress and how many checks each indexer has left today, and shows the plan once they are done. A release whose best result is not proven stays blocked and lists its results; the review does not check a second one. Use **Search again** in release details to try the next. A release beyond the daily limit is blocked with the time of the next check.
+**Upgrade plan** searches and checks the releases you choose to download over Usenet that have no proven copy yet: one NZB per release, within the daily limit of each indexer. The review shows the checks in progress and how many checks each indexer has left today, and shows the plan once they are done. A release whose best result is not proven stays blocked and lists its results; the review does not check a second one. Use **Search again** in release details to try the next. A release beyond the daily limit is blocked with the time of the next check.
 
 If a download sent from an NZB that was not an exact match brings files of the right group with other sizes than the listed release, the download is reported as **Not the release SeaDex lists**, also through **Import problems** notifications, and that post is never offered for the release again. This needs **Check owned releases by file size** under **Release preferences**.
 

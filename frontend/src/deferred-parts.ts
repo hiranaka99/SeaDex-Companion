@@ -1,4 +1,4 @@
-import { deferred, deferredDialog } from './deferred'
+import { deferred, deferredWhenOpen } from './deferred'
 import type { TabId } from './types'
 
 export const AuthPage = deferred(() => import('./components/AuthPage'), 'The sign-in screen')
@@ -11,27 +11,16 @@ export const DEFERRED_PAGES: Partial<Record<TabId, { preload: () => void }>> = {
   log: LogTab,
 }
 
-export const BulkDownloadDialog = deferredDialog(
-  () => import('./components/BulkDownloadDialog'),
-  'The bulk download review',
-)
-export const BulkCancelDialog = deferredDialog(
+export const UpgradePlan = deferredWhenOpen(() => import('./components/UpgradePlan'), 'The upgrade plan')
+export const BulkCancelDialog = deferredWhenOpen(
   () => import('./components/BulkCancelDialog'),
   'The download cancellation review',
 )
-export const MappingDialog = deferredDialog(() => import('./components/MappingDialog'), 'The AniList match search')
-export const UpdateDialog = deferredDialog(() => import('./components/UpdateDialog'), 'The update dialog')
+export const MappingDialog = deferredWhenOpen(() => import('./components/MappingDialog'), 'The AniList match search')
+export const UpdateDialog = deferredWhenOpen(() => import('./components/UpdateDialog'), 'The update dialog')
 export const DetailsSeason = deferred(() => import('./components/DetailsSeason'), 'Release details')
 
 export function preloadLikelyParts() {
-  for (const part of [
-    HistoryTab,
-    ConfigTab,
-    LogTab,
-    DetailsSeason,
-    BulkDownloadDialog,
-    BulkCancelDialog,
-    MappingDialog,
-  ])
+  for (const part of [HistoryTab, ConfigTab, LogTab, DetailsSeason, UpgradePlan, BulkCancelDialog, MappingDialog])
     part.preload()
 }
