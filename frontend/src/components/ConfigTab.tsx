@@ -26,9 +26,9 @@ import { connectionOf, useConnectionTests } from '../useConnectionTests'
 import { useProwlarrSearchStatus } from '../useProwlarrCoverage'
 import { useShallowStable, useStableCallback } from '../useStable'
 import {
+  clearedSecrets,
   instanceConfigured,
   instanceService,
-  isSecretKey,
   KIND_NAMES,
   pickDraft,
   sameDraft,
@@ -113,11 +113,9 @@ function ConfigTab({
   const tabsAnchor = useRef<HTMLDivElement>(null)
   const [tabsStuck, setTabsStuck] = useState(false)
   const invalidSeen = useRef(false)
-  const [clearedSecrets, setClearedSecrets] = useState<Set<SecretConfigKey>>(new Set())
+  const cleared = clearedSecrets(savedForm.current ?? {}, form)
   const dirty = Boolean(
-    config &&
-    Object.keys(form).length &&
-    (!savedForm.current || !sameDraft(savedForm.current, form) || clearedSecrets.size),
+    config && Object.keys(form).length && (!savedForm.current || !sameDraft(savedForm.current, form)),
   )
   const [pendingClear, setPendingClear] = useState<SecretConfigKey | null>(null)
   const [clearDataOpen, setClearDataOpen] = useState(false)
@@ -126,7 +124,7 @@ function ConfigTab({
   const [removeTagsOpen, setRemoveTagsOpen] = useState(false)
   const [removingTags, setRemovingTags] = useState(false)
   const toast = useToast()
-  const tests = useConnectionTests(form, clearedSecrets)
+  const tests = useConnectionTests(form, cleared)
   const { connections, connection, testingAll, test, failed } = tests
   const [searchStatusRefreshes, setSearchStatusRefreshes] = useState(0)
   const refreshSearchStatus = useCallback(() => setSearchStatusRefreshes(count => count + 1), [])
@@ -140,6 +138,19 @@ function ConfigTab({
     ]),
   )
 
+  const showConfig = useCallback((shown: Config) => {
+    const next: ConfigDraft = {
+      ...shown,
+      scan_schedule: {
+        ...shown.scan_schedule,
+        times: [...shown.scan_schedule.times],
+        weekdays: [...shown.scan_schedule.weekdays],
+      },
+    }
+    savedForm.current = next
+    setForm(next)
+  }, [])
+
   useEffect(() => {
     if (!config) return
     if (!setupInitialized.current) {
@@ -147,20 +158,10 @@ function ConfigTab({
       setGuidedSetup(!libraryConnected(config))
       if (config.radarr_url && !config.sonarr_url) setLibrarySource('radarr')
     }
-    const next: ConfigDraft = {
-      ...config,
-      scan_schedule: {
-        ...config.scan_schedule,
-        times: [...config.scan_schedule.times],
-        weekdays: [...config.scan_schedule.weekdays],
-      },
-    }
     // A configuration that comes back unchanged must preserve an unsaved settings draft.
-    if (savedForm.current && sameDraft(savedForm.current, next)) return
-    savedForm.current = next
-    setForm(next)
-    setClearedSecrets(new Set())
-  }, [config])
+    if (savedForm.current && sameDraft(savedForm.current, config)) return
+    showConfig(config)
+  }, [config, showConfig])
 
   const scannedDataRequest = useRef(0)
   const scannedDataRevision = useRef<string | null>(null)
@@ -217,15 +218,8 @@ function ConfigTab({
 
   const set: DraftSetter = useStableCallback((name, value) => {
     setForm(current => ({ ...current, [name]: value }))
-    const key = String(name)
-    const service = serviceOfField(key)
+    const service = serviceOfField(String(name))
     if (service) tests.invalidate(service)
-    if (value && isSecretKey(key))
-      setClearedSecrets(current => {
-        const next = new Set(current)
-        next.delete(key)
-        return next
-      })
   })
   const setSchedule = useStableCallback((changes: Partial<ScanSchedule>) =>
     setForm(current =>
@@ -268,17 +262,22 @@ function ConfigTab({
     setInstances(instances.filter(other => other.id !== instance.id))
     toast.show(`${instance.name} removed. Save the configuration to apply it.`, 'info', 12000, {
       label: 'Undo',
-      onClick: () =>
+      onClick: () => {
+        const keyLost =
+          instance.key_configured && !savedForm.current?.arr_instances?.some(other => other.id === instance.id)
+        if (keyLost) tests.invalidate(instanceService(instance))
+        const restored = keyLost ? { ...instance, key_configured: false } : instance
         setForm(current => {
           const list = current.arr_instances || []
           return list.some(other => other.id === instance.id)
             ? current
-            : { ...current, arr_instances: [...list.slice(0, index), instance, ...list.slice(index)] }
-        }),
+            : { ...current, arr_instances: [...list.slice(0, index), restored, ...list.slice(index)] }
+        })
+      },
     })
   })
   const loadScopeOptions = useStableCallback((service: IntegrationService) =>
-    api.getArrOptions(service, { ...form, clear_secrets: [...clearedSecrets] }),
+    api.getArrOptions(service, { ...form, clear_secrets: cleared }),
   )
   const openRemoveTags = useStableCallback(() => setRemoveTagsOpen(true))
   const openClearData = useStableCallback(() => setClearDataOpen(true))
@@ -286,7 +285,6 @@ function ConfigTab({
   const clearSecret = (name: SecretConfigKey) => {
     set(name, '')
     setForm(current => ({ ...current, [`${name}_configured`]: false }))
-    setClearedSecrets(current => new Set(current).add(name))
     setPendingClear(null)
   }
   const configured = useShallowStable(
@@ -304,7 +302,7 @@ function ConfigTab({
     () => Object.fromEntries(ARR_TAG_KEYS.map(key => [key, tagProblem(tagDraft[key])])) as Record<ArrTagKey, string>,
     [tagDraft],
   )
-  const tagsInvalid = ARR_TAG_KEYS.some(key => tagProblems[key])
+  const tagsInvalid = Boolean(form.arr_tags_enabled) && ARR_TAG_KEYS.some(key => tagProblems[key])
 
   const libraryDraft = useDraftSlice(form, LIBRARY_FIELDS)
   const downloadsDraft = useDraftSlice(form, DOWNLOADS_FIELDS)
@@ -347,12 +345,16 @@ function ConfigTab({
       return
     }
     setSaving(true)
-    const data: ConfigUpdate = { ...withoutSavedFlags(form), clear_secrets: [...clearedSecrets] }
+    const data: ConfigUpdate = {
+      ...withoutSavedFlags(form),
+      ...(form.arr_tags_enabled ? {} : pickDraft(savedForm.current ?? {}, ARR_TAG_KEYS)),
+      clear_secrets: cleared,
+    }
     try {
       const saved = await api.saveConfig(data)
       if (api.downloadClientsChanged(config, saved, data)) invalidateDownloadProgress()
       const rescan = config !== null && scanSettings(config) !== scanSettings(saved)
-      setClearedSecrets(new Set())
+      showConfig(saved)
       onSaved(saved)
       toast.show(
         rescan

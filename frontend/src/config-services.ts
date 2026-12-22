@@ -39,8 +39,14 @@ interface ServiceDefinition {
 }
 
 const filled = (form: ConfigDraft, key: keyof ConfigDraft): boolean => Boolean(String(form[key] || '').trim())
+// A password may consist of spaces, so it is not trimmed.
+const secretTyped = (form: ConfigDraft, key: SecretConfigKey): boolean =>
+  Boolean(key === 'qbittorrent_pass' ? form[key] : form[key]?.trim())
 const hasSecret = (form: ConfigDraft, key: SecretConfigKey): boolean =>
-  filled(form, key) || Boolean(form[`${key}_configured`])
+  secretTyped(form, key) || Boolean(form[`${key}_configured`])
+
+export const clearedSecrets = (saved: ConfigDraft, form: ConfigDraft): SecretConfigKey[] =>
+  SECRET_CONFIG_KEYS.filter(key => saved[`${key}_configured`] && !hasSecret(form, key))
 
 export const SERVICES: Record<Service, ServiceDefinition> = {
   sonarr: {
@@ -57,11 +63,8 @@ export const SERVICES: Record<Service, ServiceDefinition> = {
     label: 'qBittorrent',
     fieldPrefix: 'qbittorrent',
     protocol: 'torrent',
-    // A password may consist of spaces, so it is not trimmed.
     configured: form =>
-      filled(form, 'qbittorrent_url') &&
-      filled(form, 'qbittorrent_user') &&
-      Boolean(String(form.qbittorrent_pass || '') || form.qbittorrent_pass_configured),
+      filled(form, 'qbittorrent_url') && filled(form, 'qbittorrent_user') && hasSecret(form, 'qbittorrent_pass'),
   },
   sabnzbd: {
     label: 'SABnzbd',
@@ -103,8 +106,6 @@ export function serviceOfField(name: string): Service | undefined {
     service => name === SERVICES[service].fieldPrefix || name.startsWith(`${SERVICES[service].fieldPrefix}_`),
   )
 }
-
-export const isSecretKey = (name: string): name is SecretConfigKey => SECRET_CONFIG_KEYS.some(key => key === name)
 
 export function withoutSavedFlags(form: ConfigDraft): ConfigDraft {
   const fields = { ...form }
