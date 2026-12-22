@@ -3,6 +3,7 @@ import { formatBytes } from '../utils'
 import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, control, cx } from '../styles'
+import ArtBackdrop from './ArtBackdrop'
 import Icon from './Icons'
 import { bulkDialog } from './bulk-dialog-styles'
 import BulkPlanSummary from './BulkPlanSummary'
@@ -293,7 +294,7 @@ function UpgradeTitle({ rows, locked, dispatch, onOpenTitle }: UpgradeListProps)
   const all = count === rows.length
   const poster = image && (
     <img
-      className="plan-art absolute top-3 left-0 rounded-lg object-cover"
+      className="plan-art absolute top-3 left-3 rounded-lg object-cover"
       src={image}
       width="96"
       height="144"
@@ -306,7 +307,8 @@ function UpgradeTitle({ rows, locked, dispatch, onOpenTitle }: UpgradeListProps)
     />
   )
   return (
-    <section className="plan-title relative min-w-0 border-b border-line-strong py-3">
+    <section className="plan-title relative mt-3 min-w-0 rounded-card border border-line p-3">
+      <ArtBackdrop image={image} />
       <header className="plan-heading">
         <h3 className="m-0 min-w-0 text-base font-extrabold">
           <TitleButton titleKey={titleKey} title={title} className="min-h-9" onOpenTitle={onOpenTitle} />

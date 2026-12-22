@@ -8,6 +8,7 @@ import DownloadsPanel from './DownloadsPanel'
 import ErrorBoundary, { PageErrorFallback } from './ErrorBoundary'
 import { DetailsSeason } from '../deferred-parts'
 import { preloadOnIntent } from '../deferred'
+import ArtBackdrop from './ArtBackdrop'
 import SeasonBadge from './SeasonBadge'
 import TitlePlanMarker from './TitlePlanMarker'
 import LibrarySizeChange from './LibrarySizeChange'
@@ -136,6 +137,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
         className={cx(CARD_BASE, 'library-card-readable', comparing && 'library-comparison')}
       >
         <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
+          <ArtBackdrop image={group.image} />
           <div ref={posterRef} className="library-card-poster">
             <span className="absolute inset-0 grid place-items-center text-muted-dim" aria-hidden="true">
               <Icon name="library" size={32} />
