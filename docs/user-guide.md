@@ -177,7 +177,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 **Bulk download** opens a review of several upgrades at once. It includes titles matching your current filters across all pages; choose **Entire library** to include titles outside those filters. Every row that can be downloaded starts checked; seasons and cours you [ignored](#ignore-an-upgrade) are left out.
 
-Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
+Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
 Choose **Continue in background** to keep using the app while a batch runs. Closing the page does not cancel downloads. **Review batch** reopens your latest submitted review in the same session, and download progress is recovered after a reload. After a SeaDex Companion restart, check the download client before retrying downloads reported as interrupted.
 
@@ -189,7 +189,7 @@ Disk-space checks may be unavailable for some download paths or older client ver
 
 <img width="100%" alt="Cancel downloads review showing selected in-progress downloads and the optional file-deletion warning" src="screenshots/bulk-cancellation.png" />
 
-Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Bulk download** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default.
+Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Bulk download** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
 
 If the connection to SABnzbd or qBittorrent drops before it confirms a download, SeaDex Companion never re-submits it automatically. The entry is listed as **Awaiting confirmation** and is picked up automatically once the download appears in the client. If it never appears, use **Stop tracking** on the entry: SeaDex Companion forgets it without changing anything in the client, and you can send the release again.
 
