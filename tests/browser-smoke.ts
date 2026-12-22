@@ -468,6 +468,7 @@ let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
 const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
+let unremovable: string[] = []
 let holdNextCancelable = false
 let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
@@ -1106,12 +1107,20 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const request = body as { record_ids: string[]; delete_files?: boolean }
       cancelRequests.push(request)
       assert.ok(Array.isArray(request.record_ids), 'UI cancellation must name the reviewed record IDs')
-      const chosen = cancelableDownloads.filter(item => request.record_ids.includes(item.record_id))
-      cancelableDownloads = cancelableDownloads.filter(item => !request.record_ids.includes(item.record_id))
+      const failed = request.record_ids.filter(id => unremovable.includes(id))
+      const chosen = cancelableDownloads.filter(
+        item => request.record_ids.includes(item.record_id) && !failed.includes(item.record_id),
+      )
+      cancelableDownloads = cancelableDownloads.filter(item => !chosen.includes(item))
       response = {
-        ok: true,
+        ok: !failed.length,
         removed: chosen.map(item => ({ record_id: item.record_id, client: item.client })),
-        failures: [],
+        failures: failed.map(id => ({
+          record_id: id,
+          client: 'qbittorrent',
+          label: 'Fixture download',
+          error: 'Fixture removal timeout',
+        })),
       } satisfies DownloadCancelResult
     } else if (path === '/api/download_control') {
       const control = body as ControlRequest
@@ -5726,6 +5735,71 @@ try {
       [arrivedAfterReview.record_id],
       'A record arriving after review is not removed',
     )
+    await dismissToasts()
+
+    const cancelRows = `[...(${cancelDialog}?.querySelectorAll('label:has(input)') ?? [])].filter(label => !label.textContent.includes('Also delete')).map(label => [label.querySelector('span').textContent, label.querySelector('input').checked])`
+    const removeButton = `[...${cancelDialog}.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Remove'))`
+    const cancelableNamed = (...names: string[]) =>
+      names.map((name, index) => cancelableFor({ title: name, release_group: name }, index))
+    cancelableDownloads = cancelableNamed('Gone A', 'Gone B', 'Gone C', 'Stuck')
+    unremovable = ['record-cancel-3']
+    await refreshDownloadProgress()
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 4`)
+    await click('Remove 4 downloads')
+    await wait(`document.body.textContent.includes('Cancelled 3 downloads; files were kept; 1 could not be removed')`)
+    await wait(`${cancelRows}.length === 1`)
+    assert.deepEqual(
+      await evaluate(cancelRows),
+      [['Stuck', true]],
+      'After a cancellation that partly failed, only the download that is left is listed',
+    )
+    await wait(`!${removeButton}.disabled`)
+    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
+    await click('Keep')
+    await wait(`!document.querySelector('dialog')`)
+    await dismissToasts()
+
+    cancelableDownloads = cancelableNamed('Gone', 'Stuck', 'Unchecked')
+    unremovable = ['record-cancel-1']
+    await refreshDownloadProgress()
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 3`)
+    await evaluate(
+      `[...${cancelDialog}.querySelectorAll('label')].find(label => label.textContent.includes('Unchecked')).querySelector('input').click()`,
+    )
+    const arrivedMeanwhile = { ...cancelableNamed('Arrived')[0], record_id: 'record-arrived-meanwhile' }
+    cancelableDownloads.push(arrivedMeanwhile)
+    holdNextCancelable = true
+    await click('Remove 2 downloads')
+    await wait(`document.body.textContent.includes('Cancelled 1 download; files were kept; 1 could not be removed')`)
+    const listHeld = () => releaseCancelable
+    for (let attempt = 0; attempt < 100 && !listHeld(); attempt++) await pause(20)
+    const releaseList = listHeld()
+    assert.ok(releaseList, 'The list is read again after a cancellation that partly failed')
+    assert.ok(await evaluate(`${removeButton}.disabled`), 'Nothing can be removed again before the list is read')
+    releaseList()
+    releaseCancelable = null
+    await wait(`!${removeButton}.disabled`)
+    assert.deepEqual(
+      await evaluate(cancelRows),
+      [
+        ['Stuck', true],
+        ['Unchecked', false],
+      ],
+      'The rows that are left keep their checks, and a download that arrived meanwhile is not added',
+    )
+    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
+
+    cancelableDownloads = [arrivedMeanwhile]
+    await click('Remove 1 download')
+    await wait(`!document.querySelector('dialog')`)
+    assert.deepEqual(
+      last(cancelRequests).record_ids,
+      ['record-cancel-1'],
+      'The dialog closes once none of its downloads is left, even when the last one could not be removed',
+    )
+    unremovable = []
     await dismissToasts()
     console.log(
       'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, browsing while a batch runs, and client-scoped cancellation',
