@@ -1,4 +1,4 @@
-import { getStatus } from './api.js'
+import { getStatus, startScan as postScan } from './api.js'
 import { listeners } from './listeners.js'
 import { liveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
@@ -17,18 +17,21 @@ export interface StatusSubscriber<T = undefined> {
   asking?(): T
   take(status: Status, asked: T): unknown
   failed?(error: unknown, asked: T): void
+  starting?(): void
 }
 
 export interface StatusStore {
   subscribeStatus<T>(this: void, subscriber: StatusSubscriber<T>): () => void
   observeStatus(this: void, observer: (status: Status) => void): () => void
   restartStatus(this: void): void
+  startScan(this: void, libraryKey?: string): Promise<void>
   getStatusUpdatedAt(this: void): Date | null
   subscribeStatusUpdatedAt(this: void, listener: () => void): () => void
 }
 
 export interface StatusStoreOptions extends LiveTab {
   read?: () => Promise<Status>
+  startScan?: typeof postScan
 }
 
 export type StatusFeed = Pick<StatusStore, 'subscribeStatus'>
@@ -61,11 +64,13 @@ export function createStatusStore({
   events = liveEvents,
   page = browserPage,
   read = getStatus,
+  startScan: requestScan = postScan,
 }: StatusStoreOptions = {}): StatusStore {
   const takers = new Set<Taker>()
   const observers = new Set<(status: Status) => void>()
   let follower: LiveTopicFollower | undefined
   let updatedAt: Date | null = null
+  let scanRevision: string | undefined
   const updatedAtReaders = listeners()
 
   const setUpdatedAt = (answered: Date | null) => {
@@ -98,6 +103,7 @@ export function createStatusStore({
 
   function deliver(status: Status, asked?: ReadAsked): void {
     setUpdatedAt(new Date())
+    scanRevision = status.scan_revision
     for (const observer of [...observers]) {
       try {
         observer(status)
@@ -167,6 +173,15 @@ export function createStatusStore({
       return () => void observers.delete(observer)
     },
     restartStatus: () => follower?.restart(),
+    async startScan(libraryKey) {
+      const before = scanRevision
+      const started = await requestScan(libraryKey)
+      if (!started.ok) throw new Error(started.error || 'Could not start scan')
+      // A quick scan's only status event can overtake the answer to its start.
+      if (scanRevision !== before) return
+      for (const { subscriber } of takers) subscriber.starting?.()
+      follower?.restart()
+    },
     getStatusUpdatedAt: () => updatedAt,
     subscribeStatusUpdatedAt: updatedAtReaders.subscribe,
   }
@@ -174,8 +189,14 @@ export function createStatusStore({
 
 export const statusStore = createStatusStore()
 
-export const { subscribeStatus, observeStatus, restartStatus, getStatusUpdatedAt, subscribeStatusUpdatedAt } =
-  statusStore
+export const {
+  subscribeStatus,
+  observeStatus,
+  restartStatus,
+  startScan,
+  getStatusUpdatedAt,
+  subscribeStatusUpdatedAt,
+} = statusStore
 
 function sameValue(left: unknown, right: unknown): boolean {
   if (left === right) return true

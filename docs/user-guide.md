@@ -97,7 +97,7 @@ If your files are changed after import, for example remuxed or stripped of track
 
 If Sonarr groups seasons differently from AniList, open the anime's details and use the match control beside the affected season. Select its AniList entry, then **Save and rescan**. For split cours, select each entry in episode order; use **Move up** to change their order.
 
-Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library. Your matching corrections and exclusions survive clearing scanned data.
+Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while a bulk download runs. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
 A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
 

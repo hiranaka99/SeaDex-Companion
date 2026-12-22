@@ -46,7 +46,7 @@ interface Props {
   scanStatus: Status
   lastRun: string | null
   onScan: () => void
-  onRescanTitle: (libraryKey: string) => void
+  onRescanTitle: (libraryKey: string) => Promise<boolean>
   loading: boolean
   loadError: string
   onReloadResults: () => void

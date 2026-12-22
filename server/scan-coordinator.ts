@@ -10,6 +10,7 @@ import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
 import { writeJsonAtomic } from './persistence.js'
+import { runRevision } from './run-revision.js'
 import type { Config, ScanSchedule, ScanScope, ScanState, ScanTrigger } from './types.js'
 
 const WEBHOOK_DEBOUNCE_SECONDS = 10
@@ -37,7 +38,7 @@ export interface AdmittedScan {
 
 export type ScanStarter = (config: Config, trigger: ScanTrigger, scope: ScanScope) => Promise<void>
 
-export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
+export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'scan_revision' | 'webhook_scan'>
 
 /**
  * `scanning`: a scan holds the lock, so what it reads must not change. `idle`: no scan runs and no scan's Sonarr and
@@ -80,6 +81,7 @@ const seconds = () => Date.now() / 1000
 function buildScanCoordinator(): ScanCoordinator {
   let progress: ScanProgress = { ...IDLE }
   let active: AbortController | null = null
+  const admissions = runRevision(() => liveChanged('status'))
   let postScan: PostScanWork = { arrWrites: Promise.resolve(), notifications: Promise.resolve() }
   let postScanController: AbortController | null = null
 
@@ -246,6 +248,7 @@ function buildScanCoordinator(): ScanCoordinator {
     statusFields: () => ({
       running: active !== null,
       ...progress,
+      scan_revision: admissions.current(),
       next_check: schedule.next,
       webhook_scan: { queued: queue.dueAt !== null, due_at: queue.dueAt, sources: [...queue.sources] },
     }),
@@ -265,7 +268,7 @@ function buildScanCoordinator(): ScanCoordinator {
       if (active) return null
       const controller = new AbortController()
       active = controller
-      liveChanged('status')
+      admissions.bump()
       const scan: AdmittedScan = {
         signal: controller.signal,
         before: { ...progress },

@@ -365,6 +365,7 @@ let bulkState: DownloadJobStatus = {
 const bulkRequests: (DownloadSubmission & { action: 'start'; selections: DownloadSelection[] })[] = []
 const optionRequests: { service: string; config: ConfigUpdate }[] = []
 const scanRequests: unknown[] = []
+let scanRefusal: string | null = null
 const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
 const findItem = (selection: DownloadSelectionRef) =>
@@ -1165,7 +1166,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/arr-tags/remove') response = { ok: true, removed: 3 }
     else if (path === '/api/scan') {
       scanRequests.push(body)
-      response = { ok: true }
+      if (scanRefusal) {
+        res.statusCode = 409
+        response = { ok: false, error: scanRefusal }
+      } else response = { ok: true }
     } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
     else if (path === '/api/scanned-data')
@@ -7059,6 +7063,70 @@ try {
     await key('Escape')
   }
   console.log('PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px')
+  {
+    const bulkBefore = bulkState
+    bulkState = {
+      id: 'job-during-correction',
+      ok: true,
+      finished: false,
+      existing: [],
+      added: [],
+      failures: [],
+      pending: [
+        {
+          unit_id: 'pending-unit',
+          protocol: 'torrent',
+          source_hash: 'a'.repeat(40),
+          label: 'Example anime',
+          selections: [{ key: example.key, release: 1 }],
+        },
+      ],
+      targets: [{ key: example.key, release: 1 }],
+    }
+    await reload()
+    const bulkRunning = `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Bulk downloads · In progress')`
+    await wait(bulkRunning)
+    await click('Details')
+    await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
+    await evaluate(
+      `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+    )
+    const saveMatch = async (notice: string) => {
+      const saves = mappingRequests.length
+      await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
+      await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
+      await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
+      await click('Save and rescan')
+      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+      await wait(`document.body.textContent.includes(${JSON.stringify(notice)})`)
+      assert.equal(mappingRequests.length, saves + 1, 'The match is saved')
+    }
+    const scans = scanRequests.length
+    await saveMatch('AniList match saved for Season 2; rescanning this title')
+    assert.deepEqual(
+      scanRequests.slice(scans),
+      [{ library_key: 'Sonarr:item1' }],
+      'A match corrected during a bulk download rescans its title',
+    )
+    assert.ok(await evaluate(bulkRunning), 'The bulk download goes on')
+
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    await wait(`document.body.textContent.includes('Scanning library')`)
+    await saveMatch('AniList match saved for Season 2; the new match shows after the next scan')
+    assert.equal(scanRequests.length, scans + 1, 'A match corrected while a scan runs starts no second scan')
+
+    statusOverrides = {}
+    await pollStatusNow()
+    await wait(`!document.body.textContent.includes('Scanning library')`)
+    scanRefusal = 'Scan already running'
+    await saveMatch('Could not rescan this title now: Scan already running')
+    assert.equal(scanRequests.length, scans + 2, 'The server was asked for the scan it refused')
+    scanRefusal = null
+    await key('Escape')
+    bulkState = bulkBefore
+    console.log('PASS a match corrected during a bulk download, during a scan and with its rescan refused')
+  }
   bulkState = {
     ...bulkState,
     id: 'recovered-existing-job',

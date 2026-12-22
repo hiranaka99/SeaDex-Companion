@@ -38,7 +38,7 @@ export interface ResultsEditsPorts {
     restoreReleaseChanges: typeof restoreReleaseChanges
   }
   notify: (notice: Notice) => void
-  rescan: (libraryKey: string) => void
+  rescan: (libraryKey: string) => Promise<boolean>
   keepFocus: () => void
 }
 
@@ -145,13 +145,16 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     if (season?.season) await ports.api.setSeasonMappingOverride(libraryKey, season.season, anilistIds)
     else await ports.api.setMappingOverride(libraryKey, anilistIds?.[0] ?? null)
     update({ correction: null })
-    ports.notify({
-      message: anilistIds
-        ? `AniList match saved${season ? ` for ${detailsSeasonName(season)}` : ''}; rescanning this title`
-        : 'Automatic AniList matching restored; rescanning this title',
-      tone: 'success',
-    })
-    ports.rescan(libraryKey)
+    const saved = anilistIds
+      ? `AniList match saved${season ? ` for ${detailsSeasonName(season)}` : ''}`
+      : 'Automatic AniList matching restored'
+    const later = `${saved}; the new match shows after the next scan`
+    try {
+      const rescanning = await ports.rescan(libraryKey)
+      ports.notify({ message: rescanning ? `${saved}; rescanning this title` : later, tone: 'success' })
+    } catch (error) {
+      ports.notify({ message: `${later}. Could not rescan this title now: ${errorMessage(error)}`, tone: 'error' })
+    }
   }
 
   return {
