@@ -324,6 +324,71 @@ test("in strict mode, holding a group's other best release leaves the target wan
   )
 })
 
+const ENCODE = [gb(1), gb(1.1), gb(1.2), gb(1.3)]
+const REMUX = [gb(5), gb(5.1), gb(5.2), gb(5.3)]
+
+const numbered = (firstEpisode: number, sizes: number[], letter: string) =>
+  candidate('Group', sizes, {
+    info_hashes: [hash(letter)],
+    source_files: sizes.map((length, index) => ({ name: episodeName(firstEpisode + index), length })),
+  })
+
+function assessTwoParts(held: number[], parts: [ReleaseCandidate[], ReleaseCandidate[]], strict: boolean) {
+  return assessedSeason(
+    assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: localSeason('Group', held) } },
+      chain: chain([2, 2]),
+      catalog: catalog({ 42: parts[0], 43: parts[1] }),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+      settings: { ...settings(true), preferences: { ...DEFAULT_RELEASE_PREFERENCES, strict } },
+    }),
+    1,
+  )
+}
+
+const wantedSizes = (result: ReturnType<typeof assessTwoParts>) =>
+  wantedParts(result).map(part => [part.part, part.options.map(option => option.release.size)])
+
+test("in strict mode, a batch of the targets' group held for every part leaves each part's own target wanted", () => {
+  const batch = numbered(1, ENCODE, 'b')
+  const parts: [ReleaseCandidate[], ReleaseCandidate[]] = [
+    [batch, numbered(1, REMUX.slice(0, 2), 'c')],
+    [batch, numbered(3, REMUX.slice(2), 'd')],
+  ]
+  const strict = assessTwoParts(ENCODE, parts, true)
+  assert.equal(strict.status, 'upgrade')
+  assert.deepEqual(wantedSizes(strict), [
+    ['Cour 1', [gb(5) + gb(5.1)]],
+    ['Cour 2', [gb(5.2) + gb(5.3)]],
+  ])
+
+  const relaxed = assessTwoParts(ENCODE, parts, false)
+  assert.equal(relaxed.status, 'best')
+  assert.deepEqual(wantedSizes(relaxed), [])
+})
+
+test("in strict mode, a batch that is every part's target settles the season only when the batch itself is held", () => {
+  const batch = numbered(1, REMUX, 'b')
+  const parts: [ReleaseCandidate[], ReleaseCandidate[]] = [
+    [batch, numbered(1, ENCODE.slice(0, 2), 'c')],
+    [batch, numbered(3, ENCODE.slice(2), 'd')],
+  ]
+  const other = assessTwoParts(ENCODE, parts, true)
+  assert.equal(other.status, 'upgrade')
+  assert.deepEqual(wantedSizes(other), [
+    ['Cour 1', [gb(5) + gb(5.1)]],
+    ['Cour 2', [gb(5.2) + gb(5.3)]],
+  ])
+  assert.equal(assessTwoParts(ENCODE, parts, false).status, 'best')
+
+  for (const strict of [true, false]) {
+    const held = assessTwoParts(REMUX, parts, strict)
+    assert.equal(held.status, 'best')
+    assert.deepEqual(wantedSizes(held), [])
+  }
+})
+
 test('each part is verified against its own episodes', () => {
   const first = [gb(1), gb(1.1)]
   const second = [gb(1.2), gb(1.3)]
