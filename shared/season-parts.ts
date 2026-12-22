@@ -115,6 +115,9 @@ export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>)
   return parts
 }
 
+export const settledWithoutTarget = (part: SeasonPart<Release>): boolean =>
+  part.settled && !part.releases.some(({ release }) => release.target)
+
 export function withPartOutcomes(
   season: ResultItem,
   outcomeOf: (part: SeasonPart<Release>) => PartOutcome,

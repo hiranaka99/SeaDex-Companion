@@ -11,6 +11,7 @@ import {
   sameGroup,
   seasonPart,
   seasonParts,
+  settledWithoutTarget,
   unavailableParts,
   withPartOutcomes,
 } from '../shared/season-parts.js'
@@ -29,7 +30,6 @@ export interface SeasonComparison {
   releaseChanges: ReleaseChangeDetail[]
   regression: ReleaseChangeDetail | null
   endedIgnores: string[]
-  /** Both seasons as SeaDex lists them, without what only the library's own files add. */
   listed: { previous: ResultItem | null; current: ResultItem }
 }
 
@@ -114,9 +114,7 @@ const withoutHeldOutcome = (season: ResultItem, other: ResultItem): ResultItem =
   withListedBest(
     season,
     withPartOutcomes(season, part =>
-      part.settled &&
-      !part.releases.some(({ release }) => release.target) &&
-      seasonPart(other, part.key)?.outcome === 'outside_preferences'
+      settledWithoutTarget(part) && seasonPart(other, part.key)?.outcome === 'outside_preferences'
         ? 'outside_preferences'
         : part.outcome,
     ),

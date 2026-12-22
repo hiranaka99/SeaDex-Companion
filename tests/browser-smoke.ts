@@ -213,7 +213,6 @@ let config: FixtureConfig = {
     missed_run: 'skip',
   },
 }
-/** The configuration the last save left on the server, keys included. */
 let storedConfig = DEFAULT_CONFIG
 const saveFixtureConfig = (update: ConfigUpdate) => {
   const storedKey = (configured: boolean | undefined) => (configured ? 'stored key' : '')
@@ -241,7 +240,6 @@ let prowlarrKey = PROWLARR_KEY
 let prowlarrDown = false
 let statusFailure = false
 let configFailure = false
-/** What the coming reads of the configuration wait for, in the order they arrive; the others are answered at once. */
 let configReadsHeld: (Promise<void> | null)[] = []
 let logFailure = false
 let saveDelay = 0

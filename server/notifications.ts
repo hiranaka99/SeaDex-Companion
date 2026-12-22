@@ -4,7 +4,7 @@ import { describeResultChange, type ScanComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { lossAnnounced, wantedParts } from '../shared/download-plan.js'
+import { hasUnignoredUnavailablePart, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
@@ -242,7 +242,8 @@ export async function autoNotifyNew(
   if (!config.notify_enabled) return skip('INFO', 'Discord notifications skipped: disabled in configuration')
   if (!config.webhook) return skip('WARNING', 'Discord notifications skipped: no webhook is configured')
   const announces = (result: ResultItem) =>
-    wantedParts(result).length > 0 || Boolean(comparison.seasonOf(result)?.regression && lossAnnounced(result))
+    wantedParts(result).length > 0 ||
+    Boolean(comparison.seasonOf(result)?.regression && hasUnignoredUnavailablePart(result))
   const fresh = results.filter(result => result.key && !notified.has(result.key) && announces(result))
   if (!fresh.length) return skip('INFO', 'Discord notifications: no new upgrades to send')
   const payload: NotifiedResult[] = fresh.map(result => {

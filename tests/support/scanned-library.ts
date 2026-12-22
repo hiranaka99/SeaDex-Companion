@@ -42,7 +42,6 @@ export function seasonCandidate(
   }
 }
 
-/** One release whose 12 episodes are spread evenly over a torrent per hash. */
 export function splitCandidate(group: string, episodeGb: number, hashes: string[]): ReleaseCandidate {
   const whole = seasonCandidate(group, episodeGb, hashes[0])
   const share = 12 / hashes.length
@@ -96,7 +95,6 @@ export interface ScannedTitle {
   notes?: string
 }
 
-/** A scan service over faked Sonarr titles and SeaDex entries, both of which a test can change between two scans. */
 export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config> = {}) {
   const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
   let clock = 0
@@ -208,7 +206,6 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
 
 const SCAN_FILES = [RESULTS_FILE, USER_RULES_FILE, RELEASE_CHANGES_FILE]
 
-/** Gives each test empty results and user rules, and puts back what was there. */
 export function isolateScans(hooks: {
   beforeEach(fn: () => Promise<void>): void
   afterEach(fn: () => Promise<void>): void

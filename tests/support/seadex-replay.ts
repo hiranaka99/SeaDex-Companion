@@ -417,6 +417,10 @@ export async function replayCase(
 
 export const unnamedPart = (result: ResultItem) => (result.arr === 'Radarr' ? 'Movie' : 'Season')
 
+export const resultHeading = (result: ResultItem) => (result.arr === 'Radarr' ? 'Movie' : `Season ${result.season}`)
+
+export const quotedNames = (names: readonly string[]) => names.map(name => `"${name}"`).join(' + ')
+
 export function partListing(result: ResultItem): string[] {
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
     LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
@@ -432,7 +436,7 @@ export function listingText(results: ResultItem[]): string {
   const lines: string[] = []
   for (const result of results) {
     lines.push(
-      `${result.arr === 'Radarr' ? 'Movie' : `Season ${result.season}`}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
+      `${resultHeading(result)}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
     )
     lines.push(...partListing(result))
     for (const release of result.releases) {
@@ -440,7 +444,7 @@ export function listingText(results: ResultItem[]): string {
       const files = releaseForbidden(release)
         ? 'never downloaded'
         : result.arr === 'Radarr' && selected.length
-          ? selected.map(name => `"${name}"`).join(' + ')
+          ? quotedNames(selected)
           : selected.length
             ? `${selected.length} files, ${episodeRangeLabel(selected) || 'unlabelled episodes'}`
             : 'whole torrent'

@@ -71,7 +71,6 @@ const absencesOf = (record: PeekedRecord, indexer: PeekedIndexer): number =>
 const wasSkipped = (record: PeekedRecord, indexer: PeekedIndexer): boolean =>
   indexer.answered && indexer.at < record.searched_at
 
-/** When each indexer is due again. Those that wait equally long are asked together, once the first of them is due. */
 function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[]): number[] {
   const known = record.candidates.length > 0
   const proven = record.candidates.some(isProven)
@@ -159,7 +158,6 @@ export interface IndexerOutcome {
   retry_at: number
 }
 
-/** What a search at `at` leaves in the record of what each enabled indexer answered, and when. */
 export function recordOutcomes(
   current: PeekedRecord | undefined,
   outcomes: readonly IndexerOutcome[],
