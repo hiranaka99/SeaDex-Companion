@@ -37,14 +37,15 @@ import {
   matchAvailability,
   notConfigured,
   recordAvailability,
+  recordOutcomes,
   searchRecordState,
   standing,
+  type IndexerOutcome,
 } from './usenet-search-state.js'
 import {
   UsenetSearchStore,
   type PeekedCandidate,
   type PeekedRecord,
-  type SearchedIndexer,
   type StoredCandidate,
   type StoredCheck,
   nzbSha256,
@@ -463,33 +464,19 @@ function storeSearch(
   const candidates = kept.filter(candidate => Boolean(candidate.check || candidate.rejected) || room-- > 0)
 
   const ran = new Map(runs.map(run => [run.indexer.id, run]))
-  const previous = new Map(current?.indexers.map(entry => [entry.id, entry]))
-  const listed: SearchedIndexer[] = []
-  const retries: number[] = []
-  for (const indexer of indexers) {
+  const outcomes = indexers.map((indexer): IndexerOutcome => {
     const run = ran.get(indexer.id)
-    const old = previous.get(indexer.id)
-    const name = indexerName(indexer)
-    if (run && !run.deferred) {
-      listed.push({ id: indexer.id, name, answered: run.answered, at })
-      if (!run.answered) retries.push(run.retryAt)
-    } else if (old) {
-      listed.push({ ...old, name })
-      if (!old.answered) retries.push(current?.retry_at ?? 0)
+    return {
+      id: indexer.id,
+      name: indexerName(indexer),
+      outcome: !run ? 'not_asked' : run.deferred ? 'skipped' : run.answered ? 'answered' : 'failed',
+      retry_at: run?.retryAt ?? 0,
     }
-  }
-  const full = runs.length === indexers.length
-  const absent = !candidates.length && listed.length === indexers.length && listed.every(entry => entry.answered)
-  const streak = current && !current.candidates.length ? (current.negative_streak ?? 0) : 0
+  })
   parts().store.put({
     source_id: sourceId,
     fingerprint,
-    // Only a search of every indexer renews the result; a retry of one indexer adds to it.
-    searched_at: full && runs.some(run => run.answered) ? at : (current?.searched_at ?? at),
-    last_attempt_at: at,
-    retry_at: retries.length ? Math.max(at + RETRY_MIN_MS, Math.min(...retries)) : 0,
-    ...(absent ? { negative_streak: full ? streak + 1 : Math.max(streak, 1) } : {}),
-    indexers: listed,
+    ...recordOutcomes(current, outcomes, at, { found: candidates.length > 0 }),
     candidates,
   })
 }

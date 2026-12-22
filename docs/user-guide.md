@@ -278,6 +278,8 @@ Two limits apply to each indexer over any 24 hours:
 
 0 means no limit from SeaDex Companion. Prowlarr's own query and download limits still apply, and background searches never use more than half of a query limit you set on the indexer in Prowlarr. A changed limit applies to the next search or check.
 
+Each indexer is searched on its own schedule. One that reached its daily limit is asked by the first background search the limit allows, and one that fails is tried again by a later one; neither holds back the others.
+
 ### Search titles
 
 Searches use the titles Sonarr searches with, plus AniList's: the library title, Sonarr's alternate titles for that season, and AniList's romaji and English titles, cleaned the way Sonarr cleans them, so "Hero's" becomes "Heros". Private-tracker searches use up to four of these titles alone. Usenet searches combine the release group with these titles, starting with the title the release's own file names use, and also search that title alone within the release's size. Each indexer gets at most four searches per release, and searching stops once a result of the right size turns up.

@@ -4,7 +4,13 @@ import type {
   UsenetHashAvailability,
   UsenetProof,
 } from '../shared/usenet-contracts.js'
-import type { PeekedCandidate, PeekedRecord } from './usenet-search-store.js'
+import type {
+  PeekedCandidate,
+  PeekedIndexer,
+  PeekedRecord,
+  SearchedIndexer,
+  SearchRecord,
+} from './usenet-search-store.js'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -39,11 +45,14 @@ export type Standing = 'proven' | 'graded' | 'blocked' | 'unchecked' | 'rejected
 
 const SENT_AUTOMATICALLY: ReadonlySet<UsenetProof> = new Set<UsenetProof>(['exact', 'near_exact'])
 
+const isProven = ({ check, rejected }: PeekedCandidate): boolean =>
+  Boolean(check && !check.unavailable && !rejected && SENT_AUTOMATICALLY.has(check.proof))
+
 export function standing(candidate: PeekedCandidate, now: number): Standing {
   if (candidate.rejected) return 'rejected'
   const check = candidate.check
   if (!check) return 'unchecked'
-  if (!check.unavailable) return SENT_AUTOMATICALLY.has(check.proof) ? 'proven' : 'graded'
+  if (!check.unavailable) return isProven(candidate) ? 'proven' : 'graded'
   if (now >= check.unavailable.retry_at) return 'unchecked'
   return check.unavailable.code === 'invalid_response' ? 'graded' : 'blocked'
 }
@@ -53,6 +62,33 @@ const gradedAt = (candidate: PeekedCandidate): number =>
 
 export const lastCheckedAt = (record: PeekedRecord): number =>
   Math.max(record.searched_at, ...record.candidates.map(gradedAt))
+
+/** Records of 3.5.3 and earlier hold one run of absences for all their indexers. */
+const absencesOf = (record: PeekedRecord, indexer: PeekedIndexer): number =>
+  record.candidates.length ? 0 : (indexer.absences ?? (indexer.answered ? (record.negative_streak ?? 1) : 0))
+
+/** `searched_at` leaves out an indexer skipped for its daily limit, so only such an answer is older. */
+const wasSkipped = (record: PeekedRecord, indexer: PeekedIndexer): boolean =>
+  indexer.answered && indexer.at < record.searched_at
+
+/** When each indexer is due again. Those that wait equally long are asked together, once the first of them is due. */
+function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[]): number[] {
+  const known = record.candidates.length > 0
+  const proven = record.candidates.some(isProven)
+  const freshFor = (indexer: PeekedIndexer): number => {
+    if (known) return proven ? PROVEN_FRESH_MS : CANDIDATES_FRESH_MS
+    const step = Math.min(Math.max(absencesOf(record, indexer), 1), ABSENT_FRESH_STEPS_MS.length) - 1
+    return ABSENT_FRESH_STEPS_MS[step]
+  }
+  return listed.map(indexer => {
+    if (!indexer.answered) return Math.max(indexer.retry_at ?? record.retry_at, indexer.at + RETRY_MIN_MS)
+    if (wasSkipped(record, indexer)) return record.searched_at
+    const wait = freshFor(indexer)
+    if (known) return lastCheckedAt(record) + wait
+    const together = listed.filter(other => other.answered && !wasSkipped(record, other) && freshFor(other) === wait)
+    return Math.min(...together.map(other => other.at)) + wait
+  })
+}
 
 /**
  * The state and freshness of a search record. `enabled` is Prowlarr's current Usenet indexers; without it
@@ -64,12 +100,12 @@ export const lastCheckedAt = (record: PeekedRecord): number =>
  * | A candidate whose fetch failed and may not be retried yet, none proven | `lookup_failed` | 7 days |
  * | A candidate graded or rejected, none proven | `no_match` | 7 days |
  * | Candidates, none checked | `unverified` | 7 days |
- * | No candidate, an indexer has not answered | `lookup_failed` | until its retry time, at least a minute |
- * | No candidate, every indexer answered | `no_match` | 1, 3, 7, then 30 days on consecutive absences |
+ * | No candidate, an indexer has not answered | `lookup_failed` | that indexer until its retry time, at least a minute |
+ * | No candidate, every indexer answered | `no_match` | each indexer 1, 3, 7, then 30 days on its own absences |
  * | No record, or nothing asked yet | `not_checked` | |
  *
- * A record is also stale when an enabled indexer is missing from it, or is listed as not answered and its
- * retry time passed; `ask` then names only those indexers.
+ * A record is stale once an enabled indexer is due, was skipped for its daily limit, or is missing from it; `ask` names
+ * only those indexers.
  */
 export function searchRecordState(
   record: PeekedRecord | undefined,
@@ -80,52 +116,95 @@ export function searchRecordState(
   if (!record) return { state: 'not_checked', fresh_until: 0, stale: true, ask: everyone }
   const wanted = enabled && new Set(everyone)
   const listed = record.indexers.filter(indexer => !wanted || wanted.has(indexer.id))
-  const unanswered = listed.filter(indexer => !indexer.answered)
-  const retryAt = Math.max(record.retry_at, record.last_attempt_at + RETRY_MIN_MS)
+  const due = dueTimes(record, listed)
+  const silent = listed.findIndex(indexer => !indexer.answered)
   const standings = record.candidates.map(candidate => standing(candidate, now))
   const proven = record.candidates[standings.indexOf('proven')]
   const blocked = record.candidates[standings.indexOf('blocked')]
-  const checked = lastCheckedAt(record)
 
   let state: SearchState
   let failed: SearchRecordState['failed']
-  let aged: number
   if (proven) {
     state = 'available'
-    aged = checked + PROVEN_FRESH_MS
   } else if (record.candidates.length) {
-    aged = checked + CANDIDATES_FRESH_MS
     if (blocked) {
       state = 'lookup_failed'
       const { code, retry_at } = blocked.check!.unavailable!
       failed = { indexer_id: blocked.indexer_id, indexer: blocked.indexer, code, retry_at }
     } else state = standings.some(entry => entry === 'graded' || entry === 'rejected') ? 'no_match' : 'unverified'
-  } else if (unanswered.length) {
+  } else if (silent >= 0) {
     state = 'lookup_failed'
-    failed = { indexer_id: unanswered[0].id, indexer: unanswered[0].name, retry_at: retryAt }
-    aged = retryAt
-  } else if (!listed.length) {
-    state = 'not_checked'
-    aged = 0
-  } else {
-    state = 'no_match'
-    const step = Math.min(Math.max(record.negative_streak ?? 1, 1), ABSENT_FRESH_STEPS_MS.length) - 1
-    aged = record.searched_at + ABSENT_FRESH_STEPS_MS[step]
-  }
+    failed = { indexer_id: listed[silent].id, indexer: listed[silent].name, retry_at: due[silent] }
+  } else state = listed.length ? 'no_match' : 'not_checked'
 
   const asked = new Set(record.indexers.map(indexer => indexer.id))
-  const pending = [
+  const ask = [
     ...everyone.filter(id => !asked.has(id)),
-    ...(now >= retryAt ? unanswered.map(indexer => indexer.id) : []),
+    ...listed.filter((_, index) => now >= due[index]).map(indexer => indexer.id),
   ]
-  const old = now >= aged && !(state === 'lookup_failed' && !record.candidates.length)
   return {
     state,
     ...(proven ? { entry_id: proven.entry_id, proof: proven.check!.proof } : {}),
     ...(failed ? { failed } : {}),
-    fresh_until: aged,
-    stale: now >= aged || pending.length > 0,
-    ask: old ? everyone : pending,
+    fresh_until: due.length ? Math.min(...due) : 0,
+    stale: ask.length > 0 || !due.length,
+    ask,
+  }
+}
+
+export interface IndexerOutcome {
+  id: number
+  name: string
+  outcome: 'answered' | 'failed' | 'skipped' | 'not_asked'
+  retry_at: number
+}
+
+/** What a search at `at` leaves in the record of what each enabled indexer answered, and when. */
+export function recordOutcomes(
+  current: PeekedRecord | undefined,
+  outcomes: readonly IndexerOutcome[],
+  at: number,
+  { found }: { found: boolean },
+): Omit<SearchRecord, 'source_id' | 'fingerprint' | 'candidates'> {
+  const previous = new Map(current?.indexers.map(indexer => [indexer.id, indexer]))
+  const runs = new Map<number, number>()
+  const answers: number[] = []
+  for (const { id, outcome } of outcomes) {
+    const old = previous.get(id)
+    if (current && old) runs.set(id, absencesOf(current, old) + (outcome === 'answered' ? 1 : 0))
+    if (outcome === 'answered') answers.push(at)
+    else if (outcome === 'not_asked' && current && old?.answered && !wasSkipped(current, old)) answers.push(old.at)
+  }
+  // An added indexer takes over the run of the others, so that they are asked together from then on.
+  const streak = current?.candidates.length ? 0 : (current?.negative_streak ?? 0)
+  const joined = Math.max(1, Math.min(streak + 1, ...runs.values()))
+
+  const indexers: SearchedIndexer[] = []
+  for (const { id, name, outcome, retry_at } of outcomes) {
+    const old = previous.get(id)
+    const run = found ? {} : { absences: runs.get(id) ?? (outcome === 'answered' ? joined : 0) }
+    if (outcome === 'answered') indexers.push({ id, name, answered: true, at, ...run })
+    else if (outcome === 'failed') indexers.push({ id, name, answered: false, at, retry_at, ...run })
+    else if (old?.answered) indexers.push({ id, name, answered: true, at: old.at, ...run })
+    else if (old)
+      indexers.push({
+        id,
+        name,
+        answered: false,
+        at: old.at,
+        retry_at: old.retry_at ?? current?.retry_at ?? 0,
+        ...run,
+      })
+  }
+  const retries = indexers.flatMap(indexer => indexer.retry_at ?? [])
+  const shared =
+    !found && indexers.length === outcomes.length ? Math.min(...indexers.map(indexer => indexer.absences ?? 0)) : 0
+  return {
+    searched_at: answers.length ? Math.min(...answers) : (current?.searched_at ?? at),
+    last_attempt_at: at,
+    retry_at: retries.length ? Math.max(at + RETRY_MIN_MS, Math.min(...retries)) : 0,
+    ...(shared ? { negative_streak: shared } : {}),
+    indexers,
   }
 }
 

@@ -1235,6 +1235,9 @@ const server = createServer((req, res) => void handleRequest(req, res))
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+// Browsers count every loopback address as secure, but not a plain-HTTP host name, whatever address it maps to.
+const plainHttpHost = 'seadex.test'
+const plainHttpBase = base.replace('127.0.0.1', plainHttpHost)
 const browser = spawn(
   browserPath,
   [
@@ -1248,6 +1251,7 @@ const browser = spawn(
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-sync',
+    `--host-resolver-rules=MAP ${plainHttpHost} 127.0.0.1`,
     'about:blank',
   ],
   { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
@@ -1310,6 +1314,19 @@ const click = async (text: string) => {
   )
   assert.ok(found, 'Visible button: ' + text)
   await pause(100)
+}
+// A page may copy text only in answer to a real click, which `click` is not.
+const press = async (selector: string) => {
+  const point = await evaluate<{ x: number; y: number }>(
+    `(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: 'center', behavior: 'instant' }); const { x, y, width, height } = element.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 } })()`,
+  )
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 })
+}
+const pastedText = async () => {
+  await evaluate(`document.body.appendChild(document.createElement('textarea')).focus()`)
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', commands: ['paste'] })
+  return evaluate<string>(`(() => { const field = document.activeElement; field.remove(); return field.value })()`)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
 const pollStatusNow = async () => {
@@ -4738,6 +4755,53 @@ try {
     console.log(
       'PASS library scope picking, additional instance, release preferences, status tag validation, and the stale-results notice',
     )
+
+    for (const origin of [base, plainHttpBase]) {
+      config = structuredClone(configBefore)
+      const savedBeforeAdding = saved.length
+      await send('Page.navigate', { url: 'about:blank' })
+      await send('Page.navigate', { url: `${origin}/#config` })
+      await wait(`document.querySelector('input[name=sonarr_url]')`)
+      assert.equal(
+        await evaluate(`isSecureContext`),
+        origin === base,
+        'Only the loopback address is a secure context, not the plain-HTTP host name',
+      )
+      await openSettingsTab('Library sources')
+      for (const kind of ['Sonarr', 'Radarr']) {
+        await click(`Add ${kind} instance`)
+        await wait(
+          `document.activeElement.closest('[id^="instance-"]') && document.activeElement.value === '${kind} 2'`,
+        )
+        const card = await evaluate<string>(`document.activeElement.closest('[id^="instance-"]').id`)
+        await fill(`#${card} input[type=url]`, `http://${kind.toLowerCase()}-4k.local`)
+        await fill(`#${card} input[type=password]`, `${kind} key`)
+      }
+      await click('Save configuration')
+      await wait(`document.body.textContent.includes('All configuration changes saved')`)
+      assert.equal(saved.length, savedBeforeAdding + 1)
+      const added = last(saved).arr_instances ?? []
+      assert.deepEqual(
+        added.map(({ name, url, key }) => [name, url, key]),
+        [
+          ['Sonarr 2', 'http://sonarr-4k.local', 'Sonarr key'],
+          ['Radarr 2', 'http://radarr-4k.local', 'Radarr key'],
+        ],
+        `Each Add button adds one instance at ${origin}, and saving keeps both`,
+      )
+      assert.ok(
+        added.every(({ id }) => /^[a-f0-9]{8}$/.test(id)) && added[0].id !== added[1].id,
+        'Each new instance gets its own identifier',
+      )
+      await openSettingsTab('Automation')
+      await press('[aria-label="Copy Radarr 2 webhook URL"]')
+      await wait(`document.body.textContent.includes('Radarr 2 webhook URL copied')`)
+      assert.equal(await pastedText(), `${origin}/api/webhooks/radarr/${added[1].id}`)
+    }
+    config = configBefore
+    await send('Page.navigate', { url: `${base}/#config` })
+    await wait(`document.querySelector('input[name=sonarr_url]') && !document.querySelector('[id^="instance-"]')`)
+    console.log('PASS instances are added and saved and webhook addresses copied on localhost and over plain HTTP')
 
     fixtureHistory = readableHistory()
     await click('Scan history')
