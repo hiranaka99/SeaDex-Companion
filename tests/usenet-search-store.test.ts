@@ -341,8 +341,8 @@ test('a proven candidate, its check, a rejection and the sweep summary survive a
       negative_streak: 2,
       retry_at: SEARCHED_AT + DAY,
       indexers: [
-        { id: 1, name: 'Indexer One', answered: true, at: SEARCHED_AT },
-        { id: 2, name: 'Indexer Two', answered: false, at: SEARCHED_AT },
+        { id: 1, name: 'Indexer One', answered: true, at: SEARCHED_AT, absences: 3 },
+        { id: 2, name: 'Indexer Two', answered: false, at: SEARCHED_AT, retry_at: SEARCHED_AT + DAY, absences: 2 },
       ],
     },
   )

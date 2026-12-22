@@ -125,3 +125,21 @@ test('the command-line replay takes the Sonarr seasons as episode counts or a sa
   const countedBabylonia = await replayCommand(...[...babylonia, '--episodes', '22', '--sonarr', '21'])
   assert.match(countedBabylonia, /hchcsen \(Nyaa\) · Eps 1–21 · 21 files/)
 })
+
+test("the command-line replay takes a Radarr movie by its AniList ID and titles and prints the movie's file", async () => {
+  const movie = [
+    ...['--from', 'tests/fixtures/seadex/movies.json', '--movie', 'Broken Blade 3', '--alid', '9252'],
+    ...['--title', 'Break Blade 3: Kyoujin no Ato'],
+  ]
+  const listed = await replayCommand(...movie, '--files')
+  assert.match(listed, /^Movie: Upgrade available · best Lulu$/m)
+  assert.match(listed, /Lulu \(Nyaa\) · "\[Lulu\] Break Blade - 03 /)
+  assert.match(listed, /^ +\+ \[Lulu\] Break Blade - 03 /m)
+  assert.match(listed, /^ +- \[Lulu\] Break Blade - 01 /m)
+  const held = await replayCommand(
+    ...movie,
+    '--own-file',
+    '[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv',
+  )
+  assert.match(held, /^Movie: Best owned · best Lulu$/m)
+})
