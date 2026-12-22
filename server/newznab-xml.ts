@@ -244,10 +244,10 @@ function nzbFile(file: unknown): NzbFile {
       throw new Error('NZB response contained an invalid segment')
     bytes += size
   }
-  const subject = typeof file['@_subject'] === 'string' ? file['@_subject'].trim() : ''
+  const subject = typeof file['@_subject'] === 'string' ? decodeCharacterReferences(file['@_subject']).trim() : ''
   const named = subjectFile(subject)
   const size = named?.size === undefined ? null : (safeByteSize(named.size) ?? null)
-  return { name: named ? decodeCharacterReferences(named.name.trim()) : '', size, bytes }
+  return { name: named ? named.name.trim() : '', size, bytes }
 }
 
 const SEGMENTS_OPEN = '<segments>'

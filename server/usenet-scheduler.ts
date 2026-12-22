@@ -321,8 +321,9 @@ export class LookupScheduler {
     )
   }
 
-  reset(): void {
-    for (const state of this.channels.values()) Object.assign(state, idle())
+  reset(channel?: string): void {
+    const states = channel === undefined ? this.channels.values() : [this.channel(channel)]
+    for (const state of states) Object.assign(state, idle())
     this.pump()
   }
 
