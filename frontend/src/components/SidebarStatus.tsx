@@ -5,7 +5,7 @@ import { usenetPauseText } from '../utils'
 import { sweepProgress } from '../usenet-review'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
-import { bulkOperationSummary, bulkOperationTitle, isScanNoticeVisible } from './OperationCenter'
+import { bulkOperationSummary, bulkOperationTitle, isScanNoticeVisible, queuedScanNotice } from './OperationCenter'
 import { useBulkOperation } from '../useBulkOperation'
 
 interface Props {
@@ -36,6 +36,7 @@ export default function SidebarStatus({
   const onDismissBulk = bulkOperation.dismiss
   const onReviewBulk = bulkOperation.reviewAvailable ? bulkOperation.requestReview : undefined
   const scanVisible = isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)
+  const queuedScan = queuedScanNotice(status.webhook_scan)
   const usenet = status.usenet_prefetch
   const usenetVisible = Boolean(usenet?.running)
   const sweep = usenet ? sweepProgress(usenet) : null
@@ -157,8 +158,8 @@ export default function SidebarStatus({
               <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">
                 {status.running
                   ? status.message || 'Scanning library…'
-                  : status.webhook_scan.queued
-                    ? 'Scan queued'
+                  : queuedScan
+                    ? queuedScan.title
                     : status.cancelled
                       ? 'Scan cancelled'
                       : status.error
@@ -170,8 +171,8 @@ export default function SidebarStatus({
                   ? status.total
                     ? `${status.progress}/${status.total} titles · ${progress}%`
                     : 'Preparing scan…'
-                  : status.webhook_scan.queued
-                    ? `Starts after new ${status.webhook_scan.sources.join(' + ')} entries settle`
+                  : queuedScan
+                    ? queuedScan.detail
                     : status.cancelled
                       ? 'Previous complete results were preserved'
                       : status.error
@@ -179,7 +180,7 @@ export default function SidebarStatus({
                         : `Completed ${displayDateTime(scanCompleted)}`}
               </div>
             </div>
-            {!status.running && !status.webhook_scan.queued && (status.cancelled || scanCompleted) && (
+            {!status.running && !queuedScan && (status.cancelled || scanCompleted) && (
               <button
                 type="button"
                 className="touch-target -mr-1 -mt-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel-raised hover:text-ink"

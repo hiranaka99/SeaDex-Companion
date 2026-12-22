@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import * as api from './api'
 import type { ProwlarrSearchStatus } from '../../shared/contracts'
 import type { Config, ResultItem } from './types'
 import { prowlarrConfigured } from './send-routes'
+import { askProwlarrCoverage } from './prowlarr-coverage'
 import { searchStatusReader } from './prowlarr-search-status'
 
 export function useProwlarrSearchStatus(
@@ -50,27 +50,18 @@ export function useProwlarrCoverage(
     [results],
   )
   const enabled = resultsLoaded && prowlarrConfigured(config)
-  const scope = JSON.stringify([enabled, config?.prowlarr_url, config?.prowlarr_key_configured, trackers])
-  const [coverage, setCoverage] = useState<{ scope: string; value: Config['prowlarr_coverage'] } | null>(null)
+  const listed = JSON.stringify(trackers)
+  const [coverage, setCoverage] = useState<{
+    config: Config | null
+    listed: string
+    value: Config['prowlarr_coverage']
+  } | null>(null)
 
   useEffect(() => {
     if (!enabled) return
-    let current = true
-    api
-      .getProwlarrCoverage(trackers)
-      .then(value => {
-        if (current) setCoverage({ scope, value })
-      })
-      .catch(() => {
-        if (current) setCoverage({ scope, value: { trackers: [], usenet: false } })
-      })
-    return () => {
-      current = false
-    }
-  }, [scope])
+    return askProwlarrCoverage(trackers, value => setCoverage({ config, listed, value }))
+  }, [enabled, config, listed])
 
-  return useMemo(
-    () => (config && enabled && coverage?.scope === scope ? { ...config, prowlarr_coverage: coverage.value } : config),
-    [config, enabled, coverage, scope],
-  )
+  const answer = enabled && coverage?.config === config && coverage.listed === listed ? coverage.value : null
+  return useMemo(() => (config && answer ? { ...config, prowlarr_coverage: answer } : config), [config, answer])
 }
