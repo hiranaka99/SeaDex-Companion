@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ReleaseChange, ResultsMutation } from '../shared/contracts.js'
-import { createResultsEdits, type Notice, type ResultsEditsPorts } from '../frontend/src/results-edits.js'
+import {
+  createResultsEdits,
+  type Notice,
+  type ResultsEdits,
+  type ResultsEditsPorts,
+} from '../frontend/src/results-edits.js'
 import type { ResultItem } from '../frontend/src/types.js'
 import { librarySeason, type SeasonFields } from './support/results.js'
 
@@ -14,7 +19,7 @@ interface Pending {
 
 const ANSWERED: ResultsMutation = { ok: true, previous_results_revision: 'r1', results_revision: 'r2' }
 
-function library(initial: ResultItem[]) {
+function library(initial: ResultItem[], startRescan: () => Promise<boolean> = async () => true) {
   let shown = initial
   const sent: Pending[] = []
   const notices: Notice[] = []
@@ -46,7 +51,10 @@ function library(initial: ResultItem[]) {
       restoreReleaseChanges: call('restoreReleaseChanges'),
     },
     notify: notice => notices.push(notice),
-    rescan: libraryKey => rescans.push(libraryKey),
+    rescan: libraryKey => {
+      rescans.push(libraryKey)
+      return startRescan()
+    },
     keepFocus: () => void (kept += 1),
   }
   const edits = createResultsEdits(ports)
@@ -322,6 +330,44 @@ test("correcting the title's match saves its first AniList entry for the title; 
     ['AniList match saved; rescanning this title', 'Automatic AniList matching restored; rescanning this title'],
   )
   assert.deepEqual(rescans, ['Sonarr:show', 'Sonarr:show'])
+})
+
+async function applyMatches(edits: ResultsEdits, last: () => Pending, first: ResultItem) {
+  for (const anilistIds of [[42], null]) {
+    await edits.send({ type: 'correct-match', card: 'card', season: first })
+    const saved = edits.send({ type: 'apply-match', seasons: [first], anilistIds })
+    last().answer()
+    await saved
+    assert.equal(edits.getSnapshot().correction, null, 'The match is saved, so its correction closes')
+  }
+}
+
+test('a match corrected or restored while a scan runs is saved and shows after the next scan', async () => {
+  const first = season()
+  const { edits, last, notices } = library([first], async () => false)
+  await applyMatches(edits, last, first)
+  assert.deepEqual(notices, [
+    { message: 'AniList match saved for Season 1; the new match shows after the next scan', tone: 'success' },
+    { message: 'Automatic AniList matching restored; the new match shows after the next scan', tone: 'success' },
+  ])
+})
+
+test('a match stays saved when the server refuses to rescan its title, and the notice gives the reason', async () => {
+  const first = season()
+  const { edits, last, notices } = library([first], async () => Promise.reject(new Error('Unknown library key')))
+  await applyMatches(edits, last, first)
+  assert.deepEqual(notices, [
+    {
+      message:
+        'AniList match saved for Season 1; the new match shows after the next scan. Could not rescan this title now: Unknown library key',
+      tone: 'error',
+    },
+    {
+      message:
+        'Automatic AniList matching restored; the new match shows after the next scan. Could not rescan this title now: Unknown library key',
+      tone: 'error',
+    },
+  ])
 })
 
 test('a match the server refuses stays open and rejects with the reason, and nothing is rescanned', async () => {
