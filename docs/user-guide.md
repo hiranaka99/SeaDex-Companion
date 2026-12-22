@@ -307,7 +307,7 @@ Keep a scheduled scan enabled as well to check existing titles for changed SeaDe
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
 
 ### Status tags in Sonarr and Radarr
 
@@ -353,7 +353,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 
-A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
+A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. That includes a season with no other release to offer, such as one whose only release is private with **Public trackers only**. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
 
 Filter by library app, by scans with changes or failed scans, or search a title, release group, or season such as **S02**. Older scans and long change lists load in steps.
 

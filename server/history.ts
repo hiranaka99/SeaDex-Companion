@@ -33,7 +33,8 @@ export function buildScanHistoryEntry(
     season: result.season || 0,
     best_group: result.best_group || null,
   })
-  for (const { current: result, previous: old, releaseChanges, regression, endedIgnores } of comparison.seasons) {
+  for (const season of comparison.seasons) {
+    const { current: result, previous: old, releaseChanges, regression, endedIgnores, listed: seadex } = season
     const to = seasonHistoryStatus(result)
     if (!old) {
       const details = [...endedIgnores, ...describeResultChange(null, result)]
@@ -41,7 +42,8 @@ export function buildScanHistoryEntry(
       continue
     }
     const from = seasonHistoryStatus(old)
-    const unchanged = from === to && (old.best_group || '') === (result.best_group || '') && !releaseChanges.length
+    const sameBest = (seadex.previous?.best_group || '') === (seadex.current.best_group || '')
+    const unchanged = from === to && sameBest && !releaseChanges.length
     if (unchanged && !endedIgnores.length) continue
     const type = regression
       ? 'regression'
@@ -57,7 +59,7 @@ export function buildScanHistoryEntry(
         ? listed.map(change => change.description)
         : type === 'resolved' || unchanged
           ? []
-          : describeResultChange(old, result)),
+          : describeResultChange(seadex.previous, seadex.current)),
     ]
     changes.push({
       type,

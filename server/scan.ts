@@ -62,15 +62,19 @@ export function assessmentSignature(config: SignedSettings, coveredTrackers: rea
   return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
 }
 
-function signatureCoverage(signature: string | undefined): string[] {
+function signatureParts(signature: string | undefined): unknown[] {
   try {
     const parts: unknown = JSON.parse(signature || 'null')
-    if (Array.isArray(parts) && parts[2] === 'reachable' && Array.isArray(parts[3]))
-      return parts[3].filter((tracker): tracker is string => typeof tracker === 'string')
+    return Array.isArray(parts) ? parts : []
   } catch {
-    /* an unreadable signature covers nothing */
+    return []
   }
-  return []
+}
+
+function signatureCoverage(signature: string | undefined): string[] {
+  const [, , trackers, covered] = signatureParts(signature)
+  if (trackers !== 'reachable' || !Array.isArray(covered)) return []
+  return covered.filter((tracker): tracker is string => typeof tracker === 'string')
 }
 const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
   signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
@@ -411,7 +415,8 @@ async function performScan(
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
     const ignores = reviewIgnores(finalResults, dependencies.loadUserRules(), items, settingsChanged)
-    const compared = compareScans(previousResults, finalResults, { settingsChanged })
+    const publicOnly = trackers === 'public' && signatureParts(savedSettings?.assessment)[2] === 'public'
+    const compared = compareScans(previousResults, finalResults, { settingsChanged, publicOnly })
     stage = 'saving scan results'
     await dependencies.recordReleaseChanges(compared)
     await scanResults.commit(lastRun, scoped ? savedSettings : signatures)

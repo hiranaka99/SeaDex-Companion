@@ -97,6 +97,7 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
   const announced: NotifiedResult[][] = []
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
+  const unmatched = new Set<string>()
   const entryId = (title: string) => 41 + shown.get(title)!.id
   const service = createScanService({
     seadexBest: async () =>
@@ -116,7 +117,7 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
       [...shown.values()]
         .map(({ id, title, held }) => heldTitle(id, title, held))
         .filter(item => !scope.sonarrIds || scope.sonarrIds.includes(item.id)),
-    anilist: stubAniList({ chain: title => chainOf(entryId(title)) }),
+    anilist: stubAniList({ chain: title => (unmatched.has(title) ? [] : chainOf(entryId(title))) }),
     now: () => (clock += 60 * 60_000),
     onScanFinished: () => {},
     syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
@@ -164,6 +165,9 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     },
     hold(title: string, held: HeldEpisodes) {
       shown.get(title)!.held = held
+    },
+    unmatch(title: string) {
+      unmatched.add(title)
     },
     async scan(changes: Partial<Config> = {}, scope: ScanScope = {}) {
       announced.length = 0
