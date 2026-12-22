@@ -239,7 +239,7 @@ SeaDex does not publish a magnet for releases on private trackers such as AnimeB
 
 ### Torrents
 
-When Prowlarr has an indexer for the release's tracker, a private-tracker release in release details offers **Download release**. Without one, the release stays **Manual download only**, with a link to the tracker. SeaDex Companion asks Prowlarr which trackers it covers when the library opens.
+When Prowlarr has an indexer for the release's tracker, a private-tracker release in release details offers **Download release**. Without one, the release stays **Manual download only**, with a link to the tracker. SeaDex Companion asks Prowlarr which trackers it covers when the library opens and after you save the configuration. If Prowlarr cannot be reached or refuses its API key, these releases have no **Download release** button until it answers; SeaDex Companion keeps asking, so you do not have to reload the page.
 
 SeaDex Companion searches the tracker through Prowlarr, opens at most three likely torrents, and sends the one that holds exactly the listed files to qBittorrent. qBittorrent receives the torrent file from your account, as if you had downloaded it from the tracker yourself. Bulk download offers these releases where a season has no public release, and where one is your target as the only release with dual audio. If no torrent matches, the release row explains why, for example that the tracker found no torrent of that size or that Prowlarr has no indexer for that tracker.
 
