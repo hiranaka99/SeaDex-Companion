@@ -328,7 +328,7 @@ Add a Discord webhook under **Configuration** to receive upgrade notifications. 
 
 A title carries at most one of these tags, and titles in any other state carry none. You can rename each tag, or leave a name empty to skip that status. Only these tags are ever added or removed; your own tags and everything else in Sonarr and Radarr stay untouched. Seasons and cours you ignored do not make a title upgradable.
 
-Turning the setting off leaves existing tags in place. Use **Remove these tags from all titles** to clear them.
+Tag names you change are saved only while the setting is on. Turning the setting off leaves existing tags in place. Use **Remove these tags from all titles** to clear them.
 
 ### Unmonitor Best owned seasons and movies
 
