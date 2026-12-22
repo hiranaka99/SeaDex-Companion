@@ -24,7 +24,8 @@ const inExtrasFolder = (name: string): boolean =>
     .slice(0, -1)
     .some(folder => EXTRAS_FOLDER.test(folder.trim()))
 
-const episodeVideo = (name: string): boolean => VIDEO_FILE.test(name) && !CREDITLESS.test(name) && !inExtrasFolder(name)
+export const episodeVideo = (name: string): boolean =>
+  VIDEO_FILE.test(name) && !CREDITLESS.test(name) && !inExtrasFolder(name)
 
 export const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
   files.some(file => episodeVideo(file.name) && !episodeFromFilename(file.name))
@@ -62,7 +63,7 @@ const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u
 const ORDINAL = /^(\d+)(?:st|nd|rd|th)$/
 const TITLE_SPACING = /[\s._]+/g
 
-function titleWords(title: string): Set<string> {
+export function titleWords(title: string): Set<string> {
   return new Set(
     title
       .normalize('NFKD')

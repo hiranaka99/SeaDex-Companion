@@ -7,7 +7,8 @@ import type { ResultItem } from '../shared/contracts.js'
 import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
 import { discordMessageBody } from '../server/notifications.js'
 import { episodeRangeLabel } from '../shared/releases.js'
-import { wantedParts } from '../shared/download-plan.js'
+import { estimateDownloads } from '../shared/download-estimate.js'
+import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { releaseOwnership } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { WRONG_EPISODES_NOTE, wrongEpisodesNote } from '../shared/episode-order.js'
@@ -419,4 +420,80 @@ test('Black Clover wants only the unsettled files of each target and announces t
       name,
     )
   }
+})
+
+const selectedFiles = (result: ResultItem) =>
+  result.releases.map(release => [`${release.releaseGroup} (${release.tracker})`, release.selected_files])
+
+test('replaying the real Broken Blade 3 catalog takes the third movie of the torrent that holds all six', async () => {
+  const { result, violations } = await replaySeason('movies.json', 'Broken Blade 3')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(selectedFiles(result), [
+    ['Lulu (Nyaa)', ['[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv']],
+  ])
+  assert.equal(result.best_size, 4_086_336_389)
+})
+
+test("a review of Broken Blade 3 sends the client the third movie's file and counts its size alone", async () => {
+  const { result } = await replaySeason('movies.json', 'Broken Blade 3')
+  const selections = [{ release: result.releases[0], category: 'movies' }]
+  assert.deepEqual(
+    planTorrents(selections).map(torrent => torrent.selectedFiles),
+    [['[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv']],
+  )
+  const estimate = estimateDownloads(selections)
+  assert.equal(estimate.new_bytes, 4_086_336_389)
+  assert.equal(estimate.selected_file_count, 1)
+})
+
+test("a library owns Broken Blade 3 by that movie's file, not by another movie of the same torrent", async () => {
+  const held = (await replaySeason('movies.json', 'Broken Blade 3, held')).result
+  assert.equal(held.status, 'best')
+  assert.equal(held.releases[0].ownership, 'verified')
+  const first = (await replaySeason('movies.json', 'Broken Blade 3, holding the first movie')).result
+  assert.equal(first.status, 'upgrade')
+  assert.equal(first.releases[0].ownership, 'mismatched')
+})
+
+test('replaying the real Venus Wars catalog takes the movie, not a numbered special feature', async () => {
+  const { result, violations } = await replaySeason('movies.json', 'Venus Wars')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(selectedFiles(result), [
+    ['Iznjie Biznjie (Nyaa)', ['Venus Wars v2 [BD.1080p] [Iznjie Biznjie] [0C80FB68].mkv']],
+  ])
+})
+
+test('replaying the real Garden of Sinners 3 catalog takes the third chapter', async () => {
+  const { result, violations } = await replaySeason('movies.json', 'The Garden of Sinners 3')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(selectedFiles(result), [
+    ['Reza (Nyaa)', ['[Reza] The Garden of Sinners - Chapter 3 ever cry, never life. (Remaining Sense of Pain).mkv']],
+  ])
+})
+
+test("replaying the real Kizumonogatari Part 2 catalog takes its own file, not another series' episode", async () => {
+  const { result, violations } = await replaySeason('movies.json', 'Kizumonogatari Part 2')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(selectedFiles(result), [
+    ['smol (Nyaa)', ['[smol] Monogatari - S09E02 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [0D8C4E85].mkv']],
+    ['MTBB (Nyaa)', ['[MTBB] Kizumonogatari - 02 [6370AE37].mkv']],
+  ])
+})
+
+test("replaying the real Pop in Q catalog takes a release whole when several of its files fit the movie's title", async () => {
+  const { result, violations } = await replaySeason('movies.json', 'Pop in Q')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(selectedFiles(result), [
+    ['npz (Nyaa)', undefined],
+    ['SNSbu (Nyaa)', undefined],
+  ])
+})
+
+test('replaying the real Date A Bullet catalog takes both movies of the entry that covers two', async () => {
+  const { result, violations } = await replaySeason('movies.json', 'Date A Bullet')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    selectedFiles(result).map(([, files]) => files),
+    result.releases.map(() => undefined),
+  )
 })
