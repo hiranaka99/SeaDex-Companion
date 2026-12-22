@@ -217,6 +217,9 @@ const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[]
 let statusHeld: Promise<void> | null = null
 let resultsHeld: Promise<void> | null = null
 const prowlarrCoverageRequests: string[][] = []
+const PROWLARR_KEY = 'fixture-prowlarr-key'
+let prowlarrKey = PROWLARR_KEY
+let prowlarrDown = false
 let statusFailure = false
 let configFailure = false
 let logFailure = false
@@ -468,6 +471,7 @@ let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
 const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
+let unremovable: string[] = []
 let holdNextCancelable = false
 let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
@@ -718,7 +722,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         authenticated: authMode === 'authenticated',
         username: authMode === 'authenticated' ? 'Tester' : null,
       }
-    else if (path === '/api/auth/artwork') {
+    else if (path === '/api/auth/logout') {
+      authMode = 'login'
+      response = { ok: true }
+    } else if (path === '/api/auth/artwork') {
       liveArtworkRequests++
       await liveArtworkHeld
       response = { covers: [] }
@@ -745,8 +752,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
             'qbittorrent_pass',
             'sabnzbd_key',
             'amenzb_key',
+            'prowlarr_key',
             'webhook',
           ]
+          if (update.prowlarr_key) prowlarrKey = update.prowlarr_key
           for (const name of secrets) {
             if (update[name]) config[`${name}_configured`] = true
             if (update.clear_secrets?.includes(name)) config[`${name}_configured`] = false
@@ -1106,12 +1115,20 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const request = body as { record_ids: string[]; delete_files?: boolean }
       cancelRequests.push(request)
       assert.ok(Array.isArray(request.record_ids), 'UI cancellation must name the reviewed record IDs')
-      const chosen = cancelableDownloads.filter(item => request.record_ids.includes(item.record_id))
-      cancelableDownloads = cancelableDownloads.filter(item => !request.record_ids.includes(item.record_id))
+      const failed = request.record_ids.filter(id => unremovable.includes(id))
+      const chosen = cancelableDownloads.filter(
+        item => request.record_ids.includes(item.record_id) && !failed.includes(item.record_id),
+      )
+      cancelableDownloads = cancelableDownloads.filter(item => !chosen.includes(item))
       response = {
-        ok: true,
+        ok: !failed.length,
         removed: chosen.map(item => ({ record_id: item.record_id, client: item.client })),
-        failures: [],
+        failures: failed.map(id => ({
+          record_id: id,
+          client: 'qbittorrent',
+          label: 'Fixture download',
+          error: 'Fixture removal timeout',
+        })),
       } satisfies DownloadCancelResult
     } else if (path === '/api/download_control') {
       const control = body as ControlRequest
@@ -1136,7 +1153,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     else if (path === '/api/prowlarr/coverage') {
       const trackers = (url.searchParams.get('trackers') || '').split(',').filter(Boolean)
       prowlarrCoverageRequests.push(trackers)
-      response = { ok: true, coverage: { trackers, usenet: false } }
+      if (prowlarrDown || prowlarrKey !== PROWLARR_KEY) {
+        res.statusCode = 502
+        response = { ok: false, error: prowlarrDown ? 'Could not reach Prowlarr' : 'Prowlarr returned HTTP 401' }
+      } else response = { ok: true, coverage: { trackers, usenet: false } }
     } else if (path === '/api/prowlarr/search-status')
       response = { ok: true, status: { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 } }
     else if (path === '/api/arr/options') {
@@ -1669,11 +1689,102 @@ try {
         `One Prowlarr coverage read, for the trackers the results name (${held} held)`,
       )
     }
+    console.log('PASS startup reads results alongside the status, and progress and coverage once each')
+
+    const privateRow = `[...document.querySelectorAll('dialog[open] .release-row')].find(row => row.textContent.includes('Private group'))`
+    const privateDownload = `${privateRow}?.querySelector('button[title^="Find this release on AB through Prowlarr"]')`
+    const openPrivateRelease = async () => {
+      await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+      await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+      await wait(privateRow)
+    }
+    const startWithoutProwlarr = async () => {
+      prowlarrCoverageRequests.length = 0
+      await reload()
+      await openPrivateRelease()
+      for (let attempt = 0; attempt < 100 && !prowlarrCoverageRequests.length; attempt++) await pause(20)
+      await pause(250)
+      assert.ok(
+        await evaluate(`!${privateDownload} && ${privateRow}.textContent.includes('Manual download only')`),
+        'A private-tracker release has no Download button until Prowlarr answers',
+      )
+      await evaluate(`window.__sincePageLoad = true`)
+    }
+    prowlarrKey = 'wrong'
+    await startWithoutProwlarr()
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await click('Configuration')
+    await wait(`document.querySelector('.settings-tab-indicator')`)
+    await openSettingsTab('Downloads')
+    await fill('input[name=prowlarr_key]', PROWLARR_KEY)
+    await click('Save configuration')
+    for (let attempt = 0; attempt < 100 && prowlarrKey !== PROWLARR_KEY; attempt++) await pause(20)
+    await click('Library')
+    await openPrivateRelease()
+    await wait(privateDownload)
+    assert.ok(await evaluate(`window.__sincePageLoad`), 'Saving the right key needs no reload')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    console.log('PASS saving the right Prowlarr key brings back private-tracker downloads without a reload')
+
+    prowlarrDown = true
+    await startWithoutProwlarr()
+    prowlarrDown = false
+    for (let attempt = 0; attempt < 150 && !(await evaluate(`Boolean(${privateDownload})`)); attempt++) await pause(100)
+    assert.ok(await evaluate(`Boolean(${privateDownload})`), 'The download comes back once the outage is over')
+    assert.ok(await evaluate(`window.__sincePageLoad`), 'The end of an outage needs no reload')
+    const coverageReads = prowlarrCoverageRequests.length
+    const resultReads = resultRequests
+    revision++
+    await pollStatusNow()
+    for (let attempt = 0; attempt < 100 && resultRequests === resultReads; attempt++) await pause(20)
+    assert.equal(resultRequests, resultReads + 1, 'The new results are read')
+    await pause(250)
+    assert.equal(prowlarrCoverageRequests.length, coverageReads, 'New results on the same trackers do not ask Prowlarr')
+    console.log('PASS private-tracker downloads come back on their own after a Prowlarr outage, asked once')
+
+    prowlarrDown = true
+    const coverageReadsWhenShown = async () => {
+      const before = prowlarrCoverageRequests.length
+      await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+      await pause(250)
+      return prowlarrCoverageRequests.length - before
+    }
+    await startWithoutProwlarr()
+    assert.equal(await coverageReadsWhenShown(), 1, 'An outage keeps a retry waiting')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await click('Configuration')
+    await openSettingsTab('Downloads')
+    await evaluate(
+      `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Find private-tracker releases through Prowlarr').click()`,
+    )
+    await click('Save configuration')
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    assert.equal(config.prowlarr_enabled, false, 'Prowlarr is switched off')
+    assert.equal(await coverageReadsWhenShown(), 0, 'Switching Prowlarr off ends the retries')
+    config = { ...config, prowlarr_enabled: true }
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await startWithoutProwlarr()
+    assert.equal(await coverageReadsWhenShown(), 1, 'An outage keeps a retry waiting')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await evaluate(
+      `[...document.querySelectorAll('button[aria-label="Log out"]')].find(button => button.getClientRects().length).click()`,
+    )
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Log out?')`)
+    await click('Log out')
+    await wait(`document.querySelector('input[name=password]')`)
+    assert.equal(await coverageReadsWhenShown(), 0, 'Signing out ends the retries')
+    authMode = 'authenticated'
+    prowlarrDown = false
+    console.log('PASS switching Prowlarr off or signing out ends the Prowlarr coverage retries')
+
     config = configBeforeStartup
     fixtureResults = null
     await reload()
     await wait(`document.body.textContent.includes('Unmatched anime')`)
-    console.log('PASS startup reads results alongside the status, and progress and coverage once each')
 
     const deferredChunks = [
       'AuthPage',
@@ -5883,6 +5994,71 @@ try {
       'A record arriving after review is not removed',
     )
     await dismissToasts()
+
+    const cancelRows = `[...(${cancelDialog}?.querySelectorAll('label:has(input)') ?? [])].filter(label => !label.textContent.includes('Also delete')).map(label => [label.querySelector('span').textContent, label.querySelector('input').checked])`
+    const removeButton = `[...${cancelDialog}.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Remove'))`
+    const cancelableNamed = (...names: string[]) =>
+      names.map((name, index) => cancelableFor({ title: name, release_group: name }, index))
+    cancelableDownloads = cancelableNamed('Gone A', 'Gone B', 'Gone C', 'Stuck')
+    unremovable = ['record-cancel-3']
+    await refreshDownloadProgress()
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 4`)
+    await click('Remove 4 downloads')
+    await wait(`document.body.textContent.includes('Cancelled 3 downloads; files were kept; 1 could not be removed')`)
+    await wait(`${cancelRows}.length === 1`)
+    assert.deepEqual(
+      await evaluate(cancelRows),
+      [['Stuck', true]],
+      'After a cancellation that partly failed, only the download that is left is listed',
+    )
+    await wait(`!${removeButton}.disabled`)
+    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
+    await click('Keep')
+    await wait(`!document.querySelector('dialog')`)
+    await dismissToasts()
+
+    cancelableDownloads = cancelableNamed('Gone', 'Stuck', 'Unchecked')
+    unremovable = ['record-cancel-1']
+    await refreshDownloadProgress()
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 3`)
+    await evaluate(
+      `[...${cancelDialog}.querySelectorAll('label')].find(label => label.textContent.includes('Unchecked')).querySelector('input').click()`,
+    )
+    const arrivedMeanwhile = { ...cancelableNamed('Arrived')[0], record_id: 'record-arrived-meanwhile' }
+    cancelableDownloads.push(arrivedMeanwhile)
+    holdNextCancelable = true
+    await click('Remove 2 downloads')
+    await wait(`document.body.textContent.includes('Cancelled 1 download; files were kept; 1 could not be removed')`)
+    const listHeld = () => releaseCancelable
+    for (let attempt = 0; attempt < 100 && !listHeld(); attempt++) await pause(20)
+    const releaseList = listHeld()
+    assert.ok(releaseList, 'The list is read again after a cancellation that partly failed')
+    assert.ok(await evaluate(`${removeButton}.disabled`), 'Nothing can be removed again before the list is read')
+    releaseList()
+    releaseCancelable = null
+    await wait(`!${removeButton}.disabled`)
+    assert.deepEqual(
+      await evaluate(cancelRows),
+      [
+        ['Stuck', true],
+        ['Unchecked', false],
+      ],
+      'The rows that are left keep their checks, and a download that arrived meanwhile is not added',
+    )
+    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
+
+    cancelableDownloads = [arrivedMeanwhile]
+    await click('Remove 1 download')
+    await wait(`!document.querySelector('dialog')`)
+    assert.deepEqual(
+      last(cancelRequests).record_ids,
+      ['record-cancel-1'],
+      'The dialog closes once none of its downloads is left, even when the last one could not be removed',
+    )
+    unremovable = []
+    await dismissToasts()
     console.log(
       'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, browsing while a batch runs, and client-scoped cancellation',
     )
@@ -7033,6 +7209,8 @@ try {
   authMode = 'login'
   let releaseLiveArtwork = () => {}
   liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
+  signInArtRequests.length = 0
+  liveArtworkRequests = 0
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await reload()
   await wait(`document.querySelector('input[name=password]')`)

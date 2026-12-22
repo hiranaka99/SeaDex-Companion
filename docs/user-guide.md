@@ -177,7 +177,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 **Bulk download** opens a review of several upgrades at once. It includes titles matching your current filters across all pages; choose **Entire library** to include titles outside those filters. Every row that can be downloaded starts checked; seasons and cours you [ignored](#ignore-an-upgrade) are left out.
 
-Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
+Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
 Choose **Continue in background** to keep using the app while a batch runs. Closing the page does not cancel downloads. **Review batch** reopens your latest submitted review in the same session, and download progress is recovered after a reload. After a SeaDex Companion restart, check the download client before retrying downloads reported as interrupted.
 
@@ -189,7 +189,7 @@ Disk-space checks may be unavailable for some download paths or older client ver
 
 <img width="100%" alt="Cancel downloads review showing selected in-progress downloads and the optional file-deletion warning" src="screenshots/bulk-cancellation.png" />
 
-Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Bulk download** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default.
+Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Bulk download** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
 
 If the connection to SABnzbd or qBittorrent drops before it confirms a download, SeaDex Companion never re-submits it automatically. The entry is listed as **Awaiting confirmation** and is picked up automatically once the download appears in the client. If it never appears, use **Stop tracking** on the entry: SeaDex Companion forgets it without changing anything in the client, and you can send the release again.
 
@@ -243,7 +243,7 @@ SeaDex does not publish a magnet for releases on private trackers such as AnimeB
 
 ### Torrents
 
-When Prowlarr has an indexer for the release's tracker, a private-tracker release in release details offers **Download release**. Without one, the release stays **Manual download only**, with a link to the tracker. SeaDex Companion asks Prowlarr which trackers it covers when the library opens.
+When Prowlarr has an indexer for the release's tracker, a private-tracker release in release details offers **Download release**. Without one, the release stays **Manual download only**, with a link to the tracker. SeaDex Companion asks Prowlarr which trackers it covers when the library opens and after you save the configuration. If Prowlarr cannot be reached or refuses its API key, these releases have no **Download release** button until it answers; SeaDex Companion keeps asking, so you do not have to reload the page.
 
 SeaDex Companion searches the tracker through Prowlarr, opens at most three likely torrents, and sends the one that holds exactly the listed files to qBittorrent. qBittorrent receives the torrent file from your account, as if you had downloaded it from the tracker yourself. Bulk download offers these releases where a season has no public release, and where one is your target as the only release with dual audio. If no torrent matches, the release row explains why, for example that the tracker found no torrent of that size or that Prowlarr has no indexer for that tracker.
 
