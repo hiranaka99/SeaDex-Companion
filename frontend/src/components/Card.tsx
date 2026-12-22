@@ -1,32 +1,30 @@
-import { useReleaseActions } from '../useReleaseActions'
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
-import { seasonAnilistIds } from '../../../shared/season-parts'
-import { seasonLabel } from '../utils'
+import { scrollBackTo, seasonLabel } from '../utils'
 import { cx } from '../styles'
 import Icon from './Icons'
 import BrandLogo from './BrandLogo'
-import { useToast } from './Toast'
 import DownloadsPanel from './DownloadsPanel'
-import { clientName, type DownloadEntry } from '../download-entry'
-import ConfirmDialog from './ConfirmDialog'
-import ErrorBoundary from './ErrorBoundary'
-import { DetailsSeason, MappingDialog } from '../deferred-parts'
-import { preloadOnIntent, showChunkFailure } from '../deferred'
+import ErrorBoundary, { PageErrorFallback } from './ErrorBoundary'
+import { DetailsSeason } from '../deferred-parts'
+import { preloadOnIntent } from '../deferred'
 import SeasonBadge from './SeasonBadge'
+import TitlePlanMarker from './TitlePlanMarker'
 import LibrarySizeChange from './LibrarySizeChange'
-import { groupReleaseChanges, presentReleaseChange } from '../release-changes'
+import { presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
-import { useCloseCorrectionOnUnmount, useResultsEdits } from '../useResultsEdits'
+import { useResultsEdits } from '../useResultsEdits'
 import { STATUS_PRESENTATION } from '../status-presentation'
-import TitleDetails, { POSTER_HEIGHT, POSTER_WIDTH } from './TitleDetails'
+import { POSTER_HEIGHT, POSTER_WIDTH, TitleChanges, TitleLinks } from './TitleDetails'
 import { watchOverflow } from '../overflow-watch'
-import { titleFiles, titleKeysOf } from '../title-files'
+import { useTitleDetails } from '../useTitleDetails'
 import { missingEpisodesText } from '../title-summary'
 
 interface CardProps {
   active: boolean
   openRequested?: boolean
+  comparing?: boolean
+  requestedSeason?: string | null
   onOpened?: () => void
   group: GroupedCard
   config: Config | null
@@ -34,25 +32,27 @@ interface CardProps {
 
 const CARD_BASE =
   'group/card relative flex flex-col overflow-hidden rounded-card border border-line bg-panel transition-opacity duration-200'
-function Card({ active, openRequested, onOpened, group, config }: CardProps) {
-  const [detailsOpen, setDetailsOpen] = useState(false)
-  const [detailsVisible, setDetailsVisible] = useState(false)
-  const [initialSeason, setInitialSeason] = useState<number | null>(null)
-  const [removeTarget, setRemoveTarget] = useState<DownloadEntry | null>(null)
-  const [deleteFiles, setDeleteFiles] = useState(false)
-  const closing = useRef(false)
-  const openFrame = useRef<number | null>(null)
-  const closeTimer = useRef<number | null>(null)
-  const closeRef = useRef<HTMLButtonElement>(null)
-  const titleId = useId()
+function Card({ active, openRequested, onOpened, group, config, comparing, requestedSeason }: CardProps) {
+  const comparisonRef = useRef<HTMLDivElement>(null)
+  const [seasonKey, setSeasonKey] = useState(requestedSeason)
+  const selectSeason = useCallback((season: ResultItem) => {
+    setSeasonKey(season.key)
+    if (comparisonRef.current) scrollBackTo(comparisonRef.current)
+  }, [])
+  const {
+    view,
+    dispatch,
+    titleId,
+    unseenChanges,
+    open: openDetails,
+    preload: preloadDetails,
+    dialogs,
+  } = useTitleDetails(group, config, { active, inline: comparing })
   const copyRef = useRef<HTMLDivElement>(null)
   const [copyOverflows, setCopyOverflows] = useState(false)
   const posterRef = useRef<HTMLDivElement>(null)
   const [posterOnScreen, setPosterOnScreen] = useState(false)
-  const toast = useToast()
   const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
-  const [correction] = useResultsEdits(edits => (edits.correction?.card === group.key ? edits.correction : null))
-  useCloseCorrectionOnUnmount(group.key)
   const srcClass = group.arr === 'Sonarr' ? 'sonarr' : 'radarr'
   const namedSource = group.source !== group.arr
   const titleKind = group.titleStatus.kind
@@ -68,95 +68,39 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
     const copy = copyRef.current
     if (!copy) return
     return watchOverflow(copy, setCopyOverflows)
-  }, [group.title, titleKind])
+  }, [group.title, titleKind, comparing])
 
-  const {
-    view,
-    dispatch,
-    open: openReleaseActions,
-  } = useReleaseActions(group, config, {
-    notify: toast.show,
-    detailsOpen: detailsOpen && !closing.current,
-    confirmRemove: entry => {
-      setDeleteFiles(false)
-      setRemoveTarget(entry)
-    },
-  })
-
-  const openDetails = useCallback(
-    (season: number | null) => {
-      const open = () => {
-        if (closing.current) return
-        openReleaseActions()
-        setInitialSeason(season)
-        setDetailsVisible(false)
-        setDetailsOpen(true)
-      }
-      if (DetailsSeason.isReady()) open()
-      else DetailsSeason.ready().then(open, open)
-    },
-    [openReleaseActions],
-  )
   const handleOpenDetails = useCallback(() => openDetails(null), [openDetails])
 
   useEffect(() => {
-    if (!active) {
-      setDetailsOpen(false)
-      setRemoveTarget(null)
-    } else if (openRequested) {
-      handleOpenDetails()
+    if (active && openRequested) {
+      if (requestedSeason) setSeasonKey(requestedSeason)
+      if (comparing) {
+        comparisonRef.current?.scrollIntoView({ block: 'nearest' })
+        comparisonRef.current?.focus({ preventScroll: true })
+      } else handleOpenDetails()
       onOpened?.()
     }
-  }, [active, openRequested])
+  }, [active, openRequested, requestedSeason, comparing])
 
   const seasonCount = group.seasons.length
-  const unseenChanges = useMemo(() => groupReleaseChanges(group), [group.seasons])
   const changeIds = unseenChanges.map(({ change }) => change.id)
   const { upgradableSeasons, sizeDelta: delta, missingEpisodes } = view.title
 
-  useEffect(() => {
-    return () => {
-      if (openFrame.current !== null) window.cancelAnimationFrame(openFrame.current)
-      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
-    }
-  }, [])
-
-  const requestClose = () => {
-    if (closing.current) return
-    closing.current = true
-    if (openFrame.current !== null) {
-      window.cancelAnimationFrame(openFrame.current)
-      openFrame.current = null
-    }
-    setDetailsVisible(false)
-    closeTimer.current = window.setTimeout(() => {
-      closing.current = false
-      setDetailsOpen(false)
-    }, 220)
-  }
-
-  useEffect(() => {
-    if (!detailsOpen) return
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    openFrame.current = window.requestAnimationFrame(() => {
-      setDetailsVisible(true)
-      openFrame.current = null
-    })
-    if (initialSeason === null) closeRef.current?.focus()
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [detailsOpen])
-
-  const preloadDetails = useCallback(() => {
-    DetailsSeason.preload()
-    for (const libraryKey of titleKeysOf(group.seasons)) titleFiles.load(libraryKey)
-  }, [group.seasons])
   const handleSeasonSelect = useCallback(
     (season: ResultItem) => openDetails(group.seasons.indexOf(season)),
     [group.seasons, openDetails],
   )
+  const selected =
+    group.seasons.find(season => season.key === seasonKey) ?? group.seasons[view.title.walk?.targets[0] ?? 0]
+  const seasonView = view.details?.seasons[selected.key]
+  const downloads =
+    comparing && seasonView
+      ? view.downloads.active.filter(
+          entry =>
+            !seasonView.rows.some(row => row.transfers.some(transfer => transfer.entry.record_id === entry.record_id)),
+        )
+      : view.downloads.active
   const statusBadge = (
     <div className="library-status-badge" data-library-status={titleKind}>
       <span className="library-status-label">
@@ -189,7 +133,7 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
         data-library-key={group.key}
         data-library-status={titleKind}
         data-needs-action={titleKind === 'review' || upgradableSeasons > 0 ? 'true' : 'false'}
-        className={cx(CARD_BASE, 'library-card-readable')}
+        className={cx(CARD_BASE, 'library-card-readable', comparing && 'library-comparison')}
       >
         <div className={cx('library-card-body', titleKind === 'missing' && 'grayscale')}>
           <div ref={posterRef} className="library-card-poster">
@@ -213,19 +157,7 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
             )}
           </div>
           <div className="library-card-info">
-            {(group.image || group.banner) && (
-              <img
-                src={group.image || group.banner || undefined}
-                alt=""
-                loading="lazy"
-                fetchPriority="low"
-                decoding="async"
-                className={cx('library-card-banner', group.image && 'library-card-backdrop')}
-                onError={event => {
-                  event.currentTarget.style.display = 'none'
-                }}
-              />
-            )}
+            {statusBadge}
             <div
               ref={copyRef}
               className="library-card-copy app-scrollbar"
@@ -233,51 +165,87 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
               role={copyOverflows ? 'group' : undefined}
               aria-label={copyOverflows ? `${group.title}: scroll to read the full title` : undefined}
             >
-              <h3
-                className="anime-art-title relative m-0 text-lg leading-snug font-bold text-white wrap-anywhere"
-                title={group.title}
-              >
+              <h3 className="anime-art-title m-0 text-ink wrap-anywhere" title={group.title}>
                 {group.title}
               </h3>
+              {comparing && seasonCount > 1 && (
+                <p className="comparison-overview mt-2 text-sm text-muted wrap-anywhere">
+                  {seasonCount} {unit}s{view.title.facts && ' · ' + view.title.facts}
+                </p>
+              )}
             </div>
-            <div className="library-status-banner app-scrollbar">{statusBadge}</div>
-          </div>
-        </div>
-        <div
-          className="library-card-seasons flex flex-wrap gap-1.5 px-3.5 pb-3.5 max-[600px]:px-3 max-[600px]:pb-3"
-          role="group"
-          aria-label={`${group.title}: ${seasonCount} ${unit}${seasonCount === 1 ? '' : 's'}`}
-        >
-          {group.seasons.slice(0, 6).map(season => {
-            const summary = view.seasons[season.key]?.badge
-            return (
-              summary && (
-                <SeasonBadge
-                  key={season.key}
-                  season={season}
-                  summary={summary}
-                  onSelect={handleSeasonSelect}
-                  onIntent={preloadDetails}
-                  animeTitle={group.title}
-                  className="rounded-md border px-2 py-1 text-xs font-extrabold"
-                />
-              )
-            )
-          })}
-          {seasonCount > 6 && (
-            <button
-              type="button"
-              className="relative cursor-pointer rounded-md border border-line bg-panel-raised px-2 py-1 text-xs font-bold text-muted hover:text-ink"
-              onClick={handleOpenDetails}
-              {...preloadOnIntent(preloadDetails)}
-              title={`View all ${seasonCount} seasons in Details`}
+            <div
+              className="library-card-seasons flex flex-wrap gap-1.5"
+              role="group"
+              aria-label={`${group.title}: ${seasonCount} ${unit}${seasonCount === 1 ? '' : 's'}`}
             >
-              +{seasonCount - 6}
-              <span className="sr-only"> more seasons; open Details to view all {seasonCount} seasons</span>
-            </button>
+              {(comparing ? group.seasons : group.seasons.slice(0, 6)).map(season => {
+                const summary = view.seasons[season.key]
+                return (
+                  summary && (
+                    <SeasonBadge
+                      key={season.key}
+                      season={season}
+                      summary={summary}
+                      onSelect={comparing ? selectSeason : handleSeasonSelect}
+                      selected={comparing ? season === selected : undefined}
+                      onIntent={comparing ? undefined : preloadDetails}
+                      animeTitle={group.title}
+                      className="rounded-md border px-2 py-1 text-xs font-extrabold"
+                    />
+                  )
+                )
+              })}
+              {!comparing && seasonCount > 6 && (
+                <button
+                  type="button"
+                  className="relative cursor-pointer rounded-md border border-line bg-panel-raised px-2 py-1 text-xs font-bold text-muted hover:text-ink"
+                  onClick={handleOpenDetails}
+                  {...preloadOnIntent(preloadDetails)}
+                  title={`View all ${seasonCount} seasons in Details`}
+                >
+                  +{seasonCount - 6}
+                  <span className="sr-only"> more seasons; open Details to view all {seasonCount} seasons</span>
+                </button>
+              )}
+            </div>
+          </div>
+          {comparing && (
+            <div className="col-span-full min-w-0">
+              <TitleLinks group={group} titleId={titleId} />
+              <TitleChanges unseenChanges={unseenChanges} />
+            </div>
           )}
         </div>
-        {unseenChanges.length > 0 && (
+        {comparing && (
+          <div ref={comparisonRef} tabIndex={-1} className="season-comparison anime-details-body min-w-0 px-3.5">
+            <ErrorBoundary
+              resetKey={selected.key}
+              fallback={(error, reset) => <PageErrorFallback what="Release details" error={error} reset={reset} />}
+            >
+              <Suspense
+                fallback={
+                  <p role="status" className="py-4 text-sm text-muted">
+                    Loading release details…
+                  </p>
+                }
+              >
+                {active && seasonView && (
+                  <DetailsSeason
+                    key={selected.key}
+                    sectionId={titleId + '-season'}
+                    r={selected}
+                    view={seasonView}
+                    dispatch={dispatch}
+                    inline
+                    defaultOpen
+                  />
+                )}
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+        {!comparing && unseenChanges.length > 0 && (
           <div
             className="library-unseen-summary mx-3.5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 max-[600px]:mx-3"
             aria-label={`Unseen changes for ${group.title}`}
@@ -305,10 +273,10 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
             </button>
           </div>
         )}
-        {view.downloads.active.length > 0 && (
+        {downloads.length > 0 && (
           <div className="border-t border-line px-3.5 py-3 max-[600px]:px-3">
             <DownloadsPanel
-              downloads={view.downloads.active}
+              downloads={downloads}
               busyId={view.downloads.busy}
               onPause={entry => void dispatch({ type: 'pause', entry })}
               onResume={entry => void dispatch({ type: 'resume', entry })}
@@ -316,155 +284,75 @@ function Card({ active, openRequested, onOpened, group, config }: CardProps) {
             />
           </div>
         )}
-        <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 max-[600px]:px-3">
-          <div className="flex min-w-0 grow basis-24 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
-            {delta === null ? (
-              <span className="text-xs text-muted-dim">Size change unknown</span>
-            ) : delta !== 0 ? (
-              <LibrarySizeChange delta={delta} title={group.title} note={delta > 0 ? 'if upgraded' : undefined} />
-            ) : (
-              unit === 'season' && (
-                <span className="text-xs text-muted-dim">
-                  {seasonCount} {seasonCount === 1 ? 'season' : 'seasons'}
+        {!comparing && (
+          <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 max-[600px]:px-3">
+            <div className="flex min-w-0 grow basis-24 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+              {delta === null ? (
+                <span className="text-xs text-muted-dim">Size change unknown</span>
+              ) : delta !== 0 ? (
+                <LibrarySizeChange delta={delta} title={group.title} note={delta > 0 ? 'if upgraded' : undefined} />
+              ) : (
+                unit === 'season' && (
+                  <span className="text-xs text-muted-dim">
+                    {seasonCount} {seasonCount === 1 ? 'season' : 'seasons'}
+                  </span>
+                )
+              )}
+              {missingEpisodes > 0 && <span className="text-xs text-warn">{missingEpisodesText(missingEpisodes)}</span>}
+            </div>
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
+              {group.arr_url ? (
+                <a
+                  className={cx(
+                    'library-card-source touch-target shrink-0 rounded-lg transition-colors hover:bg-panel-raised',
+                    namedSource
+                      ? 'inline-flex h-8 max-w-36 items-center gap-1.5 px-1.5 hover:no-underline'
+                      : 'grid size-8 place-items-center',
+                  )}
+                  href={group.arr_url}
+                  target="_blank"
+                  rel="noopener"
+                  title={`Open ${group.title} in ${group.source}`}
+                  aria-label={`Open ${group.title} in ${group.source} (new tab)`}
+                >
+                  <BrandLogo name={srcClass} size={20} />
+                  {namedSource && (
+                    <span className="min-w-0 truncate text-xs font-semibold text-muted">{group.source}</span>
+                  )}
+                </a>
+              ) : (
+                <span
+                  className={cx(
+                    'library-card-source shrink-0 rounded-lg',
+                    namedSource
+                      ? 'inline-flex h-8 max-w-36 items-center gap-1.5 px-1.5'
+                      : 'grid size-8 place-items-center',
+                  )}
+                  title={group.source}
+                  role={namedSource ? undefined : 'img'}
+                  aria-label={namedSource ? undefined : `Source: ${group.source}`}
+                >
+                  <BrandLogo name={srcClass} size={20} />
+                  {namedSource && (
+                    <span className="min-w-0 truncate text-xs font-semibold text-muted">{group.source}</span>
+                  )}
                 </span>
-              )
-            )}
-            {missingEpisodes > 0 && <span className="text-xs text-warn">{missingEpisodesText(missingEpisodes)}</span>}
-          </div>
-          <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
-            {group.arr_url ? (
-              <a
-                className={cx(
-                  'library-card-source touch-target shrink-0 rounded-lg transition-colors hover:bg-panel-raised',
-                  namedSource
-                    ? 'inline-flex h-8 max-w-36 items-center gap-1.5 px-1.5 hover:no-underline'
-                    : 'grid size-8 place-items-center',
-                )}
-                href={group.arr_url}
-                target="_blank"
-                rel="noopener"
-                title={`Open ${group.title} in ${group.source}`}
-                aria-label={`Open ${group.title} in ${group.source} (new tab)`}
+              )}
+              <TitlePlanMarker seasons={group.seasons} />
+              <button
+                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright transition-colors hover:bg-accent/10"
+                type="button"
+                aria-label={`Details for ${group.title}`}
+                onClick={handleOpenDetails}
+                {...preloadOnIntent(preloadDetails)}
               >
-                <BrandLogo name={srcClass} size={20} />
-                {namedSource && (
-                  <span className="min-w-0 truncate text-xs font-semibold text-muted">{group.source}</span>
-                )}
-              </a>
-            ) : (
-              <span
-                className={cx(
-                  'library-card-source shrink-0 rounded-lg',
-                  namedSource
-                    ? 'inline-flex h-8 max-w-36 items-center gap-1.5 px-1.5'
-                    : 'grid size-8 place-items-center',
-                )}
-                title={group.source}
-                role={namedSource ? undefined : 'img'}
-                aria-label={namedSource ? undefined : `Source: ${group.source}`}
-              >
-                <BrandLogo name={srcClass} size={20} />
-                {namedSource && (
-                  <span className="min-w-0 truncate text-xs font-semibold text-muted">{group.source}</span>
-                )}
-              </span>
-            )}
-            <button
-              className="touch-target inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright transition-colors hover:bg-accent/10"
-              type="button"
-              aria-label={`Details for ${group.title}`}
-              onClick={handleOpenDetails}
-              {...preloadOnIntent(preloadDetails)}
-            >
-              Details <Icon name="chevron-right" size={15} />
-            </button>
-          </div>
-        </footer>
-      </article>
-      <ErrorBoundary
-        resetKey={detailsOpen}
-        onError={error => {
-          closing.current = false
-          setDetailsVisible(false)
-          setDetailsOpen(false)
-          if (!showChunkFailure(toast, error))
-            toast.show(`Details for ${group.title} could not be shown. Try opening them again.`, 'error')
-        }}
-      >
-        {detailsOpen && (
-          <TitleDetails
-            group={group}
-            titleId={titleId}
-            visible={detailsVisible}
-            closeRef={closeRef}
-            onClose={requestClose}
-            summary={view.title}
-            unseenChanges={unseenChanges}
-            details={view.details}
-            initialSeasonIndex={initialSeason}
-            dispatch={dispatch}
-          />
+                Details <Icon name="chevron-right" size={15} />
+              </button>
+            </div>
+          </footer>
         )}
-      </ErrorBoundary>
-      {removeTarget && (
-        <ConfirmDialog
-          open
-          title={
-            removeTarget.phase === 'acceptance_unknown'
-              ? 'Stop tracking this download?'
-              : `Remove download from ${clientName(removeTarget.client)}?`
-          }
-          description={
-            removeTarget.phase === 'acceptance_unknown'
-              ? `${clientName(removeTarget.client)} never confirmed this download. SeaDex Companion forgets it without changing anything in ${clientName(removeTarget.client)}. Check ${clientName(removeTarget.client)} first: if the download is there, it keeps running and this release should not be sent again.`
-              : `The download will be removed from ${clientName(removeTarget.client)}. Its downloaded files are kept unless you choose to delete them below.`
-          }
-          confirmLabel={
-            removeTarget.phase === 'acceptance_unknown'
-              ? 'Stop tracking'
-              : `Remove from ${clientName(removeTarget.client)}`
-          }
-          dangerous
-          onConfirm={async () => {
-            await dispatch({ type: 'remove', entry: removeTarget, deleteFiles })
-          }}
-          onClose={() => {
-            setRemoveTarget(null)
-            setDeleteFiles(false)
-          }}
-        >
-          {removeTarget.capabilities.remove_files && (
-            <label className="mb-5 flex cursor-pointer items-center gap-3 rounded-xl border border-bad/25 bg-bad/7 p-3 text-sm text-ink">
-              <input
-                type="checkbox"
-                className="size-4 accent-bad"
-                checked={deleteFiles}
-                onChange={event => setDeleteFiles(event.target.checked)}
-              />
-              <span>
-                <span className="block font-bold text-bad">Also delete downloaded files</span>
-                <span className="mt-0.5 block text-xs text-muted">This cannot be undone.</span>
-              </span>
-            </label>
-          )}
-        </ConfirmDialog>
-      )}
-      {correction && (
-        <MappingDialog
-          open
-          title={group.title}
-          season={correction.season?.season || undefined}
-          currentAniListId={correction.season ? correction.season.anilist_id : group.anilist_id}
-          currentAniListIds={correction.season ? seasonAnilistIds(correction.season) : undefined}
-          hasOverride={
-            correction.season
-              ? Boolean(correction.season.season_mapping_override)
-              : group.seasons.some(season => season.mapping_override)
-          }
-          onApply={anilistIds => sendEdit({ type: 'apply-match', seasons: group.seasons, anilistIds })}
-          onClose={() => void sendEdit({ type: 'close-match' })}
-        />
-      )}
+      </article>
+      {dialogs}
     </>
   )
 }

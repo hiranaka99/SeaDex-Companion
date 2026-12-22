@@ -6,6 +6,7 @@ import {
   releaseForbidden,
   releaseOffered,
   targetKey,
+  wantedParts,
 } from '../../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../../shared/release-ownership.js'
 import { wholeRelease, wholeReleaseOf, wholeTransfer } from '../../shared/split-season.js'
@@ -64,7 +65,7 @@ import {
   type CandidateFinding,
   type UsenetInfo,
 } from './usenet-review.js'
-import { formatBytes, sameValues, seasonLabel, sizeDelta } from './utils.js'
+import { formatBytes, releaseTags, sameValues, seasonLabel, sizeDelta } from './utils.js'
 import { seasonSummary, type PartReleases, type SeasonSummary } from './season-summary.js'
 import { titleSummary, type TitleSummary } from './title-summary.js'
 
@@ -404,12 +405,12 @@ function exclusionNote(result: ResultItem, rel: Release): ExclusionNote | null {
   if (rel.excluded_kind === 'unreachable_tracker')
     return {
       title: `${rel.excluded_by}, so another release is your target.`,
-      detail: 'Bulk download skips it.',
+      detail: 'The upgrade plan skips it.',
       downloadable: true,
     }
   return {
     title: `Excluded by your release preferences: ${rel.excluded_by}.`,
-    detail: 'Bulk download skips it.',
+    detail: 'The upgrade plan skips it.',
     downloadable: true,
   }
 }
@@ -485,6 +486,7 @@ export type SendPayload = { kind: 'season' } | { kind: 'whole' } | { kind: 'nzb'
 export type Command =
   | ({ type: 'sync'; detailsOpen: boolean } & CardInputs)
   | { type: 'season'; key: string; open: boolean }
+  | { type: 'leave-season'; key: string }
   | { type: 'pick'; ref: ReleaseRef; protocol: DownloadProtocol }
   | { type: 'send'; ref: ReleaseRef; payload: SendPayload }
   | { type: 'confirm' | 'cancel'; prompt: number }
@@ -507,7 +509,6 @@ export interface SeasonView {
   summary: SeasonSummary
   availabilityError: string | null
   activeReleases: number[]
-  sendable: boolean
   manualOnly: { season: boolean; byPart: Record<string, boolean> }
   rows: RowView[]
 }
@@ -560,6 +561,7 @@ export interface UsenetRowView {
 }
 
 export interface RowView {
+  planEligible: boolean
   ref: ReleaseRef
   identity: string
   yourFiles: ReturnType<typeof releaseOwnership>
@@ -579,6 +581,7 @@ export interface RowView {
   destination: string
   recommended: boolean
   targeted: boolean
+  episodeRange: string | null
   episodeSummary?: string
   tags: string[]
   leader: RowLeader | null
@@ -808,7 +811,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   let prompt: StoredPrompt | null = null
   let promptSeq = 0
   let sending: (ReleaseRef & { whole: boolean }) | null = null
-  let sendAborter: AbortController | null = null
+  const leftSeasons = new Set<string>()
   const failures = new Map<string, { identity: string; message: string; payload: SendPayload }>()
   let busy: string | null = null
   const listeners = new Set<() => void>()
@@ -978,6 +981,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     canSend: (release: Release, index: number) => boolean,
     entries: DownloadEntry[],
     parts: ReadonlyMap<string, SeasonPart<Release>>,
+    planEligible: boolean,
   ): RowView => {
     const config = inputs.config
     const send = sendRoutes()
@@ -1125,6 +1129,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const catalog = torrentOf(inspected ?? rel)
 
     const row: RowView = {
+      planEligible,
       ref,
       identity,
       yourFiles: ownership,
@@ -1155,6 +1160,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       destination: protocolClientName(protocol),
       recommended: verdict.recommended,
       targeted: !selection && Boolean(rel.target) && competing && !verified && !complete && !inClient,
+      episodeRange: item.arr === 'Sonarr' && part && inspected && !rel.episode_misfit ? episodesOf(inspected) : null,
       ...(selection
         ? {
             episodeSummary: [
@@ -1169,9 +1175,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               .join('  /  '),
           }
         : {}),
-      tags: [...new Set([...(rel.dual_audio ? ['Dual Audio'] : []), ...(rel.tags || [])])].filter(
-        tag => !(isBest && tag.trim().toLowerCase() === 'best'),
-      ),
+      tags: releaseTags(rel),
       leader,
       exclusion: exclusionNote(item, rel),
       wrongEpisodes: wrongEpisodesNote(rel),
@@ -1383,6 +1387,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     }
     const parts = seasonParts(item)
     const partsByKey = new Map(parts.map(part => [part.key, part]))
+    const offered = new Set(wantedParts(item).flatMap(part => part.options.map(option => option.index)))
     const summary = summaryOf(item)
     return {
       summary,
@@ -1390,13 +1395,21 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       activeReleases: Object.entries(entries)
         .filter(([, transfers]) => transfers.some(transfer => transfer.phase !== 'complete'))
         .map(([index]) => Number(index)),
-      sendable: item.releases.some(canSend),
       manualOnly: {
         season: !summary.split && manualOnly(summary.releases, summary.reading),
         byPart: Object.fromEntries(summary.namedParts.map(part => [part.key, manualOnly(part.releases, part.reading)])),
       },
       rows: item.releases.map((_, index) =>
-        buildRow(item, index, seasonAvailability, recommended, canSend, entries[index] || [], partsByKey),
+        buildRow(
+          item,
+          index,
+          seasonAvailability,
+          recommended,
+          canSend,
+          entries[index] || [],
+          partsByKey,
+          offered.has(index),
+        ),
       ),
     }
   }
@@ -1430,6 +1443,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     return snapshot
   }
 
+  const watched = (key: string) => detailsOpen && !leftSeasons.has(key)
+
   const rowOf = (ref: ReleaseRef) =>
     detailsOpen ? getSnapshot().details?.seasons[ref.key]?.rows[ref.release] : undefined
 
@@ -1449,9 +1464,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     if (sending || !season || !release) return false
     const id = sendKey(ref)
     const identity = identityOf(release)
-    const label = `${seasonLabel(season)} · ${release.releaseGroup || season.title}`
-    const controller = new AbortController()
-    sendAborter = controller
+    const label = () =>
+      [!watched(ref.key) && season.title, seasonLabel(season), release.releaseGroup || season.title]
+        .filter((name, index, names) => name && names.indexOf(name) === index)
+        .join(' · ')
     sending = { ...ref, whole: payload.kind === 'whole' }
     prompt = null
     failures.delete(id)
@@ -1459,12 +1475,12 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const report = (message: string) => {
       failures.set(id, { identity, message, payload })
       changed()
-      if (!detailsOpen) ports.host.notify(`Could not send ${label}: ${message}`, 'error')
+      if (!watched(ref.key)) ports.host.notify(`Could not send ${label()}: ${message}`, 'error')
     }
     let submitted = false
     let expired = false
     try {
-      const plan = reviewed ?? (await review(ref, identity, payload, protocol, controller.signal))
+      const plan = reviewed ?? (await review(ref, identity, payload, protocol))
       if (!plan) return true
       submitted = true
       const outcome = await ports.review.sendDownload(plan.planId, protocol, {
@@ -1481,16 +1497,16 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         report(
           `${outcome.reason ?? `${where} was asked to start this download but did not confirm it.`} Check ${where} before retrying.`,
         )
-      } else ports.host.notify(`Sent ${label} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
+      } else
+        ports.host.notify(`Sent ${label()} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
     } catch (error) {
-      if (!controller.signal.aborted) report(errorMessage(error))
+      report(errorMessage(error))
     } finally {
-      if (sendAborter === controller) sendAborter = null
       sending = null
       changed()
       if (submitted) await ports.downloads.reload()
     }
-    return expired && !controller.signal.aborted ? run(ref, payload, protocol) : true
+    return expired ? run(ref, payload, protocol) : true
   }
 
   const review = async (
@@ -1498,7 +1514,6 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     identity: string,
     payload: SendPayload,
     protocol: DownloadProtocol,
-    signal: AbortSignal,
   ): Promise<ReviewedPlan | null> => {
     const preflight = await ports.review.preflightDownload(
       [
@@ -1512,15 +1527,17 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       ],
       'single',
       !freshlyObserved(ref),
-      signal,
     )
-    if (signal.aborted) return null
     const blocked = preflight.blocked.find(row => row.key === ref.key && row.release === ref.release)
     if (blocked) throw new Error(blocked.reason)
     if (!preflight.units.length) throw new Error('This release is already queued in the download client')
     const low = preflight.disk_space.some(check => check.sufficient === false)
     const unknown = preflight.disk_space.some(check => check.free_bytes === null)
     if (low || unknown) {
+      if (!watched(ref.key))
+        throw new Error(
+          `${low ? 'there is not enough free space' : 'the free space could not be checked'}. Download it again to confirm.`,
+        )
       prompt = {
         ...ref,
         id: ++promptSeq,
@@ -1642,7 +1659,19 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       case 'season':
         if (!command.open) return openSeasons.delete(command.key)
         openSeasons.add(command.key)
+        leftSeasons.delete(command.key)
         await load(command.key)
+        return true
+      case 'leave-season':
+        openSeasons.delete(command.key)
+        requests.get(command.key)?.controller.abort()
+        requests.delete(command.key)
+        requested.delete(command.key)
+        leftSeasons.add(command.key)
+        if (prompt?.key === command.key) {
+          prompt = null
+          changed()
+        }
         return true
       case 'pick': {
         const row = rowOf(command.ref)
@@ -1705,7 +1734,6 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     getSnapshot,
     dispatch,
     dispose() {
-      sendAborter?.abort()
       if (detailsOpen) closeDetails()
     },
   }

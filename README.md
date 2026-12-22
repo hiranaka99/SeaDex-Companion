@@ -109,6 +109,10 @@ You can switch between the two or restore at any time. An ignored season or cour
 
 ## Checking your library and downloads
 
+Use **Browse** to scan title cards and open **Details** for one title. Use **Compare** to work through several titles with release details and download controls beside your selection. All three views keep your filters and current page. Reloading returns you to the view you were using.
+
+Open a title’s **Details** and select **Add to plan** on an eligible release, or switch to **Upgrade plan** beside **Browse** and **Compare** and choose **Add all upgrades** to add everything matching your filters. The plan starts empty. Click a title to open its details, its poster to toggle all its shown upgrades, or a row to toggle one season or cour. Check **Needs attention** for release choices and unavailable sources. Your picks save automatically in this browser and survive a refresh. **Download selected** starts the batch. See [Planning upgrades](docs/user-guide.md#upgrade-plan).
+
 SeaDex Companion uses Sonarr's scheduled air time when counting missing episodes. If only the date is available, it uses that date. A new season appears on the first scan after an episode airs or Sonarr finds an episode file.
 
 - **SABnzbd** uses binary units for download sizes, speeds and free space. SeaDex Companion accounts for those units when showing progress and checking whether a download will fit.
@@ -168,4 +172,6 @@ Reports never include addresses, user names, API keys, passwords, webhook URLs, 
 
 ## Screenshots
 
-<img width="49%" alt="Anime details showing current files and recommended SeaDex releases" src="docs/screenshots/release-details.png" /> <img width="49%" alt="Bulk download review showing selected season upgrades, download size, and available disk space" src="docs/screenshots/bulk-download-review.png" />
+<img width="100%" alt="Compare view showing the seasons of one anime beside the releases SeaDex lists for the selected season" src="docs/screenshots/compare.png" />
+
+<img width="49%" alt="Anime details showing current files and recommended SeaDex releases" src="docs/screenshots/release-details.png" /> <img width="49%" alt="Upgrade plan showing selected releases, download size and remaining disk space" src="docs/screenshots/bulk-download-review.png" />

@@ -31,10 +31,12 @@ export function DiskLine({
   check,
   showNeeds = true,
   showReason = true,
+  showRemaining = false,
 }: {
   check: DiskSpaceCheck
   showNeeds?: boolean
   showReason?: boolean
+  showRemaining?: boolean
 }) {
   return (
     <li className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0">
@@ -47,6 +49,12 @@ export function DiskLine({
           <DiskStatus check={check} />
         </span>
       </span>
+      {showRemaining && check.free_bytes !== null && !check.unknown_units && (
+        <span className="text-xs font-semibold tabular-nums text-ink">
+          {formatBytes(Math.abs(check.free_bytes - check.required_bytes)) || '0 B'}
+          {check.free_bytes >= check.required_bytes ? ' free after download' : ' short'}
+        </span>
+      )}
       {showReason && check.reason && <span className="text-xs text-muted-dim">{check.reason}</span>}
     </li>
   )

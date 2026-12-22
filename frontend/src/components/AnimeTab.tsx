@@ -13,13 +13,15 @@ import {
   Fragment,
 } from 'react'
 import { type ResultItem, type Config, type Status, type GroupedCard, type LibraryFilterRequest } from '../types'
-import { groupResults, formatBytes } from '../utils'
+import { groupResults, formatBytes, scrollBackTo } from '../utils'
 import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../library-view'
 import { STATUS_LABEL } from '../../../shared/season-status'
 
 import { displayDateTime, displayTimeAgo } from '../datetime'
 import Card from './Card'
-import { BulkCancelDialog, BulkDownloadDialog } from '../deferred-parts'
+import PlanTitleDetails from './PlanTitleDetails'
+import { ComparisonTitles, LibraryViewToggle, planWasOpen, rememberPlanOpen, useLibraryView } from './LibraryView'
+import { BulkCancelDialog, UpgradePlan } from '../deferred-parts'
 import { preloadOnIntent } from '../deferred'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icons'
@@ -28,6 +30,10 @@ import type * as api from '../api'
 import { buttonBase, buttonPrimary, control, cx } from '../styles'
 import { useLibraryMotion } from '../useLibraryMotion'
 import { useBulkSession } from '../useBulkSession'
+import { PlanContext } from '../PlanContext'
+import { browserSendRoutes } from '../send-routes'
+import { outdatedPicks } from '../upgrade-plan'
+import { preferencesAreDefault } from '../../../shared/settings'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
 import { groupReleaseChanges } from '../release-changes'
 import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
@@ -38,6 +44,7 @@ import type { ChangeResults } from '../results-edits'
 import { ResultsEditsContext, useLibraryResultsEdits, useResultsEditsOf } from '../useResultsEdits'
 
 interface Props {
+  username: string
   active: boolean
   openResultKey: string | null
   onResultOpened: () => void
@@ -220,6 +227,7 @@ function StatusGuideList() {
 }
 
 function AnimeTab({
+  username,
   active,
   openResultKey,
   onResultOpened,
@@ -242,9 +250,22 @@ function AnimeTab({
   const shownSearch = useDeferredValue(search)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
   const [page, setPage] = useState(0)
+  const libraryViewMode = useLibraryView()
+  const comparing = libraryViewMode.mode === 'compare'
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
-  const { session: bulkSession, view: bulk } = useBulkSession(active)
+  const sectionRef = useRef<HTMLElement>(null)
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const comparisonRef = useRef<HTMLDivElement>(null)
+  const { session: bulkSession, view: bulk } = useBulkSession(active, username)
+  const [resumingPlan, setResumingPlan] = useState(planWasOpen)
+  const planOpen = bulk.reviewing === 'start'
+  const planning = planOpen || resumingPlan
+  const leavePlan = () => {
+    setResumingPlan(false)
+    if (planOpen) bulkSession.close()
+  }
   const toast = useToast()
   const edits = useLibraryResultsEdits({
     changeResults: onChangeResults,
@@ -263,6 +284,7 @@ function AnimeTab({
 
   useEffect(() => {
     if (!filterRequest) return
+    leavePlan()
     resetFilters()
     update('statusFilter', filterRequest.statusFilter)
   }, [filterRequest])
@@ -270,6 +292,7 @@ function AnimeTab({
   const allGroups = useMemo(() => groupResults(results), [results])
   useEffect(() => {
     if (!openResultKey) return
+    leavePlan()
     const group = allGroups.find(group => group.seasons.some(season => season.key === openResultKey))
     if (group) {
       resetFilters()
@@ -315,6 +338,8 @@ function AnimeTab({
     () => groups.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE),
     [groups, currentPage],
   )
+  const requested = groups[requestedIndex]
+  const selected = requested ?? visibleGroups.find(group => group.key === selectedKey) ?? visibleGroups[0]
   const statusTotals = useMemo(
     () =>
       groups.reduce<Record<string, number>>((acc, group) => {
@@ -331,10 +356,13 @@ function AnimeTab({
   const shownReviews = useMemo(() => groups.filter(group => group.titleStatus.kind === 'review').length, [groups])
   const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(cardKey)), [visibleGroups])
-  useLibraryMotion(gridRef, motionRevision, active && !loading)
+  useLibraryMotion(gridRef, motionRevision, active && !loading && !planning && !comparing)
   useLayoutEffect(() => {
-    if (requestedIndex >= 0) setPage(Math.floor(requestedIndex / PAGE_SIZE))
-  }, [requestedIndex])
+    if (requested) {
+      setPage(Math.floor(requestedIndex / PAGE_SIZE))
+      setSelectedKey(requested.key)
+    }
+  }, [requested, requestedIndex])
   useEffect(() => {
     setPage(value => Math.min(value, pageCount - 1))
   }, [pageCount])
@@ -379,15 +407,56 @@ function AnimeTab({
     showEpisodes ? 'Episodes missing' : '',
     showUnseen ? 'Unseen changes' : '',
   ].filter(Boolean)
-  const openBulkReview = (action: 'start' | 'cancel') =>
-    bulkSession.open(action, {
+  const description = activeFilters.join(' · ') || 'Current library results'
+  const snapshot = useMemo(
+    () => ({
       filtered: groups.flatMap(group => group.seasons),
       all: [...results],
       counts: { filtered: groups.length, all: allGroups.length },
-      description: activeFilters.join(' · ') || 'Current library results',
-    })
+      description,
+    }),
+    [groups, results, allGroups.length, description],
+  )
+  useEffect(() => bulkSession.refresh(snapshot), [bulkSession, snapshot])
+  useEffect(() => {
+    if (!resumingPlan || loading || !active) return
+    setResumingPlan(false)
+    if (results.length && !openResultKey) bulkSession.open('start', snapshot, plannedCount)
+  }, [resumingPlan, loading, active])
+  useEffect(() => {
+    if (!resumingPlan) rememberPlanOpen(planOpen)
+  }, [resumingPlan, planOpen])
   const bulkLocked = scanStatus.running || bulk.locked
+  const toolbarSticky = !scanNoticeVisible && !bulk.operationShown
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current
+    if (!toolbar || !toolbarSticky) return
+    const measure = () =>
+      sectionRef.current?.style.setProperty('--library-tools-height', `${Math.ceil(toolbar.offsetHeight)}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(toolbar)
+    return () => {
+      observer.disconnect()
+      sectionRef.current?.style.removeProperty('--library-tools-height')
+    }
+  }, [toolbarSticky, planning])
+  const routes = useMemo(() => browserSendRoutes(config), [config])
+  const preferTarget = Boolean(config?.release_preferences && !preferencesAreDefault(config.release_preferences))
+  const plan = useMemo(
+    () => ({ saved: bulk.saved, save: bulkSession.save, locked: bulk.locked }),
+    [bulk.saved, bulkSession, bulk.locked],
+  )
+  const plannedCount = loading ? 0 : bulk.saved.size - outdatedPicks(bulk.saved, results).length
+  const [planTitle, setPlanTitle] = useState<string | null>(null)
+  const planGroup = active && planOpen ? allGroups.find(group => group.key === planTitle) : undefined
+  if (planTitle !== null && !planGroup) setPlanTitle(null)
+  const openPlanTitle = (key: string) => {
+    if (allGroups.some(group => group.key === key)) setPlanTitle(key)
+    else toast.show('This title is no longer in the current library', 'info')
+  }
   const dialogFailed = (what: string) => () => {
+    leavePlan()
     bulkSession.close()
     toast.show(`${what} could not be shown. Your downloads are unchanged; try opening it again.`, 'error')
   }
@@ -411,10 +480,27 @@ function AnimeTab({
   )
 
   const content = (
-    <section>
-      <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-4 max-[600px]:mb-4 max-[600px]:gap-3">
-        <div>
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Anime library</h1>
+    <section ref={sectionRef}>
+      <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-4 max-[600px]:mb-2 max-[600px]:items-center max-[600px]:gap-2">
+        <div className="min-w-0 max-[600px]:contents">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-[600px]:contents">
+            <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:min-h-11 max-[600px]:leading-11 max-[600px]:text-2xl max-[380px]:text-xl">
+              Anime library
+            </h1>
+            <LibraryViewToggle
+              mode={planning ? 'plan' : libraryViewMode.mode}
+              savedCount={plannedCount}
+              planDisabled={!planning && loading}
+              choose={next => {
+                if (next === 'plan') {
+                  if (!planning) bulkSession.open('start', snapshot, plannedCount)
+                  return
+                }
+                leavePlan()
+                libraryViewMode.choose(next)
+              }}
+            />
+          </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted max-[600px]:hidden">
             <span className="inline-flex items-center gap-1.5" title={lastRun ? displayDateTime(lastRun) : undefined}>
               <Icon name="clock" size={15} />
@@ -432,52 +518,40 @@ function AnimeTab({
             )}
           </div>
         </div>
-        <div className="library-actions flex flex-wrap items-center gap-2 max-[600px]:w-full">
-          <button
-            type="button"
-            className={cx(
-              buttonBase,
-              'library-action justify-center wrap-anywhere max-[600px]:text-xs',
-              hasUpgrades ? 'border-line bg-panel text-ink hover:bg-panel-raised' : 'library-action-emphasis',
-            )}
-            onClick={onScan}
-            disabled={!connected || bulkLocked}
-          >
-            {scanStatus.running ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
-            ) : (
-              <Icon name="play" size={17} />
-            )}
-            <span>{scanStatus.running ? 'Scanning…' : 'Scan library'}</span>
-          </button>
-          <button
-            type="button"
-            className={cx(
-              buttonBase,
-              'library-action justify-center wrap-anywhere max-[600px]:text-xs',
-              hasUpgrades ? 'library-action-emphasis' : 'border-line bg-panel text-ink hover:bg-panel-raised',
-            )}
-            onClick={() => openBulkReview('start')}
-            {...preloadOnIntent(BulkDownloadDialog.preload)}
-            disabled={bulkLocked || !hasUpgrades}
-          >
-            <Icon name="download" size={17} />
-            <span>Bulk download</span>
-          </button>
-          {hasCancelable && (
+        {!planning && (
+          <div className="library-actions flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="library-cancel-downloads touch-target inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-muted transition-colors hover:bg-bad/10 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50"
-              title="Review and cancel downloads that have not finished"
-              onClick={() => openBulkReview('cancel')}
-              {...preloadOnIntent(BulkCancelDialog.preload)}
-              disabled={bulkLocked}
+              className={cx(
+                buttonBase,
+                'library-action justify-center wrap-anywhere max-[600px]:text-xs',
+                hasUpgrades ? 'border-line bg-panel text-ink hover:bg-panel-raised' : 'library-action-emphasis',
+              )}
+              onClick={onScan}
+              disabled={!connected || bulkLocked}
             >
-              <Icon name="trash" size={17} />
-              <span className="max-[600px]:sr-only">Cancel downloads</span>
+              {scanStatus.running ? (
+                <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
+              ) : (
+                <Icon name="play" size={17} className="max-[380px]:hidden" />
+              )}
+              <span>{scanStatus.running ? 'Scanning…' : 'Scan library'}</span>
             </button>
-          )}
-        </div>
+            {hasCancelable && (
+              <button
+                type="button"
+                className="library-cancel-downloads touch-target inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-muted transition-colors hover:bg-bad/10 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50"
+                title="Review and cancel downloads that have not finished"
+                onClick={() => bulkSession.open('cancel', snapshot)}
+                {...preloadOnIntent(BulkCancelDialog.preload)}
+                disabled={bulkLocked}
+              >
+                <Icon name="trash" size={17} />
+                <span className="max-[600px]:sr-only">Cancel downloads</span>
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {loadError && (
@@ -505,449 +579,487 @@ function AnimeTab({
         </div>
       )}
 
-      <div
-        className={cx(
-          'library-toolbar library-toolbar-refined z-20 mb-5 max-[600px]:mb-3 rounded-2xl border border-line',
-          scanNoticeVisible || bulk.operationShown ? 'relative' : 'sticky top-0',
-        )}
-      >
-        <div className="toolbar-controls flex flex-wrap items-center gap-2.5">
-          <label className="toolbar-search relative min-w-0 flex-1 max-[600px]:basis-full">
-            <span className="sr-only">Search anime</span>
-            <Icon
-              name="search"
-              size={17}
-              className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-dim"
-            />
-            <input
-              type="search"
-              className={cx(control, 'w-full pl-10')}
-              placeholder="Search titles and release groups"
-              value={search}
-              onChange={event => update('search', event.target.value)}
-            />
-          </label>
-          <select
-            aria-label="Filter by status"
-            className={cx(control, 'hidden min-w-0 flex-1 cursor-pointer max-[600px]:block')}
-            value={statusFilter}
-            onChange={event => update('statusFilter', event.target.value as LibraryStatusFilter)}
-          >
-            {statusFilters.map(filter => (
-              <option key={filter.value} value={filter.value}>
-                {filter.label} ({loadingCount(statusCounts[filter.value])})
-              </option>
-            ))}
-          </select>
-          {episodesToggle('max-[600px]:hidden')}
-          <button
-            ref={unseenFilterRef}
-            type="button"
-            className={cx(
-              toggleChip(showUnseen),
-              'max-[600px]:border max-[600px]:border-line max-[600px]:bg-panel max-[600px]:px-3 max-[600px]:py-2.5',
-            )}
-            aria-label={`Unseen changes (${unseenTitles.length} ${unseenTitles.length === 1 ? 'title' : 'titles'})`}
-            aria-pressed={showUnseen}
-            onClick={() => update('unseen', !showUnseen)}
-          >
-            <Icon name="clock" size={15} className="shrink-0 text-accent-bright" />
-            <span className="min-[601px]:hidden">Unseen</span>
-            <span className="max-[600px]:hidden">Unseen changes</span>
-            <span className="toolbar-status-count text-xs tabular-nums text-muted">
-              {loadingCount(unseenTitles.length)}
-            </span>
-          </button>
-          <Popover
-            label={<span className="max-[600px]:sr-only">Source &amp; sort</span>}
-            icon="filter"
-            badge={activeOptions.length}
-            className="toolbar-view shrink-0"
-            triggerClassName="max-[600px]:min-h-11 max-[600px]:min-w-11 max-[600px]:gap-1 max-[600px]:px-2.5"
-          >
-            <div className="grid gap-3">
-              <label className="grid gap-1.5 text-xs font-semibold text-muted">
-                Source
-                <select
-                  aria-label="Source"
-                  className={cx(control, 'w-full cursor-pointer')}
-                  value={arr}
-                  onChange={event => update('source', event.target.value)}
-                >
-                  <option value="">All sources</option>
-                  {sources.map(source => (
-                    <option key={source} value={source}>
-                      {source}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1.5 text-xs font-semibold text-muted">
-                Sort by
-                <select
-                  aria-label="Sort library"
-                  className={cx(control, 'w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60')}
-                  value={showUnseen ? 'changed' : sort}
-                  disabled={showUnseen}
-                  onChange={event => update('sort', event.target.value as LibrarySort)}
-                >
-                  {(Object.keys(SORT_LABEL) as LibrarySort[]).map(value => (
-                    <option key={value} value={value}>
-                      {SORT_LABEL[value]}
-                    </option>
-                  ))}
-                </select>
-                {showUnseen && (
-                  <span className="font-normal text-muted-dim">Latest change first while Unseen changes is on</span>
-                )}
-              </label>
-              <label className="touch-target flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm text-ink min-[601px]:hidden">
-                <input
-                  type="checkbox"
-                  className="size-4 cursor-pointer accent-accent"
-                  checked={showEpisodes}
-                  onChange={event => update('episodes', event.target.checked)}
-                />
-                <span className="flex-1">Only titles with missing episodes</span>
-                <span className="text-xs tabular-nums text-muted">{loadingCount(episodeCount)}</span>
-              </label>
-              <details className="library-status-guide-inline border-t border-line pt-2 min-[601px]:hidden">
-                <summary className="touch-target cursor-pointer py-1 text-xs font-semibold text-accent-bright">
-                  What the statuses mean
-                </summary>
-                <div className="pt-2">
-                  <StatusGuideList />
-                </div>
-              </details>
-            </div>
-          </Popover>
+      {resumingPlan && <SkeletonCards />}
+      {!planning && (
+        <>
           <div
-            className="toolbar-status-row hidden basis-full flex-wrap items-center gap-1 min-[601px]:flex"
-            role="group"
-            aria-label="Filter by status"
+            ref={toolbarRef}
+            className={cx(
+              'library-toolbar library-toolbar-refined z-20 mb-5 max-[600px]:mb-2 rounded-2xl border border-line',
+              toolbarSticky ? 'sticky top-0' : 'relative',
+            )}
           >
-            {statusFilters.map(filter => (
-              <button
-                key={filter.value || 'all'}
-                type="button"
-                className={toggleChip(statusFilter === filter.value)}
-                aria-pressed={statusFilter === filter.value}
-                onClick={() => update('statusFilter', filter.value)}
+            <div className="toolbar-controls flex flex-wrap items-center gap-2.5">
+              <label className="toolbar-search relative min-w-0 flex-1 max-[600px]:basis-full">
+                <span className="sr-only">Search anime</span>
+                <Icon
+                  name="search"
+                  size={17}
+                  className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-dim"
+                />
+                <input
+                  type="search"
+                  className={cx(control, 'w-full pl-10')}
+                  placeholder="Search titles and release groups"
+                  value={search}
+                  onChange={event => update('search', event.target.value)}
+                />
+              </label>
+              <select
+                aria-label="Filter by status"
+                className={cx(control, 'hidden min-w-0 flex-1 cursor-pointer max-[600px]:block')}
+                value={statusFilter}
+                onChange={event => update('statusFilter', event.target.value as LibraryStatusFilter)}
               >
-                <Icon name={filter.icon} size={15} className={cx('shrink-0', filter.tone)} />
-                <span>{filter.label}</span>
+                {statusFilters.map(filter => (
+                  <option key={filter.value} value={filter.value}>
+                    {filter.label} ({loadingCount(statusCounts[filter.value])})
+                  </option>
+                ))}
+              </select>
+              {episodesToggle('max-[600px]:hidden')}
+              <button
+                ref={unseenFilterRef}
+                type="button"
+                className={cx(
+                  toggleChip(showUnseen),
+                  'max-[600px]:border max-[600px]:border-line max-[600px]:bg-panel max-[600px]:px-3 max-[600px]:py-2.5',
+                )}
+                aria-label={`Unseen changes (${unseenTitles.length} ${unseenTitles.length === 1 ? 'title' : 'titles'})`}
+                aria-pressed={showUnseen}
+                onClick={() => update('unseen', !showUnseen)}
+              >
+                <Icon name="clock" size={15} className="shrink-0 text-accent-bright" />
+                <span className="min-[601px]:hidden">Unseen</span>
+                <span className="max-[600px]:hidden">Unseen changes</span>
                 <span className="toolbar-status-count text-xs tabular-nums text-muted">
-                  {loadingCount(statusCounts[filter.value])}
+                  {loadingCount(unseenTitles.length)}
                 </span>
               </button>
-            ))}
-            <div className="ml-auto flex items-center gap-1">
-              {activeFilters.length > 0 && (
+              <Popover
+                label={<span className="max-[600px]:sr-only">Source &amp; sort</span>}
+                icon="filter"
+                badge={activeOptions.length}
+                className="toolbar-view shrink-0"
+                triggerClassName="max-[600px]:min-h-11 max-[600px]:min-w-11 max-[600px]:gap-1 max-[600px]:px-2.5"
+              >
+                <div className="grid gap-3">
+                  <label className="grid gap-1.5 text-xs font-semibold text-muted">
+                    Source
+                    <select
+                      aria-label="Source"
+                      className={cx(control, 'w-full cursor-pointer')}
+                      value={arr}
+                      onChange={event => update('source', event.target.value)}
+                    >
+                      <option value="">All sources</option>
+                      {sources.map(source => (
+                        <option key={source} value={source}>
+                          {source}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-1.5 text-xs font-semibold text-muted">
+                    Sort by
+                    <select
+                      aria-label="Sort library"
+                      className={cx(control, 'w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60')}
+                      value={showUnseen ? 'changed' : sort}
+                      disabled={showUnseen}
+                      onChange={event => update('sort', event.target.value as LibrarySort)}
+                    >
+                      {(Object.keys(SORT_LABEL) as LibrarySort[]).map(value => (
+                        <option key={value} value={value}>
+                          {SORT_LABEL[value]}
+                        </option>
+                      ))}
+                    </select>
+                    {showUnseen && (
+                      <span className="font-normal text-muted-dim">Latest change first while Unseen changes is on</span>
+                    )}
+                  </label>
+                  <label className="touch-target flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm text-ink min-[601px]:hidden">
+                    <input
+                      type="checkbox"
+                      className="size-4 cursor-pointer accent-accent"
+                      checked={showEpisodes}
+                      onChange={event => update('episodes', event.target.checked)}
+                    />
+                    <span className="flex-1">Only titles with missing episodes</span>
+                    <span className="text-xs tabular-nums text-muted">{loadingCount(episodeCount)}</span>
+                  </label>
+                  <details className="library-status-guide-inline border-t border-line pt-2 min-[601px]:hidden">
+                    <summary className="touch-target cursor-pointer py-1 text-xs font-semibold text-accent-bright">
+                      What the statuses mean
+                    </summary>
+                    <div className="pt-2">
+                      <StatusGuideList />
+                    </div>
+                  </details>
+                </div>
+              </Popover>
+              <div
+                className="toolbar-status-row hidden basis-full flex-wrap items-center gap-1 min-[601px]:flex"
+                role="group"
+                aria-label="Filter by status"
+              >
+                {statusFilters.map(filter => (
+                  <button
+                    key={filter.value || 'all'}
+                    type="button"
+                    className={toggleChip(statusFilter === filter.value)}
+                    aria-pressed={statusFilter === filter.value}
+                    onClick={() => update('statusFilter', filter.value)}
+                  >
+                    <Icon name={filter.icon} size={15} className={cx('shrink-0', filter.tone)} />
+                    <span>{filter.label}</span>
+                    <span className="toolbar-status-count text-xs tabular-nums text-muted">
+                      {loadingCount(statusCounts[filter.value])}
+                    </span>
+                  </button>
+                ))}
+                <div className="ml-auto flex items-center gap-1">
+                  {activeFilters.length > 0 && (
+                    <button
+                      type="button"
+                      className="touch-target cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10"
+                      onClick={resetFilters}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                  <Popover
+                    label={<span className="sr-only">What the statuses mean</span>}
+                    icon="info"
+                    className="toolbar-guide"
+                    triggerClassName="border-transparent bg-transparent px-2.5 py-2 text-xs text-muted hover:bg-panel"
+                    chevron={false}
+                    panelClassName="w-[min(24rem,calc(100vw-2rem))] p-4"
+                  >
+                    <h2 className="mt-0 mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
+                    <StatusGuideList />
+                  </Popover>
+                </div>
+              </div>
+            </div>
+            {showUnseen && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
+                <span className="min-w-0 flex-1 basis-48 text-xs text-muted">
+                  Latest changes first · stays unseen until reviewed
+                </span>
+                {unseenTitles.length > 0 && (
+                  <button
+                    type="button"
+                    className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
+                    title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
+                    disabled={markingReviewed || loading}
+                    onClick={() =>
+                      void edits.send({
+                        type: 'mark-reviewed',
+                        ids: unseenTitles.flatMap(({ group }) =>
+                          groupReleaseChanges(group).map(({ change }) => change.id),
+                        ),
+                      })
+                    }
+                  >
+                    {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
+                  </button>
+                )}
+              </div>
+            )}
+            {statusFilter === 'upgrade' && (
+              <p className="mt-2 mb-0 text-xs text-muted">Includes partially covered titles with available upgrades.</p>
+            )}
+            <p className="sr-only" role="status" aria-atomic="true">
+              {groups.length} matching titles{activeFilters.length ? ` · ${activeFilters.join(' · ')}` : ''}
+            </p>
+            {activeFilters.length > 0 && (
+              <div
+                className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 text-xs text-muted min-[601px]:hidden"
+                aria-label="Active library filters"
+              >
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  {[
+                    shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
+                    ...activeOptions,
+                    showEpisodes ? 'Episodes missing' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Filtered'}
+                </span>
                 <button
                   type="button"
-                  className="touch-target cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10"
+                  className="touch-target cursor-pointer rounded-md px-2 py-1 font-semibold text-accent-bright hover:underline"
                   onClick={resetFilters}
                 >
                   Clear filters
                 </button>
-              )}
-              <Popover
-                label={<span className="sr-only">What the statuses mean</span>}
-                icon="info"
-                className="toolbar-guide"
-                triggerClassName="border-transparent bg-transparent px-2.5 py-2 text-xs text-muted hover:bg-panel"
-                chevron={false}
-                panelClassName="w-[min(24rem,calc(100vw-2rem))] p-4"
-              >
-                <h2 className="mt-0 mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
-                <StatusGuideList />
-              </Popover>
-            </div>
-          </div>
-        </div>
-        {showUnseen && (
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
-            <span className="min-w-0 flex-1 basis-48 text-xs text-muted">
-              Latest changes first · stays unseen until reviewed
-            </span>
-            {unseenTitles.length > 0 && (
-              <button
-                type="button"
-                className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
-                title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
-                disabled={markingReviewed || loading}
-                onClick={() =>
-                  void edits.send({
-                    type: 'mark-reviewed',
-                    ids: unseenTitles.flatMap(({ group }) => groupReleaseChanges(group).map(({ change }) => change.id)),
-                  })
-                }
-              >
-                {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
-              </button>
+              </div>
             )}
           </div>
-        )}
-        {statusFilter === 'upgrade' && (
-          <p className="mt-2 mb-0 text-xs text-muted">Includes partially covered titles with available upgrades.</p>
-        )}
-        <p className="sr-only" role="status" aria-atomic="true">
-          {groups.length} matching titles{activeFilters.length ? ` · ${activeFilters.join(' · ')}` : ''}
-        </p>
-        {activeFilters.length > 0 && (
-          <div
-            className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 text-xs text-muted min-[601px]:hidden"
-            aria-label="Active library filters"
-          >
-            <span className="min-w-0 flex-1 wrap-anywhere">
-              {[
-                shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
-                ...activeOptions,
-                showEpisodes ? 'Episodes missing' : '',
-              ]
-                .filter(Boolean)
-                .join(' · ') || 'Filtered'}
-            </span>
-            <button
-              type="button"
-              className="touch-target cursor-pointer rounded-md px-2 py-1 font-semibold text-accent-bright hover:underline"
-              onClick={resetFilters}
-            >
-              Clear filters
-            </button>
-          </div>
-        )}
-      </div>
 
-      {!loading && results.length > 0 && scanStatus.settings_changed && !scanStatus.running && (
-        <div
-          className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-sm text-ink"
-          role="status"
-        >
-          <Icon name="info" size={18} className="shrink-0 text-warn" />
-          <span className="min-w-0 flex-1 basis-56">
-            Library scope or release preferences changed since the last scan. These results still reflect the earlier
-            settings.
-          </span>
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-warn/35 bg-warn/10 text-ink hover:bg-warn/18')}
-            onClick={onScan}
-            disabled={!connected || bulkLocked}
-          >
-            <Icon name="play" size={16} />
-            Scan library
-          </button>
-        </div>
-      )}
-      {!loading && results.length > 0 && (
-        <div className="library-summary" aria-label="Library summary">
-          {shownUpgrades > 0 ? (
-            <p className="library-summary-facts">
-              <span>
-                <strong>{shownUpgrades}</strong> {shownUpgrades === 1 ? 'title' : 'titles'} can be upgraded
-              </span>
-              {downloadEstimate.bytes > 0 && (
-                <span
-                  title={
-                    downloadEstimate.unknown
-                      ? `${downloadEstimate.unknown} ${downloadEstimate.unknown === 1 ? 'download has' : 'downloads have'} no known size and ${downloadEstimate.unknown === 1 ? 'is' : 'are'} not counted`
-                      : 'The default release of every upgrade shown, each torrent counted once'
-                  }
-                >
-                  <strong>
-                    {downloadEstimate.unknown ? '≥' : '≈'}
-                    {formatBytes(downloadEstimate.bytes)}
-                  </strong>{' '}
-                  to download
-                </span>
-              )}
-              {totalDelta === null ? (
-                <span>Library size change unknown</span>
-              ) : (
-                totalDelta !== 0 && (
-                  <span title="How much the library grows once the upgrades replace your current files">
-                    library {totalDelta > 0 ? 'grows' : 'shrinks'} by{' '}
-                    <strong>
-                      {totalDelta > 0 ? '+' : '−'}
-                      {formatBytes(Math.abs(totalDelta))}
-                    </strong>
-                  </span>
-                )
-              )}
-              {freeBytes !== null && (
-                <span
-                  className={cx('inline-flex items-baseline gap-1', spaceShort && 'library-summary-warn')}
-                  title={knownSpace
-                    .map(location => `${location.label}: ${formatBytes(location.free_bytes!) || '0 B'} free`)
-                    .join('\n')}
-                >
-                  <Icon name="hard-drive" size={14} className="self-center" />
-                  <strong>{formatBytes(freeBytes) || '0 B'}</strong> free
-                  {spaceShort && <span> · not enough for every upgrade</span>}
-                </span>
-              )}
-            </p>
-          ) : (
-            <p className="library-summary-facts">
-              <span>No upgrades available</span>
-            </p>
-          )}
-          {shownReviews > 0 && (
-            <p className="library-summary-review">
-              <Icon name={STATUS_PRESENTATION.review.icon} size={14} className="self-center text-warn" />
-              <span>
-                <strong>{shownReviews}</strong> {shownReviews === 1 ? 'match needs' : 'matches need'} review
-              </span>
-            </p>
-          )}
-          <span className="library-summary-count">{groups.length} shown</span>
-          <span
-            className="library-scan-freshness min-[601px]:hidden"
-            title={lastRun ? displayDateTime(lastRun) : undefined}
-          >
-            {lastScanLabel}
-            {autoCheckLabel !== null && ` · next in ~${autoCheckLabel}`}
-          </span>
-        </div>
-      )}
-      {(loading || (scanStatus.running && results.length === 0)) && <SkeletonCards />}
-      {!loading && results.length > 0 && groups.length > 0 && (
-        <div ref={resultsRef} className="library-results" tabIndex={-1} role="region" aria-label="Library results">
-          {pageCount > 1 && (
-            <nav
-              className="mb-4 flex flex-wrap items-center justify-between gap-2 max-[600px]:justify-end"
-              aria-label="Library pages"
+          {!loading && results.length > 0 && scanStatus.settings_changed && !scanStatus.running && (
+            <div
+              className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-sm text-ink"
+              role="status"
             >
-              <span className="text-xs text-muted max-[600px]:hidden" role="status">
-                {(currentPage * PAGE_SIZE + 1).toLocaleString()}–
-                {Math.min((currentPage + 1) * PAGE_SIZE, groups.length).toLocaleString()} of{' '}
-                {groups.length.toLocaleString()} titles
+              <Icon name="info" size={18} className="shrink-0 text-warn" />
+              <span className="min-w-0 flex-1 basis-56">
+                Library scope or release preferences changed since the last scan. These results still reflect the
+                earlier settings.
               </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className={cx(buttonBase, 'touch-target border-line bg-panel text-xs text-ink')}
-                  disabled={currentPage === 0}
-                  onClick={() => changePage(currentPage - 1)}
+              <button
+                type="button"
+                className={cx(buttonBase, 'border-warn/35 bg-warn/10 text-ink hover:bg-warn/18')}
+                onClick={onScan}
+                disabled={!connected || bulkLocked}
+              >
+                <Icon name="play" size={16} />
+                Scan library
+              </button>
+            </div>
+          )}
+          {!loading && results.length > 0 && (
+            <div className="library-summary" aria-label="Library summary">
+              {shownUpgrades > 0 ? (
+                <p className="library-summary-facts">
+                  <span>
+                    <strong>{shownUpgrades}</strong> {shownUpgrades === 1 ? 'title' : 'titles'} can be upgraded
+                  </span>
+                  {downloadEstimate.bytes > 0 && (
+                    <span
+                      title={
+                        downloadEstimate.unknown
+                          ? `${downloadEstimate.unknown} ${downloadEstimate.unknown === 1 ? 'download has' : 'downloads have'} no known size and ${downloadEstimate.unknown === 1 ? 'is' : 'are'} not counted`
+                          : 'The default release of every upgrade shown, each torrent counted once'
+                      }
+                    >
+                      <strong>
+                        {downloadEstimate.unknown ? '≥' : '≈'}
+                        {formatBytes(downloadEstimate.bytes)}
+                      </strong>{' '}
+                      to download
+                    </span>
+                  )}
+                  {totalDelta === null ? (
+                    <span>Library size change unknown</span>
+                  ) : (
+                    totalDelta !== 0 && (
+                      <span title="How much the library grows once the upgrades replace your current files">
+                        library {totalDelta > 0 ? 'grows' : 'shrinks'} by{' '}
+                        <strong>
+                          {totalDelta > 0 ? '+' : '−'}
+                          {formatBytes(Math.abs(totalDelta))}
+                        </strong>
+                      </span>
+                    )
+                  )}
+                  {freeBytes !== null && (
+                    <span
+                      className={cx('inline-flex items-baseline gap-1', spaceShort && 'library-summary-warn')}
+                      title={knownSpace
+                        .map(location => `${location.label}: ${formatBytes(location.free_bytes!) || '0 B'} free`)
+                        .join('\n')}
+                    >
+                      <Icon name="hard-drive" size={14} className="self-center" />
+                      <strong>{formatBytes(freeBytes) || '0 B'}</strong> free
+                      {spaceShort && <span> · not enough for every upgrade</span>}
+                    </span>
+                  )}
+                </p>
+              ) : (
+                <p className="library-summary-facts">
+                  <span>No upgrades available</span>
+                </p>
+              )}
+              {shownReviews > 0 && (
+                <p className="library-summary-review">
+                  <Icon name={STATUS_PRESENTATION.review.icon} size={14} className="self-center text-warn" />
+                  <span>
+                    <strong>{shownReviews}</strong> {shownReviews === 1 ? 'match needs' : 'matches need'} review
+                  </span>
+                </p>
+              )}
+              <span className="library-summary-count">{groups.length} shown</span>
+              <span
+                className="library-scan-freshness min-[601px]:hidden"
+                title={lastRun ? displayDateTime(lastRun) : undefined}
+              >
+                {lastScanLabel}
+                {autoCheckLabel !== null && ` · next in ~${autoCheckLabel}`}
+              </span>
+            </div>
+          )}
+          {(loading || (scanStatus.running && results.length === 0)) && <SkeletonCards />}
+          {!loading && results.length > 0 && groups.length > 0 && (
+            <div ref={resultsRef} className="library-results" tabIndex={-1} role="region" aria-label="Library results">
+              {pageCount > 1 && (
+                <nav
+                  className="mb-4 flex flex-wrap items-center justify-between gap-2 max-[600px]:mb-2 max-[600px]:justify-end"
+                  aria-label="Library pages"
                 >
-                  <Icon name="chevron-left" size={15} />
-                  <span className="max-[600px]:sr-only">Previous</span>
-                </button>
-                <select
-                  className={cx(control, 'text-xs')}
-                  aria-label="Library page"
-                  value={currentPage}
-                  onChange={event => changePage(Number(event.target.value))}
+                  <span className="text-xs text-muted max-[600px]:hidden" role="status">
+                    {(currentPage * PAGE_SIZE + 1).toLocaleString()}–
+                    {Math.min((currentPage + 1) * PAGE_SIZE, groups.length).toLocaleString()} of{' '}
+                    {groups.length.toLocaleString()} titles
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className={cx(buttonBase, 'touch-target border-line bg-panel text-xs text-ink')}
+                      disabled={currentPage === 0}
+                      onClick={() => changePage(currentPage - 1)}
+                    >
+                      <Icon name="chevron-left" size={15} />
+                      <span className="max-[600px]:sr-only">Previous</span>
+                    </button>
+                    <select
+                      className={cx(control, 'text-xs')}
+                      aria-label="Library page"
+                      value={currentPage}
+                      onChange={event => changePage(Number(event.target.value))}
+                    >
+                      {Array.from({ length: pageCount }, (_, index) => (
+                        <option key={index} value={index}>
+                          Page {index + 1} of {pageCount}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={cx(buttonBase, 'touch-target border-line bg-panel text-xs text-ink')}
+                      disabled={currentPage >= pageCount - 1}
+                      onClick={() => changePage(currentPage + 1)}
+                    >
+                      <span className="max-[600px]:sr-only">Next</span>
+                      <Icon name="chevron-right" size={15} />
+                    </button>
+                  </div>
+                </nav>
+              )}
+              {comparing ? (
+                <div ref={comparisonRef} className="comparison-layout">
+                  <ComparisonTitles
+                    groups={visibleGroups}
+                    selected={selected}
+                    onSelect={key => {
+                      setSelectedKey(key)
+                      if (comparisonRef.current) scrollBackTo(comparisonRef.current)
+                    }}
+                  />
+                  <Card
+                    key={selected.key}
+                    active={active}
+                    comparing
+                    group={selected}
+                    config={config}
+                    openRequested={!!requested}
+                    requestedSeason={openResultKey}
+                    onOpened={onResultOpened}
+                  />
+                </div>
+              ) : (
+                <div
+                  ref={gridRef}
+                  className="library-grid grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))]"
                 >
-                  {Array.from({ length: pageCount }, (_, index) => (
-                    <option key={index} value={index}>
-                      Page {index + 1} of {pageCount}
-                    </option>
+                  {visibleGroups.map((group, index) => (
+                    <Fragment key={cardKey(group)}>
+                      {sectionLabels &&
+                        (index === 0 || visibleGroups[index - 1].titleStatus.kind !== group.titleStatus.kind) && (
+                          <h2 className="library-section-label" data-status={group.titleStatus.kind}>
+                            <Icon
+                              name={STATUS_PRESENTATION[group.titleStatus.kind].icon}
+                              size={15}
+                              className={cx('shrink-0', STATUS_PRESENTATION[group.titleStatus.kind].tone)}
+                            />
+                            {STATUS_LABEL[group.titleStatus.kind]}
+                            <span>{statusTotals[group.titleStatus.kind]}</span>
+                          </h2>
+                        )}
+                      <Card
+                        active={active}
+                        openRequested={group.seasons.some(season => season.key === openResultKey)}
+                        onOpened={onResultOpened}
+                        group={group}
+                        config={config}
+                      />
+                    </Fragment>
                   ))}
-                </select>
+                </div>
+              )}
+            </div>
+          )}
+          {!loading && !loadError && results.length === 0 && !scanStatus.running && (
+            <div className="rounded-2xl border border-dashed border-line-strong bg-panel/45 px-6 py-16 text-center">
+              <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-bright">
+                <Icon name="library" size={26} />
+              </span>
+              <h2 className="mb-2 text-lg font-bold">
+                {connected ? 'Your library is ready to be scanned' : 'Connect your library first'}
+              </h2>
+              <p className="mx-auto mb-5 max-w-md text-sm text-muted">
+                {connected
+                  ? 'Compare your Sonarr and Radarr collection with the best releases available on SeaDex.'
+                  : 'Configure Sonarr or Radarr before running your first scan.'}
+              </p>
+              <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  className={cx(buttonBase, 'touch-target border-line bg-panel text-xs text-ink')}
-                  disabled={currentPage >= pageCount - 1}
-                  onClick={() => changePage(currentPage + 1)}
+                  className={connected ? buttonPrimary : cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
+                  onClick={onScan}
+                  disabled={!connected}
                 >
-                  <span className="max-[600px]:sr-only">Next</span>
-                  <Icon name="chevron-right" size={15} />
+                  <Icon name="play" size={17} />
+                  Scan library
+                </button>
+                <button
+                  type="button"
+                  className={connected ? cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink') : buttonPrimary}
+                  onClick={onOpenConfig}
+                >
+                  <Icon name="settings" size={17} />
+                  Open Config
                 </button>
               </div>
-            </nav>
+            </div>
           )}
-          <div
-            ref={gridRef}
-            className="library-grid grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))]"
-          >
-            {visibleGroups.map((group, index) => (
-              <Fragment key={cardKey(group)}>
-                {sectionLabels &&
-                  (index === 0 || visibleGroups[index - 1].titleStatus.kind !== group.titleStatus.kind) && (
-                    <h2 className="library-section-label" data-status={group.titleStatus.kind}>
-                      <Icon
-                        name={STATUS_PRESENTATION[group.titleStatus.kind].icon}
-                        size={15}
-                        className={cx('shrink-0', STATUS_PRESENTATION[group.titleStatus.kind].tone)}
-                      />
-                      {STATUS_LABEL[group.titleStatus.kind]}
-                      <span>{statusTotals[group.titleStatus.kind]}</span>
-                    </h2>
-                  )}
-                <Card
-                  active={active}
-                  openRequested={group.seasons.some(season => season.key === openResultKey)}
-                  onOpened={onResultOpened}
-                  group={group}
-                  config={config}
-                />
-              </Fragment>
-            ))}
-          </div>
-        </div>
+          {!loading && results.length > 0 && groups.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-line-strong px-4 py-14 text-center">
+              <Icon name={showUnseen ? 'check' : 'filter'} size={26} className="mx-auto mb-3 text-muted-dim" />
+              <h2 className="mb-1 text-lg font-bold">{showUnseen ? 'No unseen changes' : 'No matching titles'}</h2>
+              <p className="mb-4 text-sm text-muted">
+                {showUnseen
+                  ? 'New release changes will appear here after future scans. Other library filters still apply.'
+                  : 'Try changing or clearing the active filters.'}
+              </p>
+              <button
+                type="button"
+                className="touch-target cursor-pointer text-sm font-bold text-accent-bright"
+                onClick={resetFilters}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+        </>
       )}
-      {!loading && !loadError && results.length === 0 && !scanStatus.running && (
-        <div className="rounded-2xl border border-dashed border-line-strong bg-panel/45 px-6 py-16 text-center">
-          <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-bright">
-            <Icon name="library" size={26} />
-          </span>
-          <h2 className="mb-2 text-lg font-bold">
-            {connected ? 'Your library is ready to be scanned' : 'Connect your library first'}
-          </h2>
-          <p className="mx-auto mb-5 max-w-md text-sm text-muted">
-            {connected
-              ? 'Compare your Sonarr and Radarr collection with the best releases available on SeaDex.'
-              : 'Configure Sonarr or Radarr before running your first scan.'}
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <button
-              type="button"
-              className={connected ? buttonPrimary : cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-              onClick={onScan}
-              disabled={!connected}
-            >
-              <Icon name="play" size={17} />
-              Scan library
-            </button>
-            <button
-              type="button"
-              className={connected ? cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink') : buttonPrimary}
-              onClick={onOpenConfig}
-            >
-              <Icon name="settings" size={17} />
-              Open Config
-            </button>
-          </div>
-        </div>
-      )}
-      {!loading && results.length > 0 && groups.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-line-strong px-4 py-14 text-center">
-          <Icon name={showUnseen ? 'check' : 'filter'} size={26} className="mx-auto mb-3 text-muted-dim" />
-          <h2 className="mb-1 text-lg font-bold">{showUnseen ? 'No unseen changes' : 'No matching titles'}</h2>
-          <p className="mb-4 text-sm text-muted">
-            {showUnseen
-              ? 'New release changes will appear here after future scans. Other library filters still apply.'
-              : 'Try changing or clearing the active filters.'}
-          </p>
-          <button
-            type="button"
-            className="touch-target cursor-pointer text-sm font-bold text-accent-bright"
-            onClick={resetFilters}
-          >
-            Clear filters
-          </button>
-        </div>
-      )}
-      <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The bulk download review')}>
-        <BulkDownloadDialog
-          open={active && bulk.reviewing === 'start'}
+      <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The upgrade plan')}>
+        <UpgradePlan
+          open={active && planOpen}
           session={bulkSession}
-          config={config}
+          routes={routes}
+          preferTarget={preferTarget}
+          scanning={scanStatus.running}
+          onClearFilters={activeFilters.length ? resetFilters : undefined}
+          onOpenTitle={openPlanTitle}
           onClose={bulkSession.close}
         />
       </ErrorBoundary>
+      {planGroup && (
+        <PlanTitleDetails key={planGroup.key} group={planGroup} config={config} onClosed={() => setPlanTitle(null)} />
+      )}
       <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The download cancellation review')}>
         <BulkCancelDialog
           open={active && bulk.reviewing === 'cancel'}
@@ -959,7 +1071,11 @@ function AnimeTab({
       </ErrorBoundary>
     </section>
   )
-  return <ResultsEditsContext.Provider value={edits}>{content}</ResultsEditsContext.Provider>
+  return (
+    <ResultsEditsContext.Provider value={edits}>
+      <PlanContext.Provider value={plan}>{content}</PlanContext.Provider>
+    </ResultsEditsContext.Provider>
+  )
 }
 
 export default memo(AnimeTab)

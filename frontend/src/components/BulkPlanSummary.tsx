@@ -6,6 +6,7 @@ import Icon from './Icons'
 import { DiskLine, spaceAckDetail } from './PlanReview'
 
 interface Props {
+  growth: number | null
   selectionCount: number
   preflight: DownloadPreflight | null
   error: string | null
@@ -42,6 +43,7 @@ const VERDICT_LABEL: Record<Verdict, string> = {
 }
 
 export default function BulkPlanSummary({
+  growth,
   selectionCount,
   preflight: currentPreflight,
   error: checkError,
@@ -72,7 +74,7 @@ export default function BulkPlanSummary({
     : ''
   return (
     <>
-      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-line py-3 sm:grid-cols-5">
+      <dl className="plan-totals">
         <div>
           <dt className="text-xs text-muted">Selected releases</dt>
           <dd className="m-0 text-sm font-bold text-accent-bright tabular-nums">{selectionCount}</dd>
@@ -97,21 +99,30 @@ export default function BulkPlanSummary({
             {checking ? 'Checking…' : currentPreflight ? sizeText : '—'}
           </dd>
         </div>
-        <div className="col-span-2 flex items-baseline gap-2 sm:col-span-1 sm:block">
+        <div>
+          <dt className="text-xs text-muted">Est. library change</dt>
+          <dd className="m-0 text-sm font-bold tabular-nums">
+            {growth === null ? 'Unknown' : `${growth > 0 ? '+' : ''}${formatBytes(growth) || '0 B'}`}
+          </dd>
+        </div>
+        <div>
           <dt className="text-xs text-muted">Already queued</dt>
           <dd className={cx('m-0 text-sm font-bold tabular-nums', checkError ? 'text-warn' : 'text-ink')}>
-            {checking || checkError ? 'Unknown' : currentPreflight?.existing_units}
+            {checking || checkError ? '—' : (currentPreflight?.existing_units ?? 0)}
           </dd>
         </div>
       </dl>
-      {!finished && (
+      {!finished && !selectionCount && (
+        <p className="m-0 text-sm text-muted">Select the upgrades you want to see their size and free space.</p>
+      )}
+      {!finished && selectionCount > 0 && (
         <section
           className={cx('space-y-2 rounded-xl border p-3 text-xs transition-colors', VERDICT_BOX[verdict])}
           aria-label="Download storage and scope"
           aria-live="polite"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="m-0 text-xs font-bold">Storage &amp; source scope</h3>
+            <h3 className="m-0 text-sm font-bold">Storage</h3>
             <span className={cx('inline-flex items-center gap-1.5 font-semibold', VERDICT_TEXT[verdict])}>
               {checking ? (
                 <span className="size-3 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
@@ -132,11 +143,12 @@ export default function BulkPlanSummary({
           {currentPreflight?.disk_space.length ? (
             <ul className="m-0 list-none divide-y divide-line">
               {currentPreflight.disk_space.map((check, index) => (
-                <DiskLine key={`${check.client}-${index}`} check={check} />
+                <DiskLine key={`${check.client}-${index}`} check={check} showRemaining />
               ))}
             </ul>
           ) : (
-            <p className="m-0 text-muted">No disk-space data available from the configured clients.</p>
+            !checking &&
+            !checkError && <p className="m-0 text-muted">No disk-space data available from the configured clients.</p>
           )}
           {currentPreflight && !newUnits && (
             <p className="m-0 text-muted">Nothing new to send. Existing acquisitions are kept unchanged.</p>

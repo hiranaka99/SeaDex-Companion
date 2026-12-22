@@ -6,16 +6,26 @@ import { displayDateTime } from '../datetime'
 import type { UsenetProof } from '../../../shared/usenet-contracts'
 import { checkBlockedReason, reviewStatusLabel } from '../usenet-review'
 import Icon from './Icons'
+import ReleaseTags from './ReleaseTags'
+import { releaseTags } from '../utils'
 import { protocolClientName } from '../download-entry'
 
-export function ReleaseSummary({ release }: { release: Release }) {
-  const tags = [...new Set(release.tags || [])].filter(
-    tag => tag && tag !== release.quality && (!release.dual_audio || tag !== 'Dual Audio'),
-  )
+export function PlanTags({ release }: { release: Release }) {
+  const tags = releaseTags(release).filter(tag => tag && tag !== release.quality)
   return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1.5 text-xs wrap-anywhere">
+    tags.length > 0 && (
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+        <ReleaseTags tags={tags} />
+      </span>
+    )
+  )
+}
+
+export function ReleaseSummary({ release }: { release: Release }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 text-xs wrap-anywhere">
       <span className="inline-flex items-baseline gap-1.5">
-        <span className="text-muted">Group</span>
+        <span className="shrink-0 text-muted">Group</span>
         <strong className="font-semibold text-ink">{release.releaseGroup}</strong>
       </span>
       {release.quality && (
@@ -24,18 +34,7 @@ export function ReleaseSummary({ release }: { release: Release }) {
           <span className="text-ink/85">{release.quality}</span>
         </span>
       )}
-      {release.dual_audio && (
-        <span className="inline-flex items-baseline gap-1.5">
-          <span className="text-muted">Audio</span>
-          <span className="text-ink/85">Dual Audio</span>
-        </span>
-      )}
-      {tags.length > 0 && (
-        <span className="inline-flex min-w-0 items-baseline gap-1.5">
-          <span className="shrink-0 text-muted">Tags</span>
-          <span className="text-ink/85">{tags.join(', ')}</span>
-        </span>
-      )}
+      <PlanTags release={release} />
     </span>
   )
 }

@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import * as api from './api'
-import { createBulkReview, type BulkReviewPorts, type SubmissionPort } from './bulk-review'
-import { browserSendRoutes } from './send-routes'
-import type { Config, ResultItem } from './types'
+import { createBulkReview, type BulkReviewPorts } from './bulk-review'
+import type { BrowserSendRoutes } from './send-routes'
 import { observeUsenetAvailability } from './usenet-observation'
-import { preferencesAreDefault } from '../../shared/settings'
+import type { BulkSession, BulkSessionView } from './bulk-session'
 
-const browserPorts = (submission: SubmissionPort): BulkReviewPorts => ({
+const browserPorts = (session: BulkSession): BulkReviewPorts => ({
+  save: session.save,
   preflight: (selections, refresh, signal) => api.preflightDownload(selections, 'bulk', refresh, signal),
   usenet: {
     revision: api.getUsenetAvailabilityRevision,
@@ -14,21 +14,27 @@ const browserPorts = (submission: SubmissionPort): BulkReviewPorts => ({
     observe: observeUsenetAvailability,
     cancelChecks: api.cancelUsenetChecks,
   },
-  submission,
+  submission: session.submission,
   delay: (run, ms) => {
     const timer = window.setTimeout(run, ms)
     return () => window.clearTimeout(timer)
   },
 })
 
-export function useBulkReview(open: boolean, results: ResultItem[], config: Config | null, submission: SubmissionPort) {
-  const sendRoutes = useMemo(() => browserSendRoutes(config), [config])
-  const preferTarget = Boolean(config?.release_preferences && !preferencesAreDefault(config.release_preferences))
-  const [review] = useState(() => createBulkReview(browserPorts(submission), { results, sendRoutes, preferTarget }))
+export function useBulkReview(
+  open: boolean,
+  sendRoutes: BrowserSendRoutes,
+  preferTarget: boolean,
+  session: BulkSession,
+  { picks, listed, results, library }: BulkSessionView,
+) {
+  const [review] = useState(() =>
+    createBulkReview(browserPorts(session), { results, library, picks, listed, sendRoutes, preferTarget }),
+  )
   useLayoutEffect(() => {
-    review.dispatch({ type: 'sync', open, results, sendRoutes, preferTarget })
-  }, [review, open, results, sendRoutes, preferTarget])
+    review.dispatch({ type: 'sync', open, results, library, picks, listed, sendRoutes, preferTarget })
+  }, [review, open, results, library, picks, listed, sendRoutes, preferTarget])
   useEffect(() => () => review.dispose(), [review])
   const view = useSyncExternalStore(review.subscribe, review.getSnapshot)
-  return { view, dispatch: review.dispatch }
+  return { view, dispatch: review.dispatch, renew: review.renew }
 }

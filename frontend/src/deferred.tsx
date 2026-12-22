@@ -45,14 +45,14 @@ export function whenIdle(task: () => void): () => void {
   return () => window.clearTimeout(id)
 }
 
-interface DialogProps {
+interface OpenProps {
   open: boolean
   onClose: () => void
 }
 
-export function deferredDialog<Props extends DialogProps>(load: Loader<Props>, label: string) {
+export function deferredWhenOpen<Props extends OpenProps>(load: Loader<Props>, label: string) {
   const Part = deferred(load, label)
-  function Dialog(props: Props) {
+  function WhenOpen(props: Props) {
     const [ready, setReady] = useState(Part.isReady)
     const toast = useToast()
     const { open, onClose } = props
@@ -75,7 +75,7 @@ export function deferredDialog<Props extends DialogProps>(load: Loader<Props>, l
     }, [open, ready, onClose, toast])
     return ready ? <Part {...props} /> : null
   }
-  return Object.assign(Dialog, { preload: Part.preload })
+  return Object.assign(WhenOpen, { preload: Part.preload })
 }
 
 export function showChunkFailure(toast: ReturnType<typeof useToast>, error: unknown): boolean {

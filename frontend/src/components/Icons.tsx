@@ -17,6 +17,8 @@ export type IconName =
   | 'hard-drive'
   | 'history'
   | 'library'
+  | 'grid'
+  | 'split'
   | 'lock'
   | 'log-out'
   | 'logs'
@@ -36,8 +38,17 @@ export type IconName =
   | 'info'
   | 'more'
   | 'plus'
+  | 'plan'
 
 const paths: Record<IconName, ReactElement> = {
+  plan: <path d="m3 6 2 2 3-4m3 2h10M3 13l2 2 3-4m3 2h10M3 20h5m3 0h10" />,
+  grid: <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />,
+  split: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M10 4v16M6 8h1M6 12h1M6 16h1" />
+    </>
+  ),
   more: (
     <>
       <circle cx="5" cy="12" r="1" />

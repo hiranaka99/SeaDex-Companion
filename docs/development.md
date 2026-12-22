@@ -34,6 +34,8 @@ Open the Vite URL printed in the terminal, normally [http://localhost:5173](http
 
 To run either server separately, use `npm run dev:server` or `npm run dev:frontend`.
 
+To try Browse and Compare without connecting any services, run `npm run dev:sample` and open [the sample library](http://127.0.0.1:5173/#anime?sort=title). The local preview uses illustrative release notes, groups, sizes and episode files. Scans, downloads and changes to the library are disabled.
+
 ## Formatting
 
 Source code is formatted with [Prettier](https://prettier.io) using the repository's `.prettierrc.json`. Run `npm run format` before committing, or `npm run format:check` to verify without writing. Documentation, JSON, and YAML files are not formatted.

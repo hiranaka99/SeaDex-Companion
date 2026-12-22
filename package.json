@@ -10,6 +10,7 @@
     "dev": "concurrently --kill-others --names server,frontend \"npm:dev:server\" \"npm:dev:frontend\"",
     "dev:server": "tsx watch --env-file=scripts/dev.env server/index.ts",
     "dev:frontend": "npm --prefix frontend run dev",
+    "dev:sample": "npm run build:server && node frontend/sample.mjs",
     "prestart": "npm run build",
     "start": "node dist/server/index.js",
     "test": "node tests/run-tests.mjs",

@@ -97,7 +97,10 @@ const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; u
 const preciseWithIgnore = (precise: Reading<PreciseKind>, ignored: boolean): Reading<PreciseKind> =>
   ignored && precise.kind === 'upgrade' ? { kind: 'ignored', label: `${STATUS_LABEL.upgrade} · ignored` } : precise
 
-const notesOf = (notes: string | null | undefined): string | null => (notes && notes !== '-' ? notes : null)
+function notesOf(notes: string | null | undefined): string | null {
+  const text = notes?.trim()
+  return text && text !== '-' ? text : null
+}
 
 function matchSummary(season: ResultItem, name: string, review: boolean): MatchSummary {
   const own = season.arr === 'Sonarr' && !!season.season && season.group_id !== null
@@ -180,7 +183,10 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
     rule: { ignored, kind: seasonKind, waitable: ignoreTargets(season, '').length > 0, blocked: unscanned },
     ignoredParts: ignored ? [] : parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name),
     mismatched: mismatchedGroups(season),
-    notes: split ? null : notesOf(season.notes),
+    notes:
+      status.precise.kind === 'review' || named.some(part => notesOf(part.notes))
+        ? null
+        : (notesOf(season.notes) ?? notesOf(unnamed?.notes)),
     unscopedFiles: split && !season.precise_part_ownership && season.have.length > 0,
     match: matchSummary(season, name, status.precise.kind === 'review'),
     links: [

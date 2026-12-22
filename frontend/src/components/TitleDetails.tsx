@@ -74,6 +74,94 @@ interface Props {
   dispatch: Dispatch
 }
 
+export function TitleLinks({ group, titleId }: Pick<Props, 'group' | 'titleId'>) {
+  const [, sendEdit] = useResultsEdits(() => null)
+  const manualMatch = group.seasons.some(season => season.mapping_override)
+  const titleLink =
+    'touch-target inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-accent-bright hover:bg-panel-raised hover:no-underline'
+
+  return (
+    <nav className="anime-details-links" aria-label="Anime links">
+      {group.arr_url && (
+        <a className={titleLink} href={group.arr_url} target="_blank" rel="noopener">
+          <Icon name="server" size={14} />
+          Open in {group.source}
+          <span className="sr-only"> (new tab)</span>
+        </a>
+      )}
+      {typeof group.anilist_id === 'number' && (
+        <a className={titleLink} href={`https://anilist.co/anime/${group.anilist_id}`} target="_blank" rel="noopener">
+          AniList
+          <Icon name="chevron-right" size={14} />
+          <span className="sr-only"> (new tab)</span>
+        </a>
+      )}
+      <button
+        type="button"
+        className={cx(
+          titleLink,
+          'cursor-pointer text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-60',
+        )}
+        onClick={() => void sendEdit({ type: 'correct-match', card: group.key, season: null })}
+        {...preloadOnIntent(MappingDialog.preload)}
+        disabled={!group.seasons[0]?.library_key}
+        aria-describedby={!group.seasons[0]?.library_key ? `${titleId}-match-hint` : undefined}
+      >
+        <Icon name="refresh" size={14} />
+        {manualMatch ? 'Change manual match' : 'Correct match'}
+      </button>
+      {manualMatch && (
+        <span className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-panel-raised px-2 py-0.5 text-xs font-semibold text-ink">
+          Manual match
+        </span>
+      )}
+      {!group.seasons[0]?.library_key && (
+        <span id={`${titleId}-match-hint`} className="basis-full text-xs text-muted">
+          Run a new scan to enable manual matching.
+        </span>
+      )}
+    </nav>
+  )
+}
+
+export function TitleChanges({ unseenChanges }: Pick<Props, 'unseenChanges'>) {
+  const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
+  if (!unseenChanges.length) return null
+  const changeIds = unseenChanges.map(({ change }) => change.id)
+  return (
+    <details className="details-changes" aria-label="What changed">
+      <summary className="touch-target flex cursor-pointer list-none items-center gap-1.5 py-2 text-sm font-semibold text-accent-bright">
+        <Icon name="chevron-right" size={15} className="disclosure-chevron" />
+        What changed ({unseenChanges.length})
+      </summary>
+      <section className="pt-1 pb-2">
+        <ul className="m-0 list-none divide-y divide-line p-0">
+          {unseenChanges.map(({ season, change }) => (
+            <li key={change.id} className="min-w-0 py-2 first:pt-0 last:pb-0">
+              <ReleaseChangeLine detail={presentReleaseChange(change)} context={detailsSeasonName(season)} />
+              <time className="block text-xs text-muted" dateTime={change.detected_at}>
+                Detected {displayDateTimeMinutes(change.detected_at)}
+              </time>
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          className={cx(
+            buttonBase,
+            'mt-3 min-h-11 border-line bg-panel px-3 text-xs text-accent-bright hover:bg-panel-raised',
+          )}
+          disabled={markingReviewed}
+          onClick={() => void sendEdit({ type: 'mark-reviewed', ids: changeIds })}
+        >
+          <Icon name="check" size={15} />
+          {markingReviewed ? 'Marking reviewed…' : 'Mark reviewed'}
+        </button>
+      </section>
+    </details>
+  )
+}
+
 export default function TitleDetails({
   group,
   titleId,
@@ -86,19 +174,14 @@ export default function TitleDetails({
   initialSeasonIndex,
   dispatch,
 }: Props) {
-  const [markingReviewed, sendEdit] = useResultsEdits(edits => edits.markingReviewed)
   const seasonCount = group.seasons.length
   const { overview, facts, walk } = summary
   const sectionId = (index: number) => detailsSectionId(titleId, index)
-  const manualMatch = group.seasons.some(season => season.mapping_override)
-  const changeIds = unseenChanges.map(({ change }) => change.id)
   const bodyRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const section = initialSeasonIndex === null ? null : document.getElementById(sectionId(initialSeasonIndex))
     if (section && bodyRef.current) landOn(bodyRef.current, section, 'auto')
   }, [])
-  const titleLink =
-    'touch-target inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-accent-bright hover:bg-panel-raised hover:no-underline'
 
   return (
     <Modal open labelledBy={titleId} onClose={onClose} ownBackdrop className="overflow-clip p-0">
@@ -154,51 +237,7 @@ export default function TitleDetails({
                       ? 'season'
                       : 'seasons'}
                 </p>
-                <nav className="anime-details-links" aria-label="Anime links">
-                  {group.arr_url && (
-                    <a className={titleLink} href={group.arr_url} target="_blank" rel="noopener">
-                      <Icon name="server" size={14} />
-                      Open in {group.source}
-                      <span className="sr-only"> (new tab)</span>
-                    </a>
-                  )}
-                  {typeof group.anilist_id === 'number' && (
-                    <a
-                      className={titleLink}
-                      href={`https://anilist.co/anime/${group.anilist_id}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      AniList
-                      <Icon name="chevron-right" size={14} />
-                      <span className="sr-only"> (new tab)</span>
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    className={cx(
-                      titleLink,
-                      'cursor-pointer text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-60',
-                    )}
-                    onClick={() => void sendEdit({ type: 'correct-match', card: group.key, season: null })}
-                    {...preloadOnIntent(MappingDialog.preload)}
-                    disabled={!group.seasons[0]?.library_key}
-                    aria-describedby={!group.seasons[0]?.library_key ? `${titleId}-match-hint` : undefined}
-                  >
-                    <Icon name="refresh" size={14} />
-                    {manualMatch ? 'Change manual match' : 'Correct match'}
-                  </button>
-                  {manualMatch && (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-panel-raised px-2 py-0.5 text-xs font-semibold text-ink">
-                      Manual match
-                    </span>
-                  )}
-                  {!group.seasons[0]?.library_key && (
-                    <span id={`${titleId}-match-hint`} className="basis-full text-xs text-muted">
-                      Run a new scan to enable manual matching.
-                    </span>
-                  )}
-                </nav>
+                <TitleLinks group={group} titleId={titleId} />
               </div>
               <button
                 ref={closeRef}
@@ -243,41 +282,7 @@ export default function TitleDetails({
                   </div>
                 )}
               </section>
-              {unseenChanges.length > 0 && (
-                <details className="details-changes" aria-label="What changed">
-                  <summary className="touch-target flex cursor-pointer list-none items-center gap-1.5 py-2 text-sm font-semibold text-accent-bright">
-                    <Icon name="chevron-right" size={15} className="disclosure-chevron" />
-                    What changed ({unseenChanges.length})
-                  </summary>
-                  <section className="pt-1 pb-2">
-                    <ul className="m-0 list-none divide-y divide-line p-0">
-                      {unseenChanges.map(({ season, change }) => (
-                        <li key={change.id} className="min-w-0 py-2 first:pt-0 last:pb-0">
-                          <ReleaseChangeLine
-                            detail={presentReleaseChange(change)}
-                            context={detailsSeasonName(season)}
-                          />
-                          <time className="block text-xs text-muted" dateTime={change.detected_at}>
-                            Detected {displayDateTimeMinutes(change.detected_at)}
-                          </time>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      className={cx(
-                        buttonBase,
-                        'mt-3 min-h-11 border-line bg-panel px-3 text-xs text-accent-bright hover:bg-panel-raised',
-                      )}
-                      disabled={markingReviewed}
-                      onClick={() => void sendEdit({ type: 'mark-reviewed', ids: changeIds })}
-                    >
-                      <Icon name="check" size={15} />
-                      {markingReviewed ? 'Marking reviewed…' : 'Mark reviewed'}
-                    </button>
-                  </section>
-                </details>
-              )}
+              <TitleChanges unseenChanges={unseenChanges} />
               <Suspense
                 fallback={
                   <p className="py-8 text-center text-sm text-muted" role="status">

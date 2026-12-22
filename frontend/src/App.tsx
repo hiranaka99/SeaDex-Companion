@@ -171,6 +171,8 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                 fallback={(error, reset) => <PageErrorFallback error={error} reset={reset} what="The library" />}
               >
                 <AnimeTab
+                  key={username}
+                  username={username}
                   active={tab === 'anime'}
                   openResultKey={openResultKey}
                   onResultOpened={handleResultOpened}

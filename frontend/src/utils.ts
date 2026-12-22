@@ -5,7 +5,7 @@ import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 import { wantedParts } from '../../shared/download-plan.js'
 import { seasonPart } from '../../shared/season-parts.js'
 import { seasonStatus, titleStatus, upgradeWanted } from '../../shared/season-status.js'
-import type { GroupedCard, ResultItem } from './types.js'
+import type { GroupedCard, Release, ResultItem } from './types.js'
 
 export function usenetPauseText(
   paused: { provider: { label: string }; resume_in_seconds: number; rate_limited: boolean }[] | undefined,
@@ -107,6 +107,12 @@ export function detailsSeasonName(season: ResultItem): string {
 
 export { resultGroupKey }
 
+/** The tags to show beside a release, without the "Best" one its SeaDex rank already says. */
+export const releaseTags = (release: Release): string[] =>
+  [...new Set([...(release.dual_audio ? ['Dual Audio'] : []), ...(release.tags || [])])].filter(
+    tag => !(release.kind === 'best' && tag.trim().toLowerCase() === 'best'),
+  )
+
 const cards = new WeakMap<ResultItem, GroupedCard>()
 
 export function groupResults(results: ResultItem[]): GroupedCard[] {
@@ -134,4 +140,10 @@ export function groupResults(results: ResultItem[]): GroupedCard[] {
     cards.set(first, card)
     return card
   })
+}
+
+/** Shows the start of an element that was scrolled past, below whatever its scroll margin leaves room for. */
+export function scrollBackTo(element: Element): void {
+  const room = parseFloat(getComputedStyle(element).scrollMarginTop) || 0
+  if (element.getBoundingClientRect().top < room) element.scrollIntoView({ block: 'start' })
 }
