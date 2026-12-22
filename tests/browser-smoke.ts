@@ -1346,6 +1346,32 @@ const reload = async (before = '') => {
   await evaluate(`${before}; window.__seadexBeforeReload = true; location.reload()`)
   await wait(`!window.__seadexBeforeReload`)
 }
+const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
+// Counts, in every page loaded from now on, the reads of a path. The app handles an answer before the page can be asked
+// anything else, so once every read is answered its effect is there to check.
+const countReads = async (path: string) => {
+  const counts = `window.countedReads[${JSON.stringify(path)}]`
+  const { identifier } = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const { fetch } = window
+      const reads = { sent: 0, answered: 0 }
+      window.countedReads = { ...window.countedReads, ${JSON.stringify(path)}: reads }
+      window.fetch = async (...request) => {
+        if (new URL(request[0], location.href).pathname !== ${JSON.stringify(path)}) return fetch(...request)
+        reads.sent++
+        const response = await fetch(...request)
+        const json = response.json.bind(response)
+        response.json = () => json().finally(() => reads.answered++)
+        return response
+      }
+    })()`,
+  })
+  return {
+    sent: `${counts}.sent`,
+    allAnswered: `${counts}.answered === ${counts}.sent`,
+    stop: () => send('Page.removeScriptToEvaluateOnNewDocument', { identifier }),
+  }
+}
 const click = async (text: string) => {
   const found = await evaluate(
     `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(text)}); if (!button) return false; button.focus(); button.click(); return true })()`,
@@ -1716,12 +1742,15 @@ try {
       await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
       await wait(privateRow)
     }
+    const coverage = await countReads('/api/prowlarr/coverage')
+    const coverageReadsWhenShown = () =>
+      evaluate<number>(
+        `(() => { const before = ${coverage.sent}; document.dispatchEvent(new Event('visibilitychange')); return ${coverage.sent} - before })()`,
+      )
     const startWithoutProwlarr = async () => {
-      prowlarrCoverageRequests.length = 0
       await reload()
       await openPrivateRelease()
-      for (let attempt = 0; attempt < 100 && !prowlarrCoverageRequests.length; attempt++) await pause(20)
-      await pause(250)
+      await wait(`${coverage.sent} > 0 && ${coverage.allAnswered}`)
       assert.ok(
         await evaluate(`!${privateDownload} && ${privateRow}.textContent.includes('Manual download only')`),
         'A private-tracker release has no Download button until Prowlarr answers',
@@ -1749,26 +1778,24 @@ try {
     prowlarrDown = true
     await startWithoutProwlarr()
     prowlarrDown = false
-    for (let attempt = 0; attempt < 150 && !(await evaluate(`Boolean(${privateDownload})`)); attempt++) await pause(100)
-    assert.ok(await evaluate(`Boolean(${privateDownload})`), 'The download comes back once the outage is over')
+    assert.equal(await coverageReadsWhenShown(), 1, 'A retry waits for Prowlarr to answer')
+    await wait(privateDownload)
     assert.ok(await evaluate(`window.__sincePageLoad`), 'The end of an outage needs no reload')
-    const coverageReads = prowlarrCoverageRequests.length
-    const resultReads = resultRequests
+    const coverageReads = await evaluate<number>(coverage.sent)
+    const secondRelease = { ...last(fixtureResults[0].releases), releaseGroup: 'Second upload' }
+    fixtureResults = [{ ...fixtureResults[0], releases: [...fixtureResults[0].releases, secondRelease] }]
     revision++
     await pollStatusNow()
-    for (let attempt = 0; attempt < 100 && resultRequests === resultReads; attempt++) await pause(20)
-    assert.equal(resultRequests, resultReads + 1, 'The new results are read')
-    await pause(250)
-    assert.equal(prowlarrCoverageRequests.length, coverageReads, 'New results on the same trackers do not ask Prowlarr')
-    console.log('PASS private-tracker downloads come back on their own after a Prowlarr outage, asked once')
+    await wait(`document.querySelector('dialog[open]').textContent.includes('Second upload')`)
+    await evaluate(nextFrames)
+    assert.equal(
+      await evaluate(coverage.sent),
+      coverageReads,
+      'New results on the same trackers do not ask Prowlarr again',
+    )
+    console.log('PASS private-tracker downloads come back once a Prowlarr outage is over, asked once')
 
     prowlarrDown = true
-    const coverageReadsWhenShown = async () => {
-      const before = prowlarrCoverageRequests.length
-      await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
-      await pause(250)
-      return prowlarrCoverageRequests.length - before
-    }
     await startWithoutProwlarr()
     assert.equal(await coverageReadsWhenShown(), 1, 'An outage keeps a retry waiting')
     await key('Escape')
@@ -1781,6 +1808,8 @@ try {
     await click('Save configuration')
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
     assert.equal(config.prowlarr_enabled, false, 'Prowlarr is switched off')
+    await wait(coverage.allAnswered)
+    await evaluate(nextFrames)
     assert.equal(await coverageReadsWhenShown(), 0, 'Switching Prowlarr off ends the retries')
     config = { ...config, prowlarr_enabled: true }
     await evaluate(`history.replaceState(null, '', '/')`)
@@ -1794,7 +1823,10 @@ try {
     await wait(`document.querySelector('dialog[open]')?.textContent.includes('Log out?')`)
     await click('Log out')
     await wait(`document.querySelector('input[name=password]')`)
+    await wait(coverage.allAnswered)
+    await evaluate(nextFrames)
     assert.equal(await coverageReadsWhenShown(), 0, 'Signing out ends the retries')
+    await coverage.stop()
     authMode = 'authenticated'
     prowlarrDown = false
     console.log('PASS switching Prowlarr off or signing out ends the Prowlarr coverage retries')
@@ -2136,7 +2168,6 @@ try {
         Element.prototype.getBoundingClientRect = function () { if (this.matches('.library-grid, article[data-library-key]')) window.libraryGeometryReads++; return measure.call(this) }
       })()`,
     })
-    const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
     const sidebarWidth = () => evaluate<number>(`document.querySelector('.sidebar').getBoundingClientRect().width`)
     const resizerValue = () =>
       evaluate<string>(`document.querySelector('[aria-label="Resize sidebar"]').getAttribute('aria-valuenow')`)
@@ -5896,6 +5927,7 @@ try {
     console.log('PASS mobile layout and visible connection failure/recovery')
 
     configFailure = true
+    const configuration = await countReads('/api/config')
     await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
@@ -5903,7 +5935,7 @@ try {
     configFailure = false
     let releaseSecondRead = () => {}
     configReadsHeld = [null, new Promise<void>(resolve => (releaseSecondRead = resolve))]
-    const readsBeforeRetry = apiRequests.length
+    const readsBeforeRetry = await evaluate<number>(configuration.sent)
     await evaluate(
       `(() => { const retry = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Retry'); retry.click(); retry.click() })()`,
     )
@@ -5911,13 +5943,10 @@ try {
     const savedAddress = await evaluate<string>(`document.querySelector('input[name=sonarr_url]').value`)
     await fill('input[name=sonarr_url]', 'http://unsaved.local')
     releaseSecondRead()
-    const configReads = () => apiRequests.slice(readsBeforeRetry).filter(request => request.path === '/api/config')
-    for (let attempt = 0; attempt < 100 && !configReads().every(read => read.answered); attempt++) await pause(20)
-    await pause(100)
-    assert.deepEqual(
-      configReads().map(read => read.answered),
-      [true, true],
-    )
+    await wait(configuration.allAnswered)
+    await evaluate(nextFrames)
+    assert.equal(await evaluate<number>(configuration.sent), readsBeforeRetry + 2, 'Each retry read the configuration')
+    await configuration.stop()
     assert.equal(
       await evaluate(`document.querySelector('input[name=sonarr_url]').value`),
       'http://unsaved.local',
