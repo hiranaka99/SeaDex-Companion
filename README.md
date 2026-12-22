@@ -172,4 +172,6 @@ Reports never include addresses, user names, API keys, passwords, webhook URLs, 
 
 ## Screenshots
 
+<img width="100%" alt="Compare view showing the seasons of one anime beside the releases SeaDex lists for the selected season" src="docs/screenshots/compare.png" />
+
 <img width="49%" alt="Anime details showing current files and recommended SeaDex releases" src="docs/screenshots/release-details.png" /> <img width="49%" alt="Upgrade plan showing selected releases, download size and remaining disk space" src="docs/screenshots/bulk-download-review.png" />
