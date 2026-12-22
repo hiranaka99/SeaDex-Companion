@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
-import { refreshedCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
+import { refreshedCancelList, remainingCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
   createDownloadStore,
   currentDownloadAssociations,
@@ -1137,6 +1137,23 @@ test('a background refresh updates the bulk-cancel list in place and keeps the s
     { items: [], enabled: {}, known: true },
     'An emptied store shows the dialog empty, not loading',
   )
+})
+
+test('the list read after a cancellation keeps only the downloads that are left, with their checks', async () => {
+  const { store } = downloadTab(async () =>
+    progressOf(['a', 'b', 'c'].map(id => cancelRow(id, { title: id.toUpperCase() }))),
+  )
+  await store.reloadDownloads()
+  const seeded = seedCancelList([], store)
+  const [, b, c] = seeded.items
+  const arrived = { ...b, record_id: 'd', title: 'D' }
+  const left = remainingCancelList({ ...seeded, enabled: { ...seeded.enabled, c: false } }, [b, c, arrived])
+  assert.deepEqual(
+    left.items.map(item => item.record_id),
+    ['b', 'c'],
+    'A download that arrived since is not put up for removal',
+  )
+  assert.deepEqual(left.enabled, { b: true, c: false })
 })
 
 function jobTab(answer: (id: string) => DownloadJobStatus) {

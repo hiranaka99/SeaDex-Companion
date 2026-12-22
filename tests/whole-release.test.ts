@@ -229,8 +229,89 @@ test('sending a second split season adds its files to the torrent the app added 
   }
 })
 
+const torrentWrites = (calls: string[]) =>
+  calls.flatMap(call => call.match(/^POST .*\/torrents\/(add|filePrio|start|stop|resume|pause|delete)$/)?.[1] ?? [])
+
+for (const [added, selection] of [
+  ['a second split season', { key: 'bleach-3', release: 0, protocol: 'torrent' }],
+  ['the whole release', { key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true }],
+] satisfies [string, DownloadSelection][])
+  test(`sending ${added} starts the torrent the app added when it had stopped after seeding`, async () => {
+    const state: RouterState = { calls: [], qbFiles: qbFiles() }
+    const cleanup = installRouter(state)
+    try {
+      const config = baseConfig()
+      const results = splitResults()
+      await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+      state.qbTorrents = [{ hash: HASH, state: 'stoppedUP', progress: 1 }]
+      state.calls = []
+      const { result } = await send(config, results, 'single', [selection])
+      assert.equal(result.count, 1)
+      assert.deepEqual(torrentWrites(state.calls), ['start', 'filePrio'])
+    } finally {
+      cleanup()
+    }
+  })
+
+test('a send whose files are all switched on already leaves a stopped torrent stopped', async () => {
+  const state: RouterState = { calls: [], qbFiles: qbFiles() }
+  const cleanup = installRouter(state)
+  try {
+    const config = baseConfig()
+    const results = splitResults()
+    await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+    state.qbTorrents = [{ hash: HASH, state: 'stoppedUP', progress: 1 }]
+    state.qbFiles = qbFiles().map(file => ({ ...file, priority: 1 }))
+    state.calls = []
+    const { review, result } = await send(config, results, 'single', [
+      { key: 'bleach-3', release: 0, protocol: 'torrent' },
+    ])
+    assert.equal(review.units[0].widens, true)
+    assert.equal(result.count, 1)
+    assert.deepEqual(torrentWrites(state.calls), [])
+  } finally {
+    cleanup()
+  }
+})
+
+for (const [failure, qbWritesBeforeFailing] of [
+  ['at once', 0],
+  ['after one change', 1],
+] as const)
+  test(`when adding files to a stopped torrent fails ${failure}, a retry starts it with those files on`, async () => {
+    const state: RouterState = { calls: [], qbFiles: qbFiles() }
+    const cleanup = installRouter(state)
+    try {
+      const config = baseConfig()
+      const results = splitResults()
+      const season3: DownloadSelection = { key: 'bleach-3', release: 0, protocol: 'torrent' }
+      await send(config, results, 'single', [{ key: 'bleach-2', release: 0, protocol: 'torrent' }])
+      state.qbTorrents = [{ hash: HASH, state: 'stoppedUP', progress: 1 }]
+      state.qbFilePriorities = []
+      state.qbWritesBeforeFailing = qbWritesBeforeFailing
+      const { result: failed } = await send(config, results, 'single', [season3])
+      assert.deepEqual([failed.count, failed.failures.length], [0, 1])
+      assert.deepEqual(findTorrentRecord(HASH)!.scope, seasonFiles(2))
+
+      const switchedOn = switched(state.qbFilePriorities, '1')
+      state.qbFiles = qbFiles().map((file, index) => (switchedOn.includes(index) ? { ...file, priority: 1 } : file))
+      state.qbWritesBeforeFailing = undefined
+      state.calls = []
+      const { result } = await send(config, results, 'single', [season3])
+      assert.equal(result.count, 1)
+      assert.deepEqual(torrentWrites(state.calls), ['start', 'filePrio'])
+      assert.deepEqual(switched(state.qbFilePriorities, '1'), [4, 5])
+    } finally {
+      cleanup()
+    }
+  })
+
 test('a torrent the app did not add is left untouched', async () => {
-  const state: RouterState = { calls: [], qbFiles: qbFiles(), qbTorrents: [{ hash: HASH, state: 'uploading' }] }
+  const state: RouterState = {
+    calls: [],
+    qbFiles: qbFiles(),
+    qbTorrents: [{ hash: HASH, state: 'stoppedUP', progress: 1 }],
+  }
   const cleanup = installRouter(state)
   try {
     const config = baseConfig()
@@ -240,8 +321,7 @@ test('a torrent the app did not add is left untouched', async () => {
     ])
     assert.equal(review.units[0].status, 'existing')
     assert.equal(review.units[0].widens, undefined)
-    assert.deepEqual(state.qbFilePriorities || [], [])
-    assert.equal(state.calls.filter(call => call.includes('/torrents/add')).length, 0)
+    assert.deepEqual(torrentWrites(state.calls), [])
     assert.equal(findTorrentRecord(HASH), null)
   } finally {
     cleanup()

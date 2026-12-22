@@ -163,6 +163,68 @@ test('subjects that name the file without the yEnc marker still grade by name', 
   )
 })
 
+const nzbWithRawSubjects = (subjects: string[], bytes: number[]) =>
+  new TextEncoder().encode(
+    `<?xml version="1.0"?><nzb>${subjects
+      .map(
+        (subject, index) =>
+          `<file subject="${subject}"><segments><segment bytes="${bytes[index]}" number="1">${index}@test</segment></segments></file>`,
+      )
+      .join('')}</nzb>`,
+  )
+
+for (const mark of ['&quot;', '&#34;', '&#034;', '&#x22;', '&#X22;'])
+  test(`names between ${mark} grade like any other, with and without sizes`, () => {
+    const files = (size: (file: SourceFile) => string) =>
+      nzbFiles(
+        nzbWithRawSubjects(
+          EPISODES.map((file, index) => `[${index + 1}/3] - ${mark}${file.name}${mark} yEnc (1/3)${size(file)}`),
+          EPISODES.map(file => Math.round(file.length * OVERHEAD)),
+        ),
+      )
+    const sized = files(file => ` ${file.length}`)
+    assert.deepEqual(
+      sized.map(file => [file.name, file.size]),
+      EPISODES.map(file => [file.name, file.length]),
+    )
+    assert.equal(gradeNzb(sized, EPISODES).proof, 'exact')
+    assert.equal(gradeNzb(sized.slice(0, 1), EPISODES.slice(0, 1)).proof, 'exact')
+    const sizeless = files(() => '')
+    assert.equal(gradeNzb(sizeless, EPISODES).proof, 'near_exact')
+    assert.equal(gradeNzb(sizeless.slice(0, 1), EPISODES.slice(0, 1)).proof, 'near_exact')
+  })
+
+test('other character references and ampersands in a subject read as the characters they stand for', () => {
+  const read = (subject: string) => {
+    const [file] = nzbFiles(nzbWithRawSubjects([subject], [6]))
+    return [file.name, file.size]
+  }
+  assert.deepEqual(read('&quot;Tom &amp; Jerry - 01.mkv&quot; yEnc (1/3) 5'), ['Tom & Jerry - 01.mkv', 5])
+  assert.deepEqual(read('&quot;Tom &#38; Jerry - 01.mkv&quot; yEnc (1/3) 5'), ['Tom & Jerry - 01.mkv', 5])
+  assert.deepEqual(read('[1/3] - Tom &amp; Jerry - 01.mkv yEnc (1/3)'), ['Tom & Jerry - 01.mkv', null])
+  assert.deepEqual(read('&quot;Pok&#233;mon - Hero&#39;s &#x4E;ight.mkv&quot; yEnc (1/3) 5'), [
+    "Pokémon - Hero's Night.mkv",
+    5,
+  ])
+  assert.deepEqual(read('[1/3] - Show &#40;2024&#41;.mkv yEnc (1/3) 5'), ['Show (2024).mkv', 5])
+  assert.deepEqual(read('&quot;Show &#x110000;&#notanumber;.mkv&quot; yEnc (1/3) 5'), [
+    'Show &#x110000;&#notanumber;.mkv',
+    5,
+  ])
+})
+
+test('character references are read in subjects only, and never as markup', () => {
+  const hostile = '&#34;&#60;/file&#62;&#60;file subject=&#39;x.mkv&#39;&#62;.mkv&#34; yEnc (1/3) 5'
+  assert.deepEqual(nzbFiles(nzbWithRawSubjects([hostile], [6])), [
+    { name: "</file><file subject='x.mkv'>.mkv", size: 5, bytes: 6 },
+  ])
+  const withSegment = (segment: string) =>
+    new TextEncoder().encode(`<nzb><file subject="&#34;a.mkv&#34; (1/1)"><segments>${segment}</segments></file></nzb>`)
+  assert.throws(() => nzbFiles(withSegment('<segment bytes="&#53;" number="1">a@test</segment>')), /invalid segment/)
+  assert.throws(() => nzbFiles(withSegment('<segment bytes="5" number="&#49;">a@test</segment>')), /invalid segment/)
+  assert.throws(() => nzbFiles(withSegment('')), /no segments/)
+})
+
 test('correct names with one file two percent off grade below near_exact', () => {
   const result = grade([named(EPISODES[0]), named(EPISODES[1], OVERHEAD * 1.02), named(EPISODES[2])], RELEASE)
   assert.equal(result.proof, 'size_only')

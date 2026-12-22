@@ -1,68 +1,15 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import { DEFAULT_CONFIG } from '../server/config.js'
-import { currentResults } from '../server/current-results.js'
-import { ignoresToEnd } from '../server/ended-ignores.js'
-import { buildScanHistoryEntry } from '../server/history.js'
-import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
-import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
-import { createScanService } from '../server/scan.js'
-import { scanCoordinator } from '../server/scan-coordinator.js'
-import { loadUserRules, saveUserRules, setExclusion } from '../server/user-rules.js'
+import { reviewIgnores } from '../server/ended-ignores.js'
+import { loadUserRules, setExclusion } from '../server/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
 import { seasonIgnoreKind } from '../shared/season-parts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import { stubAniList } from './support/anilist.js'
-import { resetRuntimeForTests } from './support/runtime.js'
-import { seadexEntry } from './support/seadex-entry.js'
-import type { ScanHistoryEntry } from '../shared/contracts.js'
-import type { ChainEntry, Config, LocalItem, ReleaseCandidate, ScanScope } from '../server/types.js'
+import type { ReleaseCandidate } from '../server/types.js'
+import { heldTitle, isolateScans, scannedLibrary, seasonCandidate, splitCandidate } from './support/scanned-library.js'
 
-const GB = 1024 ** 3
-
-function candidate(group: string, episodeGb: number, hash: string, extra: Partial<ReleaseCandidate> = {}) {
-  const length = Math.round(episodeGb * GB)
-  return {
-    releaseGroup: group,
-    tracker: 'Nyaa',
-    quality: '1080p Blu-ray',
-    tags: [],
-    size: length * 12,
-    file_count: 12,
-    info_hashes: [hash.repeat(40)],
-    is_best: true,
-    source_files: Array.from({ length: 12 }, (_, index) => ({
-      name: `Show - S01E${String(index + 1).padStart(2, '0')}.mkv`,
-      length,
-    })),
-    ...extra,
-  } satisfies ReleaseCandidate
-}
-
-const remux = candidate('Remux', 6, 'a')
-const encode = candidate('Encode', 1.5, 'b')
-
-const episodes = Array.from({ length: 12 }, (_, index) => index + 1)
-const libraryTitle = (id: number, title: string): LocalItem => ({
-  arr: 'Sonarr',
-  id,
-  title,
-  seasons: {
-    1: {
-      groups: ['Old'],
-      size: 12 * GB,
-      episode_numbers: episodes,
-      episode_count: 12,
-      missing_episode_count: 0,
-      groups_by_episode: { Old: episodes },
-      sizes_by_episode: {},
-    },
-  },
-})
-const chainOf = (id: number): ChainEntry[] => [
-  { season: 1, id, ids: [id], parts: [{ id, episodeCount: 12 }], episodeCount: 12 },
-]
+const remux = seasonCandidate('Remux', 6, 'a')
+const encode = seasonCandidate('Encode', 1.5, 'b')
 
 test('a scan reads target ignores once and ends them in assessment and rule order', () => {
   const targets = ignoreTargets({ releases: [{ ...remux, target: true }] }, '')
@@ -79,8 +26,8 @@ test('a scan reads target ignores once and ends them in assessment and rule orde
       },
     }),
   }
-  const assessed = [{ ...libraryTitle(1, 'Other'), instance: 'other' }, libraryTitle(1, 'Show')]
-  const ending = ignoresToEnd([], rules, assessed, false)
+  const assessed = [{ ...heldTitle(1, 'Other'), instance: 'other' }, heldTitle(1, 'Show')]
+  const { ending } = reviewIgnores([], rules, assessed, false)
   assert.deepEqual(
     ending.map(({ title, ignore }) => [title, ignore.season, ignore.part]),
     [
@@ -92,125 +39,34 @@ test('a scan reads target ignores once and ends them in assessment and rule orde
   assert.ok(reads <= 1, `Read all target ignores ${reads} times`)
 })
 
-function library() {
-  const listings = new Map<number, ReleaseCandidate[]>([
-    [42, [remux, encode]],
-    [43, [remux, encode]],
+function library(releases = [remux, encode]) {
+  const scans = scannedLibrary([
+    { title: 'Show', releases },
+    { title: 'Other', releases: [remux, encode] },
   ])
-  let clock = 0
-  let failSaving = false
-  const notified = new Set<string>()
-  const announced: NotifiedResult[][] = []
-  const history: ScanHistoryEntry[] = []
-  const service = createScanService({
-    seadexBest: async () =>
-      new Map([...listings].map(([id, releases]) => [id, seadexEntry(releases, { url: `https://seadex.moe/${id}/` })])),
-    localItems: async (_config, scope: ScanScope = {}) =>
-      [libraryTitle(1, 'Show'), libraryTitle(2, 'Other')].filter(
-        item => !scope.sonarrIds || scope.sonarrIds.includes(item.id),
-      ),
-    anilist: stubAniList({ chain: title => chainOf(title === 'Show' ? 42 : 43) }),
-    now: () => (clock += 60 * 60_000),
-    onScanFinished: () => {},
-    syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
-    unmonitorBestOwned: async () => ({ updated: 0, errors: {} }) as never,
-    settleImports: () => 0,
-    recordReleaseChanges: async () => {
-      if (failSaving) throw new Error('The disk is full')
-    },
-    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) => {
-      const entry = buildScanHistoryEntry(comparison, runAt, trigger, metadata)
-      history.unshift(entry)
-      return entry
-    },
-    autoNotifyNew: (config, results, comparison) =>
-      autoNotifyNew(config, results, comparison, {
-        load: () => new Set(notified),
-        save: keys => {
-          notified.clear()
-          for (const key of keys) notified.add(key)
-        },
-        send: async (_webhook, results, onSent) => {
-          announced.push(results)
-          for (const result of results) onSent?.(result)
-          return results.length
-        },
-      }),
-  })
-  const config: Config = {
-    ...DEFAULT_CONFIG,
-    sonarr_url: 'http://sonarr/api/v3',
-    notify_enabled: true,
-    webhook: 'https://discord.example/webhook',
-  }
-  const season = (title: string) => {
-    const found = currentResults().results.find(result => result.title === title)
-    assert.ok(found, `${title} is in the results`)
-    return found
+  const ignoreSeason = (title: string, seasonNumber: number) => {
+    const result = scans.season(title)
+    return setExclusion(result.library_key!, seasonNumber, '', true, ignoreTargets(result, ''))
   }
   return {
-    listings,
-    history,
-    announced,
-    season,
-    async scan(changes: Partial<Config> = {}, scope: ScanScope = {}) {
-      announced.length = 0
-      await service.run({ ...config, ...changes }, 'manual', scope)
-      await scanCoordinator().postScanSettled()
-      assert.equal(scanCoordinator().statusFields().error, null, 'The scan finished')
-    },
-    async failedScan() {
-      announced.length = 0
-      failSaving = true
-      try {
-        await service.run(config, 'manual')
-        await scanCoordinator().postScanSettled()
-      } finally {
-        failSaving = false
-      }
-      assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
-    },
-    ignoreUntilChanged(title: string) {
-      const result = season(title)
-      return setExclusion(result.library_key!, 1, '', true, ignoreTargets(result, ''))
-    },
-    ignoreGoneSeason(title: string, seasonNumber: number) {
-      const result = season(title)
-      return setExclusion(result.library_key!, seasonNumber, '', true, ignoreTargets(result, ''))
-    },
-    ignoreAlways(title: string) {
-      return setExclusion(season(title).library_key!, 1, '', true)
-    },
-    ignored(title: string) {
-      return seasonIgnoreKind(season(title)) ?? null
-    },
-    endedLines() {
-      return (history[0]?.changes ?? []).flatMap(change =>
-        (change.details ?? [])
-          .filter(line => line.includes('no longer ignored'))
-          .map(line => `${change.title}: ${line}`),
-      )
-    },
+    ...scans,
+    ignoreUntilChanged: (title: string) => ignoreSeason(title, 1),
+    ignoreGoneSeason: ignoreSeason,
+    ignoreAlways: (title: string) => setExclusion(scans.season(title).library_key!, 1, '', true),
+    ignored: (title: string) => seasonIgnoreKind(scans.season(title)) ?? null,
+    endedLines: () =>
+      scans
+        .historyChanges()
+        .flatMap(change =>
+          (change.details ?? [])
+            .filter(line => line.includes('no longer ignored'))
+            .map(line => `${change.title}: ${line}`),
+        ),
   }
 }
 
 describe('an ignore until SeaDex changes', () => {
-  const saved = [RESULTS_FILE, USER_RULES_FILE, RELEASE_CHANGES_FILE].map(
-    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
-  )
-  beforeEach(async () => {
-    resetRuntimeForTests()
-    for (const [file] of saved) rmSync(file, { force: true })
-    await saveUserRules({ mappings: {}, exclusions: [] })
-  })
-  afterEach(async () => {
-    await saveUserRules({ mappings: {}, exclusions: [] })
-    for (const [file, content] of saved) {
-      if (content) writeFileSync(file, content)
-      else rmSync(file, { force: true })
-    }
-    resetRuntimeForTests()
-  })
+  isolateScans({ beforeEach, afterEach })
 
   test('ends when SeaDex marks a new best release that becomes the target, and scan history says why', async () => {
     const show = library()
@@ -220,7 +76,7 @@ describe('an ignore until SeaDex changes', () => {
     assert.equal(show.ignored('Show'), 'until_targets_change', 'Nothing changed, so the ignore holds')
     assert.deepEqual(show.endedLines(), [])
 
-    show.listings.set(42, [{ ...remux, is_best: false }, { ...encode, is_best: false }, candidate('Newer', 8, 'c')])
+    show.list('Show', [{ ...remux, is_best: false }, { ...encode, is_best: false }, seasonCandidate('Newer', 8, 'c')])
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
@@ -230,7 +86,7 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.listings.set(42, [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
@@ -240,7 +96,7 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.listings.delete(42)
+    show.list('Show', [])
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
@@ -259,13 +115,114 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.listings.set(42, [remux, encode, candidate('Dub', 2, 'e', { is_best: false, dual_audio: true })])
+    show.list('Show', [remux, encode, seasonCandidate('Dub', 2, 'e', { is_best: false, dual_audio: true })])
     await show.scan()
     assert.equal(show.ignored('Show'), 'until_targets_change', 'A new alternative the app would not pick')
-    show.listings.set(42, [remux, { ...encode, info_hashes: ['f'.repeat(40)] }])
+    show.list('Show', [remux, { ...encode, info_hashes: ['f'.repeat(40)] }])
     await show.scan()
     assert.equal(show.ignored('Show'), 'until_targets_change', 'A replaced torrent of a release that is no target')
     assert.deepEqual(show.endedLines(), [])
+  })
+
+  test("holds after part of its target was imported, until SeaDex changes one of the target's torrents", async () => {
+    const volumes = splitCandidate('Remux', 6, ['a', 'c', 'd'])
+    const changes: [string, ReleaseCandidate][] = [
+      ['replaces', splitCandidate('Remux', 6, ['a', 'c', 'e'])],
+      ['adds', splitCandidate('Remux', 6, ['a', 'c', 'd', 'e'])],
+      ['removes', splitCandidate('Remux', 6, ['a', 'c'])],
+    ]
+    for (const [change, listed] of changes) {
+      const show = library([volumes])
+      await show.scan()
+      await show.ignoreUntilChanged('Show')
+      show.hold('Show', { Remux: [1, 2, 3, 4], Old: [5, 6, 7, 8, 9, 10, 11, 12] })
+      await show.scan()
+      assert.equal(show.ignored('Show'), 'until_targets_change', 'Only the library changed')
+      assert.deepEqual(show.endedLines(), [])
+
+      show.list('Show', [listed])
+      await show.scan()
+      assert.equal(show.ignored('Show'), null, `SeaDex ${change} a torrent`)
+      assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    }
+  })
+
+  describe('saved by 3.5.3, with only the torrents still wanted then', () => {
+    const partlyHeld = { Remux: [1, 2, 3, 4], Old: [5, 6, 7, 8, 9, 10, 11, 12] }
+    const savedTargets = () => loadUserRules().ignore_targets?.['Sonarr:item1:1:*']
+    const saveOldIgnore = (hashes: string[]) =>
+      setExclusion('Sonarr:item1', 1, '', true, [
+        { part: '', group: 'Remux', tracker: 'Nyaa', info_hashes: hashes.map(hash => hash.repeat(40)) },
+      ])
+
+    test('holds at the first scan after the update, and is saved again with every torrent SeaDex lists', async () => {
+      const show = library([splitCandidate('Remux', 6, ['a', 'c', 'd'])])
+      show.hold('Show', partlyHeld)
+      await show.scan()
+      await saveOldIgnore(['c', 'd'])
+      await show.scan()
+      assert.equal(show.ignored('Show'), 'until_targets_change')
+      assert.deepEqual(show.endedLines(), [])
+      assert.deepEqual(
+        savedTargets()?.map(target => target.info_hashes),
+        [['a', 'c', 'd'].map(hash => hash.repeat(40))],
+      )
+
+      show.list('Show', [splitCandidate('Remux', 6, ['a', 'c', 'd', 'e'])])
+      await show.scan()
+      assert.equal(show.ignored('Show'), null, 'From then on an added torrent ends it')
+    })
+
+    test('ends when SeaDex replaced one of those torrents', async () => {
+      const show = library([splitCandidate('Remux', 6, ['a', 'c', 'e'])])
+      show.hold('Show', partlyHeld)
+      await show.scan()
+      await saveOldIgnore(['c', 'd'])
+      await show.scan()
+      assert.equal(show.ignored('Show'), null)
+      assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    })
+
+    describe("of a movie, with the first movie's torrent of a release that has one per movie", () => {
+      const torrents = '0123456789ab'.split('')
+      const batch = (hashes: string[]) => [splitCandidate('Batch', 6, hashes)]
+      const replaced = (index: number) => batch(torrents.with(index, 'f'))
+      const savedHashes = () =>
+        loadUserRules().ignore_targets?.['Radarr:item1:0:*']?.flatMap(target => target.info_hashes)
+      async function ignoredThirdMovie() {
+        const scans = scannedLibrary([{ title: 'Show Part 3', movie: true, releases: batch(torrents) }])
+        await scans.scan()
+        await setExclusion('Radarr:item1', 0, '', true, [
+          { part: '', group: 'Batch', tracker: 'Nyaa', info_hashes: [torrents[0].repeat(40)] },
+        ])
+        return {
+          scan: scans.scan,
+          list: (releases: ReleaseCandidate[]) => scans.list('Show Part 3', releases),
+          ignored: () => seasonIgnoreKind(scans.season('Show Part 3')) ?? null,
+        }
+      }
+
+      test("holds, and is saved again with the movie's own torrent", async () => {
+        const movie = await ignoredThirdMovie()
+        await movie.scan()
+        assert.equal(movie.ignored(), 'until_targets_change')
+        assert.deepEqual(savedHashes(), [torrents[2].repeat(40)])
+
+        movie.list(replaced(0))
+        await movie.scan()
+        assert.equal(movie.ignored(), 'until_targets_change', "Another movie's torrent is not this one's target")
+        movie.list(replaced(2))
+        await movie.scan()
+        assert.equal(movie.ignored(), null)
+      })
+
+      test('ends when SeaDex no longer lists the saved torrent', async () => {
+        const movie = await ignoredThirdMovie()
+        movie.list(replaced(0))
+        await movie.scan()
+        assert.equal(movie.ignored(), null)
+      })
+    })
   })
 
   test("a scan of a single title ends that title's ignore and leaves other titles' ignores alone", async () => {
@@ -274,8 +231,8 @@ describe('an ignore until SeaDex changes', () => {
     await show.ignoreUntilChanged('Show')
     await show.ignoreUntilChanged('Other')
     const replaced = [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode]
-    show.listings.set(42, replaced)
-    show.listings.set(43, replaced)
+    show.list('Show', replaced)
+    show.list('Other', replaced)
     await show.scan({}, { sonarrIds: [1] })
     assert.equal(show.ignored('Show'), null)
     assert.equal(show.ignored('Other'), 'until_targets_change', 'Other was not assessed')
@@ -289,17 +246,17 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     assert.deepEqual(
-      show.announced.flat().map(result => result.title),
+      show.announced().map(result => result.title),
       ['Show', 'Other'],
       'The upgrades are announced once',
     )
     await show.ignoreUntilChanged('Show')
     await show.scan()
-    assert.equal(show.announced.flat().length, 0, 'Nothing is announced')
-    show.listings.set(42, [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    assert.equal(show.announced().length, 0, 'Nothing is announced')
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
     await show.scan()
     assert.deepEqual(
-      show.announced.flat().map(result => [result.title, result.change_details]),
+      show.announced().map(result => [result.title, result.change_details]),
       [['Show', ['Remux (Nyaa) · Torrent changed']]],
     )
   })
@@ -308,10 +265,10 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.listings.delete(42)
+    show.list('Show', [])
     await show.scan()
     assert.equal(show.ignored('Show'), null)
-    assert.equal(show.announced.flat().length, 0, 'Nothing is announced')
+    assert.equal(show.announced().length, 0, 'Nothing is announced')
   })
 
   test('ends when the season is no longer in the results of its title, and announces nothing', async () => {
@@ -322,21 +279,21 @@ describe('an ignore until SeaDex changes', () => {
     await show.scan()
     assert.deepEqual(loadUserRules().exclusions, [], 'No stale rule lingers')
     assert.equal(loadUserRules().ignore_targets, undefined)
-    assert.equal(show.announced.flat().length, 0, 'Nothing is announced')
+    assert.equal(show.announced().length, 0, 'Nothing is announced')
   })
 
   test('a scan that fails after assessing its titles ends no ignore, and the next scan ends it as usual', async () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.listings.set(42, [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
     await show.failedScan()
     assert.equal(show.ignored('Show'), 'until_targets_change', 'The failed scan ended nothing')
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
     assert.deepEqual(
-      show.announced.flat().map(result => [result.title, result.change_details]),
+      show.announced().map(result => [result.title, result.change_details]),
       [['Show', ['Remux (Nyaa) · Torrent changed']]],
     )
   })
@@ -345,10 +302,10 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreAlways('Show')
-    show.listings.set(42, [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
     await show.scan()
     await show.scan({ release_preferences: { ...DEFAULT_RELEASE_PREFERENCES, size: 'smallest' } })
-    show.listings.delete(42)
+    show.list('Show', [])
     await show.scan()
     assert.equal(show.ignored('Show'), 'always')
     assert.deepEqual(show.endedLines(), [])

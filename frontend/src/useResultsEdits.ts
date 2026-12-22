@@ -6,7 +6,7 @@ import type { useToast } from './components/Toast'
 interface LibraryHost {
   changeResults: ChangeResults
   toast: ReturnType<typeof useToast>
-  rescan: (libraryKey: string) => void
+  rescan: (libraryKey: string) => Promise<boolean>
   focusFallback: RefObject<HTMLElement | null>
 }
 

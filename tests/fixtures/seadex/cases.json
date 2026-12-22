@@ -648,5 +648,60 @@
         "own": ["CloverKnights:1-51", "iAHD:52-100", "iAHD:101-170"]
       }
     ]
+  },
+  {
+    "fixture": "movies.json",
+    "fetched": "2026-12-22",
+    "about": "Radarr movies whose releases hold several video files: Lulu's torrent of the six Broken Blade movies (AniList 9252 is the third, named \"Break Blade - 03\"), smol's torrent of the three Kizumonogatari movies and MTBB's 103-file Monogatari batch around them (21399 is the second), Reza's ten chapters of the Garden of sinners (3783 is the third), Venus Wars (544) beside numbered special features, and Pop in Q (21412), where npz's public torrent names nineteen videos \"Pop in Q - …\", and Date A Bullet (111852), one entry for two movies with a file each.",
+    "cases": [
+      {
+        "name": "Broken Blade 3",
+        "movie": { "alid": 9252, "titles": ["Broken Blade 3", "Break Blade 3: Kyoujin no Ato"] }
+      },
+      {
+        "name": "Broken Blade 3, held",
+        "movie": { "alid": 9252, "titles": ["Broken Blade 3", "Break Blade 3: Kyoujin no Ato"] },
+        "ownFile": "[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+      },
+      {
+        "name": "Broken Blade 3, holding the first movie",
+        "movie": { "alid": 9252, "titles": ["Broken Blade 3", "Break Blade 3: Kyoujin no Ato"] },
+        "ownFile": "[Lulu] Break Blade - 01 [BD 1080p Hi10 FLAC][Dual-Audio].mkv"
+      },
+      {
+        "name": "Venus Wars",
+        "movie": { "alid": 544, "titles": ["Venus Wars", "Venus Senki"] }
+      },
+      {
+        "name": "The Garden of Sinners 3",
+        "movie": {
+          "alid": 3783,
+          "titles": [
+            "the Garden of sinners Chapter 3: ever cry, never life. (Remaining Sense of Pain)",
+            "Kara no Kyoukai: Tsuukaku Zanryuu"
+          ]
+        }
+      },
+      {
+        "name": "Kizumonogatari Part 2",
+        "movie": { "alid": 21399, "titles": ["Kizumonogatari Part 2: Nekketsu", "Kizumonogatari II: Nekketsu-hen"] }
+      },
+      {
+        "name": "Kizumonogatari Part 2, private trackers",
+        "movie": { "alid": 21399, "titles": ["Kizumonogatari Part 2: Nekketsu", "Kizumonogatari II: Nekketsu-hen"] },
+        "trackers": "private"
+      },
+      {
+        "name": "Pop in Q",
+        "movie": { "alid": 21412, "titles": ["Pop in Q"] }
+      },
+      {
+        "name": "Date A Bullet",
+        "movie": {
+          "alid": 111852,
+          "titles": ["Date A Bullet: Dead or Bullet & Nightmare or Queen", "Date A Bullet: Dead or Bullet"]
+        }
+      }
+    ]
   }
 ]

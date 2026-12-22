@@ -92,7 +92,7 @@ export const PROBABLE_MIN_FILES = 3
 export const PROBABLE_TRIAL_LIMIT = 64
 export const SIZE_ONLY_RATIO = [1.005, 1.35] as const
 
-export const NZB_GRADER_VERSION = 2
+export const NZB_GRADER_VERSION = 3
 
 export interface NzbGrade extends NzbFileMatches {
   proof: UsenetProof

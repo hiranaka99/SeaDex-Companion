@@ -78,21 +78,23 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     [changeTab],
   )
 
-  const busyNow = useRef(busy)
+  const latest = useRef({ busy, scanning: status.running })
   useEffect(() => {
-    busyNow.current = busy
-  }, [busy])
+    latest.current = { busy, scanning: status.running }
+  }, [busy, status.running])
   const { startScan } = library
-  const scanLibrary = useCallback(
-    (libraryKey?: string) => {
-      if (busyNow.current) return
-      startScan(libraryKey).catch((error: unknown) =>
-        toast.show('Could not start scan: ' + errorMessage(error), 'error'),
-      )
+  const runScan = useCallback(() => {
+    if (latest.current.busy) return
+    startScan().catch((error: unknown) => toast.show('Could not start scan: ' + errorMessage(error), 'error'))
+  }, [startScan, toast])
+  const rescanTitle = useCallback(
+    async (libraryKey: string) => {
+      if (latest.current.scanning) return false
+      await startScan(libraryKey)
+      return true
     },
-    [startScan, toast],
+    [startScan],
   )
-  const runScan = useCallback(() => scanLibrary(), [scanLibrary])
 
   const cancelScan = useCallback(() => {
     api.cancelScan().then(
@@ -177,7 +179,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                   scanStatus={status}
                   lastRun={library.lastRun}
                   onScan={runScan}
-                  onRescanTitle={scanLibrary}
+                  onRescanTitle={rescanTitle}
                   loading={library.resultsLoading}
                   loadError={library.resultsError}
                   onReloadResults={reloadShownResults}

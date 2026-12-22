@@ -3,7 +3,7 @@ import * as api from './api'
 import { downloadSpace } from './download-space'
 import { setDateTimeFormat } from './datetime'
 import { titleFiles } from './title-files'
-import { keepUnchangedStatus, restartStatus, subscribeStatus } from './status-store'
+import { keepUnchangedStatus, restartStatus, startScan as requestScan, subscribeStatus } from './status-store'
 import type { Config, ResultItem, Status } from './types'
 import type { ResultsMutation } from '../../shared/contracts'
 
@@ -134,6 +134,11 @@ export function useLibraryData() {
     setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
   }, [])
 
+  const scanStarting = useCallback(() => {
+    scanWasRunning.current = true
+    setStatus({ ...INITIAL_STATUS, running: true, message: 'Starting scan…' })
+  }, [])
+
   const restartPolling = useCallback(() => restartStatus(), [])
 
   const loadConfig = useCallback(async () => {
@@ -160,26 +165,20 @@ export function useLibraryData() {
       }),
       take: takeStatus,
       failed: statusFailed,
+      starting: scanStarting,
     })
     return () => {
       mounted.current = false
       pollGeneration.current += 1
       stopStatus()
     }
-  }, [loadConfig, loadResults, takeStatus, statusFailed])
+  }, [loadConfig, loadResults, takeStatus, statusFailed, scanStarting])
 
-  const startScan = useCallback(
-    async (libraryKey?: string) => {
-      setScanCompleted(null)
-      const started = await api.startScan(libraryKey)
-      if (!started.ok) throw new Error(started.error || 'Could not start scan')
-      setScanCancelledDismissed(false)
-      scanWasRunning.current = true
-      setStatus({ ...INITIAL_STATUS, running: true, message: 'Starting scan…' })
-      restartPolling()
-    },
-    [restartPolling],
-  )
+  const startScan = useCallback(async (libraryKey?: string) => {
+    setScanCompleted(null)
+    await requestScan(libraryKey)
+    setScanCancelledDismissed(false)
+  }, [])
 
   const reloadResults = useCallback(async () => {
     await loadResults()

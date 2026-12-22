@@ -136,7 +136,7 @@ class Runtime implements UsenetRuntime {
     this.assertInUse()
     const changed = (keys: readonly (keyof Config)[]) => !previous || keys.some(key => previous[key] !== config[key])
     const hashIndexers = changed(HASH_INDEXER_KEYS)
-    if (hashIndexers) this.parts.hash.invalidate(config)
+    if (hashIndexers) this.parts.hash.invalidate(previous, config)
     const prowlarr = changed(PROWLARR_CONNECTION_KEYS)
     if (prowlarr) {
       this.parts.privateSources.invalidate()

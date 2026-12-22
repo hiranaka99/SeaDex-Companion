@@ -22,7 +22,7 @@ export type ConnectionStates = Partial<Record<IntegrationService, ConnectionStat
 export const connectionOf = (connections: ConnectionStates, service: IntegrationService): ConnectionState =>
   connections[service] || IDLE
 
-export function useConnectionTests(form: ConfigDraft, clearedSecrets: Set<SecretConfigKey>) {
+export function useConnectionTests(form: ConfigDraft, cleared: readonly SecretConfigKey[]) {
   const [connections, setConnections] = useState<ConnectionStates>({})
   const [testingAll, setTestingAll] = useState(false)
   const generation = useRef<Partial<Record<IntegrationService, number>>>({})
@@ -43,7 +43,7 @@ export function useConnectionTests(form: ConfigDraft, clearedSecrets: Set<Secret
     const started = nextGeneration(service)
     show(service, { phase: 'testing' })
     try {
-      const result = await api.testConnection(service, { ...form, clear_secrets: [...clearedSecrets] })
+      const result = await api.testConnection(service, { ...form, clear_secrets: [...cleared] })
       if (started !== generation.current[service]) return false
       show(service, { phase: 'success', message: result.message })
       if (!quiet) toast.show(result.message, 'success')

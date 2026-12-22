@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadJobStatus } from '../frontend/src/api.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
@@ -281,4 +281,66 @@ test('a subscriber still taking a status as a read is asked notes as its failure
   failing.shift()!(new Error('taken by now'))
   await settle()
   assert.deepEqual(failures, [['taken by now', 2]], 'once it took it, it notes as the failure is handed over')
+})
+
+function scanningPage(t: TestContext) {
+  const { page, events, stream } = fakeLiveEvents()
+  const asked: (string | undefined)[] = []
+  const starts: ((answer: { ok: boolean; error?: string }) => void)[] = []
+  const statuses = createStatusStore({
+    events,
+    page: page.page,
+    read: async () => idleStatus({ scan_revision: 'run:1', error: 'refused' }),
+    startScan: libraryKey => {
+      asked.push(libraryKey)
+      return new Promise(resolve => starts.push(resolve))
+    },
+  })
+  const shown: string[] = []
+  t.after(
+    statuses.subscribeStatus({
+      take: status => void shown.push(status.running ? status.message : (status.error ?? 'Idle')),
+      starting: () => shown.push('Starting scan…'),
+    }),
+  )
+  const answer = (value: { ok: boolean; error?: string }) => starts.shift()!(value)
+  return { statuses, stream, shown, asked, answer }
+}
+
+test('a started scan shows as starting until its first status arrives', async t => {
+  const { statuses, stream, shown, asked, answer } = scanningPage(t)
+  await settle()
+  stream().open()
+  const started = statuses.startScan('Sonarr:item1')
+  stream().send('status', idleStatus({ scan_revision: 'run:1', error: 'refused', next_check: 5 }))
+  answer({ ok: true })
+  await started
+  assert.deepEqual(asked, ['Sonarr:item1'])
+  assert.deepEqual(
+    shown,
+    ['refused', 'refused', 'Starting scan…'],
+    'a status of the scan before says nothing of this one',
+  )
+  stream().send('status', idleStatus({ scan_revision: 'run:2', error: 'refused' }))
+  assert.equal(shown.at(-1), 'refused')
+})
+
+test('a scan that ended before its start was answered never shows as starting', async t => {
+  const { statuses, stream, shown, answer } = scanningPage(t)
+  await settle()
+  stream().open()
+  const started = statuses.startScan()
+  stream().send('status', idleStatus({ scan_revision: 'run:2', error: 'refused' }))
+  answer({ ok: true })
+  await started
+  assert.deepEqual(shown, ['refused', 'refused'])
+})
+
+test('a scan the server refuses rejects with its reason and never shows as starting', async t => {
+  const { statuses, shown, answer } = scanningPage(t)
+  await settle()
+  const started = statuses.startScan()
+  answer({ ok: false, error: 'Scan already running' })
+  await assert.rejects(started, /Scan already running/)
+  assert.deepEqual(shown, ['refused'])
 })

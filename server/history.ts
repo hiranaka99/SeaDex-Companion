@@ -33,7 +33,8 @@ export function buildScanHistoryEntry(
     season: result.season || 0,
     best_group: result.best_group || null,
   })
-  for (const { current: result, previous: old, releaseChanges, regression, endedIgnores } of comparison.seasons) {
+  for (const season of comparison.seasons) {
+    const { current: result, previous: old, releaseChanges, regression, endedIgnores, listed } = season
     const to = seasonHistoryStatus(result)
     if (!old) {
       const details = [...endedIgnores, ...describeResultChange(null, result)]
@@ -41,7 +42,8 @@ export function buildScanHistoryEntry(
       continue
     }
     const from = seasonHistoryStatus(old)
-    const unchanged = from === to && (old.best_group || '') === (result.best_group || '') && !releaseChanges.length
+    const sameBest = (listed.previous?.best_group || '') === (listed.current.best_group || '')
+    const unchanged = from === to && sameBest && !releaseChanges.length
     if (unchanged && !endedIgnores.length) continue
     const type = regression
       ? 'regression'
@@ -50,14 +52,14 @@ export function buildScanHistoryEntry(
         : from === 'upgrade' && to !== 'upgrade'
           ? 'resolved'
           : 'changed'
-    const listed = regression ? [regression] : releaseChanges
+    const recorded = regression ? [regression] : releaseChanges
     const details = [
       ...endedIgnores,
-      ...(listed.length
-        ? listed.map(change => change.description)
+      ...(recorded.length
+        ? recorded.map(change => change.description)
         : type === 'resolved' || unchanged
           ? []
-          : describeResultChange(old, result)),
+          : describeResultChange(listed.previous, listed.current)),
     ]
     changes.push({
       type,
@@ -65,7 +67,7 @@ export function buildScanHistoryEntry(
       from,
       to,
       details,
-      ...(listed.length ? { release_changes: listed } : {}),
+      ...(recorded.length ? { release_changes: recorded } : {}),
     })
   }
   for (const result of comparison.removed)

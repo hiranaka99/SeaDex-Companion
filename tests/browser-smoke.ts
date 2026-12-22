@@ -12,7 +12,6 @@ import { basename, dirname, extname, join, resolve, relative } from 'node:path'
 import type {
   ActiveDownloads,
   ConfigUpdate,
-  PublicArrInstance,
   IgnoreKind,
   IgnoreRuleChange,
   PublicConfig,
@@ -25,7 +24,6 @@ import type {
   ResultsResponse,
   ScanHistoryChange,
   ScanHistoryEntry,
-  SecretConfigKey,
   Status,
   TitleFiles,
 } from '../shared/contracts.js'
@@ -56,9 +54,13 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import type { AniListSearchResult, DownloadAction } from '../frontend/src/api.js'
+import type * as ServerConfig from '../server/config.ts'
 import type * as ResultsView from '../server/results-view.ts'
 import { SECURITY_HEADERS } from '../server/security-headers.ts'
 import type * as TitleFilesModule from '../server/title-files.ts'
+import { SECRET_CONFIG_KEYS } from '../shared/contracts.ts'
+import { errorMessage } from '../shared/errors.ts'
+import { EMPTY_LIBRARY_SCOPE } from '../shared/settings.ts'
 import { partRecord, seasonResult } from './support/season-result.ts'
 
 type FixtureRelease = Release & {
@@ -136,6 +138,7 @@ const release = (group: string, hash: string): FixtureRelease => ({
   ],
 })
 const builtServer = <T>(path: string): Promise<T> => import(pathToFileURL(resolve('dist/server', path)).href)
+const { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } = await builtServer<typeof ServerConfig>('config.js')
 const { libraryResults } = await builtServer<typeof ResultsView>('results-view.js')
 const { titleFiles } = await builtServer<typeof TitleFilesModule>('title-files.js')
 const canonicalIdentity = (release: Partial<Release>) =>
@@ -210,6 +213,21 @@ let config: FixtureConfig = {
     missed_run: 'skip',
   },
 }
+let storedConfig = DEFAULT_CONFIG
+const saveFixtureConfig = (update: ConfigUpdate) => {
+  const storedKey = (configured: boolean | undefined) => (configured ? 'stored key' : '')
+  const before = {
+    ...DEFAULT_CONFIG,
+    ...config,
+    ...Object.fromEntries(SECRET_CONFIG_KEYS.map(key => [key, storedKey(config[`${key}_configured`])])),
+    arr_instances: (config.arr_instances ?? []).map(({ key_configured, ...instance }) => ({
+      ...instance,
+      key: storedKey(key_configured),
+    })),
+  }
+  storedConfig = applyConfigUpdate(before, update)
+  config = publicConfig(storedConfig)
+}
 let revision = 1
 let resultRequests = 0
 let statusRequests = 0
@@ -217,10 +235,15 @@ const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[]
 let statusHeld: Promise<void> | null = null
 let resultsHeld: Promise<void> | null = null
 const prowlarrCoverageRequests: string[][] = []
+const PROWLARR_KEY = 'fixture-prowlarr-key'
+let prowlarrKey = PROWLARR_KEY
+let prowlarrDown = false
 let statusFailure = false
 let configFailure = false
+let configReadsHeld: (Promise<void> | null)[] = []
 let logFailure = false
 let saveDelay = 0
+let saveHeld: Promise<void> | null = null
 let progressMode: ProgressMode = 'downloading'
 let controlGate: Promise<void> | null = null
 let authMode: 'authenticated' | 'setup' | 'login' = 'authenticated'
@@ -362,6 +385,7 @@ let bulkState: DownloadJobStatus = {
 const bulkRequests: (DownloadSubmission & { action: 'start'; selections: DownloadSelection[] })[] = []
 const optionRequests: { service: string; config: ConfigUpdate }[] = []
 const scanRequests: unknown[] = []
+let scanRefusal: string | null = null
 const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
 const findItem = (selection: DownloadSelectionRef) =>
@@ -468,9 +492,11 @@ let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
 const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
+let unremovable: string[] = []
 let holdNextCancelable = false
 let releaseCancelable: (() => void) | null = null
 let cancelableAnswers = 0
+let cancelableFailure = false
 const preflightRequests: { selections: DownloadSelection[]; review?: ReviewKind }[] = []
 let progressOverrides: Record<string, DownloadProgress> | null = null
 const fixtureDownloads = (): Record<string, DownloadProgress> => ({
@@ -718,7 +744,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         authenticated: authMode === 'authenticated',
         username: authMode === 'authenticated' ? 'Tester' : null,
       }
-    else if (path === '/api/auth/artwork') {
+    else if (path === '/api/auth/logout') {
+      authMode = 'login'
+      response = { ok: true }
+    } else if (path === '/api/auth/artwork') {
       liveArtworkRequests++
       await liveArtworkHeld
       response = { covers: [] }
@@ -730,30 +759,20 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         if (req.method === 'POST') {
           const update = body as ConfigUpdate
           await new Promise(resolve => setTimeout(resolve, saveDelay))
+          await saveHeld
           saved.push(update)
-          const { arr_instances: instances, clear_secrets: _cleared, ...settings } = update
-          config = { ...config, ...settings }
-          if (instances)
-            config.arr_instances = instances.map(instance => ({
-              ...instance,
-              key: '',
-              key_configured: Boolean(instance.key || (instance as Partial<PublicArrInstance>).key_configured),
-            }))
-          const secrets: SecretConfigKey[] = [
-            'sonarr_key',
-            'radarr_key',
-            'qbittorrent_pass',
-            'sabnzbd_key',
-            'amenzb_key',
-            'webhook',
-          ]
-          for (const name of secrets) {
-            if (update[name]) config[`${name}_configured`] = true
-            if (update.clear_secrets?.includes(name)) config[`${name}_configured`] = false
-            config[name] = ''
+          try {
+            saveFixtureConfig(update)
+            if (update.prowlarr_key) prowlarrKey = update.prowlarr_key
+            response = config
+          } catch (error) {
+            res.statusCode = 400
+            response = { error: errorMessage(error) }
           }
+        } else {
+          await configReadsHeld.shift()
+          response = config
         }
-        response = config
       }
     } else if (path === '/api/status') {
       statusRequests++
@@ -1101,17 +1120,28 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         await deferred.promise
       }
       cancelableAnswers += 1
-      response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
+      if (cancelableFailure) {
+        res.statusCode = 502
+        response = { ok: false, error: 'Fixture client unavailable' }
+      } else response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
     } else if (path === '/api/downloads/cancel') {
       const request = body as { record_ids: string[]; delete_files?: boolean }
       cancelRequests.push(request)
       assert.ok(Array.isArray(request.record_ids), 'UI cancellation must name the reviewed record IDs')
-      const chosen = cancelableDownloads.filter(item => request.record_ids.includes(item.record_id))
-      cancelableDownloads = cancelableDownloads.filter(item => !request.record_ids.includes(item.record_id))
+      const failed = request.record_ids.filter(id => unremovable.includes(id))
+      const chosen = cancelableDownloads.filter(
+        item => request.record_ids.includes(item.record_id) && !failed.includes(item.record_id),
+      )
+      cancelableDownloads = cancelableDownloads.filter(item => !chosen.includes(item))
       response = {
-        ok: true,
+        ok: !failed.length,
         removed: chosen.map(item => ({ record_id: item.record_id, client: item.client })),
-        failures: [],
+        failures: failed.map(id => ({
+          record_id: id,
+          client: 'qbittorrent',
+          label: 'Fixture download',
+          error: 'Fixture removal timeout',
+        })),
       } satisfies DownloadCancelResult
     } else if (path === '/api/download_control') {
       const control = body as ControlRequest
@@ -1136,7 +1166,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     else if (path === '/api/prowlarr/coverage') {
       const trackers = (url.searchParams.get('trackers') || '').split(',').filter(Boolean)
       prowlarrCoverageRequests.push(trackers)
-      response = { ok: true, coverage: { trackers, usenet: false } }
+      if (prowlarrDown || prowlarrKey !== PROWLARR_KEY) {
+        res.statusCode = 502
+        response = { ok: false, error: prowlarrDown ? 'Could not reach Prowlarr' : 'Prowlarr returned HTTP 401' }
+      } else response = { ok: true, coverage: { trackers, usenet: false } }
     } else if (path === '/api/prowlarr/search-status')
       response = { ok: true, status: { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 } }
     else if (path === '/api/arr/options') {
@@ -1145,7 +1178,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/arr-tags/remove') response = { ok: true, removed: 3 }
     else if (path === '/api/scan') {
       scanRequests.push(body)
-      response = { ok: true }
+      if (scanRefusal) {
+        res.statusCode = 409
+        response = { ok: false, error: scanRefusal }
+      } else response = { ok: true }
     } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
     else if (path === '/api/scanned-data')
@@ -1235,6 +1271,9 @@ const server = createServer((req, res) => void handleRequest(req, res))
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+// Browsers count every loopback address as secure, but not a plain-HTTP host name, whatever address it maps to.
+const plainHttpHost = 'seadex.test'
+const plainHttpBase = base.replace('127.0.0.1', plainHttpHost)
 const browser = spawn(
   browserPath,
   [
@@ -1248,6 +1287,7 @@ const browser = spawn(
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-sync',
+    `--host-resolver-rules=MAP ${plainHttpHost} 127.0.0.1`,
     'about:blank',
   ],
   { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
@@ -1304,12 +1344,51 @@ const reload = async (before = '') => {
   await evaluate(`${before}; window.__seadexBeforeReload = true; location.reload()`)
   await wait(`!window.__seadexBeforeReload`)
 }
+const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
+// Counts, in every page loaded from now on, the reads of a path. The app handles an answer before the page can be asked
+// anything else, so once every read is answered its effect is there to check.
+const countReads = async (path: string) => {
+  const counts = `window.countedReads[${JSON.stringify(path)}]`
+  const { identifier } = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const { fetch } = window
+      const reads = { sent: 0, answered: 0 }
+      window.countedReads = { ...window.countedReads, ${JSON.stringify(path)}: reads }
+      window.fetch = async (...request) => {
+        if (new URL(request[0], location.href).pathname !== ${JSON.stringify(path)}) return fetch(...request)
+        reads.sent++
+        const response = await fetch(...request)
+        const json = response.json.bind(response)
+        response.json = () => json().finally(() => reads.answered++)
+        return response
+      }
+    })()`,
+  })
+  return {
+    sent: `${counts}.sent`,
+    allAnswered: `${counts}.answered === ${counts}.sent`,
+    stop: () => send('Page.removeScriptToEvaluateOnNewDocument', { identifier }),
+  }
+}
 const click = async (text: string) => {
   const found = await evaluate(
     `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(text)}); if (!button) return false; button.focus(); button.click(); return true })()`,
   )
   assert.ok(found, 'Visible button: ' + text)
   await pause(100)
+}
+// A page may copy text only in answer to a real click, which `click` is not.
+const press = async (selector: string) => {
+  const point = await evaluate<{ x: number; y: number }>(
+    `(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: 'center', behavior: 'instant' }); const { x, y, width, height } = element.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 } })()`,
+  )
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 })
+}
+const pastedText = async () => {
+  await evaluate(`document.body.appendChild(document.createElement('textarea')).focus()`)
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', commands: ['paste'] })
+  return evaluate<string>(`(() => { const field = document.activeElement; field.remove(); return field.value })()`)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
 const pollStatusNow = async () => {
@@ -1652,11 +1731,108 @@ try {
         `One Prowlarr coverage read, for the trackers the results name (${held} held)`,
       )
     }
+    console.log('PASS startup reads results alongside the status, and progress and coverage once each')
+
+    const privateRow = `[...document.querySelectorAll('dialog[open] .release-row')].find(row => row.textContent.includes('Private group'))`
+    const privateDownload = `${privateRow}?.querySelector('button[title^="Find this release on AB through Prowlarr"]')`
+    const openPrivateRelease = async () => {
+      await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
+      await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
+      await wait(privateRow)
+    }
+    const coverage = await countReads('/api/prowlarr/coverage')
+    const coverageReadsWhenShown = () =>
+      evaluate<number>(
+        `(() => { const before = ${coverage.sent}; document.dispatchEvent(new Event('visibilitychange')); return ${coverage.sent} - before })()`,
+      )
+    const startWithoutProwlarr = async () => {
+      await reload()
+      await openPrivateRelease()
+      await wait(`${coverage.sent} > 0 && ${coverage.allAnswered}`)
+      assert.ok(
+        await evaluate(`!${privateDownload} && ${privateRow}.textContent.includes('Manual download only')`),
+        'A private-tracker release has no Download button until Prowlarr answers',
+      )
+      await evaluate(`window.__sincePageLoad = true`)
+    }
+    prowlarrKey = 'wrong'
+    await startWithoutProwlarr()
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await click('Configuration')
+    await wait(`document.querySelector('.settings-tab-indicator')`)
+    await openSettingsTab('Downloads')
+    await fill('input[name=prowlarr_key]', PROWLARR_KEY)
+    await click('Save configuration')
+    for (let attempt = 0; attempt < 100 && prowlarrKey !== PROWLARR_KEY; attempt++) await pause(20)
+    await click('Library')
+    await openPrivateRelease()
+    await wait(privateDownload)
+    assert.ok(await evaluate(`window.__sincePageLoad`), 'Saving the right key needs no reload')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    console.log('PASS saving the right Prowlarr key brings back private-tracker downloads without a reload')
+
+    prowlarrDown = true
+    await startWithoutProwlarr()
+    prowlarrDown = false
+    assert.equal(await coverageReadsWhenShown(), 1, 'A retry waits for Prowlarr to answer')
+    await wait(privateDownload)
+    assert.ok(await evaluate(`window.__sincePageLoad`), 'The end of an outage needs no reload')
+    const coverageReads = await evaluate<number>(coverage.sent)
+    const secondRelease = { ...last(fixtureResults[0].releases), releaseGroup: 'Second upload' }
+    fixtureResults = [{ ...fixtureResults[0], releases: [...fixtureResults[0].releases, secondRelease] }]
+    revision++
+    await pollStatusNow()
+    await wait(`document.querySelector('dialog[open]').textContent.includes('Second upload')`)
+    await evaluate(nextFrames)
+    assert.equal(
+      await evaluate(coverage.sent),
+      coverageReads,
+      'New results on the same trackers do not ask Prowlarr again',
+    )
+    console.log('PASS private-tracker downloads come back once a Prowlarr outage is over, asked once')
+
+    prowlarrDown = true
+    await startWithoutProwlarr()
+    assert.equal(await coverageReadsWhenShown(), 1, 'An outage keeps a retry waiting')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await click('Configuration')
+    await openSettingsTab('Downloads')
+    await evaluate(
+      `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Find private-tracker releases through Prowlarr').click()`,
+    )
+    await click('Save configuration')
+    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    assert.equal(config.prowlarr_enabled, false, 'Prowlarr is switched off')
+    await wait(coverage.allAnswered)
+    await evaluate(nextFrames)
+    assert.equal(await coverageReadsWhenShown(), 0, 'Switching Prowlarr off ends the retries')
+    config = { ...config, prowlarr_enabled: true }
+    await evaluate(`history.replaceState(null, '', '/')`)
+    await startWithoutProwlarr()
+    assert.equal(await coverageReadsWhenShown(), 1, 'An outage keeps a retry waiting')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await evaluate(
+      `[...document.querySelectorAll('button[aria-label="Log out"]')].find(button => button.getClientRects().length).click()`,
+    )
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Log out?')`)
+    await click('Log out')
+    await wait(`document.querySelector('input[name=password]')`)
+    await wait(coverage.allAnswered)
+    await evaluate(nextFrames)
+    assert.equal(await coverageReadsWhenShown(), 0, 'Signing out ends the retries')
+    await coverage.stop()
+    authMode = 'authenticated'
+    prowlarrDown = false
+    console.log('PASS switching Prowlarr off or signing out ends the Prowlarr coverage retries')
+
     config = configBeforeStartup
     fixtureResults = null
     await reload()
     await wait(`document.body.textContent.includes('Unmatched anime')`)
-    console.log('PASS startup reads results alongside the status, and progress and coverage once each')
 
     const deferredChunks = [
       'AuthPage',
@@ -1990,7 +2166,6 @@ try {
         Element.prototype.getBoundingClientRect = function () { if (this.matches('.library-grid, article[data-library-key]')) window.libraryGeometryReads++; return measure.call(this) }
       })()`,
     })
-    const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
     const sidebarWidth = () => evaluate<number>(`document.querySelector('.sidebar').getBoundingClientRect().width`)
     const resizerValue = () =>
       evaluate<string>(`document.querySelector('[aria-label="Resize sidebar"]').getAttribute('aria-valuenow')`)
@@ -2510,6 +2685,98 @@ try {
     await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
     console.log('PASS keyboard dismissal of scan cancellation, persistence across polling, and new-scan reset')
+
+    {
+      const progressBefore = progressMode
+      progressMode = 'absent'
+      const owned = (group: number, title: string, fields: Partial<FixtureItem> = {}): FixtureItem => {
+        const item = { ...example, group_id: group, anilist_id: group, title, ...fields }
+        return seasonResult({
+          ...item,
+          key: `${item.arr}:${group}:${item.season}`,
+          library_key: `${item.arr}:item${group}`,
+          status: 'best',
+          local_size: 200,
+          releases: [{ ...release('Example', 'a'), ownership: 'named' }],
+          parts: [{ settled: true, holders: ['Example'] }],
+        })
+      }
+      const movie = { arr: 'Radarr', season: null }
+      fixtureResults = [
+        owned(1, 'One season'),
+        owned(2, 'Two seasons'),
+        owned(2, 'Two seasons', { season: 2 }),
+        owned(3, 'One missing', { missing_episode_count: 1 }),
+        owned(4, 'Two missing', { missing_episode_count: 2 }),
+        owned(5, 'Owned movie', movie),
+        {
+          ...example,
+          ...movie,
+          key: 'Radarr:6:movie',
+          library_key: 'Radarr:item6',
+          group_id: 6,
+          anilist_id: 6,
+          title: 'Upgradable movie',
+        },
+      ]
+      revision++
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 6`)
+      assert.deepEqual(
+        await evaluate(
+          `Object.fromEntries([...document.querySelectorAll('[aria-label="Library results"] article')].map(card => [card.querySelector('h3').textContent, [...card.querySelectorAll('footer > div:first-child > span')].map(fact => (fact.querySelector('strong') ?? fact).textContent)]))`,
+        ),
+        {
+          'One season': ['1 season'],
+          'Two seasons': ['2 seasons'],
+          'One missing': ['1 season', '1 episode missing'],
+          'Two missing': ['1 season', '2 episodes missing'],
+          'Owned movie': [],
+          'Upgradable movie': ['+100 B'],
+        },
+        'Card footers count seasons for series only, and episodes in words that follow their number',
+      )
+      await capture('card-footers')
+      fixtureResults = null
+      progressMode = progressBefore
+      revision++
+      await reload()
+      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
+      console.log('PASS season and missing-episode counts in card footers')
+    }
+
+    for (const [notices, width, mobile] of [
+      ['.sidebar-status', 1280, false],
+      ['.operation-center', 390, true],
+    ] as const) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile })
+      const queuedNotice = async (sources: Status['webhook_scan']['sources']) => {
+        statusOverrides = {}
+        await pollStatusNow()
+        await wait(`!document.querySelector('${notices}')?.textContent.includes('queued')`)
+        statusOverrides = { webhook_scan: { queued: true, due_at: null, sources } }
+        await pollStatusNow()
+        await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
+        return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
+      }
+      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts after new sonarr entries settle'])
+      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts after new radarr entries settle'])
+      assert.deepEqual(await queuedNotice(['sonarr', 'radarr']), [
+        'Scan queued',
+        'Starts after new sonarr + radarr entries settle',
+      ])
+      assert.deepEqual(
+        await queuedNotice([]),
+        ['Import check queued', 'Starts shortly to check whether a finished download was imported'],
+        `A queued scan without a webhook source reads as an import check in ${notices}`,
+      )
+      await capture(`import-check-queued-${width}`)
+    }
+    statusOverrides = {}
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await reload()
+    await wait(`document.querySelector('[aria-label="Library results"] article')`)
+    console.log('PASS queued scans name their webhook sources or the import check, on desktop and mobile')
 
     {
       const progressBefore = progressMode
@@ -4647,6 +4914,207 @@ try {
       'PASS library scope picking, additional instance, release preferences, status tag validation, and the stale-results notice',
     )
 
+    for (const origin of [base, plainHttpBase]) {
+      config = structuredClone(configBefore)
+      const savedBeforeAdding = saved.length
+      await send('Page.navigate', { url: 'about:blank' })
+      await send('Page.navigate', { url: `${origin}/#config` })
+      await wait(`document.querySelector('input[name=sonarr_url]')`)
+      assert.equal(
+        await evaluate(`isSecureContext`),
+        origin === base,
+        'Only the loopback address is a secure context, not the plain-HTTP host name',
+      )
+      await openSettingsTab('Library sources')
+      for (const kind of ['Sonarr', 'Radarr']) {
+        await click(`Add ${kind} instance`)
+        await wait(
+          `document.activeElement.closest('[id^="instance-"]') && document.activeElement.value === '${kind} 2'`,
+        )
+        const card = await evaluate<string>(`document.activeElement.closest('[id^="instance-"]').id`)
+        await fill(`#${card} input[type=url]`, `http://${kind.toLowerCase()}-4k.local`)
+        await fill(`#${card} input[type=password]`, `${kind} key`)
+      }
+      await click('Save configuration')
+      await wait(`document.body.textContent.includes('All configuration changes saved')`)
+      assert.equal(saved.length, savedBeforeAdding + 1)
+      const added = last(saved).arr_instances ?? []
+      assert.deepEqual(
+        added.map(({ name, url, key }) => [name, url, key]),
+        [
+          ['Sonarr 2', 'http://sonarr-4k.local', 'Sonarr key'],
+          ['Radarr 2', 'http://radarr-4k.local', 'Radarr key'],
+        ],
+        `Each Add button adds one instance at ${origin}, and saving keeps both`,
+      )
+      assert.ok(
+        added.every(({ id }) => /^[a-f0-9]{8}$/.test(id)) && added[0].id !== added[1].id,
+        'Each new instance gets its own identifier',
+      )
+      await openSettingsTab('Automation')
+      await press('[aria-label="Copy Radarr 2 webhook URL"]')
+      await wait(`document.body.textContent.includes('Radarr 2 webhook URL copied')`)
+      assert.equal(await pastedText(), `${origin}/api/webhooks/radarr/${added[1].id}`)
+    }
+    config = configBefore
+    await send('Page.navigate', { url: `${base}/#config` })
+    await wait(`document.querySelector('input[name=sonarr_url]') && !document.querySelector('[id^="instance-"]')`)
+    console.log('PASS instances are added and saved and webhook addresses copied on localhost and over plain HTTP')
+
+    const configBeforeSaves = config
+    const allSaved = `document.body.textContent.includes('All configuration changes saved')`
+    const unsaved = `document.body.textContent.includes('Unsaved changes')`
+    const saving = `document.body.textContent.includes('Saving…')`
+    const openSavedConfig = async (settings: ConfigUpdate = {}) => {
+      config = configBeforeSaves
+      saveFixtureConfig(settings)
+      await reload(`location.hash='config'`)
+      await wait(`document.querySelector('input[name=sonarr_url]') && ${allSaved}`)
+    }
+    const saveChanges = async () => {
+      await wait(unsaved)
+      await click('Save configuration')
+      await wait(allSaved)
+    }
+    const shown = (selector: string) =>
+      evaluate<{ value: string; placeholder: string }>(
+        `(({ value, placeholder }) => ({ value, placeholder }))(document.querySelector(${JSON.stringify(selector)}))`,
+      )
+    const storedKeyShown = { value: '', placeholder: '••••••••  Configured' }
+
+    await openSavedConfig()
+    await fill('input[name=sonarr_key]', 'replacement key')
+    await saveChanges()
+    assert.equal(storedConfig.sonarr_key, 'replacement key')
+    assert.deepEqual(await shown('input[name=sonarr_key]'), storedKeyShown, 'A replaced key reads as configured')
+    const address = storedConfig.sonarr_url
+    await fill('input[name=sonarr_url]', address + '/')
+    await saveChanges()
+    assert.equal((await shown('input[name=sonarr_url]')).value, address, 'An address shows as it was saved')
+
+    const clearSonarrKey = async () => {
+      await openSavedConfig()
+      await evaluate(`document.querySelector('[aria-label="Clear stored sonarr key"]').click()`)
+      await wait(`document.querySelector('dialog[open]')`)
+      await click('Clear credential')
+      await wait(`!document.querySelector('dialog[open]')`)
+    }
+    await clearSonarrKey()
+    await fill('input[name=sonarr_key]', 'typed')
+    await fill('input[name=sonarr_key]', '')
+    await saveChanges()
+    assert.equal(storedConfig.sonarr_key, '', 'A cleared key is removed, whatever was typed in between')
+    await clearSonarrKey()
+    await fill('input[name=sonarr_key]', 'new key')
+    await saveChanges()
+    assert.equal(storedConfig.sonarr_key, 'new key', 'A key typed after clearing the old one is stored')
+
+    const instanceCard = async () => {
+      const key = await shown('#instance-aaaa1111 input[type=password]')
+      return {
+        badge: await evaluate<string>(`document.querySelector('#instance-aaaa1111 header > span[title]').textContent`),
+        key: key.placeholder,
+      }
+    }
+    const removeTestedInstance = async () => {
+      await openSavedConfig({
+        arr_instances: [
+          {
+            id: 'aaaa1111',
+            kind: 'sonarr',
+            name: 'Sonarr 4K',
+            url: 'http://sonarr-4k.local',
+            key: 'instance key',
+            category: 'sonarr-4k',
+            sabnzbd_category: 'sonarr-4k',
+            scope: EMPTY_LIBRARY_SCOPE,
+          },
+        ],
+      })
+      await evaluate(`document.querySelector('#instance-aaaa1111 header ~ div:last-of-type button').click()`)
+      await wait(`document.querySelector('#instance-aaaa1111 header').textContent.includes('Connected')`)
+      await evaluate(`document.querySelector('[aria-label="Remove Sonarr 4K"]').click()`)
+      await wait(`!document.querySelector('#instance-aaaa1111') && ${unsaved}`)
+    }
+    await removeTestedInstance()
+    await click('Undo')
+    await wait(`document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    assert.deepEqual(
+      await instanceCard(),
+      { badge: 'Connected', key: storedKeyShown.placeholder },
+      'Undoing a removal before it is saved brings back the instance with its key',
+    )
+
+    await removeTestedInstance()
+    await saveChanges()
+    assert.deepEqual(storedConfig.arr_instances, [])
+    await click('Undo')
+    await wait(`document.querySelector('#instance-aaaa1111') && ${unsaved}`)
+    assert.deepEqual(
+      await instanceCard(),
+      { badge: 'Not configured', key: 'Enter the Sonarr API key' },
+      'Undoing a removal after it was saved asks for the key, which the server no longer has',
+    )
+    await fill('#instance-aaaa1111 input[type=password]', 'entered again')
+    await saveChanges()
+    assert.deepEqual(
+      storedConfig.arr_instances.map(({ name, url, key }) => [name, url, key]),
+      [['Sonarr 4K', 'http://sonarr-4k.local', 'entered again']],
+    )
+
+    await removeTestedInstance()
+    const save = Promise.withResolvers<void>()
+    saveHeld = save.promise
+    await click('Save configuration')
+    await wait(saving)
+    await click('Undo')
+    save.resolve()
+    saveHeld = null
+    await wait(`!${saving}`)
+    assert.deepEqual(storedConfig.arr_instances, [])
+    await wait(`document.querySelector('#instance-aaaa1111') && ${unsaved}`)
+    assert.deepEqual(
+      await instanceCard(),
+      { badge: 'Not configured', key: 'Enter the Sonarr API key' },
+      'Undoing a removal while it is being saved brings the instance back once the save is through',
+    )
+
+    const tagSwitch = `document.querySelector('[aria-labelledby="arr-status-tags-label"]')`
+    const tagField = 'input[name=arr_tag_best]'
+    await openSavedConfig({ arr_tags_enabled: true, arr_tag_best: 'top-release' })
+    await openSettingsTab('Automation')
+    await fill(tagField, 'Bad Tag')
+    await fill('input[name=sonarr_category]', 'series')
+    const savesBeforeTags = saved.length
+    await click('Save configuration')
+    await wait(`document.body.textContent.includes('Fix the status tag names before saving')`)
+    assert.equal(saved.length, savesBeforeTags, 'An invalid tag name blocks saving while status tags are on')
+    await evaluate(`${tagSwitch}.click()`)
+    await wait(`!document.querySelector('${tagField}')`)
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('[role=tab]')].every(tab => !tab.textContent.includes('needs attention'))`,
+      ),
+      'A tag name nobody sees needs no attention',
+    )
+    await saveChanges()
+    assert.deepEqual(
+      [storedConfig.arr_tags_enabled, storedConfig.arr_tag_best, storedConfig.sonarr_category],
+      [false, 'top-release', 'series'],
+      'Other settings are saved while status tags are off, and the saved tag names stay',
+    )
+    await evaluate(`${tagSwitch}.click()`)
+    await wait(`document.querySelector('${tagField}')`)
+    assert.equal((await shown(tagField)).value, 'top-release', 'The saved tag names are back in the form')
+    await evaluate(`${tagSwitch}.click()`)
+    await wait(allSaved)
+    config = configBeforeSaves
+    await reload(`location.hash='config'`)
+    await wait(`document.querySelector('input[name=sonarr_url]')`)
+    console.log(
+      'PASS a save shows the saved configuration, cleared keys go, Undo asks for a lost key, and hidden tag names never block it',
+    )
+
     fixtureHistory = readableHistory()
     await click('Scan history')
     await wait(`document.querySelector('article [data-history-row]')?.closest('section')`)
@@ -5457,13 +5925,33 @@ try {
     console.log('PASS mobile layout and visible connection failure/recovery')
 
     configFailure = true
+    const configuration = await countReads('/api/config')
     await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
     await wait(`document.body.textContent.includes('Could not load configuration')`)
     configFailure = false
-    await click('Retry')
+    let releaseSecondRead = () => {}
+    configReadsHeld = [null, new Promise<void>(resolve => (releaseSecondRead = resolve))]
+    const readsBeforeRetry = await evaluate<number>(configuration.sent)
+    await evaluate(
+      `(() => { const retry = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Retry'); retry.click(); retry.click() })()`,
+    )
     await wait(`document.querySelector('input[name=sonarr_url]')`)
+    const savedAddress = await evaluate<string>(`document.querySelector('input[name=sonarr_url]').value`)
+    await fill('input[name=sonarr_url]', 'http://unsaved.local')
+    releaseSecondRead()
+    await wait(configuration.allAnswered)
+    await evaluate(nextFrames)
+    assert.equal(await evaluate<number>(configuration.sent), readsBeforeRetry + 2, 'Each retry read the configuration')
+    await configuration.stop()
+    assert.equal(
+      await evaluate(`document.querySelector('input[name=sonarr_url]').value`),
+      'http://unsaved.local',
+      'A configuration read again unchanged leaves unsaved edits alone',
+    )
+    assert.ok(await evaluate(`document.body.textContent.includes('Unsaved changes')`))
+    await fill('input[name=sonarr_url]', savedAddress)
     console.log('PASS configuration loading failure and retry')
 
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
@@ -5726,6 +6214,97 @@ try {
       [arrivedAfterReview.record_id],
       'A record arriving after review is not removed',
     )
+    await dismissToasts()
+
+    const cancelRows = `[...(${cancelDialog}?.querySelectorAll('label:has(input)') ?? [])].filter(label => !label.textContent.includes('Also delete')).map(label => [label.querySelector('span').textContent, label.querySelector('input').checked])`
+    const removeButton = `[...${cancelDialog}.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Remove'))`
+    const cancelableNamed = (...names: string[]) =>
+      names.map((name, index) => cancelableFor({ title: name, release_group: name }, index))
+    cancelableDownloads = cancelableNamed('Gone A', 'Gone B', 'Gone C', 'Stuck')
+    unremovable = ['record-cancel-3']
+    await refreshDownloadProgress()
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 4`)
+    await click('Remove 4 downloads')
+    await wait(`document.body.textContent.includes('Cancelled 3 downloads; files were kept; 1 could not be removed')`)
+    await wait(`${cancelRows}.length === 1`)
+    assert.deepEqual(
+      await evaluate(cancelRows),
+      [['Stuck', true]],
+      'After a cancellation that partly failed, only the download that is left is listed',
+    )
+    await wait(`!${removeButton}.disabled`)
+    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
+    await click('Keep')
+    await wait(`!document.querySelector('dialog')`)
+    await dismissToasts()
+
+    cancelableDownloads = cancelableNamed('Gone', 'Stuck', 'Unchecked')
+    unremovable = ['record-cancel-1']
+    await refreshDownloadProgress()
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 3`)
+    await evaluate(
+      `[...${cancelDialog}.querySelectorAll('label')].find(label => label.textContent.includes('Unchecked')).querySelector('input').click()`,
+    )
+    const arrivedMeanwhile = { ...cancelableNamed('Arrived')[0], record_id: 'record-arrived-meanwhile' }
+    cancelableDownloads.push(arrivedMeanwhile)
+    holdNextCancelable = true
+    await click('Remove 2 downloads')
+    await wait(`document.body.textContent.includes('Cancelled 1 download; files were kept; 1 could not be removed')`)
+    const listHeld = () => releaseCancelable
+    for (let attempt = 0; attempt < 100 && !listHeld(); attempt++) await pause(20)
+    const releaseList = listHeld()
+    assert.ok(releaseList, 'The list is read again after a cancellation that partly failed')
+    assert.ok(await evaluate(`${removeButton}.disabled`), 'Nothing can be removed again before the list is read')
+    releaseList()
+    releaseCancelable = null
+    await wait(`!${removeButton}.disabled`)
+    assert.deepEqual(
+      await evaluate(cancelRows),
+      [
+        ['Stuck', true],
+        ['Unchecked', false],
+      ],
+      'The rows that are left keep their checks, and a download that arrived meanwhile is not added',
+    )
+    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
+
+    cancelableDownloads = [arrivedMeanwhile]
+    await click('Remove 1 download')
+    await wait(`!document.querySelector('dialog')`)
+    assert.deepEqual(
+      last(cancelRequests).record_ids,
+      ['record-cancel-1'],
+      'The dialog closes once none of its downloads is left, even when the last one could not be removed',
+    )
+    await dismissToasts()
+
+    cancelableDownloads = cancelableNamed('Gone', 'Stuck')
+    await refreshDownloadProgress()
+    const readsBeforeOpening = cancelableAnswers
+    await click('Cancel downloads')
+    await wait(`${cancelRows}.length === 2`)
+    for (let attempt = 0; attempt < 100 && cancelableAnswers === readsBeforeOpening; attempt++) await pause(20)
+    cancelableFailure = true
+    await click('Remove 2 downloads')
+    await wait(`${cancelDialog}.querySelector('[role=alert]')?.textContent.includes('Fixture client unavailable')`)
+    assert.ok(
+      await evaluate(
+        `${removeButton}.disabled && [...${cancelDialog}.querySelectorAll('input')].every(input => input.disabled)`,
+      ),
+      'While the list cannot be read after a cancellation, nothing can be chosen or removed',
+    )
+    await click('Reload list')
+    await wait(`${cancelDialog}.querySelector('[role=alert]')?.textContent.includes('Fixture client unavailable')`)
+    assert.ok(await evaluate(`${removeButton}.disabled`), 'Another failed read unlocks nothing')
+    cancelableFailure = false
+    await click('Reload list')
+    await wait(`!${removeButton}.disabled`)
+    assert.deepEqual(await evaluate(cancelRows), [['Stuck', true]], 'The list read again shows only what is left')
+    await click('Keep')
+    await wait(`!document.querySelector('dialog')`)
+    unremovable = []
     await dismissToasts()
     console.log(
       'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, browsing while a batch runs, and client-scoped cancellation',
@@ -6727,6 +7306,70 @@ try {
     await key('Escape')
   }
   console.log('PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px')
+  {
+    const bulkBefore = bulkState
+    bulkState = {
+      id: 'job-during-correction',
+      ok: true,
+      finished: false,
+      existing: [],
+      added: [],
+      failures: [],
+      pending: [
+        {
+          unit_id: 'pending-unit',
+          protocol: 'torrent',
+          source_hash: 'a'.repeat(40),
+          label: 'Example anime',
+          selections: [{ key: example.key, release: 1 }],
+        },
+      ],
+      targets: [{ key: example.key, release: 1 }],
+    }
+    await reload()
+    const bulkRunning = `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Bulk downloads · In progress')`
+    await wait(bulkRunning)
+    await click('Details')
+    await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
+    await evaluate(
+      `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+    )
+    const saveMatch = async (notice: string) => {
+      const saves = mappingRequests.length
+      await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
+      await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
+      await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
+      await click('Save and rescan')
+      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+      await wait(`document.body.textContent.includes(${JSON.stringify(notice)})`)
+      assert.equal(mappingRequests.length, saves + 1, 'The match is saved')
+    }
+    const scans = scanRequests.length
+    await saveMatch('AniList match saved for Season 2; rescanning this title')
+    assert.deepEqual(
+      scanRequests.slice(scans),
+      [{ library_key: 'Sonarr:item1' }],
+      'A match corrected during a bulk download rescans its title',
+    )
+    assert.ok(await evaluate(bulkRunning), 'The bulk download goes on')
+
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await pollStatusNow()
+    await wait(`document.body.textContent.includes('Scanning library')`)
+    await saveMatch('AniList match saved for Season 2; the new match shows after the next scan')
+    assert.equal(scanRequests.length, scans + 1, 'A match corrected while a scan runs starts no second scan')
+
+    statusOverrides = {}
+    await pollStatusNow()
+    await wait(`!document.body.textContent.includes('Scanning library')`)
+    scanRefusal = 'Scan already running'
+    await saveMatch('Could not rescan this title now: Scan already running')
+    assert.equal(scanRequests.length, scans + 2, 'The server was asked for the scan it refused')
+    scanRefusal = null
+    await key('Escape')
+    bulkState = bulkBefore
+    console.log('PASS a match corrected during a bulk download, during a scan and with its rescan refused')
+  }
   bulkState = {
     ...bulkState,
     id: 'recovered-existing-job',
@@ -6877,6 +7520,8 @@ try {
   authMode = 'login'
   let releaseLiveArtwork = () => {}
   liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
+  signInArtRequests.length = 0
+  liveArtworkRequests = 0
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await reload()
   await wait(`document.querySelector('input[name=password]')`)

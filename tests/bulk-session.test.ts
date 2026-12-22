@@ -135,6 +135,56 @@ test('a batch with failures says what was sent and what failed', async () => {
   }
 })
 
+test('a batch counts the downloads that were already queued apart from those it sent', async () => {
+  const t = tab()
+  try {
+    const { started } = await startBatch(t)
+    await t.finish(job('job-1', { finished: true, added: [unit('a')], existing: [unit('b'), unit('c')] }))
+    await started
+    assert.deepEqual(t.toasts, ['success: Sent 1 download; 2 already queued'])
+  } finally {
+    t.stop()
+  }
+})
+
+test('a batch whose downloads were all queued already says nothing new was sent', async () => {
+  const t = tab()
+  try {
+    const { started } = await startBatch(t)
+    await t.finish(job('job-1', { finished: true, existing: [unit('a'), unit('b')] }))
+    await started
+    assert.deepEqual(t.toasts, ['info: Nothing new was sent; 2 already queued'])
+  } finally {
+    t.stop()
+  }
+})
+
+test('a batch that sent some, found some queued and failed on others names all three and why they failed', async () => {
+  const t = tab()
+  try {
+    const { started } = await startBatch(t)
+    await t.finish(
+      job('job-1', { finished: true, added: [unit('a')], existing: [unit('b'), unit('c')], failures: [failure('d')] }),
+    )
+    await started
+    assert.deepEqual(t.toasts, ['info: Sent 1 download; 2 already queued; 1 failed: d — d timed out'])
+  } finally {
+    t.stop()
+  }
+})
+
+test('a batch that sent nothing says so beside what was queued and what failed', async () => {
+  const t = tab()
+  try {
+    const { started } = await startBatch(t)
+    await t.finish(job('job-1', { finished: true, existing: [unit('a')], failures: [failure('b')] }))
+    await started
+    assert.deepEqual(t.toasts, ['error: Nothing new was sent; 1 already queued; 1 failed: b — b timed out'])
+  } finally {
+    t.stop()
+  }
+})
+
 test('a batch with nothing new says the releases are already queued', async () => {
   const t = tab()
   try {

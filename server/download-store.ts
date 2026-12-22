@@ -471,17 +471,32 @@ const draft = (record: OwnedDownloadRecord): OwnedDownloadRecord => structuredCl
 
 type RecordChange = (record: OwnedDownloadRecord, at: string) => Partial<OwnedDownloadRecord> | null
 
+const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'complete' || phase === 'seeding'
+
+const UNFINISHED_PHASES: Partial<Record<DownloadPhase, true>> = { queued: true, downloading: true, paused: true }
+const UNSETTLED_IMPORTS: Partial<Record<ImportState, true>> = { pending: true, blocked: true, not_imported: true }
+
+const importAfterPhase = (
+  tracking: ImportTracking | undefined,
+  phase: DownloadPhase,
+  at: string,
+): ImportTracking | undefined => {
+  if (!tracking) return undefined
+  if (tracking.state === 'waiting' && donePhase(phase)) return { state: 'pending', since: at, completed_at: at }
+  // qBittorrent can still report a torrent as finished for a moment after files were added to it.
+  if (UNSETTLED_IMPORTS[tracking.state] && UNFINISHED_PHASES[phase]) return { state: 'waiting', since: at }
+  return undefined
+}
+
 const phaseChange =
   (phase: DownloadPhase): RecordChange =>
   (record, at) => {
-    const finished = record.import?.state === 'waiting' && (phase === 'complete' || phase === 'seeding')
-    if (record.last_phase === phase && !finished) return null
-    return { last_phase: phase, ...(finished ? { import: { state: 'pending', since: at, completed_at: at } } : {}) }
+    const tracking = importAfterPhase(record.import, phase, at)
+    if (record.last_phase === phase && !tracking) return null
+    return { last_phase: phase, ...(tracking ? { import: tracking } : {}) }
   }
 
 const removalChange: RecordChange = (record, at) => (record.removed_at ? null : { removed_at: at })
-
-const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'complete' || phase === 'seeding'
 
 const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecord): boolean =>
   (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))

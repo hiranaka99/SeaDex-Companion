@@ -526,6 +526,19 @@ test('a failed fetch or a silent indexer is a failed lookup until its retry time
   assert.equal(state(silent, 0, [GEEK]).state, 'no_match')
 })
 
+test('each indexer that did not answer is asked again at its own retry time, apart from those that did', () => {
+  const entry = searched([], {
+    retry_at: AT + HOUR,
+    indexers: [
+      { id: 2, name: 'Geek', answered: false, at: AT, retry_at: AT + 48 * HOUR },
+      { id: 5, name: 'Slug', answered: false, at: AT, retry_at: AT + HOUR },
+      { id: 7, name: 'Third', answered: true, at: AT, absences: 1 },
+    ],
+  })
+  const ask = (after: number) => searchRecordState(entry, AT + after, [GEEK, SLUG, { id: 7 }]).ask
+  assert.deepEqual([ask(HOUR - 1), ask(HOUR), ask(DAY), ask(2 * DAY)], [[], [5], [5, 7], [2, 5, 7]])
+})
+
 test('an absence stays fresh for 1, 3, 7 and then 30 days as it repeats', () => {
   const fresh = (negative_streak: number | undefined) =>
     (searchRecordState(searched([], negative_streak ? { negative_streak } : {}), AT, [GEEK]).fresh_until - AT) / DAY
@@ -846,6 +859,38 @@ test('a newly added indexer makes a record stale, and only that indexer is asked
     ],
   )
   assert.equal(merged.stale, false)
+})
+
+test('an indexer added while nothing is found joins the schedule of the others', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t)
+  const askedOn = async (day: number) => {
+    now = AT + day * DAY
+    fake.calls.length = 0
+    await searchSource(config(), SOURCE, TERMS)
+    return [GEEK, SLUG].filter(indexer => searches(fake, indexer.id).length).map(indexer => indexer.name)
+  }
+  assert.deepEqual([await askedOn(0), await askedOn(1), await askedOn(4)], [['Geek'], ['Geek'], ['Geek']])
+  fake.indexers = [GEEK, SLUG]
+  await relist()
+  assert.deepEqual([await askedOn(6), await askedOn(10)], [['Slug'], []])
+  assert.equal(record()?.negative_streak, 3)
+  assert.deepEqual([await askedOn(11), await askedOn(40), await askedOn(41)], [['Geek', 'Slug'], [], ['Geek', 'Slug']])
+  assert.equal(record()?.negative_streak, 5)
+})
+
+test('an indexer added before the others are due again counts the same absences as they do', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t)
+  await searchSource(config(), SOURCE, TERMS)
+  fake.indexers = [GEEK, SLUG]
+  now += DAY
+  await relist()
+  await searchSource(config(), SOURCE, TERMS)
+  assert.equal(record()?.negative_streak, 2)
+  assert.equal(searchRecordState(record(), now, [GEEK, SLUG]).fresh_until, now + 3 * DAY)
 })
 
 test('the background search limit holds background searches back and never a search someone waits for', async t => {
@@ -1515,7 +1560,7 @@ test('a check an older grader made is graded again from its kept NZB, without a 
   const found = await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
   assert.equal(found.availability.proof, 'near_exact')
   const fresh = record()!.candidates[0].check!
-  assert.equal(fresh.grader, 2)
+  assert.equal(fresh.grader, 3)
 
   const stored = record()!
   const old: StoredCheck = { ...fresh, proof: 'probable', names_matched: 0 }
@@ -1536,6 +1581,21 @@ test('a check an older grader made is graded again from its kept NZB, without a 
 
   usenet.restart()
   assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'near_exact')
+})
+
+test('a stored NZB that writes quotation marks as numbers is graded again after the update', async t => {
+  const numbered = new TextEncoder().encode(new TextDecoder().decode(EXACT_NZB).replaceAll('&quot;', '&#34;'))
+  const fake = setup(t, { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(numbered) })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
+  const stored = record()!
+  stored.candidates[0].check = { ...stored.candidates[0].check!, proof: 'probable', names_matched: 0, grader: 2 }
+  usenet.runtime.searchStore.put(stored, { durable: true })
+  usenet.restart()
+  fake.calls.length = 0
+
+  regradeSource(config(), SOURCE)
+  assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'exact')
+  assert.equal(fake.calls.length, 0)
 })
 
 test('an evicted NZB is fetched again for a submission and sent only when it is still the checked post', async t => {

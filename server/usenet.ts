@@ -18,7 +18,7 @@ import type { ProviderLookup, ProviderSettings } from './usenet-provider-types.j
 import { PersistentUsenetCache, providerFingerprint, usenetCacheKey } from './usenet-cache.js'
 import { providerSettings, USENET_PROVIDER_IDS, USENET_PROVIDERS } from './usenet-providers.js'
 import { usenetParts } from './usenet-runtime.js'
-import { FlightTable, LookupEpoch, WarningThrottle, type Flight } from './lookup-flights.js'
+import { FlightTable, LookupEpoch, WarningThrottle, type Flight, type Running } from './lookup-flights.js'
 import {
   DEFAULT_PACING,
   LookupScheduler,
@@ -41,6 +41,14 @@ export const FILE_NAME_LIMIT = 200
 const BACKGROUND_ATTEMPTS = 3
 export const HASH_LOOKUP_PACING: Readonly<LookupPacing> = DEFAULT_PACING
 
+const connectionFingerprints = (config: Config) =>
+  Object.fromEntries(
+    USENET_PROVIDER_IDS.map(provider => [
+      provider,
+      providerFingerprint(provider, USENET_PROVIDERS[provider].connection(config)),
+    ]),
+  ) as Record<UsenetProvider, string>
+
 export class HashLookupParts {
   readonly scheduler: LookupScheduler
   readonly cache: PersistentUsenetCache
@@ -49,7 +57,7 @@ export class HashLookupParts {
   readonly warnings = new WarningThrottle({ now: () => this.now() })
   readonly epoch = new LookupEpoch()
   readonly lookups = new FlightTable<LookupResult>(this.epoch)
-  readonly refreshes = new FlightTable<UsenetHashAvailability>(this.epoch)
+  readonly refreshes = new FlightTable<UsenetHashAvailability, RefreshExtras>(this.epoch)
 
   constructor(options: { now: () => number; fetch: typeof fetch; cacheFile?: string; pacing?: Partial<LookupPacing> }) {
     this.now = options.now
@@ -60,16 +68,14 @@ export class HashLookupParts {
       this.scheduler.describe(provider, { label: USENET_PROVIDERS[provider].label })
   }
 
-  invalidate(config: Config): void {
+  invalidate(previous: Config | undefined, config: Config): void {
     this.epoch.invalidate()
-    this.cache.retainCompatible(
-      Object.fromEntries(
-        USENET_PROVIDER_IDS.map(provider => [
-          provider,
-          providerFingerprint(provider, USENET_PROVIDERS[provider].connection(config)),
-        ]),
-      ) as Record<UsenetProvider, string>,
-    )
+    const fingerprints = connectionFingerprints(config)
+    this.cache.retainCompatible(fingerprints)
+    const before = previous && connectionFingerprints(previous)
+    for (const provider of USENET_PROVIDER_IDS)
+      if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider])
+        this.scheduler.reset(provider)
   }
 
   flush(): boolean {
@@ -101,6 +107,9 @@ function unexpectedFailure(provider: UsenetProvider, error: unknown): ProviderLo
   return { kind: 'failed', code: 'network', message: 'Provider lookup failed' }
 }
 
+interface RefreshExtras {
+  refresh: boolean
+}
 type LookupResult = { kind: 'settled'; lookup: ProviderLookup; checkedAt: number } | typeof CANCELLED
 const CANCELLED = { kind: 'cancelled' } as const
 
@@ -152,6 +161,20 @@ async function runLookup(
 }
 
 async function providerLookup(
+  config: Config,
+  provider: UsenetProvider,
+  hash: string,
+  refresh: boolean,
+  background: boolean,
+): Promise<LookupResult> {
+  const current = parts().epoch.stamp()
+  const result = await sharedLookup(config, provider, hash, refresh, background)
+  // While the settings stand, only a refresh of the same hash cancels a lookup, and its answer serves both.
+  const replaced = result.kind === 'cancelled' && current()
+  return replaced ? providerLookup(config, provider, hash, false, background) : result
+}
+
+async function sharedLookup(
   config: Config,
   provider: UsenetProvider,
   hash: string,
@@ -308,9 +331,20 @@ export async function resolveUsenetHash(
   hash: string,
   refresh = false,
   background = false,
-  ownsWork = () => true,
 ): Promise<UsenetHashAvailability> {
   if (!INFO_HASH_PATTERN.test(hash)) return { hash, state: 'unsupported_hash' }
+  return refresh
+    ? sharedRefresh(config, hash, true, background).promise
+    : walkHashIndexers(config, hash, false, background)
+}
+
+async function walkHashIndexers(
+  config: Config,
+  hash: string,
+  refresh: boolean,
+  background: boolean,
+  ownsWork = () => true,
+): Promise<UsenetHashAvailability> {
   const cancelled: UsenetHashAvailability = {
     hash,
     state: 'lookup_failed',
@@ -345,23 +379,28 @@ function configuredProviderKeys(config: Config, hash: string): { provider: Usene
 }
 
 const refreshKey = (config: Config, hash: string): string =>
-  configuredProviderKeys(config, hash)
-    .map(entry => entry.key)
-    .join('|')
+  [hash, ...configuredProviderKeys(config, hash).map(entry => entry.key)].join('|')
 
-function scheduleHashRefresh(config: Config, hash: string, refresh: boolean, background: boolean): void {
-  const keys = configuredProviderKeys(config, hash)
-  if (!INFO_HASH_PATTERN.test(hash) || !keys.length) return
+function sharedRefresh(
+  config: Config,
+  hash: string,
+  refresh: boolean,
+  background: boolean,
+): Running<UsenetHashAvailability, RefreshExtras> {
   const key = refreshKey(config, hash)
-  if (parts().refreshes.has(key) && !refresh) {
-    if (!background) for (const entry of keys) parts().lookups.join(entry.key, false)
-    return
+  const running = parts().refreshes.join(key, background)
+  if (running && (running.refresh || !refresh)) {
+    if (!background) for (const entry of configuredProviderKeys(config, hash)) parts().lookups.join(entry.key, false)
+    return running
   }
-  if (refresh) for (const entry of keys) parts().lookups.get(entry.key)?.abort()
-  const chain = parts().refreshes.start(key, { background }, flight =>
-    resolveUsenetHash(config, hash, refresh, background, () => flight.current),
+  return parts().refreshes.start(key, { background, refresh }, flight =>
+    walkHashIndexers(config, hash, refresh, background, () => flight.current),
   )
-  void chain.promise.catch((error: unknown) =>
+}
+
+function scheduleHashRefresh(config: Config, hash: string, refresh: boolean): void {
+  if (!INFO_HASH_PATTERN.test(hash) || !configuredProviderKeys(config, hash).length) return
+  void sharedRefresh(config, hash, refresh, false).promise.catch((error: unknown) =>
     log('WARNING', `Usenet availability refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`),
   )
 }
@@ -404,7 +443,7 @@ export function observeUsenetHash(
   const snapshot = hashSnapshot(config, hash)
   if ((refresh || snapshot.needsRefresh) && !refreshed.has(hash)) {
     refreshed.add(hash)
-    scheduleHashRefresh(config, hash, refresh, false)
+    scheduleHashRefresh(config, hash, refresh)
   }
   return {
     ...snapshot.result,

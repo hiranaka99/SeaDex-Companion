@@ -10,6 +10,7 @@ import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
 import { writeJsonAtomic } from './persistence.js'
+import { runRevision } from './run-revision.js'
 import type { Config, ScanSchedule, ScanScope, ScanState, ScanTrigger } from './types.js'
 
 const WEBHOOK_DEBOUNCE_SECONDS = 10
@@ -37,7 +38,7 @@ export interface AdmittedScan {
 
 export type ScanStarter = (config: Config, trigger: ScanTrigger, scope: ScanScope) => Promise<void>
 
-export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'webhook_scan'>
+export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'scan_revision' | 'webhook_scan'>
 
 /**
  * `scanning`: a scan holds the lock, so what it reads must not change. `idle`: no scan runs and no scan's Sonarr and
@@ -80,6 +81,7 @@ const seconds = () => Date.now() / 1000
 function buildScanCoordinator(): ScanCoordinator {
   let progress: ScanProgress = { ...IDLE }
   let active: AbortController | null = null
+  const admissions = runRevision(() => liveChanged('status'))
   let postScan: PostScanWork = { arrWrites: Promise.resolve(), notifications: Promise.resolve() }
   let postScanController: AbortController | null = null
 
@@ -90,8 +92,16 @@ function buildScanCoordinator(): ScanCoordinator {
     radarrIds: Set<number>
     instanceIds: Map<string, Set<number>>
   } = { dueAt: null, sources: new Set(), sonarrIds: new Set(), radarrIds: new Set(), instanceIds: new Map() }
-  const schedule: { next: number | null; signature: string; pending: boolean; repeat: boolean; running: boolean } = {
+  const schedule: {
+    next: number | null
+    workedOut: boolean
+    signature: string
+    pending: boolean
+    repeat: boolean
+    running: boolean
+  } = {
     next: null,
+    workedOut: false,
     signature: '',
     pending: false,
     repeat: false,
@@ -151,6 +161,11 @@ function buildScanCoordinator(): ScanCoordinator {
     liveChanged('status')
   }
 
+  function workOutNext(config: Config, now: number): void {
+    setNext(nextScheduledTime(config.scan_schedule, now))
+    schedule.workedOut = true
+  }
+
   function refreshSchedule(config: Config, now: number): void {
     const signature = JSON.stringify(config.scan_schedule)
     if (!config.scan_schedule.enabled) {
@@ -162,12 +177,13 @@ function buildScanCoordinator(): ScanCoordinator {
       persistSchedule()
       return
     }
-    if (schedule.signature !== signature || schedule.next === null) {
-      schedule.signature = signature
-      setNext(nextScheduledTime(config.scan_schedule, now))
-      dropPending()
-      persistSchedule()
-    }
+    const edited = schedule.signature !== signature
+    // 3.5.3 and older could save no next time for a schedule that has one, so a restored one is worked out again once.
+    if (!edited && (schedule.next !== null || schedule.workedOut)) return
+    schedule.signature = signature
+    workOutNext(config, now)
+    if (edited) dropPending()
+    persistSchedule()
   }
 
   async function startScheduled(config: Config, start: ScanStarter): Promise<void> {
@@ -192,7 +208,7 @@ function buildScanCoordinator(): ScanCoordinator {
     const due = schedule.next !== null && now >= schedule.next
     const busy = active !== null || queue.dueAt !== null
     if (due) {
-      setNext(nextScheduledTime(config.scan_schedule, now))
+      workOutNext(config, now)
       if (busy) {
         schedule.pending = true
         persistSchedule()
@@ -232,6 +248,7 @@ function buildScanCoordinator(): ScanCoordinator {
     statusFields: () => ({
       running: active !== null,
       ...progress,
+      scan_revision: admissions.current(),
       next_check: schedule.next,
       webhook_scan: { queued: queue.dueAt !== null, due_at: queue.dueAt, sources: [...queue.sources] },
     }),
@@ -251,7 +268,7 @@ function buildScanCoordinator(): ScanCoordinator {
       if (active) return null
       const controller = new AbortController()
       active = controller
-      liveChanged('status')
+      admissions.bump()
       const scan: AdmittedScan = {
         signal: controller.signal,
         before: { ...progress },
@@ -342,7 +359,7 @@ function buildScanCoordinator(): ScanCoordinator {
         persistSchedule()
       }
       if (schedule.next === null || schedule.next > now) return
-      setNext(nextScheduledTime(config.scan_schedule, now))
+      workOutNext(config, now)
       persistSchedule()
     },
     clearProgress() {

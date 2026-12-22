@@ -309,16 +309,16 @@ export async function qbEnableTorrentFiles(config: Config, hash: string, paths: 
     const chosen = wanted.size ? indexed.filter(({ path }) => matches(path)) : indexed
     if (wanted.size && !chosen.length) throw new Error('The files to add could not be matched in qBittorrent')
     const off = chosen.filter(({ file }) => Number(file.priority ?? 0) === 0)
-    if (off.length)
+    if (off.length) {
+      // A retry does nothing once the files are on, so they are switched on only in a torrent that was started.
+      await qbSetTorrentState(config, 'start', new URLSearchParams({ hashes: id }))
+      const ids = off.map(({ file, index }) => String(file.index ?? index)).join('|')
       await qbPostWithFallback(
         config,
         ['/api/v2/torrents/filePrio'],
-        new URLSearchParams({
-          hash: id,
-          id: off.map(({ file, index }) => String(file.index ?? index)).join('|'),
-          priority: '1',
-        }),
+        new URLSearchParams({ hash: id, id: ids, priority: '1' }),
       )
+    }
     invalidateQbCache(config)
   })
 }

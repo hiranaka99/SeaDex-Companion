@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import type { OwnedDownloadRecord } from '../server/download-store.js'
@@ -9,7 +9,7 @@ import { prowlarrCoverage, prowlarrFingerprint, prowlarrIndexers } from '../serv
 import { commitResults, committedResults } from '../server/current-results.js'
 import { setExclusion } from '../server/user-rules.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
-import { cachedHashState, resolveUsenetHash } from '../server/usenet.js'
+import { cachedHashState, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
@@ -101,23 +101,32 @@ async function until(condition: () => boolean): Promise<void> {
   assert.ok(condition(), 'the condition was never met')
 }
 
-test('changed hash indexer settings cancel running lookups and drop observations of the old settings', async t => {
-  const tosho = heldTosho()
-  const { runtime: usenet } = testUsenetRuntime(t, { fetch: tosho.fetch })
-  const moved = config({ animetosho_url: 'https://runtime-tosho-mirror.test' })
-  await resolveUsenetHash(config(), OTHER)
-  tosho.hold = true
-  const running = resolveUsenetHash(config(), HASH)
-  await until(() => tosho.calls === 2)
-  usenet.configChanged(config(), moved)
-  const cancelled = await running
-  tosho.release()
-  assert.equal(cancelled.state, 'lookup_failed')
-  assert.equal(cancelled.error, 'lookup cancelled')
-  tosho.hold = false
-  usenet.configChanged(moved, config())
-  assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'the observation of the old settings is gone')
-})
+for (const refresh of [false, true])
+  test(`changed hash indexer settings cancel running ${refresh ? 'refreshes' : 'lookups'} and drop observations of the old settings`, async t => {
+    const tosho = heldTosho()
+    const { runtime: usenet } = testUsenetRuntime(t, { fetch: tosho.fetch })
+    const moved = config({ animetosho_url: 'https://runtime-tosho-mirror.test' })
+    await resolveUsenetHash(config(), OTHER)
+    tosho.hold = true
+    const running = [resolveUsenetHash(config(), HASH, refresh), resolveUsenetHash(config(), HASH, refresh)]
+    await until(() => tosho.calls === 2)
+    usenet.configChanged(config(), moved)
+    const cancelled = await Promise.all(running)
+    tosho.release()
+    assert.deepEqual(
+      cancelled.map(answer => [answer.state, answer.error]),
+      [
+        ['lookup_failed', 'lookup cancelled'],
+        ['lookup_failed', 'lookup cancelled'],
+      ],
+    )
+    tosho.hold = false
+    usenet.configChanged(moved, config())
+    assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'the observation of the old settings is gone')
+    assert.equal(cachedHashState(config(), HASH), 'not_checked', 'a cancelled lookup leaves no observation')
+    assert.equal((await resolveUsenetHash(config(), HASH)).state, 'available')
+    assert.equal(tosho.calls, 3, 'the next request asks again')
+  })
 
 test('an unrelated settings change cancels nothing and keeps every observation', async t => {
   const tosho = heldTosho()
@@ -133,6 +142,75 @@ test('an unrelated settings change cancels nothing and keeps every observation',
   tosho.release()
   assert.equal((await running).state, 'available')
   assert.equal(cachedHashState(config(), OTHER), 'available')
+})
+
+const AMENZB = 'https://runtime-amenzb.test'
+const hashOf = (index: number) => index.toString(16).padStart(40, '0')
+
+function bothIndexers(overrides: Partial<Config> = {}): Config {
+  return config({ amenzb_enabled: true, amenzb_url: AMENZB, amenzb_key: 'runtime-amenzb-key', ...overrides })
+}
+
+async function pausedIndexers(t: TestContext) {
+  const state = { failing: true, asked: [] as string[] }
+  const { runtime: usenet } = testUsenetRuntime(t, {
+    now: () => 1_800_000_000_000,
+    fetch: async input => {
+      const url = new URL(String(input))
+      state.asked.push(url.origin)
+      if (state.failing) throw new TypeError('fetch failed')
+      return url.origin === AMENZB
+        ? new Response('<rss><channel/></rss>')
+        : toshoMatch(url.searchParams.get('hash') || HASH)
+    },
+  })
+  for (const index of [1, 2, 3]) await resolveUsenetHash(bothIndexers(), hashOf(index))
+  assert.deepEqual(pausedLabels(), ['AnimeTosho', 'AmeNZB'])
+  state.failing = false
+  state.asked = []
+  return { usenet, state }
+}
+
+const pausedLabels = () => usenetProviderPauses().map(pause => pause.label)
+
+test("a corrected address or key ends that indexer's pause, and the next lookup asks it at once", async t => {
+  const { usenet, state } = await pausedIndexers(t)
+  const moved = bothIndexers({ animetosho_url: 'https://runtime-tosho-mirror.test' })
+  usenet.configChanged(bothIndexers(), moved)
+  assert.deepEqual(pausedLabels(), ['AmeNZB'], 'the other indexer stays paused')
+  assert.equal((await resolveUsenetHash(moved, HASH)).state, 'available')
+  assert.deepEqual(state.asked, ['https://runtime-tosho-mirror.test'])
+
+  const rekeyed = { ...moved, amenzb_key: 'corrected-amenzb-key' }
+  usenet.configChanged(moved, rekeyed)
+  assert.deepEqual(pausedLabels(), [])
+})
+
+test("switching a paused indexer off ends its pause and its failure count, and keeps the other's", async t => {
+  const { usenet, state } = await pausedIndexers(t)
+  const off = bothIndexers({ animetosho_enabled: false })
+  usenet.configChanged(bothIndexers(), off)
+  assert.deepEqual(pausedLabels(), ['AmeNZB'])
+
+  usenet.configChanged(off, bothIndexers())
+  state.failing = true
+  for (const index of [4, 5]) await resolveUsenetHash(bothIndexers(), hashOf(index))
+  assert.deepEqual(pausedLabels(), ['AmeNZB'], 'two failures after switching it on again are too few for a pause')
+  usenet.configChanged(bothIndexers(), off)
+  usenet.configChanged(off, bothIndexers())
+  await resolveUsenetHash(bothIndexers(), hashOf(6))
+  assert.deepEqual(pausedLabels(), ['AmeNZB'], 'the failures before switching it off no longer count')
+})
+
+test('a settings change that leaves both connections alone keeps their pauses', async t => {
+  const { usenet, state } = await pausedIndexers(t)
+  usenet.configChanged(
+    bothIndexers(),
+    bothIndexers({ webhook: 'https://hook.test', prowlarr_enabled: true, prowlarr_url: PROWLARR, prowlarr_key: KEY }),
+  )
+  assert.deepEqual(pausedLabels(), ['AnimeTosho', 'AmeNZB'])
+  assert.equal((await resolveUsenetHash(bothIndexers(), HASH)).state, 'lookup_failed')
+  assert.deepEqual(state.asked, [])
 })
 
 function searchRecord(sourceId: string, fingerprint = prowlarrFingerprint({ baseUrl: PROWLARR, apiKey: KEY })) {

@@ -10,7 +10,7 @@ import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from 
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
-import { endIgnores, ignoresToEnd } from './ended-ignores.js'
+import { endIgnores, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
@@ -62,15 +62,19 @@ export function assessmentSignature(config: SignedSettings, coveredTrackers: rea
   return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
 }
 
-function signatureCoverage(signature: string | undefined): string[] {
+function signatureParts(signature: string | undefined): unknown[] {
   try {
     const parts: unknown = JSON.parse(signature || 'null')
-    if (Array.isArray(parts) && parts[2] === 'reachable' && Array.isArray(parts[3]))
-      return parts[3].filter((tracker): tracker is string => typeof tracker === 'string')
+    return Array.isArray(parts) ? parts : []
   } catch {
-    /* an unreadable signature covers nothing */
+    return []
   }
-  return []
+}
+
+function signatureCoverage(signature: string | undefined): string[] {
+  const [, , trackers, covered] = signatureParts(signature)
+  if (trackers !== 'reachable' || !Array.isArray(covered)) return []
+  return covered.filter((tracker): tracker is string => typeof tracker === 'string')
 }
 const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
   signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
@@ -180,7 +184,13 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
     if (ids) manualSeasons.set(season, ids)
     else requiredSeasons.push(season)
   }
-  return { title: item.title, mappingId: rules.mappings[libraryKey], manualSeasons, requiredSeasons }
+  return {
+    title: item.title,
+    kind: item.arr === 'Radarr' ? 'movie' : 'series',
+    mappingId: rules.mappings[libraryKey],
+    manualSeasons,
+    requiredSeasons,
+  }
 }
 
 type RunStage = <T>(name: string, work: (signal: AbortSignal) => Promise<T>) => Promise<T>
@@ -410,15 +420,17 @@ async function performScan(
     const finalResults = scanResults.results()
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
-    const ending = ignoresToEnd(finalResults, dependencies.loadUserRules(), items, settingsChanged)
-    const compared = compareScans(previousResults, finalResults, { settingsChanged })
+    const ignores = reviewIgnores(finalResults, dependencies.loadUserRules(), items, settingsChanged)
+    const publicOnly = trackers === 'public' && signatureParts(savedSettings?.assessment)[2] === 'public'
+    const compared = compareScans(previousResults, finalResults, { settingsChanged, publicOnly })
     stage = 'saving scan results'
     await dependencies.recordReleaseChanges(compared)
     await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
     // Ended before what follows reads the results with the ignore rules applied; history and notifications read
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'
-    const comparison = withEndedIgnores(compared, await endIgnores(ending))
+    const comparison = withEndedIgnores(compared, await endIgnores(ignores.ending))
+    await renewIgnores(ignores.outdated)
     report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',

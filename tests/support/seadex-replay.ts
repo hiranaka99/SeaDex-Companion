@@ -4,7 +4,15 @@ import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
 import { finishResults, LEGACY_REASONS } from '../../server/result-model.js'
 import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contracts.js'
-import type { ChainEntry, JsonObject, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from '../../server/types.js'
+import type {
+  ChainEntry,
+  JsonObject,
+  LocalFile,
+  LocalItem,
+  LocalSeason,
+  ReleaseCandidate,
+  SonarrEpisode,
+} from '../../server/types.js'
 import { VIDEO_FILE, bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { groupKey, seasonParts, unavailableParts } from '../../shared/season-parts.js'
@@ -287,8 +295,48 @@ export async function replaySplitCatalog(
   }
 }
 
+export interface MovieReplayOptions {
+  movie: { alid: number; titles?: string[] }
+  ownFile?: string
+  trackers?: TrackerMode
+}
+
+function heldMovie(releases: ReleaseCandidate[], ownFile: string | undefined): LocalSeason {
+  if (!ownFile) return { groups: [], size: 0 }
+  for (const { releaseGroup, source_files: files = [] } of releases) {
+    const size = files.find(file => file.name === ownFile)?.length
+    if (size) return { groups: [releaseGroup], size, files: [{ size, episodes: [], group: releaseGroup }] }
+  }
+  throw new Error(`No release of the movie lists the file "${ownFile}"`)
+}
+
+export async function replayMovie(
+  items: JsonObject[],
+  { movie: { alid, titles = [] }, ownFile, trackers }: MovieReplayOptions,
+): Promise<{ result: ResultItem; violations: string[]; item: LocalItem }> {
+  const best = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const item: LocalItem = {
+    arr: 'Radarr',
+    id: 1,
+    title: titles[0] || 'Replay',
+    seasons: { 0: heldMovie(best.get(alid)?.releases || [], ownFile) },
+  }
+  const [result] = finishResults(
+    assessTitle({
+      item,
+      chain: [chainSeason(1, [{ alid, episodes: 1, title: titles[0], titles }])],
+      catalog: best,
+      libraryKey: 'Radarr:item1',
+      arrUrl: null,
+      settings: { ...DEFAULT_ASSESSMENT, ...(trackers ? { trackers } : {}) },
+    }),
+  )
+  return { result, violations: listingViolations(result), item }
+}
+
 export type ReplayCase = { name: string } & (
   | (Omit<ReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes?: string })
+  | MovieReplayOptions
   | { split: Pick<SplitReplayOptions, 'alid' | 'seasons'>; own?: string[]; trackers?: TrackerMode; title?: string }
   | (Omit<TitleReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes: string })
 )
@@ -337,6 +385,10 @@ export async function replayFixtureCase(
     })
     return { results, violations, assumed: [] }
   }
+  if ('movie' in replay) {
+    const { result, violations } = await replayMovie(items, replay)
+    return { results: [result], violations, assumed: [] }
+  }
   if ('chain' in replay) {
     const { sonarrEpisodes, name: _name, ...options } = replay
     const { results, violations } = await replayTitle(items, {
@@ -363,6 +415,12 @@ export async function replayCase(
   return replayFixtureCase(fixture, replay)
 }
 
+export const unnamedPart = (result: ResultItem) => (result.arr === 'Radarr' ? 'Movie' : 'Season')
+
+export const resultHeading = (result: ResultItem) => (result.arr === 'Radarr' ? 'Movie' : `Season ${result.season}`)
+
+export const quotedNames = (names: readonly string[]) => names.map(name => `"${name}"`).join(' + ')
+
 export function partListing(result: ResultItem): string[] {
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
     LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
@@ -370,7 +428,7 @@ export function partListing(result: ResultItem): string[] {
     ...unavailableParts(result).map(part => `  ${part.name}: ${reason(part.outcome)}`),
     ...seasonParts(result)
       .filter(part => part.settled)
-      .map(part => `  ${part.key || 'Season'}: settled`),
+      .map(part => `  ${part.key || unnamedPart(result)}: settled`),
   ]
 }
 
@@ -378,16 +436,18 @@ export function listingText(results: ResultItem[]): string {
   const lines: string[] = []
   for (const result of results) {
     lines.push(
-      `Season ${result.season}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
+      `${resultHeading(result)}: ${result.status} · best ${result.best_group ?? 'none'} · ${result.best_size} bytes`,
     )
     lines.push(...partListing(result))
     for (const release of result.releases) {
       const selected = release.selected_files || []
       const files = releaseForbidden(release)
         ? 'never downloaded'
-        : selected.length
-          ? `${selected.length} files, ${episodeRangeLabel(selected) || 'unlabelled episodes'}`
-          : 'whole torrent'
+        : result.arr === 'Radarr' && selected.length
+          ? quotedNames(selected)
+          : selected.length
+            ? `${selected.length} files, ${episodeRangeLabel(selected) || 'unlabelled episodes'}`
+            : 'whole torrent'
       const torrents = release.info_hashes.length
         ? `${release.info_hashes.length} torrent${release.info_hashes.length > 1 ? 's' : ''}`
         : `${(release.private_sources || []).length} private source(s)`
@@ -399,7 +459,7 @@ export function listingText(results: ResultItem[]): string {
         ...(release.bundled_specials || []).map(special => `bundled special: ${bundledSpecialLabel(special)}`),
       ].filter(Boolean)
       lines.push(
-        `  ${release.part || 'Season'} · ${release.kind} ${release.releaseGroup} (${release.tracker}) · ${files} · ${release.size} bytes · ${torrents}`,
+        `  ${release.part || unnamedPart(result)} · ${release.kind} ${release.releaseGroup} (${release.tracker}) · ${files} · ${release.size} bytes · ${torrents}`,
         ...flags.map(flag => `      ${flag}`),
       )
     }

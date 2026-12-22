@@ -372,6 +372,7 @@ export interface ReleaseChangeRestore extends ResultsMutation {
 
 export interface Status {
   results_revision?: string
+  scan_revision?: string
   settings_changed?: boolean
   running: boolean
   progress: number
