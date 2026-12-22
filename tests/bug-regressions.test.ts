@@ -844,7 +844,7 @@ test('AniList title lookup strips trailing TVDB year disambiguation and prefers 
       })
     },
   })
-  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', requiredSeasons: [1] })
+  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', kind: 'series', requiredSeasons: [1] })
   assert.equal(resolved.groupId, 101347)
   assert.equal(queries[0], 'Dororo')
 

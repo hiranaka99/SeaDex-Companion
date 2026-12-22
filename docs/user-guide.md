@@ -99,6 +99,8 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library. Your matching corrections and exclusions survive clearing scanned data.
 
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
+
 ### Ignore an upgrade
 
 When SeaDex lists a better release that you don't want, for example because it is far larger or you prefer what you have, ignore it. Open **Details**, expand the season, cour or movie, and select its ignore button, such as **Ignore Season 1**, then choose how long the ignore lasts:
@@ -171,7 +173,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 **Bulk download** opens a review of several upgrades at once. It includes titles matching your current filters across all pages; choose **Entire library** to include titles outside those filters. Every row that can be downloaded starts checked; seasons and cours you [ignored](#ignore-an-upgrade) are left out.
 
-Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
+Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
 Choose **Continue in background** to keep using the app while a batch runs. Closing the page does not cancel downloads. **Review batch** reopens your latest submitted review in the same session, and download progress is recovered after a reload. After a SeaDex Companion restart, check the download client before retrying downloads reported as interrupted.
 

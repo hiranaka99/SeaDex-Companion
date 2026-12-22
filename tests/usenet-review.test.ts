@@ -30,6 +30,7 @@ import {
   animetoshoMatch,
   baseConfig,
   fakeAnimeTosho,
+  HASH,
   installRouter,
   purgeTestDataDir,
   releaseFixture,
@@ -47,6 +48,8 @@ import { usenetSearchJournalFile } from '../server/usenet-search-store.js'
 const PROWLARR = 'http://prowlarr-review.test:9696'
 const KEY = 'prowlarr-review-key-71f0'
 const DOWNLOAD_HOST = 'https://dl.geek-review.test'
+const AMENZB = 'https://amenzb-review.test'
+const AMENZB_KEY = 'amenzb-review-key-5d2c'
 const INDEXER_SECRET = 'indexer-secret-93ab'
 const GEEK = { id: 2, name: 'Geek', protocol: 'usenet', privacy: 'private', enable: true }
 const OVERHEAD = 1.031
@@ -161,7 +164,8 @@ interface Fake {
   bodies: Record<string, Nzb>
   beforeNzb: () => Promise<void>
   redirect: boolean
-  animetosho: (hash: string) => Response
+  animetosho: (hash: string) => Response | Promise<Response>
+  hashLookups: string[]
   sent: { nzb: string; name: string; category: string }[]
   router: RouterState
 }
@@ -190,6 +194,12 @@ function feed(indexerId: number, posts: Post[]): Response {
   )
 }
 
+const amenzbMatch = (hash: string) =>
+  new Response(
+    `<rss xmlns:newznab="http://newznab.in/xmlns/newznab/"><channel><item><newznab:attr name="guid" value="entry-123"/><title>Show</title><enclosure url="${AMENZB}/api?t=get&amp;id=entry-123&amp;apikey=${AMENZB_KEY}" length="100" type="application/x-nzb"/><newznab:attr name="infohash" value="${hash}"/></item></channel></rss>`,
+    { headers: { 'content-type': 'application/xml' } },
+  )
+
 let usenet: TestUsenetRuntime
 
 async function relist(): Promise<void> {
@@ -206,6 +216,7 @@ function setup(t: TestContext, searchPacing: Partial<LookupPacing> = {}): Fake {
     beforeNzb: async () => {},
     redirect: false,
     animetosho: () => new Response('gone', { status: 404 }),
+    hashLookups: [],
     sent: [],
     router,
   }
@@ -241,7 +252,14 @@ function setup(t: TestContext, searchPacing: Partial<LookupPacing> = {}): Fake {
       if (headers.get('x-api-key')) return new Response('leaked', { status: 400 })
       return sendNzb(url.searchParams.get('id') ?? '')
     }
-    if (url.href.includes('animetosho.net/json')) return fake.animetosho(url.searchParams.get('hash') ?? '')
+    if (url.href.includes('animetosho.net/json')) {
+      fake.hashLookups.push('animetosho')
+      return fake.animetosho(url.searchParams.get('hash') ?? '')
+    }
+    if (url.origin === AMENZB) {
+      fake.hashLookups.push('amenzb')
+      return amenzbMatch(HASH)
+    }
     return tosho(input, init)
   }
   const restoreRouter = installRouter(router, { fetch: indexers, pacing: { search: searchPacing } })
@@ -1340,3 +1358,89 @@ test('a ledger record without a proof loads unchanged, and a proof this version 
     ],
   )
 })
+
+const bothHashIndexers = () => config({ amenzb_enabled: true, amenzb_url: AMENZB, amenzb_key: AMENZB_KEY })
+const seasonsOfOneTorrent = () => [publicRow('Batch', HASH, 'season-1'), publicRow('Batch', HASH, 'season-2')]
+
+test('refreshing a review whose rows share a torrent plans every row with one request per indexer', async t => {
+  const fake = setup(t)
+  const settings = bothHashIndexers()
+  const results = seasonsOfOneTorrent()
+  const rows = results.map(result => ({ key: result.key, release: 0 }))
+  const { review } = await buildDownloadPlan(settings, rows, {
+    kind: 'bulk',
+    results,
+    clients: downloadClients(settings),
+    refresh: true,
+  })
+  assert.deepEqual(review.blocked, [])
+  assert.deepEqual(
+    review.units.flatMap(unit => unit.selections.map(selection => selection.key)),
+    ['season-1', 'season-2'],
+  )
+  assert.deepEqual(fake.hashLookups, ['animetosho', 'amenzb'])
+})
+
+for (const first of ['availability', 'review'] as const)
+  test(`a refresh of the availability and one of the review share a lookup when the ${first} starts first`, async t => {
+    const fake = setup(t)
+    const settings = config()
+    const results = seasonsOfOneTorrent()
+    const rows = results.map(result => ({ key: result.key, release: 0 }))
+    const held = gate()
+    fake.animetosho = async hash => {
+      await held.opened
+      return animetoshoMatch(hash)
+    }
+    const review = () =>
+      buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings), refresh: true })
+    let reviewed: ReturnType<typeof review> | undefined
+    if (first === 'review') {
+      reviewed = review()
+      await nextTurn()
+    }
+    const [observed] = await usenetAvailability(settings, rows, results, { refresh: true })
+    assert.equal(observed.refreshing, true)
+    await nextTurn()
+    reviewed ??= review()
+    await nextTurn()
+    held.open()
+
+    assert.deepEqual((await reviewed).review.blocked, [])
+    const shown = await observe(settings, rows, results)
+    assert.deepEqual(
+      shown.map(entry => [entry.aggregate, entry.refresh_error]),
+      [
+        ['available', undefined],
+        ['available', undefined],
+      ],
+    )
+    assert.equal(fake.hashLookups.length, 1)
+    assert.deepEqual((await review()).review.blocked, [])
+    assert.equal(fake.hashLookups.length, 2, 'a refresh after the first has finished asks again')
+  })
+
+for (const kind of ['single', 'bulk'] as const)
+  test(`a ${kind} review waiting for a lookup that a refresh replaces is planned with the refreshed answer`, async t => {
+    const fake = setup(t)
+    const settings = config()
+    const results = seasonsOfOneTorrent()
+    const rows = results.map(result => ({ key: result.key, release: 0 }))
+    const unanswered = Promise.withResolvers<Response>()
+    fake.animetosho = () => unanswered.promise
+    const reviews = (kind === 'bulk' ? [rows] : rows.map(selection => [selection])).map(selections =>
+      buildDownloadPlan(settings, selections, { kind, results, clients: downloadClients(settings) }),
+    )
+    await nextTurn()
+    assert.equal(fake.hashLookups.length, 1)
+    fake.animetosho = animetoshoMatch
+    await usenetAvailability(settings, rows, results, { refresh: true })
+
+    const planned = (await Promise.all(reviews)).map(({ review }) => review)
+    assert.deepEqual(
+      planned.flatMap(review => review.blocked),
+      [],
+    )
+    assert.equal(planned.flatMap(review => review.units.flatMap(unit => unit.selections)).length, 2)
+    assert.equal(fake.hashLookups.length, 2)
+  })
