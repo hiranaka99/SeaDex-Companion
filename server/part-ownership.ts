@@ -101,6 +101,7 @@ export interface PartListing {
   isBest(release: ReleaseCandidate): boolean
   covered?(release: ReleaseCandidate): ReadonlySet<number> | undefined
   episodeFiles?(release: ReleaseCandidate): SeasonScope['episode_files']
+  movieFile?: (release: ReleaseCandidate) => SeasonScope['movie_file']
   sameListing?: (left: ReleaseCandidate, right: ReleaseCandidate) => boolean
   stretches?: readonly Stretch[]
 }
@@ -180,7 +181,8 @@ export function partOwnership(holdings: PartHoldings, listing: PartListing, rule
   }
   const lead = { ...listing, target: listing.blocked ? undefined : listing.target }
   if (!holdings.episodesByGroup || !holdings.episodes?.length) {
-    return wholePartOwnership(holdings, candidates, rule.verify, release => settles(release, lead))
+    const settlesPart = (release: ReleaseCandidate) => settles(release, lead)
+    return wholePartOwnership(holdings, candidates, rule.verify, settlesPart, listing.movieFile)
   }
 
   const all = new Set(holdings.episodes)
@@ -236,10 +238,11 @@ function wholePartOwnership(
   candidates: ReleaseCandidate[],
   verify: boolean,
   settles: (release: ReleaseCandidate) => boolean,
+  movieFile: PartListing['movieFile'],
 ): PartOwnership {
   const verification =
     verify && (holdings.wholeSeason || holdings.episodeNumbers)
-      ? verifyPart(holdings.files || [], holdings.episodeNumbers, holdings.named, candidates)
+      ? verifyPart(holdings.files || [], holdings.episodeNumbers, holdings.named, candidates, movieFile)
       : none()
   const keys = (groups: string[]) => new Set(groups.map(groupKey))
   const verified = keys(verification.verified)
@@ -275,12 +278,14 @@ interface PartVerification {
 
 const none = (): PartVerification => ({ verified: [], mismatched: [], other: [], matches: [] })
 
-function listedSizes(candidates: ReleaseCandidate[]): Set<number> {
+function listedSizes(candidates: ReleaseCandidate[], movieFile?: PartListing['movieFile']): Set<number> {
   const sizes = new Set<number>()
-  for (const candidate of candidates)
-    for (const file of candidate.source_files || []) {
+  for (const candidate of candidates) {
+    const movie = movieFile?.(candidate)
+    for (const file of movie ? [movie] : candidate.source_files || []) {
       if (VIDEO_FILE.test(file.name) && Number.isSafeInteger(file.length) && file.length > 0) sizes.add(file.length)
     }
+  }
   return sizes
 }
 
@@ -293,6 +298,7 @@ function verifyPart(
   episodeNumbers: number[] | undefined,
   namedOwners: string[],
   candidates: ReleaseCandidate[],
+  movieFile: PartListing['movieFile'],
 ): PartVerification {
   if (!files.length || !candidates.length) return none()
   const expected = episodeNumbers ? new Set(episodeNumbers) : null
@@ -302,7 +308,7 @@ function verifyPart(
   const complete = expected ? [...expected].every(episode => covered.has(episode)) : true
   const holds = (sizes: Set<number>) => sizes.size > 0 && complete && partFiles.every(file => sizes.has(file.size))
 
-  const matches = candidates.filter(candidate => holds(listedSizes([candidate])))
+  const matches = candidates.filter(candidate => holds(listedSizes([candidate], movieFile)))
   const byGroup = new Map<string, ReleaseCandidate[]>()
   for (const candidate of candidates)
     byGroup.set(groupKey(candidate.releaseGroup), [...(byGroup.get(groupKey(candidate.releaseGroup)) || []), candidate])
@@ -312,7 +318,7 @@ function verifyPart(
   const other: string[] = []
   for (const [group, releases] of byGroup) {
     const flagged = releases.filter(release => release.is_best)
-    const sizes = listedSizes(flagged.length ? flagged : releases)
+    const sizes = listedSizes(flagged.length ? flagged : releases, movieFile)
     if (!sizes.size) continue
     const name = releases[0].releaseGroup
     if (holds(sizes)) {
