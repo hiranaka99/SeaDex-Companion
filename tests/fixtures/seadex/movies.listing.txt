@@ -1,0 +1,51 @@
+## Broken Blade 3
+Movie: upgrade · best Lulu · 4086336389 bytes
+  Movie · best Lulu (Nyaa) · "[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv" · 4086336389 bytes · 1 torrent
+      target
+
+## Broken Blade 3, held
+Movie: best · best Lulu · 4086336389 bytes
+  Movie: settled
+  Movie · best Lulu (Nyaa) · "[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv" · 4086336389 bytes · 1 torrent
+      target
+      ownership: verified
+
+## Broken Blade 3, holding the first movie
+Movie: upgrade · best Lulu · 4086336389 bytes
+  Movie · best Lulu (Nyaa) · "[Lulu] Break Blade - 03 [BD 1080p Hi10 FLAC][Dual-Audio].mkv" · 4086336389 bytes · 1 torrent
+      target
+      ownership: mismatched
+
+## Venus Wars
+Movie: upgrade · best Iznjie Biznjie · 21026411380 bytes
+  Movie · best Iznjie Biznjie (Nyaa) · "Venus Wars v2 [BD.1080p] [Iznjie Biznjie] [0C80FB68].mkv" · 21026411380 bytes · 1 torrent
+      target
+
+## The Garden of Sinners 3
+Movie: upgrade · best Reza · 14585247846 bytes
+  Movie · best Reza (Nyaa) · "[Reza] The Garden of Sinners - Chapter 3 ever cry, never life. (Remaining Sense of Pain).mkv" · 14585247846 bytes · 1 torrent
+      target
+
+## Kizumonogatari Part 2
+Movie: upgrade · best smol · 9726505886 bytes
+  Movie · best smol (Nyaa) · "[smol] Monogatari - S09E02 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [0D8C4E85].mkv" · 9726505886 bytes · 1 torrent
+      target
+  Movie · alt MTBB (Nyaa) · "[MTBB] Kizumonogatari - 02 [6370AE37].mkv" · 4555170502 bytes · 1 torrent
+
+## Kizumonogatari Part 2, private trackers
+Movie: upgrade · best smol · 9726505886 bytes
+  Movie · best smol (Nyaa) · "[smol] Monogatari - S09E02 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [0D8C4E85].mkv" · 9726505886 bytes · 1 torrent
+      target
+  Movie · alt MTBB (Nyaa) · "[MTBB] Kizumonogatari - 02 [6370AE37].mkv" · 4555170502 bytes · 1 torrent
+
+## Pop in Q
+Movie: upgrade · best npz · 36405224469 bytes
+  Movie · best npz (Nyaa) · whole torrent · 36405224469 bytes · 1 torrent
+      target
+  Movie · alt SNSbu (Nyaa) · whole torrent · 9743103862 bytes · 1 torrent
+
+## Date A Bullet
+Movie: upgrade · best -ZR- · 17755629056 bytes
+  Movie · best -ZR- (AB) · whole torrent · 17755629056 bytes · 1 private source(s)
+      target
+  Movie · alt Yoghurt (Nyaa) · whole torrent · 2285180996 bytes · 1 torrent
