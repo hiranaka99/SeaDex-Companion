@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { DEFAULT_CONFIG } from '../../server/config.js'
+import { currentResults } from '../../server/current-results.js'
+import { buildScanHistoryEntry } from '../../server/history.js'
+import { autoNotifyNew, type NotifiedResult } from '../../server/notifications.js'
+import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../../server/paths.js'
+import type { ScanComparison } from '../../server/scan-comparison.js'
+import { createScanService } from '../../server/scan.js'
+import { scanCoordinator } from '../../server/scan-coordinator.js'
+import { saveUserRules } from '../../server/user-rules.js'
+import type { ReleaseChangeDetail, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
+import type { ChainEntry, Config, LocalItem, ReleaseCandidate, ScanScope } from '../../server/types.js'
+import { stubAniList } from './anilist.js'
+import { resetRuntimeForTests } from './runtime.js'
+import { seadexEntry } from './seadex-entry.js'
+
+export const GB = 1024 ** 3
+const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
+
+export function seasonCandidate(
+  group: string,
+  episodeGb: number,
+  hash: string,
+  extra: Partial<ReleaseCandidate> = {},
+): ReleaseCandidate {
+  const length = Math.round(episodeGb * GB)
+  return {
+    releaseGroup: group,
+    tracker: 'Nyaa',
+    quality: '1080p Blu-ray',
+    tags: [],
+    size: length * 12,
+    file_count: 12,
+    info_hashes: [hash.repeat(40)],
+    is_best: true,
+    source_files: EPISODES.map(episode => ({
+      name: `Show - S01E${String(episode).padStart(2, '0')}.mkv`,
+      length,
+    })),
+    ...extra,
+  }
+}
+
+/** One release whose 12 episodes are spread evenly over a torrent per hash. */
+export function splitCandidate(group: string, episodeGb: number, hashes: string[]): ReleaseCandidate {
+  const whole = seasonCandidate(group, episodeGb, hashes[0])
+  const share = 12 / hashes.length
+  return {
+    ...whole,
+    info_hashes: hashes.map(hash => hash.repeat(40)),
+    torrent_files: hashes.map((hash, index) => ({
+      hash: hash.repeat(40),
+      files: whole.source_files!.slice(index * share, (index + 1) * share),
+    })),
+  }
+}
+
+export type HeldEpisodes = Record<string, number[]>
+
+export function heldTitle(id: number, title: string, groups: HeldEpisodes = { Old: EPISODES }): LocalItem {
+  return {
+    arr: 'Sonarr',
+    id,
+    title,
+    seasons: {
+      1: {
+        groups: Object.keys(groups),
+        size: 12 * GB,
+        episode_numbers: EPISODES,
+        episode_count: 12,
+        missing_episode_count: 0,
+        groups_by_episode: groups,
+        sizes_by_episode: {},
+      },
+    },
+  }
+}
+
+const chainOf = (id: number): ChainEntry[] => [
+  { season: 1, id, ids: [id], parts: [{ id, episodeCount: 12 }], episodeCount: 12 },
+]
+
+export interface ScannedTitle {
+  title: string
+  releases: ReleaseCandidate[]
+  held?: HeldEpisodes
+  notes?: string
+}
+
+/** A scan service over faked Sonarr titles and SeaDex entries, both of which a test can change between two scans. */
+export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config> = {}) {
+  const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
+  let clock = 0
+  let failSaving = false
+  const notified = new Set<string>()
+  const announced: NotifiedResult[][] = []
+  const history: ScanHistoryEntry[] = []
+  const comparisons: ScanComparison[] = []
+  const entryId = (title: string) => 41 + shown.get(title)!.id
+  const service = createScanService({
+    seadexBest: async () =>
+      new Map(
+        [...shown.values()].flatMap(({ title, releases, notes }) =>
+          releases.length
+            ? [
+                [
+                  entryId(title),
+                  seadexEntry(releases, { url: `https://seadex.moe/${entryId(title)}/`, notes }),
+                ] as const,
+              ]
+            : [],
+        ),
+      ),
+    localItems: async (_config, scope: ScanScope = {}) =>
+      [...shown.values()]
+        .map(({ id, title, held }) => heldTitle(id, title, held))
+        .filter(item => !scope.sonarrIds || scope.sonarrIds.includes(item.id)),
+    anilist: stubAniList({ chain: title => chainOf(entryId(title)) }),
+    now: () => (clock += 60 * 60_000),
+    onScanFinished: () => {},
+    syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
+    unmonitorBestOwned: async () => ({ updated: 0, errors: {} }) as never,
+    settleImports: () => 0,
+    recordReleaseChanges: async comparison => {
+      if (failSaving) throw new Error('The disk is full')
+      comparisons.unshift(comparison)
+    },
+    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) => {
+      const entry = buildScanHistoryEntry(comparison, runAt, trigger, metadata)
+      history.unshift(entry)
+      return entry
+    },
+    autoNotifyNew: (config, results, comparison) =>
+      autoNotifyNew(config, results, comparison, {
+        load: () => new Set(notified),
+        save: keys => {
+          notified.clear()
+          for (const key of keys) notified.add(key)
+        },
+        send: async (_webhook, results, onSent) => {
+          announced.push(results)
+          for (const result of results) onSent?.(result)
+          return results.length
+        },
+      }),
+  })
+  const config: Config = {
+    ...DEFAULT_CONFIG,
+    sonarr_url: 'http://sonarr/api/v3',
+    notify_enabled: true,
+    webhook: 'https://discord.example/webhook',
+    ...settings,
+  }
+  const season = (title: string) => {
+    const found = currentResults().results.find(result => result.title === title)
+    assert.ok(found, `${title} is in the results`)
+    return found
+  }
+  return {
+    season,
+    list(title: string, releases: ReleaseCandidate[]) {
+      shown.get(title)!.releases = releases
+    },
+    hold(title: string, held: HeldEpisodes) {
+      shown.get(title)!.held = held
+    },
+    async scan(changes: Partial<Config> = {}, scope: ScanScope = {}) {
+      announced.length = 0
+      await service.run({ ...config, ...changes }, 'manual', scope)
+      await scanCoordinator().postScanSettled()
+      assert.equal(scanCoordinator().statusFields().error, null, 'The scan finished')
+    },
+    async failedScan() {
+      announced.length = 0
+      failSaving = true
+      try {
+        await service.run(config, 'manual')
+        await scanCoordinator().postScanSettled()
+      } finally {
+        failSaving = false
+      }
+      assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
+    },
+    announced: (): NotifiedResult[] => announced.flat(),
+    recordedChanges(title: string): ReleaseChangeDetail[] {
+      return comparisons[0].seasons
+        .filter(({ current }) => current.title === title)
+        .flatMap(({ releaseChanges }) => releaseChanges)
+    },
+    historyChanges: (): ScanHistoryChange[] => history[0]?.changes ?? [],
+  }
+}
+
+const SCAN_FILES = [RESULTS_FILE, USER_RULES_FILE, RELEASE_CHANGES_FILE]
+
+/** Gives each test empty results and user rules, and puts back what was there. */
+export function isolateScans(hooks: {
+  beforeEach(fn: () => Promise<void>): void
+  afterEach(fn: () => Promise<void>): void
+}): void {
+  const saved = SCAN_FILES.map(file => [file, existsSync(file) ? readFileSync(file) : null] as const)
+  hooks.beforeEach(async () => {
+    resetRuntimeForTests()
+    for (const file of SCAN_FILES) rmSync(file, { force: true })
+    await saveUserRules({ mappings: {}, exclusions: [] })
+  })
+  hooks.afterEach(async () => {
+    await saveUserRules({ mappings: {}, exclusions: [] })
+    for (const [file, content] of saved) {
+      if (content) writeFileSync(file, content)
+      else rmSync(file, { force: true })
+    }
+    resetRuntimeForTests()
+  })
+}

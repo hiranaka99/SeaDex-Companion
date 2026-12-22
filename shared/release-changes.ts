@@ -1,4 +1,5 @@
 import { isInfoHash } from './ids.js'
+import { listedHashes } from './releases.js'
 import type { Release, ReleaseChange, ReleaseChangeDetail, ResultItem } from './contracts.js'
 import { seasonStatusWithoutIgnores, upgradeAvailable } from './season-status.js'
 import { seasonParts, unavailableParts } from './season-parts.js'
@@ -100,7 +101,7 @@ export function describeReleaseChanges(previous: ResultItem, current: ResultItem
       ? {
           ...release,
           size: selection.listed_size ?? release.size,
-          info_hashes: selection.listed_hashes ?? release.info_hashes,
+          info_hashes: listedHashes(release),
         }
       : release
   }

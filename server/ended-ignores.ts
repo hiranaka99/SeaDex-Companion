@@ -1,10 +1,11 @@
 import { errorMessage } from '../shared/errors.js'
-import { ignoreTargets, sameIgnoreTargets } from '../shared/ignore-targets.js'
+import { ignoreHolds, ignoreTargets, savedBeforeListing, type IgnoredTarget } from '../shared/ignore-targets.js'
 import { seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { log } from './logging.js'
 import {
   endTargetIgnores,
   libraryItemKey,
+  renewTargetIgnores,
   targetIgnoresByTitle,
   type TargetIgnore,
   type UserRules,
@@ -18,19 +19,25 @@ export interface EndedIgnore {
   description: string
 }
 
-export function ignoresToEnd(
+export interface OutdatedIgnore {
+  ignore: TargetIgnore
+  current: IgnoredTarget[]
+}
+
+export function reviewIgnores(
   results: readonly ResultItem[],
   rules: UserRules,
   assessed: readonly LocalItem[],
   settingsChanged: boolean,
-): EndedIgnore[] {
-  if (!rules.ignore_targets) return []
+): { ending: EndedIgnore[]; outdated: OutdatedIgnore[] } {
+  const outdated: OutdatedIgnore[] = []
+  if (!rules.ignore_targets) return { ending: [], outdated }
   const byTitle = targetIgnoresByTitle(rules)
   const reason = settingsChanged ? 'your preferences now pick another release' : "SeaDex's target changed"
   const seasons = new Map<string, ResultItem>()
   for (const result of results)
     if (result.library_key) seasons.set(`${result.library_key}:${result.season || 0}`, result)
-  return assessed.flatMap(item => {
+  const ending = assessed.flatMap(item => {
     const libraryKey = libraryItemKey(item)
     const ignores = byTitle.get(libraryKey)
     if (!ignores) return []
@@ -46,11 +53,25 @@ export function ignoresToEnd(
           },
         ]
       }
-      if (sameIgnoreTargets(ignore.targets, ignoreTargets(season, ignore.part))) return []
+      const current = ignoreTargets(season, ignore.part)
+      if (ignoreHolds(ignore.targets, current)) {
+        if (savedBeforeListing(ignore.targets)) outdated.push({ ignore, current })
+        return []
+      }
       const name = seasonPart(season, ignore.part)?.name ?? (ignore.part || unnamedPartName(season))
       return [{ ignore, title: item.title, season, description: `${name} no longer ignored: ${reason}` }]
     })
   })
+  return { ending, outdated }
+}
+
+export async function renewIgnores(outdated: readonly OutdatedIgnore[]): Promise<void> {
+  if (!outdated.length) return
+  try {
+    await renewTargetIgnores(outdated.map(({ ignore, current }) => ({ ...ignore, current })))
+  } catch (error) {
+    log('WARNING', `Ignores saved by an earlier version could not be saved again: ${errorMessage(error)}`)
+  }
 }
 
 export async function endIgnores(ending: readonly EndedIgnore[]): Promise<EndedIgnore[]> {

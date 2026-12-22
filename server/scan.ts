@@ -10,7 +10,7 @@ import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from 
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
-import { endIgnores, ignoresToEnd } from './ended-ignores.js'
+import { endIgnores, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
@@ -410,7 +410,7 @@ async function performScan(
     const finalResults = scanResults.results()
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
-    const ending = ignoresToEnd(finalResults, dependencies.loadUserRules(), items, settingsChanged)
+    const ignores = reviewIgnores(finalResults, dependencies.loadUserRules(), items, settingsChanged)
     const compared = compareScans(previousResults, finalResults, { settingsChanged })
     stage = 'saving scan results'
     await dependencies.recordReleaseChanges(compared)
@@ -418,7 +418,8 @@ async function performScan(
     // Ended before what follows reads the results with the ignore rules applied; history and notifications read
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'
-    const comparison = withEndedIgnores(compared, await endIgnores(ending))
+    const comparison = withEndedIgnores(compared, await endIgnores(ignores.ending))
+    await renewIgnores(ignores.outdated)
     report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',

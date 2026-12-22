@@ -181,18 +181,35 @@ export function targetIgnoresByTitle(rules: UserRules): Map<string, TargetIgnore
   return byTitle
 }
 
-export function endTargetIgnores(
-  ignores: readonly Pick<TargetIgnore, 'ruleKey' | 'targets'>[],
+type JudgedIgnore = Pick<TargetIgnore, 'ruleKey' | 'targets'>
+
+function stillStored(rules: UserRules, { ruleKey, targets }: JudgedIgnore): boolean {
+  const stored = ruleKind(rules, ruleKey) === 'until_targets_change' ? rules.ignore_targets![ruleKey] : null
+  return stored !== null && sameIgnoreTargets(stored, targets)
+}
+
+export function renewTargetIgnores(
+  ignores: readonly (JudgedIgnore & { current: IgnoredTarget[] })[],
   file = USER_RULES_FILE,
-): Promise<string[]> {
+): Promise<void> {
+  return changeUserRules(
+    rules => ({
+      ...rules,
+      ignore_targets: {
+        ...rules.ignore_targets,
+        ...Object.fromEntries(
+          ignores.filter(ignore => stillStored(rules, ignore)).map(({ ruleKey, current }) => [ruleKey, current]),
+        ),
+      },
+    }),
+    file,
+  )
+}
+
+export function endTargetIgnores(ignores: readonly JudgedIgnore[], file = USER_RULES_FILE): Promise<string[]> {
   if (!ignores.length) return Promise.resolve([])
   return changeUserRulesFor(rules => {
-    const ended = ignores
-      .filter(({ ruleKey, targets }) => {
-        const stored = ruleKind(rules, ruleKey) === 'until_targets_change' ? rules.ignore_targets![ruleKey] : null
-        return stored !== null && sameIgnoreTargets(stored, targets)
-      })
-      .map(({ ruleKey }) => ruleKey)
+    const ended = ignores.filter(ignore => stillStored(rules, ignore)).map(({ ruleKey }) => ruleKey)
     const endedKeys = new Set(ended)
     const ignoreTargets = { ...rules.ignore_targets }
     for (const key of ended) delete ignoreTargets[key]
