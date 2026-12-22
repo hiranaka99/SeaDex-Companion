@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { arrWebhookEvent } from '../server/arr-webhook-events.js'
@@ -662,4 +662,65 @@ test('schedule changes persist across restarts while an idle disabled schedule s
   rmSync(SCHEDULE_FILE)
   for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(() => disabled, neverScan, now + tick * 5)
   assert.equal(existsSync(SCHEDULE_FILE), false)
+})
+
+test('a schedule that has no next time is saved once, and idle ticks then stay off the disk', async () => {
+  const coordinator = freshCoordinator()
+  const noDays = withSchedule({ mode: 'weekly', times: ['02:30'], weekdays: [], timezone: 'UTC' })
+  coordinator.scheduleChanged(noDays, 1_000)
+  assert.deepEqual(savedSchedule(), { signature: JSON.stringify(noDays.scan_schedule), next: null, pending: false })
+  rmSync(SCHEDULE_FILE)
+  for (let tick = 1; tick <= 20; tick += 1) await coordinator.runDue(() => noDays, neverScan, 1_000 + tick * 5)
+  assert.equal(existsSync(SCHEDULE_FILE), false)
+
+  const thursdays = withSchedule({ mode: 'weekly', times: ['02:30'], weekdays: [4], timezone: 'UTC' })
+  const saved = { signature: JSON.stringify(thursdays.scan_schedule), next: 9_000, pending: false }
+  coordinator.scheduleChanged(thursdays, 1_200)
+  assert.deepEqual(savedSchedule(), saved, 'An edited schedule saves its next check at once')
+  coordinator.scheduleChanged(withSchedule({ ...noDays.scan_schedule, enabled: false }), 1_300)
+  assert.equal(coordinator.statusFields().next_check, null)
+  coordinator.scheduleChanged(thursdays, 1_400)
+  assert.deepEqual(savedSchedule(), saved, 'So does one switched on')
+})
+
+test('a weekly schedule keeps its next check through the week before the clocks go forward', async () => {
+  const at = (time: string) => Date.parse(time) / 1000
+  const changes = [
+    { timezone: 'Europe/Berlin', last: '2027-03-21T01:30Z', next: '2027-04-04T00:30Z', later: '2027-04-11T00:30Z' },
+    { timezone: 'America/New_York', last: '2027-03-07T07:30Z', next: '2027-03-21T06:30Z', later: '2027-03-28T06:30Z' },
+  ]
+  for (const { timezone, last, next, later } of changes) {
+    const coordinator = freshCoordinator()
+    const config = withSchedule({ mode: 'weekly', times: ['02:30'], weekdays: [0], timezone })
+    const { calls, start } = recordStarts()
+    coordinator.scheduleChanged(config, at(last) - 3_600)
+    await coordinator.runDue(() => config, start, at(last))
+    assert.equal(calls.length, 1)
+    assert.equal(coordinator.statusFields().next_check, at(next))
+    assert.equal(savedSchedule().next, at(next))
+    rmSync(SCHEDULE_FILE)
+    for (let now = at(last) + 5; now < at(next); now += 3_600) await coordinator.runDue(() => config, neverScan, now)
+    await coordinator.runDue(() => config, neverScan, at(next) - 5)
+    assert.equal(existsSync(SCHEDULE_FILE), false, 'Idle ticks write nothing')
+    await coordinator.runDue(() => config, start, at(next))
+    assert.equal(calls.length, 2)
+    assert.equal(coordinator.statusFields().next_check, at(later))
+  }
+})
+
+test('a restart works out the next check of a schedule saved without one, and keeps its pending run', async () => {
+  const config = withSchedule({ mode: 'weekly', times: ['02:30'], weekdays: [0], timezone: 'Europe/Berlin' })
+  const now = Date.parse('2027-03-24T12:00:00Z') / 1000
+  const next = Date.parse('2027-04-04T00:30:00Z') / 1000
+  const signature = JSON.stringify(config.scan_schedule)
+  for (const configAtStart of [config, null]) {
+    writeFileSync(SCHEDULE_FILE, JSON.stringify({ signature, next: null, pending: true }))
+    const coordinator = createScanCoordinator()
+    coordinator.restoreSchedule(configAtStart, now)
+    const { calls, start } = recordStarts()
+    await coordinator.runDue(() => config, start, now)
+    assert.equal(coordinator.statusFields().next_check, next)
+    assert.deepEqual(savedSchedule(), { signature, next, pending: false })
+    assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+  }
 })

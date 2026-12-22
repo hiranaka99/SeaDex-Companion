@@ -4,7 +4,7 @@ import type { EpisodeSelection, ExclusionKind, Ownership, PartRecord } from './c
 import { fileSummary, namedFiles } from './file-summaries.js'
 import { sameEpisodes } from './releases.js'
 import { releaseOwned } from './release-ownership.js'
-import { seasonIgnoreKind, seasonPart, seasonParts, type SeasonPart } from './season-parts.js'
+import { seasonIgnoreKind, seasonPart, seasonParts, unavailableParts, type SeasonPart } from './season-parts.js'
 import { upgradeAvailable } from './season-status.js'
 
 export type { Ownership }
@@ -159,6 +159,10 @@ export function wantedParts<R extends RecommendationRelease>(
         : 0,
     )
 }
+
+/** A season without a wanted part still announces that it lost its best release where nothing is offered instead. */
+export const lossAnnounced = (season: RecommendationSeason): boolean =>
+  unavailableParts(season).some(part => !partIgnored(season, part))
 
 export interface PlannedTorrent {
   hash: string

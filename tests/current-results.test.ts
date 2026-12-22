@@ -280,7 +280,7 @@ async function startTargeted(rules: object = { mappings: {}, season_mappings: {}
   await seedResults(targetedLibrary())
 }
 
-const cour1Target = { part: 'Cour 1', group: 'Group A', tracker: 'Nyaa', info_hashes: ['c'.repeat(40)] }
+const cour1Target = { part: 'Cour 1', group: 'Group A', tracker: 'Nyaa', info_hashes: ['c'.repeat(40)], listed: true }
 
 test('a part ignored until SeaDex changes stores the targets it has now, and the results say which kind covers it', async () => {
   await startTargeted()
@@ -335,7 +335,7 @@ test('switching an ignore between the kinds stores the targets afresh, and resto
     kind: 'until_targets_change',
     targets: [
       { ...cour1Target, info_hashes: ['1'.repeat(40)] },
-      { part: 'Cour 2', group: 'Group B', tracker: 'Nyaa', info_hashes: ['2'.repeat(40)] },
+      { part: 'Cour 2', group: 'Group B', tracker: 'Nyaa', info_hashes: ['2'.repeat(40)], listed: true },
     ],
   })
 
@@ -381,7 +381,7 @@ test('a movie can be ignored either way', async () => {
   await ignore('Radarr:item21', null, '', 'until_targets_change')
   assert.deepEqual(ignoreRuleOf(loadUserRules(), 'Radarr:item21', null, ''), {
     kind: 'until_targets_change',
-    targets: [{ part: '', group: 'Group A', tracker: 'Nyaa', info_hashes: ['f'.repeat(40)] }],
+    targets: [{ part: '', group: 'Group A', tracker: 'Nyaa', info_hashes: ['f'.repeat(40)], listed: true }],
   })
   assert.equal(currentResults().results[2].ignore_kind, 'until_targets_change')
   assert.equal(seasonPart(currentResults().results[2], '')?.ignoreKind, 'until_targets_change')

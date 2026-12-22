@@ -257,6 +257,25 @@ test('the notification for a regression says what happened instead of announcing
   assert.equal(regression.content, 'Show (S01) — no longer on its best release')
   assert.equal(regression.embeds[0].color, 0xed4245)
   assert.deepEqual(regression.embeds[0].fields[0], { name: 'What changed', value: 'Your files changed: Best → Weekly' })
+  const nothingOffered = discordMessageBody({
+    ...season({
+      status: 'missing',
+      have: ['Weekly'],
+      best_group: null,
+      releases: [release('Huge', { excluded_by: 'Over 5 GB per episode', excluded_kind: 'preferences' })],
+      parts: [{ outcome: 'outside_preferences' }],
+    }),
+    regression: 'Your files changed: Best → Weekly',
+  })
+  assert.equal(nothingOffered.content, 'Show (S01) — no longer on its best release')
+  assert.deepEqual(
+    nothingOffered.embeds[0].fields.map((field: JsonObject) => [field.name, field.value]),
+    [
+      ['What changed', 'Your files changed: Best → Weekly'],
+      ['Have', 'Weekly'],
+      ['Best release', '—'],
+    ],
+  )
   const mismatch = discordMessageBody(season({ status: 'upgrade', releases: mismatchedBest() }))
   assert.equal(mismatch.content, 'Show (S01) — your Best files differ from the listed release')
   assert.equal(

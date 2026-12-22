@@ -131,6 +131,7 @@ test('a season compares its releases with the previous season', () => {
     releaseChanges: [],
     regression: null,
     endedIgnores: [],
+    listed: { previous: null, current: added.seasons[0].current },
   })
   assert.equal(added.firstScan, true, 'Without previous results the scan is the first one')
   assert.equal(added.baseline, true, 'A first scan is a baseline scan')
@@ -145,6 +146,46 @@ test('a baseline scan keeps its release changes but reports no regressions', () 
     settingsChanged: true,
   })
   assert.notDeepEqual(changed.seasons[0].releaseChanges, [])
+})
+
+test('a private release held for one of two parts is no SeaDex change in public-tracker mode', () => {
+  const first = release('Best', { part: 'Cour 1', target: true })
+  const held = release('Priv', { part: 'Cour 2', tracker: 'AB', info_hashes: [], torrent_available: false })
+  const both = (settled: boolean, changes: SeasonFields) =>
+    season({
+      best_group: 'Best + Priv',
+      releases: [first, held],
+      parts: [
+        { key: 'Cour 1', settled },
+        { key: 'Cour 2', settled: true, notes: 'Only Priv has the uncut version.' },
+      ],
+      ...changes,
+    })
+  const publicPart = (settled: boolean, changes: SeasonFields) =>
+    season({
+      status: 'partial',
+      releases: [first],
+      parts: [
+        { key: 'Cour 1', settled },
+        { key: 'Cour 2', outcome: 'private_only' },
+      ],
+      ...changes,
+    })
+  const compare = (previous: ResultItem, current: ResultItem) =>
+    compareScans([previous], [current], { publicOnly: true })
+
+  const replaced = compare(
+    both(true, { have: ['Best', 'Priv'] }),
+    publicPart(true, { have: ['Best', 'Weekly'], local_size: 900 }),
+  )
+  assert.deepEqual(replaced.seasons[0].releaseChanges, [])
+  assert.equal(replaced.seasons[0].regression?.description, 'Your files changed: Best, Priv → Best, Weekly')
+
+  const imported = compare(
+    publicPart(false, { have: ['Weekly'], upgrade_available: true }),
+    both(false, { have: ['Priv', 'Weekly'], status: 'upgrade' }),
+  )
+  assert.deepEqual(buildScanHistoryEntry(imported, 'today').changes, [], 'The upgrade of Cour 1 stands as it did')
 })
 
 test('a season is found again by the result readers hold, which may be a copy', () => {
@@ -225,6 +266,11 @@ test('scan history names the parts that became unavailable or covered, the unnam
   const unlisted = season({ status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] })
   assert.deepEqual(describeResultChange(listed, unlisted), ['S01 no longer available on SeaDex'])
   assert.deepEqual(describeResultChange(unlisted, listed), ['Now listed on seadex.moe', 'S01 now covered'])
+  const ruledOut = season({ status: 'missing', best_group: null, parts: [{ outcome: 'outside_preferences' }] })
+  assert.deepEqual(describeResultChange(unlisted, ruledOut), [
+    'Now listed on seadex.moe',
+    'No listed release fits your release preferences',
+  ])
   const noReleases = season({ status: 'uncovered', releases: [], parts: [{ outcome: 'no_releases' }] })
   assert.deepEqual(describeResultChange(noReleases, listed), ['Releases now available on SeaDex', 'S01 now covered'])
   const savedUncovered = season({ status: 'uncovered', releases: [], parts: undefined })
