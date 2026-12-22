@@ -90,8 +90,16 @@ function buildScanCoordinator(): ScanCoordinator {
     radarrIds: Set<number>
     instanceIds: Map<string, Set<number>>
   } = { dueAt: null, sources: new Set(), sonarrIds: new Set(), radarrIds: new Set(), instanceIds: new Map() }
-  const schedule: { next: number | null; signature: string; pending: boolean; repeat: boolean; running: boolean } = {
+  const schedule: {
+    next: number | null
+    workedOut: boolean
+    signature: string
+    pending: boolean
+    repeat: boolean
+    running: boolean
+  } = {
     next: null,
+    workedOut: false,
     signature: '',
     pending: false,
     repeat: false,
@@ -151,6 +159,11 @@ function buildScanCoordinator(): ScanCoordinator {
     liveChanged('status')
   }
 
+  function workOutNext(config: Config, now: number): void {
+    setNext(nextScheduledTime(config.scan_schedule, now))
+    schedule.workedOut = true
+  }
+
   function refreshSchedule(config: Config, now: number): void {
     const signature = JSON.stringify(config.scan_schedule)
     if (!config.scan_schedule.enabled) {
@@ -162,12 +175,13 @@ function buildScanCoordinator(): ScanCoordinator {
       persistSchedule()
       return
     }
-    if (schedule.signature !== signature || schedule.next === null) {
-      schedule.signature = signature
-      setNext(nextScheduledTime(config.scan_schedule, now))
-      dropPending()
-      persistSchedule()
-    }
+    const edited = schedule.signature !== signature
+    // 3.5.3 and older could save no next time for a schedule that has one, so a restored one is worked out again once.
+    if (!edited && (schedule.next !== null || schedule.workedOut)) return
+    schedule.signature = signature
+    workOutNext(config, now)
+    if (edited) dropPending()
+    persistSchedule()
   }
 
   async function startScheduled(config: Config, start: ScanStarter): Promise<void> {
@@ -192,7 +206,7 @@ function buildScanCoordinator(): ScanCoordinator {
     const due = schedule.next !== null && now >= schedule.next
     const busy = active !== null || queue.dueAt !== null
     if (due) {
-      setNext(nextScheduledTime(config.scan_schedule, now))
+      workOutNext(config, now)
       if (busy) {
         schedule.pending = true
         persistSchedule()
@@ -342,7 +356,7 @@ function buildScanCoordinator(): ScanCoordinator {
         persistSchedule()
       }
       if (schedule.next === null || schedule.next > now) return
-      setNext(nextScheduledTime(config.scan_schedule, now))
+      workOutNext(config, now)
       persistSchedule()
     },
     clearProgress() {
