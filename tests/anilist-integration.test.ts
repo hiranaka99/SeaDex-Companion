@@ -1,18 +1,32 @@
 import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
+import {
+  createAniList,
+  pickAniListSearchResult,
+  type AniListOptions,
+  type AniListTitleRequest,
+  type TitleKind,
+} from '../server/anilist.js'
+import { metadataPages, parseGraphQL } from './support/anilist.js'
 import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService } from '../server/scan.js'
-import { currentResults } from '../server/current-results.js'
+import { commitResults, currentResults } from '../server/current-results.js'
+import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
+import { loadReleaseChanges } from '../server/release-changes.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
+import { resetRuntimeForTests } from './support/runtime.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
+import { normalizeReleasePreferences } from '../shared/settings.js'
 import { groupResults } from '../frontend/src/utils.js'
-import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, JsonObject, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import { libraryResults } from '../server/results-view.js'
 
 function chain(...counts: number[]): ChainEntry[] {
@@ -299,7 +313,7 @@ test('year-aware title picking replaces non-year defaults and prefers literal ma
       })
     },
   })
-  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', requiredSeasons: [1] })
+  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', kind: 'series', requiredSeasons: [1] })
   assert.equal(resolved.groupId, 101347)
   assert.equal(queries[0], 'Dororo')
 })
@@ -348,7 +362,256 @@ test('a TV series disambiguated with "(TV)" outranks its same-named OVA', async 
       })
     },
   })
-  const resolved = await anilist.resolveTitle({ title: 'KissXSis', requiredSeasons: [1] })
+  const resolved = await anilist.resolveTitle({ title: 'KissXSis', kind: 'series', requiredSeasons: [1] })
   assert.deepEqual(queries, ['KissXSis', 'Kiss X Sis'])
   assert.equal(resolved.groupId, 7593)
+})
+
+const recordedSearches: Record<string, JsonObject[]> = {
+  'Fate/stay night: Unlimited Blade Works': [
+    {
+      id: 19603,
+      format: 'TV',
+      seasonYear: 2014,
+      episodes: 13,
+      title: {
+        romaji: 'Fate/stay night: Unlimited Blade Works',
+        english: 'Fate/stay night: Unlimited Blade Works',
+        native: 'Fate/stay night [Unlimited Blade Works]',
+      },
+    },
+    {
+      id: 20792,
+      format: 'TV',
+      seasonYear: 2015,
+      episodes: 13,
+      title: {
+        romaji: 'Fate/stay night: Unlimited Blade Works 2nd Season',
+        english: 'Fate/stay night: Unlimited Blade Works 2nd Season',
+        native: 'Fate/stay night [Unlimited Blade Works] 2ndシーズン',
+      },
+    },
+    {
+      id: 6922,
+      format: 'MOVIE',
+      seasonYear: 2010,
+      episodes: 1,
+      title: {
+        romaji: 'Fate/stay night Movie: UNLIMITED BLADE WORKS',
+        english: 'Fate/stay night: Unlimited Blade Works (Movie)',
+        native: '劇場版 Fate/stay night UNLIMITED BLADE WORKS',
+      },
+    },
+    {
+      id: 21318,
+      format: 'SPECIAL',
+      seasonYear: 2015,
+      episodes: 1,
+      title: {
+        romaji: 'Fate/stay night: Unlimited Blade Works 2nd Season - sunny day',
+        english: 'Fate/stay night: Unlimited Blade Works 2nd Season - sunny day',
+        native: 'Fate/stay night [Unlimited Blade Works] 2ndシーズン - sunny day',
+      },
+    },
+  ],
+  X: [
+    { id: 155, format: 'MOVIE', seasonYear: 1996, episodes: 1, title: { romaji: 'X', native: 'X -エックス-' } },
+    {
+      id: 2729,
+      format: 'MUSIC',
+      seasonYear: null,
+      episodes: 1,
+      title: { romaji: 'X² double X', english: 'X²', native: 'X² ダブルエックス' },
+    },
+    {
+      id: 156,
+      format: 'TV',
+      seasonYear: 2001,
+      episodes: 24,
+      title: { romaji: 'X (TV)', english: 'X (TV)', native: 'X−エックス− (TV)' },
+    },
+    {
+      id: 9613,
+      format: 'TV',
+      seasonYear: 1964,
+      episodes: 59,
+      title: { romaji: 'Big X', english: 'Big X', native: 'ビッグX' },
+    },
+    { id: 595, format: 'OVA', seasonYear: 2001, episodes: 1, title: { romaji: 'X OVA', native: 'エックス' } },
+  ],
+}
+
+function recordedAniList(options: AniListOptions = {}, answers = recordedSearches) {
+  const searched: string[] = []
+  const media = new Map(
+    Object.values(answers)
+      .flat()
+      .map(entry => [entry.id as number, { ...entry, type: 'ANIME', relations: { edges: [] } }]),
+  )
+  const anilist = createAniList({
+    now: () => 1_000_000,
+    sleep: async () => {},
+    ...options,
+    fetch: async (_url, init) => {
+      const { variables, pages } = parseGraphQL(init)
+      if (variables.t === undefined) return Response.json({ data: metadataPages(pages, id => media.get(id)!) })
+      searched.push(variables.t)
+      return Response.json({ data: { Page: { media: answers[variables.t] ?? [] } } })
+    },
+  })
+  return { anilist, searched }
+}
+
+test('a movie resolves to its own AniList entry when a series shares its title, and a series resolves as before', async () => {
+  for (const [title, movie, series] of [
+    ['Fate/stay night: Unlimited Blade Works', 6922, 19603],
+    ['X', 155, 9613],
+  ] as const) {
+    const asked = async (kind: TitleKind) => {
+      const { anilist } = recordedAniList()
+      const { chain, groupId } = await anilist.resolveTitle({ title, kind, requiredSeasons: [0] })
+      assert.equal(chain[0].id, groupId)
+      return groupId
+    }
+    assert.equal(await asked('movie'), movie, `${title} as a movie`)
+    assert.equal(await asked('series'), series, `${title} as a series`)
+  }
+})
+
+test('among equally good titles a movie takes a Movie entry, then another single episode, then what a series would', async () => {
+  const entry = (id: number, format: string, seasonYear: number, episodes: number, romaji = 'Show') => ({
+    id,
+    format,
+    seasonYear,
+    episodes,
+    title: { romaji },
+  })
+  const picked = async (title: string, answer: JsonObject[]) =>
+    (
+      await recordedAniList({}, { [title]: answer }).anilist.resolveTitle({
+        title,
+        kind: 'movie',
+        requiredSeasons: [0],
+      })
+    ).groupId
+  const ova = entry(1, 'OVA', 2001, 3)
+  const series = entry(2, 'TV', 2005, 12)
+  const special = entry(3, 'SPECIAL', 2010, 1)
+  const movie = entry(4, 'MOVIE', 2015, 1, 'Show Movie')
+  assert.equal(await picked('Show', [ova, series, special, movie]), 4)
+  assert.equal(await picked('Show', [ova, series, special]), 3)
+  assert.equal(await picked('Show', [ova, series]), 2)
+  const unrelated = entry(5, 'MOVIE', 1990, 1, 'Another')
+  assert.equal(await picked('Show Movie', [unrelated, series, movie]), 4, 'A title that has the mark still matches')
+})
+
+test('a movie’s match cached by an earlier version is looked up again once, and a series’ is not', async t => {
+  const title = 'Fate/stay night: Unlimited Blade Works'
+  const dir = mkdtempSync(join(tmpdir(), 'seadex-movie-lookup-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const cacheFile = join(dir, 'anilist_cache.json')
+  writeFileSync(cacheFile, JSON.stringify({ [`lookup:v3:${title}`]: { id: 19603, format: 'TV' } }))
+
+  const { anilist, searched } = recordedAniList({ cacheFile })
+  const series = await anilist.resolveTitle({ title, kind: 'series', requiredSeasons: [1] })
+  assert.equal(series.groupId, 19603)
+  assert.deepEqual(searched, [])
+  const movie = await anilist.resolveTitle({ title, kind: 'movie', requiredSeasons: [0] })
+  assert.equal(movie.groupId, 6922)
+  assert.deepEqual(searched, [title])
+  anilist.flush()
+
+  const restarted = recordedAniList({ cacheFile })
+  const saved = await restarted.anilist.resolveTitle({ title, kind: 'movie', requiredSeasons: [0] })
+  assert.equal(saved.groupId, 6922)
+  assert.deepEqual(restarted.searched, [])
+})
+
+test('a movie and a series with the same title in one library each keep their own match', async () => {
+  const title = 'Fate/stay night: Unlimited Blade Works'
+  for (const kinds of [
+    ['series', 'movie'],
+    ['movie', 'series'],
+  ] as const) {
+    const { anilist, searched } = recordedAniList()
+    const requests = kinds.map((kind): AniListTitleRequest => ({
+      title,
+      kind,
+      requiredSeasons: [kind === 'movie' ? 0 : 1],
+    }))
+    const looked: string[] = []
+    await anilist.warm(requests, name => looked.push(name))
+    assert.deepEqual(looked, [title, title])
+    const matches = Object.fromEntries(
+      await Promise.all(
+        requests.map(async request => [request.kind, (await anilist.resolveTitle(request)).chain[0].id]),
+      ),
+    )
+    assert.deepEqual(matches, { movie: 6922, series: 19603 })
+    assert.equal(searched.length, 2, 'Resolving the titles asks for nothing warming already found')
+  }
+})
+
+test('the first scan after the update matches movies again, keeps every other match, and announces nothing', async t => {
+  const title = 'Fate/stay night: Unlimited Blade Works'
+  const dir = mkdtempSync(join(tmpdir(), 'seadex-movie-scan-'))
+  const saved = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
+    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
+  )
+  t.after(() => {
+    for (const [file, content] of saved) {
+      if (content) writeFileSync(file, content)
+      else rmSync(file, { force: true })
+    }
+    rmSync(dir, { recursive: true, force: true })
+    resetRuntimeForTests()
+  })
+  resetRuntimeForTests()
+  rmSync(RELEASE_CHANGES_FILE, { force: true })
+
+  const movie: LocalItem = { arr: 'Radarr', id: 7, title, seasons: { 0: { groups: [], size: 0 } } }
+  const series: LocalItem = { arr: 'Sonarr', id: 3, title, seasons: { 1: local(13) } }
+  const matchedByHand: LocalItem = { arr: 'Radarr', id: 8, title: 'X', seasons: { 0: { groups: [], size: 0 } } }
+  const listing = (id: number, episodes: number): [number, SeaDexEntry] => {
+    const hash = id.toString(16).padStart(40, '0')
+    const candidate = release(numbers(episodes))
+    const torrents = [{ hash, files: candidate.source_files! }]
+    return [id, seadexEntry([{ ...candidate, info_hashes: [hash], torrent_files: torrents }])]
+  }
+  const sources = new Map([listing(6922, 1), listing(19603, 13), listing(155, 1), listing(156, 24), listing(9613, 59)])
+  const matchedBefore = (item: LocalItem, id: number, episodeCount: number) =>
+    assessTitle({
+      item,
+      chain: [{ season: 1, id, ids: [id], episodeCount, parts: [{ id, episodeCount }] }],
+      catalog: sources,
+      libraryKey: `${item.arr}:item${item.id}`,
+      arrUrl: null,
+    })
+  const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
+  await commitResults(
+    [...matchedBefore(movie, 19603, 13), ...matchedBefore(series, 19603, 13), ...matchedBefore(matchedByHand, 156, 24)],
+    '2026-12-01T00:00:00.000Z',
+    { assessment: `[${preferences},true,{"season_scope":9}]` },
+  )
+  const cacheFile = join(dir, 'anilist_cache.json')
+  writeFileSync(cacheFile, JSON.stringify({ [`lookup:v3:${title}`]: { id: 19603, format: 'TV' } }))
+  const { anilist, searched } = recordedAniList({ cacheFile })
+
+  await createScanService({
+    localItems: async () => [movie, series, matchedByHand],
+    seadexBest: async () => sources,
+    loadUserRules: () => ({ mappings: { 'Radarr:item8': 156 }, exclusions: [] }),
+    anilist,
+    onScanFinished: () => {},
+    autoNotifyNew: async () => 0,
+    recordScanHistory: async (comparison, at) => buildScanHistoryEntry(comparison, at),
+  }).run(DEFAULT_CONFIG)
+
+  assert.equal(scanCoordinator().statusFields().error, null)
+  assert.deepEqual(
+    Object.fromEntries(currentResults().results.map(result => [result.library_key, result.anilist_id])),
+    { 'Radarr:item7': 6922, 'Sonarr:item3': 19603, 'Radarr:item8': 156 },
+  )
+  assert.deepEqual(searched, [title], 'Only the movie without a match set by hand is looked up')
+  assert.deepEqual(loadReleaseChanges(), {})
 })
