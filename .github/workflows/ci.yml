@@ -15,7 +15,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The jobs run side by side; the browser checks take the longest, so they start without waiting for the others.
+# The jobs run side by side. The browser checks spend nearly all their time waiting on the app's timers, so they are
+# split over several runners; two browsers on one runner slow each other down and fail the checks that depend on timing.
 jobs:
   checks:
     name: Format, lint, typecheck and test
@@ -52,9 +53,13 @@ jobs:
         run: npm test
 
   browser:
-    name: Browser smoke test
+    name: Browser smoke test (${{ matrix.part }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +83,8 @@ jobs:
       - name: Browser smoke test
         env:
           BROWSER_PATH: /usr/bin/google-chrome
-        run: npm run test:browser
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: npm run test:browser -- "$PART"
 
   workflows:
     name: Workflow security
