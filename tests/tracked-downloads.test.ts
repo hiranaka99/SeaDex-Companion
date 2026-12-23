@@ -4,7 +4,13 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
-import { addDownloadRecord, downloadRecords, type NewDownloadRecord } from '../server/download-store.js'
+import {
+  addDownloadRecord,
+  downloadRecords,
+  downloadRows,
+  updateDownloadImport,
+  type NewDownloadRecord,
+} from '../server/download-store.js'
 import type { LiveJob } from '../server/download-client-types.js'
 import type { ResultItem } from '../server/types.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
@@ -293,5 +299,90 @@ test('Cour 2 fetched over Usenet is tracked beside the torrent of Cour 1', async
         ],
       )
     },
+  )
+})
+
+const LIBRARY_KEY = 'Sonarr:item1'
+const season = (library_key = LIBRARY_KEY) =>
+  [resultFixture([cour(1), cour(2)], { library_key })] as unknown as ResultItem[]
+const target = (part: string, key = LIBRARY_KEY) => ({ key, season: 1, part, group: 'Group' })
+const sentForCour1 = (changes: Partial<NewDownloadRecord> = {}) =>
+  torrent({ rows: [{ key: 'show-1', release: 0 }], library: [target('Cour 1')], ...changes })
+
+async function sendCovered(given: Situation, prepare: (id: string) => void = () => {}) {
+  return situation(given, async ({ config, results, memory, built }) => {
+    assert.deepEqual(
+      built.review.units.map(unit => unit.status),
+      ['existing'],
+    )
+    const [{ id }] = downloadRecords()
+    prepare(id)
+    const { completion } = await acceptDownloadPlan(
+      config,
+      consumePlan(built.plan.id)!,
+      undefined,
+      results,
+      memory.clients,
+    )
+    await completion
+    const [record] = downloadRecords()
+    return { rows: downloadRows(id).map(row => row.release), record }
+  })
+}
+
+for (const protocol of ['torrent', 'usenet'] as const)
+  test(`a part asked for as ${protocol} is linked to the download that covers it, and its import is followed`, async () => {
+    const { rows, record } = await sendCovered(
+      { tracked: [sentForCour1()], ask: { cour: 2, protocol }, results: season() },
+      id => updateDownloadImport(id, { state: 'imported' }),
+    )
+    assert.deepEqual(rows, [0, 1])
+    assert.deepEqual(
+      record.library?.map(({ part }) => part),
+      ['Cour 1', 'Cour 2'],
+    )
+    assert.equal(record.import?.state, 'waiting')
+    assert.equal(record.scope, undefined)
+  })
+
+test('asking again for a part a download was sent for leaves its import as it is', async () => {
+  const { rows, record } = await sendCovered(
+    { tracked: [sentForCour1()], ask: { cour: 1, protocol: 'torrent' }, results: season() },
+    id => updateDownloadImport(id, { state: 'imported' }),
+  )
+  assert.deepEqual(rows, [0])
+  assert.equal(record.library?.length, 1)
+  assert.equal(record.import?.state, 'imported')
+})
+
+test('linking a part keeps the finding that the files are not the listed release', async () => {
+  const { rows, record } = await sendCovered(
+    { tracked: [sentForCour1()], ask: { cour: 2, protocol: 'torrent' }, results: season() },
+    id => updateDownloadImport(id, { state: 'mismatch' }),
+  )
+  assert.deepEqual(rows, [0, 1])
+  assert.equal(record.import?.state, 'mismatch')
+})
+
+test('a season of another library instance is not linked, since only the first one imports the download', async () => {
+  const { rows, record } = await sendCovered({
+    tracked: [sentForCour1({ library: [target('Cour 1', 'Sonarr@uhd4k:item1')] })],
+    ask: { cour: 2, protocol: 'torrent' },
+    results: season(),
+  })
+  assert.deepEqual(rows, [0])
+  assert.equal(record.library?.length, 1)
+})
+
+test('a download at another address shows on the new part, but no import is followed there', async () => {
+  const { rows, record } = await sendCovered({
+    tracked: [sentForCour1({ endpoint: 'http://old-qb.test' })],
+    ask: { cour: 2, protocol: 'torrent' },
+    results: season(),
+  })
+  assert.deepEqual(rows, [0, 1])
+  assert.deepEqual(
+    record.library?.map(({ part }) => part),
+    ['Cour 1'],
   )
 })
