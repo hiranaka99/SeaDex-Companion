@@ -69,12 +69,12 @@ function claimOperation(message: string): () => void {
   }
 }
 
+const ANOTHER_RUNNING = 'Another download operation is already running'
+
 async function acceptReview(request: RouteContext['request'], kind: ReviewKind) {
-  const busy =
-    kind === 'single' ? 'Another download operation is already running' : 'Another bulk operation is already running'
-  requireIdle(busy)
+  requireIdle(ANOTHER_RUNNING)
   const body = await readJson(request)
-  const release = claimOperation(busy)
+  const release = claimOperation(ANOTHER_RUNNING)
   try {
     const plan = readPlan(body, kind)
     const config = readOnlyConfig()
@@ -163,9 +163,9 @@ export const downloadRoutes: Route[] = [
       result =>
         log(
           'INFO',
-          `Bulk download job ${job.id} settled: ${result.count}/${result.rows.length} release(s) ready, ${result.failures.length} failure(s)`,
+          `Download job ${job.id} settled: ${result.count}/${result.rows.length} release(s) ready, ${result.failures.length} failure(s)`,
         ),
-      (error: unknown) => log('ERROR', `Bulk download job ${job.id} crashed: ${errorMessage(error)}`),
+      (error: unknown) => log('ERROR', `Download job ${job.id} crashed: ${errorMessage(error)}`),
     )
     sendJson(response, 202, { ok: true, job_id: job.id })
   }),
@@ -186,7 +186,6 @@ export const downloadRoutes: Route[] = [
   route('GET', '/api/prowlarr/search-status', async ({ response }) =>
     sendJson(response, 200, { ok: true, status: usenetSearchStatus(readOnlyConfig(), currentResults().results) }),
   ),
-  route('GET', '/api/download_bulk/status', sendJob(undefined)),
   route('GET', '/api/download-jobs', sendJob(undefined)),
   route('GET', '/api/download-jobs/latest', sendJob(undefined)),
   route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),
@@ -204,7 +203,7 @@ export const downloadRoutes: Route[] = [
   }),
   route('POST', '/api/downloads/cancel', async ({ request, response }) => {
     const body = await readJson(request)
-    const release = claimOperation('A bulk operation is running; wait for it to finish before cancelling')
+    const release = claimOperation('A download operation is running; wait for it to finish before cancelling')
     try {
       const config = readOnlyConfig()
       sendJson(

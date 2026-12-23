@@ -48,7 +48,7 @@ export function queuedScanNotice({
 }
 
 export function bulkOperationTitle(bulk: BulkOperationState): string {
-  const action = bulk.action === 'start' ? 'Bulk downloads' : 'Bulk cancellation'
+  const action = bulk.action === 'start' ? 'Downloads' : 'Download cancellation'
   const phase =
     bulk.phase === 'running'
       ? 'In progress'
@@ -285,7 +285,7 @@ function OperationCenter({
                 type="button"
                 className="touch-target grid size-8 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel hover:text-ink"
                 onClick={onDismissBulk}
-                aria-label="Dismiss bulk operation"
+                aria-label="Dismiss download status"
               >
                 <Icon name="close" size={16} />
               </button>
@@ -300,7 +300,7 @@ function OperationCenter({
                 className="operation-diagnostics app-scrollbar mt-2 overflow-y-auto whitespace-pre-wrap text-muted wrap-anywhere"
                 tabIndex={0}
                 role="region"
-                aria-label="Bulk operation error details"
+                aria-label="Download error details"
               >
                 {bulk.failures?.length ? (
                   <ul className="m-0 space-y-2 pl-4">

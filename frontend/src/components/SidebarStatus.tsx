@@ -299,7 +299,7 @@ export default function SidebarStatus({
                 type="button"
                 className="touch-target -mr-1 -mt-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel-raised hover:text-ink"
                 onClick={onDismissBulk}
-                aria-label="Dismiss bulk operation"
+                aria-label="Dismiss download status"
               >
                 <Icon name="close" size={14} />
               </button>
@@ -331,7 +331,7 @@ export default function SidebarStatus({
                 className="operation-diagnostics app-scrollbar mt-1 overflow-y-auto whitespace-pre-wrap text-[0.6875rem] text-muted wrap-anywhere"
                 tabIndex={0}
                 role="region"
-                aria-label="Bulk operation error details"
+                aria-label="Download error details"
               >
                 {bulk.failures?.length ? (
                   <ul className="m-0 space-y-1.5 pl-4">

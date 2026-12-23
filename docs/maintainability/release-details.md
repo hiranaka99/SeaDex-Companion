@@ -1,4 +1,4 @@
-# Release details, bulk downloads and Upgrade plan
+# Release details and Upgrade plan
 
 ## The card's release actions
 
@@ -36,13 +36,13 @@ While the event stream is connected it polls nothing: the stream opens with the 
 
 While the stream is down the observer polls: it stops once the job it follows has finished, and follows a job started in another tab or browser as soon as a status poll names it (`active_download_job_id`), unless it saw that job finish; the moment the stream drops it reads the job it was following and polls on. It waits for its next request with `whenShownAfter`, so a hidden tab asks nothing and asks at once when shown again.
 
-`frontend/src/bulk-operation.ts` turns that observer's job into the operation banner, one projection for live batches and reloads, and owns dismissal, the review of the batch started in the session, and the cancellation outcome. It is a module of its own, read app-wide: `createBulkOperation` builds it over the bulk-job store it follows and the storage that remembers a dismissal (the tab's `bulkJobStore` and `localStorage` for the module-level `bulkOperation`); the sidebar, the mobile banner and the app shell read it through `useBulkOperation`, and the bulk download session through its port.
+`frontend/src/bulk-operation.ts` turns that observer's job into the operation banner, one projection for live batches and reloads, and owns dismissal, the review of the batch started in the session, and the cancellation outcome. It is a module of its own, read app-wide: `createBulkOperation` builds it over the bulk-job store it follows and the storage that remembers a dismissal (the tab's `bulkJobStore` and `localStorage` for the module-level `bulkOperation`); the sidebar, the mobile banner and the app shell read it through `useBulkOperation`, and the bulk session through its port.
 
 The frontend `api.ts` reports a single-release send as a `SendOutcome` (sent, rejected with a reason, acceptance unknown with the client named, or expired when the server no longer holds the plan); callers never read the receipt or the error body themselves. Display helpers for owned downloads that hooks need live in `download-entry.ts`, not in a component module.
 
 ## The bulk session
 
-A bulk download is one session, from opening its review to the batch finishing (`createBulkSession` in `frontend/src/bulk-session.ts`, bound to React by `useBulkSession`, one per library page). It owns which review is open (bulk download or bulk cancel), what the review covers (the library page's latest results, which it passes on through `refresh`, and the scope; neither changes once a batch is started), starting and cancelling one at a time, the job a started batch follows, and the messages each outcome gives: a batch's counts the job's units sent, already queued and failed apart, as the operation banner does, and names each that isn't zero.
+A download from **Upgrade plan** is one session, from opening the plan to the batch finishing (`createBulkSession` in `frontend/src/bulk-session.ts`, bound to React by `useBulkSession`, one per library page). It owns which review is open (the upgrade plan or the cancel dialog), what the review covers (the library page's latest results, which it passes on through `refresh`, and the scope; neither changes once a batch is started), starting and cancelling one at a time, the job a started batch follows, and the messages each outcome gives: a batch's counts the job's units sent, already queued and failed apart, as the operation banner does, and names each that isn't zero.
 
 A cancellation that left downloads behind keeps its review open: the cancel dialog reads its list again, keeps only the rows it already listed that are left, with their checks (`remainingCancelList` in `frontend/src/bulk-cancel-list.ts`), and closes when none is left. Nothing can be chosen or removed until the list has been read, so when that read fails the rows stay locked and **Reload list** beside the error reads it again.
 
@@ -50,7 +50,7 @@ A running scan or the session's `locked` flag prevents starting a scan, a batch 
 
 ## The bulk review
 
-The bulk download review is one store too (`createBulkReview` in `frontend/src/bulk-review.ts`), bound to React by `useBulkReview`, which the page feeds the session's results, along with the send routes and whether release preferences name a target, both read from the configuration. The store reads the batch the session started (its job, and whether it is being started) itself, through its `submission` port, rather than being told it. The page renders the store's snapshot and sends it commands, and never derives a row, a send or a gate itself.
+The plan's review is one store too (`createBulkReview` in `frontend/src/bulk-review.ts`), bound to React by `useBulkReview`, which the page feeds the session's results, along with the send routes and whether release preferences name a target, both read from the configuration. The store reads the batch the session started (its job, and whether it is being started) itself, through its `submission` port, rather than being told it. The page renders the store's snapshot and sends it commands, and never derives a row, a send or a gate itself.
 
 The store sorts the wanted parts into eligible and unavailable rows, counts as unavailable the rows it lists as such (those it rules out itself and those the server's review blocks, a row ruled out by both once), shows each row with a default release (a lone release, or the preferred target where preferences name one) and reads which rows are in the batch, with their release and protocol, from the saved picks.
 

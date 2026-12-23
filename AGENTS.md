@@ -45,7 +45,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - **A file under `DATA_DIR`, settings, credentials, sign-in**: `saved-data.md`
 - **Live updates**: `event-stream.md` (server), `browser-polling.md` (browser stores and polling)
 - **Browser pages, loading, edits to results**: `library-page.md`
-- **Release details, bulk download, Upgrade plan**: `release-details.md`
+- **Release details, Upgrade plan, batches of downloads**: `release-details.md`
 - **In-app updates; the usage report**: `in-app-updates.md`; `usage-reports.md`
 
 ### Replaying SeaDex entries

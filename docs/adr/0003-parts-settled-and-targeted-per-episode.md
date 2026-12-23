@@ -14,8 +14,8 @@ The first scan after the change is a baseline scan, so the statuses that move be
 ## Downloads and review
 
 - A wanted download takes only the unsettled episodes of each target. Ranges assigned to the same release share a file selection, so gaps stay out of the download. Saved results without episode selections keep their original part choices until the next scan.
-- Bulk review shows one row per wanted target. Each row follows [ADR 0002](0002-lead-release-rules-differ-on-purpose.md). Size estimates, notifications and upgrade tags use those same wanted targets.
-- Selecting some episodes from a release requires a torrent. An NZB would bring the other episodes too and Sonarr could import them over better files. If the file list cannot isolate the episodes, bulk review omits that selection. Release details still offer **Download whole release** as an explicit choice.
+- The upgrade plan shows one row per wanted target. Each row follows [ADR 0002](0002-lead-release-rules-differ-on-purpose.md). Size estimates, notifications and upgrade tags use those same wanted targets.
+- Selecting some episodes from a release requires a torrent. An NZB would bring the other episodes too and Sonarr could import them over better files. If the file list cannot isolate the episodes, the upgrade plan omits that selection. Release details still offer **Download whole release** as an explicit choice.
 
 ## Considered options
 
