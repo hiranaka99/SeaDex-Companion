@@ -1,4 +1,5 @@
 import { bulkJobStore, type BulkJobStore } from './bulk-job-store.js'
+import { protocolClientNames } from './download-entry.js'
 import type { DownloadCancelResult, DownloadJobStatus } from './api.js'
 
 export interface BulkOperationState {
@@ -53,7 +54,8 @@ export function jobProgress(job: DownloadJobStatus): { settled: number; total: n
 export function jobOperation(job: DownloadJobStatus): BulkOperationState {
   const { settled, total } = jobProgress(job)
   const parts = [`${job.added.length} sent`]
-  if (job.existing.length) parts.push(`${job.existing.length} already queued`)
+  if (job.existing.length)
+    parts.push(`${job.existing.length} already in ${protocolClientNames(job.existing.map(entry => entry.protocol))}`)
   if (job.pending.length) parts.push(`${job.pending.length} pending`)
   if (job.failures.length) parts.push(`${job.failures.length} failed`)
   return {

@@ -4,6 +4,7 @@ import type { DownloadAcknowledge, DownloadJobStatus } from './api.js'
 import type { BulkJobStore } from './bulk-job-store.js'
 import type { BulkOperation } from './bulk-operation.js'
 import type { Submission, SubmissionPort } from './bulk-review.js'
+import { protocolClientNames } from './download-entry.js'
 import type { Notify } from './release-actions.js'
 import type { ResultItem } from './types.js'
 import { changedPicks, samePickedFiles, type PlanChanges, type PlanPicks, type PlanStorage } from './upgrade-plan.js'
@@ -86,9 +87,10 @@ function batchMessage({ added, existing, failures }: DownloadJobStatus): {
           message: `${plural(failures.length, 'download')} could not be added: ${describeFailures(failures)}`,
           tone: 'error',
         }
-      : { message: 'Selected releases are already queued or no longer upgradable', tone: 'info' }
+      : { message: 'Selected releases are already in the download client or no longer upgradable', tone: 'info' }
   const parts = [added.length ? `Sent ${plural(added.length, 'download')}` : 'Nothing new was sent']
-  if (existing.length) parts.push(`${existing.length} already queued`)
+  if (existing.length)
+    parts.push(`${existing.length} already in ${protocolClientNames(existing.map(entry => entry.protocol))}`)
   if (failures.length) parts.push(`${failures.length} failed: ${describeFailures(failures)}`)
   return {
     message: parts.join('; '),

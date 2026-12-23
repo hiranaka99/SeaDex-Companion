@@ -65,6 +65,7 @@ export interface PlannedUnit {
   status: 'new' | 'existing'
   existing_record_id?: string
   existing_native_id?: string
+  existing_protocol?: DownloadProtocol
   existing_unbound?: boolean
   widens?: boolean
   whole_source: boolean
@@ -104,6 +105,7 @@ export interface PreflightBlocked {
     | 'conflict'
     | 'acceptance_unknown'
     | 'client_unreachable'
+    | 'other_address'
     | 'category_missing'
     | 'split_season'
     | 'episode_selection'
@@ -154,6 +156,7 @@ export interface DownloadReceipt {
   client: DownloadClient
   source_hash: string
   category: string
+  covered?: boolean
   acceptance_unknown?: boolean
   error?: string
   failures?: DownloadUnitFailure[]

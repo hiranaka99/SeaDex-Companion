@@ -5,14 +5,8 @@ import { qbittorrentAdapter } from '../server/qbittorrent-adapter.js'
 import { sabnzbdAdapter } from '../server/sabnzbd-adapter.js'
 import { addDownloadRecord } from '../server/download-store.js'
 import type { DownloadSelectionRef, PreflightBlocked } from '../shared/download-contracts.js'
-import type {
-  ClientPresence,
-  RowBlocks,
-  SourceOwnership,
-  SubmissionUnit,
-  UnitPlan,
-  UnitRow,
-} from '../server/download-client-types.js'
+import type { ClientPresence, RowBlocks, SubmissionUnit, UnitPlan, UnitRow } from '../server/download-client-types.js'
+import type { SendCheck } from '../server/tracked-downloads.js'
 import type { Release, ResultItem } from '../server/types.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import {
@@ -47,7 +41,7 @@ function unitRow(release: Record<string, unknown>, category: string, index = 0):
   }
 }
 
-const nobody = (): SourceOwnership => ({})
+const nobody = (): SendCheck => ({ kind: 'none' })
 const empty: ClientPresence = { ids: new Set(), complete: true }
 
 test('the qBittorrent adapter plans one torrent unit per hash with its files to request, and nothing Usenet-only', async () => {
@@ -62,8 +56,11 @@ test('the qBittorrent adapter plans one torrent unit per hash with its files to 
     }
     const plan = await adapter.planUnits([scoped, hashless], { blocks, intent: 'single_review' })
 
-    assert.deepEqual(plan.sources(scoped), [HASH])
-    const units = await plan.units({ presence: empty, ownership: nobody })
+    assert.deepEqual(
+      plan.sources(scoped).map(source => [source.id, source.files]),
+      [[HASH, ['Show - 01.mkv']]],
+    )
+    const units = await plan.units({ presence: empty, check: nobody })
     assert.equal(units.length, 1)
     const [unit] = units
     assert.equal(unit.unit_id, `torrent:${HASH}:sonarr-anime`)
@@ -76,7 +73,7 @@ test('the qBittorrent adapter plans one torrent unit per hash with its files to 
     assert.deepEqual(blocks.entries, [{ key: 'other', release: 0, code: 'no_torrent' }])
 
     const held = await adapter.planUnits([scoped], { blocks: new Blocks(), intent: 'single_review' })
-    const [existing] = await held.units({ presence: { ids: new Set([HASH]), complete: true }, ownership: nobody })
+    const [existing] = await held.units({ presence: { ids: new Set([HASH]), complete: true }, check: nobody })
     assert.equal(existing.status, 'existing')
   } finally {
     restore()
@@ -90,8 +87,11 @@ test('the SABnzbd adapter plans a Usenet unit with the NZB entry to fetch, and n
     const row = unitRow(releaseFixture(), 'sonarr-anime-nzb')
     const plan = await adapter.planUnits([row], { blocks: new Blocks(), intent: 'single_review' })
 
-    assert.deepEqual(plan.sources(row), [HASH])
-    const [unit] = await plan.units({ presence: empty, ownership: nobody })
+    assert.deepEqual(
+      plan.sources(row).map(source => source.id),
+      [HASH],
+    )
+    const [unit] = await plan.units({ presence: empty, check: nobody })
     assert.equal(unit.unit_id, `usenet:${HASH}:sonarr-anime-nzb`)
     assert.equal(unit.status, 'new')
     assert.equal(unit.whole_source, true)
@@ -107,7 +107,7 @@ test('the SABnzbd adapter plans a Usenet unit with the NZB entry to fetch, and n
   }
 })
 
-test('the SABnzbd adapter plans a source an acquisition already covers as existing, without looking it up', async () => {
+test('the SABnzbd adapter plans a source a tracked download covers as existing, without looking it up', async () => {
   const router = { calls: [] as string[] }
   const restore = installRouter(router)
   try {
@@ -127,7 +127,7 @@ test('the SABnzbd adapter plans a source an acquisition already covers as existi
       blocks: new Blocks(),
       intent: 'acceptance',
     })
-    const [unit] = await plan.units({ presence: empty, ownership: () => ({ record }) })
+    const [unit] = await plan.units({ presence: empty, check: () => ({ kind: 'covered', download: record }) })
     assert.equal(unit.status, 'existing')
     assert.equal(unit.existing_record_id, record.id)
     assert.ok(!router.calls.some(call => call.includes('animetosho')), 'a covered source is not looked up')
@@ -138,7 +138,7 @@ test('the SABnzbd adapter plans a source an acquisition already covers as existi
 
 function fixedPlanner(source: string, size: number, extra: Partial<SubmissionUnit> = {}) {
   return (rows: UnitRow[]): UnitPlan => ({
-    sources: () => [source],
+    sources: () => [{ id: source, releases: [] }],
     units: async () =>
       rows.map(row => ({
         unit_id: `test:${source}:${row.category}`,

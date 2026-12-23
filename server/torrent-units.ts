@@ -6,21 +6,20 @@ import {
   torrentPathNormalizer,
   type PlannedTorrent,
 } from '../shared/download-plan.js'
-import { cutInScope } from '../shared/episode-cuts.js'
+import { plannedFiles } from '../shared/download-coverage.js'
 import { namedFiles } from '../shared/file-summaries.js'
-import type { OwnedDownloadRecord } from './download-store.js'
 import type { Config, Release } from './types.js'
 import { privateSearchSettings } from './prowlarr.js'
 import { resolvePrivateTorrent } from './private-sources.js'
 import {
   existingFields,
-  unresolvedCode,
   type DownloadClientAdapter,
   type RowBlocks,
   type TorrentUnit,
   type UnitPlan,
   type UnitRow,
 } from './download-client-types.js'
+import type { SendSource } from './tracked-downloads.js'
 
 interface FoundTorrent {
   file: Uint8Array
@@ -60,41 +59,21 @@ async function resolvePrivateTorrents(
   return resolved
 }
 
-interface Widening {
-  addPaths: string[]
-  scope?: string[]
-  bytes: number | null
-}
-
-function widening(
-  entry: PlannedTorrent,
-  owned: OwnedDownloadRecord | undefined,
-  client: Pick<DownloadClientAdapter, 'protocol' | 'endpointId'>,
-  present: boolean,
-): Widening | null {
-  if (!owned || !present || owned.protocol !== client.protocol || owned.endpoint !== client.endpointId) return null
-  if (!owned.scope?.length) return null
-  const scope = new Set(owned.scope.map(normalizeTorrentPath))
-  const catalog = new Map<string, { name: string; length: number }>()
-  for (const release of entry.releases)
-    for (const listed of release.torrent_files || [])
-      if (listed.hash.toLowerCase() === entry.hash)
-        for (const file of namedFiles(listed)) catalog.set(normalizeTorrentPath(file.name), file)
-  const wanted = entry.selectedFiles || [...catalog.values()].map(file => file.name)
-  const held = cutInScope(entry.selectedFiles ? entry.releases : [], scope)
-  const addPaths = [...new Map(wanted.map(name => [normalizeTorrentPath(name), name])).values()].filter(
-    name => !held(name),
+function listedBytes(entry: PlannedTorrent, names: readonly string[]): number | null {
+  const sizes = new Map(
+    entry.releases.flatMap(release =>
+      (release.torrent_files || [])
+        .filter(listed => listed.hash.toLowerCase() === entry.hash)
+        .flatMap(listed => namedFiles(listed).map(file => [normalizeTorrentPath(file.name), file.length] as const)),
+    ),
   )
-  if (!addPaths.length && (entry.selectedFiles || catalog.size)) return null
-  const sizes = addPaths.map(name => catalog.get(normalizeTorrentPath(name))?.length)
-  return {
-    addPaths,
-    ...(entry.selectedFiles ? { scope: [...owned.scope, ...addPaths] } : {}),
-    bytes:
-      addPaths.length && sizes.every(size => Number.isSafeInteger(size) && size! >= 0)
-        ? sizes.reduce((sum, size) => sum! + size!, 0)!
-        : null,
+  let bytes = 0
+  for (const name of names) {
+    const size = sizes.get(normalizeTorrentPath(name))
+    if (!Number.isSafeInteger(size) || size! < 0) return null
+    bytes += size!
   }
+  return names.length ? bytes : null
 }
 
 export async function planTorrentUnits(
@@ -106,9 +85,13 @@ export async function planTorrentUnits(
   const found = new Map<string, FoundTorrent>()
   const resolved = await resolvePrivateTorrents(config, rows, blocks, found)
   const release = (row: UnitRow) => resolved.get(row) ?? row.source
+  const sourceOf = (entry: PlannedTorrent): SendSource => {
+    const alias = found.get(entry.hash)?.sourceId
+    return { id: entry.hash, ...(alias ? { alias } : {}), ...plannedFiles(entry) }
+  }
   return {
-    sources: row => torrentHashes(release(row)),
-    async units({ presence, ownership }) {
+    sources: row => planTorrents([{ release: release(row), category: row.category }]).map(sourceOf),
+    async units({ presence, check }) {
       for (const row of rows)
         if (!torrentHashes(release(row)).length)
           blocks.add(
@@ -127,6 +110,7 @@ export async function planTorrentUnits(
       const sized = estimatePlannedDownloads(planned, [...presence.ids], normalize)
       const estimates = new Map(sized.torrents.map(entry => [entry.hash, entry]))
       const order = new Map(planned.map((entry, index) => [entry.hash, index]))
+      const checks = new Map(planned.map(entry => [entry.hash, check(sourceOf(entry))]))
       const units: TorrentUnit[] = []
       for (const row of usable) {
         const sources = torrentHashes(release(row))
@@ -138,15 +122,16 @@ export async function planTorrentUnits(
           continue
         }
         for (const entry of sources) {
-          const { record: owned, unresolved, unreachable } = ownership(entry.hash)
-          if (unresolved) {
-            blocks.add(row, unresolvedCode(unreachable))
+          const held = checks.get(entry.hash)!
+          if (held.kind === 'blocked') {
+            blocks.add(row, held.code)
             continue
           }
           const estimate = estimates.get(entry.hash)
           const torrent = found.get(entry.hash)
-          const widen = widening(entry, owned, client, presence.ids.has(entry.hash))
-          if (widen) {
+          const alias = torrent ? { sourceAlias: torrent.sourceId } : {}
+          if (held.kind === 'widen') {
+            const bytes = listedBytes(entry, held.files)
             units.push({
               unit_id: `torrent:${entry.hash}:${entry.category}`,
               protocol: 'torrent',
@@ -155,19 +140,24 @@ export async function planTorrentUnits(
               category: entry.category,
               status: 'new',
               widens: true,
-              ...existingFields(owned, client),
-              whole_source: !widen.scope,
+              ...existingFields(held.download, client),
+              whole_source: !entry.selectedFiles,
               scope_expanded: false,
-              size_bytes: widen.bytes,
+              size_bytes: bytes,
               approximate: false,
-              scope_unknown: widen.bytes === null,
+              scope_unknown: bytes === null,
               labels: [row.label],
               selections: [{ key: row.key, release: row.release }],
               requiresAck: false,
-              send: { requestedPaths: widen.scope || [], widen: { addPaths: widen.addPaths } },
+              ...alias,
+              send: {
+                requestedPaths: entry.selectedFiles ? [...(held.download.scope || []), ...held.files] : [],
+                widen: { addPaths: held.files },
+              },
             })
             continue
           }
+          const owned = held.kind === 'covered' ? held.download : undefined
           units.push({
             unit_id: `torrent:${entry.hash}:${entry.category}`,
             protocol: 'torrent',
@@ -184,7 +174,7 @@ export async function planTorrentUnits(
             labels: [row.label],
             selections: [{ key: row.key, release: row.release }],
             requiresAck: false,
-            ...(torrent ? { sourceAlias: torrent.sourceId } : {}),
+            ...alias,
             send: {
               requestedPaths: entry.selectedFiles || [],
               ...(torrent ? { torrentFile: torrent.file } : {}),

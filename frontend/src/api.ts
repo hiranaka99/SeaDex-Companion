@@ -407,6 +407,7 @@ function rememberAvailabilityConfig(config: Config, credentialsChanged = false) 
  */
 export type SendOutcome =
   | { kind: 'sent'; client: DownloadClient }
+  | { kind: 'covered'; client: DownloadClient }
   | { kind: 'rejected'; reason: string }
   | { kind: 'acceptance_unknown'; client: DownloadClient; reason?: string }
   | { kind: 'expired'; reason: string }
@@ -442,7 +443,7 @@ export async function sendDownload(
   }
   if (acceptanceUnknown(receipt)) return { kind: 'acceptance_unknown', client: receipt.client }
   if (!receipt.ok) return { kind: 'rejected', reason: receipt.error || 'The download client rejected the submission' }
-  return { kind: 'sent', client: receipt.client }
+  return { kind: receipt.covered ? 'covered' : 'sent', client: receipt.client }
 }
 
 export const startDownloadJob = (plan_id: string, acknowledge?: DownloadAcknowledge) =>

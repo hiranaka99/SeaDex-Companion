@@ -2,8 +2,7 @@ import { rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
 import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
-import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
-import { cutInScope } from '../../shared/episode-cuts.js'
+import { downloadCovers, wantedFiles } from '../../shared/download-coverage.js'
 import { liveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
 import { browserPage } from './page-environment.js'
@@ -15,29 +14,21 @@ export function currentDownloadAssociations(
   seasons: ResultItem[],
 ): DownloadProgress['associations'] {
   const seen = new Set<string>()
-  const scope = progress.scope && new Set(progress.scope.map(normalizeTorrentPath))
   return progress.associations.filter(ref => {
     const id = rowKey(ref)
     if (seen.has(id)) return false
     seen.add(id)
     const release = seasons.find(season => season.key === ref.key)?.releases[ref.release]
     if (!release) return false
-    const fetched = scope && cutInScope([release], scope)
-    const privateIds = new Set((release.private_sources || []).map(source => source.id))
     if (progress.protocol === 'usenet')
       return (
         release.info_hashes.some(hash => hash.toLowerCase() === progress.source_hash.toLowerCase()) ||
-        privateIds.has(progress.source_hash)
+        Boolean(release.private_sources?.some(source => source.id === progress.source_hash))
       )
-    if (progress.source_alias && privateIds.has(progress.source_alias)) {
-      const wanted = release.selected_files || []
-      return !fetched || (wanted.length > 0 && wanted.every(fetched))
-    }
-    const source = planTorrents([{ release, category: progress.category }]).find(
-      source => source.hash === progress.source_hash.toLowerCase(),
-    )
-    if (!source) return false
-    return !fetched || Boolean(source.selectedFiles?.length && source.selectedFiles.every(fetched))
+    const wanted =
+      (progress.source_alias && wantedFiles(release, progress.source_alias)) ||
+      wantedFiles(release, progress.source_hash)
+    return wanted !== null && downloadCovers(progress.scope, wanted)
   })
 }
 

@@ -100,7 +100,7 @@ function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof mee
 
 function planner(protocol: DownloadProtocol) {
   return (rows: UnitRow[], review: UnitReview): UnitPlan => ({
-    sources: row => [`${protocol}:${row.key}`],
+    sources: row => [{ id: `${protocol}:${row.key}`, releases: [] }],
     units: async () =>
       rows.flatMap((row): SubmissionUnit[] => {
         if (row.key.endsWith('-held')) {

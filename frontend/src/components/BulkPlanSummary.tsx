@@ -1,4 +1,5 @@
 import type { DownloadPreflight } from '../api'
+import { protocolClientNames } from '../download-entry'
 import { cx } from '../styles'
 import { formatBytes } from '../utils'
 import { nearExactNote } from '../usenet-review'
@@ -72,6 +73,11 @@ export default function BulkPlanSummary({
   const sizeText = currentPreflight
     ? `${currentPreflight.approximate_bytes ? '≈ ' : ''}${formatBytes(currentPreflight.total_new_bytes) || '0 B'}${currentPreflight.unknown_bytes ? ' + unknown' : ''}`
     : ''
+  const existingIn = protocolClientNames(
+    (currentPreflight?.units ?? []).flatMap(unit =>
+      unit.status === 'existing' ? [unit.existing_protocol ?? unit.protocol] : [],
+    ),
+  )
   return (
     <>
       <dl className="plan-totals">
@@ -106,7 +112,7 @@ export default function BulkPlanSummary({
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Already queued</dt>
+          <dt className="text-xs text-muted">Already in {existingIn}</dt>
           <dd className={cx('m-0 text-sm font-bold tabular-nums', checkError ? 'text-warn' : 'text-ink')}>
             {checking || checkError ? '—' : (currentPreflight?.existing_units ?? 0)}
           </dd>
@@ -133,7 +139,7 @@ export default function BulkPlanSummary({
             </span>
           </div>
           {checking && (
-            <p className="m-0 text-ink/80">Checking download clients, existing acquisitions, and Usenet sources…</p>
+            <p className="m-0 text-ink/80">Checking download clients, tracked downloads, and Usenet sources…</p>
           )}
           {checkError && (
             <p className="m-0 text-warn">
@@ -151,7 +157,7 @@ export default function BulkPlanSummary({
             !checkError && <p className="m-0 text-muted">No disk-space data available from the configured clients.</p>
           )}
           {currentPreflight && !newUnits && (
-            <p className="m-0 text-muted">Nothing new to send. Existing acquisitions are kept unchanged.</p>
+            <p className="m-0 text-muted">Nothing new to send. Existing downloads are kept unchanged.</p>
           )}
           {currentPreflight?.approximate_bytes && (
             <p className="m-0 text-muted">Usenet sizes are provider estimates; repair and unpacking need extra room.</p>

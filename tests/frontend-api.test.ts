@@ -85,6 +85,11 @@ test('a confirmed single send is reported as sent to the client that took it', a
   assert.deepEqual(posted, [{ plan_id: 'one-shot-plan', acknowledge: { whole_source: true, disk_space: true } }])
 })
 
+test('a single send a tracked download covers is reported with the client that has it', async () => {
+  const covered = { ...receipt, protocol: 'torrent', client: 'qbittorrent', covered: true }
+  assert.deepEqual((await sendAnswered(covered)).outcome, { kind: 'covered', client: 'qbittorrent' })
+})
+
 test('a single send of a plan that expired or was already used is reported as expired', async () => {
   const expired = {
     ok: false,

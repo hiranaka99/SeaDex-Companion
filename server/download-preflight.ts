@@ -25,13 +25,12 @@ import type { Config, Release, ResultItem } from './types.js'
 import { instanceCategoryOf, instanceFinder } from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
-import { downloadRecords } from './download-store.js'
+import { readTrackedDownloads } from './tracked-downloads.js'
 import type {
   ClientPresence,
   DownloadClients,
   PlanIntent,
   RowBlocks,
-  SourceOwnership,
   SubmissionUnit,
   UnitPlan,
   UnitRow,
@@ -84,6 +83,8 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'An earlier send of this release was never confirmed by the download client. Check the client; if the download is not there, stop tracking that entry to send it again.',
   client_unreachable:
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
+  other_address:
+    'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
   split_season: sendRouteSentence('split_season'),
   episode_selection: sendRouteSentence('episode_selection'),
   category_missing:
@@ -401,34 +402,16 @@ export async function planDownloads(
   )
   flushBlocks()
   const plans = new Map<DownloadProtocol, UnitPlan>(adapters.map((client, index) => [client.protocol, planned[index]]))
-  const rowSources = (row: ResolvedRow) => plans.get(row.protocol)?.sources(row) ?? []
-
-  const selectedSources = new Set(rows.flatMap(rowSources))
-  const records = downloadRecords().filter(record => selectedSources.has(record.source_hash))
-  const unconfirmed = new Set(
-    records
-      .filter(record => record.state === 'acceptance_unknown' || !record.native_id)
-      .map(record => record.source_hash),
-  )
-  for (const row of rows)
-    if (rowSources(row).some(source => unconfirmed.has(source))) blocks.add(row, 'acceptance_unknown')
+  const sends = rows
+    .filter(row => !blocks.has(row))
+    .map(row => ({ row, protocol: row.protocol, sources: plans.get(row.protocol)?.sources(row) ?? [] }))
+  const tracked = await readTrackedDownloads(clients, sends)
+  for (const { row, protocol, sources } of sends)
+    for (const source of sources) {
+      const held = tracked.check(protocol, source)
+      if (held.kind === 'blocked') blocks.add(row, held.code)
+    }
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
-
-  const presences = await everyClient(adapters, async (client): Promise<ClientPresence> =>
-    sendable(client.protocol).length || records.some(record => record.protocol === client.protocol)
-      ? await client.presence(records, sendable(client.protocol).flatMap(rowSources))
-      : { ids: new Set(), complete: false },
-  )
-  const presence = new Map(adapters.map((client, index) => [client.protocol, presences[index]]))
-  const presenceOf = (protocol: DownloadProtocol) => presence.get(protocol) ?? { ids: new Set(), complete: false }
-  const ownership = (hash: string): SourceOwnership => {
-    const owned = records.filter(record => record.source_hash === hash)
-    if (owned.some(record => record.state === 'acceptance_unknown' || !record.native_id)) return { unresolved: true }
-    const elsewhere = owned.find(record => !record.endpoint || record.endpoint !== clients[record.protocol].endpointId)
-    if (elsewhere) return { record: elsewhere }
-    if (owned.some(record => !presenceOf(record.protocol).complete)) return { unresolved: true, unreachable: true }
-    return { record: owned.find(record => presenceOf(record.protocol).ids.has(record.native_id)) }
-  }
 
   // A client files a download with an unknown category under its default one, where Sonarr and Radarr never import it.
   const categoryRows = adapters.map(client => sendable(client.protocol))
@@ -444,7 +427,10 @@ export async function planDownloads(
 
   const units = new PlannedUnits()
   const clientUnits = await everyClient(adapters, (client, index) =>
-    planned[index].units({ presence: presenceOf(client.protocol), ownership }),
+    planned[index].units({
+      presence: tracked.presence(client.protocol),
+      check: source => tracked.check(client.protocol, source),
+    }),
   )
   flushBlocks()
   for (const unit of clientUnits.flat()) units.add(unit)
@@ -455,7 +441,7 @@ export async function planDownloads(
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
-  const disk_space = await collectDiskChecks(clients, newUnits, presenceOf)
+  const disk_space = await collectDiskChecks(clients, newUnits, tracked.presence)
   return {
     units: all,
     selections: rows.map(row => ({
