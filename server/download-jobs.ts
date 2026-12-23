@@ -247,7 +247,8 @@ export function createDownloadJobStore(
       initial?: { existing?: DownloadUnitEntry[]; failures?: DownloadUnitFailure[] },
     ): DownloadJob {
       restored = true
-      if (jobs.some(job => !job.finished)) throw new DownloadJobConflict('Another bulk operation is already running')
+      if (jobs.some(job => !job.finished))
+        throw new DownloadJobConflict('Another download operation is already running')
       const job: DownloadJob = structuredClone({
         id: randomUUID(),
         finished: false,

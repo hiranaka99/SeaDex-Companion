@@ -66,7 +66,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   invalid: 'A selected release is unavailable.',
   not_upgradable: 'This season is not marked for an upgrade.',
   owned: 'This release group already owns the current episodes.',
-  ignored: 'This part is ignored for bulk downloads.',
+  ignored: 'This part is ignored, so the upgrade plan leaves it out.',
   protocol_required: 'Choose a protocol for this release.',
   mode_conflict: 'The saved download mode does not allow this protocol.',
   no_torrent: 'This release has no supported public torrent hash.',
