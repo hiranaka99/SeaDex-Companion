@@ -24,7 +24,7 @@ All integrations are configured in the WebUI; no integration credentials need to
 2. Add qBittorrent credentials to enable downloads, or SABnzbd for [Usenet downloads](#usenet-downloads).
 3. Optionally add a Discord webhook for upgrade notifications.
 4. Test each configured integration, save, and select **Scan library**.
-5. Configure automatic scans under **Configuration → Automation**.
+5. Your library is then scanned every 24 hours. Change or turn off [automatic scans](#automatic-scans) under **Configuration → Automation**.
 
 Use addresses reachable from the SeaDex Companion container. Inside a container, `localhost` refers to that container, so it usually cannot reach Sonarr or qBittorrent running elsewhere through `localhost`.
 
@@ -307,7 +307,9 @@ Sonarr's alternate titles are read during scans, so run a scan to include them. 
 
 ## Automatic scans
 
-Set an interval, daily times, or weekdays under **Configuration → Automation**. Choose the timezone and what should happen if a scan was missed while SeaDex Companion was offline.
+On a new install, automatic scans are on and run every 24 hours, counted from when you connect Sonarr or Radarr. No automatic scan runs while neither is connected; your schedule is kept and starts again when you reconnect one.
+
+Set an interval, daily times, or weekdays, or turn automatic scans off, under **Configuration → Automation**. Choose the timezone and what should happen if a scan was missed while SeaDex Companion was offline.
 
 Scans reuse recent AniList information and refresh known titles together to reduce waiting while respecting API limits. Titles with manual matches skip unnecessary automatic searches. Your first scan, scans with many new titles, and scans that refresh older information can take longer. Season information refreshes after 24 hours, on the next scan; newly added seasons are checked sooner. You can cancel a scan at any time.
 

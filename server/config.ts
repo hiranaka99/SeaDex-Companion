@@ -131,7 +131,7 @@ export function loadConfig(): Config {
 }
 
 type StoredConfig = Partial<Config> & {
-  autocheck_minutes?: number
+  autocheck_minutes?: unknown
   scan_webhook_secret?: string
   webhook_debounce_seconds?: number
   _secrets?: EncryptedSecretsPayload | null
@@ -154,8 +154,11 @@ function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Confi
   for (const key of SECRET_CONFIG_KEYS) {
     if (typeof stored[key] === 'string' && stored[key]) plaintextSecrets[key] = stored[key]
   }
-  const legacyMinutes = Number(stored.autocheck_minutes)
-  const scanSchedule = normalizeScanSchedule(stored.scan_schedule, legacyMinutes)
+  const legacyMinutes = stored.autocheck_minutes
+  const scanSchedule = normalizeScanSchedule(
+    stored.scan_schedule,
+    typeof legacyMinutes === 'number' && Number.isFinite(legacyMinutes) ? legacyMinutes : undefined,
+  )
   const { arr_instance_keys: instanceKeys = {}, ...namedSecrets } = encryptedSecrets
   const config = {
     ...applyConfigUpdate({ ...DEFAULT_CONFIG, scan_schedule: scanSchedule }, stored),

@@ -18,13 +18,17 @@ Every change to what `statusFields` reports sends `liveChanged('status')`. The s
 
 ## The saved schedule
 
-`scan_schedule_state.json` holds the automatic scan schedule's signature, next run and pending flag, so a restart keeps the next run and a missed run queued behind another scan. The scan coordinator writes it when the schedule is switched on, edited or switched off, when a run comes due while another scan runs or is queued, and when a scheduled scan starts and ends.
+`scan_schedule_state.json` holds the automatic scan schedule's signature, next run and pending flag, so a restart keeps the next run and a missed run queued behind another scan. The scan coordinator writes it when the schedule becomes active, is edited or stops being active, when a run comes due while another scan runs or is queued, and when a scheduled scan starts and ends.
+
+The schedule is active when automatic scans are on and the library is connected (`scheduleActive`). Without a connected library the coordinator holds no next run and no pending or interrupted one, and saves that once if it held any, so an install with no library never creates the file. The gate leaves the saved `scan_schedule` as it is: guided setup hides that setting and saves what was loaded, so loading it as off for an unconnected install would switch automatic scans off for good.
+
+Connecting a library works the next run out from that moment. The signature covers the schedule's settings and not the instances, so editing or removing an instance while another stays connected moves nothing.
 
 While a scheduled scan runs the file also says so (`running`), and the flag is cleared when the scan ends, fails or is cancelled. A restart that finds it set interrupted that scan and holds it as a pending run, which the schedule's missed-run setting runs once or skips like any other. The scan run for it is not marked as running, so a scan that takes the process down is repeated once and not at every start.
 
 A write of the file that fails stops neither the scan it belongs to nor a settings save: the coordinator logs it once and writes the state again on every scheduler tick until it is saved, so a scheduled scan that came due still runs and an ended scan does not stay marked as running.
 
-The next run (`nextScanTime` in `shared/scan-schedule.ts`) is looked for up to two weeks ahead, because a time the clocks skip is not run and the weekly time after it is seven days later. It is worked out when the schedule is switched on or edited, when a run comes due, when a missed run is skipped, and once after a restart that finds none saved for a schedule that is on, never on every 5-second scheduler tick. A tick with nothing due therefore writes nothing, whether the schedule is on, is off, or has no next run, so an idle server leaves the disk alone.
+The next run (`nextScanTime` in `shared/scan-schedule.ts`) is looked for up to two weeks ahead, because a time the clocks skip is not run and the weekly time after it is seven days later. It is worked out when the schedule becomes active or is edited, when a run comes due, when a missed run is skipped, and once after a restart that finds none saved for an active schedule, never on every 5-second scheduler tick. A tick with nothing due therefore writes nothing, whether the schedule is active, is inactive, or has no next run, so an idle server leaves the disk alone.
 
 ## The scan service
 

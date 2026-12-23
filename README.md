@@ -70,7 +70,7 @@ Everything is configured in the WebUI under **Configuration**; no credentials go
 1. Add your Sonarr and/or Radarr URL and API key, and test the connection. Sonarr v3, v4, and v5 are supported.
 2. Add qBittorrent or SABnzbd to download releases, and optionally Prowlarr for private-tracker releases.
 3. Optionally add a Discord webhook for notifications.
-4. Save and select **Scan library**. Set up automatic scans under **Configuration → Automation**.
+4. Save and select **Scan library**. Once Sonarr or Radarr is connected, SeaDex Companion also scans every 24 hours; change or turn off automatic scans under **Configuration → Automation**.
 
 Use addresses the container can reach: inside a container, `localhost` is the container itself. Include any reverse-proxy path in the URL, such as `http://sonarr:8989/sonarr`.
 

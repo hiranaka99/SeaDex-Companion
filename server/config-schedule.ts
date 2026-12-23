@@ -18,15 +18,13 @@ export function normalizeScanSchedule(value: unknown, legacyMinutes?: number): C
     source.enabled === undefined
       ? legacyMinutes === undefined
         ? DEFAULT_SCAN_SCHEDULE.enabled
-        : Number(legacyMinutes) > 0
+        : legacyMinutes > 0
       : source.enabled === true
-  const rawInterval = Number(source.interval_minutes ?? legacyMinutes ?? 1440)
-  const intervalMinutes = !requestedEnabled && rawInterval === 0 ? DEFAULT_SCAN_SCHEDULE.interval_minutes : rawInterval
-  if (
-    requestedEnabled &&
-    mode === 'interval' &&
-    (!Number.isInteger(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 525_600)
-  )
+  const runsByInterval = requestedEnabled && mode === 'interval'
+  const rawInterval = Number(source.interval_minutes ?? legacyMinutes ?? DEFAULT_SCAN_SCHEDULE.interval_minutes)
+  const usable = Number.isFinite(rawInterval) && rawInterval > 0
+  const intervalMinutes = runsByInterval || usable ? rawInterval : DEFAULT_SCAN_SCHEDULE.interval_minutes
+  if (runsByInterval && (!Number.isInteger(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 525_600))
     throw new Error('scan_schedule.interval_minutes must be between 5 and 525600')
   const rawTimes = Array.isArray(source.times) ? source.times : ['03:00']
   const times = rawTimes
