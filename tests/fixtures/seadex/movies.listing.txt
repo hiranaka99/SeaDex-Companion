@@ -49,3 +49,16 @@ Movie: upgrade · best -ZR- · 17755629056 bytes
   Movie · best -ZR- (AB) · whole torrent · 17755629056 bytes · 1 private source(s)
       target
   Movie · alt Yoghurt (Nyaa) · whole torrent · 2285180996 bytes · 1 torrent
+
+## Date A Bullet, public trackers
+Movie: upgrade · best Yoghurt · 2285180996 bytes
+  Movie · best Yoghurt (Nyaa) · whole torrent · 2285180996 bytes · 1 torrent
+      target
+
+## Date A Bullet, public trackers, holding -ZR-'s first movie
+Movie: best · best Yoghurt · 2285180996 bytes
+  Movie: settled
+  Movie · best Yoghurt (Nyaa) · whole torrent · 2285180996 bytes · 1 torrent
+      target
+  Movie · best -ZR- (AB) · whole torrent · 17755629056 bytes · 1 private source(s)
+      ownership: verified

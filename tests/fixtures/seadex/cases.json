@@ -603,6 +603,13 @@
         ],
         "sonarrEpisodes": "tokyo-revengers-episodes.json",
         "now": "2026-11-30"
+      },
+      {
+        "name": "season 1, public trackers, holding -ZR-'s files byte for byte",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 24, "parts": [{ "alid": 120120, "episodes": 24 }] }],
+        "ownFiles": ["-ZR-"],
+        "trackers": "public"
       }
     ]
   },
@@ -725,6 +732,23 @@
           "alid": 111852,
           "titles": ["Date A Bullet: Dead or Bullet & Nightmare or Queen", "Date A Bullet: Dead or Bullet"]
         }
+      },
+      {
+        "name": "Date A Bullet, public trackers",
+        "movie": {
+          "alid": 111852,
+          "titles": ["Date A Bullet: Dead or Bullet & Nightmare or Queen", "Date A Bullet: Dead or Bullet"]
+        },
+        "trackers": "public"
+      },
+      {
+        "name": "Date A Bullet, public trackers, holding -ZR-'s first movie",
+        "movie": {
+          "alid": 111852,
+          "titles": ["Date A Bullet: Dead or Bullet & Nightmare or Queen", "Date A Bullet: Dead or Bullet"]
+        },
+        "ownFile": "Date A Live S00E04v2 Date a Bullet Dead or Bullet 2020 1080p Bluray REMUX AVC TrueHD 3.1 English Subbed -ZR-.mkv",
+        "trackers": "public"
       }
     ]
   }

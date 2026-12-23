@@ -60,8 +60,8 @@ export function pickPart(
   // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
   const publicOnly = settings.trackers === 'public'
   const episodes = holdings.episodes || []
-  const ownedPart = partOwnership(holdings, settings.verify)
-  const listed = publicOnly ? ownedPart.publicCandidates(candidates) : [...candidates]
+  const ownership = partOwnership(holdings, settings.verify)
+  const listed = publicOnly ? ownership.listedInPublicMode(candidates) : [...candidates]
   if (candidates.length && !listed.length) return { picked: false, label, outcome: 'private_only', url }
   if (!listed.length) return { picked: false, label, outcome: 'none_in_scope', url }
   const excludes = preferenceExclusion(preferences)
@@ -102,12 +102,12 @@ export function pickPart(
     return { selected, displaced, blocked: !preferred }
   }
 
-  const episodesByCandidate = new Map(scoped.map(candidate => [candidate, ownedPart.covered(candidate)]))
+  const episodesByCandidate = new Map(scoped.map(candidate => [candidate, ownership.covered(candidate)]))
   const uncoveredEpisodes: number[] = []
   const stretches: { episodes: number[]; pool: ScopedCandidate[]; choice: ReturnType<typeof choose> }[] = []
-  if ([...episodesByCandidate.values()].some(set => set && set.size < episodes.length)) {
+  if ([...episodesByCandidate.values()].some(covered => covered.size < episodes.length)) {
     for (const episode of episodes) {
-      const pool = scoped.filter(candidate => episodesByCandidate.get(candidate)?.has(episode) ?? true)
+      const pool = scoped.filter(candidate => episodesByCandidate.get(candidate)!.has(episode))
       if (!pool.length) {
         uncoveredEpisodes.push(episode)
         continue
@@ -162,7 +162,7 @@ export function pickPart(
     isBest: bestOf(pool, pick),
     dormant: pick.blocked && !releaseForbidden(pick.selected.release),
   }))
-  const owned = ownedPart.settle(
+  const owned = ownership.settle(
     {
       candidates: candidatesOfPart,
       target: blocked ? undefined : target,
@@ -194,27 +194,26 @@ export function pickPart(
           dormant,
         },
       ]
-  const all = new Set(episodes)
   const rows = (sharedBatch?: ReleaseCandidate): Release[] => {
     const primary: HeldCandidate = sharedBatch
       ? (candidatesOfPart.find(candidate => same(candidate.release, sharedBatch)) ?? { release: sharedBatch })
       : target
     const others = primary === target ? alts : candidatesOfPart
-    const options = distinctReleases(primary, others, ownedPart.sameListing).map(candidate => ({
+    const options = distinctReleases(primary, others, ownership.sameListing).map(candidate => ({
       candidate,
       publicOnly,
-      covered: ownedPart.covered(candidate) ?? all,
+      covered: ownership.covered(candidate),
       row: releaseDict(isBestKind(candidate) ? 'best' : 'alt', candidate.release, label, url, {
         // A private-tracker release is never a public-tracker mode target, even when it is all the library holds.
         // Nor is the release Prowlarr cannot reach, whose place another release took.
         target:
           !candidate.release.excluded_by &&
-          targets.some(choice => choice.target && ownedPart.sameListing(candidate, choice.target)) &&
+          targets.some(choice => choice.target && ownership.sameListing(candidate, choice.target)) &&
           (!publicOnly || isDownloadable(candidate.release)),
         ownership: owned.ownership(candidate),
       }),
     }))
-    if (perEpisode) applyEpisodeTargets(options, targets, holdings, owned, ownedPart.sameListing)
+    if (perEpisode) applyEpisodeTargets(options, targets, holdings, owned, ownership.sameListing)
     return options.map(({ row, candidate }) => {
       const cuts = episodeCuts(candidate.scope, row.selected_files)
       return cuts.length ? { ...row, cuts } : row
@@ -317,12 +316,12 @@ function pickBest(
   return lead(pool.filter(candidate => countsAsBest(candidate) || (holdsAsMuch(candidate) && beats(candidate, best))))
 }
 
-function distinctReleases<Candidate extends HeldCandidate>(
-  first: Candidate,
-  others: readonly Candidate[],
-  same: (left: Candidate, right: Candidate) => boolean,
-): Candidate[] {
-  const listings: Candidate[] = []
+function distinctReleases(
+  first: HeldCandidate,
+  others: readonly HeldCandidate[],
+  same: (left: HeldCandidate, right: HeldCandidate) => boolean,
+): HeldCandidate[] {
+  const listings: HeldCandidate[] = []
   for (const candidate of [first, ...others]) {
     const index = listings.findIndex(listing => same(listing, candidate))
     if (index < 0) listings.push(candidate)

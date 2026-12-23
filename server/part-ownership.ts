@@ -2,7 +2,8 @@ import { VIDEO_FILE, releaseComparison, sameEpisodes } from '../shared/releases.
 import { isDownloadable, type Ownership } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
 import { groupKey } from '../shared/season-parts.js'
-import type { LocalFile, LocalSeason, ReleaseCandidate, SeasonScope } from './types.js'
+import { listedRelease } from './season-scope.js'
+import type { LocalFile, LocalSeason, ScopedCandidate, SeasonScope } from './types.js'
 
 export interface PartHoldings {
   files?: LocalFile[]
@@ -87,10 +88,7 @@ export function seasonHoldings(
   return { holdings, precise }
 }
 
-export interface HeldCandidate {
-  release: ReleaseCandidate
-  scope?: SeasonScope
-}
+export type HeldCandidate = Pick<ScopedCandidate, 'release' | 'scope'>
 
 export interface Stretch {
   episodes: readonly number[]
@@ -122,9 +120,9 @@ export interface PartOwnership {
 }
 
 export interface PartOwnershipReader {
-  covered: (candidate: HeldCandidate) => ReadonlySet<number> | undefined
+  covered: (candidate: HeldCandidate) => ReadonlySet<number>
   sameListing: (left: HeldCandidate, right: HeldCandidate) => boolean
-  publicCandidates: <Candidate extends HeldCandidate>(candidates: readonly Candidate[]) => Candidate[]
+  listedInPublicMode: <Candidate extends HeldCandidate>(candidates: readonly Candidate[]) => Candidate[]
   settle: (listing: PartListing, rule: SettlementRule) => PartOwnership
 }
 
@@ -136,15 +134,6 @@ interface EpisodeOwnership {
 
 const acceptedFiles = (scope: SeasonScope | undefined): SeasonScope['episode_files'] =>
   scope?.episode_files && [...scope.episode_files, ...(scope.alternate_cuts || [])]
-
-function coveredEpisodes(
-  episodes: readonly number[] | undefined,
-  missing: readonly number[] | undefined,
-): ReadonlySet<number> | undefined {
-  if (!episodes?.length || !missing) return undefined
-  const lacking = new Set(missing)
-  return new Set(episodes.filter(episode => !lacking.has(episode)))
-}
 
 function episodeChecker(holdings: PartHoldings, verify: boolean) {
   const files = new Map<number, number[]>()
@@ -187,30 +176,34 @@ function episodeChecker(holdings: PartHoldings, verify: boolean) {
 
 export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwnershipReader {
   const episodes = holdings.episodes || []
-  const all = new Set(episodes)
-  const covered = (candidate: HeldCandidate): ReadonlySet<number> | undefined =>
-    coveredEpisodes(episodes, candidate.scope?.missing_episodes)
+  const all: ReadonlySet<number> = new Set(episodes)
+  const covered = ({ scope }: HeldCandidate): ReadonlySet<number> => {
+    if (!scope?.missing_episodes) return all
+    const missing = new Set(scope.missing_episodes)
+    return new Set(episodes.filter(episode => !missing.has(episode)))
+  }
   const compare = releaseComparison()
   const sameListing = (left: HeldCandidate, right: HeldCandidate) => {
     if (left === right || (left.release === right.release && left.scope === right.scope)) return true
     if (!compare(left.release, right.release, true)) return false
-    return sameEpisodes(covered(left) ?? all, covered(right) ?? all)
+    return sameEpisodes(covered(left), covered(right))
   }
   const byEpisode = holdings.episodesByGroup && episodes.length ? episodeChecker(holdings, verify) : undefined
   const readWhole = (candidates: readonly HeldCandidate[]) => wholePartReading(holdings, candidates, verify, compare)
 
-  const publicCandidates = <Candidate extends HeldCandidate>(candidates: readonly Candidate[]): Candidate[] => {
+  const listedInPublicMode = <Candidate extends HeldCandidate>(candidates: readonly Candidate[]): Candidate[] => {
     if (!candidates.some(candidate => !isDownloadable(candidate.release))) return [...candidates]
     if (!byEpisode) {
-      const reading = readWhole(candidates)
+      const scoped = candidates.map(candidate => ({ ...candidate, release: listedRelease(candidate) }))
+      const { reason } = readWhole(scoped)
       return candidates.filter(
-        candidate => isDownloadable(candidate.release) || releaseOwned({ ownership: reading.reason(candidate) }),
+        (candidate, index) => isDownloadable(candidate.release) || releaseOwned({ ownership: reason(scoped[index]) }),
       )
     }
     const hasPublic = candidates.some(candidate => isDownloadable(candidate.release))
     return candidates.filter(candidate => {
       if (isDownloadable(candidate.release)) return true
-      const expected = covered(candidate) ?? all
+      const expected = covered(candidate)
       const { held } = byEpisode(candidate, expected)
       return held.size > 0 && (held.size === expected.size || hasPublic)
     })
@@ -233,7 +226,7 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     }
 
     const readings = candidates.map(candidate => {
-      const expected = covered(candidate) ?? all
+      const expected = covered(candidate)
       return {
         candidate,
         group: groupKey(candidate.release.releaseGroup),
@@ -280,7 +273,7 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     }
   }
 
-  return { covered, sameListing, publicCandidates, settle }
+  return { covered, sameListing, listedInPublicMode, settle }
 }
 
 function wholePartReading(
@@ -303,7 +296,7 @@ function wholePartReading(
   for (const group of verification.verified) heldGroups.add(groupKey(group))
 
   const filesMatch = (candidate: HeldCandidate) =>
-    verification.matches.some(matched => compare(matched.release, candidate.release))
+    verification.matches.some(matched => matched === candidate || compare(matched.release, candidate.release))
   const reason = (candidate: HeldCandidate): Ownership => {
     const group = groupKey(candidate.release.releaseGroup)
     if (filesMatch(candidate)) return 'verified'

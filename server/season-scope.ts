@@ -596,7 +596,7 @@ function seasonCandidates(
   })
 }
 
-export function listedRelease({ release, scope }: ScopedCandidate): ReleaseCandidate {
+export function listedRelease({ release, scope }: Pick<ScopedCandidate, 'release' | 'scope'>): ReleaseCandidate {
   if (!scope) return release
   const {
     missing_episodes: _missing,

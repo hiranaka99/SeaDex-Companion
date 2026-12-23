@@ -201,7 +201,7 @@ const cases: Case[] = [
     settled: true,
   },
   {
-    name: "a movie's file scope verifies the movie's own file and rejects another movie in the same torrent",
+    name: "a movie's season scope verifies the movie's own file",
     holdings: { files: [{ size: gb(12), episodes: [], group: '' }] },
     target: multiMovie,
     ownership: ['verified'],
@@ -224,6 +224,33 @@ const cases: Case[] = [
       partial: ['Best'],
     },
     target: withCut,
+    ownership: ['verified'],
+    settled: true,
+  },
+  {
+    name: 'an episode known only by its group name keeps a release from reading as verified',
+    holdings: {
+      episodes: [1, 2],
+      episodesByGroup: new Map([['best', new Set([1, 2])]]),
+      files: [{ size: BD[0], episodes: [1], group: 'Best' }],
+      named: ['Best'],
+      partial: ['Best'],
+    },
+    target: bd,
+    ownership: ['named'],
+    settled: true,
+  },
+  {
+    name: 'a release held in its other cut is held when the cut it would download has no recorded size',
+    holdings: { files: filesOf('', [gb(3.9)]) },
+    target: candidate('Best', [], {
+      info_hashes: [],
+      source_files: [
+        { name: 'Show - 01.mkv', length: 0 },
+        { name: 'Show - 01 (Extended).mkv', length: gb(3.9) },
+      ],
+      selected_files: ['Show - 01.mkv'],
+    }),
     ownership: ['verified'],
     settled: true,
   },
@@ -270,6 +297,19 @@ test('the groups a part is held by leave out a group whose files are its other r
   assert.deepEqual([...verified.heldGroups], ['best'])
 })
 
+test('a group is not a holder when its files differ from its release, or are an alternative of it', () => {
+  const isBest = (item: HeldCandidate) => Boolean(item.release.is_best)
+  const named = { wholeSeason: true, named: ['Best'], partial: ['Best'], size: 0 }
+  const differing = partOwnership({ ...named, files: filesOf('Best', OTHER) }, true)
+  assert.deepEqual([...differing.settle({ candidates: [bd], target: bd, isBest }, DEFAULT_RULE).heldGroups], [])
+
+  const byEpisode = { episodes: [1, 2], episodesByGroup: new Map([['best', new Set([1, 2])]]) }
+  const alternative = partOwnership({ ...named, ...byEpisode, files: filesOf('Best', WEB) }, true)
+  const owned = alternative.settle({ candidates: [bd, web], target: bd, isBest }, DEFAULT_RULE)
+  assert.equal(owned.ownership(web), 'verified')
+  assert.deepEqual([...owned.heldGroups], [])
+})
+
 test('public-tracker filtering keeps owned private releases and partial holds beside public options', () => {
   const privateBest = candidate('Priv', BD, { tracker: 'AB', info_hashes: [] })
   const publicAlt = candidate('Pub', OTHER, { is_best: false, info_hashes: [hash('b')] })
@@ -277,14 +317,14 @@ test('public-tracker filtering keeps owned private releases and partial holds be
     { files: filesOf('', BD), wholeSeason: true, named: [], partial: [], size: 0 },
     true,
   )
-  assert.deepEqual(wholeOwnedUnnamed.publicCandidates([privateBest, publicAlt]), [privateBest, publicAlt])
+  assert.deepEqual(wholeOwnedUnnamed.listedInPublicMode([privateBest, publicAlt]), [privateBest, publicAlt])
 
   const wholeMismatched = partOwnership(
     { files: filesOf('Priv', [gb(3), gb(2.9)]), wholeSeason: true, named: ['Priv'], partial: ['Priv'], size: 0 },
     true,
   )
-  assert.deepEqual(wholeMismatched.publicCandidates([privateBest, publicAlt]), [publicAlt])
-  assert.deepEqual(wholeMismatched.publicCandidates([privateBest]), [])
+  assert.deepEqual(wholeMismatched.listedInPublicMode([privateBest, publicAlt]), [publicAlt])
+  assert.deepEqual(wholeMismatched.listedInPublicMode([privateBest]), [])
 
   const partial = partOwnership(
     {
@@ -298,8 +338,18 @@ test('public-tracker filtering keeps owned private releases and partial holds be
     },
     true,
   )
-  assert.deepEqual(partial.publicCandidates([privateBest, publicAlt]), [privateBest, publicAlt])
-  assert.deepEqual(partial.publicCandidates([privateBest]), [])
+  assert.deepEqual(partial.listedInPublicMode([privateBest, publicAlt]), [privateBest, publicAlt])
+  assert.deepEqual(partial.listedInPublicMode([privateBest]), [])
+
+  const firstEpisodeOnly: HeldCandidate = {
+    release: candidate('Priv', [BD[0]], { tracker: 'AB', info_hashes: [] }).release,
+    scope: { size: BD[0], file_count: 1, missing_episodes: [2] },
+  }
+  assert.deepEqual(
+    partial.listedInPublicMode([firstEpisodeOnly]),
+    [firstEpisodeOnly],
+    'A release that covers only episode 1 is held in full',
+  )
 })
 
 const episodes = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
