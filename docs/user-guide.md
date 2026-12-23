@@ -85,7 +85,7 @@ When SeaDex provides **Release notes**, they appear above the releases they desc
 
 You can keep several cours open at once. Each cour groups its releases, SeaDex link and ignore control together. The heading shows an episode range when the listed releases agree on coverage.
 
-Each release starts with the group name. **SeaDex best** and **SeaDex alternative** are SeaDex’s ratings. When several releases are listed, **Suggested** marks the app’s pick for download. **Your target** identifies the release your preferences rank first. Check **Download size** for the transfer and **Library change** for the estimated difference in space after the upgrade. A download of selected files can be smaller than the full release.
+Each release starts with the group name. The badge below it shows SeaDex’s rating: a green **SeaDex best** badge with a star, or a red **SeaDex alternative** badge, the colors SeaDex uses. When several releases are listed, **Suggested** marks the app’s pick for download. **Your target** identifies the release your preferences rank first. Check **Download size** for the transfer and **Library change** for the estimated difference in space after the upgrade. A download of selected files can be smaller than the full release.
 
 ### Exact-release check
 

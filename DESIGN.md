@@ -19,6 +19,10 @@ colors:
   warn: "#fbbf24"
   purple: "#c084fc"
   sky: "#7cc0ff"
+  seadex-best: "#14532d"
+  on-seadex-best: "#86efac"
+  seadex-alternative: "#7f1d1d"
+  on-seadex-alternative: "#fca5a5"
 typography:
   display:
     fontFamily: 'Manrope, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
@@ -121,7 +125,7 @@ Don't:
 - Don't show zero counts while the library is still loading; show a dash until the first load completes.
 Do:
 - Do preserve source, season, cour, matching, and download state semantics.
-- Lead each release with the group name. Keep the SeaDex rating separate from the suggested pick. Align download size, library change and the action across wide rows, stacking them when the panel narrows.
+- Lead each release with the group name. Keep the SeaDex rating separate from the suggested pick: a badge that opens the line below the name, in the exact colors of SeaDex's dark theme, green with a star for best and red for an alternative. Align download size, library change and the action across wide rows, stacking them when the panel narrows.
 - Do start the upgrade plan empty: a download is only ever something the person picked.
 - Do reuse the existing palette, self-hosted Manrope, and its system fallbacks.
 - Do preserve keyboard focus, touch targets, responsive clearance, and reduced-motion behavior.
