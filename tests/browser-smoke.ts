@@ -6386,7 +6386,7 @@ try {
     await click('Error details')
     assert.ok(
       await evaluate(
-        `document.querySelector('[aria-label="Bulk operation error details"]').textContent.includes('Radarr movie') && document.querySelector('[aria-label="Bulk operation error details"]').textContent.includes('Fixture metadata timeout')`,
+        `document.querySelector('[aria-label="Download error details"]').textContent.includes('Radarr movie') && document.querySelector('[aria-label="Download error details"]').textContent.includes('Fixture metadata timeout')`,
       ),
       'Per-item failure details remain available after closing review',
     )
@@ -6667,7 +6667,7 @@ try {
       })
       await reload(`location.hash='anime'`)
       await wait(`document.querySelector('button[aria-label="Details for Second planned anime"]')`)
-      await evaluate(`document.querySelector('[aria-label="Dismiss bulk operation"]')?.click()`)
+      await evaluate(`document.querySelector('[aria-label="Dismiss download status"]')?.click()`)
       await wait(`document.querySelector('.library-toolbar.sticky')`)
       await click('Compare')
       const pickTitle = (title: string) =>
@@ -7849,7 +7849,7 @@ try {
       targets: [{ key: example.key, release: 1 }],
     }
     await reload()
-    const bulkRunning = `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Bulk downloads · In progress')`
+    const bulkRunning = `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Downloads · In progress')`
     await wait(bulkRunning)
     await click('Details')
     await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
@@ -7924,16 +7924,16 @@ try {
   console.log('PASS failed and recovered-existing batch progress counts')
   assert.ok(
     await evaluate(
-      `(() => { const button = document.querySelector('[aria-label="Dismiss bulk operation"]'); if (!button) return false; button.click(); return true })()`,
+      `(() => { const button = document.querySelector('[aria-label="Dismiss download status"]'); if (!button) return false; button.click(); return true })()`,
     ),
     'Finished bulk banner offers dismissal',
   )
-  await wait(`!document.querySelector('[aria-label="Dismiss bulk operation"]')`)
+  await wait(`!document.querySelector('[aria-label="Dismiss download status"]')`)
   await reload()
   await wait(`document.querySelector('h1')`)
   await pause(1200)
   assert.ok(
-    !(await evaluate(`Boolean(document.querySelector('[aria-label="Dismiss bulk operation"]'))`)),
+    !(await evaluate(`Boolean(document.querySelector('[aria-label="Dismiss download status"]'))`)),
     'Dismissed bulk banners must not return after reload',
   )
   bulkState = { ...bulkState, id: 'newer-bulk-job' }

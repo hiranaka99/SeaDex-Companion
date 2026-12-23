@@ -383,7 +383,7 @@ test('a batch the server refuses to start says so, and the banner shows the erro
     await settle()
     t.session.open('start', SNAPSHOT)
     await t.session.start('plan-1', {}, [])
-    assert.deepEqual(t.toasts, ['error: Bulk download failed: Plan expired'])
+    assert.deepEqual(t.toasts, ['error: Download failed: Plan expired'])
     assert.equal(t.operation.getSnapshot().operation?.phase, 'error')
     assert.equal(t.operation.getSnapshot().reviewAvailable, true, 'The review can be reopened from the banner')
     assert.deepEqual([t.view().busy, t.view().reviewing, t.view().locked], [null, 'start', false])
@@ -405,7 +405,7 @@ test('a batch whose review expired is checked again and sent, unless what it dow
     t.session.open('start', SNAPSHOT)
     answers.push(expire)
     await t.session.start('old', {}, [], async () => null)
-    assert.match(t.toasts.at(-1)!, /^error: Bulk download failed: what this plan would download changed/)
+    assert.match(t.toasts.at(-1)!, /^error: Download failed: what this plan would download changed/)
     assert.equal(t.requests.length, 1)
 
     answers.push(expire, async () => ({ job_id: 'job-1' }))
