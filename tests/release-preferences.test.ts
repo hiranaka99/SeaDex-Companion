@@ -13,7 +13,7 @@ import { LEGACY_REASONS, normalizeResults } from '../server/result-model.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import type { ScanComparison } from '../server/scan-comparison.js'
-import { describeReleaseChanges } from '../shared/release-changes.js'
+import { listingChanges } from '../server/seadex-listing.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
@@ -924,9 +924,7 @@ test('results saved before seasons carried part records work without a scan, and
     const comparison = comparisons.at(-1)!
     assert.equal(comparison.baseline, false, 'Not a baseline scan')
     assert.deepEqual(
-      comparison.seasons.flatMap(({ previous, current }) =>
-        previous ? describeReleaseChanges(previous, current) : [],
-      ),
+      comparison.seasons.flatMap(({ releaseChanges }) => releaseChanges),
       [],
       'Nothing changed, notes included',
     )
@@ -1162,7 +1160,10 @@ test('a gapped upgrade sizes only its replacement files and leaves catalog compa
   )
   assert.deepEqual(target.options[0].release.selected_files, ['Show - S01E02.mkv', 'Show - S01E06.mkv'])
   assert.equal(seasonGrowth(libraryResult(result)), 3 * GB)
-  assert.deepEqual(describeReleaseChanges(assess([best, other], prefs()), result), [])
+  assert.deepEqual(
+    listingChanges(assess([best, other], prefs()), result, { publicOnly: true, settingsChanged: false }).changes,
+    [],
+  )
   const saved = JSON.parse(JSON.stringify(result))
   assert.deepEqual(wantedParts(normalizeResults([saved])[0]), wantedParts(result))
   delete saved.releases[0].selected_files

@@ -32,6 +32,10 @@ _Avoid_: cour (except as a part's label)
 Whether SeaDex offers a part anything: listed (it has releases to judge), not listed (SeaDex has no entry for it), no releases (its entry lists none), none for this part (its entry lists releases, but none holds this part's episodes), private only (public-tracker mode leaves out every release it lists), or outside preferences (the release preferences rule out every release it lists, and the library does not already settle it; a part whose SeaDex pick is ruled out for its episode numbering stays listed, as the better release still exists).
 _Avoid_: unavailable reason, part status
 
+**SeaDex listing**:
+What SeaDex lists for a season: its parts and their notes, and the releases of each with their best marks, sizes and torrents. It reads the same whatever files the library holds and whichever release the preferences pick, so only an edit on SeaDex changes it, and only such a change is described as a new or changed best release.
+_Avoid_: catalog, listing (alone), recommendation (the app's own choice is the target)
+
 **Season layout**:
 How one Sonarr season divides into parts: each part's SeaDex entry and the Sonarr episodes it holds, whether the season is a split season and which seasons it is split with, and the leading episodes of its first part. Every season of a title is laid out together, as one AniList entry can span several seasons and several entries can share one (Mushoku Tensei Season 2: two parts, the first holding Sonarr's episodes 1–12 and a leading episode, the second 13–24).
 _Avoid_: season mapping (the user's manual match of a season), part boundaries (only one aspect of it)

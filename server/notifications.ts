@@ -1,12 +1,12 @@
 import { NOTIFIED_FILE } from './paths.js'
 import { loadStringSet, writeJsonAtomic } from './persistence.js'
-import { describeResultChange, type ScanComparison } from './scan-comparison.js'
+import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { hasUnignoredUnavailablePart, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
-import { mismatchedGroups } from '../shared/release-ownership.js'
+import { mismatchedGroups, releaseOwned } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
 import { groupKey } from '../shared/season-parts.js'
@@ -16,6 +16,7 @@ import type { Config, JsonObject, ResultItem } from './types.js'
 
 export type NotifiedResult = ResultItem & {
   change_details?: string[]
+  new_best?: string[]
   regression?: string
 }
 
@@ -79,6 +80,27 @@ function alternativeSummary(result: ResultItem): string {
   return parts.join(', ')
 }
 
+function newBestTargets(result: NotifiedResult): string[] {
+  const marked = new Set((result.new_best || []).map(groupKey))
+  const wanted = new Set(wantedParts(result).map(({ part }) => part))
+  const groups = new Map<string, string>()
+  for (const release of result.releases) {
+    const key = groupKey(release.releaseGroup)
+    if (!release.target || releaseOwned(release) || !wanted.has(release.part || '') || !marked.has(key)) continue
+    groups.set(key, release.releaseGroup)
+  }
+  return [...groups.values()]
+}
+
+const CHANGE_LINES = 6
+
+function changeLines({ releaseChanges, libraryChanges }: SeasonComparison): string[] {
+  const listed = releaseChanges.map(({ part, description }) =>
+    part && !description.startsWith(part) ? `${part} · ${description}` : description,
+  )
+  return [...listed, ...libraryChanges].slice(0, CHANGE_LINES)
+}
+
 export function discordMessageBody(result: NotifiedResult): JsonObject {
   const title = truncateText(
     `${result.title || 'Unknown title'}${result.season ? ` (${seasonTag(result.season)})` : ''}`,
@@ -87,15 +109,13 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   const info = bestReleaseInfo(result)
   const regression = result.regression || ''
   const mismatched = mismatchedGroups(result)
+  const newBest = newBestTargets(result)
   const details = regression ? [regression] : (result.change_details || []).filter(Boolean)
   const fields: Array<{ name: string; value: string; inline?: boolean }> = []
   if (details.length) fields.push({ name: 'What changed', value: truncateText(details.join('\n'), 1024) })
   fields.push({ name: 'Have', value: truncateText(result.have.join(', ') || '—', 300), inline: true })
-  fields.push({
-    name: 'Best release',
-    value: truncateText([info.group, info.quality, info.tracker].filter(Boolean).join(' · ') || '—', 300),
-    inline: true,
-  })
+  const upgrade = [info.group, info.quality, info.tracker].filter(Boolean).join(' · ')
+  if (upgrade) fields.push({ name: 'Upgrade to', value: truncateText(upgrade, 300), inline: true })
   const alternatives = alternativeSummary(result)
   if (alternatives) fields.push({ name: 'Alternatives', value: truncateText(alternatives, 512) })
   if (info.tags.length) fields.push({ name: 'Tags', value: truncateText(info.tags.join(', '), 300), inline: true })
@@ -115,9 +135,9 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
     ? `${title} — no longer on its best release`
     : mismatched.length
       ? `${title} — your ${mismatched.join(', ')} files differ from the listed release`
-      : info.group
-        ? `${title} — new best release ${info.group}`
-        : `${title} — upgrade available`
+      : newBest.length
+        ? `${title} — new best release ${newBest.join(' + ')}`
+        : `${title} — upgrade available${info.group ? `: ${info.group}` : ''}`
   return { content: truncateText(content, 1900), embeds: [embed] }
 }
 
@@ -249,10 +269,13 @@ export async function autoNotifyNew(
   const payload: NotifiedResult[] = fresh.map(result => {
     const season = comparison.seasonOf(result)
     if (season?.regression) return { ...result, regression: season.regression.description }
-    if (comparison.firstScan) return result
-    const { previous, current } = season?.listed ?? { previous: null, current: result }
-    const details = describeResultChange(previous, current)
-    return details.length ? { ...result, change_details: details } : result
+    if (comparison.firstScan || !season) return result
+    const details = changeLines(season)
+    return {
+      ...result,
+      ...(details.length ? { change_details: details } : {}),
+      ...(season.newBest.length ? { new_best: season.newBest } : {}),
+    }
   })
   const delivered: NotifiedResult[] = []
   try {

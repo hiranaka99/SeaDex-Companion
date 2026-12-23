@@ -421,7 +421,7 @@ async function performScan(
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
     const ignores = reviewIgnores(finalResults, dependencies.loadUserRules(), items, settingsChanged)
-    const publicOnly = trackers === 'public' && signatureParts(savedSettings?.assessment)[2] === 'public'
+    const publicOnly = trackers === 'public' || signatureParts(savedSettings?.assessment)[2] === 'public'
     const compared = compareScans(previousResults, finalResults, { settingsChanged, publicOnly })
     stage = 'saving scan results'
     await dependencies.recordReleaseChanges(compared)

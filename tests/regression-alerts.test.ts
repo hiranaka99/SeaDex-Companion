@@ -8,7 +8,6 @@ import { loadReleaseChanges, recordReleaseChanges } from '../server/release-chan
 import { autoNotifyNew, discordMessageBody } from '../server/notifications.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { describeRegression } from '../shared/release-changes.js'
 import { changeTypeLabel, historyDetails, historyStatusText, summarizeChanges } from '../frontend/src/history.js'
 import { presentReleaseChange } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
@@ -51,21 +50,23 @@ function season(changes: SeasonFields = {}): ResultItem {
     ...changes,
   })
 }
+const regressionOf = (previous: ResultItem, current: ResultItem) =>
+  compareScans([previous], [current]).seasons[0].regression
 const mismatchedBest = () => [release('Best', { ownership: 'mismatched' })]
 const replaced = () => season({ status: 'upgrade', have: ['Weekly'], local_size: 700 })
 
 test('losing the best release because the files changed is a regression', () => {
-  assert.deepEqual(describeRegression(season(), replaced()), {
+  assert.deepEqual(regressionOf(season(), replaced()), {
     kind: 'regression',
     description: 'Your files changed: Best → Weekly',
   })
   assert.deepEqual(
-    describeRegression(season(), season({ status: 'upgrade', local_size: 900, releases: mismatchedBest() })),
+    regressionOf(season(), season({ status: 'upgrade', local_size: 900, releases: mismatchedBest() })),
     { kind: 'regression', description: 'Your files changed and no longer match the best release' },
     'Same group name, different files',
   )
   assert.deepEqual(
-    describeRegression(
+    regressionOf(
       season({ status: 'best' }),
       season({ status: 'partial', upgrade_available: true, have: [], local_size: 0 }),
     ),
@@ -75,7 +76,7 @@ test('losing the best release because the files changed is a regression', () => 
 
 test('a changed recommendation, unchanged files, or a season that was never best is not a regression', () => {
   assert.equal(
-    describeRegression(
+    regressionOf(
       season(),
       season({
         status: 'upgrade',
@@ -88,7 +89,7 @@ test('a changed recommendation, unchanged files, or a season that was never best
     'SeaDex picked another release',
   )
   assert.equal(
-    describeRegression(
+    regressionOf(
       season(),
       season({
         status: 'upgrade',
@@ -101,17 +102,17 @@ test('a changed recommendation, unchanged files, or a season that was never best
     'The listed torrent itself changed',
   )
   assert.equal(
-    describeRegression(season(), season({ status: 'upgrade', releases: mismatchedBest() })),
+    regressionOf(season(), season({ status: 'upgrade', releases: mismatchedBest() })),
     null,
     'The same files, judged anew, are not a change in the library',
   )
-  assert.equal(describeRegression(season({ status: 'upgrade', have: ['Old'] }), replaced()), null)
+  assert.equal(regressionOf(season({ status: 'upgrade', have: ['Old'] }), replaced()), null)
   assert.equal(
-    describeRegression(season(), season({ have: ['Best', 'Extra'], local_size: 1200 })),
+    regressionOf(season(), season({ have: ['Best', 'Extra'], local_size: 1200 })),
     null,
     'Still on the best release',
   )
-  assert.deepEqual(describeRegression(season(), { ...replaced(), notes: 'Updated note' })?.kind, 'regression')
+  assert.deepEqual(regressionOf(season(), { ...replaced(), notes: 'Updated note' })?.kind, 'regression')
   const ignoredCour = (changes: SeasonFields) =>
     season({
       status: 'upgrade',
@@ -124,7 +125,7 @@ test('a changed recommendation, unchanged files, or a season that was never best
       ...changes,
     })
   assert.equal(
-    describeRegression(ignoredCour({}), ignoredCour({ have: ['Weekly'], local_size: 700 })),
+    regressionOf(ignoredCour({}), ignoredCour({ have: ['Weekly'], local_size: 700 })),
     null,
     'A season whose upgrade was ignored was never best',
   )
@@ -245,11 +246,11 @@ test('a notification describes the target, and lists it once, when it is an alte
       ).embeds[0].fields.map((field: JsonObject) => [field.name, field.value]),
     )
   const announced = fields(rows)
-  assert.match(announced['Best release'], /^Encode · 1080p Encode/)
+  assert.match(announced['Upgrade to'], /^Encode · 1080p Encode/)
   assert.equal(announced.Tags, 'HEVC')
   assert.equal(announced.Alternatives, 'Other (720p)')
   const saved = fields([rows[1], { ...rows[0], target: undefined }])
-  assert.match(saved['Best release'], /^Remux · 1080p Remux/, 'Results saved without a target name the best release')
+  assert.match(saved['Upgrade to'], /^Remux · 1080p Remux/, 'Results saved without a target name the best release')
 })
 
 test('the notification for a regression says what happened instead of announcing a new release', async () => {
@@ -273,15 +274,25 @@ test('the notification for a regression says what happened instead of announcing
     [
       ['What changed', 'Your files changed: Best → Weekly'],
       ['Have', 'Weekly'],
-      ['Best release', '—'],
     ],
   )
   const mismatch = discordMessageBody(season({ status: 'upgrade', releases: mismatchedBest() }))
   assert.equal(mismatch.content, 'Show (S01) — your Best files differ from the listed release')
+  const offered = (changes: SeasonFields = {}) =>
+    season({ status: 'upgrade', have: ['Weekly'], releases: [release('Best', { target: true })], ...changes })
+  assert.equal(discordMessageBody(offered()).content, 'Show (S01) — upgrade available: Best')
   assert.equal(
-    discordMessageBody(replaced()).content,
+    discordMessageBody({ ...offered(), new_best: ['BEST'] }).content,
     'Show (S01) — new best release Best',
-    'An ordinary upgrade keeps its wording',
+    'Only a group SeaDex newly marks best is a new best release',
+  )
+  assert.equal(
+    discordMessageBody({
+      ...offered({ releases: [release('Remux'), release('Encode', { target: true })], best_group: 'Encode' }),
+      new_best: ['Remux'],
+    }).content,
+    'Show (S01) — upgrade available: Encode',
+    'A new best release the preferences do not pick is not the one announced',
   )
   assert.equal(
     discordMessageBody({ ...replaced(), instance: 'uhd4k', instance_name: 'Sonarr 4K' }).embeds[0].author.name,
@@ -311,6 +322,22 @@ test('the notification for a regression says what happened instead of announcing
   const newer = season({ status: 'upgrade', best_group: 'Newer', releases: [release('Newer')] })
   await notify([season()], [newer], { settingsChanged: true })
   assert.deepEqual(sent[2].change_details?.[0], 'Best release changed: Best → Newer')
+  assert.deepEqual(sent[2].new_best, ['Newer'])
   await notify([], [newer])
   assert.equal(sent[3].change_details, undefined)
+  assert.equal(sent[3].new_best, undefined)
+  const cours = (second: string, extra: Release[] = []) =>
+    season({
+      status: 'upgrade',
+      releases: [release('Best', { part: 'Cour 1' }), release(second, { part: 'Cour 2' }), ...extra],
+      parts: [{ key: 'Cour 1' }, { key: 'Cour 2' }],
+    })
+  const alternatives = Array.from({ length: 6 }, (_, index) =>
+    release(`Alt ${index}`, { part: 'Cour 1', kind: 'alt', quality: '' }),
+  )
+  await notify([cours('Best')], [cours('Newer', alternatives)])
+  assert.deepEqual(sent[4].change_details, [
+    'Cour 2 · Best release changed: Best → Newer',
+    ...[0, 1, 2, 3, 4].map(index => `Cour 1 · New alternative: Alt ${index} (Nyaa)`),
+  ])
 })

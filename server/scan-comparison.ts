@@ -1,22 +1,10 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
-import { isDownloadable } from '../shared/download-plan.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
-import { listedHashes } from '../shared/releases.js'
-import { describeRegression, describeReleaseChanges, noteChanges } from '../shared/release-changes.js'
-import type { Release, ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
-import {
-  groupKey,
-  isUnmatched,
-  preferencesBlockAPart,
-  sameGroup,
-  seasonPart,
-  seasonParts,
-  settledWithoutTarget,
-  unavailableParts,
-  withPartOutcomes,
-} from '../shared/season-parts.js'
-import { seasonStatus } from '../shared/season-status.js'
+import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
+import { groupKey, preferencesBlockAPart, seasonPart, seasonParts } from '../shared/season-parts.js'
+import { seasonStatusWithoutIgnores, upgradeAvailable } from '../shared/season-status.js'
 import type { EndedIgnore } from './ended-ignores.js'
+import { listingChanges } from './seadex-listing.js'
 
 const titleKey = (title: string): string =>
   title
@@ -28,9 +16,10 @@ export interface SeasonComparison {
   current: ResultItem
   previous: ResultItem | null
   releaseChanges: ReleaseChangeDetail[]
+  newBest: string[]
+  libraryChanges: string[]
   regression: ReleaseChangeDetail | null
   endedIgnores: string[]
-  listed: { previous: ResultItem | null; current: ResultItem }
 }
 
 export interface ScanComparison {
@@ -79,20 +68,24 @@ export function compareScans(
         current: result,
         previous: null,
         releaseChanges: [],
+        newBest: [],
+        libraryChanges: ['Newly added to your library'],
         regression: null,
         endedIgnores: [],
-        listed: { previous: null, current: result },
       }
     matched.add(old)
-    const listed = listedSeasons(old, result, options.publicOnly === true)
-    const releaseChanges = describeReleaseChanges(listed.previous, listed.current)
+    const { changes: releaseChanges, newBest } = listingChanges(old, result, {
+      publicOnly: options.publicOnly === true,
+      settingsChanged: options.settingsChanged === true,
+    })
     return {
       current: result,
       previous: old,
       releaseChanges,
+      newBest,
+      libraryChanges: describeLibraryChanges(old, result),
       regression: baseline ? null : describeRegression(old, result, releaseChanges),
       endedIgnores: [],
-      listed,
     }
   })
   return comparisonOf(
@@ -101,42 +94,6 @@ export function compareScans(
     seasons,
     previous.filter(result => !matched.has(result)),
   )
-}
-
-function listedSeasons(previous: ResultItem, current: ResultItem, publicOnly: boolean) {
-  if (isUnmatched(previous) || isUnmatched(current)) return { previous, current }
-  const [before, after] = publicOnly ? [previous, current].map(withPublicReleases) : [previous, current]
-  return { previous: withoutHeldOutcome(before, after), current: withoutHeldOutcome(after, before) }
-}
-
-/** A part the preferences rule out counts as listed while the library settles it, though SeaDex offers no more. */
-const withoutHeldOutcome = (season: ResultItem, other: ResultItem): ResultItem =>
-  withListedBest(
-    season,
-    withPartOutcomes(season, part =>
-      settledWithoutTarget(part) && seasonPart(other, part.key)?.outcome === 'outside_preferences'
-        ? 'outside_preferences'
-        : part.outcome,
-    ),
-  )
-
-/** Public-tracker mode lists a private release only while the library holds it, so it says nothing about SeaDex. */
-function withPublicReleases(season: ResultItem): ResultItem {
-  const isPublic = (release: Release) => isDownloadable({ info_hashes: listedHashes(release) })
-  if (season.releases.every(isPublic)) return season
-  const read = withPartOutcomes(season, part =>
-    part.releases.length && !part.releases.some(({ release }) => isPublic(release)) ? 'private_only' : part.outcome,
-  )
-  return withListedBest(season, { ...read, releases: season.releases.filter(isPublic) })
-}
-
-function withListedBest(season: ResultItem, listed: ResultItem): ResultItem {
-  if (listed === season) return season
-  const groups = releaseGroupSet(
-    seasonParts(listed).flatMap(part => (part.outcome === 'listed' ? part.releases.map(({ release }) => release) : [])),
-  )
-  const best = season.best_group?.split(' + ').filter(group => groups.has(groupKey(group)))
-  return { ...listed, best_group: best?.join(' + ') || null }
 }
 
 function comparisonOf(
@@ -163,62 +120,43 @@ export function withEndedIgnores(
   return comparisonOf(comparison.baseline, comparison.firstScan, seasons, comparison.removed)
 }
 
-function releaseGroupSet(releases: readonly { releaseGroup: string }[]): Set<string> {
-  return new Set(releases.map(release => groupKey(release.releaseGroup)).filter(Boolean))
-}
-
-function bestQualitySummary(result: ResultItem): string {
-  const qualities = result.releases
-    .filter(release => release.kind === 'best')
-    .map(release => release.quality.trim())
-    .filter(Boolean)
-  return [...new Set(qualities)].join(' / ')
-}
-
-function unavailableNames(result: ResultItem): Set<string> {
-  return new Set(unavailableParts(result).map(part => part.name))
-}
-
-export function describeResultChange(previous: ResultItem | null, current: ResultItem): string[] {
-  if (!previous) return ['Newly added to your library']
-  const details: string[] = []
-  const before = seasonStatus(previous)
-  const nowListed = previous.releases.length
-    ? seasonParts(current).some(part => part.outcome === 'listed')
-    : current.releases.length > 0
-  if (before.history === 'missing' && nowListed)
-    details.push(before.unavailable === 'not_listed' ? 'Now listed on seadex.moe' : 'Releases now available on SeaDex')
-  const fromBest = (previous.best_group || '').trim()
-  const toBest = (current.best_group || '').trim()
-  if (toBest && toBest !== fromBest)
-    details.push(fromBest ? `Best release changed: ${fromBest} → ${toBest}` : `New best release: ${toBest}`)
-  const fromQuality = bestQualitySummary(previous)
-  const toQuality = bestQualitySummary(current)
-  if (fromQuality && toQuality && toQuality !== fromQuality)
-    details.push(`Quality changed: ${fromQuality} → ${toQuality}`)
-  const previousGroups = releaseGroupSet(previous.releases)
-  const newAlternatives: string[] = []
-  for (const release of current.releases) {
-    if (release.kind !== 'alt') continue
-    const group = release.releaseGroup.trim()
-    if (!group || previousGroups.has(groupKey(group)) || sameGroup(group, toBest)) continue
-    if (!newAlternatives.some(existing => sameGroup(existing, group))) newAlternatives.push(group)
+/** A changed SeaDex listing is never a regression: the cause is in the library. */
+function describeRegression(
+  previous: ResultItem,
+  current: ResultItem,
+  releaseChanges: readonly ReleaseChangeDetail[],
+): ReleaseChangeDetail | null {
+  if (seasonStatusWithoutIgnores(previous).kind !== 'best') return null
+  const unsettled = seasonParts(previous).some(part => part.settled && seasonPart(current, part.key)?.settled === false)
+  if (!unsettled && !upgradeAvailable(current)) return null
+  if (releaseChanges.some(change => !change.note_change)) return null
+  const before = heldGroups(previous)
+  const after = heldGroups(current)
+  const renamed = before.map(groupKey).join(', ') !== after.map(groupKey).join(', ')
+  if (!renamed && (previous.local_size || 0) === (current.local_size || 0)) return null
+  return {
+    kind: 'regression',
+    description: renamed
+      ? `Your files changed: ${before.join(', ') || 'none'} → ${after.join(', ') || 'none'}`
+      : 'Your files changed and no longer match the best release',
   }
-  if (newAlternatives.length) {
-    const heading = newAlternatives.length === 1 ? 'New alternative' : `New alternatives (${newAlternatives.length})`
-    details.push(`${heading}: ${newAlternatives.slice(0, 3).join(', ')}${newAlternatives.length > 3 ? '…' : ''}`)
-  }
-  const previousUnavailable = unavailableNames(previous)
-  const currentUnavailable = unavailableNames(current)
-  for (const label of previousUnavailable) if (!currentUnavailable.has(label)) details.push(`${label} now covered`)
-  for (const label of currentUnavailable)
-    if (!previousUnavailable.has(label)) details.push(`${label} no longer available on SeaDex`)
-  if (noteChanges(previous, current).length) details.push('seadex.moe notes updated')
-  const mismatched = (result: ResultItem) => mismatchedGroups(result).sort()
-  const nowMismatched = mismatched(current).filter(group => !mismatched(previous).includes(group))
-  if (nowMismatched.length) details.push(`Your ${nowMismatched.join(', ')} files differ from the listed release`)
-  if (!preferencesBlockAPart(previous) && preferencesBlockAPart(current))
-    details.push('No listed release fits your release preferences')
-  if (!details.length) details.push(...describeReleaseChanges(previous, current).map(change => change.description))
-  return details.slice(0, 6)
+}
+
+function heldGroups(season: ResultItem): string[] {
+  const groups = new Map(season.have.map(group => group.trim()).map(group => [groupKey(group), group]))
+  groups.delete('')
+  return [...groups.values()].sort((left, right) => left.localeCompare(right))
+}
+
+function describeLibraryChanges(previous: ResultItem, current: ResultItem): string[] {
+  const known = new Set(mismatchedGroups(previous).map(groupKey))
+  const mismatched = mismatchedGroups(current)
+    .filter(group => !known.has(groupKey(group)))
+    .sort()
+  return [
+    ...(mismatched.length ? [`Your ${mismatched.join(', ')} files differ from the listed release`] : []),
+    ...(!preferencesBlockAPart(previous) && preferencesBlockAPart(current)
+      ? ['No listed release fits your release preferences']
+      : []),
+  ]
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { describeReleaseChanges, releaseResultIdentity } from '../shared/release-changes.js'
+import { releaseResultIdentity } from '../shared/release-changes.js'
 import {
   loadReleaseChanges,
   recordReleaseChanges,
@@ -14,6 +14,7 @@ import {
 import { normalizeResults } from '../server/result-model.js'
 import { buildScanHistoryEntry, loadScanHistory, recordScanHistory } from '../server/history.js'
 import { compareScans } from '../server/scan-comparison.js'
+import { listingChanges } from '../server/seadex-listing.js'
 import { groupResults } from '../frontend/src/utils.js'
 import {
   groupReleaseChanges,
@@ -24,6 +25,9 @@ import {
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 import { libraryResults } from '../server/results-view.js'
+
+const changesOf = (previous: ResultItem, current: ResultItem) =>
+  listingChanges(previous, current, { publicOnly: false, settingsChanged: false }).changes
 
 function withReleaseChanges(results: ResultItem[], file: string): ResultItem[] {
   const changes = loadReleaseChanges(file)
@@ -73,14 +77,14 @@ const fixture = async (run: (file: string) => void | Promise<void>) => {
 test('alternative-only additions, updates, and removals are detected with unchanged upgrade status', () => {
   const old = result(),
     added = result({ releases: [release(), alternative] })
-  assert.equal(describeReleaseChanges(old, added)[0].kind, 'alternative')
-  assert.match(describeReleaseChanges(old, added)[0].description, /Group B.*1080p/)
+  assert.equal(changesOf(old, added)[0].kind, 'alternative')
+  assert.match(changesOf(old, added)[0].description, /Group B.*1080p/)
   const edited = result({
     releases: [release(), { ...alternative, quality: '2160p', tags: ['Dual audio'], info_hashes: ['c'.repeat(40)] }],
   })
-  assert.match(describeReleaseChanges(added, edited)[0].description, /1080p → 2160p.*Torrent changed.*Tags/)
+  assert.match(changesOf(added, edited)[0].description, /1080p → 2160p.*Torrent changed.*Tags/)
   assert.deepEqual(
-    describeReleaseChanges(added, old).map(change => change.kind),
+    changesOf(added, old).map(change => change.kind),
     ['removed'],
   )
   assert.equal(buildScanHistoryEntry(compareScans([old], [added]), 'today').changes[0].type, 'changed')
@@ -92,12 +96,12 @@ test("a group's second release on the same tracker is a new listing, not an edit
   const before = result({ releases: [large] })
   const after = result({ releases: [small, large] })
   assert.deepEqual(
-    describeReleaseChanges(before, after).map(change => [change.kind, change.description]),
+    changesOf(before, after).map(change => [change.kind, change.description]),
     [['alternative', 'New alternative: Group A (Nyaa) · 1080p']],
   )
-  assert.deepEqual(describeReleaseChanges(after, after), [], 'Listing both releases again changes nothing')
+  assert.deepEqual(changesOf(after, after), [], 'Listing both releases again changes nothing')
   assert.deepEqual(
-    describeReleaseChanges(after, before).map(change => [change.kind, change.description]),
+    changesOf(after, before).map(change => [change.kind, change.description]),
     [['removed', 'Alternative removed: Group A (Nyaa)']],
   )
 })
@@ -105,7 +109,7 @@ test("a group's second release on the same tracker is a new listing, not an edit
 test('best replacement shows before and after, while a same-group replacement still records its new torrent', () => {
   const old = result()
   const next = result({ key: 'new-key', best_group: 'Group B', releases: [release({ releaseGroup: 'Group B' })] })
-  assert.deepEqual(describeReleaseChanges(old, next), [
+  assert.deepEqual(changesOf(old, next), [
     {
       kind: 'best',
       part: '',
@@ -114,7 +118,7 @@ test('best replacement shows before and after, while a same-group replacement st
     },
   ])
   assert.match(
-    describeReleaseChanges(old, result({ releases: [release({ info_hashes: ['d'.repeat(40)] })] }))[0].description,
+    changesOf(old, result({ releases: [release({ info_hashes: ['d'.repeat(40)] })] }))[0].description,
     /Torrent changed/,
   )
 })
@@ -139,7 +143,7 @@ test('ownership, selected scope, ordering, whitespace, and case do not create re
       }),
     ],
   })
-  assert.deepEqual(describeReleaseChanges(old, next), [])
+  assert.deepEqual(changesOf(old, next), [])
 })
 
 test('cour changes retain their affected part and notes/coverage edits remain visible', () => {
@@ -151,7 +155,7 @@ test('cour changes retain their affected part and notes/coverage edits remain vi
     releases: [release({ part: 'Cour 1' }), release({ part: 'Cour 2', quality: '2160p' })],
     notes: 'Updated guidance',
   })
-  const changes = describeReleaseChanges(old, next)
+  const changes = changesOf(old, next)
   assert.equal(changes[0].part, 'Cour 2')
   assert(changes.some(change => change.description.includes('notes updated')))
   assert(changes.some(change => change.part === 'Cour 3' && change.description.includes('now covered')))
@@ -160,11 +164,11 @@ test('cour changes retain their affected part and notes/coverage edits remain vi
 test('the unnamed part is reported after its season when it stops or starts being listed', () => {
   const listed = result({ parts: [{}] })
   const unlisted = result({ status: 'missing', best_group: null, releases: [], parts: [{ outcome: 'not_listed' }] })
-  assert.deepEqual(describeReleaseChanges(listed, unlisted), [
+  assert.deepEqual(changesOf(listed, unlisted), [
     { kind: 'removed', part: '', description: 'Best release removed: Group A' },
     { kind: 'removed', part: 'S01', description: 'S01 no longer available on SeaDex' },
   ])
-  assert.deepEqual(describeReleaseChanges(unlisted, listed), [
+  assert.deepEqual(changesOf(unlisted, listed), [
     { kind: 'best', part: '', description: 'New best release: Group A' },
     { kind: 'updated', part: 'S01', description: 'S01 now covered' },
   ])
@@ -176,10 +180,10 @@ test('a part without SeaDex notes reads the same in results saved before part re
     return normalizeResults([{ ...saved, notes_by_part: notesByPart }])[0]
   }
   const saved = savedBefore('-', { '': '-' }, [release()])
-  assert.deepEqual(describeReleaseChanges(saved, result({ notes: '-', parts: [{}] })), [])
+  assert.deepEqual(changesOf(saved, result({ notes: '-', parts: [{}] })), [])
   const split = savedBefore('-', { 'Cour 1': '-', 'Cour 2': 'Use the BD.' }, [release()])
   assert.deepEqual(
-    describeReleaseChanges(
+    changesOf(
       split,
       result({ notes: 'Use the BD.', parts: [{ key: 'Cour 1' }, { key: 'Cour 2', notes: 'Use the BD.' }] }),
     ),

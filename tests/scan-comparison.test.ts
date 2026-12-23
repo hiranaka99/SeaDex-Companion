@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { compareScans, describeResultChange, type ScanComparison } from '../server/scan-comparison.js'
+import { compareScans, type ScanComparison } from '../server/scan-comparison.js'
 import { createScanService } from '../server/scan.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { currentResults } from '../server/current-results.js'
@@ -129,9 +129,10 @@ test('a season compares its releases with the previous season', () => {
     current: added.seasons[0].current,
     previous: null,
     releaseChanges: [],
+    newBest: [],
+    libraryChanges: ['Newly added to your library'],
     regression: null,
     endedIgnores: [],
-    listed: { previous: null, current: added.seasons[0].current },
   })
   assert.equal(added.firstScan, true, 'Without previous results the scan is the first one')
   assert.equal(added.baseline, true, 'A first scan is a baseline scan')
@@ -261,49 +262,73 @@ test('seasons that share an identity are each matched to one previous season, in
   assert.deepEqual(compareScans([first, second], [first]).removed, [second])
 })
 
-test('scan history names the parts that became unavailable or covered, the unnamed one after its season', () => {
+test('a part stops being available only when SeaDex stops offering it, not when the preferences rule it out', () => {
+  const lines = (previous: ResultItem, current: ResultItem) => {
+    const { releaseChanges, libraryChanges } = compareScans([previous], [current]).seasons[0]
+    return { seadex: releaseChanges.map(change => change.description), library: libraryChanges }
+  }
   const listed = season({ parts: [{}] })
   const unlisted = season({ status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] })
-  assert.deepEqual(describeResultChange(listed, unlisted), ['S01 no longer available on SeaDex'])
-  assert.deepEqual(describeResultChange(unlisted, listed), ['Now listed on seadex.moe', 'S01 now covered'])
+  assert.deepEqual(lines(listed, unlisted), {
+    seadex: ['Best release removed: Best', 'S01 no longer available on SeaDex'],
+    library: [],
+  })
+  assert.deepEqual(lines(unlisted, listed), { seadex: ['New best release: Best', 'S01 now covered'], library: [] })
   const ruledOut = season({ status: 'missing', best_group: null, parts: [{ outcome: 'outside_preferences' }] })
-  assert.deepEqual(describeResultChange(unlisted, ruledOut), [
-    'Now listed on seadex.moe',
-    'No listed release fits your release preferences',
-  ])
-  const noReleases = season({ status: 'uncovered', releases: [], parts: [{ outcome: 'no_releases' }] })
-  assert.deepEqual(describeResultChange(noReleases, listed), ['Releases now available on SeaDex', 'S01 now covered'])
-  const savedUncovered = season({ status: 'uncovered', releases: [], parts: undefined })
-  assert.deepEqual(describeResultChange(savedUncovered, listed), ['Releases now available on SeaDex'])
-  const split = (outcomes: [PartFixture['outcome'], PartFixture['outcome'], PartFixture['outcome']]) =>
+  assert.deepEqual(lines(unlisted, ruledOut), {
+    seadex: ['New best release: Best', 'S01 now covered'],
+    library: ['No listed release fits your release preferences'],
+  })
+  assert.deepEqual(lines(listed, ruledOut), {
+    seadex: [],
+    library: ['No listed release fits your release preferences'],
+  })
+  assert.deepEqual(lines(ruledOut, listed), { seadex: [], library: [] })
+  const split = (outcomes: PartFixture['outcome'][]) =>
     season({
       status: 'partial',
       releases: [release('Best', { part: 'Cour 1' })],
-      parts: [
-        { key: 'Cour 1', outcome: outcomes[0] },
-        { key: 'Cour 2', outcome: outcomes[1] },
-        { key: 'Cour 3', outcome: outcomes[2] },
-      ],
+      parts: outcomes.map((outcome, index) => ({ key: `Cour ${index + 1}`, outcome })),
     })
   assert.deepEqual(
-    describeResultChange(
-      split(['listed', 'listed', 'listed']),
-      split(['outside_preferences', 'no_releases', 'listed']),
-    ),
-    [
-      'Cour 2 no longer available on SeaDex',
-      'Cour 1 no longer available on SeaDex',
-      'No listed release fits your release preferences',
-    ],
+    lines(split(['listed', 'listed', 'listed']), split(['outside_preferences', 'no_releases', 'listed'])),
+    { seadex: ['Cour 2 no longer available on SeaDex'], library: ['No listed release fits your release preferences'] },
   )
   assert.deepEqual(
-    describeResultChange(
-      split(['outside_preferences', 'listed', 'listed']),
-      split(['outside_preferences', 'no_releases', 'listed']),
-    ),
-    ['Cour 2 no longer available on SeaDex'],
+    lines(split(['outside_preferences', 'listed', 'listed']), split(['outside_preferences', 'no_releases', 'listed'])),
+    { seadex: ['Cour 2 no longer available on SeaDex'], library: [] },
     'A part already outside the preferences is not announced again',
   )
+})
+
+test('files that stop matching a listed release are a change in the library, not on SeaDex', () => {
+  const mismatched = season({ status: 'upgrade', releases: [release('Best', { ownership: 'mismatched' })] })
+  const [compared] = compareScans([season({ status: 'upgrade', have: ['Weekly'] })], [mismatched]).seasons
+  assert.deepEqual(compared.releaseChanges, [])
+  assert.deepEqual(compared.libraryChanges, ['Your Best files differ from the listed release'])
+  assert.deepEqual(compareScans([mismatched], [mismatched]).seasons[0].libraryChanges, [])
+})
+
+test('a target the preferences or the files move is not recorded as a changed best release', () => {
+  const releases = (target: string) => ['Remux', 'Encode'].map(group => release(group, { target: group === target }))
+  const picks = (group: string) => season({ status: 'upgrade', best_group: group, releases: releases(group) })
+  for (const settingsChanged of [true, false]) {
+    const comparison = compareScans([picks('Remux')], [picks('Encode')], { settingsChanged })
+    assert.deepEqual(comparison.seasons[0].newBest, [])
+    assert.deepEqual(buildScanHistoryEntry(comparison, 'today').changes, [])
+  }
+})
+
+test('only a group SeaDex newly marks best counts as a new best release', () => {
+  const newBest = (previous: Release[], current: Release[]) =>
+    compareScans([season({ releases: previous })], [season({ releases: current })]).seasons[0].newBest
+  const [best, other] = [release('Best'), release('Other')]
+  const alternative = release('Other', { kind: 'alt' })
+  assert.deepEqual(newBest([best, alternative], [best, other]), ['Other'])
+  assert.deepEqual(newBest([best, other], [best]), [], 'A best release taken away leaves no new one')
+  assert.deepEqual(newBest([best], [best, alternative]), [])
+  assert.deepEqual(newBest([best], [release('BEST', { info_hashes: ['f'.repeat(40)] })]), [], 'A replaced torrent')
+  assert.deepEqual(newBest([], [best]), ['Best'])
 })
 
 test('scan history records a season with an unconfirmed match as needing review', () => {
