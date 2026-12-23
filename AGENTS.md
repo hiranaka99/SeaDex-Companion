@@ -16,7 +16,7 @@ Before writing or reviewing code, read `CODING_STANDARDS.md`. Code carries no co
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues for `hiranaka99/SeaDex-Companion` (via `gh`). See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues for `hiranaka99/SeaDex-Companion` (via `gh`). See `docs/agents/issue-tracker.md`. A bug confirmed while doing other work becomes a `needs-triage` issue before the session ends.
 
 ### Triage labels
 
@@ -28,7 +28,25 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ### How the code is put together
 
-Before changing how a subsystem works (who owns a piece of state, responses and polling, the event stream, persistence, updates), read its section of `docs/maintainability.md`, which records how it is built and why.
+`docs/maintainability/` records how each subsystem is built and why. Before changing one, read its file:
+
+- **Server routes, JSON responses, `ETag` caching, static files, the server log, shutdown**: `server-and-responses.md`
+- **qBittorrent, SABnzbd or a new download client; pause, resume, remove**: `download-clients.md`
+- **What may be sent and to which client; reviews, tracked downloads, whole releases, download jobs, the ledger**: `downloads.md`
+- **AnimeTosho, AmeNZB, lookup pacing, NZB reading, the Usenet cache**: `usenet-lookups.md`
+- **Prowlarr, private-tracker releases, NZB proof levels, stored searches and NZBs**: `usenet-finder.md`
+- **Starting, queueing or scheduling a scan; what a scan reports as changed**: `scans.md`
+- **More than one Sonarr or Radarr, library scope, reading episodes from Sonarr**: `library-instances.md`
+- **Release preferences, the target, ownership, reachable trackers, settings signatures**: `assessment.md`
+- **Season parts, season and title statuses, ignore rules**: `season-readers.md`
+- **Which files a season takes**: `season-layout.md` (AniList entries and parts), then `season-scope.md` (files, specials, movies), then `episode-map.md` (episode numbering, reading file names)
+- **AniList requests, matching, quota**: `anilist.md`
+- **Following a download into the library; any write to Sonarr or Radarr**: `imports-and-arr-writes.md`
+- **A file under `DATA_DIR`, settings, credentials, sign-in**: `saved-data.md`
+- **Live updates**: `event-stream.md` (server), `browser-polling.md` (browser stores and polling)
+- **Browser pages, loading, edits to results**: `library-page.md`
+- **Release details, Upgrade plan, batches of downloads**: `release-details.md`
+- **In-app updates; the usage report**: `in-app-updates.md`; `usage-reports.md`
 
 ### Replaying SeaDex entries
 

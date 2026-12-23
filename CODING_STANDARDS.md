@@ -4,7 +4,7 @@ Rules a reviewer applies to a diff. Formatting, lint and types are enforced by `
 
 ## Documentation stays true
 
-`docs/maintainability.md` records how the code is put together and why. A change that makes any of its statements false updates that statement in the same change, and a new mechanism the doc's sections would cover gets its paragraph there. Do the same for `docs/development.md` when a command, test helper or listing rule changes, for `README.md` when user-visible behaviour changes (within the audience rules in `AGENTS.md`), and for any comment the change makes untrue.
+`docs/maintainability/` records how the code is put together and why, one file per subject. A change that makes any of its statements false updates that statement in the same change, and a new mechanism gets its paragraph in the file of its subject. A new file there also gets its line in `AGENTS.md`. A paragraph covers one point, and a plan that has been built is deleted once the rules that outlive it are in these files. Do the same for `docs/development.md` when a command, test helper or listing rule changes, for `README.md` when user-visible behaviour changes (within the audience rules in `AGENTS.md`), and for any comment the change makes untrue.
 
 ## Comments are rare
 
@@ -15,7 +15,7 @@ Code carries no comment by default; names, types and tests say what it does. A c
 - a quirk of an outside system (Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, AniList, SeaDex, a browser, Node);
 - a constraint the code cannot show, such as a shared value no caller may modify, or a choice that looks like a mistake and is not.
 
-It gives the reason in one or two sentences. Remove any that restates a name, type or the next line, describes a field, introduces a file or section, or tells what the code used to do. How a mechanism works goes in `docs/maintainability.md`, and what a term means in `GLOSSARY.md`. Lint suppressions and the reason inside an empty `catch` stay.
+It gives the reason in one or two sentences. Remove any that restates a name, type or the next line, describes a field, introduces a file or section, or tells what the code used to do. How a mechanism works goes in `docs/maintainability/`, and what a term means in `GLOSSARY.md`. Lint suppressions and the reason inside an empty `catch` stay.
 
 `server/launcher.ts`, `Dockerfile` and `docker-entrypoint.sh` are hashed as text into the runtime identity, so editing even a comment there makes a release that needs a new Docker image. Leave their comments alone unless the file changes anyway.
 

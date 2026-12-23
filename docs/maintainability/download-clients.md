@@ -1,0 +1,51 @@
+# Download clients
+
+## The adapter
+
+Everything specific to one download client sits behind `DownloadClientAdapter` (`server/download-client-types.ts`), implemented by `qbittorrent-adapter.ts` and `sabnzbd-adapter.ts` and handed out per protocol by `downloadClients(config)`. Request handlers (`download-routes.ts`) and the scheduler (`scheduler.ts`) hand those clients into review (`download-preflight.ts`), submission (`download-submit.ts`), progress and control (`download-progress.ts`), and free-space checks (`download-space.ts`), which walk the adapters and do not branch on protocol.
+
+Review and free-space checks ask every adapter at once, one stage at a time (unit planning, presence, unknown categories, building units, disk checks), and keep the answers in adapter order, torrents first: a client adds its blocks to a review through its own staging, flushed after each stage in that order, so units, blocks and disk checks list the same whichever client answers first, and a failure in both clients surfaces the torrent client's.
+
+Review hands each client's disk checks that client's presence answer, so a client can reuse what its presence reads reported: the SABnzbd adapter sizes a review against the free space the queue read behind that answer returned, reading the queue for it only when the presence check read none, and answers category checks from the category list it read in the last 15 seconds when that list holds every category asked for; a missing category is always read again, and saving settings forgets the lists.
+
+Each adapter plans its own download units from the rows review hands it (`torrent-units.ts`, `usenet-units.ts`): a unit's client-only fields sit under `send`, typed per protocol, and only that adapter reads them. Review keeps row validation, blocks, contested sources and disk checks. A new client means a new adapter.
+
+A single Pause, Resume or Remove (`controlRecord`, `POST /api/download_control`) answers with the download as it is afterwards, or `null` once it is no longer followed. Pause and resume read only a client's working queue where its adapter can (`readActive`; SABnzbd reads its queue and not its active and archived history), and a job missing from that read is never taken as gone. An adapter whose control confirms itself by reading the job back (SABnzbd) answers with that job; the others are read again.
+
+## qBittorrent
+
+qBittorrent sessions and caches belong to each connection, and so does whether the server answers stop and start at the v4 endpoints (`/pause`, `/resume`) rather than the v5 ones (`/stop`, `/start`): once a v4 server has answered, later controls and scoped adds go straight to the v4 endpoints, and a 404 from one of them (the server was upgraded) sends that call to the v5 endpoint and forgets the choice. Mutation locks belong to torrent hashes; taking them in sorted order prevents multi-hash deadlocks. Metadata loading therefore does not block independent status reads or controls.
+
+A connection also keeps its storage readings (`qbGetDownloadStorage`), one per set of categories asked for: a complete reading answers again for 10 seconds (`QB_STORAGE_TTL_MS`), long enough for a review and its confirmation to read qBittorrent's paths and free space once, and requests for the same categories while it is being read share it. A reading with a failed request is not kept, so the next review asks again. Whether the client lacks per-path free space (`getFreeSpaceAtPath` answered 404 or 405, as on older qBittorrent) is remembered too (`pathApiUnsupported`): later readings skip the probe and take the default save path's free space from the state dump. Saving settings (`invalidateQbSnapshots`) drops every connection's readings and torrent list and forgets that the client lacked the API, so an upgraded client is probed again.
+
+Progress reads of up to 100 torrents ask qBittorrent for those hashes only.
+
+## SABnzbd
+
+SABnzbd does all the article fetching, repair and unpacking. The app sends it NZBs and reads their progress, and never speaks NNTP or changes SABnzbd's own settings.
+
+- **Sending.** The app fetches and checks the NZB itself and uploads the bytes (`mode=addfile`). SABnzbd therefore never stores an address with an indexer key, and need not reach an indexer that ties a key to one IP address.
+- **Unknown acceptance.** A send that times out, loses its connection or comes back without usable job IDs may still have been accepted. It is recorded as `acceptance_unknown` and is never sent again by the app, to either client. Later progress reads take on a SABnzbd job only when exactly one job that no other record owns has the submitted name and category (`adoptUnconfirmed`). Otherwise the person decides.
+- **Phases.** A job that leaves the queue is not finished: it goes on in the history through verifying, repairing, unpacking and moving. Only the history status `Completed` reads as complete. That means complete in SABnzbd, not imported by Sonarr or Radarr.
+- **Controls.** Each control names one job the app owns. The app never uses SABnzbd's `all`, category-wide or global pause and delete commands. SABnzbd answers `status: true` to many controls that did nothing, so each is confirmed by reading the job back, and a read that fails confirms nothing.
+- **What a phase allows.** SABnzbd can pause and resume only a job in its queue. It deletes files from the history only for failed jobs, so file removal is offered only there and in the queue.
+- **Key.** The app needs the full API key. The connection test reads the queue because an add-only NZB key fails that read.
+- **Free space.** The size of a release is the least a Usenet download needs: PAR2 files, archives and unpacking take more, by an amount that varies. The space check says what it does not know instead of estimating it.
+
+[SABnzbd's API documentation](https://sabnzbd.org/wiki/configuration/5.1/api) describes the queue, history and control calls.
+
+## Client addresses
+
+A record is bound to the address of the client it was sent to (`server/client-identity.ts`), without credentials. A changed key keeps its downloads, and a changed address never sends an old download's controls to another client.
+
+## Reading progress
+
+A progress read asks every download client at once and reports them in client order, torrents first; SABnzbd's queue chunks, and its active and archived history chunks, are asked at once too, and active history is merged before the archive so a live entry keeps precedence whichever answer arrives first.
+
+`GET /api/downloads` answers from `progressSnapshot`: a request that arrives while a read runs shares it, and a read that finished less than 1.25 seconds ago answers without asking the clients again, so several open tabs cost one read. Controls, cancellations and each submitted unit drop the snapshot (`invalidateProgressSnapshot`), a read dropped while it ran is never kept, and controls, cancellation and the cancel list read the clients afresh.
+
+## Cancelling and removing
+
+A bulk cancellation asks every client at once, and each removes its downloads together through the adapter's optional `removeMany`: qBittorrent deletes all its torrents in one request per file-deletion flag, and SABnzbd deletes each job by its ID, four at a time, then confirms them all with one read of the queue and one of history. A client without `removeMany` removes one download at a time.
+
+A removal its client did not confirm is reported as a failure and its record stays tracked; a download the client no longer holds only leaves the ledger, and its files are untouched. A single Remove goes the same way (`removeDownloads` in `server/download-progress.ts`) with its one download, and a failed ledger write rejects it with the same message.

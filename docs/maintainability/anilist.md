@@ -1,0 +1,39 @@
+# AniList lookups and cache
+
+## Requests and warming
+
+AniList lookup, transport, and cache persistence live in `server/anilist.ts` (`createAniList`, `anilistRuntime`, `createAniListRuntime`). AniList metadata is persisted in `anilist_cache.json` under `media:v1:<id>` and shared by automatic chains and explicit season matches. The scan builds one `AniListTitleRequest` per library title from the user rules (its title, its kind, its manual title override, the seasons matched by hand and the seasons left to match automatically), once, and passes the same requests to `warm` and then, title by title, to `resolveTitle`. How a request is keyed (by override ID or by title and kind, and which seasons each chain must reach) stays inside `server/anilist.ts`, so what warming loads is what resolving looks for; no caller builds warming's keys.
+
+A scan loads its AniList metadata upfront via `warm`. The first request can include manual season IDs, title overrides, saved title matches and the known IDs in automatic chains. For an expired chain, `cachedSequelIds` also follows the old `SEQUEL` links to collect intermediate entries such as movies that the season list leaves out. Those IDs only guide prefetching. Warming looks up unresolved titles (reported through `onLookup`) while the catalog and indexers load.
+
+Once both are ready (`waitForSources`), it takes one freshness cutoff and batches any IDs that expired during loading, including the intermediate entries of newly expired chains. It then follows the current links one level at a time across titles to discover new entries. Each request carries that cutoff through one resolution via `warmedAt`, so a later title cannot start a series of individual refreshes as the clock advances. Cache writes keep the actual fetch times. The next scan checks expiry afresh.
+
+The walk is `resolveChain`'s own (`sequelWalk`, at most 50 entries per chain), so title resolution finds the whole chain already cached and builds the same chain it would have fetched, and a warm cache asks nothing. A lookup made while warming is handed to that title's resolution once, so a title with no match is not searched twice.
+
+`warm` also reads from the requests the Sonarr seasons each title or override must reach (their `requiredSeasons`): a fresh chain that reaches them is not walked and is reused, and a fresh chain that misses one has its root and known IDs refreshed with every other such chain's in the shared batches, then is walked with the rest; `resolveChain` takes those IDs as refreshed once instead of refreshing them title by title. On a scan that searches titles, `onLookup` also gives how many of the searches are done and how many there are, which the scan shows as its progress.
+
+## Matching a title
+
+A title lookup has a **kind** (`TitleKind`): `movie` for a Radarr title, `series` for a Sonarr one. A movie and a series in one library can share a title, so the lookups made while warming and the cached answers are both kept per kind. A series' answer stays under `lookup:v3:<title>`, the key from before lookups had a kind, and a movie's is under `movie-lookup:v1:<title>`, so a movie an earlier version matched to a series is looked up again.
+
+`pickAniListSearchResult` ranks AniList's answers for the kind: the best title first, where a trailing "(TV)" in an AniList title is ignored, and for a movie a trailing "(Movie)" or "Movie" too, as AniList names the 2010 film "Fate/stay night: Unlimited Blade Works (Movie)". Among equally good titles a movie takes a `MOVIE` entry, then another entry of one episode. What is still level, and every series, goes by the year in the title, then a season format (`TV`, `TV_SHORT`, `ONA`), then the earliest entry. A movie AniList answers only a series for is matched to that series, until it is matched by hand.
+
+## Transport and quota
+
+The transport groups up to ten `Page.media(id_in: ...)` fields per GraphQL request, each with at most 50 IDs. Each page costs one quota unit. The paced lane serializes scan lookups and metadata requests and reserves 2.1 seconds per unit from the start of the request. When a group would cut into the interactive reserve (or exceed 30 units in the last minute without quota headers), it sends the pages separately. A failed group, including an unreadable error response or a missing page, also falls back to individual requests. Cancellation stops retries. The cache receives the group only after every page succeeds. When pages arrive separately, each keeps its own response time for the 24-hour lifetime, including IDs omitted from that page.
+
+Interactive searches from the manual-match dialog take a priority lane. The transport reads `X-RateLimit-Remaining` and `X-RateLimit-Reset` from responses. Within a quota window it keeps the lower of the local balance and the reported count, so a late search response cannot restore units spent by a newer request. Without a reset header the window ends one minute after the first count. While more than 10 quota units remain (counting the pages requested since the last answer) a search starts at once, without waiting for the queue or the pacing. With the quota unknown, low or rate-limited, a search waits its turn in the paced queue like a batch, and a search that started at once and must retry without that room left (after a 429, say) rejoins the queue for its retry, so it never starts beside the queue's head.
+
+A 429 holds back both lanes for its `Retry-After`, until the reported reset time, or for an exponential delay, in that order of preference. Exhausted quota holds both lanes until the window ends. Waiting requests check both deadlines again when they wake. Batch errors propagate to the caller. Only a successful response can mark an omitted ID as missing.
+
+## The metadata cache
+
+Cache writes mark `anilist_cache.json` dirty in memory instead of writing synchronously on every title and batch (the file is several megabytes). After the cache loads lazily into memory once per store, callers such as `/api/search-titles` (`cachedTitles`) see fresh in-memory updates immediately before disk flush. `save()` writes `anilist_cache.json` atomically off the event loop at most every 30 seconds on debounce and at scan end (`finally`), with the entries as they stand when its write's turn comes; a failed save keeps them dirty. `flush()` writes it synchronously on graceful shutdown. Metadata that a killed process had not flushed yet is requested again by the next scan. `clear()` discards unsaved writes and resets `anilist_cache.json` to `{}`.
+
+Raw metadata and derived season/chain caches expire after 24 hours. Derived caches inherit the oldest raw metadata timestamp used, preventing reuse from extending stale metadata indefinitely. A newly required Sonarr season forces one relation refresh even for fresh raw data. Fully manual items skip automatic title matching and traversal, and use manual metadata for continuous episode offsets only when inferred matches agree with every explicit selection (`matchedChain` in the season layout).
+
+## Searches from the manual-match dialog
+
+The manual-match dialog's searches (`search`) are kept apart from that cache, in a short-lived in-memory search cache of the runtime: the 100 most recently used searches, keyed by the trimmed query, each answered from memory for 5 minutes without an AniList request. The least recently used search is forgotten first, a failed search is not kept, and a restart or a new runtime starts empty.
+
+The dialog aborts its search in flight (`searchAniList` takes an `AbortSignal`) when a newer search starts, when the query is edited and when the dialog closes; an abandoned search shows no error and its answer never replaces a newer one. The server still finishes an abandoned AniList request, so the search cache answers it at once should the user come back to it.
