@@ -172,12 +172,12 @@ function legacyOwnership(
 const listedBytes = (lists: readonly AnyFiles[] | undefined): number | undefined =>
   lists?.length && lists.every(list => fileSummary(list).file_count > 0) ? (totalBytes(lists) ?? undefined) : undefined
 
-function legacyListedSize(release: Release, savedSelection: unknown): number {
+function legacyListedSize(release: Release, rawSelection: unknown): number {
   const narrowed = release.episode_selection?.scope === 'narrowed'
   return (
     listedBytes(release.torrent_files) ??
     listedBytes(release.private_sources) ??
-    (narrowed ? partSize(asRecord(savedSelection).listed_size) : undefined) ??
+    (narrowed ? partSize(asRecord(rawSelection).listed_size) : undefined) ??
     release.size
   )
 }

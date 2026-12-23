@@ -279,8 +279,7 @@ test('a selection of files is compared by the size and torrents SeaDex lists', (
   ])
 })
 
-/** The shape 3.6.2 saved: SeaDex's own size and torrents only on a narrowed selection. */
-const savedBefore = (result: ResultItem) => ({
+const withoutListedSize = (result: ResultItem) => ({
   ...result,
   releases: result.releases.map(({ listed_size: _listed, ...row }) => row),
 })
@@ -290,7 +289,7 @@ for (const [catalogName, catalog] of Object.entries(EPISODE_CATALOGS))
     for (const pick of [() => undefined, (episode: number) => (episode > 6 ? undefined : catalog[0][0])]) {
       const before = assess(catalog, holding(pick, numbers(1, 11)), {}, 'private', inSonarr(numbers(1, 11), false))
       const after = assess(catalog, holding(pick), {}, 'private', inSonarr(EPISODES, true))
-      const previous = normalizeResults(JSON.parse(JSON.stringify([savedBefore(before)])))
+      const previous = normalizeResults(JSON.parse(JSON.stringify([withoutListedSize(before)])))
       assert.deepEqual(compareScans(previous, [after]).seasons[0].releaseChanges, [])
     }
   })
