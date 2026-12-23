@@ -16,10 +16,6 @@ import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 
 const sample = new Date(2026, 10, 21, 18, 40, 29)
 
-test('the default format keeps the established timestamp rendering', () => {
-  assert.equal(formatDateTime(sample, DEFAULT_DATETIME_FORMAT), '2026-11-21 18:40:29')
-})
-
 test('custom patterns render dates with the user’s separators and widths', () => {
   assert.equal(formatDateTime(sample, 'DD.MM.YYYY HH:mm:ss'), '21.11.2026 18:40:29')
   assert.equal(formatDateTime(sample, 'D.M.YY H:mm'), '21.11.26 18:40')

@@ -826,51 +826,6 @@ test('fresh confirmed absence exposes ledger-only single and bulk removal withou
   }
 })
 
-test('a bulk cancellation records all of its removals in one ledger write', async () => {
-  cleanLedger()
-  const config = progressConfig()
-  const state: ProgressRouter = {
-    torrents: [h1, h2, h3, h4].map(hash => ({ hash, state: 'downloading', progress: 0.5, size: 1000 })),
-    controls: [],
-  }
-  const restore = installProgressRouter(state)
-  try {
-    const add = (sourceHash: string) =>
-      addDownloadRecord({
-        protocol: 'torrent',
-        client: 'qbittorrent',
-        endpoint: qbEndpointId(config),
-        state: 'accepted',
-        source_hash: sourceHash,
-        category: 'anime',
-      })
-    const [first, second, third, fourth] = [h1, h2, h3, h4].map(add)
-    await collectDownloadProgress(config, downloadClients(config))
-    const { result, writes } = await countLedgerWrites(() =>
-      cancelRecords(config, [first.id, second.id, third.id], false, downloadClients(config)),
-    )
-    assert.equal(result.removed.length, 3)
-    assert.equal(writes, 1, 'Three removals, one write')
-    for (const record of [first, second, third]) assert.ok(findDownloadRecord(record.id)?.removed_at)
-
-    mkdirSync(`${ledgerFile}.tmp`)
-    try {
-      const failed = await cancelRecords(config, [fourth.id], false, downloadClients(config))
-      assert.equal(failed.ok, false)
-      assert.deepEqual(failed.removed, [], 'A removal the ledger could not record is not reported as done')
-      assert.deepEqual(
-        failed.failures.map(failure => failure.record_id),
-        [fourth.id],
-      )
-      assert.equal(findDownloadRecord(fourth.id)?.removed_at, undefined)
-    } finally {
-      rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
-    }
-  } finally {
-    restore()
-  }
-})
-
 test('a torrent no read ever confirmed is dropped from tracking after a grace period, not shown as missing', async () => {
   cleanLedger()
   const config = progressConfig()

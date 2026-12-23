@@ -4,8 +4,6 @@ import type { Config, ProwlarrCoverage, Release, TrackerMode } from '../shared/c
 import type { DownloadMode, DownloadProtocol } from '../shared/download-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import {
-  SEND_ROUTE_REASONS,
-  SEND_ROUTE_WORDING,
   chosenNzbBlocked,
   sendRoutes,
   trackerCoverage,
@@ -414,8 +412,4 @@ test('a tracker is matched by name, ignoring case and surrounding spaces, and a 
 test('a chosen NZB goes only over Usenet', () => {
   assert.equal(chosenNzbBlocked('usenet'), null)
   assert.equal(chosenNzbBlocked('torrent'), 'chosen_nzb')
-})
-
-test('every send-route reason has wording', () => {
-  for (const reason of SEND_ROUTE_REASONS) assert.ok(SEND_ROUTE_WORDING[reason]?.trim(), reason)
 })

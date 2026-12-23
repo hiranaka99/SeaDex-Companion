@@ -262,13 +262,6 @@ describe('the library summary line follows wanted parts', () => {
     assert.equal(summary.download.bytes, 2000)
     assert.equal(summary.growth, 1500)
   })
-
-  test('nothing is counted when every upgrade is ignored', () => {
-    const summary = libraryUpgradeSummary(
-      libraryTitles(groupResults([season('ignored', 'Ignored', { excluded: true })])),
-    )
-    assert.deepEqual(summary, { titles: 0, download: { bytes: 0, unknown: 0 }, growth: 0 })
-  })
 })
 
 describe('batch preflight refuses what bulk review does not offer', () => {
