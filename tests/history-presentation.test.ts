@@ -95,7 +95,7 @@ test('legacy history without details adds a line only when it names a release or
   ])
   assert.deepEqual(historyDetails(change({ type: 'resolved', to: 'missing', details: [] })), [])
   assert.deepEqual(historyDetails(change({ type: 'upgrade', from: 'best', details: [] })), [
-    { summary: 'Best release', release: '-ZR-' },
+    { summary: 'Upgrade to', release: '-ZR-' },
   ])
   assert.deepEqual(historyDetails(change({ type: 'upgrade', from: 'best', best_group: null, details: [] })), [])
 })

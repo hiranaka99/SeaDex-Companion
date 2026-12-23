@@ -4,7 +4,7 @@ import { readJson, writeJsonAtomicAsync } from './persistence.js'
 import { isRecord } from '../shared/guards.js'
 import { seasonHistoryStatus } from '../shared/season-status.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
-import { describeResultChange, resultIdentity, type ScanComparison } from './scan-comparison.js'
+import { resultIdentity, type ScanComparison } from './scan-comparison.js'
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry, ScanTrigger } from '../shared/contracts.js'
 
 export interface ScanRunMetadata {
@@ -34,16 +34,15 @@ export function buildScanHistoryEntry(
     best_group: result.best_group || null,
   })
   for (const season of comparison.seasons) {
-    const { current: result, previous: old, releaseChanges, regression, endedIgnores, listed } = season
+    const { current: result, previous: old, releaseChanges, libraryChanges, regression, endedIgnores } = season
     const to = seasonHistoryStatus(result)
     if (!old) {
-      const details = [...endedIgnores, ...describeResultChange(null, result)]
+      const details = [...endedIgnores, ...libraryChanges]
       changes.push({ type: 'new', ...describe(result), details, from: null, to })
       continue
     }
     const from = seasonHistoryStatus(old)
-    const sameBest = (listed.previous?.best_group || '') === (listed.current.best_group || '')
-    const unchanged = from === to && sameBest && !releaseChanges.length
+    const unchanged = from === to && !releaseChanges.length
     if (unchanged && !endedIgnores.length) continue
     const type = regression
       ? 'regression'
@@ -59,7 +58,7 @@ export function buildScanHistoryEntry(
         ? recorded.map(change => change.description)
         : type === 'resolved' || unchanged
           ? []
-          : describeResultChange(listed.previous, listed.current)),
+          : libraryChanges),
     ]
     changes.push({
       type,

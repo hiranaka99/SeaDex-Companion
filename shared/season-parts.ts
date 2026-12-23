@@ -1,5 +1,5 @@
 /** The one reading of what a season result says about each of its parts; ask it instead of reading the part records. */
-import type { IgnoreKind, PartOutcome, PartRecord, Release, ResultItem } from './contracts.js'
+import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from './contracts.js'
 import { seasonTag } from './ids.js'
 import { ignoreKindOf } from './ignore-kinds.js'
 
@@ -113,19 +113,6 @@ export function seasonParts<R extends PartRelease>(season: SeasonPartsSource<R>)
   const parts = Object.freeze(readParts(season))
   readCache.set(season, { parts, from })
   return parts
-}
-
-export const settledWithoutTarget = (part: SeasonPart<Release>): boolean =>
-  part.settled && !part.releases.some(({ release }) => release.target)
-
-export function withPartOutcomes(
-  season: ResultItem,
-  outcomeOf: (part: SeasonPart<Release>) => PartOutcome,
-): ResultItem {
-  const outcomes = seasonParts(season).map(outcomeOf)
-  const records = season.parts || []
-  if (outcomes.every((outcome, index) => outcome === records[index].outcome)) return season
-  return { ...season, parts: records.map((record, index) => ({ ...record, outcome: outcomes[index] })) }
 }
 
 export const seasonIgnoreKind = (

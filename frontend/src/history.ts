@@ -220,7 +220,7 @@ export function historyDetails(change: ScanHistoryChange): ChangePresentation[] 
   const details = change.details?.filter(detail => detail.trim()) || []
   if (details.length) return details.map(releaseChangeDetail)
   if ((change.type === 'upgrade' || change.type === 'regression') && change.best_group)
-    return [{ summary: 'Best release', release: change.best_group }]
+    return [{ summary: 'Upgrade to', release: change.best_group }]
   if (change.type === 'changed' && change.from === change.to)
     return [{ summary: 'Release recommendation updated', ...(change.best_group ? { release: change.best_group } : {}) }]
   return []

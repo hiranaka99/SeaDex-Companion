@@ -123,11 +123,13 @@ describe('in public-tracker mode, a private release listed because the library h
     assert.ok(!show.changes().includes('S01 now covered'))
   })
 
-  test('is a change like any other when the tracker mode changes', async () => {
+  test('is no SeaDex change when the tracker mode changes', async () => {
     const show = library({ releases: [priv, publicAlternative] })
     await show.scan({ tracker_mode: 'private' })
     await show.scan()
-    assert.deepEqual(show.changes(), ['Best release changed: Priv → Encode'])
+    assert.deepEqual([show.changes(), show.history()], [[], []])
+    await show.scan({ tracker_mode: 'private' })
+    assert.deepEqual([show.changes(), show.history()], [[], []])
   })
 })
 
