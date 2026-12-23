@@ -84,21 +84,32 @@ export const SEND_ROUTE_REASONS = [
   'split_season',
   'episode_selection',
   'inseparable',
+  'inseparable_not_whole',
 ] as const
 export type SendRouteReason = (typeof SEND_ROUTE_REASONS)[number]
 
 export type TorrentReason = Extract<
   SendRouteReason,
-  'episode_order' | 'inseparable' | 'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
+  | 'episode_order'
+  | 'inseparable'
+  | 'inseparable_not_whole'
+  | 'usenet_only_mode'
+  | 'private_tracker'
+  | 'tracker_uncovered'
+  | 'chosen_nzb'
 >
 export type UsenetReason = Exclude<
   SendRouteReason,
   'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
 >
 
+export type InseparableReason = Extract<SendRouteReason, 'inseparable' | 'inseparable_not_whole'>
+
 export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
   episode_selection: 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release',
   inseparable: 'The files cannot be separated safely. Use Download whole release to include all episodes',
+  inseparable_not_whole:
+    'The files cannot be separated safely, so this release cannot be downloaded for these episodes',
   episode_order: EPISODE_MISFIT_TITLE,
   usenet_only_mode: 'The download mode sends over Usenet only',
   private_tracker: 'No public magnet: {tracker} is a private tracker',
@@ -135,7 +146,7 @@ export interface UsenetSendRoute {
   open: boolean
   pending: boolean
   reason: UsenetReason | null
-  refused: 'split_season' | 'episode_selection' | null
+  refused: 'split_season' | 'episode_selection' | InseparableReason | null
 }
 
 export interface SendRoute {
@@ -177,6 +188,11 @@ export interface SendRoutes {
 
 export const chosenNzbBlocked = (protocol: DownloadProtocol): 'chosen_nzb' | null =>
   protocol === 'usenet' ? null : 'chosen_nzb'
+
+export function inseparableReason(season: SendSeason, release: SendRelease): InseparableReason | null {
+  if (!requiresWholeRelease(release)) return null
+  return wholeReleaseOf(season, release) ? 'inseparable' : 'inseparable_not_whole'
+}
 
 export function sendRoutes(
   settings: SendRouteSettings | null | undefined,
@@ -232,7 +248,7 @@ export function sendRoutes(
     const closed = (reason: UsenetReason): UsenetSendRoute => ({ open: false, pending: false, reason, refused })
     if (usenetGate === 'torrent_only_mode') return { ...closed(usenetGate), refused: null }
     if (usenetGate) return closed(usenetGate)
-    if (refused === 'episode_selection') return closed(refused)
+    if (refused && refused !== 'split_season') return closed(refused)
     const copies = availability === 'proven' || availability === 'pending'
     if (!copies) {
       const blocked = sourcesBlocked(release)
@@ -273,14 +289,16 @@ export function sendRoutes(
     usenetLookupBlocked: release =>
       releaseForbidden(release) ? 'episode_order' : (usenetGate ?? sourcesBlocked(release)),
     send(season, release, options) {
-      const refusal = release.episode_selection?.scope
-        ? 'episode_selection'
-        : seasonAlone(season, release, 'usenet')
-          ? null
-          : 'split_season'
+      const inseparable = inseparableReason(season, release)
+      const refusal =
+        inseparable ??
+        (release.episode_selection?.scope
+          ? 'episode_selection'
+          : seasonAlone(season, release, 'usenet')
+            ? null
+            : 'split_season')
       const route = sendRoute(release, refusal, options)
-      if (route.torrent.open && requiresWholeRelease(release))
-        route.torrent = { open: false, viaProwlarr: false, reason: 'inseparable' }
+      if (route.torrent.open && inseparable) route.torrent = { open: false, viaProwlarr: false, reason: inseparable }
       return route
     },
     sendWhole(season, release, options) {

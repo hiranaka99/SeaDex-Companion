@@ -359,6 +359,21 @@ test('an inseparable selection closes only a torrent route that was open, and ot
   assert.equal(reason({ mode: 'choose', release: 'misfit' }), 'episode_order')
 })
 
+test('an inseparable selection has one reason for both protocols, set by whether its whole release is offered', () => {
+  const episode_selection = { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' as const }
+  const release = { ...publicRelease, episode_selection }
+  const split = { split_seasons: [1, 2] }
+  const linked = { ...release, whole_release: { seasons: [1, 2], held: [] } }
+  const routes = sendRoutes(serverSettings({ mode: 'choose', release: 'public' }))
+  const reasons = (...[season, listed]: Parameters<typeof routes.send>) => {
+    const { torrent, usenet } = routes.send(season, listed, { availability: 'proven' })
+    return [torrent.reason, usenet.reason, usenet.refused]
+  }
+  assert.deepEqual(reasons({}, release), Array(3).fill('inseparable'))
+  assert.deepEqual(reasons(split, linked), Array(3).fill('inseparable'))
+  assert.deepEqual(reasons(split, release), Array(3).fill('inseparable_not_whole'))
+})
+
 test('a split season refuses Usenet for its own files whatever else stands in the way', () => {
   const split = { split_seasons: [1, 2] }
   const release = { ...publicRelease, whole_release: { seasons: [1, 2], held: [] } }

@@ -141,15 +141,16 @@ test('a split season refuses Usenet its own files whatever its copies, and its w
   assert.equal(choose.whole(ORDINARY, release, proven), null)
 })
 
-test('Usenet only never blames a torrent for an inseparable selection', () => {
+test('an inseparable selection is blocked for the same reason in every mode', () => {
   const release: Release = {
     ...publicRelease,
     episode_selection: { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' },
   }
   const blocked = (mode: DownloadMode) =>
     browserSendRoutes(config(mode)).release(ORDINARY, release, AVAILABILITY.ruledOut).blocked
-  assert.equal(blocked('usenet_only'), sendRouteWording('episode_selection'))
+  assert.equal(blocked('usenet_only'), sendRouteWording('inseparable'))
   assert.equal(blocked('torrent_only'), sendRouteWording('inseparable'))
+  assert.equal(blocked('choose'), sendRouteWording('inseparable'))
 })
 
 test('the availability fingerprint changes with the Usenet sources, not with the download mode', () => {

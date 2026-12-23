@@ -2196,6 +2196,47 @@ test('an inseparable public release that cannot be downloaded whole is still not
   assert.equal(card.getSnapshot().details!.seasons.show.manualOnly.season, false)
 })
 
+test('an inseparable release names Download whole release only where its row offers it, and never a torrent', async () => {
+  const offered = 'The files cannot be separated safely. Use Download whole release to include all episodes'
+  const notOffered = 'The files cannot be separated safely, so this release cannot be downloaded for these episodes'
+  const split = { split_seasons: [1, 2] }
+  const cases: [string, ResultItem, string][] = [
+    ['ordinary season', season([inseparable(publicRelease)]), offered],
+    [
+      'split season whose siblings fit',
+      season([inseparable(publicRelease, { whole_release: { seasons: [1, 2], held: [] } })], split),
+      offered,
+    ],
+    ['split season with a sibling that misfits', season([inseparable(publicRelease)], split), notOffered],
+  ]
+  for (const [name, result, reason] of cases)
+    for (const mode of ['torrent_only', 'choose', 'usenet_only'] as const)
+      for (const proven of [false, true]) {
+        const world = memoryWorld(proven ? { availability: everyRelease(usenetRow('available')) } : {})
+        const { card, row } = await openCard(config(mode), [result], world)
+        for (const protocol of mode === 'choose' ? (['torrent', 'usenet'] as const) : [undefined]) {
+          if (protocol) await card.dispatch({ type: 'pick', ref: { key: 'show', release: 0 }, protocol })
+          const { send, whole } = row()
+          assert.deepEqual(
+            { reason: send.reason, label: send.label, enabled: send.enabled, whole: whole !== null },
+            { reason, label: 'Unavailable', enabled: false, whole: reason === offered },
+            [name, mode, protocol, proven].join(' '),
+          )
+        }
+      }
+})
+
+test('a narrowed selection still says that only a torrent can fetch its episodes', async () => {
+  const narrowed: Release = {
+    ...publicRelease,
+    selected_files: ['Show - 01.mkv'],
+    episode_selection: { covered: [1, 2], held: [2], target: [], wanted: [1], scope: 'narrowed' },
+  }
+  const { row } = await openCard(config('usenet_only'), [season([narrowed])])
+  assert.equal(row().send.label, 'Episodes require a torrent')
+  assert.equal(row().send.reason, 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release')
+})
+
 test('an inseparable private release is a manual download unless Prowlarr covers its tracker or an NZB is proven', async () => {
   const result = seasonResult(season([inseparable(privateRelease)]))
   for (const mode of ['torrent_only', 'choose'] as const) {

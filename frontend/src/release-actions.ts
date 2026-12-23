@@ -276,7 +276,7 @@ function sendVerdict({
     : inClient
       ? phaseLabel(active[0].phase)
       : !usable
-        ? protocol === 'usenet'
+        ? protocol === 'usenet' && !requiresWholeRelease(rel)
           ? sendRoute.usenet.refused
             ? rel.episode_selection?.scope
               ? 'Episodes require a torrent'

@@ -4,7 +4,7 @@ import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { usenetPrefetchEligible, usenetSearchSweepEligible } from '../server/usenet-prefetch.js'
 import type { DownloadMode, DownloadSelection } from '../shared/download-contracts.js'
-import type { Config, ResultItem } from '../server/types.js'
+import type { Config, Release, ResultItem } from '../server/types.js'
 import { sendRouteSentence } from '../shared/send-routes.js'
 import {
   animetoshoMatch,
@@ -80,6 +80,27 @@ test("a split season's own files are refused over Usenet but go by torrent or as
   ])
   assert.deepEqual(await blocked(config, { protocol: 'torrent' }, [splitSeason()]), [])
   assert.deepEqual(await blocked(config, { protocol: 'usenet', whole_release: true }, [splitSeason()]), [])
+})
+
+test('an inseparable selection is blocked over either protocol, and points to the whole release only where one is offered', async () => {
+  const inseparable = (changes: Partial<Release> = {}) =>
+    releaseFixture({
+      episode_selection: { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' },
+      ...changes,
+    })
+  const split = { split_seasons: [1, 2] }
+  const offered = 'The files cannot be separated safely. Use Download whole release to include all episodes.'
+  const notOffered = 'The files cannot be separated safely, so this release cannot be downloaded for these episodes.'
+  const cases: [unknown, string][] = [
+    [resultFixture([inseparable()]), offered],
+    [resultFixture([inseparable({ whole_release: { seasons: [1, 2], held: [] } })], split), offered],
+    [resultFixture([inseparable()], split), notOffered],
+  ]
+  for (const [result, reason] of cases)
+    for (const protocol of ['torrent', 'usenet'] as const)
+      assert.deepEqual(await blocked(baseConfig({ download_mode: 'choose' }), { protocol }, [result]), [
+        ['invalid', reason],
+      ])
 })
 
 test('a chosen NZB is never sent by torrent', async () => {

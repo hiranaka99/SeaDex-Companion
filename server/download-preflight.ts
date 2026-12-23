@@ -1,17 +1,11 @@
 import { episodeNumbersLabel, releaseIdentity } from '../shared/releases.js'
-import {
-  releaseForbidden,
-  requiresWholeRelease,
-  targetKey,
-  unwantedReason,
-  type UnwantedReason,
-} from '../shared/download-plan.js'
+import { releaseForbidden, targetKey, unwantedReason, type UnwantedReason } from '../shared/download-plan.js'
 import { splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
 import { cutsListed, withCuts } from '../shared/episode-cuts.js'
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
-import { chosenNzbBlocked, sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
+import { chosenNzbBlocked, inseparableReason, sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
 import type {
   DiskSpaceCheck,
   DownloadPreflight,
@@ -275,8 +269,9 @@ function resolveRows(
     if (selection.whole_release && !wholeReleaseOf(result, release)) throw new HttpError(409, RELEASE_CHANGED)
     if (selection.whole_release && bulk && release.episode_selection?.scope)
       throw new HttpError(400, 'Choose Download whole release in release details.')
-    if (!selection.whole_release && requiresWholeRelease(release)) {
-      blocks.add(selection, 'invalid', { reason: sendRouteSentence('inseparable') })
+    const inseparable = selection.whole_release ? null : inseparableReason(result, release)
+    if (inseparable) {
+      blocks.add(selection, 'invalid', { reason: sendRouteSentence(inseparable) })
       continue
     }
     if (bulk) {
@@ -301,12 +296,17 @@ function resolveRows(
       continue
     }
     const { usenet } = sendRouteRules.send(result, release)
+    const { refused } = usenet
     if (protocol === 'usenet' && usenet.reason === 'sabnzbd_missing') {
       blocks.add(selection, 'usenet_unconfigured')
       continue
     }
-    if (protocol === 'usenet' && !selection.whole_release && usenet.refused) {
-      blocks.add(selection, usenet.refused)
+    if (
+      protocol === 'usenet' &&
+      !selection.whole_release &&
+      (refused === 'split_season' || refused === 'episode_selection')
+    ) {
+      blocks.add(selection, refused)
       continue
     }
     const nzbBlocked = selection.nzb ? chosenNzbBlocked(protocol) : null

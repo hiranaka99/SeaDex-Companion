@@ -450,6 +450,7 @@ const USENET_ONLY_BLOCKS: Record<UsenetReason, string> = {
   no_usenet_source: 'Usenet unavailable',
   episode_order: 'Unavailable',
   inseparable: 'Unavailable',
+  inseparable_not_whole: 'Unavailable',
   torrent_only_mode: 'Unavailable',
 }
 
