@@ -7341,6 +7341,16 @@ try {
   ]
   await refreshDownloadProgress()
   await wait(cancelButtonShown)
+  for (const width of [390, 320]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true })
+    await pause(200)
+    await capture(`cancel-downloads-mobile-${width}`)
+    const [scan, cancel] = await evaluate<{ top: number; width: number; height: number }[]>(
+      `[...document.querySelectorAll('.library-actions > button')].map(button => { const { top, width, height } = button.getBoundingClientRect(); return { top, width, height } })`,
+    )
+    assert.equal(cancel?.top, scan?.top, `Cancel downloads stays beside Scan library at ${width}px`)
+    assert.deepEqual([cancel?.width, cancel?.height], [44, 44], `Cancel downloads is a 44px square at ${width}px`)
+  }
   await click('Cancel downloads')
   await wait(`document.querySelector('dialog[open]')?.textContent.includes('VeryLongUnbroken')`)
   assert.ok(

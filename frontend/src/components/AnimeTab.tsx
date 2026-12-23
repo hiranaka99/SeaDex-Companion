@@ -540,7 +540,7 @@ function AnimeTab({
             {hasCancelable && (
               <button
                 type="button"
-                className="library-cancel-downloads touch-target inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-muted transition-colors hover:bg-bad/10 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50"
+                className="library-cancel-downloads touch-target inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-muted transition-colors hover:bg-bad/10 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50 max-[600px]:border max-[600px]:border-line max-[600px]:not-hover:bg-panel"
                 title="Review and cancel downloads that have not finished"
                 onClick={() => bulkSession.open('cancel', snapshot)}
                 {...preloadOnIntent(BulkCancelDialog.preload)}

@@ -1377,11 +1377,11 @@ details[open] > summary .disclosure-chevron {
   }
   .library-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
   }
   .library-actions > button {
-    flex: 1 1 7em;
+    flex: 1 1 auto;
     min-width: 0;
     padding-inline: 6px;
     overflow-wrap: normal;
@@ -1390,7 +1390,8 @@ details[open] > summary .disclosure-chevron {
     min-width: 0;
   }
   .library-actions > .library-cancel-downloads {
-    flex: 0 0 44px;
+    flex: none;
+    width: 44px;
     padding-inline: 0;
   }
   .connection-status:not([role]) {
