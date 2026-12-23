@@ -114,6 +114,11 @@ interface PendingCommand {
 
 const browserPath = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 if (!existsSync(browserPath)) throw new Error('Set BROWSER_PATH to a Chromium browser executable to run these checks')
+const PARTS = ['1/4', '2/4', '3/4', '4/4']
+const chosenPart = process.argv[2]
+if (chosenPart !== undefined && !PARTS.includes(chosenPart))
+  throw new Error(`"${chosenPart}" is not a part of these checks: choose one of ${PARTS.join(', ')}`)
+const runsPart = (part: number) => chosenPart === undefined || chosenPart === PARTS[part - 1]
 const profile = mkdtempSync(join(tmpdir(), 'seadex-browser-'))
 const root = resolve('static')
 const appVersion = `v${JSON.parse(readFileSync('frontend/package.json', 'utf8')).version.replace(/\.0$/, '')}`
@@ -1398,6 +1403,7 @@ const pastedText = async () => {
   return evaluate<string>(`(() => { const field = document.activeElement; field.remove(); return field.value })()`)
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
+const asked = (path: string) => apiRequests.filter(request => request.path === path)
 const pollStatusNow = async () => {
   const before = statusRequests
   await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
@@ -1626,10 +1632,11 @@ try {
   const navigation = await send<{ errorText?: string }>('Page.navigate', { url: base })
   if (navigation.errorText) throw new Error(navigation.errorText)
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-  if (!process.env.UI_REVIEW_ONLY) {
-    await wait(
-      `document.querySelector('h1')?.textContent === 'Anime library' && document.body.textContent.includes('Unmatched anime')`,
-    )
+  await wait(
+    `document.querySelector('h1')?.textContent === 'Anime library' && document.body.textContent.includes('Unmatched anime')`,
+  )
+
+  if (runsPart(1)) {
     assert.ok(
       await evaluate(
         `[...document.querySelectorAll(${JSON.stringify(`[title="SeaDex Companion ${appVersion}"]`)})].some(element => element.textContent.trim() === ${JSON.stringify(appVersion)})`,
@@ -1768,7 +1775,6 @@ try {
         ],
       },
     ]
-    const asked = (path: string) => apiRequests.filter(request => request.path === path)
     for (const held of ['status', 'results'] as const) {
       let answer!: () => void
       const gate = new Promise<void>(resolve => {
@@ -3057,7 +3063,9 @@ try {
         'PASS a hidden tab closes the event stream and asks nothing, and showing it resumes the stream and catches up',
       )
     }
+  }
 
+  if (runsPart(2)) {
     {
       eventStreamServed = true
       await reload()
@@ -5124,7 +5132,9 @@ try {
     await send('Page.navigate', { url: `${base}/#config` })
     await wait(`document.querySelector('input[name=sonarr_url]') && !document.querySelector('[id^="instance-"]')`)
     console.log('PASS instances are added and saved and webhook addresses copied on localhost and over plain HTTP')
+  }
 
+  if (runsPart(3)) {
     const configBeforeSaves = config
     const allSaved = `document.body.textContent.includes('All configuration changes saved')`
     const unsaved = `document.body.textContent.includes('Unsaved changes')`
@@ -6946,901 +6956,1000 @@ try {
     await reload(`location.hash='anime'`)
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     console.log('PASS optional first-run setup, source choice, test/save/scan sequence, and expert settings access')
-  }
 
-  {
-    const searchResults = anilistSearchResults
-    fixtureResults = Array.from({ length: 60 }, (_, index) => ({
-      ...example,
-      key: `Sonarr:art${index}:1`,
-      library_key: `Sonarr:art${index}`,
-      group_id: index + 1,
-      anilist_id: index + 1,
-      title: `Artwork title ${String(index).padStart(2, '0')}`,
-      image: `/fixture-art/poster-${index}.svg`,
-      banner: `/fixture-art/banner-${index}.svg`,
-      releases: [release('Example', 'd')],
-    }))
-    anilistSearchResults = [{ ...searchResults[0], cover: '/fixture-art/thumb-1.svg' }]
-    progressMode = 'absent'
-    revision++
-    const posters = `[...document.querySelectorAll('[aria-label="Library results"] .library-card-poster img')]`
-    const sized = (selector: string) =>
-      `[...document.querySelectorAll(${JSON.stringify(selector)})].every(img => Number(img.getAttribute('width')) > 0 && Number(img.getAttribute('height')) > 0 && img.decoding === 'async')`
-    for (const viewport of [
-      { width: 1440, height: 1000, mobile: false },
-      { width: 390, height: 844, mobile: true },
-    ]) {
-      await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1 })
-      titleArtRequests.length = 0
-      await evaluate(`location.hash = 'anime'`)
+    {
+      const searchResults = anilistSearchResults
+      fixtureResults = Array.from({ length: 60 }, (_, index) => ({
+        ...example,
+        key: `Sonarr:art${index}:1`,
+        library_key: `Sonarr:art${index}`,
+        group_id: index + 1,
+        anilist_id: index + 1,
+        title: `Artwork title ${String(index).padStart(2, '0')}`,
+        image: `/fixture-art/poster-${index}.svg`,
+        banner: `/fixture-art/banner-${index}.svg`,
+        releases: [release('Example', 'd')],
+      }))
+      anilistSearchResults = [{ ...searchResults[0], cover: '/fixture-art/thumb-1.svg' }]
+      progressMode = 'absent'
+      revision++
+      const posters = `[...document.querySelectorAll('[aria-label="Library results"] .library-card-poster img')]`
+      const sized = (selector: string) =>
+        `[...document.querySelectorAll(${JSON.stringify(selector)})].every(img => Number(img.getAttribute('width')) > 0 && Number(img.getAttribute('height')) > 0 && img.decoding === 'async')`
+      for (const viewport of [
+        { width: 1440, height: 1000, mobile: false },
+        { width: 390, height: 844, mobile: true },
+      ]) {
+        await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1 })
+        titleArtRequests.length = 0
+        await evaluate(`location.hash = 'anime'`)
+        await reload()
+        await wait(`${posters}.length === 60`)
+        await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
+        const onScreen = `${posters}.filter(img => img.getBoundingClientRect().top < innerHeight)`
+        await wait(`${onScreen}.length && ${onScreen}.every(img => img.complete)`)
+        const loading = await evaluate<{ top: number; loading: string; priority: string }[]>(
+          `${posters}.map(img => ({ top: img.getBoundingClientRect().top, loading: img.loading, priority: img.fetchPriority }))`,
+        )
+        for (const poster of loading.filter(poster => poster.top < viewport.height))
+          assert.deepEqual(
+            [poster.loading, poster.priority],
+            ['eager', 'high'],
+            `Posters on screen load first at ${viewport.width}px`,
+          )
+        const further = loading.filter(poster => poster.top > viewport.height * 2)
+        assert.ok(further.length, 'The page has posters further down')
+        for (const poster of further)
+          assert.deepEqual(
+            [poster.loading, poster.priority === 'high'],
+            ['lazy', false],
+            `Posters further down load lazily at ${viewport.width}px`,
+          )
+        assert.ok(
+          await evaluate(sized('.library-card-poster img')),
+          'Posters reserve their size and decode off the main thread',
+        )
+        assert.deepEqual(
+          titleArtRequests.filter(path => path.includes('/banner-')),
+          [],
+          `Card backdrops fetch no banners at ${viewport.width}px`,
+        )
+        assert.equal(
+          await evaluate(`document.querySelectorAll('.library-grid .art-backdrop img').length`),
+          60,
+          `Browse cards keep their blurred art at ${viewport.width}px`,
+        )
+        await capture(`library-artwork-${viewport.width}`)
+        await click('Compare')
+        await wait(`document.querySelector('.library-comparison .art-backdrop img')`)
+        await click('Browse')
+        await wait(`${posters}.length === 60`)
+      }
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: 1440,
+        height: 1000,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
       await reload()
       await wait(`${posters}.length === 60`)
-      await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
-      const onScreen = `${posters}.filter(img => img.getBoundingClientRect().top < innerHeight)`
-      await wait(`${onScreen}.length && ${onScreen}.every(img => img.complete)`)
-      const loading = await evaluate<{ top: number; loading: string; priority: string }[]>(
-        `${posters}.map(img => ({ top: img.getBoundingClientRect().top, loading: img.loading, priority: img.fetchPriority }))`,
+      await click('Details')
+      await wait(`document.querySelector('dialog[open] .anime-details-banner')`)
+      assert.match(
+        await evaluate<string>(`document.querySelector('dialog[open] .anime-details-banner').style.backgroundImage`),
+        /\/fixture-art\/banner-0\.svg/,
+        'Release details still shows the banner',
       )
-      for (const poster of loading.filter(poster => poster.top < viewport.height))
-        assert.deepEqual(
-          [poster.loading, poster.priority],
-          ['eager', 'high'],
-          `Posters on screen load first at ${viewport.width}px`,
-        )
-      const further = loading.filter(poster => poster.top > viewport.height * 2)
-      assert.ok(further.length, 'The page has posters further down')
-      for (const poster of further)
-        assert.deepEqual(
-          [poster.loading, poster.priority === 'high'],
-          ['lazy', false],
-          `Posters further down load lazily at ${viewport.width}px`,
-        )
-      assert.ok(
-        await evaluate(sized('.library-card-poster img')),
-        'Posters reserve their size and decode off the main thread',
-      )
-      assert.deepEqual(
-        titleArtRequests.filter(path => path.includes('/banner-')),
-        [],
-        `Card backdrops fetch no banners at ${viewport.width}px`,
-      )
-      assert.equal(
-        await evaluate(`document.querySelectorAll('.library-grid .art-backdrop img').length`),
-        60,
-        `Browse cards keep their blurred art at ${viewport.width}px`,
-      )
-      await capture(`library-artwork-${viewport.width}`)
-      await click('Compare')
-      await wait(`document.querySelector('.library-comparison .art-backdrop img')`)
-      await click('Browse')
-      await wait(`${posters}.length === 60`)
+      assert.ok(await evaluate(sized('dialog[open] .anime-details-cover')), 'The details cover reserves its size')
+      await click('Correct match')
+      await wait(`document.querySelectorAll('dialog[open]').length === 2`)
+      const thumbnail = `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-pressed] img')`
+      await wait(thumbnail)
+      assert.equal(await evaluate(`${thumbnail}.getAttribute('src')`), '/fixture-art/thumb-1.svg')
+      assert.ok(await evaluate(sized('dialog[open] button[aria-pressed] img')), 'Search thumbnails reserve their size')
+      await key('Escape')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog[open]')`)
+      anilistSearchResults = searchResults
+      console.log('PASS library posters load first, card backdrops skip banners, and artwork reserves its size')
     }
-    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-    await reload()
-    await wait(`${posters}.length === 60`)
-    await click('Details')
-    await wait(`document.querySelector('dialog[open] .anime-details-banner')`)
-    assert.match(
-      await evaluate<string>(`document.querySelector('dialog[open] .anime-details-banner').style.backgroundImage`),
-      /\/fixture-art\/banner-0\.svg/,
-      'Release details still shows the banner',
-    )
-    assert.ok(await evaluate(sized('dialog[open] .anime-details-cover')), 'The details cover reserves its size')
-    await click('Correct match')
-    await wait(`document.querySelectorAll('dialog[open]').length === 2`)
-    const thumbnail = `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[aria-pressed] img')`
-    await wait(thumbnail)
-    assert.equal(await evaluate(`${thumbnail}.getAttribute('src')`), '/fixture-art/thumb-1.svg')
-    assert.ok(await evaluate(sized('dialog[open] button[aria-pressed] img')), 'Search thumbnails reserve their size')
-    await key('Escape')
-    await key('Escape')
-    await wait(`!document.querySelector('dialog[open]')`)
-    anilistSearchResults = searchResults
-    console.log('PASS library posters load first, card backdrops skip banners, and artwork reserves its size')
   }
 
-  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-  fixtureResults = Array.from({ length: 1000 }, (_, index) => ({
-    ...example,
-    key: `Sonarr:${index}:1`,
-    library_key: `Sonarr:item${index}`,
-    group_id: index + 1,
-    anilist_id: index + 1,
-    title: `Collection title ${String(index).padStart(4, '0')}`,
-    releases: [release('Example', 'd')],
-  }))
-  const historyTarget = fixtureResults[999]
-  fixtureHistory = [
-    {
-      id: 'scan-pages',
-      run_at: '2026-10-02 12:00:00',
-      trigger: 'manual',
-      counts: { upgrade: 1 },
-      changes: [
-        {
-          key: 'older-key',
-          title: historyTarget.title,
-          arr: historyTarget.arr,
-          season: historyTarget.season ?? 0,
-          type: 'upgrade',
-          from: 'best',
-          to: 'upgrade',
-          best_group: null,
-        },
-      ],
-    },
-  ]
-  progressMode = 'absent'
-  revision++
-  await reload(`localStorage.setItem('seadex-library-view', 'table'); location.hash = 'anime'`)
-  await wait(`document.querySelector('[aria-label="Library page"]')`)
-  assert.equal(
-    await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
-    60,
-    'Large collections have bounded mounted cards',
-  )
-  assert.ok(
-    await evaluate(
-      `!document.querySelector('[aria-label="Library results"] table') && document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse'`,
-    ),
-    'An old table preference still opens the card library',
-  )
-  await click('Next')
-  await wait(`document.querySelector('[aria-label="Library page"]').value === '1'`)
-  assert.ok(
-    await evaluate(
-      `document.querySelector('[aria-label="Library results"]').textContent.includes('Collection title 0060')`,
-    ),
-  )
-  await click('Upgrade plan')
-  await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Collection title 0999')`)
-  assert.ok(
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=checkbox]').length >= 1000`),
-    'Bulk review still includes the full collection',
-  )
-  await click('Browse')
-  await click('Compare')
-  await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0060'`)
-  await click('Scan history')
-  await wait(`document.body?.textContent.includes('Collection title 0999')`)
-  await click('Collection title 0999')
-  await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0999'`)
-  await wait(`document.querySelector('.season-comparison .details-season') && !document.querySelector('dialog[open]')`)
-  assert.equal(
-    await evaluate(`document.querySelector('[aria-label="Library page"]').value`),
-    '16',
-    'History fallback lookup opens an off-page title',
-  )
-  await click('Browse')
-  for (const query of ['  oLD group  ', 'eXample', 's01']) {
-    await fill('input[type=search]', query)
-    await wait(`document.querySelector('[aria-label="Library page"]')?.value === '0'`)
+  if (runsPart(4)) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+    fixtureResults = Array.from({ length: 1000 }, (_, index) => ({
+      ...example,
+      key: `Sonarr:${index}:1`,
+      library_key: `Sonarr:item${index}`,
+      group_id: index + 1,
+      anilist_id: index + 1,
+      title: `Collection title ${String(index).padStart(4, '0')}`,
+      releases: [release('Example', 'd')],
+    }))
+    const historyTarget = fixtureResults[999]
+    fixtureHistory = [
+      {
+        id: 'scan-pages',
+        run_at: '2026-10-02 12:00:00',
+        trigger: 'manual',
+        counts: { upgrade: 1 },
+        changes: [
+          {
+            key: 'older-key',
+            title: historyTarget.title,
+            arr: historyTarget.arr,
+            season: historyTarget.season ?? 0,
+            type: 'upgrade',
+            from: 'best',
+            to: 'upgrade',
+            best_group: null,
+          },
+        ],
+      },
+    ]
+    progressMode = 'absent'
+    revision++
+    await reload(`localStorage.setItem('seadex-library-view', 'table'); location.hash = 'anime'`)
+    await wait(`document.querySelector('[aria-label="Library page"]')`)
     assert.equal(
       await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
       60,
-      'Search retains ownership, release-group, and season terms: ' + query,
+      'Large collections have bounded mounted cards',
     )
     assert.ok(
       await evaluate(
-        `document.querySelector('[aria-label="Library pages"]').textContent.includes((1000).toLocaleString())`,
+        `!document.querySelector('[aria-label="Library results"] table') && document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse'`,
       ),
-      'Metadata search spans the whole collection',
+      'An old table preference still opens the card library',
     )
-  }
-  await fill('input[type=search]', '0999')
-  await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
-  assert.ok(
-    await evaluate(`!document.querySelector('[aria-label="Library pages"]')`),
-    'Search spans all pages and resets pagination',
-  )
-  await click('Clear filters')
-  await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
-  await click('Next')
-  await wait(`document.querySelector('[aria-label="Library page"]').value === '1'`)
-  assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`), 60)
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop=0`)
-  await pause(200)
-  const mobileFirstCard = await evaluate<number>(
-    `document.querySelector('[aria-label="Library results"] article').getBoundingClientRect().top`,
-  )
-  assert.ok(mobileFirstCard < 460, 'Mobile chrome leaves useful room for the first card: ' + mobileFirstCard)
-  assert.ok(
-    await evaluate(
-      `[...document.querySelectorAll('.library-actions > button, .library-view-toggle button, .library-toolbar button')].filter(button => button.getClientRects().length).every(button => button.getBoundingClientRect().height >= 44)`,
-    ),
-    'Primary mobile actions and filters have 44px targets',
-  )
-  await capture('priorities-mobile-library')
-  await click('Compare')
-  await wait(`document.querySelector('.comparison-select')?.getClientRects().length`)
-  await select(
-    '.comparison-select',
-    await evaluate<string>(`document.querySelector('.comparison-select').options[1].value`),
-  )
-  await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0061'`)
-  await click('Browse')
-  console.log('PASS bounded library pages, full-library search/bulk scope, and off-page history fallback navigation')
-  fixtureResults = null
-  fixtureHistory = null
-  fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)
-  revision++
-  await reload(`location.hash = 'log'`)
-  await wait(`document.querySelector('pre')?.textContent.includes('Log entry 99')`)
-  await evaluate(`document.querySelector('.log-scrollbar').scrollTop = 0`)
-  await wait(
-    `document.querySelector('button[aria-pressed]') && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest')?.getAttribute('aria-pressed') === 'false'`,
-  )
-  fixtureLogs.push('2026-10-02 12:00:01 [INFO] New log entry')
-  await wait(`document.querySelector('pre')?.textContent.includes('New log entry')`)
-  assert.equal(
-    await evaluate(`document.querySelector('.log-scrollbar').scrollTop`),
-    0,
-    'New output preserves the reader position',
-  )
-  assert.equal(
-    await evaluate(`document.querySelector('section.log-view [role="status"].tabular-nums')?.textContent`),
-    '1 new',
-    'A paused reader is told how much output arrived',
-  )
-  await click('Follow latest')
-  await wait(`document.querySelector('.log-scrollbar').scrollTop > 0`)
-  fixtureLogs.shift()
-  fixtureLogs.push('2026-10-02 12:00:02 [INFO] Rolling log entry')
-  await wait(`document.querySelector('pre')?.textContent.includes('Rolling log entry')`)
-  assert.ok(
-    await evaluate(
-      `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 })()`,
-    ),
-    'Following works when the capped line count stays unchanged',
-  )
-  fixtureLogs = Array.from({ length: 500 }, (_, index) => `2026-10-02 12:00:03 [INFO] Log entry ${index}`)
-  await wait(`document.querySelectorAll('.log-entry').length === 500`)
-  assert.deepEqual(
-    await evaluate(
-      `(async () => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'e'); input.dispatchEvent(new Event('input', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); return [Boolean(document.querySelector('section.log-view button[aria-label="Clear search"]')), document.querySelectorAll('.log-output mark').length] })()`,
-    ),
-    [true, 0],
-    'Typing a short query echoes at once without rendering every highlight on the keystroke',
-  )
-  await wait(`document.querySelectorAll('.log-output mark').length === 500`)
-  await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
-  await wait(`!document.querySelector('.log-output mark')`)
-  fixtureLogs = fixtureLogs.slice(3).concat(['A', 'B', 'C'].map(name => `2026-10-02 12:00:04 [INFO] Log entry ${name}`))
-  await wait(`document.querySelector('pre')?.textContent.includes('Log entry C')`)
-  await pause(250)
-  assert.ok(
-    await evaluate(
-      `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
-    ),
-    'Following a long log stays pinned to the newest line',
-  )
-  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true })
-  await pause(250)
-  assert.ok(
-    await evaluate(
-      `(() => { const box=document.querySelector('.log-scrollbar').getBoundingClientRect(); const nav=document.querySelector('[aria-label="Mobile navigation"]').getBoundingClientRect(); return box.height > 60 && box.bottom < nav.top })()`,
-    ),
-    'Landscape log has a usable scroll region above navigation',
-  )
-  await capture('follow-up-landscape-log')
-  fixtureLogs = [
-    '2026-10-02 12:00:00 [INFO] Scan started',
-    '2026-10-02 12:00:01 [ERROR] qBittorrent login failed',
-    '  at async login (client.mjs:88:14)',
-    '2026-10-03 09:15:00 [WARNING] Nyaa rate limit approaching',
-  ]
-  revision++
-  await reload()
-  await wait(`document.querySelectorAll('.log-entry').length === 3`)
-  assert.equal(
-    await evaluate(`document.querySelectorAll('.log-date').length`),
-    2,
-    'A date divider marks each new day in the window',
-  )
-  assert.equal(
-    await evaluate(`document.querySelector('.log-time').textContent`),
-    '12:00:00',
-    'Rows show the time; the date stays in the divider',
-  )
-  const levelButton = (label: string) =>
-    `[...document.querySelectorAll('section.log-view [role="group"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`
-  assert.ok(
-    await evaluate(
-      `(() => { const row = document.querySelector('.log-entry[data-level="error"]'); const info = document.querySelector('.log-entry[data-level="info"]'); return row.textContent.includes('async login') && getComputedStyle(row.querySelector('.log-level')).color !== getComputedStyle(info.querySelector('.log-level')).color && getComputedStyle(row).backgroundColor !== getComputedStyle(info).backgroundColor })()`,
-    ),
-    'Errors are visually distinct and keep their stack frames',
-  )
-  assert.equal(
-    await evaluate(`${levelButton('Warnings & errors')}.textContent`),
-    'Warnings & errors2',
-    'Level filters show how many entries they hold',
-  )
-  await evaluate(`${levelButton('Errors')}.click()`)
-  await wait(`document.querySelectorAll('.log-entry').length === 1`)
-  await evaluate(`${levelButton('All')}.click()`)
-  await evaluate(
-    `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'ASYNC LOGIN'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
-  )
-  await wait(
-    `document.querySelectorAll('.log-entry').length === 1 && document.querySelector('.log-output mark')?.textContent === 'async login'`,
-  )
-  await evaluate(
-    `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'nothing like this'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
-  )
-  await wait(
-    `document.body.textContent.includes('No entries match') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Clear search')`,
-  )
-  assert.ok(
-    await evaluate(`[...document.querySelectorAll('section.log-view header button')].every(button => button.disabled)`),
-    'Copy and Download are disabled when nothing is shown',
-  )
-  await click('Clear search')
-  await wait(`document.querySelectorAll('.log-entry').length === 3`)
-  assert.ok(
-    await evaluate(
-      `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollWidth <= box.clientWidth + 1 })()`,
-    ),
-    'Log rows fit the narrow viewport',
-  )
-  console.log('PASS log severity styling, level counts, search, and recovery from empty results')
-
-  const logRequests = () => apiRequests.filter(request => request.path === '/api/logs')
-  await evaluate(`${levelButton('Warnings & errors')}.click()`)
-  await evaluate(
-    `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'qbittorrent'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
-  )
-  await wait(`document.querySelectorAll('.log-entry').length === 1`)
-  await evaluate(`location.hash = 'anime'`)
-  await wait(`document.querySelector('[aria-label="Library results"]')?.getClientRects().length`)
-  const logReadsWhileAway = logRequests().length
-  await pause(3500)
-  assert.equal(logRequests().length, logReadsWhileAway, 'The log does not poll while another page is open')
-  await evaluate(
-    `(() => { window.__logSkeleton = false; window.__logSkeletonWatch = new MutationObserver(() => { if (document.querySelector('.log-view .skeleton')) window.__logSkeleton = true }); window.__logSkeletonWatch.observe(document.body, { subtree: true, childList: true }) })()`,
-  )
-  await evaluate(`location.hash = 'log'`)
-  await wait(`document.querySelector('section.log-view')?.getClientRects().length`)
-  for (let attempt = 0; attempt < 100 && logRequests().length === logReadsWhileAway; attempt++) await pause(20)
-  assert.ok(logRequests().length > logReadsWhileAway, 'Returning to the log reads new lines at once')
-  await pause(250)
-  assert.equal(
-    await evaluate(`(() => { window.__logSkeletonWatch.disconnect(); return window.__logSkeleton })()`),
-    false,
-    'Returning to the log shows the loaded lines, not a loading skeleton',
-  )
-  assert.equal(
-    await evaluate(`${levelButton('Warnings & errors')}.getAttribute('aria-pressed')`),
-    'true',
-    'The level filter survives the page switch',
-  )
-  assert.equal(
-    await evaluate(`document.querySelector('input[name="log-search"]').value`),
-    'qbittorrent',
-    'The search survives the page switch',
-  )
-  assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 1, 'The filtered lines stay shown')
-  const answeredLogReads = () => logRequests().filter(request => request.answered).length
-  const settled = answeredLogReads()
-  for (let attempt = 0; attempt < 250 && answeredLogReads() === settled; attempt++) await pause(20)
-  // The fixture marks a read answered once it has sent the reply, before the page has taken it. Shown while that read
-  // is still on its way, a tab that was never hidden has nothing to catch up on and waits for the next tick, so give
-  // the page a moment to take the answer and set its next poll first.
-  await pause(250)
-  const afterTick = logRequests().length
-  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
-  for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
-  assert.ok(logRequests().length > afterTick, 'Showing the browser tab again reads new log lines at once')
-  const progressBeforeHidden = progressMode
-  const statusBeforeHidden = statusOverrides
-  progressMode = 'downloading'
-  statusOverrides = { running: true, message: 'Scanning library' }
-  await refreshDownloadProgress()
-  await pollStatusNow()
-  await setPageHidden(true)
-  await pause(500)
-  const hiddenFrom = apiRequests.length
-  await pause(3500)
-  assert.deepEqual(
-    apiRequests.slice(hiddenFrom).map(request => request.path),
-    [],
-    'A hidden tab makes no request while a scan runs, a download moves and the log is open',
-  )
-  await setPageHidden(false)
-  const caughtUp = () => new Set(apiRequests.slice(hiddenFrom).map(request => request.path))
-  for (
-    let attempt = 0;
-    attempt < 25 && !['/api/status', '/api/logs', '/api/downloads'].every(path => caughtUp().has(path));
-    attempt++
-  )
-    await pause(20)
-  assert.deepEqual(
-    ['/api/status', '/api/logs', '/api/downloads'].filter(path => !caughtUp().has(path)),
-    [],
-    'Showing the tab again reads the status, the log and the download progress at once',
-  )
-  progressMode = progressBeforeHidden
-  statusOverrides = statusBeforeHidden
-  await pollStatusNow()
-  await refreshDownloadProgress()
-  console.log('PASS a hidden tab makes no request and catches up at once when shown')
-  await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
-  await evaluate(`${levelButton('All')}.click()`)
-  await wait(`document.querySelectorAll('.log-entry').length === 3`)
-  console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
-
-  {
-    const logFooter = `document.querySelector('section.log-view .log-meta')?.textContent ?? ''`
-    eventStreamServed = true
+    await click('Next')
+    await wait(`document.querySelector('[aria-label="Library page"]').value === '1'`)
+    assert.ok(
+      await evaluate(
+        `document.querySelector('[aria-label="Library results"]').textContent.includes('Collection title 0060')`,
+      ),
+    )
+    await click('Upgrade plan')
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Collection title 0999')`)
+    assert.ok(
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=checkbox]').length >= 1000`),
+      'Bulk review still includes the full collection',
+    )
+    await click('Browse')
+    await click('Compare')
+    await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0060'`)
+    await click('Scan history')
+    await wait(`document.body?.textContent.includes('Collection title 0999')`)
+    await click('Collection title 0999')
+    await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0999'`)
+    await wait(
+      `document.querySelector('.season-comparison .details-season') && !document.querySelector('dialog[open]')`,
+    )
+    assert.equal(
+      await evaluate(`document.querySelector('[aria-label="Library page"]').value`),
+      '16',
+      'History fallback lookup opens an off-page title',
+    )
+    await click('Browse')
+    for (const query of ['  oLD group  ', 'eXample', 's01']) {
+      await fill('input[type=search]', query)
+      await wait(`document.querySelector('[aria-label="Library page"]')?.value === '0'`)
+      assert.equal(
+        await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`),
+        60,
+        'Search retains ownership, release-group, and season terms: ' + query,
+      )
+      assert.ok(
+        await evaluate(
+          `document.querySelector('[aria-label="Library pages"]').textContent.includes((1000).toLocaleString())`,
+        ),
+        'Metadata search spans the whole collection',
+      )
+    }
+    await fill('input[type=search]', '0999')
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 1`)
+    assert.ok(
+      await evaluate(`!document.querySelector('[aria-label="Library pages"]')`),
+      'Search spans all pages and resets pagination',
+    )
+    await click('Clear filters')
+    await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
+    await click('Next')
+    await wait(`document.querySelector('[aria-label="Library page"]').value === '1'`)
+    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`), 60)
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop=0`)
+    await pause(200)
+    const mobileFirstCard = await evaluate<number>(
+      `document.querySelector('[aria-label="Library results"] article').getBoundingClientRect().top`,
+    )
+    assert.ok(mobileFirstCard < 460, 'Mobile chrome leaves useful room for the first card: ' + mobileFirstCard)
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('.library-actions > button, .library-view-toggle button, .library-toolbar button')].filter(button => button.getClientRects().length).every(button => button.getBoundingClientRect().height >= 44)`,
+      ),
+      'Primary mobile actions and filters have 44px targets',
+    )
+    await capture('priorities-mobile-library')
+    await click('Compare')
+    await wait(`document.querySelector('.comparison-select')?.getClientRects().length`)
+    await select(
+      '.comparison-select',
+      await evaluate<string>(`document.querySelector('.comparison-select').options[1].value`),
+    )
+    await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0061'`)
+    await click('Browse')
+    console.log('PASS bounded library pages, full-library search/bulk scope, and off-page history fallback navigation')
+    fixtureResults = null
+    fixtureHistory = null
+    fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)
+    revision++
+    await reload(`location.hash = 'log'`)
+    await wait(`document.querySelector('pre')?.textContent.includes('Log entry 99')`)
+    await evaluate(`document.querySelector('.log-scrollbar').scrollTop = 0`)
+    await wait(
+      `document.querySelector('button[aria-pressed]') && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest')?.getAttribute('aria-pressed') === 'false'`,
+    )
+    fixtureLogs.push('2026-10-02 12:00:01 [INFO] New log entry')
+    await wait(`document.querySelector('pre')?.textContent.includes('New log entry')`)
+    assert.equal(
+      await evaluate(`document.querySelector('.log-scrollbar').scrollTop`),
+      0,
+      'New output preserves the reader position',
+    )
+    assert.equal(
+      await evaluate(`document.querySelector('section.log-view [role="status"].tabular-nums')?.textContent`),
+      '1 new',
+      'A paused reader is told how much output arrived',
+    )
+    await click('Follow latest')
+    await wait(`document.querySelector('.log-scrollbar').scrollTop > 0`)
+    fixtureLogs.shift()
+    fixtureLogs.push('2026-10-02 12:00:02 [INFO] Rolling log entry')
+    await wait(`document.querySelector('pre')?.textContent.includes('Rolling log entry')`)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 })()`,
+      ),
+      'Following works when the capped line count stays unchanged',
+    )
+    fixtureLogs = Array.from({ length: 500 }, (_, index) => `2026-10-02 12:00:03 [INFO] Log entry ${index}`)
+    await wait(`document.querySelectorAll('.log-entry').length === 500`)
+    assert.deepEqual(
+      await evaluate(
+        `(async () => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'e'); input.dispatchEvent(new Event('input', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); return [Boolean(document.querySelector('section.log-view button[aria-label="Clear search"]')), document.querySelectorAll('.log-output mark').length] })()`,
+      ),
+      [true, 0],
+      'Typing a short query echoes at once without rendering every highlight on the keystroke',
+    )
+    await wait(`document.querySelectorAll('.log-output mark').length === 500`)
+    await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
+    await wait(`!document.querySelector('.log-output mark')`)
+    fixtureLogs = fixtureLogs
+      .slice(3)
+      .concat(['A', 'B', 'C'].map(name => `2026-10-02 12:00:04 [INFO] Log entry ${name}`))
+    await wait(`document.querySelector('pre')?.textContent.includes('Log entry C')`)
+    await pause(250)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
+      ),
+      'Following a long log stays pinned to the newest line',
+    )
+    await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true })
+    await pause(250)
+    assert.ok(
+      await evaluate(
+        `(() => { const box=document.querySelector('.log-scrollbar').getBoundingClientRect(); const nav=document.querySelector('[aria-label="Mobile navigation"]').getBoundingClientRect(); return box.height > 60 && box.bottom < nav.top })()`,
+      ),
+      'Landscape log has a usable scroll region above navigation',
+    )
+    await capture('follow-up-landscape-log')
+    fixtureLogs = [
+      '2026-10-02 12:00:00 [INFO] Scan started',
+      '2026-10-02 12:00:01 [ERROR] qBittorrent login failed',
+      '  at async login (client.mjs:88:14)',
+      '2026-10-03 09:15:00 [WARNING] Nyaa rate limit approaching',
+    ]
+    revision++
     await reload()
     await wait(`document.querySelectorAll('.log-entry').length === 3`)
-    for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
-    assert.equal(logEventStreams.size, 1, 'The open Log page asks the event stream for log lines')
-    await wait(`(${logFooter}).includes('updated live')`)
-    await pause(300)
-    const readsBefore = logRequests().length
-    writeLogLine('2026-10-03 09:16:00 [INFO] Streamed log entry')
-    await wait(`document.querySelector('pre')?.textContent.includes('Streamed log entry')`)
-    assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 4, 'The line is added once')
+    assert.equal(
+      await evaluate(`document.querySelectorAll('.log-date').length`),
+      2,
+      'A date divider marks each new day in the window',
+    )
+    assert.equal(
+      await evaluate(`document.querySelector('.log-time').textContent`),
+      '12:00:00',
+      'Rows show the time; the date stays in the divider',
+    )
+    const levelButton = (label: string) =>
+      `[...document.querySelectorAll('section.log-view [role="group"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`
+    assert.ok(
+      await evaluate(
+        `(() => { const row = document.querySelector('.log-entry[data-level="error"]'); const info = document.querySelector('.log-entry[data-level="info"]'); return row.textContent.includes('async login') && getComputedStyle(row.querySelector('.log-level')).color !== getComputedStyle(info.querySelector('.log-level')).color && getComputedStyle(row).backgroundColor !== getComputedStyle(info).backgroundColor })()`,
+      ),
+      'Errors are visually distinct and keep their stack frames',
+    )
+    assert.equal(
+      await evaluate(`${levelButton('Warnings & errors')}.textContent`),
+      'Warnings & errors2',
+      'Level filters show how many entries they hold',
+    )
+    await evaluate(`${levelButton('Errors')}.click()`)
+    await wait(`document.querySelectorAll('.log-entry').length === 1`)
+    await evaluate(`${levelButton('All')}.click()`)
+    await evaluate(
+      `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'ASYNC LOGIN'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+    )
+    await wait(
+      `document.querySelectorAll('.log-entry').length === 1 && document.querySelector('.log-output mark')?.textContent === 'async login'`,
+    )
+    await evaluate(
+      `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'nothing like this'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+    )
+    await wait(
+      `document.body.textContent.includes('No entries match') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Clear search')`,
+    )
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('section.log-view header button')].every(button => button.disabled)`,
+      ),
+      'Copy and Download are disabled when nothing is shown',
+    )
+    await click('Clear search')
+    await wait(`document.querySelectorAll('.log-entry').length === 3`)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollWidth <= box.clientWidth + 1 })()`,
+      ),
+      'Log rows fit the narrow viewport',
+    )
+    console.log('PASS log severity styling, level counts, search, and recovery from empty results')
+
+    const logRequests = () => apiRequests.filter(request => request.path === '/api/logs')
+    await evaluate(`${levelButton('Warnings & errors')}.click()`)
+    await evaluate(
+      `(() => { const input = document.querySelector('input[name="log-search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'qbittorrent'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+    )
+    await wait(`document.querySelectorAll('.log-entry').length === 1`)
+    await evaluate(`location.hash = 'anime'`)
+    await wait(`document.querySelector('[aria-label="Library results"]')?.getClientRects().length`)
+    const logReadsWhileAway = logRequests().length
     await pause(3500)
-    assert.equal(logRequests().length, readsBefore, 'While the event stream is connected the log polls nothing')
-    assert.ok(!(await evaluate<string>(logFooter)).includes('refreshed every 3s'))
-
-    await evaluate(`location.hash = 'anime'`)
-    for (let attempt = 0; attempt < 100 && logEventStreams.size; attempt++) await pause(50)
-    assert.equal(logEventStreams.size, 0, 'With no Log page open, the stream asks for no log lines')
-    assert.equal(eventStreams.size, 1, 'and stays open for the status')
+    assert.equal(logRequests().length, logReadsWhileAway, 'The log does not poll while another page is open')
+    await evaluate(
+      `(() => { window.__logSkeleton = false; window.__logSkeletonWatch = new MutationObserver(() => { if (document.querySelector('.log-view .skeleton')) window.__logSkeleton = true }); window.__logSkeletonWatch.observe(document.body, { subtree: true, childList: true }) })()`,
+    )
     await evaluate(`location.hash = 'log'`)
-    for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
-
-    eventStreamServed = false
-    endEventStreams()
-    fixtureLogs.push('2026-10-03 09:17:00 [INFO] Polled log entry')
-    await wait(`document.querySelector('pre')?.textContent.includes('Polled log entry')`)
-    await wait(`(${logFooter}).includes('refreshed every 3s')`)
-    assert.ok(logRequests().length > readsBefore, 'A dropped event stream resumes log polling')
-    console.log(
-      'PASS a new log line arrives over the event stream with no log polls, and polling resumes when it drops',
+    await wait(`document.querySelector('section.log-view')?.getClientRects().length`)
+    for (let attempt = 0; attempt < 100 && logRequests().length === logReadsWhileAway; attempt++) await pause(20)
+    assert.ok(logRequests().length > logReadsWhileAway, 'Returning to the log reads new lines at once')
+    await pause(250)
+    assert.equal(
+      await evaluate(`(() => { window.__logSkeletonWatch.disconnect(); return window.__logSkeleton })()`),
+      false,
+      'Returning to the log shows the loaded lines, not a loading skeleton',
     )
-  }
-  await evaluate(`location.hash = 'config'`)
-  await wait(`document.querySelector('input[name=sonarr_url]')`)
-  await capture('follow-up-landscape-config')
-  console.log('PASS paused/resumed log following, capped log rollover, and short-height log layout')
-
-  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
-  await evaluate(`location.hash = 'anime'`)
-  await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
-  cancelableDownloads = [
-    cancelableFor(
-      {
-        title: '取消対象の長いアニメ名'.repeat(3),
-        season: 1,
-        release_group: 'VeryLongUnbrokenReleaseGroupName'.repeat(5),
-      },
-      0,
-    ),
-  ]
-  await refreshDownloadProgress()
-  await wait(cancelButtonShown)
-  for (const width of [390, 320]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true })
-    await pause(200)
-    await capture(`cancel-downloads-mobile-${width}`)
-    const [scan, cancel] = await evaluate<{ top: number; width: number; height: number }[]>(
-      `[...document.querySelectorAll('.library-actions > button')].map(button => { const { top, width, height } = button.getBoundingClientRect(); return { top, width, height } })`,
+    assert.equal(
+      await evaluate(`${levelButton('Warnings & errors')}.getAttribute('aria-pressed')`),
+      'true',
+      'The level filter survives the page switch',
     )
-    assert.equal(cancel?.top, scan?.top, `Cancel downloads stays beside Scan library at ${width}px`)
-    assert.deepEqual([cancel?.width, cancel?.height], [44, 44], `Cancel downloads is a 44px square at ${width}px`)
-  }
-  await click('Cancel downloads')
-  await wait(`document.querySelector('dialog[open]')?.textContent.includes('VeryLongUnbroken')`)
-  assert.ok(
-    await evaluate(
-      `(() => { const body=document.querySelector('dialog[open] .app-scrollbar'); return body.scrollWidth <= body.clientWidth + 1 })()`,
-    ),
-    'Cancellation metadata wraps without inner horizontal scrolling',
-  )
-  assert.ok(
-    await evaluate(
-      `![...document.querySelectorAll('dialog[open] label')].find(label=>label.textContent.includes('Also delete')).querySelector('input').checked`,
-    ),
-    'Bulk cancellation continues to preserve files by default',
-  )
-  await capture('follow-up-mobile-bulk-cancel')
-  await key('Escape')
-  await click('Source & sort')
-  await evaluate(
-    `(() => { const source=document.querySelector('select[aria-label="Source"]'); source.value='Sonarr'; source.dispatchEvent(new Event('change',{bubbles:true})) })()`,
-  )
-  await evaluate(
-    `[...document.querySelectorAll('button')].find(button=>button.textContent.includes('Source & sort')).click()`,
-  )
-  assert.ok(
-    await evaluate(`document.querySelector('[aria-label="Active library filters"]').textContent.includes('Sonarr')`),
-    'Collapsed filters retain visible source state',
-  )
-  await click('Clear filters')
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  await evaluate(`document.documentElement.style.fontSize='32px'`)
-  await pause(250)
-  assert.ok(
-    await evaluate(`document.documentElement.scrollWidth <= innerWidth`),
-    'Enlarged text does not overflow the document',
-  )
-  assert.equal(
-    await evaluate(`getComputedStyle(document.querySelector('.library-toolbar')).position`),
-    'relative',
-    'Tall library controls scroll away when enlarged chrome limits the reading area',
-  )
-  assert.ok(
-    await evaluate(
-      `(() => { const actions=document.querySelector('.library-actions'); return actions.scrollWidth <= actions.clientWidth + 1 })()`,
-    ),
-    'Enlarged primary actions do not create implicit overflowing grid columns',
-  )
-  assert.ok(
-    await evaluate(
-      `(() => { const nav=document.querySelector('[aria-label="Mobile navigation"]'); const labels=[...nav.querySelectorAll('button')].map(button=>button.getBoundingClientRect()); return labels.every((label,index)=>!index || label.left >= labels[index-1].right-1) })()`,
-    ),
-    'Enlarged navigation labels do not collide',
-  )
-  assert.ok(
-    await evaluate(
-      `[...document.querySelectorAll('[aria-label="Mobile navigation"] button')].every(button=>button.scrollWidth<=button.clientWidth+1)`,
-    ),
-    'Navigation hit areas contain the enlarged labels',
-  )
-  await capture('follow-up-mobile-enlarged-text')
-  await evaluate(`document.querySelector('article').scrollIntoView({block:'center'})`)
-  await capture('follow-up-mobile-enlarged-card')
-  assert.ok(
-    await evaluate(`[...document.querySelectorAll('article')].every(card=>card.scrollWidth<=card.clientWidth+1)`),
-    'Enlarged card metadata and controls stay within their card',
-  )
-  await evaluate(
-    `(() => { const card=[...document.querySelectorAll('article')].find(card=>card.textContent.includes(${JSON.stringify(example.title)})); const button=[...card.querySelectorAll('button')].find(button=>button.textContent.trim()==='Details'); button.focus(); button.click() })()`,
-  )
-  await wait(`document.querySelector('.release-identity')`)
-  assert.ok(
-    await evaluate(
-      `[...document.querySelectorAll('.release-identity')].every(row=>row.scrollWidth<=row.clientWidth+1)`,
-    ),
-    'Release identities remain readable with enlarged text',
-  )
-  await evaluate(`document.querySelector('.release-row').scrollIntoView({block:'center'})`)
-  await capture('follow-up-mobile-enlarged-details')
-  await key('Escape')
-  await wait(`!document.querySelector('dialog[open]')`)
-  await evaluate(`location.hash='config'`)
-  await wait(`document.querySelector('input[name=sonarr_url]')`)
-  await capture('follow-up-mobile-enlarged-config')
-  assert.ok(
-    await evaluate(`document.documentElement.scrollWidth<=innerWidth`),
-    'Configuration fits the enlarged-text viewport',
-  )
-  await evaluate(`document.documentElement.style.fontSize=''`)
-  statusOverrides = {
-    error:
-      'Sonarr request failed: ' +
-      'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
-  }
-  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-  await reload(`location.hash='config'`)
-  await wait(`document.querySelector('.sidebar-status details')`)
-  assert.ok(
-    await evaluate(`!document.querySelector('.sidebar-status details').open`),
-    'Full diagnostics start collapsed',
-  )
-  await evaluate(`document.querySelector('.sidebar-status summary').click()`)
-  await pause(100)
-  assert.ok(
-    await evaluate(
-      `(() => { const details=document.querySelector('.sidebar-status .operation-diagnostics'); return details.clientHeight <= innerHeight*.3+1 && details.textContent.includes('Sonarr request failed') })()`,
-    ),
-    'Expanded diagnostics are bounded inside the sidebar',
-  )
-  await capture('follow-up-expanded-diagnostics')
-  assert.ok(
-    await evaluate(
-      `(() => { const box=document.querySelector('.sidebar-status').getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight })()`,
-    ),
-    'The sidebar keeps scan status visible without scrolling',
-  )
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  statusOverrides = {}
-  fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
-  await reload(`location.hash='anime'`)
-  await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
-  console.log(
-    'PASS long cancellation metadata, file-preserving defaults, visible filter state, enlarged navigation, and bounded recovery diagnostics',
-  )
+    assert.equal(
+      await evaluate(`document.querySelector('input[name="log-search"]').value`),
+      'qbittorrent',
+      'The search survives the page switch',
+    )
+    assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 1, 'The filtered lines stay shown')
+    const answeredLogReads = () => logRequests().filter(request => request.answered).length
+    const settled = answeredLogReads()
+    for (let attempt = 0; attempt < 250 && answeredLogReads() === settled; attempt++) await pause(20)
+    // The fixture marks a read answered once it has sent the reply, before the page has taken it. Shown while that read
+    // is still on its way, a tab that was never hidden has nothing to catch up on and waits for the next tick, so give
+    // the page a moment to take the answer and set its next poll first.
+    await pause(250)
+    const afterTick = logRequests().length
+    await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+    for (let attempt = 0; attempt < 50 && logRequests().length === afterTick; attempt++) await pause(20)
+    assert.ok(logRequests().length > afterTick, 'Showing the browser tab again reads new log lines at once')
+    const progressBeforeHidden = progressMode
+    const statusBeforeHidden = statusOverrides
+    progressMode = 'downloading'
+    statusOverrides = { running: true, message: 'Scanning library' }
+    await refreshDownloadProgress()
+    await pollStatusNow()
+    await setPageHidden(true)
+    await pause(500)
+    const hiddenFrom = apiRequests.length
+    await pause(3500)
+    assert.deepEqual(
+      apiRequests.slice(hiddenFrom).map(request => request.path),
+      [],
+      'A hidden tab makes no request while a scan runs, a download moves and the log is open',
+    )
+    await setPageHidden(false)
+    const caughtUp = () => new Set(apiRequests.slice(hiddenFrom).map(request => request.path))
+    for (
+      let attempt = 0;
+      attempt < 25 && !['/api/status', '/api/logs', '/api/downloads'].every(path => caughtUp().has(path));
+      attempt++
+    )
+      await pause(20)
+    assert.deepEqual(
+      ['/api/status', '/api/logs', '/api/downloads'].filter(path => !caughtUp().has(path)),
+      [],
+      'Showing the tab again reads the status, the log and the download progress at once',
+    )
+    progressMode = progressBeforeHidden
+    statusOverrides = statusBeforeHidden
+    await pollStatusNow()
+    await refreshDownloadProgress()
+    console.log('PASS a hidden tab makes no request and catches up at once when shown')
+    await evaluate(`document.querySelector('section.log-view button[aria-label="Clear search"]').click()`)
+    await evaluate(`${levelButton('All')}.click()`)
+    await wait(`document.querySelectorAll('.log-entry').length === 3`)
+    console.log('PASS the log keeps its lines and filters across page switches and catches up when shown again')
 
-  const longGroup = 'A release group with a long name and 日本語 characters'
-  example.title = 'Example anime with a longer collection title'
-  example.releases = [
-    { ...release(longGroup, 'd'), part: 'Cour 1', dual_audio: true, tags: ['HEVC', 'BD'], ownership: 'named' },
-    { ...release(longGroup + ' second cour', 'e'), part: 'Cour 2', dual_audio: true, tags: ['HEVC', 'BD'] },
-    { ...release('Another public option', 'f'), part: 'Cour 2' },
-  ]
-  Object.assign(
-    example,
-    seasonResult({
-      ...example,
-      have: [longGroup],
-      precise_part_ownership: true,
-      parts: [
-        { key: 'Cour 1', settled: true, holders: [longGroup] },
-        { key: 'Cour 2', holders: [] },
-      ],
-    }),
-  )
-  progressMode = 'absent'
-  await reload(`location.hash = 'anime'`)
-  await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)
-  const uiEvidence: Record<string, unknown>[] = [
-    { width: 390, route: 'paginated-library', firstCardTop: mobileFirstCard },
-  ]
-  fixtureHistory = readableHistory()
-  for (const [width, height] of [
-    [1440, 1000],
-    [900, 900],
-    [390, 844],
-    [320, 700],
-  ]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 901 })
-    for (const route of ['anime', 'history', 'config', 'log']) {
-      await evaluate(`location.hash = ${JSON.stringify(route)}`)
-      await pause(350)
-      assert.ok(await evaluate(`document.documentElement.scrollWidth <= ${width}`), `${route} fits ${width}px viewport`)
-      await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
-      await capture(`review-${width}-${route}`)
-      if (route === 'history') {
-        await wait(`document.body.textContent.includes('Torrent updated')`)
-        await evaluate(
-          `[...document.querySelectorAll('article [data-history-row]')].find(row => row.textContent.includes('To LOVE-Ru')).scrollIntoView({ block: 'start' })`,
-        )
-        assert.ok(
-          await evaluate(
-            `(() => { const rows = [...document.querySelectorAll('article [data-history-row]')]; return rows.length === 6 && rows.every(row => row.scrollWidth <= row.clientWidth + 1) && !rows.some(row => row.textContent.includes('Upgrade available → Upgrade available')) })()`,
-          ),
-          'History details and long names remain readable without clipping',
-        )
-        await capture(`review-${width}-history-changes`)
-      }
-      if (route === 'config') {
-        const geometry = await evaluate<{
-          paneBottom: number
-          saveTop: number
-          saveBottom: number
-          navTop: number | null
-        }>(
-          `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav?.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
-        )
-        assert.ok(geometry.saveTop >= geometry.paneBottom, 'Save controls never overlay the scrolling configuration')
-        if (geometry.navTop !== null)
-          assert.ok(geometry.saveBottom < geometry.navTop, 'Save controls clear mobile navigation')
-        uiEvidence.push({ width, route, geometry })
-        await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 100000`)
-        await capture(`review-${width}-config-end`)
-      }
+    {
+      const logFooter = `document.querySelector('section.log-view .log-meta')?.textContent ?? ''`
+      eventStreamServed = true
+      await reload()
+      await wait(`document.querySelectorAll('.log-entry').length === 3`)
+      for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
+      assert.equal(logEventStreams.size, 1, 'The open Log page asks the event stream for log lines')
+      await wait(`(${logFooter}).includes('updated live')`)
+      await pause(300)
+      const readsBefore = logRequests().length
+      writeLogLine('2026-10-03 09:16:00 [INFO] Streamed log entry')
+      await wait(`document.querySelector('pre')?.textContent.includes('Streamed log entry')`)
+      assert.equal(await evaluate(`document.querySelectorAll('.log-entry').length`), 4, 'The line is added once')
+      await pause(3500)
+      assert.equal(logRequests().length, readsBefore, 'While the event stream is connected the log polls nothing')
+      assert.ok(!(await evaluate<string>(logFooter)).includes('refreshed every 3s'))
+
+      await evaluate(`location.hash = 'anime'`)
+      for (let attempt = 0; attempt < 100 && logEventStreams.size; attempt++) await pause(50)
+      assert.equal(logEventStreams.size, 0, 'With no Log page open, the stream asks for no log lines')
+      assert.equal(eventStreams.size, 1, 'and stays open for the status')
+      await evaluate(`location.hash = 'log'`)
+      for (let attempt = 0; attempt < 100 && !logEventStreams.size; attempt++) await pause(50)
+
+      eventStreamServed = false
+      endEventStreams()
+      fixtureLogs.push('2026-10-03 09:17:00 [INFO] Polled log entry')
+      await wait(`document.querySelector('pre')?.textContent.includes('Polled log entry')`)
+      await wait(`(${logFooter}).includes('refreshed every 3s')`)
+      assert.ok(logRequests().length > readsBefore, 'A dropped event stream resumes log polling')
+      console.log(
+        'PASS a new log line arrives over the event stream with no log polls, and polling resumes when it drops',
+      )
     }
+    await evaluate(`location.hash = 'config'`)
+    await wait(`document.querySelector('input[name=sonarr_url]')`)
+    await capture('follow-up-landscape-config')
+    console.log('PASS paused/resumed log following, capped log rollover, and short-height log layout')
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
     await evaluate(`location.hash = 'anime'`)
-    await pause(200)
-    await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
-    const badgeSelector = '.library-card-seasons .season-badge[title*="Cour 1"]'
+    await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
+    cancelableDownloads = [
+      cancelableFor(
+        {
+          title: '取消対象の長いアニメ名'.repeat(3),
+          season: 1,
+          release_group: 'VeryLongUnbrokenReleaseGroupName'.repeat(5),
+        },
+        0,
+      ),
+    ]
+    await refreshDownloadProgress()
+    await wait(cancelButtonShown)
+    for (const width of [390, 320]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true })
+      await pause(200)
+      await capture(`cancel-downloads-mobile-${width}`)
+      const [scan, cancel] = await evaluate<{ top: number; width: number; height: number }[]>(
+        `[...document.querySelectorAll('.library-actions > button')].map(button => { const { top, width, height } = button.getBoundingClientRect(); return { top, width, height } })`,
+      )
+      assert.equal(cancel?.top, scan?.top, `Cancel downloads stays beside Scan library at ${width}px`)
+      assert.deepEqual([cancel?.width, cancel?.height], [44, 44], `Cancel downloads is a 44px square at ${width}px`)
+    }
+    await click('Cancel downloads')
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('VeryLongUnbroken')`)
     assert.ok(
       await evaluate(
-        `(() => { const badge = document.querySelector(${JSON.stringify(badgeSelector)}); return badge && badge.tagName === 'BUTTON' && badge.type === 'button' && !!badge.querySelector('.season-badge-glyphs[aria-hidden="true"] svg') && badge.textContent.includes('Cour 1') && badge.textContent.includes('Cour 2') })()`,
+        `(() => { const body=document.querySelector('dialog[open] .app-scrollbar'); return body.scrollWidth <= body.clientWidth + 1 })()`,
       ),
-      'Season pills retain accessible cour statuses, carry decorative status glyphs, and are buttons',
+      'Cancellation metadata wraps without inner horizontal scrolling',
     )
-    await evaluate(`document.querySelector(${JSON.stringify(badgeSelector)}).click()`)
-    await wait(`document.querySelector('.anime-details-panel') && document.activeElement?.id?.includes('-season-')`)
-    assert.ok(
-      await evaluate(`document.activeElement.closest('.anime-details-body') !== null`),
-      'A season pill opens Details focused on that season',
-    )
-    await evaluate(`document.querySelector('button[aria-label="Close details"]').click()`)
-    await wait(`!document.querySelector('.anime-details-panel')`)
     assert.ok(
       await evaluate(
-        `!document.querySelector('.season-status-popover, .season-badge[popovertarget]') && !document.querySelector('[popover]:popover-open')`,
+        `![...document.querySelectorAll('dialog[open] label')].find(label=>label.textContent.includes('Also delete')).querySelector('input').checked`,
       ),
-      'Season pills do not open a popover',
+      'Bulk cancellation continues to preserve files by default',
     )
-    await capture(`review-${width}-season-pills`)
+    await capture('follow-up-mobile-bulk-cancel')
+    await key('Escape')
+    await click('Source & sort')
     await evaluate(
-      `(() => { const card = [...document.querySelectorAll('article')].find(card => card.textContent.includes(${JSON.stringify(example.title)})); [...card.querySelectorAll('button')].find(button => button.textContent.trim() === 'Details').click() })()`,
+      `(() => { const source=document.querySelector('select[aria-label="Source"]'); source.value='Sonarr'; source.dispatchEvent(new Event('change',{bubbles:true})) })()`,
+    )
+    await evaluate(
+      `[...document.querySelectorAll('button')].find(button=>button.textContent.includes('Source & sort')).click()`,
+    )
+    assert.ok(
+      await evaluate(`document.querySelector('[aria-label="Active library filters"]').textContent.includes('Sonarr')`),
+      'Collapsed filters retain visible source state',
+    )
+    await click('Clear filters')
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await evaluate(`document.documentElement.style.fontSize='32px'`)
+    await pause(250)
+    assert.ok(
+      await evaluate(`document.documentElement.scrollWidth <= innerWidth`),
+      'Enlarged text does not overflow the document',
+    )
+    assert.equal(
+      await evaluate(`getComputedStyle(document.querySelector('.library-toolbar')).position`),
+      'relative',
+      'Tall library controls scroll away when enlarged chrome limits the reading area',
+    )
+    assert.ok(
+      await evaluate(
+        `(() => { const actions=document.querySelector('.library-actions'); return actions.scrollWidth <= actions.clientWidth + 1 })()`,
+      ),
+      'Enlarged primary actions do not create implicit overflowing grid columns',
+    )
+    assert.ok(
+      await evaluate(
+        `(() => { const nav=document.querySelector('[aria-label="Mobile navigation"]'); const labels=[...nav.querySelectorAll('button')].map(button=>button.getBoundingClientRect()); return labels.every((label,index)=>!index || label.left >= labels[index-1].right-1) })()`,
+      ),
+      'Enlarged navigation labels do not collide',
+    )
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('[aria-label="Mobile navigation"] button')].every(button=>button.scrollWidth<=button.clientWidth+1)`,
+      ),
+      'Navigation hit areas contain the enlarged labels',
+    )
+    await capture('follow-up-mobile-enlarged-text')
+    await evaluate(`document.querySelector('article').scrollIntoView({block:'center'})`)
+    await capture('follow-up-mobile-enlarged-card')
+    assert.ok(
+      await evaluate(`[...document.querySelectorAll('article')].every(card=>card.scrollWidth<=card.clientWidth+1)`),
+      'Enlarged card metadata and controls stay within their card',
+    )
+    await evaluate(
+      `(() => { const card=[...document.querySelectorAll('article')].find(card=>card.textContent.includes(${JSON.stringify(example.title)})); const button=[...card.querySelectorAll('button')].find(button=>button.textContent.trim()==='Details'); button.focus(); button.click() })()`,
     )
     await wait(`document.querySelector('.release-identity')`)
-    await evaluate(
-      `document.querySelectorAll('.details-season-disclosure').forEach(details => { details.open = true })`,
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('.release-identity')].every(row=>row.scrollWidth<=row.clientWidth+1)`,
+      ),
+      'Release identities remain readable with enlarged text',
     )
-    await wait(
-      `[...document.querySelectorAll('.details-season-disclosure')].every(details => details.querySelector('.details-season-content'))`,
+    await evaluate(`document.querySelector('.release-row').scrollIntoView({block:'center'})`)
+    await capture('follow-up-mobile-enlarged-details')
+    await key('Escape')
+    await wait(`!document.querySelector('dialog[open]')`)
+    await evaluate(`location.hash='config'`)
+    await wait(`document.querySelector('input[name=sonarr_url]')`)
+    await capture('follow-up-mobile-enlarged-config')
+    assert.ok(
+      await evaluate(`document.documentElement.scrollWidth<=innerWidth`),
+      'Configuration fits the enlarged-text viewport',
     )
-    await evaluate(`document.querySelectorAll('.details-cour').forEach(details => { details.open = true })`)
-    await wait(
-      `[...document.querySelectorAll('.details-cour')].every(details => details.querySelector('.details-cour-content'))`,
-    )
-    const releaseGeometry = await evaluate<
-      { width: number; scrollWidth: number; groupWidth: number; groupScrollWidth: number; tagWidths: number[] }[]
-    >(
-      `(() => { const identities = [...document.querySelectorAll('.release-identity')]; return identities.map(identity => ({ width: identity.clientWidth, scrollWidth: identity.scrollWidth, groupWidth: identity.querySelector('span').clientWidth, groupScrollWidth: identity.querySelector('span').scrollWidth, tagWidths: [...identity.querySelectorAll('.release-tag')].map(tag => tag.getBoundingClientRect().width) })) })()`,
-    )
-    for (const row of releaseGeometry) {
-      assert.ok(row.width > 0 && row.scrollWidth <= row.width + 1, 'Release identity is not clipped')
-      assert.ok(row.groupScrollWidth <= row.groupWidth + 1, 'Release group remains fully readable')
-      assert.ok(
-        row.tagWidths.every(width => width > 24),
-        'Release tags retain readable width',
-      )
+    await evaluate(`document.documentElement.style.fontSize=''`)
+    statusOverrides = {
+      error:
+        'Sonarr request failed: ' +
+        'A library path could not be reached. Check the integration URL and API key. '.repeat(10),
     }
-    uiEvidence.push({ width, route: 'release-details', releaseGeometry })
-    await capture(`review-${width}-details`)
-    await evaluate(`document.querySelector('.release-row').scrollIntoView({ block: 'center' })`)
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await reload(`location.hash='config'`)
+    await wait(`document.querySelector('.sidebar-status details')`)
+    assert.ok(
+      await evaluate(`!document.querySelector('.sidebar-status details').open`),
+      'Full diagnostics start collapsed',
+    )
+    await evaluate(`document.querySelector('.sidebar-status summary').click()`)
+    await pause(100)
     assert.ok(
       await evaluate(
-        `(() => { const button=document.querySelector('dialog[open] button[aria-label="Close details"]'); const box=button.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && box.height >= 44 })()`,
+        `(() => { const details=document.querySelector('.sidebar-status .operation-diagnostics'); return details.clientHeight <= innerHeight*.3+1 && details.textContent.includes('Sonarr request failed') })()`,
       ),
-      'Details retain a visible, reachable close control after scrolling',
+      'Expanded diagnostics are bounded inside the sidebar',
     )
-    await capture(`review-${width}-details-releases`)
-    await click('Correct match')
-    await wait(`document.querySelectorAll('dialog[open]').length === 2`)
-    assert.ok(
-      await evaluate(`document.querySelector('dialog[open] label input[placeholder="Anime title"]').labels.length > 0`),
-      'Mapping search has a persistent label',
-    )
-    await key('Tab')
-    assert.ok(await evaluate(`[...document.querySelectorAll('dialog[open]')].at(-1).contains(document.activeElement)`))
-    await capture(`review-${width}-mapping`)
-    await key('Escape')
-    await key('Escape')
-    await click('Upgrade plan')
-    await wait(`document.querySelector('.upgrade-plan input[type=checkbox]')`)
-    await click('Add all upgrades')
-    await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Checking…')`)
-    await capture(`review-${width}-bulk`)
-    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await capture(`review-${width}-bulk-expanded`)
-    await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded=true]').click()`)
-    await wait(`!document.querySelector('.upgrade-plan input[type=radio]')`)
-    await click('Browse')
-  }
-  console.log(
-    'PASS responsive configuration clearance, long release identities, season pill buttons, and nested mapping at 320/390/900/1440px',
-  )
-  anilistSearchResults = [200, 201].map(id => ({
-    id,
-    title: `Example anime Season 2${id === 201 ? ' Part 2' : ''}`,
-    romaji: null,
-    year: 2026,
-    format: 'ONA',
-    episodes: 6,
-    cover: null,
-  }))
-  progressMode = 'absent'
-  for (const width of [320, 1440]) {
-    fixtureResults = [
-      { ...example, status: 'best' },
-      {
-        ...example,
-        key: 'Sonarr:1:2:missing',
-        season: 2,
-        anilist_id: null,
-        status: 'missing',
-        match_status: 'unmatched',
-        best_group: null,
-        releases: [],
-      },
-    ]
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 900 })
-    await reload(`location.hash = 'anime'`)
-    await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
-    await click('Details')
-    await wait(`document.querySelector('button[aria-label="Correct Season 2 match"]')`)
-    await evaluate(`document.querySelector('button[aria-label="Correct Season 2 match"]').click()`)
-    await wait(
-      `document.querySelector('#mapping-title')?.textContent === 'Correct Season 2 match' &&
-        document.querySelector('#mapping-title').closest('dialog').querySelectorAll('button[aria-pressed="false"]').length === 2`,
-    )
-    assert.ok(
-      await evaluate(`document.querySelector('input[placeholder="Anime title"]').value.endsWith(' Season 2')`),
-      'Search starts with the affected season',
-    )
-    assert.ok(await evaluate(`document.querySelectorAll('dialog[open]').length === 2`))
+    await capture('follow-up-expanded-diagnostics')
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('dialog[open]')].at(-1).textContent.includes('Season 2 of Example anime')`,
+        `(() => { const box=document.querySelector('.sidebar-status').getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight })()`,
       ),
+      'The sidebar keeps scan status visible without scrolling',
     )
-    for (const id of [200, 201])
-      await evaluate(
-        `(() => { const dialog = [...document.querySelectorAll('dialog[open]')].at(-1); [...dialog.querySelectorAll('button[aria-pressed]')].find(button => button.textContent.includes('AniList #${id}')).click() })()`,
-      )
-    await evaluate(`document.querySelector('button[aria-label="Move AniList 201 earlier"]').click()`)
-    assert.ok(
-      await evaluate(
-        `[...document.querySelectorAll('[aria-label="Selected AniList entries"] li')][0].textContent.includes('Part 2')`,
-      ),
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    statusOverrides = {}
+    fixtureLogs = ['2026-10-02 12:00:00 [INFO] First log entry']
+    await reload(`location.hash='anime'`)
+    await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
+    console.log(
+      'PASS long cancellation metadata, file-preserving defaults, visible filter state, enlarged navigation, and bounded recovery diagnostics',
     )
-    await evaluate(`document.querySelector('button[aria-label="Move AniList 200 earlier"]').click()`)
-    assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), 'Season mapping fits the viewport')
-    assert.ok(
-      await evaluate(
-        `(() => { const dialog = [...document.querySelectorAll('dialog[open]')].at(-1); return dialog.scrollWidth <= dialog.clientWidth + 1 })()`,
-      ),
-      'Season mapping dialog has no horizontal overflow',
-    )
-    await capture(`season-mapping-${width}`)
-    const beforeSave = scanRequests.length
-    if (width === 320) {
-      mappingFailure = true
-      await click('Save and rescan')
-      await wait(`document.querySelector('[role="alert"]')?.textContent.includes('Fixture match save failed')`)
-      assert.equal(scanRequests.length, beforeSave, 'A failed save cannot start a scan')
-      assert.equal(
-        await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`),
-        2,
-        'A failed save preserves selections',
-      )
-      mappingFailure = false
-    }
-    await click('Save and rescan')
-    await wait(`document.querySelectorAll('dialog[open]').length === 1`)
-    assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: [200, 201] })
-    assert.ok(scanRequests.length > beforeSave, 'Saving a season mapping starts a scan')
-    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Saving a match rescans only that title')
-    await key('Escape')
 
-    fixtureResults[1] = {
-      ...fixtureResults[1],
-      anilist_id: 200,
-      match_status: 'matched',
-      season_mapping_override: true,
-      parts: [
-        partRecord({ key: 'Cour 1', anilistId: 200, outcome: 'not_listed' }),
-        partRecord({ key: 'Cour 2', anilistId: 201, outcome: 'not_listed' }),
-      ],
-    }
-    await reload()
-    await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
-    await click('Details')
-    await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
-    await evaluate(
-      `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+    const longGroup = 'A release group with a long name and 日本語 characters'
+    example.title = 'Example anime with a longer collection title'
+    example.releases = [
+      { ...release(longGroup, 'd'), part: 'Cour 1', dual_audio: true, tags: ['HEVC', 'BD'], ownership: 'named' },
+      { ...release(longGroup + ' second cour', 'e'), part: 'Cour 2', dual_audio: true, tags: ['HEVC', 'BD'] },
+      { ...release('Another public option', 'f'), part: 'Cour 2' },
+    ]
+    Object.assign(
+      example,
+      seasonResult({
+        ...example,
+        have: [longGroup],
+        precise_part_ownership: true,
+        parts: [
+          { key: 'Cour 1', settled: true, holders: [longGroup] },
+          { key: 'Cour 2', holders: [] },
+        ],
+      }),
     )
-    await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
-    assert.ok(await evaluate(`document.querySelector('a[aria-label^="Season 2 on AniList"]').href.endsWith('/200')`))
-    await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
-    await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
-    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`), 2)
-    const beforeRestore = scanRequests.length
-    await click('Use automatic match')
-    await wait(`document.querySelectorAll('dialog[open]').length === 1`)
-    assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: null })
-    assert.equal(scanRequests.length, beforeRestore + 1, 'Restoring automatic matching starts a scan')
-    assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Restoring a match rescans only that title')
-    await key('Escape')
-  }
-  console.log('PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px')
-  {
-    const bulkBefore = bulkState
+    progressMode = 'absent'
+    await reload(`location.hash = 'anime'`)
+    await wait(`document.body.textContent.includes(${JSON.stringify(example.title)})`)
+    const uiEvidence: Record<string, unknown>[] = [
+      { width: 390, route: 'paginated-library', firstCardTop: mobileFirstCard },
+    ]
+    fixtureHistory = readableHistory()
+    for (const [width, height] of [
+      [1440, 1000],
+      [900, 900],
+      [390, 844],
+      [320, 700],
+    ]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 901 })
+      for (const route of ['anime', 'history', 'config', 'log']) {
+        await evaluate(`location.hash = ${JSON.stringify(route)}`)
+        await pause(350)
+        assert.ok(
+          await evaluate(`document.documentElement.scrollWidth <= ${width}`),
+          `${route} fits ${width}px viewport`,
+        )
+        await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
+        await capture(`review-${width}-${route}`)
+        if (route === 'history') {
+          await wait(`document.body.textContent.includes('Torrent updated')`)
+          await evaluate(
+            `[...document.querySelectorAll('article [data-history-row]')].find(row => row.textContent.includes('To LOVE-Ru')).scrollIntoView({ block: 'start' })`,
+          )
+          assert.ok(
+            await evaluate(
+              `(() => { const rows = [...document.querySelectorAll('article [data-history-row]')]; return rows.length === 6 && rows.every(row => row.scrollWidth <= row.clientWidth + 1) && !rows.some(row => row.textContent.includes('Upgrade available → Upgrade available')) })()`,
+            ),
+            'History details and long names remain readable without clipping',
+          )
+          await capture(`review-${width}-history-changes`)
+        }
+        if (route === 'config') {
+          const geometry = await evaluate<{
+            paneBottom: number
+            saveTop: number
+            saveBottom: number
+            navTop: number | null
+          }>(
+            `(() => { const pane = document.querySelector('main > .app-scrollbar').getBoundingClientRect(); const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save configuration').getBoundingClientRect(); const nav = document.querySelector('nav[aria-label="Mobile navigation"]'); return { paneBottom: pane.bottom, saveTop: save.top, saveBottom: save.bottom, navTop: nav?.getClientRects().length ? nav.getBoundingClientRect().top : null } })()`,
+          )
+          assert.ok(geometry.saveTop >= geometry.paneBottom, 'Save controls never overlay the scrolling configuration')
+          if (geometry.navTop !== null)
+            assert.ok(geometry.saveBottom < geometry.navTop, 'Save controls clear mobile navigation')
+          uiEvidence.push({ width, route, geometry })
+          await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 100000`)
+          await capture(`review-${width}-config-end`)
+        }
+      }
+      await evaluate(`location.hash = 'anime'`)
+      await pause(200)
+      await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
+      const badgeSelector = '.library-card-seasons .season-badge[title*="Cour 1"]'
+      assert.ok(
+        await evaluate(
+          `(() => { const badge = document.querySelector(${JSON.stringify(badgeSelector)}); return badge && badge.tagName === 'BUTTON' && badge.type === 'button' && !!badge.querySelector('.season-badge-glyphs[aria-hidden="true"] svg') && badge.textContent.includes('Cour 1') && badge.textContent.includes('Cour 2') })()`,
+        ),
+        'Season pills retain accessible cour statuses, carry decorative status glyphs, and are buttons',
+      )
+      await evaluate(`document.querySelector(${JSON.stringify(badgeSelector)}).click()`)
+      await wait(`document.querySelector('.anime-details-panel') && document.activeElement?.id?.includes('-season-')`)
+      assert.ok(
+        await evaluate(`document.activeElement.closest('.anime-details-body') !== null`),
+        'A season pill opens Details focused on that season',
+      )
+      await evaluate(`document.querySelector('button[aria-label="Close details"]').click()`)
+      await wait(`!document.querySelector('.anime-details-panel')`)
+      assert.ok(
+        await evaluate(
+          `!document.querySelector('.season-status-popover, .season-badge[popovertarget]') && !document.querySelector('[popover]:popover-open')`,
+        ),
+        'Season pills do not open a popover',
+      )
+      await capture(`review-${width}-season-pills`)
+      await evaluate(
+        `(() => { const card = [...document.querySelectorAll('article')].find(card => card.textContent.includes(${JSON.stringify(example.title)})); [...card.querySelectorAll('button')].find(button => button.textContent.trim() === 'Details').click() })()`,
+      )
+      await wait(`document.querySelector('.release-identity')`)
+      await evaluate(
+        `document.querySelectorAll('.details-season-disclosure').forEach(details => { details.open = true })`,
+      )
+      await wait(
+        `[...document.querySelectorAll('.details-season-disclosure')].every(details => details.querySelector('.details-season-content'))`,
+      )
+      await evaluate(`document.querySelectorAll('.details-cour').forEach(details => { details.open = true })`)
+      await wait(
+        `[...document.querySelectorAll('.details-cour')].every(details => details.querySelector('.details-cour-content'))`,
+      )
+      const releaseGeometry = await evaluate<
+        { width: number; scrollWidth: number; groupWidth: number; groupScrollWidth: number; tagWidths: number[] }[]
+      >(
+        `(() => { const identities = [...document.querySelectorAll('.release-identity')]; return identities.map(identity => ({ width: identity.clientWidth, scrollWidth: identity.scrollWidth, groupWidth: identity.querySelector('span').clientWidth, groupScrollWidth: identity.querySelector('span').scrollWidth, tagWidths: [...identity.querySelectorAll('.release-tag')].map(tag => tag.getBoundingClientRect().width) })) })()`,
+      )
+      for (const row of releaseGeometry) {
+        assert.ok(row.width > 0 && row.scrollWidth <= row.width + 1, 'Release identity is not clipped')
+        assert.ok(row.groupScrollWidth <= row.groupWidth + 1, 'Release group remains fully readable')
+        assert.ok(
+          row.tagWidths.every(width => width > 24),
+          'Release tags retain readable width',
+        )
+      }
+      uiEvidence.push({ width, route: 'release-details', releaseGeometry })
+      await capture(`review-${width}-details`)
+      await evaluate(`document.querySelector('.release-row').scrollIntoView({ block: 'center' })`)
+      assert.ok(
+        await evaluate(
+          `(() => { const button=document.querySelector('dialog[open] button[aria-label="Close details"]'); const box=button.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && box.height >= 44 })()`,
+        ),
+        'Details retain a visible, reachable close control after scrolling',
+      )
+      await capture(`review-${width}-details-releases`)
+      await click('Correct match')
+      await wait(`document.querySelectorAll('dialog[open]').length === 2`)
+      assert.ok(
+        await evaluate(
+          `document.querySelector('dialog[open] label input[placeholder="Anime title"]').labels.length > 0`,
+        ),
+        'Mapping search has a persistent label',
+      )
+      await key('Tab')
+      assert.ok(
+        await evaluate(`[...document.querySelectorAll('dialog[open]')].at(-1).contains(document.activeElement)`),
+      )
+      await capture(`review-${width}-mapping`)
+      await key('Escape')
+      await key('Escape')
+      await click('Upgrade plan')
+      await wait(`document.querySelector('.upgrade-plan input[type=checkbox]')`)
+      await click('Add all upgrades')
+      await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Checking…')`)
+      await capture(`review-${width}-bulk`)
+      await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
+      await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+      await capture(`review-${width}-bulk-expanded`)
+      await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded=true]').click()`)
+      await wait(`!document.querySelector('.upgrade-plan input[type=radio]')`)
+      await click('Browse')
+    }
+    console.log(
+      'PASS responsive configuration clearance, long release identities, season pill buttons, and nested mapping at 320/390/900/1440px',
+    )
+    anilistSearchResults = [200, 201].map(id => ({
+      id,
+      title: `Example anime Season 2${id === 201 ? ' Part 2' : ''}`,
+      romaji: null,
+      year: 2026,
+      format: 'ONA',
+      episodes: 6,
+      cover: null,
+    }))
+    progressMode = 'absent'
+    for (const width of [320, 1440]) {
+      fixtureResults = [
+        { ...example, status: 'best' },
+        {
+          ...example,
+          key: 'Sonarr:1:2:missing',
+          season: 2,
+          anilist_id: null,
+          status: 'missing',
+          match_status: 'unmatched',
+          best_group: null,
+          releases: [],
+        },
+      ]
+      await send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: width < 900,
+      })
+      await reload(`location.hash = 'anime'`)
+      await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
+      await click('Details')
+      await wait(`document.querySelector('button[aria-label="Correct Season 2 match"]')`)
+      await evaluate(`document.querySelector('button[aria-label="Correct Season 2 match"]').click()`)
+      await wait(
+        `document.querySelector('#mapping-title')?.textContent === 'Correct Season 2 match' &&
+          document.querySelector('#mapping-title').closest('dialog').querySelectorAll('button[aria-pressed="false"]').length === 2`,
+      )
+      assert.ok(
+        await evaluate(`document.querySelector('input[placeholder="Anime title"]').value.endsWith(' Season 2')`),
+        'Search starts with the affected season',
+      )
+      assert.ok(await evaluate(`document.querySelectorAll('dialog[open]').length === 2`))
+      assert.ok(
+        await evaluate(
+          `[...document.querySelectorAll('dialog[open]')].at(-1).textContent.includes('Season 2 of Example anime')`,
+        ),
+      )
+      for (const id of [200, 201])
+        await evaluate(
+          `(() => { const dialog = [...document.querySelectorAll('dialog[open]')].at(-1); [...dialog.querySelectorAll('button[aria-pressed]')].find(button => button.textContent.includes('AniList #${id}')).click() })()`,
+        )
+      await evaluate(`document.querySelector('button[aria-label="Move AniList 201 earlier"]').click()`)
+      assert.ok(
+        await evaluate(
+          `[...document.querySelectorAll('[aria-label="Selected AniList entries"] li')][0].textContent.includes('Part 2')`,
+        ),
+      )
+      await evaluate(`document.querySelector('button[aria-label="Move AniList 200 earlier"]').click()`)
+      assert.ok(
+        await evaluate(`document.documentElement.scrollWidth <= innerWidth`),
+        'Season mapping fits the viewport',
+      )
+      assert.ok(
+        await evaluate(
+          `(() => { const dialog = [...document.querySelectorAll('dialog[open]')].at(-1); return dialog.scrollWidth <= dialog.clientWidth + 1 })()`,
+        ),
+        'Season mapping dialog has no horizontal overflow',
+      )
+      await capture(`season-mapping-${width}`)
+      const beforeSave = scanRequests.length
+      if (width === 320) {
+        mappingFailure = true
+        await click('Save and rescan')
+        await wait(`document.querySelector('[role="alert"]')?.textContent.includes('Fixture match save failed')`)
+        assert.equal(scanRequests.length, beforeSave, 'A failed save cannot start a scan')
+        assert.equal(
+          await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`),
+          2,
+          'A failed save preserves selections',
+        )
+        mappingFailure = false
+      }
+      await click('Save and rescan')
+      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+      assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: [200, 201] })
+      assert.ok(scanRequests.length > beforeSave, 'Saving a season mapping starts a scan')
+      assert.deepEqual(scanRequests.at(-1), { library_key: 'Sonarr:item1' }, 'Saving a match rescans only that title')
+      await key('Escape')
+
+      fixtureResults[1] = {
+        ...fixtureResults[1],
+        anilist_id: 200,
+        match_status: 'matched',
+        season_mapping_override: true,
+        parts: [
+          partRecord({ key: 'Cour 1', anilistId: 200, outcome: 'not_listed' }),
+          partRecord({ key: 'Cour 2', anilistId: 201, outcome: 'not_listed' }),
+        ],
+      }
+      await reload()
+      await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
+      await click('Details')
+      await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
+      await evaluate(
+        `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+      )
+      await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
+      assert.ok(await evaluate(`document.querySelector('a[aria-label^="Season 2 on AniList"]').href.endsWith('/200')`))
+      await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
+      await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
+      assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Selected AniList entries"] li').length`), 2)
+      const beforeRestore = scanRequests.length
+      await click('Use automatic match')
+      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+      assert.deepEqual(mappingRequests.at(-1), { library_key: 'Sonarr:item1', season: 2, anilist_ids: null })
+      assert.equal(scanRequests.length, beforeRestore + 1, 'Restoring automatic matching starts a scan')
+      assert.deepEqual(
+        scanRequests.at(-1),
+        { library_key: 'Sonarr:item1' },
+        'Restoring a match rescans only that title',
+      )
+      await key('Escape')
+    }
+    console.log(
+      'PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px',
+    )
+    {
+      const bulkBefore = bulkState
+      bulkState = {
+        id: 'job-during-correction',
+        ok: true,
+        finished: false,
+        existing: [],
+        added: [],
+        failures: [],
+        pending: [
+          {
+            unit_id: 'pending-unit',
+            protocol: 'torrent',
+            source_hash: 'a'.repeat(40),
+            label: 'Example anime',
+            selections: [{ key: example.key, release: 1 }],
+          },
+        ],
+        targets: [{ key: example.key, release: 1 }],
+      }
+      await reload()
+      const bulkRunning = `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Downloads · In progress')`
+      await wait(bulkRunning)
+      await wait(`document.querySelector('article')?.textContent.includes('Example anime')`)
+      await click('Details')
+      await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
+      await evaluate(
+        `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+      )
+      const saveMatch = async (notice: string) => {
+        const saves = mappingRequests.length
+        await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
+        await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
+        await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
+        await click('Save and rescan')
+        await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+        await wait(`document.body.textContent.includes(${JSON.stringify(notice)})`)
+        assert.equal(mappingRequests.length, saves + 1, 'The match is saved')
+      }
+      const scans = scanRequests.length
+      await saveMatch('AniList match saved for Season 2; rescanning this title')
+      assert.deepEqual(
+        scanRequests.slice(scans),
+        [{ library_key: 'Sonarr:item1' }],
+        'A match corrected during a bulk download rescans its title',
+      )
+      assert.ok(await evaluate(bulkRunning), 'The bulk download goes on')
+
+      statusOverrides = { running: true, message: 'Scanning library' }
+      await pollStatusNow()
+      await wait(`document.body.textContent.includes('Scanning library')`)
+      await saveMatch('AniList match saved for Season 2; the new match shows after the next scan')
+      assert.equal(scanRequests.length, scans + 1, 'A match corrected while a scan runs starts no second scan')
+
+      statusOverrides = {}
+      await pollStatusNow()
+      await wait(`!document.body.textContent.includes('Scanning library')`)
+      scanRefusal = 'Scan already running'
+      await saveMatch('Could not rescan this title now: Scan already running')
+      assert.equal(scanRequests.length, scans + 2, 'The server was asked for the scan it refused')
+      scanRefusal = null
+      await key('Escape')
+      bulkState = bulkBefore
+      console.log('PASS a match corrected during a bulk download, during a scan and with its rescan refused')
+    }
     bulkState = {
-      id: 'job-during-correction',
+      ...bulkState,
+      id: 'recovered-existing-job',
       ok: true,
-      finished: false,
-      existing: [],
+      finished: true,
+      pending: [],
       added: [],
       failures: [],
-      pending: [
+      existing: [
         {
-          unit_id: 'pending-unit',
+          unit_id: 'recovered-unit',
           protocol: 'torrent',
+          record_id: 'record-recovered',
+          native_id: 'a'.repeat(40),
           source_hash: 'a'.repeat(40),
           label: 'Example anime',
           selections: [{ key: example.key, release: 1 }],
@@ -7849,244 +7958,189 @@ try {
       targets: [{ key: example.key, release: 1 }],
     }
     await reload()
-    const bulkRunning = `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Downloads · In progress')`
-    await wait(bulkRunning)
-    await click('Details')
-    await wait(`document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary')`)
-    await evaluate(
-      `document.querySelector('section[aria-label="Season 2"] .details-season-disclosure > summary').click()`,
+    await wait(
+      `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('1 already in qBittorrent')`,
     )
-    const saveMatch = async (notice: string) => {
-      const saves = mappingRequests.length
-      await wait(`document.querySelector('button[aria-label="Change Season 2 match"]')`)
-      await evaluate(`document.querySelector('button[aria-label="Change Season 2 match"]').click()`)
-      await wait(`document.querySelector('[aria-label="Selected AniList entries"] li')`)
-      await click('Save and rescan')
-      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
-      await wait(`document.body.textContent.includes(${JSON.stringify(notice)})`)
-      assert.equal(mappingRequests.length, saves + 1, 'The match is saved')
-    }
-    const scans = scanRequests.length
-    await saveMatch('AniList match saved for Season 2; rescanning this title')
-    assert.deepEqual(
-      scanRequests.slice(scans),
-      [{ library_key: 'Sonarr:item1' }],
-      'A match corrected during a bulk download rescans its title',
+    assert.ok(
+      await evaluate(`document.querySelector('[aria-label="Application operations"]').textContent.includes('1/1')`),
+      'Recovered batches count existing units as settled',
     )
-    assert.ok(await evaluate(bulkRunning), 'The bulk download goes on')
-
-    statusOverrides = { running: true, message: 'Scanning library' }
-    await pollStatusNow()
-    await wait(`document.body.textContent.includes('Scanning library')`)
-    await saveMatch('AniList match saved for Season 2; the new match shows after the next scan')
-    assert.equal(scanRequests.length, scans + 1, 'A match corrected while a scan runs starts no second scan')
-
+    console.log('PASS failed and recovered-existing batch progress counts')
+    assert.ok(
+      await evaluate(
+        `(() => { const button = document.querySelector('[aria-label="Dismiss download status"]'); if (!button) return false; button.click(); return true })()`,
+      ),
+      'Finished bulk banner offers dismissal',
+    )
+    await wait(`!document.querySelector('[aria-label="Dismiss download status"]')`)
+    await reload()
+    await wait(`document.querySelector('h1')`)
+    await pause(1200)
+    assert.ok(
+      !(await evaluate(`Boolean(document.querySelector('[aria-label="Dismiss download status"]'))`)),
+      'Dismissed bulk banners must not return after reload',
+    )
+    bulkState = { ...bulkState, id: 'newer-bulk-job' }
+    statusOverrides = { cancelled: true }
+    await reload()
+    await wait(
+      `document.querySelector('.sidebar-status')?.textContent.includes('1 already in qBittorrent') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
+    )
+    assert.ok(
+      await evaluate(`!document.querySelector('.operation-center')`),
+      'Desktop keeps scan and bulk notifications in the sidebar and mounts no top banner',
+    )
+    assert.ok(
+      await evaluate(
+        `(() => { const box = document.querySelector('.sidebar-status').getBoundingClientRect(); return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight })()`,
+      ),
+      'Combined scan and bulk notifications stay visible inside the sidebar',
+    )
     statusOverrides = {}
-    await pollStatusNow()
-    await wait(`!document.body.textContent.includes('Scanning library')`)
-    scanRefusal = 'Scan already running'
-    await saveMatch('Could not rescan this title now: Scan already running')
-    assert.equal(scanRequests.length, scans + 2, 'The server was asked for the scan it refused')
-    scanRefusal = null
-    await key('Escape')
-    bulkState = bulkBefore
-    console.log('PASS a match corrected during a bulk download, during a scan and with its rescan refused')
-  }
-  bulkState = {
-    ...bulkState,
-    id: 'recovered-existing-job',
-    ok: true,
-    finished: true,
-    pending: [],
-    added: [],
-    failures: [],
-    existing: [
+    console.log('PASS dismissed bulk download banners stay dismissed across reloads while newer jobs still restore')
+    const configBeforeNzb = config
+    config = { ...config, download_mode: 'choose', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
+    progressMode = 'absent'
+    preflightMode = 'enough'
+    singleSendMode = 'transient'
+    fixtureResults = [
       {
-        unit_id: 'recovered-unit',
-        protocol: 'torrent',
-        record_id: 'record-recovered',
-        native_id: 'a'.repeat(40),
-        source_hash: 'a'.repeat(40),
-        label: 'Example anime',
-        selections: [{ key: example.key, release: 1 }],
-      },
-    ],
-    targets: [{ key: example.key, release: 1 }],
-  }
-  await reload()
-  await wait(
-    `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('1 already in qBittorrent')`,
-  )
-  assert.ok(
-    await evaluate(`document.querySelector('[aria-label="Application operations"]').textContent.includes('1/1')`),
-    'Recovered batches count existing units as settled',
-  )
-  console.log('PASS failed and recovered-existing batch progress counts')
-  assert.ok(
-    await evaluate(
-      `(() => { const button = document.querySelector('[aria-label="Dismiss download status"]'); if (!button) return false; button.click(); return true })()`,
-    ),
-    'Finished bulk banner offers dismissal',
-  )
-  await wait(`!document.querySelector('[aria-label="Dismiss download status"]')`)
-  await reload()
-  await wait(`document.querySelector('h1')`)
-  await pause(1200)
-  assert.ok(
-    !(await evaluate(`Boolean(document.querySelector('[aria-label="Dismiss download status"]'))`)),
-    'Dismissed bulk banners must not return after reload',
-  )
-  bulkState = { ...bulkState, id: 'newer-bulk-job' }
-  statusOverrides = { cancelled: true }
-  await reload()
-  await wait(
-    `document.querySelector('.sidebar-status')?.textContent.includes('1 already in qBittorrent') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
-  )
-  assert.ok(
-    await evaluate(`!document.querySelector('.operation-center')`),
-    'Desktop keeps scan and bulk notifications in the sidebar and mounts no top banner',
-  )
-  assert.ok(
-    await evaluate(
-      `(() => { const box = document.querySelector('.sidebar-status').getBoundingClientRect(); return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight })()`,
-    ),
-    'Combined scan and bulk notifications stay visible inside the sidebar',
-  )
-  statusOverrides = {}
-  console.log('PASS dismissed bulk download banners stay dismissed across reloads while newer jobs still restore')
-  const configBeforeNzb = config
-  config = { ...config, download_mode: 'choose', sabnzbd_url: 'http://sab.local', sabnzbd_key_configured: true }
-  progressMode = 'absent'
-  preflightMode = 'enough'
-  singleSendMode = 'transient'
-  fixtureResults = [
-    {
-      ...example,
-      parts: [partRecord({}, example.local_size)],
-      releases: [
-        {
-          ...release('Private group', 'e'),
-          tracker: 'AB',
-          torrent_available: false,
-          info_hashes: [],
-          torrent_files: [],
-          private_sources: [{ id: 'files:' + 'e'.repeat(40), files: [{ name: '01.mkv', length: 200 }] }],
-        },
-      ],
-    },
-  ]
-  availabilityOverride = selection => ({
-    key: selection.key,
-    release: selection.release,
-    identity: selection.identity ?? '',
-    aggregate: 'unverified',
-    search: 'prowlarr',
-    checked_at: availabilityCheckedAt,
-    stale: false,
-    refreshing: false,
-    hashes: [
-      {
-        hash: '',
-        state: 'unverified',
-        provider: 'prowlarr',
-        candidates: [
+        ...example,
+        parts: [partRecord({}, example.local_size)],
+        releases: [
           {
-            entry_id: 'nzb-7',
-            title: 'Example S01 Private group 1080p',
-            indexer: 'NZBgeek',
-            size: 1_400_000_000,
-            files_matched: 1,
-            names_matched: 1,
-            files_expected: 1,
-            sizes_known: true,
-            checked: true,
+            ...release('Private group', 'e'),
+            tracker: 'AB',
+            torrent_available: false,
+            info_hashes: [],
+            torrent_files: [],
+            private_sources: [{ id: 'files:' + 'e'.repeat(40), files: [{ name: '01.mkv', length: 200 }] }],
           },
         ],
       },
-    ],
-  })
-  revision++
-  await reload()
-  await wait(`document.querySelector('button[aria-label^="Details for"]')`)
-  await evaluate(`document.querySelector('button[aria-label^="Details for"]').click()`)
-  await wait(`document.querySelector('.release-nzb-candidates button')`)
-  await capture('nzb-candidates')
-  const preflightsBeforeNzb = preflightRequests.length
-  await evaluate(`document.querySelector('.release-nzb-candidates button').click()`)
-  await wait(`document.activeElement?.textContent.trim() === 'Download anyway'`)
-  assert.equal(preflightRequests.length, preflightsBeforeNzb, 'Choosing an unproven NZB asks before reviewing anything')
-  await capture('nzb-unproven-prompt')
-  await evaluate(
-    `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Download anyway').click()`,
-  )
-  await wait(
-    `document.querySelector('dialog[open] .release-alert-bad')?.textContent.includes('Could not send this release')`,
-  )
-  assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'The confirmed NZB is what is reviewed')
-  singleSendMode = 'ok'
-  await evaluate(
-    `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Try again').click()`,
-  )
-  await wait(`document.body.textContent.includes('Sent S01')`)
-  await capture('nzb-sent')
-  assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'Try again repeats the NZB, not the season')
-  assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'Try again keeps the NZB on Usenet')
-  availabilityOverride = null
-  fixtureResults = null
-  config = configBeforeNzb
-  console.log(
-    'PASS unproven NZB choice: confirmed before review, reviewed exactly, and retried exactly after a failure',
-  )
-  if (process.env.SCREENSHOT_DIR)
-    writeFileSync(join(process.env.SCREENSHOT_DIR, 'ui-evidence.json'), JSON.stringify(uiEvidence, null, 2))
-  authMode = 'login'
-  let releaseLiveArtwork = () => {}
-  liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
-  signInArtRequests.length = 0
-  liveArtworkRequests = 0
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  await reload()
-  await wait(`document.querySelector('input[name=password]')`)
-  await pause(3000)
-  assert.deepEqual([...signInArtRequests], [], 'A phone downloads no fallback sign-in art')
-  assert.equal(liveArtworkRequests, 0, 'A phone does not ask for live sign-in art')
-  assert.ok(await evaluate(`!document.querySelector('.auth-gallery')`), 'A phone shows no artwork gallery')
-  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-  await wait(`document.querySelector('.auth-gallery')`)
-  await pause(500)
-  assert.equal(liveArtworkRequests, 1, 'The desktop gallery asks for live sign-in art once')
-  assert.ok(
-    await evaluate(`!document.querySelector('.auth-gallery img')`),
-    'The desktop gallery waits for live art before showing fallback art',
-  )
-  const fallbackShown = `(() => { const images = [...document.querySelectorAll('.auth-gallery img')]; return images.length > 0 && images.every(image => image.getAttribute('src').startsWith('/auth-art/') && image.getAttribute('src').endsWith('.webp') && image.complete && image.naturalWidth > 0) })()`
-  await wait(fallbackShown)
-  console.log('PASS sign-in fallback art appears once live art has not arrived within the grace period')
-  releaseLiveArtwork()
-  liveArtworkHeld = null
-  await reload()
-  await wait(`document.querySelector('.auth-gallery')`)
-  const unavailableAt = performance.now()
-  while (!(await evaluate(fallbackShown))) {
-    assert.ok(performance.now() - unavailableAt < 1500, 'Fallback art replaces unavailable live art without waiting')
-    await pause(50)
-  }
-  assert.ok(
-    signInArtRequests.length > 0 && signInArtRequests.every(path => path.endsWith('.webp')),
-    'Fallback sign-in art is WebP',
-  )
-  console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
-  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
-  for (const mode of ['login', 'setup'] as const) {
-    authMode = mode
+    ]
+    availabilityOverride = selection => ({
+      key: selection.key,
+      release: selection.release,
+      identity: selection.identity ?? '',
+      aggregate: 'unverified',
+      search: 'prowlarr',
+      checked_at: availabilityCheckedAt,
+      stale: false,
+      refreshing: false,
+      hashes: [
+        {
+          hash: '',
+          state: 'unverified',
+          provider: 'prowlarr',
+          candidates: [
+            {
+              entry_id: 'nzb-7',
+              title: 'Example S01 Private group 1080p',
+              indexer: 'NZBgeek',
+              size: 1_400_000_000,
+              files_matched: 1,
+              names_matched: 1,
+              files_expected: 1,
+              sizes_known: true,
+              checked: true,
+            },
+          ],
+        },
+      ],
+    })
+    revision++
+    await reload()
+    await wait(`document.querySelector('button[aria-label^="Details for"]')`)
+    await evaluate(`document.querySelector('button[aria-label^="Details for"]').click()`)
+    await wait(`document.querySelector('.release-nzb-candidates button')`)
+    await capture('nzb-candidates')
+    const preflightsBeforeNzb = preflightRequests.length
+    await evaluate(`document.querySelector('.release-nzb-candidates button').click()`)
+    await wait(`document.activeElement?.textContent.trim() === 'Download anyway'`)
+    assert.equal(
+      preflightRequests.length,
+      preflightsBeforeNzb,
+      'Choosing an unproven NZB asks before reviewing anything',
+    )
+    await capture('nzb-unproven-prompt')
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Download anyway').click()`,
+    )
+    await wait(
+      `document.querySelector('dialog[open] .release-alert-bad')?.textContent.includes('Could not send this release')`,
+    )
+    assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'The confirmed NZB is what is reviewed')
+    singleSendMode = 'ok'
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Try again').click()`,
+    )
+    await wait(`document.body.textContent.includes('Sent S01')`)
+    await capture('nzb-sent')
+    assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'Try again repeats the NZB, not the season')
+    assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'Try again keeps the NZB on Usenet')
+    availabilityOverride = null
+    fixtureResults = null
+    config = configBeforeNzb
+    console.log(
+      'PASS unproven NZB choice: confirmed before review, reviewed exactly, and retried exactly after a failure',
+    )
+    if (process.env.SCREENSHOT_DIR)
+      writeFileSync(join(process.env.SCREENSHOT_DIR, 'ui-evidence.json'), JSON.stringify(uiEvidence, null, 2))
+    authMode = 'login'
+    let releaseLiveArtwork = () => {}
+    liveArtworkHeld = new Promise<void>(resolve => (releaseLiveArtwork = resolve))
+    signInArtRequests.length = 0
+    liveArtworkRequests = 0
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await reload()
     await wait(`document.querySelector('input[name=password]')`)
-    await capture(`review-320-${mode}`)
+    await pause(3000)
+    assert.deepEqual([...signInArtRequests], [], 'A phone downloads no fallback sign-in art')
+    assert.equal(liveArtworkRequests, 0, 'A phone does not ask for live sign-in art')
+    assert.ok(await evaluate(`!document.querySelector('.auth-gallery')`), 'A phone shows no artwork gallery')
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
-    await capture(`review-1440-${mode}`)
+    await wait(`document.querySelector('.auth-gallery')`)
+    await pause(500)
+    assert.equal(liveArtworkRequests, 1, 'The desktop gallery asks for live sign-in art once')
+    assert.ok(
+      await evaluate(`!document.querySelector('.auth-gallery img')`),
+      'The desktop gallery waits for live art before showing fallback art',
+    )
+    const fallbackShown = `(() => { const images = [...document.querySelectorAll('.auth-gallery img')]; return images.length > 0 && images.every(image => image.getAttribute('src').startsWith('/auth-art/') && image.getAttribute('src').endsWith('.webp') && image.complete && image.naturalWidth > 0) })()`
+    await wait(fallbackShown)
+    console.log('PASS sign-in fallback art appears once live art has not arrived within the grace period')
+    releaseLiveArtwork()
+    liveArtworkHeld = null
+    await reload()
+    await wait(`document.querySelector('.auth-gallery')`)
+    const unavailableAt = performance.now()
+    while (!(await evaluate(fallbackShown))) {
+      assert.ok(performance.now() - unavailableAt < 1500, 'Fallback art replaces unavailable live art without waiting')
+      await pause(50)
+    }
+    assert.ok(
+      signInArtRequests.length > 0 && signInArtRequests.every(path => path.endsWith('.webp')),
+      'Fallback sign-in art is WebP',
+    )
+    console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
+    for (const mode of ['login', 'setup'] as const) {
+      authMode = mode
+      await reload()
+      await wait(`document.querySelector('input[name=password]')`)
+      await capture(`review-320-${mode}`)
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: 1440,
+        height: 1000,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+      await capture(`review-1440-${mode}`)
+      await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
+    }
   }
-  assert.deepEqual(errors, [], 'No unhandled browser exceptions in responsive review')
+  assert.deepEqual(errors, [], 'No unhandled browser exceptions')
 } catch (error) {
   console.error(error)
   if (browserStderr.trim()) console.error('Browser stderr:\n' + browserStderr.trimEnd())
