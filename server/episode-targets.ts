@@ -88,8 +88,6 @@ function narrow(row: Release, selection: EpisodeSelection, scope: SeasonScope | 
     return
   }
   selection.scope = 'narrowed'
-  selection.listed_size = row.size
-  selection.listed_hashes = row.info_hashes
   const taken = [...files.map(item => item.file), ...(scope?.bundled_specials ?? []).map(item => item.file)]
   row.selected_files = taken.map(file => file.name)
   row.size = taken.reduce((sum, file) => sum + file.length, 0)

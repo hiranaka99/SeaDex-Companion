@@ -579,7 +579,7 @@ function seasonCandidates(
       const missing = scope.missing_episodes
       return {
         release: split
-          ? listed
+          ? { ...listed, listed_size: releases[index].size }
           : {
               ...unscoped(releases[index]),
               ...(listed.episode_misfit ? { episode_misfit: listed.episode_misfit } : {}),
@@ -606,7 +606,8 @@ export function listedRelease({ release, scope }: Pick<ScopedCandidate, 'release
     bundled_specials: bundled,
     ...files
   } = scope
-  return withBundledSpecials({ ...unscoped(release), ...files }, bundled)
+  const listed_size = release.listed_size ?? release.size
+  return withBundledSpecials({ ...unscoped(release), ...files, listed_size }, bundled)
 }
 
 export function scopeHashes(release: Pick<ReleaseCandidate, 'info_hashes' | 'selected_files' | 'torrent_files'>) {

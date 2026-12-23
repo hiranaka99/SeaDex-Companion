@@ -351,6 +351,7 @@ function releaseDict(
     tags: release.tags || [],
     dual_audio: Boolean(release.dual_audio),
     size: release.size || 0,
+    listed_size: (release.listed_size ?? release.size) || 0,
     info_hashes: scopeHashes(release),
     torrent_available: false,
   }

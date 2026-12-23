@@ -43,6 +43,7 @@ export interface ReleaseCandidate {
   tags: string[]
   dual_audio?: boolean
   size: number
+  listed_size?: number
   file_count: number
   info_hashes: string[]
   is_best: boolean

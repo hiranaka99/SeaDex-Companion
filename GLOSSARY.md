@@ -33,7 +33,7 @@ Whether SeaDex offers a part anything: listed (it has releases to judge), not li
 _Avoid_: unavailable reason, part status
 
 **SeaDex listing**:
-What SeaDex lists for a season: its parts and their notes, and the releases of each with their best marks, sizes and torrents. It reads the same whatever files the library holds and whichever release the preferences pick, so only an edit on SeaDex changes it, and only such a change is described as a new or changed best release.
+What SeaDex lists for a season: its parts and their notes, and the releases of each with their best marks, sizes and torrents. It reads the same whatever episodes, specials or files the library has and whichever release the preferences pick, so only an edit on SeaDex changes it, and only such a change is described as a new or changed best release.
 _Avoid_: catalog, listing (alone), recommendation (the app's own choice is the target)
 
 **Season layout**:

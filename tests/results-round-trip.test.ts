@@ -46,6 +46,7 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   url: 'scan',
   tracker_url: 'scan',
   dual_audio: 'scan',
+  listed_size: 'scan',
   selected_files: 'scan',
   cuts: 'scan',
   bundled_specials: 'scan',

@@ -1,7 +1,5 @@
 import type { PartOutcome, Release, ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
-import { isDownloadable } from '../shared/download-plan.js'
-import { isInfoHash } from '../shared/ids.js'
-import { listedHashes } from '../shared/releases.js'
+import { listedHashes } from '../shared/download-plan.js'
 import { isUnmatched, seasonParts } from '../shared/season-parts.js'
 
 /** Holds nothing the library or the release preferences decide, so neither can be reported as a SeaDex change. */
@@ -56,7 +54,7 @@ export function listingChanges(
 }
 
 function listingOf(season: ResultItem, leaveOutPrivate: boolean): SeaDexListing {
-  const isListed = (release: Release) => !leaveOutPrivate || isDownloadable({ info_hashes: listedHashes(release) })
+  const isListed = (release: Release) => !leaveOutPrivate || listedHashes(release).length > 0
   return {
     releases: season.releases.filter(isListed).map(listedRelease),
     offers: seasonParts(season).map(({ key, name, outcome, releases }) => {
@@ -68,7 +66,6 @@ function listingOf(season: ResultItem, leaveOutPrivate: boolean): SeaDexListing 
 }
 
 function listedRelease(release: Release): ListedRelease {
-  const selection = release.episode_selection
   return {
     part: clean(release.part),
     group: clean(release.releaseGroup),
@@ -77,7 +74,7 @@ function listedRelease(release: Release): ListedRelease {
     quality: clean(release.quality),
     tags: release.tags,
     dualAudio: Boolean(release.dual_audio),
-    size: (selection?.scope === 'narrowed' ? selection.listed_size : undefined) ?? release.size,
+    size: release.listed_size ?? release.size,
     torrents: listedHashes(release),
   }
 }
@@ -157,7 +154,7 @@ function releaseReplacement(
   const removed = missingFrom(previous, current)
   const added = missingFrom(current, previous)
   if (removed.length !== 1 || added.length !== 1) return undefined
-  const [oldHashes, newHashes] = [removed[0], added[0]].map(release => values(release.torrents.filter(isInfoHash)))
+  const [oldHashes, newHashes] = [removed[0], added[0]].map(release => values(release.torrents))
   return {
     previous: name(removed[0]),
     next: name(added[0]),
